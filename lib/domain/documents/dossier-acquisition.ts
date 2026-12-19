@@ -6,7 +6,7 @@ import { cdaIdentityBlock, withCdaTaxCodes } from './dossier-cda-identity';
 import { cdaDossierFacts, cdaFactIsSupported, dossierCdaReferences } from './dossier-cda-facts';
 import { collectDossierPatientNames, collectDossierTaxCodes, splitDossierUnits, type DossierHostExtraction } from './dossier-import';
 import { cdaNarrativeDateEvidence } from './dossier-cda-date';
-import { dossierCdaSchema, cdaForDossier, cdaPassageId, linkCdaReviewPassages } from './pdf-cda-source';
+import { dossierCdaSchema, cdaForDossier, cdaLifecycleReason, cdaPassageId, linkCdaReviewPassages } from './pdf-cda-source';
 import { readDossierStepMap, type DossierStepMap } from './dossier-step-map';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 
@@ -39,6 +39,7 @@ export function verifyAcquisitionSubject(taxCode: string, patients: readonly Acq
     const matches = patients.filter(patient => patient.taxCode.trim().toUpperCase() === code);
     if (matches.length > 1) return 'identity_duplicate';
     if (matches.length !== 1 || matches[0].id !== patientId) return 'identity_mismatch';
+    return undefined;
 }
 
 export function nativeAcquisitionMap(raw: unknown, sha256: string): Extract<DossierStepMap, { kind: 'paged' }> | undefined {
@@ -75,6 +76,7 @@ export function decideCdaAcquisition(input: {
     const references = dossierCdaReferences(cda, map);
     const reviewReferences = linkCdaReviewPassages(cda, readableMap);
     const facts = cdaDossierFacts(cda, map, text, units, []);
+    const lifecycle = cdaLifecycleReason(cda);
     const candidates: DossierAcquisitionCandidate[] = [];
     const items: DossierAcquisitionItem[] = [];
     for (const [index, section] of cda.sections.entries()) {
@@ -98,8 +100,8 @@ export function decideCdaAcquisition(input: {
             xml: { attachmentSha256: cda.attachmentSha256, path: section.path, ...(date ? { datePath: date.path } : {}) },
             ...(date ? { dateRole: date.role } : {}),
         };
-        if (!cda.completion) {
-            items.push(dossierReview('not_definitive', itemId, source));
+        if (lifecycle) {
+            items.push(dossierReview(lifecycle, itemId, source));
         } else if (!map || !text || cda.coverage) {
             items.push(dossierReview('map_unavailable', itemId, source));
         } else if (!fact || !evidence || !section.title || titles.length !== 1 || titles[0].page !== evidence.page

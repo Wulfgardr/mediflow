@@ -11,23 +11,6 @@ export type SynthesisSentenceDiscardCode =
     | 'date_not_in_lines' | 'number_not_in_lines' | 'unit_not_in_lines'
     | 'missing_not_cited' | 'absence_as_negative' | 'missing_not_declared' | 'advice_not_in_lines';
 
-export const SYNTHESIS_SENTENCE_DISCARD_MESSAGES: Readonly<Record<SynthesisSentenceDiscardCode, string>> = Object.freeze({
-    summary_changed: 'Il riepilogo è cambiato dopo la scrittura del testo.',
-    over_limit: 'La frase supera il numero di frasi ammesso.',
-    empty: 'La frase è vuota.',
-    too_long: 'La frase supera la lunghezza ammessa.',
-    no_citation: 'La frase non cita alcuna riga.',
-    line_unresolved: 'La frase cita una riga che non esiste in questa versione del riepilogo.',
-    line_not_related: 'Una riga citata non riguarda la frase.',
-    date_not_in_lines: 'Una data della frase non compare nelle righe citate.',
-    number_not_in_lines: 'Un numero della frase non compare nelle righe citate.',
-    unit_not_in_lines: 'Un’unità della frase non compare con quel numero nelle righe citate.',
-    missing_not_cited: 'La frase parla di un dato mancante senza citare la riga che lo dichiara.',
-    absence_as_negative: 'La frase rende un dato mancante come un negativo clinico.',
-    missing_not_declared: 'La frase cita un dato mancante senza dire che manca.',
-    advice_not_in_lines: 'La frase contiene un’indicazione che le righe citate non riportano.',
-});
-
 export type SynthesisDeclaredMissingDiscardCode = 'summary_changed' | 'line_unresolved' | 'not_missing_line';
 
 export type VerifiedSynthesisSentence = Readonly<{

@@ -80,7 +80,7 @@ test('nuova scheda: trascino due documenti, confermo l’anagrafica proposta e i
     test.setTimeout(240_000);
     const taxCode = randomSyntheticTaxCode();
     await bootstrapUnlockedSession(page, pin);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#documento', pin);
     await capture(info, page, '1-nuova-scheda.png');
 
     await dropFiles(dropZone(page), [{ name: 'esami.pdf', bytes: await labPdf(taxCode) }, { name: 'lettera.pdf', bytes: await letterPdf(taxCode) }]);
@@ -91,6 +91,7 @@ test('nuova scheda: trascino due documenti, confermo l’anagrafica proposta e i
     await expect(group).toHaveAttribute('data-identity', 'unmatched_cf', { timeout: 120_000 });
     await expect(group.getByTestId('dossier-source')).toHaveCount(2);
     await expect(page.locator('#dati')).toBeHidden();
+    await expect(page.getByRole('group', { name: 'Da che cosa parti', exact: true }).getByRole('button', { name: 'Compila', exact: true })).toBeDisabled();
 
     const create = group.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
     await expect(create).toContainText('lettera.pdf');
@@ -153,7 +154,7 @@ test('nuova scheda: documenti di due pazienti, omocodia o scheda già esistente 
     let other = randomSyntheticTaxCode();
     while (other === taxCode) other = randomSyntheticTaxCode();
     await bootstrapUnlockedSession(page, pin);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#documento', pin);
     const panel = page.getByTestId('dossier-import');
     const group = panel.getByTestId('dossier-group');
     const cases: Array<{ name: string; files: Array<{ name: string; bytes: number[] }>; identity: string }> = [
@@ -166,8 +167,11 @@ test('nuova scheda: documenti di due pazienti, omocodia o scheda già esistente 
         await expect(group.getByTestId('dossier-identity')).toHaveAttribute('role', 'alert');
         await expect(group.getByTestId('dossier-new-patient')).toHaveCount(0);
         await expect(group.getByRole('button', { name: /^Salva .* nella scheda$/u })).toBeDisabled();
+        const modes = page.getByRole('group', { name: 'Da che cosa parti', exact: true });
+        await modes.getByRole('button', { name: 'Compila', exact: true }).click();
         await expect(page.locator('#dati')).toBeVisible();
         await capture(info, page, `fermo-${item.name}.png`);
+        await modes.getByRole('button', { name: 'Da documenti', exact: true }).click();
         await panel.getByRole('button', { name: 'Scegli altri documenti' }).click();
     }
 
@@ -177,6 +181,7 @@ test('nuova scheda: documenti di due pazienti, omocodia o scheda già esistente 
         return (await response.json() as { id: string }).id;
     }, taxCode);
     await openUnlockedDocument(page, '/patients/new', pin);
+    await page.getByRole('group', { name: 'Da che cosa parti', exact: true }).getByRole('button', { name: 'Da documenti', exact: true }).click();
     await dropFiles(dropZone(page), [{ name: 'lettera.pdf', bytes: await letterPdf(taxCode) }]);
     await expect(group).toHaveAttribute('data-identity', /^(suggested|matched)$/u, { timeout: 120_000 });
     await expect(group.getByLabel('Scheda di destinazione')).toHaveValue(existing);
@@ -189,7 +194,7 @@ test('nuova scheda: due documenti propongono cognomi diversi, «Usa tutte le pro
     test.setTimeout(240_000);
     const taxCode = randomSyntheticTaxCode();
     await bootstrapUnlockedSession(page, pin);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#documento', pin);
     await dropFiles(dropZone(page), [{ name: 'lettera.pdf', bytes: await letterPdf(taxCode) }, { name: 'dimissione.pdf', bytes: await letterPdf(taxCode, 'Sintetico') }]);
     const group = page.getByTestId('dossier-import').getByTestId('dossier-group');
     await expect(group).toHaveAttribute('data-identity', 'unmatched_cf', { timeout: 120_000 });
@@ -233,7 +238,7 @@ test('nuova scheda: la data di nascita di un familiare, senza codice fiscale, no
     test.setTimeout(240_000);
     const taxCode = randomSyntheticTaxCode();
     await bootstrapUnlockedSession(page, pin);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#documento', pin);
     await dropFiles(dropZone(page), [
         { name: 'lettera.pdf', bytes: await textPdf(['Lettera di dimissione sintetica', 'Cognome: Sintetica', 'Nome: Elena', `Codice fiscale paziente: ${taxCode}`]) },
         { name: 'familiare.pdf', bytes: await textPdf(['Referto sintetico di un familiare', 'Data di nascita: 15/06/1955']) },
@@ -258,7 +263,7 @@ test('nuova scheda: la data di nascita di un familiare, senza codice fiscale, no
 test('nuova scheda: senza codice fiscale «Usa tutte le proposte» non prende la data da un documento senza lo stesso cognome e nome', async ({ page }, info) => {
     test.setTimeout(240_000);
     await bootstrapUnlockedSession(page, pin);
-    await openUnlockedDocument(page, '/patients/new', pin);
+    await openUnlockedDocument(page, '/patients/new#documento', pin);
     await dropFiles(dropZone(page), [
         { name: 'lettera.pdf', bytes: await textPdf(['Lettera di dimissione sintetica', 'Cognome: Sintetica', 'Nome: Elena']) },
         { name: 'familiare.pdf', bytes: await textPdf(['Referto sintetico di un familiare', 'Data di nascita: 15/06/1955']) },

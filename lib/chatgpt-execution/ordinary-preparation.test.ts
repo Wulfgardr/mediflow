@@ -14,7 +14,6 @@ import { captureDocumentSynthesisSourceSet } from '../ai-providers/fabric/docume
 import { renderEmissionPlan } from '../ai-preparation/emission-plan';
 import { buildPatientInsightExtractionPrompt } from '../ai-task-contracts';
 import { buildPatientSmartImportCapabilityPrompt } from '../domain/documents/patient-smart-import-capability-contract';
-import { buildChatGptTreatmentReasoningPrompt, buildTreatmentReasoningPrompt, type TreatmentReasoningPromptInput } from '../treatment-reasoning-contract';
 import { buildDocumentSynthesisMultiSourcePrompt } from '../ai-providers/fabric/document-synthesis-multi-source-prompt';
 
 let calls: string[] = [], closes = 0;
@@ -37,7 +36,6 @@ const { createOrdinaryPreparation, readPreparedOrdinaryProfile, isPreparedOrdina
 const configuration = { pythonExecutable: '/synthetic/python', workerPath: '/synthetic/worker', modelDirectory: '/synthetic/model' };
 const PI = { schemaVersion: 'mediflow.patient-insight.projection.v1', clinicalFocus: 'Bea Riva in controllo', activeConditions: ['Condizione di Bea Riva'], currentTherapies: [], recentClinicalEvents: [] } as const;
 const SI = { schemaVersion: 'mediflow.smart-import.projection.v1', capability: 'smart_import', patientRef: 'patient_synthetic', selectionEpoch: 1, patientRevision: 1, sourceRevision: 1, capturedAt: '2026-09-12T10:00:00.000Z', currentDiagnoses: [], currentActiveTherapies: [], therapyCandidateHints: [], sources: [{ id: 'source_synthetic', kind: 'clinical-entry', label: 'Bea Riva', date: '2026-09-12T10:00:00.000Z', content: 'Bea Riva in controllo' }] } as const;
-const TR: TreatmentReasoningPromptInput = { question: 'Bea Riva?', patientContext: 'Bea Riva in controllo', diagnoses: ['Ipertensione'], sources: [{ id: 'source_synthetic', sourceKind: 'clinical-entry', label: 'Bea Riva', excerpt: 'Bea Riva in controllo', date: '12/09/2026' }] };
 function sourceSet(text = 'Bea Riva in controllo.', count = 1) {
     const result = captureDocumentSynthesisSourceSet({ sources: Array.from({ length: count }, (_, index) => ({ documentSourceRef: `doc-synthetic-${index}`, documentRevision: BigInt(1), documentFreshnessEpoch: BigInt(1), sourceText: text })), sourceSetEpoch: BigInt(1), revocationGeneration: BigInt(1) });
     assert.equal(result.status, 'available'); return result.sourceSet;
@@ -67,8 +65,6 @@ test('three named builders emit exactly their canonical prompt bytes and classif
     const plan = readOrdinaryTaskProfile(pairs[1][0]).emissionPlan;
     assert.ok(plan.some(value => typeof value !== 'string' && value.kind === 'data' && value.value === SI.sources[0].date));
     assert.ok(!plan.some(value => typeof value !== 'string' && value.kind === 'data' && value.value === SI.sources[0].id));
-    assert.match(buildTreatmentReasoningPrompt(TR), /lane locale/u);
-    assert.doesNotMatch(buildChatGptTreatmentReasoningPrompt(TR), /lane locale/u);
 });
 
 test('three roundtrips retain complete canonical output and original DS citations', async () => {

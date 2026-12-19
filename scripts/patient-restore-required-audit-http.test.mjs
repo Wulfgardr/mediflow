@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const baseUrl = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3505';
 const dataDir = process.env.MEDIFLOW_DATA_DIR;
@@ -85,7 +86,7 @@ function assertRestored(before, after, id, userId) {
 }
 
 test('real cookie Web-admin restore ignores bearer spoof, serializes contention, and rejects token-only', async () => {
-    const ready = await request('GET', '/api/v1/ambulatories', { headers: { authorization: `Bearer ${token}` } });
+    const ready = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(ready.response.status, 200);
     const ambulatory = writer.prepare('SELECT id FROM ambulatories WHERE is_default=1 LIMIT 1').get();
     assert.ok(ambulatory);

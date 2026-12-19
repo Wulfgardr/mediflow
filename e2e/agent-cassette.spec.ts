@@ -87,7 +87,7 @@ test('a background reread keeps the batch available and preserves a new chart ch
         await page.getByRole('complementary', { name: 'MediFlow', exact: true }).getByRole('link', { name: 'Da decidere' }).click();
         await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
         await expect(page.getByText('20 visite pronte', { exact: false })).toBeVisible();
-        const batch = page.getByRole('button', { name: 'Applica tutte le visite senza dubbi', exact: true });
+        const batch = page.getByRole('button', { name: 'Applica le 20 visite pronte', exact: true });
         const chart = page.getByRole('region', { name: 'Visita ' + newVisit, exact: true });
         const keep = chart.getByRole('button', { name: 'Tieni', exact: true });
         await expect(batch).toBeEnabled();

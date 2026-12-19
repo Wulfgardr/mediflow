@@ -3,7 +3,7 @@
 import { DisclosureControl } from '@/components/disclosure';
 import styles from './clinical-register.module.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLiveQueryState } from '@/lib/live-query';
+import type { Observation } from '@/lib/db';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/choice-field';
 import { ViewState } from '@/components/ui/view-state';
@@ -86,11 +86,16 @@ function Sparkline({ values }: { values: number[] }) {
 export type { ObservationPrefill } from '@/lib/observation-prefill';
 
 export default function ObservationManager({
+    records, observationsLoading, observationsError, refresh,
     patientId,
     embedded = false,
     prefill,
     surfaceClassName = '',
 }: {
+    records: Observation[] | undefined;
+    observationsLoading: boolean;
+    observationsError: unknown;
+    refresh: () => void;
     patientId: string;
     embedded?: boolean;
     prefill?: ObservationPrefill;
@@ -185,18 +190,8 @@ export default function ObservationManager({
     const italianLoincLabel = (analyteCode: string, fallback: string) =>
         loincOptions.find((item) => item.code === analyteCode)?.displayIt ?? fallback;
 
-    const { data: observations, loading: observationsLoading, error: observationsError, refresh } = useLiveQueryState(
-        async () => {
-            if (!patientId) return [];
-            const items = await db.observations.query({ patientId }).toArray({ rejectAuthUnavailable: true });
-            return items.sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime());
-        },
-        [patientId],
-        undefined,
-        ['observations'],
-    );
-
-    type Observation = NonNullable<typeof observations>[number];
+    const observations = useMemo(() => records?.slice()
+        .sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime()), [records]);
 
     const groups = useMemo(() => {
         if (!observations) return undefined;
@@ -378,7 +373,7 @@ export default function ObservationManager({
             <div id={formId} hidden={!formOpen}>
             <form ref={formRef} onSubmit={saveObservation} className={styles.form + " grid grid-cols-1 gap-3 md:grid-cols-2"}>
                 {servicePrescriptionItemId && servicePrescriptionItem ? (
-                    <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] px-3.5 py-2.5">
+                    <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm text-[color:var(--lume-ink)]">
                             Collegata a: <strong>{servicePrescriptionItem.serviceName}</strong> (prescrizione del {new Date(servicePrescriptionItem.prescriptionDate).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })})
                         </span>
@@ -388,7 +383,7 @@ export default function ObservationManager({
                                 setServicePrescriptionItemId(undefined);
                                 setServicePrescriptionItem(undefined);
                             }}
-                            className="text-xs font-medium text-[color:var(--lume-ink-muted)] hover:text-[color:var(--lume-ink)] hover:underline"
+                            className="mf-button-text"
                         >
                             Rimuovi collegamento
                         </button>
@@ -405,7 +400,7 @@ export default function ObservationManager({
                 </ChoiceField>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Data e ora</span>
+                    <span className="mf-field-label">Data e ora</span>
                     <input
                         type="datetime-local"
                         value={observedAt}
@@ -415,7 +410,7 @@ export default function ObservationManager({
                 </label>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Valore</span>
+                    <span className="mf-field-label">Valore</span>
                     <input
                         value={value}
                         onChange={(e) => {
@@ -439,7 +434,7 @@ export default function ObservationManager({
                 </ChoiceField>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Rif. min (opzionale)</span>
+                    <span className="mf-field-label">Rif. min (opzionale)</span>
                     <input
                         value={refLow}
                         onChange={(e) => setRefLow(e.target.value)}
@@ -450,7 +445,7 @@ export default function ObservationManager({
                 </label>
 
                 <label className="space-y-1">
-                    <span className="section-kicker">Rif. max (opzionale)</span>
+                    <span className="mf-field-label">Rif. max (opzionale)</span>
                     <input
                         value={refHigh}
                         onChange={(e) => setRefHigh(e.target.value)}
@@ -461,12 +456,12 @@ export default function ObservationManager({
                 </label>
 
                 <label className="md:col-span-2 space-y-1">
-                    <span className="section-kicker">Note (opzionale)</span>
+                    <span className="mf-field-label">Note (opzionale)</span>
                     <textarea
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         rows={2}
-                        className="mf-input"
+                        className="mf-textarea"
                         placeholder="Contesto della misura, paziente a riposo, ecc."
                     />
                 </label>
@@ -550,7 +545,7 @@ export default function ObservationManager({
                                 <div className={styles.trend}><Sparkline values={chartValues} /></div>
                                 <table className={`${styles.table} ${styles.observationHistory}`}><thead><tr><th>Data</th><th>Valore</th><th aria-label="Azioni" /></tr></thead><tbody>{visibleItems.map(item => {
                                     const flag = classifyObservationRange(item.value, item.refLow, item.refHigh); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
-                                    return <tr key={item.id}><td className={styles.muted}><time title={new Date(item.observedAt).toLocaleString('it-IT')}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
+                                    return <tr key={item.id}><td className={styles.muted}><time dateTime={new Date(item.observedAt).toISOString()}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
                                         <td><strong className={flag ? styles.critical : undefined}>{item.value}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</td>
                                         <td><PatientSheetMenu label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}
                                             trigger={props => <Button {...props} variant="icon" aria-label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}><MoreHorizontal size={16} aria-hidden /></Button>}>

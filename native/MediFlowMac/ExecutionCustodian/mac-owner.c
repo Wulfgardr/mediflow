@@ -317,6 +317,17 @@ static int event(const char *nonce, unsigned *sequence, const char *kind, long v
     if (n < 1 || (size_t)n >= sizeof(line)) return -1;
     return write_all(3, line, (size_t)n);
 }
+static void await_owner_read_stop(void) {
+    uint64_t until = milliseconds() + 1000;
+    for (;;) {
+        char chunk[64]; ssize_t count = recv(3, chunk, sizeof(chunk), MSG_DONTWAIT);
+        if (count == 0 || (count < 0 && errno != EAGAIN && errno != EINTR) || interrupted) return;
+        uint64_t now = milliseconds();
+        if (now >= until) return;
+        struct pollfd owner = { 3, POLLIN, 0 };
+        if (count < 0) (void)poll(&owner, 1, (int)(until - now));
+    }
+}
 static int supervise(const char *mode, const char *root, const char *nonce) {
     unsigned sequence = 0;
     if (admin_absent()) { (void)event(nonce, &sequence, "ERROR", 1, 0); return 78; }
@@ -377,7 +388,7 @@ static int supervise(const char *mode, const char *root, const char *nonce) {
             if (!started || admin_absent()) failed = true;
             long code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? -WTERMSIG(status) : -255;
             if (failed) (void)event(nonce, &sequence, "ERROR", 4, reason);
-            (void)event(nonce, &sequence, "STOP", code, reason);
+            if (event(nonce, &sequence, "STOP", code, reason) == 0) await_owner_read_stop();
             return failed ? 78 : 0;
         }
         if (observed < 0 && errno != EINTR) {

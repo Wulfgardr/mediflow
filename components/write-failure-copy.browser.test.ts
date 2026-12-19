@@ -15,6 +15,7 @@ before(async () => {
     const bundle = await build({
         stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';
 import {db} from './lib/db';
+import {useServiceRegister,useProstheticRegister} from './lib/hooks/use-patient-registers';
 import {ConfirmProvider} from './components/ui/confirm-dialog';
 import {ToastProvider} from './components/ui/toast-provider';
 import {PrivacyProvider} from './components/privacy-provider';
@@ -23,8 +24,8 @@ import ServicePrescriptionManager from './components/service-prescription-manage
 import SissHandoffDiary from './components/siss-handoff-diary';
 import EditPatientPage from './app/patients/[id]/edit/page';
 const modules = {
-  prosthetic: () => <ProstheticPrescriptionManager patientId="${PATIENT_ID}" />,
-  service: () => <ServicePrescriptionManager patientId="${PATIENT_ID}" />,
+  prosthetic: () => <ProstheticPrescriptionManager register={useProstheticRegister("${PATIENT_ID}")} patientId="${PATIENT_ID}" />,
+  service: () => <ServicePrescriptionManager register={useServiceRegister("${PATIENT_ID}")} patientId="${PATIENT_ID}" />,
   siss: () => <SissHandoffDiary patientId="${PATIENT_ID}" />,
   edit: () => <EditPatientPage />,
 };

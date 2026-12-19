@@ -1,6 +1,7 @@
 'use client';
 
 import { usePrivacy } from '@/components/privacy-provider';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { ReactNode } from 'react';
 
@@ -20,13 +21,14 @@ export default function PrivacyBlur({ children, className, intensity = 'md' }: P
     return (
         <span
             className={cn(
-                "liquid-blur select-none transition-[filter] [transition-duration:var(--lume-dur-fuoco)] [transition-timing-function:var(--lume-ease)]",
+                "liquid-blur select-none",
                 intensity === 'sm' && "blur-[3px]",
                 intensity === 'md' && "blur-[5px]",
                 intensity === 'lg' && "blur-[8px]",
                 className
             )}
-            title="Privacy Mode Attiva"
+            data-privacy-masked="true"
+            {...tooltipProps('Dato nascosto dalla modalità riservata')}
         >
             {children}
         </span>

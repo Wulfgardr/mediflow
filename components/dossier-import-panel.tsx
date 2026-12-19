@@ -1,7 +1,7 @@
 'use client';
 
 import { patientDisplayName } from '@/lib/patient-identity';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 
@@ -13,6 +13,7 @@ import PrivacyBlur from '@/components/privacy-blur';
 import { DossierCdaEvidence } from './dossier-cda-evidence';
 import { cdaFactIsSupported, dossierCdaReferences } from '@/lib/domain/documents/dossier-cda-facts';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { Disclosure } from '@/components/disclosure';
 import { DossierAcquisitionReview } from './dossier-acquisition-review';
 import { dossierFactVisible, dossierReviewCoverage, handledDossierSections, type DossierReceiptRead } from './dossier-acquisition-coverage';
 import { acquisitionEvidence } from './dossier-acquisition-presentation';
@@ -30,7 +31,7 @@ import { db } from '@/lib/db';
 import { createDossierPorts } from '@/lib/document-dossier-ports';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierStaleError, DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
-    dossierGroupDestination, evaluateDraftGroupIdentity, loadDossierAcquisition, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
+    invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
     withdrawDossierAcquisition, type DossierAcquisitionReceipt,
     type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
     type DossierPatient, type DossierPatientView,
@@ -92,7 +93,7 @@ function qualifierNotes(fact: DossierFact): string[] {
         v.certainty ? 'Formulazione incerta nel documento' : '',
         v.sectionLabel ? `Sezione: ${v.sectionLabel}` : '',
         v.codeSource ? `Codice: ${v.codeSource}` : '',
-        v.rowSource ? v.rowSource : '',
+        v.rowSource ?? '',
         fact.kind === 'reported_scale' ? 'Totale trascritto: non diventa una scala somministrata' : '',
         fact.kind === 'therapy' && v.status !== 'active' ? 'Resta storica finché non scegli «In corso»' : '',
         v.preparedCheck ? PREPARED_CHECK_LABELS[v.preparedCheck as PreparedCheck] ?? '' : '',
@@ -114,6 +115,12 @@ const ACQUIRE_LABEL: Record<string, string> = {
     source_changed: 'Il file è cambiato dopo la lettura: rileggi la cartella', too_large: 'Oltre il limite di dimensione dell’archivio',
     readback_mismatch: 'Rilettura diversa dall’originale', write_failed: 'Salvataggio non confermato', artifact_conflict: 'Artefatto esistente non compatibile o non leggibile',
 };
+const RETRY_NOTICE: Record<string, string> = {
+    extracted: 'Testo letto: le nuove proposte sono da decidere; le decisioni precedenti restano.', failed: 'Estrazione ancora non riuscita: il tentativo è registrato, l’originale resta conservato.',
+    source_changed: 'L’originale riletto non coincide con la fonte registrata: nessuna estrazione.', stale: 'Il documento è cambiato: rileggi il dossier.',
+};
+const STOPPED_LABEL: Record<string, string> = { stale: 'documento cambiato', identity: 'identità da risolvere', registry: 'registro non aggiornato' };
+const PRESERVATION_LABEL: Record<string, string> = { verified: 'riletto identico', mismatch: 'diverso alla rilettura' };
 const ASSESSMENT_LABEL: Record<string, string> = {
     new: 'Nuovo rispetto alla scheda', already_present: 'Già in scheda', duplicate_in_dossier: 'Duplicato di un’altra fonte', conflict: 'In conflitto',
 };
@@ -131,8 +138,8 @@ function inputFiles(list: FileList): DossierInputFile[] {
 }
 
 const ORIGIN_LABEL: Record<DossierFact['origin'], string> = {
-    manual: 'Aggiunta dal medico', prepared: 'Estrazione preparata', 'parser:lab': 'Parser locale: laboratorio', 'parser:exemption': 'Parser locale: esenzione',
-    'parser:cda': 'Allegato CDA2', 'parser:icd': 'Parser locale: codice ICD', 'parser:section': 'Parser locale: sezione', 'parser:scale': 'Parser locale: scala', 'parser:document': 'Parser locale: documento intero',
+    manual: 'Aggiunta dal medico', prepared: 'Estrazione preparata', 'parser:lab': 'Lettura automatica: laboratorio', 'parser:exemption': 'Lettura automatica: esenzione',
+    'parser:cda': 'Allegato CDA2', 'parser:icd': 'Lettura automatica: codice ICD', 'parser:section': 'Lettura automatica: sezione', 'parser:scale': 'Lettura automatica: scala', 'parser:document': 'Lettura automatica: documento intero',
 };
 
 function groupTitle(key: string, sources: DossierDraftGroup['sources']): string {
@@ -142,7 +149,7 @@ function groupTitle(key: string, sources: DossierDraftGroup['sources']): string 
 }
 
 function patientLabel(patient: DossierPatient): string {
-    return `${patientDisplayName(patient)} · ${patient.taxCode || 'senza codice fiscale'}${patient.birthDate ? ` · ${patient.birthDate}` : ''}`;
+    return `${patientDisplayName(patient)} · ${patient.taxCode || 'senza codice fiscale'}${patient.birthDate ? ` · ${patient.birthDate.replace(/^(\d{4})-(\d{2})-(\d{2})$/u, '$3/$2/$1')}` : ''}`;
 }
 
 function describeExtraction(record: Pick<DossierRecord, 'extraction'>): string {
@@ -168,7 +175,8 @@ export default function DossierImportPanel({ initialPatientId }: { initialPatien
 }
 
 type FolderOrigin = { declaredTaxCode: string; patientId: string | null; unread: number };
-type DossierEntry = { kind: 'folder'; framed: boolean } | { kind: 'new-patient'; onActiveChange: (active: boolean) => void };
+export type NewPatientSource = 'documents' | 'voice';
+type DossierEntry = { kind: 'folder'; framed: boolean } | { kind: 'new-patient'; source: NewPatientSource; onActiveChange: (active: boolean) => void };
 const FOLDER_ENTRY: DossierEntry = { kind: 'folder', framed: true };
 const EMBEDDED_FOLDER_ENTRY: DossierEntry = { kind: 'folder', framed: false };
 
@@ -198,10 +206,10 @@ export function DossierFolderReview({ initialPatientId }: { initialPatientId: st
     return <ActiveDossierImport key={user.id} initialPatientId={initialPatientId} entry={EMBEDDED_FOLDER_ENTRY} />;
 }
 
-export function DossierNewPatientImport({ onActiveChange }: { onActiveChange: (active: boolean) => void }) {
+export function DossierNewPatientImport({ source, onActiveChange }: { source: NewPatientSource; onActiveChange: (active: boolean) => void }) {
     const { isAuthenticated, isLocked, user, authRecoveryState } = useSecurity();
     if (!isAuthenticated || isLocked || !user?.id || authRecoveryState !== 'ready') return null;
-    return <ActiveDossierImport key={user.id} initialPatientId={null} entry={{ kind: 'new-patient', onActiveChange }} />;
+    return <ActiveDossierImport key={user.id} initialPatientId={null} entry={{ kind: 'new-patient', source, onActiveChange }} />;
 }
 
 function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: string | null; entry: DossierEntry }) {
@@ -223,7 +231,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
     const [confirmedUncertain, setConfirmedUncertain] = useState<Record<string, Record<string, string[]>>>({});
     const [confirmedUnverified, setConfirmedUnverified] = useState<Record<string, Record<string, true>>>({});
     const [outcomes, setOutcomes] = useState<Record<string, DossierAcquireOutcome>>({});
-    const [measured, setMeasured] = useState<Record<string, { original: number; artifact: number }>>({});
+    const [known, setKnown] = useState<Record<string, ReadonlySet<string>>>({});
     // Creazione di una scheda da un documento del gruppo: una sola alla volta, nessun dato nell'URL o nello storage.
     const [creating, setCreating] = useState<{ groupKey: string; sourceKey: string } | null>(null);
     const [dossierPatientId, setDossierPatientId] = useState(initialPatientId ?? '');
@@ -293,10 +301,37 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         if (lastSelection.current) await readFiles(lastSelection.current, parsed.value, lastOrigin.current);
     };
 
-    const retireNewPatientDossier = () => {
-        if (!newPatient) return;
-        setView(null);
-        setDossierPatientId('');
+    const prepareDestinations = useCallback(async (next: DossierDraftGroup[], op: ReturnType<typeof operation>, origin?: FolderOrigin) => {
+        const listed = await ports.listPatients(op.signal);
+        const destinations = new Set(next.map((group) => origin?.patientId ?? dossierGroupDestination(group, listed, undefined)).filter(Boolean));
+        const learned = await Promise.all([...destinations].map(async (id) => [id, await dossierImportedShas(ports, id, op.signal)] as const));
+        if (!op.isCurrent()) throw new DossierAbortedError();
+        const start = newPatient && newPatientDossierStart(next, listed);
+        return () => {
+            if (!op.isCurrent()) return;
+            setPatients(listed); setKnown(Object.fromEntries(learned));
+            if (newPatient && start) {
+                setCreating(start.kind === 'create' ? { groupKey: start.groupKey, sourceKey: start.sourceKey } : null);
+                newPatient.onActiveChange(start.kind === 'create' || newPatient.source === 'voice');
+            }
+        };
+    }, [newPatient, ports]);
+
+    const prepareFirstVisit = async (file: File) => {
+        const op = operation();
+        const files: DossierInputFile[] = [{ ...inputFile(file), origin: 'visit-transcript' }];
+        const next = await buildDossierInventory(ports, files, op);
+        const source = next[0]?.sources[0];
+        if (source?.status !== 'ready' || !source.text?.trim()) throw new Error('visit-transcript');
+        const accept = await prepareDestinations(next, op);
+        return () => {
+            if (!op.isCurrent()) return;
+            lastSelection.current = files;
+            lastOrigin.current = undefined;
+            setNotice(null); setGroups(next); setBackupChoice({ kind: 'pending' });
+            setFolderUnread(0); setLinks({}); setBatchSelection(current => current + 1);
+            accept();
+        };
     };
 
     const readFiles = useCallback(async (files: readonly DossierInputFile[], extraction: PreparedExtraction | null, origin?: FolderOrigin): Promise<boolean> => {
@@ -304,8 +339,8 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         lastSelection.current = files;
         lastOrigin.current = origin;
         const op = operation();
-        if (newPatient) { setView(null); setDossierPatientId(''); }
-        setGroups([]); setOutcomes({}); setMeasured({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({});
+        if (newPatient) { setView(null); setDossierPatientId(''); setCreating(null); }
+        setGroups([]); setKnown({}); setOutcomes({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({});
         setBusy(`Lettura locale di ${formatCountLabel(files.length, 'file', 'file')}…`);
         try {
             const next = await buildDossierInventory(ports, files, { ...op, prepared: extraction,
@@ -318,20 +353,15 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
             setLinks(origin?.patientId ? Object.fromEntries(next.map((group) => [group.key, origin.patientId!])) : {});
             setFolderUnread(origin?.unread ?? 0);
             if (origin?.unread) setNotice(fseUnreadNotice(origin.unread));
-            if (newPatient) {
-                const known = await ports.listPatients(op.signal);
-                if (!op.isCurrent()) return false;
-                setPatients(known);
-                const start = newPatientDossierStart(next, known);
-                setCreating(start.kind === 'create' ? { groupKey: start.groupKey, sourceKey: start.sourceKey } : null);
-                newPatient.onActiveChange(start.kind === 'create');
-            }
+            const accept = await prepareDestinations(next, op, origin);
+            if (!op.isCurrent()) return false;
+            accept();
             return true;
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierAbortedError ? error.message : 'Lettura della cartella non riuscita.');
             return false;
         } finally { if (op.isCurrent()) setBusy(null); }
-    }, [newPatient, operation, ports]);
+    }, [newPatient, operation, ports, prepareDestinations]);
 
     const readFseFolder = (reading: FseFolderReady, patientId: string | null) => {
         setBackupChoice({ kind: 'pending' });
@@ -350,8 +380,8 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         operation();
         lastSelection.current = null;
         setBatchSelection(current => current + 1);
-        setGroups([]); setCreating(null); setOutcomes({}); setMeasured({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({}); setLinks({});
-        retireNewPatientDossier();
+        setGroups([]); setCreating(null); setOutcomes({}); setNotice(null); setConfirmations({}); setConfirmedUncertain({}); setConfirmedUnverified({}); setLinks({});
+        setView(null); setDossierPatientId('');
         newPatient?.onActiveChange(false);
     };
 
@@ -386,33 +416,24 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         setGroups((current) => current.map((group) => group.key !== groupKey ? group : { ...group, sources: group.sources.map((source) =>
             source.key !== sourceKey || source.admission || (source.status !== 'ready' && source.status !== 'excluded') ? source
                 : { ...source, status: excluded ? 'excluded' : 'ready' }) }));
-        setConfirmedUncertain((current) => {
-            if (!current[groupKey]?.[sourceKey]) return current;
-            const nextGroup = { ...current[groupKey] };
-            delete nextGroup[sourceKey];
-            return { ...current, [groupKey]: nextGroup };
-        });
-        setSourceUnverifiedConfirmed(groupKey, sourceKey, false);
+        setSourceConfirmed(setConfirmedUncertain, groupKey, sourceKey, null);
+        setSourceConfirmed(setConfirmedUnverified, groupKey, sourceKey, null);
     };
 
-    const setSourceUncertainConfirmed = (groupKey: string, sourceKey: string, codes: readonly string[], checked: boolean) => {
-        setConfirmedUncertain((current) => {
-            const nextGroup = { ...(current[groupKey] ?? {}) };
-            if (checked) nextGroup[sourceKey] = [...codes];
-            else delete nextGroup[sourceKey];
-            return { ...current, [groupKey]: nextGroup };
+    const setSourceConfirmed = <T,>(setter: Dispatch<SetStateAction<Record<string, Record<string, T>>>>, groupKey: string, sourceKey: string, value: T | null) => {
+        setter((current) => {
+            const rest = { ...current[groupKey] };
+            delete rest[sourceKey];
+            return { ...current, [groupKey]: value === null ? rest : { ...rest, [sourceKey]: value } };
         });
         setConfirmations((current) => ({ ...current, [groupKey]: false }));
     };
 
-    const setSourceUnverifiedConfirmed = (groupKey: string, sourceKey: string, checked: boolean) => {
-        setConfirmedUnverified((current) => {
-            const nextGroup = { ...(current[groupKey] ?? {}) };
-            if (checked) nextGroup[sourceKey] = true;
-            else delete nextGroup[sourceKey];
-            return { ...current, [groupKey]: nextGroup };
-        });
+    const relink = (groupKey: string, patientId: string) => {
+        setLinks((current) => ({ ...current, [groupKey]: patientId }));
         setConfirmations((current) => ({ ...current, [groupKey]: false }));
+        setConfirmedUncertain((current) => ({ ...current, [groupKey]: {} }));
+        setConfirmedUnverified((current) => ({ ...current, [groupKey]: {} }));
     };
 
     const withSourceConfirmations = (group: DossierDraftGroup): DossierDraftGroup => {
@@ -428,17 +449,21 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         };
     };
 
+    const learnKnown = async (patientId: string) => {
+        if (!patientId) return;
+        try {
+            const shas = await dossierImportedShas(ports, patientId, db.getSessionReadSignal());
+            setKnown((current) => ({ ...current, [patientId]: shas }));
+        } catch (error) { setNotice(error instanceof DossierAbortedError ? error.message : 'Documenti della scheda non leggibili: i già presenti non sono segnalati.'); }
+    };
+
     const acquire = async (group: DossierDraftGroup, patientId: string) => {
         if (!patientId || backupProposed) return;
         const op = operation();
         setBusy('Salvataggio e rilettura degli originali…');
         try {
             await acquireDossierGroup(ports, { group, patientId, confirmed: confirmations[group.key] === true, ...op,
-                onProgress: (outcome) => {
-                    if (!op.isCurrent()) return;
-                    setOutcomes((current) => ({ ...current, [outcome.key]: outcome }));
-                    if ((outcome.status === 'stored') && outcome.measured) setMeasured((current) => ({ ...current, [outcome.key]: outcome.measured! }));
-                } });
+                onProgress: (outcome) => { if (op.isCurrent()) setOutcomes((current) => ({ ...current, [outcome.key]: outcome })); } });
             if (op.isCurrent()) { setDossierPatientId(patientId); await loadDossierAfter(patientId, op); }
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierIdentityBlocked || error instanceof DossierAbortedError ? error.message : 'Acquisizione interrotta. Le fonti già rilette restano salvate; ripeti per completare senza duplicati.');
@@ -452,32 +477,47 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
 
     const deletionAdvice = groups.some((group) => group.declaredTaxCode)
         ? dossierFolderDeletionAdvice(dossierFolderSettlement(groups, outcomes, folderUnread)) : null;
-    const fsePatient = initialPatientId ? patients.find((patient) => patient.id === initialPatientId) ?? null : null;
+    const fsePatient = patients.find((patient) => patient.id === initialPatientId) ?? null;
+    const first = newPatient?.source === 'voice' && groups.length === 1 && !backupProposed ? groups[0] : null;
+    const source = first?.sources[0];
+    const receipt = source && outcomes[source.key];
+    const attached = receipt && 'verified' in receipt && receipt.verified ? receipt.attachmentId : null;
+    const filed = attached || (first && source && known[dossierGroupDestination(first, patients, links[first.key])]?.has(source.sha256));
+    if (first && first.sources.length === 1 && source?.file.origin === 'visit-transcript') {
+        const identity = evaluateDraftGroupIdentity(first, patients, null);
+        if (!identity.blocking && !identity.candidatePatientIds.length && first.key === creating?.groupKey
+            && source.key === creating.sourceKey && dossierCreationCandidates(first).includes(source)) {
+            return <div className={styles.embeddedPanel} data-testid="dossier-import">
+                <article data-testid="dossier-group" data-group={first.key} data-identity={identity.status}>
+                    <ReviewDossierSource group={first} source={source} onCancel={clearSelection} firstVisit />
+                </article>
+            </div>;
+        }
+    }
     const content = (
             <div className={newPatient ? styles.embeddedPanel : styles.panel} data-testid="dossier-import" aria-busy={busy ? 'true' : 'false'}>
                 {newPatient ? groups.length ? <div className={styles.actions}>
-                    <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>Scegli altri documenti</button>
+                    <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={clearSelection}>{filed ? 'Nuova prima visita' : newPatient.source === 'voice' ? 'Torna alla registrazione' : 'Scegli altri documenti'}</button>
                 </div> : <>
-                    <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
-                        if (loneDocumentImage(files)) return false;
-                        setBackupChoice({ kind: 'pending' });
-                        void readFiles(files.map(inputFile), null);
-                        return true;
-                    }} />
-                    {lombardy ? <div className={styles.actions}>
-                        <FseFolderButton patient={null} disabled={Boolean(busy)} onReady={(reading) => readFseFolder(reading, null)} />
+                    <div data-new-patient-source="documents" hidden={newPatient.source !== 'documents'}>
+                        <PatientDocumentCreate onActiveChange={newPatient.onActiveChange} onDocuments={(files) => {
+                            if (loneDocumentImage(files)) return false;
+                            setBackupChoice({ kind: 'pending' });
+                            void readFiles(files.map(inputFile), null);
+                            return true;
+                        }} />
+                        {lombardy ? <div className={styles.actions}>
+                            <FseFolderButton patient={null} disabled={Boolean(busy)} onReady={(reading) => readFseFolder(reading, null)} />
+                        </div> : null}
+                    </div>
+                    {newPatient.source === 'voice' ? <div data-new-patient-source="voice">
+                        <FirstVisitRecorder onSource={prepareFirstVisit} />
                     </div> : null}
-                    <FirstVisitRecorder onSource={(file) => {
-                        setBackupChoice({ kind: 'pending' });
-                        void readFiles([{ ...inputFile(file), origin: 'visit-transcript' }], null);
-                    }} />
                 </>
                 : <section className={styles.section} aria-labelledby={`${ids}-pick`}>
-                    <h2 id={`${ids}-pick`}>1. Scegli la cartella</h2>
-                    <p>MediFlow legge i file su questo Mac, nei propri processi locali. In questa fase non salva nulla e non invia contenuti a servizi esterni.</p>
-                    <p className={styles.muted}>PDF nativi e scansioni, immagini, documenti Office e testo vengono letti; buste firmate .p7m, archivi e messaggi di posta si conservano senza estrarne il contenuto.</p>
+                    <h2 id={`${ids}-pick`}>1. Scegli i documenti</h2>
                     <div className={styles.actions}>
-                        <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => folderInput.current?.click()}>Scegli cartella</button>
+                        <button type="button" className="mf-button-primary" disabled={Boolean(busy)} onClick={() => folderInput.current?.click()}>Scegli cartella</button>
                         <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => filesInput.current?.click()}>Scegli file</button>
                         {lombardy ? <FseFolderButton patient={fsePatient} disabled={Boolean(busy) || (initialPatientId !== null && !fsePatient)}
                             onReady={(reading) => readFseFolder(reading, initialPatientId)} /> : null}
@@ -486,15 +526,14 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                         <input ref={filesInput} type="file" hidden multiple data-testid="dossier-files"
                             onChange={(event) => { const list = event.currentTarget.files; void readSelection(list); event.currentTarget.value = ''; }} />
                     </div>
-                    <p className={styles.muted}>Facoltativo: un’estrazione preparata (file .json della skill di importazione) propone per ogni documento identità, fatti clinici e una sintesi. MediFlow abbina i documenti per impronta dei byte e cerca ogni citazione nel proprio testo: ciò che non trova resta da decidere.</p>
-                    <div className={styles.actions}>
+                    <Disclosure title="Estrazione preparata (.json)"><div className={styles.actions}>
                         <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => preparedInput.current?.click()}>
                             {prepared ? 'Sostituisci estrazione preparata' : 'Carica estrazione preparata'}</button>
                         {prepared ? <button type="button" className="mf-button-secondary" disabled={Boolean(busy)}
                             onClick={() => { setPrepared(null); if (lastSelection.current) void readFiles(lastSelection.current, null, lastOrigin.current); }}>Rimuovi estrazione</button> : null}
                         <input ref={preparedInput} type="file" hidden accept="application/json,.json" data-testid="dossier-prepared"
                             onChange={(event) => { const list = event.currentTarget.files; void loadPrepared(list); event.currentTarget.value = ''; }} />
-                    </div>
+                    </div></Disclosure>
                     {prepared ? <p role="status" data-testid="dossier-prepared-status">Estrazione preparata: {formatCountLabel(prepared.extraction.sources.length, 'documento', 'documenti')}
                         {prepared.extraction.preparedAt ? `, preparata il ${prepared.extraction.preparedAt.slice(0, 10)}` : ''}
                         {prepared.warnings.length ? `; ${formatCountLabel(prepared.warnings.length, 'voce ignorata', 'voci ignorate')}: ${prepared.warnings.slice(0, 3).join(' ')}` : '.'}</p> : null}
@@ -505,11 +544,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                     busy={Boolean(busy)} onBusy={setBusy} onCreated={refreshPatients} />}
                 {groups.length ? (
                     <section className={styles.section} aria-labelledby={`${ids}-groups`}>
-                        <h2 id={`${ids}-groups`}>{newPatient ? 'Collega i documenti alla scheda' : '2. Collega le fonti alle schede'}</h2>
-                        <p className={styles.muted}>Il nome della cartella non sceglie il paziente. Un codice fiscale valido è un indizio, non una prova: conferma tu ogni collegamento.</p>
-                        <div className={styles.actions}>
-                            <button type="button" className="mf-button-secondary" disabled={Boolean(busy)} onClick={() => { void refreshPatients(); }}>Aggiorna elenco schede</button>
-                        </div>
+                        <h2 id={`${ids}-groups`}>{filed ? 'Trascrizione in scheda' : first ? 'Verifica a chi appartiene la trascrizione' : newPatient ? 'Collega i documenti alla scheda' : '2. Collega i documenti alla scheda'}</h2>
                         {backupProposed ? <DossierBackupProposal patients={dossierWritablePatientCount(groups)} disabled={Boolean(busy)} onChoice={setBackupChoice} />
                             : backupChoice.kind === 'made' ? <p role="status" data-testid="dossier-backup-made">Backup creato: {backupChoice.fileName}.</p> : null}
                         {!backupProposed && !creating && <DossierBatchPatients key={batchSelection} proposals={batchProposals}
@@ -520,24 +555,29 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                         {groups.map((group) => {
                             const linked = dossierGroupDestination(group, patients, links[group.key]);
                             const baseIdentity = evaluateDraftGroupIdentity(group, patients, linked || null);
-                            const effectiveGroup = withSourceConfirmations(group);
-                            const identity = evaluateDraftGroupIdentity(effectiveGroup, patients, linked || null);
-                            const baseUncertainByKey = new Map(
-                                (baseIdentity.uncertainDocuments ?? [])
-                                    .filter((doc): doc is typeof doc & { key: string } => Boolean(doc.key))
-                                    .map((doc) => [doc.key, doc]),
-                            );
-                            const activeUncertainKeys = new Set(
-                                (identity.uncertainDocuments ?? [])
-                                    .map((doc) => doc.key)
-                                    .filter((key): key is string => Boolean(key)),
-                            );
+                            const confirmedGroup = withSourceConfirmations(group);
+                            const identity = evaluateDraftGroupIdentity(confirmedGroup, patients, linked || null);
+                            const effectiveGroup = markImportedSources(confirmedGroup, known[linked]);
+                            const baseUncertainByKey = new Map((baseIdentity.uncertainDocuments ?? []).map((doc) => [doc.key, doc]));
+                            const activeUncertainKeys = new Set((identity.uncertainDocuments ?? []).map((doc) => doc.key));
                             const acquirable = effectiveGroup.sources.filter((source) => source.status === 'ready' && !activeUncertainKeys.has(source.key)
                                 && source.unverifiedIdentity !== 'pending').length;
+                            const fresh = effectiveGroup.sources.filter((source) => source.status === 'ready').length;
+                            const knownCount = effectiveGroup.sources.filter((source) => source.status === 'already_imported' || source.status === 'duplicate_in_selection').length;
+                            const match = identity.status === 'matched' ? patients.find((patient) => patient.id === linked) : undefined;
+                            const sole = effectiveGroup.sources.length === 1 && effectiveGroup.sources[0];
+                            const transcript = first === group && match && !identity.blocking && !baseUncertainByKey.size
+                                && sole && !sole.admission && !sole.unverifiedIdentity ? sole : null;
+                            const result = transcript && outcomes[transcript.key];
                             return (
                                 <article key={group.key} className={styles.section} data-testid="dossier-group" data-group={group.key} data-identity={identity.status}>
-                                    <h3><PrivacyBlur>{group.declaredTaxCode ? 'Cartella del Fascicolo' : groupTitle(group.key, group.sources)}</PrivacyBlur> · {formatCountLabel(group.sources.length, 'fonte', 'fonti')}</h3>
-                                    <table className={styles.table} role="table">
+                                    {transcript ? <p data-testid="dossier-source"><PrivacyBlur>{transcript.fileName} · Codice fiscale letto {identity.documentPatientCodes.join(', ')}</PrivacyBlur></p>
+                                        : <h3><PrivacyBlur>{group.declaredTaxCode ? 'Cartella del Fascicolo' : groupTitle(group.key, group.sources)}</PrivacyBlur> · {formatCountLabel(group.sources.length, 'fonte', 'fonti')}</h3>}
+                                    {knownCount && transcript ? <p role="status" data-testid="dossier-known">La stessa trascrizione è già presente nella scheda.</p>
+                                    : knownCount ? <p className={styles.notice} role="alert" data-testid="dossier-known"><strong>ATTENZIONE: stai importando documenti già noti.</strong> {fresh
+                                        ? `${formatCountLabel(knownCount, 'già presente (saltato automaticamente)', 'già presenti (saltati automaticamente)')} · ${formatCountLabel(fresh, 'nuovo selezionato', 'nuovi selezionati')} per l’importazione.`
+                                        : formatCountLabel(knownCount, 'Il documento è già presente in cartella: nulla da importare.', 'Tutti i {count} documenti sono già presenti in cartella: nulla da importare.', { template: true })}</p> : null}
+                                    {transcript && !(result?.status === 'skipped' && result.admission) ? null : <table className={styles.table} role="table">
                                         <caption>Inventario: ogni file selezionato ha uno stato.</caption>
                                         <thead><tr><th scope="col">N.</th><th scope="col">File</th><th scope="col">Lettura</th><th scope="col">Esito</th></tr></thead>
                                         <tbody>{effectiveGroup.sources.map((source, index) => {
@@ -567,23 +607,21 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                         ? <DossierSeparation admission={outcome.admission} disabled />
                                                         : source.admission ? <DossierSeparation key={source.sha256} admission={source.admission} disabled={Boolean(busy)}
                                                             onOpenParent={() => openSeparationParent(source)} onConfirm={lastOrigin.current ? undefined : () => void separateSource(source)} />
-                                                        : outcome ? <strong data-testid="dossier-acquire-outcome">{ACQUIRE_LABEL[outcome.status === 'failed' || outcome.status === 'skipped' ? outcome.reason : outcome.status]}</strong>
-                                                        : source.status === 'duplicate_in_selection' || source.status === 'already_imported' ? ACQUIRE_LABEL[source.status]
-                                                        : source.status === 'unreadable' || source.status === 'unsupported_format' ? ACQUIRE_LABEL[source.status] : null}
-                                                    {measured[source.key] ? <small>Spazio misurato: originale {measured[source.key].original} byte cifrati, testo e artefatto {measured[source.key].artifact} byte cifrati</small> : null}
+                                                        : outcome ? <strong data-testid="dossier-acquire-outcome">{ACQUIRE_LABEL['reason' in outcome ? outcome.reason : outcome.status]}</strong>
+                                                        : ACQUIRE_LABEL[source.status]}
                                                     {isUncertain && uncertainDoc ? <small className={styles.notice} data-testid="dossier-source-uncertain">Codice fiscale incerto (<PrivacyBlur>{uncertainDoc.codes.join(', ')}</PrivacyBlur>): conferma questo documento o escludilo.</small> : null}
                                                     {source.unverifiedIdentity && source.status === 'ready' ? <>
                                                         {source.unverifiedIdentity === 'pending' ? <small className={styles.notice} data-testid="dossier-source-unverified">{DOSSIER_ADMISSION_LABEL.identity_unreadable}</small> : null}
                                                         <label className={styles.consent}>
                                                             <input type="checkbox" checked={source.unverifiedIdentity === 'confirmed'} disabled={!linked || Boolean(busy)}
                                                                 data-testid="dossier-source-confirm-unverified"
-                                                                onChange={(event) => setSourceUnverifiedConfirmed(group.key, source.key, event.currentTarget.checked)} />
+                                                                onChange={(event) => setSourceConfirmed(setConfirmedUnverified, group.key, source.key, event.currentTarget.checked || null)} />
                                                             <span>Appartiene alla scheda scelta</span></label>
                                                     </> : null}
                                                     {uncertainDoc ? <label className={styles.consent}>
                                                         <input type="checkbox" checked={!isUncertain} disabled={!linked || Boolean(busy)}
                                                             data-testid="dossier-source-confirm-uncertain"
-                                                            onChange={(event) => setSourceUncertainConfirmed(group.key, source.key, uncertainDoc.codes, event.currentTarget.checked)} />
+                                                            onChange={(event) => setSourceConfirmed(setConfirmedUncertain, group.key, source.key, event.currentTarget.checked ? [...uncertainDoc.codes] : null)} />
                                                         <span>Conferma questo documento</span></label> : null}
                                                     {!source.admission && (source.status === 'ready' || source.status === 'excluded') ? <label className={styles.consent}>
                                                         <input type="checkbox" checked={source.status === 'excluded'} disabled={Boolean(busy)}
@@ -592,27 +630,30 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 </td>
                                             </tr>;
                                         })}</tbody>
-                                    </table>
+                                    </table>}
                                     {effectiveGroup.sources.some(source => !source.admission) ? <>
-                                    <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
-                                        {identity.message}
+                                    {transcript && filed ? null : <p className={identity.blocking ? styles.notice : undefined} data-testid="dossier-identity" role={identity.blocking ? 'alert' : undefined}>
+                                        {transcript ? 'Il codice fiscale coincide con una scheda esistente. Controlla anche il nome e la data di nascita.' : identity.message}
                                         {identity.missingPhysicianTaxCode ? <> <Link href="/settings/profilo" data-testid="dossier-profile-link">Apri Profilo</Link></> : null}
-                                    </p>
-                                    <div className={styles.fileLabel}>
-                                        <label htmlFor={`${ids}-${group.key}-patient`}>Scheda di destinazione</label>
-                                        <select id={`${ids}-${group.key}-patient`} value={linked} disabled={Boolean(busy)}
-                                            onChange={(event) => {
-                                                const value = event.currentTarget.value;
-                                                setBatchRevision(revision => revision + 1);
-                                                setLinks((current) => ({ ...current, [group.key]: value }));
-                                                setConfirmations((current) => ({ ...current, [group.key]: false }));
-                                                setConfirmedUncertain((current) => ({ ...current, [group.key]: {} }));
-                                                setConfirmedUnverified((current) => ({ ...current, [group.key]: {} }));
-                                            }}>
-                                            <option value="">Scegli una scheda</option>
-                                            {patients.map((patient) => <option key={patient.id} value={patient.id}>{patientLabel(patient)}</option>)}
-                                        </select>
-                                    </div>
+                                    </p>}
+                                    {match ? <p role="status" data-testid="dossier-patient-match">{transcript ? 'Scheda di destinazione · ' : 'Scheda già presente trovata: '}<PrivacyBlur>{patientLabel(match)}</PrivacyBlur></p> : null}
+                                    {first && identity.candidatePatientIds.length ? null : <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed} linked={Boolean(linked)}
+                                        creating={dossierCreationSource(creating, group.key, backupProposed)}
+                                        onStart={(sourceKey) => setCreating({ groupKey: group.key, sourceKey })}
+                                        onCancel={() => setCreating(null)}
+                                        onCreated={async (patientId) => {
+                                            await refreshPatients();
+                                            relink(group.key, patientId);
+                                            setNotice('Scheda creata dal documento. Conferma il collegamento e salva gli originali: il documento già allegato viene riusato, non duplicato.');
+                                        }} />}
+                                    {transcript ? null : <PatientPicker id={`${ids}-${group.key}-patient`} label="Scheda di destinazione" patients={patients} value={linked} disabled={Boolean(busy)}
+                                            onChange={(value) => { void learnKnown(value); setBatchRevision(revision => revision + 1); relink(group.key, value); }} />}
+                                    {result && <p role="status" data-testid="dossier-acquire-outcome">{attached
+                                        ? result.status === 'stored' ? 'Trascrizione allegata e verificata.' : 'Trascrizione già presente e verificata.'
+                                        : ACQUIRE_LABEL['reason' in result ? result.reason : result.status]}</p>}
+                                    {transcript && filed ? <div className={styles.actions}>
+                                        <Link className="mf-button-primary" href={`/patients/${linked}`}>Apri la scheda</Link>
+                                    </div> : <>
                                     <label className={styles.consent}>
                                         <input type="checkbox" checked={confirmations[group.key] === true} disabled={!linked || identity.blocking || Boolean(busy)}
                                             onChange={(event) => {
@@ -620,24 +661,14 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 setLinks((current) => ({ ...current, [group.key]: linked }));
                                                 setConfirmations((current) => ({ ...current, [group.key]: checked }));
                                             }} />
-                                        <span>Ho controllato le fonti e confermo che appartengono alla scheda scelta.</span>
+                                        <span>{transcript ? 'Confermo che la trascrizione appartiene a questa persona.' : 'Ho controllato le fonti e confermo che appartengono alla scheda scelta.'}</span>
                                     </label>
                                     <div className={styles.actions}>
                                         <button type="button" className="mf-button-primary" disabled={!linked || identity.blocking || !confirmations[group.key] || !acquirable || Boolean(busy) || backupProposed}
-                                            onClick={() => { void acquire(effectiveGroup, linked); }}>Salva {formatCountLabel(acquirable, 'originale', 'originali')} nella scheda</button>
+                                            onClick={() => { void acquire(effectiveGroup, linked); }}>{transcript ? 'Allega la trascrizione alla scheda' : !knownCount ? `Salva ${formatCountLabel(acquirable, 'originale', 'originali')} nella scheda`
+                                                : fresh ? formatCountLabel(acquirable, 'Importa solo 1 nuovo documento', 'Importa solo i {count} nuovi documenti', { template: true }) : 'Nulla da importare'}</button>
                                     </div>
-                                    <NewPatientFromDocument group={group} identityBlocking={identity.blocking} busy={Boolean(busy) || backupProposed}
-                                        creating={dossierCreationSource(creating, group.key, backupProposed)}
-                                        onStart={(sourceKey) => setCreating({ groupKey: group.key, sourceKey })}
-                                        onCancel={() => setCreating(null)}
-                                        onCreated={async (patientId) => {
-                                            await refreshPatients();
-                                            setLinks((current) => ({ ...current, [group.key]: patientId }));
-                                            setConfirmations((current) => ({ ...current, [group.key]: false }));
-                                            setConfirmedUncertain((current) => ({ ...current, [group.key]: {} }));
-                                                setConfirmedUnverified((current) => ({ ...current, [group.key]: {} }));
-                                            setNotice('Scheda creata dal documento. Conferma il collegamento e salva gli originali: il documento già allegato viene riusato, non duplicato.');
-                                        }} />
+                                    </>}
                                     </> : null}
                                 </article>
                             );
@@ -645,18 +676,12 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                         {deletionAdvice ? <p role="status" data-testid="fse-cleanup">{deletionAdvice}</p> : null}
                     </section>
                 ) : null}
-                {newPatient && !view ? null : <section className={styles.section} aria-labelledby={`${ids}-dossier`}>
+                {newPatient && (!view || (first && !attached)) ? null : <section className={styles.section} aria-labelledby={`${ids}-dossier`}>
                     <h2 id={`${ids}-dossier`}>{newPatient ? 'Rivedi i dati clinici' : '3. Rivedi il dossier'}</h2>
-                    {newPatient ? null : <div className={styles.fileLabel}>
-                        <label htmlFor={`${ids}-dossier-patient`}>Scheda</label>
-                        <select id={`${ids}-dossier-patient`} value={dossierPatientId} disabled={Boolean(busy)}
-                            onChange={(event) => { const value = event.currentTarget.value; setDossierPatientId(value); void loadDossier(value); }}>
-                            <option value="">Scegli una scheda</option>
-                            {patients.map((patient) => <option key={patient.id} value={patient.id}>{patientLabel(patient)}</option>)}
-                        </select>
-                    </div>}
+                    {newPatient ? null : <PatientPicker id={`${ids}-dossier-patient`} label="Scheda" patients={patients} value={dossierPatientId} disabled={Boolean(busy)}
+                        onChange={(value) => { setDossierPatientId(value); void loadDossier(value); }} />}
                     {view?.patient.id === dossierPatientId ? <DossierReview key={view.patient.id} view={view} busy={Boolean(busy)} ports={ports} operation={operation} setBusy={setBusy} setNotice={setNotice}
-                        outcomes={outcomes}
+                        outcomes={outcomes} visitId={attached}
                         reload={() => loadDossier(view.patient.id)} /> : null}
                 </section>}
             </div>
@@ -671,17 +696,19 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
 
 type ReviewProps = {
     view: PatientDossier; busy: boolean; ports: ReturnType<typeof createDossierPorts>;
-    outcomes: Readonly<Record<string, DossierAcquireOutcome>>;
+    outcomes: Readonly<Record<string, DossierAcquireOutcome>>; visitId: string | null;
     operation: () => { signal: AbortSignal; isCurrent: () => boolean };
     setBusy: (value: string | null) => void; setNotice: (value: string | null) => void; reload: () => Promise<void>;
 };
 
-function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reload, outcomes }: ReviewProps) {
+function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reload, outcomes, visitId }: ReviewProps) {
     const [results, setResults] = useState<Record<string, DossierApplyResult>>({});
     const [withdrawals, setWithdrawals] = useState<Record<string, DossierAcquisitionReceipt>>({});
     const confirm = useConfirm();
     const [bulkResult, setBulkResult] = useState<DossierBulkResult | null>(null);
     const [includeSummaries, setIncludeSummaries] = useState(false);
+    const selection = visitId ? view.documents.filter(item => item.attachment.id === visitId) : view.documents;
+    if (visitId && !selection.length) return <p role="alert">Non riesco a rileggere la visita. Controlla gli allegati nella scheda.</p>;
     if (!view.documents.length) {
         return <p role="status" data-testid="dossier-empty">Nessun documento acquisito come dossier per questa scheda{view.invalidDocuments ? `; ${view.invalidDocuments} con record non leggibile` : ''}.</p>;
     }
@@ -715,10 +742,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         try {
             const outcome = await retryDossierExtraction(ports, { patientId: view.patient.id, attachmentId: document.attachment.id, expected: document.attachment.currentness!, ...op });
             if (!op.isCurrent()) return;
-            setNotice(outcome === 'extracted' ? 'Testo letto: le nuove proposte sono da decidere; le decisioni precedenti restano.'
-                : outcome === 'failed' ? 'Estrazione ancora non riuscita: il tentativo è registrato, l’originale resta conservato.'
-                    : outcome === 'source_changed' ? 'L’originale riletto non coincide con la fonte registrata: nessuna estrazione.'
-                        : outcome === 'stale' ? 'Il documento è cambiato: rileggi il dossier.' : 'Questo documento non si può estrarre di nuovo.');
+            setNotice(RETRY_NOTICE[outcome] ?? 'Questo documento non si può estrarre di nuovo.');
             await reload();
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierAbortedError || error instanceof DossierAdmissionBlocked ? error.message : 'Nuova estrazione interrotta.');
@@ -774,7 +798,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         return transient?.status === 'stored' || transient?.status === 'reused'
             ? { state: 'read', receipt: transient.acquisition ?? null } : stored;
     };
-    const documents = view.documents.map(document => {
+    const documents = selection.map(document => {
         const acquisition = receiptRead(document);
         const coverage = dossierReviewCoverage(document, acquisition?.state === 'read' ? acquisition.receipt : null, acquisition?.state === 'failed');
         return { document, acquisition, coverage };
@@ -782,13 +806,13 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
     const receipt = buildDossierReceipt(documents.map(({ document, coverage }) => ({ ...document, coverage })), new Date());
     const receiptUrl = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(receipt, null, 2))}`;
     const complete = documents.filter(({ coverage }) => coverage.complete).length;
-    const withPrepared = view.documents.some((document) => document.record.facts.some((fact) => fact.origin === 'prepared'));
+    const withPrepared = !visitId && selection.some((document) => document.record.facts.some((fact) => fact.origin === 'prepared'));
     return <>
         {withPrepared ? <div className={styles.section} data-testid="dossier-bulk-panel">
-            <p className={styles.muted}>Per i documenti con estrazione preparata: accetta e scrive le proposte la cui citazione si ritrova nel documento e la voce di diario con il documento intero. Mette da parte doppioni e altre letture automatiche, che restano nell’elenco con il motivo. Le voci con un codice ICD-11 proposto, le sintesi, i conflitti, le negazioni e le citazioni non trovate si decidono nel documento.</p>
+            <p className={styles.muted}>Accetta e scrive le proposte dell’estrazione preparata la cui citazione si ritrova nel documento. Codici ICD-11 proposti, sintesi, conflitti, negazioni e citazioni non trovate restano da decidere nel documento.</p>
             <label className={styles.consent}>
                 <input type="checkbox" checked={includeSummaries} disabled={busy} data-testid="dossier-bulk-summaries" onChange={(event) => setIncludeSummaries(event.currentTarget.checked)} />
-                <span>Ho letto le sintesi dei documenti e accetto anche quelle: sono testo riassunto, non verificabile parola per parola. La sintesi prende il posto della voce con il documento intero e il residuo si considera rivisto solo se le pagine lette coincidono.</span>
+                <span>Ho letto le sintesi e accetto anche quelle: sono testo riassunto, non verificabile parola per parola, e prendono il posto della voce con il documento intero.</span>
             </label>
             <div className={styles.actions}>
                 <button type="button" className="mf-button-primary" disabled={busy || complete === view.documents.length} data-testid="dossier-bulk" onClick={() => { void bulk(); }}>Accetta il verificato e applica</button>
@@ -798,14 +822,16 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
             {formatCountLabel(bulkResult.accepted, 'proposta accettata', 'proposte accettate')}, {formatCountLabel(bulkResult.alreadyPresent, 'già presente', 'già presenti')}, {formatCountLabel(bulkResult.superseded + bulkResult.setAside, 'messa da parte', 'messe da parte')}; {formatCountLabel(bulkResult.leftPending, 'resta da decidere', 'restano da decidere')}.
             {' '}{formatCountLabel(bulkResult.applied.reduce((sum, item) => sum + item.outcomes.filter((entry) => entry.outcome === 'applied' || entry.outcome === 'already_present').length, 0), 'scrittura confermata', 'scritture confermate')}
             {bulkResult.applied.some((item) => item.partial) ? '; alcune applicazioni sono parziali: controlla i documenti segnati.' : '.'}</p> : null}
-        <p data-testid="dossier-summary"><strong>{complete} di {formatCountLabel(view.documents.length, 'documento', 'documenti')} completi.</strong> Un documento è completo solo con originale riletto, testo verificato, ogni proposta decisa, il residuo rivisto e le scritture confermate.</p>
-        {view.invalidDocuments ? <p className={styles.notice}>{formatCountLabel(view.invalidDocuments, 'documento ha', 'documenti hanno')} un record dossier non leggibile e non {view.invalidDocuments === 1 ? 'viene' : 'vengono'} modificati.</p> : null}
+        {visitId ? <p data-testid="dossier-summary">{complete ? 'Revisione completata.' : 'Controlla le proposte di questa visita. Puoi decidere quali voci aggiungere alla scheda.'}</p>
+        : <p data-testid="dossier-summary"><strong>{complete} di {formatCountLabel(view.documents.length, 'documento', 'documenti')} completi.</strong> Un documento è completo solo con originale riletto, testo verificato, ogni proposta decisa, il residuo rivisto e le scritture confermate.</p>
+        }
+        {!visitId && view.invalidDocuments ? <p className={styles.notice}>{formatCountLabel(view.invalidDocuments, 'documento ha', 'documenti hanno')} un record dossier non leggibile e non {view.invalidDocuments === 1 ? 'viene' : 'vengono'} modificati.</p> : null}
         {documents.map(({ document, acquisition, coverage }) => <DossierDocument key={`${document.attachment.id}:${document.attachment.currentness?.revision ?? 0}:${document.attachment.currentness?.freshnessEpoch ?? 0}`} document={document} view={view} busy={busy}
             result={results[document.attachment.id]} onSave={(change) => save(document, change)} onApply={() => apply(document)} onRetry={() => retry(document)}
             acquisition={acquisition} coverage={coverage} ports={ports} onWithdraw={itemId => { void withdraw(document, itemId); }} onReload={() => { void reload(); }} />)}
         <details className={styles.disclosure}>
-            <summary>Ricevuta aggregata del dossier</summary>
-            <p className={styles.muted}>Solo conteggi: nessun nome, testo, codice o identificativo. Gli spazi misurati riguardano gli originali salvati in questa sessione.</p>
+            <summary>Riepilogo numerico del dossier</summary>
+            <p className={styles.muted}>Solo conteggi, senza nomi né testi.</p>
             <dl data-testid="dossier-receipt">
                 <dt>Fonti</dt><dd>{receipt.sources}</dd><dt>Originali riletti identici</dt><dd>{receipt.preservedVerified}</dd>
                 <dt>Testo estratto</dt><dd>{receipt.extracted}</dd><dt>Estrazione non riuscita</dt><dd>{receipt.extractionFailed}</dd>
@@ -839,7 +865,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
     const visibleFact = (fact: DossierFact) => dossierFactVisible(fact, handledSections);
     const written = (fact: DossierFact) => { const outcome = latestAppliedOutcome(record, fact.factId)?.outcome; return outcome === 'applied' || outcome === 'already_present'; };
     const updateFact = (factId: string, change: (fact: DossierFact) => DossierFact) =>
-        setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? change(fact) : fact) }));
+        setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? invalidateTherapyEdit(fact, change(fact)) : fact) }));
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
     const cdaReferences = dossierCdaReferences(record.cda, record.extraction.stepMap);
     const supported = (fact: DossierFact) => cdaFactIsSupported(fact, record.cda, document.textVerified ? document.text : null,
@@ -885,16 +911,16 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
         <article className={styles.section} data-testid="dossier-document" data-complete={coverage.complete ? 'true' : 'false'}>
             <h3><PrivacyBlur>{record.source.fileName}</PrivacyBlur> · {record.documentDate ? record.documentDate.value : 'data non indicata'}
                 {record.classification !== 'unknown' ? ` · ${documentClassLabel(record.classification)}` : ''}</h3>
-            <p className={styles.muted}>{describeExtraction(record)} · originale {record.preservation.state === 'verified' ? 'riletto identico' : record.preservation.state === 'mismatch' ? 'diverso alla rilettura' : 'da rileggere'}
+            <p className={styles.muted}>{describeExtraction(record)} · originale {PRESERVATION_LABEL[record.preservation.state] ?? 'da rileggere'}
                 {record.preservation.reusedExisting ? ' · già presente in MediFlow' : ''}</p>
             {record.separation ? <p className={styles.muted}>Separazione confermata · pagine {record.separation.parentPages.join(', ')} del documento iniziale</p> : null}
             {record.identity.verification === 'physician' ? <p className={styles.notice} data-testid="dossier-identity-unverified">Identità confermata da te, non verificata da MediFlow.</p> : null}
             <DossierAcquisitionReview document={document} ports={ports} read={acquisition} busy={busy || dirty} onWithdraw={onWithdraw} onReload={onReload} />
             {coverage.gaps.length ? <ul data-testid="dossier-gaps">{coverage.gaps.map((gap) => <li key={gap}>{DOSSIER_GAP_LABELS[gap]}</li>)}</ul>
                 : coverage.complete ? <p data-testid="dossier-gaps"><strong>Completo.</strong></p> : null}
-            <p className={styles.muted} data-testid="dossier-storage">{record.storage
+            <Disclosure title="Dettagli tecnici"><p className={styles.muted} data-testid="dossier-storage">{record.storage
                 ? `Originale cifrato: ${record.storage.originalCiphertextChars} caratteri, misurati all’acquisizione.` : 'Originale già presente in MediFlow: spazio non misurato da questo flusso.'}
-                {document.artifactCiphertextChars !== null ? ` Artefatto cifrato: ${document.artifactCiphertextChars} caratteri.` : ' Artefatto non misurato.'}</p>
+                {document.artifactCiphertextChars !== null ? ` Artefatto cifrato: ${document.artifactCiphertextChars} caratteri.` : ' Artefatto non misurato.'}</p></Disclosure>
             {record.pendingWrites?.length ? <p className={styles.notice} role="status">{formatCountLabel(record.pendingWrites.length, 'scrittura ha', 'scritture hanno')} esito da verificare: applica di nuovo per rileggerle, senza duplicare.</p> : null}
             {record.extraction.state === 'failed' ? <div className={styles.actions}>
                 <span>{record.extractionAttempts?.length ? formatCountLabel(record.extractionAttempts.length, 'tentativo registrato', 'tentativi registrati') : ''}</span>
@@ -912,13 +938,13 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                 <thead><tr><th scope="col">Tipo</th><th scope="col">Contenuto</th><th scope="col">Confronto</th><th scope="col">Decisione</th></tr></thead>
                 <tbody>{draft.facts.filter(visibleFact).map((fact) => {
                     const assessment = view.assessments.get(dossierFactRef(document.attachment.id, fact.factId));
-                    const blockers = dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes });
+                    const blockers = dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes, askPhysician: ['startDate'] });
+                    const missingStart = fact.kind === 'therapy' && !fact.values.startDate;
+                    const confirmedUnknown = missingStart && !fact.decidedBy && fact.values.status === 'active' && !fact.values.endDate && fact.values.confirmedWithoutStartOn;
+                    if (missingStart && !confirmedUnknown) blockers.push('Indica l’inizio o conferma che la terapia è in corso con inizio non noto.');
                     const proposedCode = fact.kind === 'diagnosis' ? fact.values.proposedCode : undefined;
-                    const { documentCode, documentSystem } = fact.values;
                     const selectedDocumentCode = fact.values.codeSelection === 'document';
-                    const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({
-                        ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection },
-                    }));
+                    const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({ ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection } }));
                     const applied = latestAppliedOutcome(record, fact.factId);
                     const locked = written(fact) || busy || acquisition?.state === 'failed' && Boolean(fact.cdaEvidence)
                         || Boolean(record.pendingWrites?.some((claim) => claim.factId === fact.factId));
@@ -926,50 +952,49 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const sourceIsCurrent = supported(fact);
                     const documentDate = sourceIsCurrent ? fact.cdaEvidence?.documentDate : undefined;
                     const canShowEvidence = verifiedPassage(fact);
+                    const proposal = fact.kind === 'therapy' && fact.values.proposedStartDate;
+                    const changeField = (name: string, value: string) => updateFact(fact.factId, item => name === 'startDate'
+                        ? { ...decideByPhysician(item, item.decision), values: { ...item.values, startDate: value, startDateSource: 'manual', confirmedWithoutStartOn: '' } }
+                        : { ...item, values: { ...item.values, [name]: value } });
+                    const modelOnly = fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending';
                     return <tr key={fact.factId} role="row" data-testid="dossier-fact" data-kind={fact.kind} data-origin={fact.origin} data-decision={fact.decision} data-decided-by={fact.decidedBy}>
                         <td role="cell" data-label="Tipo">{DOSSIER_FACT_KIND_LABELS[fact.kind]}<small className={styles.muted}>{ORIGIN_LABEL[fact.origin] ?? fact.origin}</small></td>
                         <td role="cell" data-label="Contenuto">
-                            {fact.origin === 'prepared' && !fact.cdaEvidence && fact.decision === 'pending' ? <>
-                                <small>Proposta da modello, da verificare sull’originale.</small>
-                                <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
-                                    sourceSha256={record.source.sha256} fileName={document.attachment.name} mediaType={document.attachment.type}
-                                    evidence={acquisitionEvidence({ status: 'review', reason: 'model_only' }, {
-                                        passages: [], initialPage: units.find(unit => unit.kind === 'page' && unit.index === fact.evidence?.unit)?.index,
-                                    })} disabled={busy} label="Apri fonte" />
-                            </> : null}
-                            {evidence ? <small>Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
-                            {fact.cdaEvidence && sourceIsCurrent ? <small data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>
-                                Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
-                            {documentDate && fact.values.date === documentDate.xml.day ?
-                                <small data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
-                            {record.cda && !sourceIsCurrent && !written(fact) ? <small>Serve un riscontro nel PDF e nel CDA2.</small> : null}
-                            {canShowEvidence && <button type="button" className="mf-button-secondary" aria-controls={`${ids}-full-text`}
-                                onClick={() => showEvidence(fact)}>Mostra nel testo</button>}
-                            {fact.values.textSource === 'document' ? <small>Testo: il testo completo del documento, conservato sopra.</small> : null}
-                            {qualifierNotes(fact).map((note) => <small key={note} data-testid="dossier-qualifier">{note}</small>)}
                             {FIELDS[fact.kind].filter((field) => !(field.name === 'text' && fact.values.textSource === 'document')
                                 && !(proposedCode && (field.name === 'code' || field.name === 'system'))).map((field) => <FactField key={field.name} spec={field} value={fact.values[field.name] ?? ''} disabled={locked}
-                                id={`${ids}-${fact.factId}-${field.name}`} onChange={(value) => updateFact(fact.factId, (item) => ({ ...item, values: { ...item.values, [field.name]: value } }))} />)}
-                            {proposedCode ? <>
-                                {documentCode ? <>
-                                    <small>Codice nel documento: {documentCode} · {documentSystem}</small>
-                                    <button type="button" className="mf-button-secondary" disabled={locked || selectedDocumentCode}
-                                        onClick={() => chooseCode(documentCode, documentSystem, 'document')}>Usa il codice del documento</button>
-                                </> : null}
-                                <small>Proposta ICD-11: {proposedCode}{fact.values.proposedTitle ? ` · ${fact.values.proposedTitle}` : ''}</small>
-                                <button type="button" className="mf-button-secondary" disabled={locked || (!selectedDocumentCode && fact.values.code === proposedCode)}
-                                    onClick={() => chooseCode(proposedCode, 'ICD-11')}>Usa il codice proposto</button>
-                                <FactField spec={{ name: 'code', label: 'Codice ICD-11 da registrare' }} value={selectedDocumentCode ? '' : fact.values.code ?? ''} disabled={locked}
-                                    id={`${ids}-${fact.factId}-code`} onChange={(value) => {
-                                        const code = value.trim().toUpperCase();
-                                        chooseCode(code, code ? 'ICD-11' : '');
-                                    }} />
-                                {selectedDocumentCode ? <button type="button" className="mf-button-secondary" disabled={locked}
-                                    onClick={() => chooseCode('')}>Togli il codice</button> : null}
-                            </> : null}
+                                id={`${ids}-${fact.factId}-${field.name}`} onChange={(value) => changeField(field.name, value)} />)}
+                            {proposedCode ? <DossierCodeChoice fact={fact} proposedCode={proposedCode} locked={locked} id={`${ids}-${fact.factId}-code`} chooseCode={chooseCode} /> : null}
                             {fact.negated || fact.origin !== 'manual' ? <label className={styles.consent}>
                                 <input type="checkbox" checked={fact.negated} disabled={locked} onChange={(event) => { const negated = event.currentTarget.checked; updateFact(fact.factId, (item) => ({ ...item, negated })); }} />
                                 <span>Il testo nega questa informazione</span></label> : null}
+                            <div className={styles.factNotes}>
+                                {missingStart && fact.values.status === 'active' && !fact.values.endDate && record.documentDate?.value && !fact.negated ? (
+                                    <label><input type="checkbox" disabled={locked} checked={!!confirmedUnknown}
+                                        onChange={event => {
+                                            const day = event.target.checked ? record.documentDate?.value ?? '' : '';
+                                            updateFact(fact.factId, item => ({ ...decideByPhysician(item, day ? 'accepted' : 'pending'),
+                                                values: { ...item.values, confirmedWithoutStartOn: day } }));
+                                        }} /> Confermo l’assunzione con inizio non noto</label>
+                                ) : null}
+                                {missingStart ? <small className="type-meta">Inizio non indicato{record.documentDate ? ` · Riscontro del ${record.documentDate.value.split('-').reverse().join('/')}` : ''}</small> : null}
+                                {modelOnly ? <small className="type-meta">Proposta da modello, da verificare sull’originale.</small> : null}
+                                {evidence ? <small className="type-meta">Evidenza, unità {evidence.unit}: <PrivacyBlur>{evidence.excerpt}</PrivacyBlur></small> : null}
+                                {proposal ? <small className="type-meta">Data estratta: <PrivacyBlur>{proposal.split('-').reverse().join('/')}</PrivacyBlur></small> : null}
+                                {fact.cdaEvidence && sourceIsCurrent ? <small className="type-meta" data-cda-passage={fact.cdaEvidence.sectionId} data-pdf-step={fact.cdaEvidence.stepId}>Allegato CDA2 · Pagina {fact.cdaEvidence.page}</small> : null}
+                                {documentDate && fact.values.date === documentDate.xml.day ? <small className="type-meta" data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
+                                {record.cda && !sourceIsCurrent && !written(fact) ? <small className="type-meta">Serve un riscontro nel PDF e nel CDA2.</small> : null}
+                                {fact.values.textSource === 'document' ? <small className="type-meta">Testo: il testo completo del documento, conservato sopra.</small> : null}
+                                {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier">{note}</small>)}
+                            </div>
+                            <div className={styles.factActions}>
+                                {modelOnly ? <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
+                                    sourceSha256={record.source.sha256} fileName={document.attachment.name} mediaType={document.attachment.type}
+                                    evidence={acquisitionEvidence({ status: 'review', reason: 'model_only' }, {
+                                        passages: [], initialPage: units.find(unit => unit.kind === 'page' && unit.index === fact.evidence?.unit)?.index,
+                                    })} disabled={busy} label="Apri fonte" /> : null}
+                                {canShowEvidence ? <button type="button" className="mf-button-text" aria-controls={`${ids}-full-text`}
+                                    onClick={() => showEvidence(fact)}>Mostra nel testo</button> : null}
+                            </div>
                             {fact.decision === 'accepted' && blockers.length ? <ul>{blockers.map((item) => <li key={item}>{item}</li>)}</ul> : null}
                         </td>
                         <td role="cell" data-label="Confronto">{assessment ? <><strong>{ASSESSMENT_LABEL[assessment.status]}</strong><small>{assessment.detail}</small></> : null}
@@ -1021,27 +1046,43 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                 : result ? <p role="status" data-testid="dossier-apply-result" className={result.partial ? styles.notice : undefined}>
                 {result.partial ? 'Applicazione parziale: ' : 'Applicazione completata: '}
                 {formatCountLabel(result.outcomes.filter((entry) => entry.outcome === 'applied' || entry.outcome === 'already_present').length, 'scrittura confermata', 'scritture confermate')} su {formatCountLabel(result.outcomes.length, 'tentata', 'tentate')}
-                {result.stopped ? `; interrotta (${result.stopped === 'stale' ? 'documento cambiato' : result.stopped === 'identity' ? 'identità da risolvere' : result.stopped === 'registry' ? 'registro non aggiornato' : 'sessione'}). Riprendi: le scritture confermate non vengono ripetute.` : '.'}
+                {result.stopped ? `; interrotta (${STOPPED_LABEL[result.stopped] ?? 'sessione'}). Riprendi: le scritture confermate non vengono ripetute.` : '.'}
             </p> : null}
         </article>
     );
 }
 
 /** Nuova scheda da un documento PDF del gruppo, con il comando documentale esistente (stage, revisione, PIN). */
-function NewPatientFromDocument({ group, identityBlocking, busy, creating, onStart, onCancel, onCreated }: {
-    group: DossierDraftGroup; identityBlocking: boolean; busy: boolean; creating: string | null;
+function NewPatientFromDocument({ group, identityBlocking, busy, linked, creating, onStart, onCancel, onCreated }: {
+    group: DossierDraftGroup; identityBlocking: boolean; busy: boolean; linked: boolean; creating: string | null;
     onStart: (sourceKey: string) => void; onCancel: () => void; onCreated: (patientId: string) => Promise<void>;
 }) {
     const ids = useId();
     const candidates = dossierCreationCandidates(group);
     const [choice, setChoice] = useState(candidates[0]?.key ?? '');
+    if (identityBlocking || !candidates.length) return null;
+    if (!creating) {
+        return <div className={styles.actions} data-testid="dossier-new-patient">
+            {linked ? null : <strong>Nessuna scheda trovata per questo paziente.</strong>}
+            <label htmlFor={`${ids}-source`}>Documento da cui creare la scheda</label>
+            <select id={`${ids}-source`} value={choice} disabled={busy} onChange={(event) => setChoice(event.currentTarget.value)}>
+                {candidates.map((item) => <option key={item.key} value={item.key}>{item.fileName}</option>)}
+            </select>
+            <button type="button" className="mf-button-secondary" disabled={busy || !choice} onClick={() => onStart(choice)}>Crea nuova scheda</button>
+        </div>;
+    }
+    const source = group.sources.find(item => item.key === creating);
+    return source && <ReviewDossierSource key={source.key} group={group} source={source} onCancel={onCancel} onCreated={onCreated} />;
+}
+
+function ReviewDossierSource({ group, source, onCancel, onCreated }: {
+    group: DossierDraftGroup; source: DossierDraftSource; onCancel: () => void;
+} & ({ firstVisit: true; onCreated?: never } | { firstVisit?: false; onCreated: (patientId: string) => Promise<void> })) {
     const [prepared, setPrepared] = useState<{ key: string; file: File } | { key: string; error: string } | null>(null);
-    const source = group.sources.find((item) => item.key === creating);
-    const preparation = prepared?.key === creating ? prepared : null;
+    const preparation = prepared?.key === source.key ? prepared : null;
     const file = preparation && 'file' in preparation ? preparation.file : null;
     useEffect(() => {
         let live = true;
-        if (!source) return;
         void readAdmittedDossierDraft(createDossierPorts(), source, db.getSessionReadSignal()).then((bytes) => {
             if (live) setPrepared({ key: source.key, file: new File([new Uint8Array(bytes)], source.fileName, { type: 'application/pdf' }) });
             bytes.fill(0);
@@ -1050,21 +1091,53 @@ function NewPatientFromDocument({ group, identityBlocking, busy, creating, onSta
         });
         return () => { live = false; };
     }, [source]);
-    if (identityBlocking || !candidates.length) return null;
-    if (!creating) {
-        return <div className={styles.actions} data-testid="dossier-new-patient">
-            <label htmlFor={`${ids}-source`}>Nessuna scheda adatta? Crea la scheda da</label>
-            <select id={`${ids}-source`} value={choice} disabled={busy} onChange={(event) => setChoice(event.currentTarget.value)}>
-                {candidates.map((item) => <option key={item.key} value={item.key}>{item.fileName}</option>)}
-            </select>
-            <button type="button" className="mf-button-secondary" disabled={busy || !choice} onClick={() => onStart(choice)}>Crea la scheda da questo documento</button>
-        </div>;
-    }
-    return <div className={styles.section} data-testid="dossier-new-patient">
-        {file && source ? <PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
-            onCreated: ({ patientId }) => { void onCreated(patientId); } }} /> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
-        <div className={styles.actions}><button type="button" className="mf-button-secondary" onClick={onCancel}>Chiudi la creazione</button></div>
+    return <div className={onCreated ? styles.section : undefined} data-testid="dossier-new-patient">
+        {file ? <PatientDocumentCreate dossier={{ file, proposals: groupIdentityProposals(group, source.key),
+            ...(onCreated ? { onCreated: ({ patientId }) => { void onCreated(patientId); } } : { returnToVoice: onCancel }),
+        }} /> : <p role="status">{preparation && 'error' in preparation ? preparation.error : 'Preparazione del documento…'}</p>}
+        {onCreated || !file ? <div className={styles.actions}><button type="button" className="mf-button-secondary" onClick={onCancel}>
+            {onCreated ? 'Chiudi la creazione' : 'Torna alla registrazione'}
+        </button></div> : null}
     </div>;
+}
+
+function pickablePatients(patients: readonly DossierPatient[], query: string, value: string): readonly DossierPatient[] {
+    const words = query.toLocaleLowerCase('it-IT').split(/\s+/u).filter(Boolean);
+    return patients.filter((patient) => patient.id === value || words.every((word) => patientLabel(patient).toLocaleLowerCase('it-IT').includes(word)));
+}
+
+function PatientPicker({ id, label, patients, value, disabled, onChange }: {
+    id: string; label: string; patients: readonly DossierPatient[]; value: string; disabled: boolean; onChange: (value: string) => void;
+}) {
+    const [query, setQuery] = useState('');
+    const shown = pickablePatients(patients, query, value);
+    return <div className={styles.fileLabel}>
+        <label htmlFor={`${id}-search`}>Cerca per cognome, nome o codice fiscale</label>
+        <input id={`${id}-search`} type="search" value={query} disabled={disabled} onChange={(event) => setQuery(event.currentTarget.value)} />
+        <label htmlFor={id}>{label}</label>
+        <select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
+            <option value="">Scegli una scheda</option>
+            {shown.map((patient) => <option key={patient.id} value={patient.id}>{patientLabel(patient)}</option>)}
+        </select>
+    </div>;
+}
+
+function DossierCodeChoice({ fact, proposedCode, locked, id, chooseCode }: {
+    fact: DossierFact; proposedCode: string; locked: boolean; id: string; chooseCode: (code: string, system?: string, codeSelection?: string) => void;
+}) {
+    const [icd11Chosen, setIcd11Chosen] = useState(false);
+    const { code = '', documentCode, documentSystem = '', proposedTitle } = fact.values;
+    const choice = fact.values.codeSelection === 'document' ? 'document' : code || icd11Chosen ? 'icd11' : 'none';
+    const option = (value: typeof choice, label: string, ...picked: Parameters<typeof chooseCode>) => <label className={styles.choice}>
+        <input type="radio" name={`${id}-choice`} checked={choice === value} disabled={locked} onChange={() => { setIcd11Chosen(value === 'icd11'); chooseCode(...picked); }} />
+        <span>{label}</span></label>;
+    return <fieldset className={styles.codeChoice}><legend>Codice da registrare</legend>
+        {documentCode ? option('document', `Codice del documento · ${documentCode} · ${documentSystem}`, documentCode, documentSystem, 'document') : null}
+        {option('icd11', `Proposta ICD-11 · ${proposedCode}${proposedTitle ? ` · ${proposedTitle}` : ''}`, proposedCode, 'ICD-11')}
+        {option('none', 'Nessun codice', '')}
+        <FactField spec={{ name: 'code', label: 'Codice ICD-11 da registrare' }} value={choice === 'icd11' ? code : ''} disabled={locked || choice !== 'icd11'} id={id}
+            onChange={(value) => { const typed = value.trim().toUpperCase(); setIcd11Chosen(true); chooseCode(typed, typed ? 'ICD-11' : ''); }} />
+    </fieldset>;
 }
 
 function FactField({ spec, value, disabled, id, onChange }: { spec: FieldSpec; value: string; disabled: boolean; id: string; onChange: (value: string) => void }) {

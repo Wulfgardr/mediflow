@@ -123,7 +123,7 @@ struct PairedDiaryComposerView: View {
             Label("Confronta prima di salvare", systemImage: "arrow.triangle.branch")
                 .font(.headline)
                 .accessibilityIdentifier("homebase-edit-entry-reconciliation")
-            Text("La tua bozza qui sopra e conservata. Rivedi la voce corrente e correggi la bozza, poi conferma il confronto. Nulla viene salvato da questa conferma.")
+            Text("La tua bozza qui sopra è conservata. Rivedi la voce corrente e correggi la bozza, poi conferma il confronto. Nulla viene salvato da questa conferma.")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             if let latest = model.editingEntryRemoteReview {
@@ -155,7 +155,7 @@ struct PairedDiaryComposerView: View {
                         .font(.footnote)
                 }
                 if latest.deletedAt != nil {
-                    Text("La voce e stata eliminata. La bozza resta disponibile, ma non puo aggiornare questa voce.")
+                    Text("La voce è stata eliminata. La bozza resta disponibile, ma non può aggiornare questa voce.")
                         .foregroundStyle(.secondary)
                 }
                 Button {
@@ -167,7 +167,7 @@ struct PairedDiaryComposerView: View {
                 .disabled(!model.canConfirmEditingEntryReconciliation)
                 .accessibilityIdentifier("homebase-edit-entry-confirm-reconciliation-button")
             } else {
-                Text("Ricarica la voce corrente per confrontarla. Se non e disponibile nella lettura, il salvataggio resta sospeso e la bozza rimane qui.")
+                Text("Ricarica la voce corrente per confrontarla. Se non è disponibile nella lettura, il salvataggio resta sospeso e la bozza rimane qui.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

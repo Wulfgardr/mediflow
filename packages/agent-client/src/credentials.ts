@@ -18,7 +18,7 @@ function credential(value: unknown): value is AgentCredential {
         || typeof item.token !== 'string' || !/^mfa_[A-Za-z0-9_-]{43}$/u.test(item.token) || !Number.isSafeInteger(item.expiresAt)) return false;
     return validOrigin(item.origin);
 }
-function validOrigin(value: string): boolean {
+export function validOrigin(value: string): boolean {
     try {
         const origin = new URL(value);
         return origin.origin === value && origin.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(origin.hostname);
@@ -51,7 +51,8 @@ export function agentPrivateDirectory(value: string): string {
 function privateFile(stat: fs.Stats): boolean {
     return stat.isFile() && stat.nlink === 1 && (process.platform === 'win32' || stat.uid === process.getuid?.() && (stat.mode & 0o7777) === 0o600);
 }
-function savePrivateRecord(directory: string, filename: string, value: AgentCredential | AgentRegistrationCredential): void {
+export function writePrivateFile(directory: string, filename: string, text: string, mode: 'create' | 'replace' = 'replace'): void {
+    if (path.basename(filename) !== filename || filename === '.' || filename === '..') throw unavailable();
     const root = agentPrivateDirectory(directory), destination = path.join(root, filename);
     try {
         const stat = fs.lstatSync(destination);
@@ -62,21 +63,21 @@ function savePrivateRecord(directory: string, filename: string, value: AgentCred
     try {
         const descriptor = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
         owned = true;
-        try { fs.writeFileSync(descriptor, JSON.stringify(value)); fs.fsyncSync(descriptor); }
+        try { fs.writeFileSync(descriptor, text); fs.fsyncSync(descriptor); }
         finally { fs.closeSync(descriptor); }
-        fs.renameSync(temporary, destination); owned = false;
+        if (mode === 'create') fs.linkSync(temporary, destination);
+        else { fs.renameSync(temporary, destination); owned = false; }
     } catch { throw unavailable(); }
     finally { if (owned) fs.unlinkSync(temporary); }
 }
-function readPrivateRecord(directory: string, filename: string): unknown {
-    const file = path.join(agentPrivateDirectory(directory), filename);
+export function readPrivateRecord(file: string, maxBytes = 4096): unknown {
     let descriptor: number;
-    try { descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); }
+    try { descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw unavailable(); }
     try {
         const stat = fs.fstatSync(descriptor);
-        if (!privateFile(stat) || stat.size > 4096) throw unavailable();
-        const value: unknown = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
+        if (!privateFile(stat) || stat.size > maxBytes) throw unavailable();
+        const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(descriptor)));
         if (!value) throw unavailable();
         return value;
     } catch { throw unavailable(); }
@@ -85,22 +86,22 @@ function readPrivateRecord(directory: string, filename: string): unknown {
 
 export function saveAgentCredential(directory: string, value: AgentCredential): void {
     if (!credential(value)) throw unavailable();
-    savePrivateRecord(directory, `${value.agentRef}.json`, value);
+    writePrivateFile(directory, `${value.agentRef}.json`, JSON.stringify(value));
 }
 export function readAgentCredential(directory: string, agentRef: string, now = Date.now()): AgentCredential | null {
     if (!/^[a-f0-9-]{36}$/u.test(agentRef)) throw unavailable();
-    const value = readPrivateRecord(directory, `${agentRef}.json`);
+    const value = readPrivateRecord(path.join(agentPrivateDirectory(directory), `${agentRef}.json`));
     if (value === null) return null;
     if (!credential(value) || value.agentRef !== agentRef) throw unavailable();
     return value.expiresAt > now ? value : null;
 }
 export function saveAgentRegistration(directory: string, value: AgentRegistrationCredential): void {
     if (!registration(value)) throw unavailable();
-    savePrivateRecord(directory, `${value.agentRef}.registration.json`, value);
+    writePrivateFile(directory, `${value.agentRef}.registration.json`, JSON.stringify(value));
 }
 export function readAgentRegistration(directory: string, agentRef: string): AgentRegistrationCredential | null {
     if (!/^[a-f0-9-]{36}$/u.test(agentRef)) throw unavailable();
-    const value = readPrivateRecord(directory, `${agentRef}.registration.json`);
+    const value = readPrivateRecord(path.join(agentPrivateDirectory(directory), `${agentRef}.registration.json`));
     if (value === null) return null;
     if (!registration(value) || value.agentRef !== agentRef) throw unavailable();
     return value;

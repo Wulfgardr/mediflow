@@ -79,13 +79,13 @@ function device(origin, fingerprint, path, { method = 'GET', headers = {}, body 
 }
 
 async function syntheticChart() {
-    const headers = { Authorization: 'Bearer ' + fixture.localApiToken, 'Content-Type': 'application/json' };
-    const ambulatories = await (await fetch(fixture.httpOrigin + '/api/v1/ambulatories', { headers })).json();
+    const ambulatories = await (await fetch(fixture.httpOrigin + '/api/ambulatories', { headers: fixture.webHeaders })).json();
     const ambulatoryId = (ambulatories.find(item => item.isDefault) ?? ambulatories[0]).id;
+    const headers = { ...fixture.webHeaders, Cookie: `${fixture.webHeaders.Cookie}; ambulatory_id=${ambulatoryId}` };
     const id = randomUUID();
-    const created = await fetch(fixture.httpOrigin + '/api/v1/patients', { method: 'POST', headers, body: JSON.stringify({
+    const created = await fetch(fixture.httpOrigin + '/api/patients', { method: 'POST', headers, body: JSON.stringify({
         id, firstName: 'Sintetico', lastName: 'Lancio', taxCode: syntheticTaxCode(id.replaceAll('-', '').slice(0, 13).toUpperCase()),
-        ambulatoryId, notes: 'ENC:c3ludGhldGlj:bGFuY2lhdG9yZQ==', isAdi: false, isArchived: false }) });
+        notes: 'ENC:c3ludGhldGlj:bGFuY2lhdG9yZQ==', isAdi: false }) });
     assert.equal(created.status, 201, await created.clone().text());
     return id;
 }

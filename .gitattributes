@@ -27,6 +27,7 @@ lib/exemption-import-contract.ts text eol=lf
 lib/reference-data/prosthetics-catalog-backup.ts text eol=lf
 lib/reference-data/prosthetics-catalog-contract.ts text eol=lf
 lib/reference-data/prosthetics-import-options.ts text eol=lf
+lib/is-record.ts text eol=lf
 lib/reference-data/prosthetics-snapshot.ts text eol=lf
 lib/attachment-path.ts text eol=lf
 

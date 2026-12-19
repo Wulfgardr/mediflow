@@ -70,7 +70,7 @@ final class PairedPatientsWorkspaceModelPrregTests: XCTestCase {
         XCTAssertEqual(actions.openedURLs, [SissPortalURLs.prescrittivoRegionale])
         XCTAssertEqual(
             actions.openedURLs.first?.absoluteString,
-            "https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard"
+            "https://operatorisiss.servizirl.it/prescrittivoRegionale/"
         )
         let statusMessage = await model.statusMessage
         XCTAssertEqual(statusMessage, "CF copiato. Portale regionale aperto nel browser.")

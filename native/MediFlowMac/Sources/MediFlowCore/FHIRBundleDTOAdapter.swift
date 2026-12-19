@@ -56,7 +56,7 @@ public enum FHIRBundleDTOAdapter {
                     dosage: $0.dosage,
                     motivation: $0.motivation,
                     status: $0.status,
-                    startDate: isoDate($0.startDate),
+                    startDate: $0.startDate.map(isoDate),
                     endDate: $0.endDate.map(isoDate)
                 )
             },
@@ -87,6 +87,9 @@ public enum FHIRBundleDTOAdapter {
     }
 
     public static func encodedBundleData(input: FHIRBundleInput) throws -> Data {
+        guard input.therapies.allSatisfy({ $0.status == "unverified" || $0.startDate != nil }) else {
+            throw EncodingError.invalidValue("startDate", .init(codingPath: [], debugDescription: "Data di inizio della terapia non nota"))
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(FHIRBundleGenerator.generate(input: input))

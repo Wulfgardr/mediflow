@@ -61,7 +61,11 @@ function encounterClass(entry: FhirClinicalEntryInput): string | undefined {
             if (entry.setting === 'home') return 'HH';
             if (entry.setting === 'ambulatory') return 'AMB';
             return undefined;
+        case 'note':
+        case 'scale':
+            return undefined;
     }
+    return undefined;
 }
 
 export function toFhirEncounter(entry: FhirClinicalEntryInput, patientReference: string): Encounter | null {
@@ -103,19 +107,20 @@ export function toFhirObservation(entry: FhirClinicalEntryInput, patientReferenc
 export function toFhirMedicationStatement(therapy: FhirTherapyInput, patientReference: string): MedicationStatement {
     const start = parseClinicalDate(therapy.startDate);
     const end = parseClinicalDate(therapy.endDate);
-    if (!start || (therapy.endDate != null && !end) || (end && end < start)) {
+    const undatedReview = therapy.status === 'unverified' && therapy.startDate === null && therapy.endDate == null;
+    if (!undatedReview && (!start || (therapy.endDate != null && !end) || (end && end < start))) {
         throw new FhirExportPrecheckError('INVALID_DATE', therapy.id, 'therapy');
     }
     return {
         resourceType: "MedicationStatement",
         id: toFhirId(therapy.id, 'medication-statement'),
-        status: therapy.status === 'active' ? 'active' : (therapy.status === 'suspended' ? 'on-hold' : 'completed'),
+        status: ({ active: 'active', unverified: 'unknown', suspended: 'on-hold', completed: 'completed' } as const)[therapy.status],
         medicationCodeableConcept: {
             text: therapy.drugName
         },
         subject: { reference: patientReference },
-        effectivePeriod: {
-            start: start.toISOString(),
+        effectivePeriod: therapy.status === 'unverified' ? undefined : {
+            start: start?.toISOString(),
             end: end?.toISOString()
         },
         dosage: [{

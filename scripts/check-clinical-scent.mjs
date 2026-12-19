@@ -9,7 +9,6 @@ export const surfaces = {
         'app/patients/[id]/page.tsx',
         'app/patients/[id]/modules/page.tsx',
         'components/kree8/areas/incarico-area.tsx',
-        'components/kree8/areas/real-patient-area.tsx',
         'components/patient-synoptic-sheet.tsx',
         'components/patient-clinical-signals.tsx',
     ],
@@ -34,7 +33,6 @@ export const surfaces = {
     Terapie: [
         'components/therapy-manager.tsx',
         'components/drug-autocomplete.tsx',
-        'components/treatment-reasoning-panel.tsx',
     ],
     'Esami e prestazioni': [
         'components/attention-group.tsx',
@@ -47,7 +45,6 @@ export const surfaces = {
         'components/document-viewer.tsx',
         'components/kree8/areas/live-document-review-area.tsx',
         'components/document-insights-panel.tsx',
-        'components/document-decision-review-card.tsx',
         'components/patient-review-queue-summary.tsx',
         'lib/domain/documents/patient-review-queue-summary.ts',
     ],
@@ -76,7 +73,7 @@ const jargon = /\b(?:home[ -]?base|nod[oi]|payload|manifests?|leases?|endpoints?
 const copyFields = new Set(['aria-label', 'aria-description', 'aria-valuetext', 'alt', 'title', 'placeholder', 'label', 'name', 'sub', 'actionLabel', 'age', 'hint', 'detail', 'summary', 'message', 'description', 'meta', 'body', 'action', 'confirmLabel', 'cancelLabel']);
 const exceptions = [
     { file: 'components/therapy-manager.tsx', text: 'ID richiesta ritirato. Una richiesta tardiva su questo ID non può registrare la modifica.', reason: 'Ricevuta dopo il ritiro di una richiesta, verificata da therapy-status-confirmation.spec.ts.' },
-    { file: 'components/dossier-import-panel.tsx', text: 'Facoltativo: un’estrazione preparata (file .json della skill di importazione) propone per ogni documento identità, fatti clinici e una sintesi. MediFlow abbina i documenti per impronta dei byte e cerca ogni citazione nel proprio testo: ciò che non trova resta da decidere.', reason: 'Estensione del file accettato nel passaggio facoltativo di importazione.' },
+    { file: 'components/dossier-import-panel.tsx', text: 'Estrazione preparata (.json)', reason: 'Estensione del file accettato nel passaggio facoltativo di importazione.' },
 ];
 
 export function clinicalCopy(file, source) {

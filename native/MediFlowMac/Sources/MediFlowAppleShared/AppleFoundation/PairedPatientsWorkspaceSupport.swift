@@ -4,9 +4,7 @@ enum PairedPatientsWorkspaceSupport {
     static func diaryRegistration(recordedBy: String?, createdAt: Date?, timeZone: TimeZone = .current) -> String {
         var text = "Registrata"
         if let author = cleanedPatientWorkspaceValue(recordedBy),
-           !CryptoService.isCiphertext(author),
-           author != "[LOCKED DATA]",
-           author != "Contenuto cifrato non leggibile con la chiave di questa sessione." {
+           !PatientFieldCrypto.isLocked(author, masterKey: nil) {
             text += " da \(author)"
         }
         if let createdAt {
@@ -153,7 +151,10 @@ enum PairedPatientsWorkspaceSupport {
     private static let therapyDayFormatter = ClinicalDatePresentation.numericDay
 
     static func therapyDateLine(for therapy: HomeBaseTherapySummary) -> String {
-        let start = therapyDayFormatter.string(from: therapy.startDate)
+        guard let date = therapy.startDate else {
+            return therapy.endDate.map { "Inizio non noto · Fine \(therapyDayFormatter.string(from: $0))" } ?? "Inizio non noto"
+        }
+        let start = therapyDayFormatter.string(from: date)
         guard let endDate = therapy.endDate else { return "Dal \(start)" }
         return "Dal \(start) al \(therapyDayFormatter.string(from: endDate))"
     }

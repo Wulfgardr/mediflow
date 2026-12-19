@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import {
@@ -39,6 +40,16 @@ function installFetchMock(responder: (call: FetchCall) => unknown) {
 }
 
 describe('locked-field-guard helpers', () => {
+    it('keeps the Swift and Web placeholder lists aligned', async () => {
+        const swift = readFileSync('native/MediFlowMac/Sources/MediFlowCore/PatientFieldCrypto.swift', 'utf8');
+        const list = /lockedPlaceholders: Set<String> = (\[[\s\S]*?\n    \])/u.exec(swift)?.[1];
+        assert.ok(list);
+        const web = Object.entries(await import('./locked-field-guard'))
+            .filter(([name]) => name.endsWith('LOCKED_DATA_PLACEHOLDER'))
+            .map(([, value]) => value);
+        assert.deepEqual(new Set(JSON.parse(list)), new Set(web));
+    });
+
     it('recognizes the placeholder and ENC values', () => {
         assert.equal(isLockedDataPlaceholder(LOCKED_DATA_PLACEHOLDER), true);
         assert.equal(isLockedDataPlaceholder('altro testo'), false);

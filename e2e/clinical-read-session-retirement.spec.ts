@@ -60,14 +60,22 @@ for (const consumer of ['EntryAttachments', 'EntrySurface']) test(`${consumer}: 
     }, await diaryEntrySealer(page));
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    const query: Record<string, string> = consumer === 'EntrySurface' ? { patientId: fixture.patientId, metadata: 'true' } : {};
-    await installGate(page, query);
+    const originalPath = `/api/attachments/${fixture.attachmentId}`;
+    const fileReads: string[] = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (request.method() === 'GET' && (url.pathname === originalPath || (url.pathname === '/api/attachments'
+            && (url.searchParams.get('patientId') !== fixture.patientId || url.searchParams.get('metadata') !== 'true')))) {
+            fileReads.push(url.pathname);
+        }
+    });
+    await installGate(page, { patientId: fixture.patientId, metadata: 'true' });
     const path = `/patients/${fixture.patientId}/modules${consumer === 'EntrySurface' ? '?voce=nuova' : ''}`;
     await openUnlockedDocument(page, path);
     if (consumer === 'EntryAttachments') await openPatientSection(page, 'diario');
     await page.waitForFunction(() => window.clinicalReadGate.captured);
     expect(await page.evaluate(() => window.clinicalReadGate.request)).toEqual({
-        method: 'GET', url: `/api/attachments${consumer === 'EntrySurface' ? `?patientId=${fixture.patientId}&metadata=true` : ''}`,
+        method: 'GET', url: `/api/attachments?patientId=${fixture.patientId}&metadata=true`,
     });
     const locked = page.waitForResponse(response => response.url().endsWith('/api/auth/lock') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Blocca', exact: true }).click();
@@ -101,8 +109,15 @@ for (const consumer of ['EntryAttachments', 'EntrySurface']) test(`${consumer}: 
     } else {
         await expect(page.getByRole('region', { name: 'Documenti recenti', exact: true })).toContainText('fonte-sessione-inventata.txt');
     }
-    const status = await page.evaluate(async id => (await fetch(`/api/attachments/${id}`)).status, fixture.attachmentId);
-    expect(status).toBe(200);
+    expect(fileReads).toEqual([]);
+    if (consumer === 'EntryAttachments') {
+        const original = page.waitForResponse(response => new URL(response.url()).pathname === originalPath && response.request().method() === 'GET');
+        await page.locator('#diario').getByRole('button', { name: /fonte-sessione-inventata/u }).click();
+        expect((await original).status()).toBe(200);
+        expect(fileReads).toEqual([originalPath]);
+    } else {
+        expect(await page.evaluate(async path => (await fetch(path)).status, originalPath)).toBe(200);
+    }
     await test.info().attach('session-read.json', { contentType: 'application/json', body: JSON.stringify(await page.evaluate(() => {
         const gate = window.clinicalReadGate;
         return { request: gate.request, status: gate.status, retired: gate.signal?.aborted, denials: gate.denials };

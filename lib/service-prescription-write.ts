@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
@@ -434,8 +435,6 @@ export function createHostServicePrescriptionInTransaction(tx: ServicePrescripti
 }
 
 export async function updateHostServicePrescription(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
-    const refused = rejectLockedFieldWrite('service_prescriptions', rawBody);
-    if (refused) return refused;
     const parsed = servicePrescriptionUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescription(context, parsed.data, 'host');
@@ -520,6 +519,8 @@ async function updateServicePrescription(
 ): Promise<MutationResponse> {
     const expectedVersion = parsePrescriptionExpectedVersion(body.version);
     if (expectedVersion === null) return badRequest('Version is required');
+    const unread = rejectUnreadFieldWrite('service_prescriptions', body, context.request, context.id);
+    if (unread) return unread;
     const normalized = normalizeServicePrescriptionUpdate(body);
     if (!normalized.ok) return badRequest(normalized.error);
     const authorizeCommit = surface === 'network' ? await prepareNetworkPatientCommitGuard(context as NetworkWriteContext, NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY) : null;
@@ -727,8 +728,6 @@ function createServicePrescriptionItemInTransaction(tx: ServicePrescriptionWrite
 }
 
 export async function updateHostServicePrescriptionItem(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
-    const refused = rejectLockedFieldWrite('service_prescription_items', rawBody);
-    if (refused) return refused;
     const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescriptionItem(context, parsed.data, 'host');
@@ -763,6 +762,8 @@ function isAlreadyAppliedItemEcho(
 async function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload, surface: 'host' | 'network'): Promise<MutationResponse> {
     const expectedVersion = parsePrescriptionExpectedVersion(body.version);
     if (expectedVersion === null) return badRequest('Version is required');
+    const unread = rejectUnreadFieldWrite('service_prescription_items', body, context.request, context.id);
+    if (unread) return unread;
     const normalized = normalizeServicePrescriptionItemUpdate(body);
     if (!normalized.ok) return badRequest(normalized.error);
     const authorizeCommit = surface === 'network' ? await prepareNetworkPatientCommitGuard(context as NetworkWriteContext, NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY) : null;

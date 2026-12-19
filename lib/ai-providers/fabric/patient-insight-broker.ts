@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { previewTimestamp as timestamp } from './preview-fields';
 import { types } from 'node:util';
 import type { PatientInsightHostBoundary, PatientInsightHostResult, PatientInsightProjection } from './patient-insight-host-boundary';
 import { createPatientInsightHostProjectionResolver } from './patient-insight-host-projection';
@@ -41,9 +42,6 @@ function exact(value: unknown, keys: readonly string[]): Record<string, unknown>
         for (const key of keys) { const descriptor = Object.getOwnPropertyDescriptor(value, key); if (!descriptor?.enumerable || !('value' in descriptor)) return null; copy[key] = descriptor.value; }
         return copy;
     } catch { return null; }
-}
-function timestamp(value: unknown): string | null {
-    return typeof value === 'string' && value.length <= 32 && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value ? value : null;
 }
 function currentness(value: unknown): Currentness | null {
     try {

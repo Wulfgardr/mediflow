@@ -66,7 +66,7 @@ export function ChatGptAccountCard({ active, primary = true }: { active: boolean
             <p><strong>Dati sanitari reali.</strong> Collegare l’account, avere un piano a pagamento o superare la demo non autorizza a usarli. Restano necessarie le verifiche tecniche e le autorizzazioni previste per l’uso clinico; questa scheda non le concede.</p>
         </div>
         <div className={styles.actions}>
-            <Link href="/settings/ai/chatgpt" prefetch={false} className={SETTINGS_SECONDARY_BUTTON_CLASS}>Apri prova OpenAI · solo dati demo</Link>
+            <Link href="/settings/ai/chatgpt" prefetch={false} className="mf-button-text">Apri prova OpenAI · solo dati demo</Link>
         </div>
         {locked ? <p>Sblocca MediFlow per gestire il collegamento.</p> : <>
             {status?.notice && <p role="status">{accountNotices[status.notice]}</p>}
@@ -78,9 +78,9 @@ export function ChatGptAccountCard({ active, primary = true }: { active: boolean
                 {allowed('connect') && <button type="button" className={connectActionClass} disabled={busy} onClick={() => run('login/start')}>Collega ChatGPT</button>}
                 {officialLoginUrl && <a className={connectActionClass} href={officialLoginUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Apri accesso ufficiale</a>}
                 {allowed('complete_login') && <button type="button" className={officialLoginUrl ? SETTINGS_SECONDARY_BUTTON_CLASS : connectActionClass} disabled={busy} onClick={() => run('login/complete')}>Verifica accesso</button>}
-                {(allowed('cancel_login') || view.busy === 'login/start') && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy === 'login/cancel'} onClick={() => run('login/cancel')}>Annulla accesso</button>}
-                {allowed('logout') && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy === 'logout'} onClick={() => run('logout')}>Scollega ChatGPT</button>}
-                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => run('status')}>Rileggi stato</button>
+                {(allowed('cancel_login') || view.busy === 'login/start') && <button type="button" className="mf-button-text" disabled={view.busy === 'login/cancel'} onClick={() => run('login/cancel')}>Annulla accesso</button>}
+                {allowed('logout') && <button type="button" className="mf-button-text" disabled={view.busy === 'logout'} onClick={() => run('logout')}>Scollega ChatGPT</button>}
+                <button type="button" className="mf-button-text" disabled={busy} onClick={() => run('status')}>Rileggi stato</button>
             </div>
             {busy && !presentation.operation && view.busy !== 'status' && <p role="status">Lettura in corso…</p>}
             {presentation.showDetails && <details className={styles.disclosure}>
@@ -90,8 +90,8 @@ export function ChatGptAccountCard({ active, primary = true }: { active: boolean
                     <p className={styles.hint}>Modelli e utilizzo si leggono solo su richiesta e vengono nascosti dopo un minuto o quando lo stato cambia. «Rileggi stato» controlla lo stato locale, non aggiorna questi dati.</p>
                     <div className={styles.actions}>
                         {allowed('read_models') && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => run('models')}>{view.modelsObservedAt === null ? 'Mostra modelli' : 'Rileggi modelli'}</button>}
-                        {allowed('read_rate_limits') && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => run('rate-limits')}>Controlla utilizzo</button>}
-                        {allowed('refresh_account') && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => run('read')}>Aggiorna account</button>}
+                        {allowed('read_rate_limits') && <button type="button" className="mf-button-text" disabled={busy} onClick={() => run('rate-limits')}>Controlla utilizzo</button>}
+                        {allowed('refresh_account') && <button type="button" className="mf-button-text" disabled={busy} onClick={() => run('read')}>Aggiorna account</button>}
                     </div>
                     <div data-testid="chatgpt-catalog">
                         <h4>Modelli dell’account · sola consultazione</h4>

@@ -1,9 +1,10 @@
 import type { ClinicalCandidate, UnavailableScale } from '../clinical-entry-matcher';
 import type { VisitDraft } from '../visit-commit-prepare';
+import { readEncryptedList } from '../encrypted-list';
 
 type ItemBase = { id: string; included: boolean; chip?: string; label: string };
 export type DiagnosisItem = ItemBase & { kind: 'diagnosis'; code: string; description: string; canonicalUri: string; datasetSnapshotId: string };
-export type TherapyItem = ItemBase & { kind: 'therapy'; aic: string; drugName: string; atc?: string; packaging?: string; catalogVersion: string; catalogSha256: string; dosage: string };
+export type TherapyItem = ItemBase & { kind: 'therapy'; reported?: boolean; aic: string; drugName: string; atc?: string; packaging?: string; catalogVersion: string; catalogSha256: string; dosage: string };
 export type ExemptionItem = ItemBase & { kind: 'exemption'; code: string; description: string; catalogUpdatedAt: string | null; startDate: string };
 export type ProstheticItem = ItemBase & { kind: 'prosthetic'; code: string; selection: { entryId: string; revision: string }; catalogDescription: string; clinicalReason: string };
 export type SurfaceItem = DiagnosisItem | TherapyItem | ExemptionItem | ProstheticItem;
@@ -69,7 +70,7 @@ export function draftItemsEditState(current: 'pristine' | 'dirty', action: Draft
 }
 
 export type ChipAction = 'add-diagnosis' | 'add-exemption' | 'find-drug' | 'find-prosthetic' | 'find-diagnosis' | 'find-exemption' | 'open-scale' | 'none';
-export type ChipState = 'proposal' | 'negated' | 'suspected' | 'accepted' | 'present' | 'missing';
+export type ChipState = 'proposal' | 'negated' | 'suspected' | 'accepted' | 'present' | 'missing' | 'unreadable';
 export type SurfaceChip = {
     key: string;
     category: ClinicalCandidate['category'];
@@ -83,7 +84,20 @@ export type SurfaceChip = {
     start: number;
     candidates: ClinicalCandidate[];
 };
-export type ExistingRecords = { diagnosisCodes: ReadonlySet<string>; therapyAtc: ReadonlySet<string>; exemptionCodes: ReadonlySet<string> };
+export type ExistingRecords = { diagnosisCodes: ReadonlySet<string> | null; therapyAtc: ReadonlySet<string>; exemptionCodes: ReadonlySet<string> | null };
+
+function codesOf<T>(list: T[] | null, code: (item: T) => string | undefined): ReadonlySet<string> | null {
+    return list && new Set(list.flatMap(item => { const value = code(item); return value ? [value] : []; }));
+}
+
+export function existingRecordsOf(patient: { diagnoses?: unknown; exemptions?: unknown } | undefined,
+    activeTherapies: readonly { atc?: string }[]): ExistingRecords {
+    return {
+        diagnosisCodes: codesOf(readEncryptedList<{ code?: string }>(patient?.diagnoses), diagnosis => diagnosis.code),
+        therapyAtc: new Set(activeTherapies.flatMap(therapy => therapy.atc ? [therapy.atc] : [])),
+        exemptionCodes: codesOf(readEncryptedList<unknown>(patient?.exemptions), code => typeof code === 'string' ? code : undefined),
+    };
+}
 
 const CATEGORY_DESTINATION: Record<ClinicalCandidate['category'], string> = {
     diagnosis: 'Problemi', drug: 'Terapie', exemption: 'Esenzioni', prosthetic: 'Protesica', scale: 'Scale',
@@ -119,19 +133,19 @@ export function projectChips(text: string, matches: { candidates: ClinicalCandid
     for (const candidate of matches.candidates) {
         if (candidate.category === 'prosthetic') continue;
         const key = chipKey(candidate);
-        const present = candidate.category === 'diagnosis' ? existing.diagnosisCodes.has(candidate.code)
-            : candidate.category === 'drug' ? existing.therapyAtc.has(candidate.code)
-                : candidate.category === 'exemption' ? existing.exemptionCodes.has(candidate.code) : false;
+        const known = candidate.category === 'diagnosis' ? existing.diagnosisCodes
+            : candidate.category === 'drug' ? existing.therapyAtc
+                : candidate.category === 'exemption' ? existing.exemptionCodes : new Set<string>();
         const context = mentionState(candidate);
-        const state: ChipState = accepted.has(key) ? 'accepted' : present ? 'present' : context;
+        const state: ChipState = accepted.has(key) ? 'accepted' : !known ? 'unreadable' : known.has(candidate.code) ? 'present' : context;
         const proposal = state === 'proposal';
-        const action: ChipAction = state === 'accepted' || state === 'present' ? 'none'
+        const action: ChipAction = state === 'accepted' || state === 'present' || state === 'unreadable' ? 'none'
             : candidate.category === 'scale' ? 'open-scale'
                 : candidate.category === 'drug' ? 'find-drug'
                     : candidate.category === 'diagnosis' ? proposal ? 'add-diagnosis' : 'find-diagnosis'
                         : proposal ? 'add-exemption' : 'find-exemption';
         const destination = CATEGORY_DESTINATION[candidate.category];
-        const note = state === 'accepted' ? 'nella bozza' : state === 'present' ? 'già nella scheda'
+        const note = state === 'accepted' ? 'nella bozza' : state === 'present' ? 'già nella scheda' : state === 'unreadable' ? 'scheda non leggibile'
             : state === 'negated' ? 'esclusa nel testo' : state === 'suspected' ? 'sospetta nel testo' : `→ ${destination}`;
         const verb = action === 'open-scale' ? 'apri la scala' : action === 'find-drug' ? 'scegli la confezione'
             : action === 'none' ? note : action.startsWith('find') ? 'cerca nel catalogo' : `aggiungi a ${destination}`;
@@ -167,7 +181,7 @@ export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem
             case 'diagnosis':
                 return { id: item.id, kind: item.kind, code: item.code, description: item.description, canonicalUri: item.canonicalUri, datasetSnapshotId: item.datasetSnapshotId };
             case 'therapy':
-                return { id: item.id, kind: item.kind, aic: item.aic, drugName: item.drugName, catalogVersion: item.catalogVersion, catalogSha256: item.catalogSha256, dosage: item.dosage.trim() };
+                return { id: item.id, kind: item.kind, aic: item.aic, drugName: item.drugName, catalogVersion: item.catalogVersion, catalogSha256: item.catalogSha256, dosage: item.dosage.trim(), ...(item.reported ? { reported: true } : {}) };
             case 'exemption':
                 return { id: item.id, kind: item.kind, code: item.code, description: item.description, catalogUpdatedAt: item.catalogUpdatedAt, startDate: item.startDate };
             case 'prosthetic':
@@ -191,7 +205,7 @@ function parseItem(value: unknown): SurfaceItem | null {
             return str(item.code) && str(item.description) && str(item.canonicalUri) && str(item.datasetSnapshotId) ? item as SurfaceItem : null;
         case 'therapy':
             return str(item.aic) && str(item.drugName) && str(item.catalogVersion) && str(item.catalogSha256) && typeof item.dosage === 'string'
-                && (item.atc === undefined || str(item.atc)) && (item.packaging === undefined || str(item.packaging)) ? item as SurfaceItem : null;
+                && (item.reported === undefined || typeof item.reported === 'boolean') && (item.atc === undefined || str(item.atc)) && (item.packaging === undefined || str(item.packaging)) ? item as SurfaceItem : null;
         case 'exemption':
             return str(item.code) && str(item.description) && (item.catalogUpdatedAt === null || str(item.catalogUpdatedAt))
                 && str(item.startDate) && /^\d{4}-\d{2}-\d{2}$/u.test(item.startDate) ? item as SurfaceItem : null;

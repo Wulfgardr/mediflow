@@ -5,6 +5,7 @@ import { attachments } from '@/lib/schema';
 import { hasActiveDossierAcquisition } from '@/lib/dossier-acquisition-journal';
 import { NextResponse } from 'next/server';
 import { dbServer } from '@/lib/db-server';
+import { rejectUnreadFieldWrite } from '@/lib/locked-field-read-proof';
 import { writeAttachmentWebAudit } from '@/lib/attachment-web-audit';
 
 import { parseAttachmentContentCurrentnessPut } from '@/lib/api-schemas/attachments';
@@ -52,6 +53,8 @@ export async function putAttachmentContent(
     if (utf8ByteLength(parsed.replacement) > maxBytes) {
         return NextResponse.json({ error: 'Attachment payload too large' }, { status: 413 });
     }
+    const refused = rejectUnreadFieldWrite('attachments', { data: parsed.replacement }, request, id);
+    if (refused) return NextResponse.json(refused.value, { status: refused.status });
 
     try {
         const currentness = dbServer.transaction((tx) => {

@@ -2,41 +2,6 @@
 import { type ScaleDefinition, withValidatedScoring } from './scale-validation';
 import { TINETTI_POMA28, TINETTI_POMA28_ID } from './scales/tinetti-poma28-v1';
 
-export const LEGACY_TINETTI: ScaleDefinition = withValidatedScoring({
-        // MF085-002: frozen answer semantics; no new submissions or rescore.
-        retired: true,
-        id: 'tinetti',
-        title: 'Scala Tinetti (Balance & Gait)',
-        description: 'Valutazione del rischio di caduta (Equilibrio + Andatura). Max 28 punti.',
-        questions: [
-            // EQUILIBRIO (Max 16)
-            { id: 'b1', text: 'Equilibrio seduto', type: 'choice', options: [{ label: '0. Si inclina o scivola', value: 0 }, { label: '1. Fermo e sicuro', value: 1 }] },
-            { id: 'b2', text: 'Alzarsi dalla sedia', type: 'choice', options: [{ label: '0. Impossibile senza aiuto', value: 0 }, { label: '1. Usa le braccia', value: 1 }, { label: '2. Senza usare le braccia', value: 2 }] },
-            { id: 'b3', text: 'Tentativi di alzarsi', type: 'choice', options: [{ label: '0. Impossibile senza aiuto', value: 0 }, { label: '1. >1 tentativo', value: 1 }, { label: '2. Riesce al 1° tentativo', value: 2 }] },
-            { id: 'b4', text: 'Equilibrio immediato in piedi (primi 5 sec)', type: 'choice', options: [{ label: '0. Instabile', value: 0 }, { label: '1. Stabile (base larga/ausilio)', value: 1 }, { label: '2. Stabile (base stretta)', value: 2 }] },
-            { id: 'b5', text: 'Equilibrio in piedi prolungato', type: 'choice', options: [{ label: '0. Instabile', value: 0 }, { label: '1. Stabile (base larga)', value: 1 }, { label: '2. Stabile (piedi uniti)', value: 2 }] },
-            { id: 'b6', text: 'Nudging (spinta leggera sterno)', type: 'choice', options: [{ label: '0. Cade', value: 0 }, { label: '1. Vacilla', value: 1 }, { label: '2. Stabile', value: 2 }] },
-            { id: 'b7', text: 'Occhi chiusi (in piedi)', type: 'choice', options: [{ label: '0. Instabile', value: 0 }, { label: '1. Stabile', value: 1 }] },
-            { id: 'b8', text: 'Giro di 360 gradi', type: 'choice', options: [{ label: '0. Passi discontinui/instabile', value: 0 }, { label: '1. Continuo/Stabile', value: 1 }] },
-            { id: 'b9', text: 'Sedersi', type: 'choice', options: [{ label: '0. Insicuro', value: 0 }, { label: '1. Usa braccia', value: 1 }, { label: '2. Sicuro/Fluido', value: 2 }] },
-            // ANDATURA (Max 12)
-            { id: 'g1', text: 'Inizio andatura', type: 'choice', options: [{ label: '0. Esitazione', value: 0 }, { label: '1. Nessuna esitazione', value: 1 }] },
-            { id: 'g2', text: 'Lunghezza/Altezza Passo (DX)', type: 'choice', options: [{ label: '0. Non supera SX', value: 0 }, { label: '1. Supera SX', value: 1 }] },
-            { id: 'g3', text: 'Lunghezza/Altezza Passo (SX)', type: 'choice', options: [{ label: '0. Non supera DX', value: 0 }, { label: '1. Supera DX', value: 1 }] },
-            { id: 'g4', text: 'Simmetria del passo', type: 'choice', options: [{ label: '0. Asimmetrico', value: 0 }, { label: '1. Simmetrico', value: 1 }] },
-            { id: 'g5', text: 'Continuità del passo', type: 'choice', options: [{ label: '0. Discontinuo', value: 0 }, { label: '1. Continuo', value: 1 }] },
-            { id: 'g6', text: 'Traiettoria', type: 'choice', options: [{ label: '0. Deviazione marcata', value: 0 }, { label: '1. Lieve/Ausilio', value: 1 }, { label: '2. Diritta senza ausilio', value: 2 }] },
-            { id: 'g7', text: 'Tronco', type: 'choice', options: [{ label: '0. Oscillazione/Flessione', value: 0 }, { label: '1. Stabile', value: 1 }] },
-            { id: 'g8', text: 'Cammino (Talloni)', type: 'choice', options: [{ label: '0. Distanziati', value: 0 }, { label: '1. Quasi si toccano', value: 1 }] }
-        ],
-        scoringLogic: (answers) => Object.values(answers).reduce<number>((a, b) => a + (Number(b) || 0), 0),
-        interpretation: (score) => {
-            if (score <= 18) return 'ALTO Rischio di Caduta (< 19)';
-            if (score <= 24) return 'MEDIO Rischio di Caduta (19-24)';
-            return 'BASSO Rischio di Caduta (> 24)';
-        }
-});
-
 const definitions: Record<string, ScaleDefinition> = {
     [TINETTI_POMA28_ID]: TINETTI_POMA28,
 

@@ -9,6 +9,7 @@ import type { RequiredAuditContext } from './security/audit';
 import type { ProfileNotesCommitPermit } from './security/patient-profile-notes-commit-journal';
 
 type HostUpdateInput = Readonly<{
+    reconciliation?: unknown;
     patientId: string; expectedVersion: number;
     values: Extract<ReturnType<typeof normalizePatientUpdateInput>, { ok: true }>['values'];
     setPrimaryAmbulatory: boolean;
@@ -73,7 +74,8 @@ export function createPatientProfileUpdateCommand(input: HostUpdateInput): Patie
                 commitGuard: input.authorizeCommit ? 'paired-transaction' : 'archive-audit' }),
             scope: Object.freeze(input.scopeAmbulatoryId === undefined ? { kind: 'local' } : { kind: 'ambulatory', ambulatoryId: input.scopeAmbulatoryId }),
             confirmation: 'legacy-not-attested',
-            target: Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion }),
+            target: Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion,
+                ...(input.reconciliation === undefined ? {} : { reconciliation: JSON.stringify(input.reconciliation) }) }),
             payload: Object.freeze(payload), normalizedAt: input.values.updatedAt!.toISOString(),
             setPrimaryAmbulatory: input.setPrimaryAmbulatory,
     });
@@ -90,6 +92,7 @@ function executeLegacyPatientProfileUpdate(command: PatientProfileUpdateEnvelope
         patientId: command.target.patientId, expectedVersion: command.target.expectedVersion,
         values: values, setPrimaryAmbulatory: command.setPrimaryAmbulatory,
         scopeAmbulatoryId: command.scope.kind === 'ambulatory' ? command.scope.ambulatoryId : undefined,
+        reconciliation: command.target.reconciliation,
         authorizeCommit: authorizeCommit, reviewedNotes: notesPermit ? { command, permit: notesPermit } : undefined, audit: audit,
     });
 }

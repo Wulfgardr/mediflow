@@ -6,6 +6,7 @@ import {
     calculateSissRetryDelayMs,
     createSissPortalHandoffTransport,
     executeSissAdapterRequest,
+    type SissAdapterRequest,
 } from './siss-adapter';
 
 test('portal handoff transport returns canonical URL and PHI-safe audit metadata', async () => {
@@ -65,6 +66,33 @@ test('invalid fiscal code fails before transport invocation', async () => {
             assert.equal(error.correlationId, 'siss-corr-2');
             assert.equal(error.auditMetadata?.reasonCode, 'SISS_INVALID_INPUT');
             assert.ok(error.auditMetadata?.flags?.includes('retryable:no'));
+            return true;
+        },
+    );
+
+    assert.equal(calls, 0);
+});
+
+test('an unknown action is rejected instead of falling back to PRREG', async () => {
+    let calls = 0;
+    const request: SissAdapterRequest = { action: 'fse.lookup', fiscalCode: 'RSSMRA85T10A562S' };
+    Object.defineProperty(request, 'action', { value: 'legacy.action' });
+
+    await assert.rejects(
+        executeSissAdapterRequest(request, {
+            transport: async () => {
+                calls += 1;
+                return { ok: true, status: 202, mode: 'portal-handoff', handoffUrl: SISS_PORTAL_URLS['prescription.create'] };
+            },
+            createCorrelationId: () => 'siss-corr-unknown',
+            sleep: async () => undefined,
+        }),
+        (error: unknown) => {
+            if (!(error instanceof SissAdapterError)) return false;
+            assert.equal(error.code, 'SISS_INVALID_INPUT');
+            assert.equal(error.retryable, false);
+            assert.equal(error.attempts, 0);
+            assert.equal(error.correlationId, 'siss-corr-unknown');
             return true;
         },
     );

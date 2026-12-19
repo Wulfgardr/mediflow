@@ -1,14 +1,10 @@
 /* The clinical timeline must tell "not read yet" apart from "nothing recorded". */
 import assert from 'node:assert/strict';
-import * as nodeModule from 'node:module';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Checkup, ClinicalEntry } from '../lib/db';
-
-type LoadHook = (url: string, context: unknown, nextLoad: (url: string, context: unknown) => unknown) => unknown;
-// Node 24 API, absent from the installed @types/node.
-const { registerHooks } = nodeModule as unknown as { registerHooks: (hooks: { load: LoadHook }) => void };
 
 // CSS modules have no Node loader: each class name maps to itself.
 registerHooks({

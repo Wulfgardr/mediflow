@@ -169,6 +169,21 @@ test('native: fast exec readiness, setsid/no descendants, protected files, IPC, 
                 }));
             }
         });
+        await t.test('a heartbeat due after the version child ended keeps START/STOP and direct reaping', async () => {
+            for (let i = 0; i < 5; i++) {
+                const owner = f.owner('version'), pid = versionChildPid(owner);
+                const channel = owner.child.stdio[3];
+                assert.ok(channel instanceof Duplex);
+                let delayed = false;
+                owner.child.stderr.once('data', () => {
+                    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+                    delayed = true;
+                });
+                await confirmVersionCustody(owner, () => ({ iteration: i + 1, child: observeVersionChild(pid(), f.binary, owner.child.pid) }));
+                assert.equal(delayed, true);
+                assert.equal(channel.writableEnded, true);
+            }
+        });
         await t.test('missing reaping evidence rejects both a live child and a child already reaped by its parent', async t => {
             const child = spawn('/bin/cat');
             const closed = once(child, 'close');

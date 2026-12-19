@@ -8,8 +8,9 @@ import { collectNativeToolSelections } from './native-tool-test-selection.mjs';
 import { collectLocalTestSelections } from './local-test-selection.mjs';
 import { collectAdditionalInventorySelections } from './additional-inventory-selection.mjs';
 import { collectPlaywrightTestFiles } from './playwright-test-selection.mjs';
-import { collectUnitTestFiles } from './unit-test-selection.mjs';
-import { collectShardedPlaywrightBinding, collectExplicitNpmSelections, collectNpmScriptBinding, collectGuardSelfTestSelections, collectSyntheticPluginSelections } from './explicit-npm-test-selection.mjs';
+import { collectUnitTestFiles, UNIT_SHARD_COUNT, unitTestShards } from './unit-test-selection.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { collectShardedPlaywrightBinding, collectWebCoreAggregate, shardMatrix, collectExplicitNpmSelections, collectNpmScriptBinding, collectGuardSelfTestSelections, collectSyntheticPluginSelections } from './explicit-npm-test-selection.mjs';
 import { collectHeadlessPortableTests } from './run-headless-portable-tests.mjs';
 import { collectSwiftInventorySelection, SWIFT_SUITE_ID } from './swift-test-selection.mjs';
 
@@ -83,12 +84,19 @@ export function collectUnitSelection(root) {
     const binding = collectNpmScriptBinding(root, {
       script: 'test:unit',
       workflow: '.github/workflows/web-core.yml',
-      job: 'web-core',
+      job: 'web-core-unit',
       triggers: { pull_request: null, push: { branches: ['main'] } },
-      ciCall: 'npm run test:unit',
+      ciCall: `npm run test:unit -- --shard=\${{ matrix.shard }}/${UNIT_SHARD_COUNT}`,
     }, 'node scripts/run-unit-suite.mjs');
     if (binding.jobIf !== null || binding.stepIf !== null) throw new Error('Unit CI job and step must run unconditionally');
-    return collectUnitTestFiles(root);
+    const workflow = collectWebCoreAggregate(root);
+    if (!isDeepStrictEqual(workflow.jobs['web-core-unit'].strategy, shardMatrix(UNIT_SHARD_COUNT))) throw new Error('Incomplete unit shard matrix');
+    const files = collectUnitTestFiles(root);
+    const sharded = unitTestShards(root, UNIT_SHARD_COUNT, files).flat();
+    if (sharded.length !== files.length || !isDeepStrictEqual(new Set(sharded), new Set(files))) {
+      throw new Error('Unit shards must partition the unit selection');
+    }
+    return files;
   });
 }
 

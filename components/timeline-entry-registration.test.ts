@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { format } from 'date-fns';
-import { it } from 'date-fns/locale';
+import * as calendar from '../lib/calendar-format.ts';
 import * as metadata from '../lib/patient-diary-metadata.ts';
 import * as scaleHistory from '../lib/scale-history.ts';
 import { prepareScaleSubmission } from '../lib/scale-submission.ts';
@@ -9,14 +8,14 @@ import { TINETTI_POMA28 } from '../lib/scales/tinetti-poma28-v1.ts';
 import { element, find, mountContract, text } from './settings/settings-presentation.test-support.ts';
 
 const createdAt = new Date('2026-11-07T14:35:00Z');
-function render(recordedBy?: string | null, extra: Record<string, unknown> = {}) {
+function render(recordedBy?: string | null, extra: Record<string, unknown> = {}, props = {}) {
     return mountContract('components/timeline-entry-card.tsx', 'TimelineEntryCard', {
-        props: { patientDiary: true, entry: { id: 'synthetic-entry', patientId: 'synthetic-patient',
+        props: { ...props, patientDiary: true, entry: { id: 'synthetic-entry', patientId: 'synthetic-patient',
             type: 'visit', title: 'Controllo sintetico', content: 'Testo clinico sintetico',
             date: new Date('2020-01-01T08:00:00Z'), createdAt, recordedBy, ...extra } },
         imports: {
             './patient-entry-revisions': { PatientEntryRevisions: ({ children }: { children: unknown }) => children },
-            'date-fns': { format }, 'date-fns/locale': { it }, '@/lib/scale-history': scaleHistory,
+            '@/lib/calendar-format': calendar, '@/lib/scale-history': scaleHistory,
             '@/lib/db': {}, '@/components/ui/button': { Button: (props: Record<string, unknown>) => element('button', props) },
             '@/components/patient-sheet-menu': {}, '@/components/ui/lume-filo': {},
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) =>
@@ -25,11 +24,11 @@ function render(recordedBy?: string | null, extra: Record<string, unknown> = {})
             '@/lib/dossier-acquisition-receipt': {}, './dossier-acquisition-presentation': {}, './dossier-source-button': {},
             '@/components/clinical-rich-text-content': { ClinicalRichTextContent: ({ content }: { content: string }) => content },
             '@/components/privacy-blur': { default: ({ children }: { children: unknown }) => children },
-            '@/lib/live-query': {}, '@/components/runtime-twin-design': { useRuntimeTwinDesign: () => ({ proposal: true }) },
+            '@/lib/live-query': {},
         },
     }).render();
 }
-const timestamp = `il ${format(createdAt, 'dd MMMM yyyy', { locale: it })} alle ${format(createdAt, 'HH:mm', { locale: it })}`;
+const timestamp = `il ${calendar.formatCalendarDate(createdAt, 'dd MMMM yyyy')} alle ${calendar.formatCalendarDate(createdAt, 'HH:mm')}`;
 
 test('la scheda riassume il POMA-28 registrato e conserva testo e versione nei dettagli', () => {
     const stored = prepareScaleSubmission(TINETTI_POMA28.id, Object.fromEntries(
@@ -84,4 +83,25 @@ test('un orario assente o non valido non viene sostituito dalla data clinica', (
         const row = find(render(null, { createdAt: value }), node => node.props.className === 'fixture-registration');
         assert.equal(text(row).trim(), 'Registrata');
     }
+});
+
+test('il diario conserva la nota quando non può leggere gli identificativi degli allegati', () => {
+    for (const attachments of ['[contenuto non leggibile]', '{"id":"allegato"}', ['allegato', 3], 12]) {
+        const card = text(render(null, { attachments }));
+        assert.match(card, /Testo clinico sintetico/u);
+        assert.match(card, /Elenco degli allegati non leggibile/u);
+    }
+    for (const attachments of [undefined, null, [], ['allegato']]) {
+        assert.doesNotMatch(text(render(null, { attachments })), /Elenco degli allegati non leggibile/u);
+    }
+});
+
+test('il diario mostra una volta sola gli allegati presenti e del paziente corrente', () => {
+    const files = new Map([
+        ['own', { id: 'own', name: 'proprio.pdf', patientId: 'synthetic-patient' }],
+        ['other', { id: 'other', name: 'estraneo.pdf', patientId: 'another-patient' }],
+    ]);
+    const tree = render(undefined, { attachments: ['own', 'own', 'missing', 'other'] }, { files, onViewAttachment: () => {} });
+    assert.equal(text(tree).split('proprio.pdf').length, 2);
+    assert.doesNotMatch(text(tree), /estraneo.pdf/u);
 });

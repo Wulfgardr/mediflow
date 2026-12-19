@@ -47,7 +47,7 @@ struct MobilePairedStatusUITestOverride: Equatable {
                 connectionState: .pairedOnline,
                 isWorking: false,
                 errorMessage: nil,
-                reconciliationLine: "Home-base disponibile."
+                reconciliationLine: "Computer disponibile."
             )
         case .cached:
             return .make(

@@ -33,8 +33,11 @@ moduleWithResolve._resolveFilename = function resolveFilename(
     return originalResolveFilename.call(this, request, parent, isMain, options);
 };
 
-function stubFilter(items: unknown[]) {
-    return (() => ({ toArray: async () => items })) as unknown;
+function stubQuery(items: unknown[]) {
+    return ((scope: { patientId: string }) => {
+        assert.equal(scope.patientId, 'patient-1');
+        return { filter: (accept: (item: unknown) => boolean) => ({ toArray: async () => items.filter(accept) }) };
+    }) as unknown;
 }
 
 /* @Codex */
@@ -62,6 +65,7 @@ function patientInsightFabricModelInfo(model = 'synthetic') {
 interface HarnessOptions {
     attachments?: unknown[];
     documentInsights?: unknown;
+    diagnoses?: unknown;
     therapyUpdatedAt?: Date;
     observationUpdatedAt?: Date;
 }
@@ -72,11 +76,11 @@ async function withHarness(options: HarnessOptions = {}) {
 
     const original = {
         getPatient: dbModule.db.patients.get,
-        entryFilter: dbModule.db.entries.filter,
-        therapyFilter: dbModule.db.therapies.filter,
-        observationFilter: dbModule.db.observations.filter,
-        checkupFilter: dbModule.db.checkups.filter,
-        attachmentFilter: dbModule.db.attachments.filter,
+        entryFilter: dbModule.db.entries.query,
+        therapyFilter: dbModule.db.therapies.query,
+        observationFilter: dbModule.db.observations.query,
+        checkupFilter: dbModule.db.checkups.query,
+        attachmentFilter: dbModule.db.attachments.query,
         runtimeSettings: settingsModule.getAIInsightRuntimeSettings,
     };
 
@@ -90,7 +94,7 @@ async function withHarness(options: HarnessOptions = {}) {
                 taxCode: 'BNCGLI80A41H501T',
                 notes: '**Quadro attuale:** stale ai output [S1]',
                 monitoringProfile: 'Controllo PA domiciliare',
-                diagnoses: [
+                diagnoses: options.diagnoses ?? [
                     {
                         code: 'I10',
                         description: 'Ipertensione essenziale',
@@ -211,7 +215,7 @@ async function withHarness(options: HarnessOptions = {}) {
             : undefined
     )) as typeof dbModule.db.patients.get;
 
-    dbModule.db.entries.filter = stubFilter([
+    dbModule.db.entries.query = stubQuery([
         {
             id: 'entry-1',
             patientId: 'patient-1',
@@ -221,9 +225,9 @@ async function withHarness(options: HarnessOptions = {}) {
             createdAt: new Date('2025-03-12T00:00:00Z'),
             updatedAt: new Date('2025-03-12T00:00:00Z'),
         },
-    ]) as typeof dbModule.db.entries.filter;
+    ]) as typeof dbModule.db.entries.query;
 
-    dbModule.db.therapies.filter = stubFilter([
+    dbModule.db.therapies.query = stubQuery([
         {
             id: 'therapy-1',
             patientId: 'patient-1',
@@ -235,9 +239,9 @@ async function withHarness(options: HarnessOptions = {}) {
             createdAt: new Date('2025-03-11T00:00:00Z'),
             updatedAt: options.therapyUpdatedAt ?? new Date('2025-03-11T00:00:00Z'),
         },
-    ]) as typeof dbModule.db.therapies.filter;
+    ]) as typeof dbModule.db.therapies.query;
 
-    dbModule.db.observations.filter = stubFilter([
+    dbModule.db.observations.query = stubQuery([
         {
             id: 'obs-1',
             patientId: 'patient-1',
@@ -252,9 +256,9 @@ async function withHarness(options: HarnessOptions = {}) {
             createdAt: new Date('2025-03-13T00:00:00Z'),
             updatedAt: options.observationUpdatedAt ?? new Date('2025-03-13T00:00:00Z'),
         },
-    ]) as typeof dbModule.db.observations.filter;
+    ]) as typeof dbModule.db.observations.query;
 
-    dbModule.db.checkups.filter = stubFilter([
+    dbModule.db.checkups.query = stubQuery([
         {
             id: 'checkup-1',
             patientId: 'patient-1',
@@ -264,12 +268,12 @@ async function withHarness(options: HarnessOptions = {}) {
             status: 'pending',
             createdAt: new Date('2025-03-01T00:00:00Z'),
         },
-    ]) as typeof dbModule.db.checkups.filter;
+    ]) as typeof dbModule.db.checkups.query;
 
-    dbModule.db.attachments.filter = stubFilter(options.attachments ?? [
+    dbModule.db.attachments.query = stubQuery(options.attachments ?? [
         { id: 'attachment-1', patientId: 'patient-1', name: 'eco-cuore.pdf', summarySnapshot: 'Funzione sistolica conservata', createdAt: new Date('2025-03-14T00:00:00Z') },
         { id: 'attachment-2', patientId: 'patient-1', name: 'rx-polmoni.pdf', summarySnapshot: 'Addensamento basale da rivalutare', createdAt: new Date('2025-03-04T00:00:00Z') },
-    ]) as typeof dbModule.db.attachments.filter;
+    ]) as typeof dbModule.db.attachments.query;
 
     settingsModule.getAIInsightRuntimeSettings = (async () => ({
         mode: 'full_auto',
@@ -282,11 +286,11 @@ async function withHarness(options: HarnessOptions = {}) {
 
     return () => {
         dbModule.db.patients.get = original.getPatient;
-        dbModule.db.entries.filter = original.entryFilter;
-        dbModule.db.therapies.filter = original.therapyFilter;
-        dbModule.db.observations.filter = original.observationFilter;
-        dbModule.db.checkups.filter = original.checkupFilter;
-        dbModule.db.attachments.filter = original.attachmentFilter;
+        dbModule.db.entries.query = original.entryFilter;
+        dbModule.db.therapies.query = original.therapyFilter;
+        dbModule.db.observations.query = original.observationFilter;
+        dbModule.db.checkups.query = original.checkupFilter;
+        dbModule.db.attachments.query = original.attachmentFilter;
         settingsModule.getAIInsightRuntimeSettings = original.runtimeSettings;
     };
 }
@@ -2081,4 +2085,51 @@ test('archived summaries without valid dates cannot displace dated sources in th
     } finally {
         restore();
     }
+});
+
+test('buildPatientInsightContext tells the model and the clinician that unreadable lists are unreadable, not empty', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const { UNREADABLE_LIST_SUMMARY } = await import('./encrypted-list');
+    const restore = await withHarness({ diagnoses: LOCKED_DATA_PLACEHOLDER, documentInsights: LOCKED_DATA_PLACEHOLDER });
+    try {
+        const { buildPatientInsightContext } = await import('./ai-context');
+        const snapshot = await buildPatientInsightContext('patient-1');
+        assert.ok(UNREADABLE_LIST_SUMMARY.diagnoses);
+        assert.ok(snapshot.prompt.includes(`[DIAGNOSI CODIFICATE]\n[S4] ${UNREADABLE_LIST_SUMMARY.diagnoses} [DATI-INCOMPLETI]`), snapshot.prompt);
+        assert.ok(!snapshot.prompt.includes('Nessuna diagnosi codificata registrata.'));
+        assert.ok(!snapshot.prompt.includes(LOCKED_DATA_PLACEHOLDER));
+        assert.ok(snapshot.limitations.includes(UNREADABLE_LIST_SUMMARY.diagnoses));
+        assert.ok(snapshot.limitations.includes(UNREADABLE_LIST_SUMMARY.documentInsights));
+    } finally {
+        restore();
+    }
+});
+
+test('il contesto legge insieme le cinque liste del solo paziente e omette i file salvo recupero esplicito', async t => {
+    const { db } = await import('./db');
+    const { buildPatientInsightContext } = await import('./ai-context');
+    const original = globalThis.fetch;
+    db.setKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
+    t.after(() => { globalThis.fetch = original; db.setKey(null); });
+    const lists = new Map<string, URLSearchParams>();
+    let peak = 0;
+    let active = 0;
+    globalThis.fetch = async input => {
+        const { pathname, searchParams } = new URL(String(input), 'http://localhost');
+        if (pathname.startsWith('/api/settings')) return new Response(null, { status: 404 });
+        if (pathname === '/api/patients/p') return Response.json({ id: 'p', firstName: 'Nome', lastName: 'Sintetico', diagnoses: [] });
+        lists.set(pathname, searchParams);
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return Response.json([{ patientId: 'other', id: 'foreign', date: '2026-01-01', content: 'TESTO_ESTRANEO' }]);
+    };
+    const snapshot = await buildPatientInsightContext('p');
+    assert.doesNotMatch(snapshot.prompt, /TESTO_ESTRANEO/);
+    assert.deepEqual([...lists.keys()].sort(), ['/api/attachments', '/api/checkups', '/api/entries', '/api/observations', '/api/therapies']);
+    assert.equal(peak, 5);
+    for (const params of lists.values()) assert.equal(params.get('patientId'), 'p');
+    assert.equal(lists.get('/api/attachments')?.get('metadata'), 'true');
+    await buildPatientInsightContext('p', { recoverAttachmentText: async () => '' });
+    assert.equal(lists.get('/api/attachments')?.has('metadata'), false);
 });

@@ -12,6 +12,8 @@
  * leggere il formato v1 senza cambiamenti.
  */
 
+import { z } from 'zod';
+import { isEncryptedFieldValue, isLockedDataPlaceholder } from '../../locked-field-guard';
 import { firstExplicitDossierDate, isoDate } from './dossier-explicit-date';
 import type { DossierOriginEvidence, DossierSeparationReceipt } from './dossier-admission';
 import { DOSSIER_MAP_MAX_PAGES, readDossierStepMap, type DossierStepMap } from './dossier-step-map';
@@ -32,6 +34,7 @@ import {
     buildDocumentParseEvidenceArtifact,
     parseDocumentParseEvidenceArtifactSnapshot,
 } from './document-parse-evidence-artifact';
+import { isRecord } from '../../is-record';
 
 export const DOSSIER_SCHEMA_VERSION = 'mediflow.document_dossier.v1' as const;
 export const DOSSIER_RECEIPT_SCHEMA_VERSION = 'mediflow.document_dossier_receipt.v1' as const;
@@ -735,17 +738,12 @@ const EXEMPTION_LINE = /\besen(?:zione|zioni|te)\b/iu;
 const CODE_TOKEN = /\b[A-Z0-9]{1,6}(?:\.[A-Z0-9]{1,4})?\b/giu;
 
 function entryKindForClass(classification: DocumentDecisionClassification): { kind: DossierFactKind; title: string } {
-    switch (classification) {
-        case 'imaging_report': return { kind: 'imaging_report', title: 'Referto di imaging' };
-        case 'lab_report': return { kind: 'document_entry', title: 'Referto di laboratorio' };
-        case 'specialist_report': return { kind: 'document_entry', title: 'Referto specialistico' };
-        case 'prosthetic_prescription': return { kind: 'document_entry', title: 'Documentazione protesica' };
-        case 'administrative': return { kind: 'document_entry', title: 'Documento amministrativo' };
-        case 'specialist_service_prescription': case 'lab_prescription': case 'imaging_prescription':
-            return { kind: 'document_entry', title: 'Richiesta di prestazioni' };
-        case 'medication_prescription': return { kind: 'document_entry', title: 'Prescrizione farmaci' };
-        default: return { kind: 'document_entry', title: 'Documento' };
-    }
+    const titles: Partial<Record<DocumentDecisionClassification, string>> = {
+        visit_transcript: 'Trascrizione della visita', imaging_report: 'Referto di imaging', lab_report: 'Referto di laboratorio', specialist_report: 'Referto specialistico',
+        prosthetic_prescription: 'Documentazione protesica', administrative: 'Documento amministrativo', medication_prescription: 'Prescrizione farmaci',
+        specialist_service_prescription: 'Richiesta di prestazioni', lab_prescription: 'Richiesta di prestazioni', imaging_prescription: 'Richiesta di prestazioni',
+    };
+    return { kind: classification === 'imaging_report' ? classification : 'document_entry', title: titles[classification] ?? 'Documento' };
 }
 
 export interface DossierCandidateInput {
@@ -1034,7 +1032,7 @@ export function createManualDossierFact(kind: DossierFactKind, values: DossierFa
 // ---------------------------------------------------------------------------
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
-function validIsoDate(value: string | undefined): boolean {
+export function validIsoDate(value: string | undefined): value is string {
     if (!value || !ISO_DATE.test(value)) return false;
     const [y, m, d] = value.split('-');
     return isoDate(d, m, y) === value;
@@ -1054,31 +1052,33 @@ const DATE_FIELDS = new Set(['date', 'startDate', 'endDate', 'observedAt', 'pres
 export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes?: ReadonlySet<string>; askPhysician?: readonly string[];
     phrase?: { missing: (field: string) => string; invalidDate: (field: string) => string } } = {}): string[] {
     const asked = new Set(context.askPhysician ?? []);
+    if (fact.kind === 'therapy' && !fact.decidedBy && fact.values.status === 'active' && !fact.values.startDate
+        && !fact.values.endDate && validIsoDate(fact.values.confirmedWithoutStartOn)) asked.add('startDate');
     const blockers: string[] = [];
-    if (structuredContextApplies(fact.kind) && fact.values.subject === 'familiare') {
-        blockers.push('Il dato riguarda un familiare.');
+    if (structuredContextApplies(fact.kind)) {
+        if (fact.values.subject === 'familiare') blockers.push('Il dato riguarda un familiare.');
+        if (fact.values.contextReview || (fact.kind === 'therapy' && fact.values.documentedSuspension && !isHistoricalTherapy(fact.values.status)))
+            blockers.push('Rileggi il passaggio e aggiungi il dato a mano se pertinente.');
     }
-    if (structuredContextApplies(fact.kind) && (fact.values.contextReview
-        || (fact.kind === 'therapy' && fact.values.documentedSuspension && !isHistoricalTherapy(fact.values.status)))) blockers.push('Rileggi il passaggio e aggiungi il dato a mano se pertinente.');
+    if (fact.kind === 'therapy' && fact.values.status === 'suspended' && fact.values.documentedSuspension !== 'true' && !fact.decidedBy) {
+        blockers.push('Il documento non conferma la sospensione. Verifica lo stato della terapia.');
+    }
     if (fact.negated) blockers.push('Il testo nega questa informazione: correggi il fatto o rifiutalo.');
     for (const field of DOSSIER_REQUIRED_FIELDS[fact.kind]) {
-        if (field === 'text' && fact.values.textSource === 'document') continue;
-        if (asked.has(field)) continue;
-        const value = (fact.values[field] ?? '').trim();
-        if (!value) blockers.push(DATE_FIELDS.has(field) ? 'Data mancante nel documento: inseriscila solo se nota.'
+        if (asked.has(field) || (field === 'text' && fact.values.textSource === 'document')) continue;
+        if (!fact.values[field]?.trim()) blockers.push(DATE_FIELDS.has(field) ? 'Data mancante nel documento: inseriscila solo se nota.'
             : context.phrase?.missing(field) ?? `Campo obbligatorio mancante: ${field}.`);
     }
     for (const field of DATE_FIELDS) {
         const value = (fact.values[field] ?? '').trim();
         if (value && !validIsoDate(value)) blockers.push(context.phrase?.invalidDate(field) ?? `Data non valida: ${field}.`);
+        if (field === 'startDate' && new Date(value).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     }
-    if (fact.kind === 'diagnosis' && fact.values.code && !['ICD-9', 'ICD-10', 'ICD-11'].includes(fact.values.system ?? '')) {
-        blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
-    }
-    if (fact.kind === 'diagnosis' && fact.values.proposedCode && fact.values.code) {
-        const { code, system, codeSelection, documentCode, documentSystem } = fact.values;
+    if (fact.kind === 'diagnosis' && fact.values.code) {
+        const { code, system, codeSelection, documentCode, documentSystem, proposedCode } = fact.values;
+        if (!['ICD-9', 'ICD-10', 'ICD-11'].includes(system ?? '')) blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
         const validSelection = codeSelection === 'document' ? code === documentCode && system === documentSystem : system === 'ICD-11';
-        if (!validSelection || fact.decidedBy === 'accept_verified') blockers.push('Scegli il codice nel singolo fatto.');
+        if (proposedCode && (!validSelection || fact.decidedBy === 'accept_verified')) blockers.push('Scegli il codice nel singolo fatto.');
     }
     if (fact.kind === 'exemption' && context.exemptionCodes && !context.exemptionCodes.has((fact.values.code ?? '').toUpperCase())) {
         blockers.push('Codice di esenzione assente dal catalogo locale.');
@@ -1099,10 +1099,10 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
 export interface DossierCurrentRecords {
     diagnoses: ReadonlyArray<{ code?: string; system?: string; description?: string; date?: string }>;
     exemptions: readonly string[];
-    therapies: ReadonlyArray<{ id: string; drugName: string; dosage: string; status: string; startDate?: string; endDate?: string }>;
-    observations: ReadonlyArray<{ id: string; code?: string; display: string; value: string; unitCode?: string; observedAt?: string }>;
-    entries: ReadonlyArray<{ id: string; dossierFactRef?: string }>;
-    servicePrescriptions: ReadonlyArray<{ id: string; serviceName: string; prescribedAt?: string; requestReference?: string; priority?: string; clinicalQuestion?: string }>;
+    therapies: ReadonlyArray<{ id: string; version?: number; drugName: string; activePrinciple?: string | null; atc?: string; aic?: string; dosage: string; status: string; startDate?: string; endDate?: string }>;
+    observations: ReadonlyArray<{ id: string; code?: string; display: string; value: string; unitCode?: string; observedAt?: string; refLow?: string | null; refHigh?: string | null; refText?: string | null }>;
+    entries: ReadonlyArray<{ id: string; version?: number; dossierFactRef?: string; date?: string; scaleName?: string; scaleTotal?: string; scaleMax?: string }>;
+    servicePrescriptions: ReadonlyArray<{ id: string; serviceName: string; items?: string; prescribedAt?: string; requestReference?: string; priority?: string; clinicalQuestion?: string }>;
     prostheticPrescriptions: ReadonlyArray<{ id: string; description: string; prescribedAt?: string; status?: string; isoCode?: string }>;
 }
 
@@ -1111,140 +1111,171 @@ export interface DossierFactAssessment { status: DossierAssessmentStatus; detail
 
 export function dossierFactRef(documentKey: string, factId: string): string { return `${documentKey}#${factId}`; }
 
-/** Stesso soggetto clinico (non stesso contenuto): farmaco e data, esame e data, codice. */
-function identityKey(fact: DossierFact): string | null {
-    const v = fact.values;
-    switch (fact.kind) {
-        case 'diagnosis': return v.code ? `dx:${(v.system ?? '').toUpperCase()}:${v.code.toUpperCase()}` : v.description ? `dx-text:${identityName(v.description)}` : null;
-        case 'exemption': return v.code ? `ex:${v.code.toUpperCase()}` : null;
-        case 'therapy': return v.drugName ? `rx:${identityName(v.drugName)}:${clinicalDay(v.startDate)}` : null;
-        case 'observation': return (v.code || v.display) ? `obs:${identityName(v.code || v.display)}:${clinicalDay(v.observedAt)}` : null;
-        case 'service_prescription': return v.requestReference ? `sp-ref:${identityName(v.requestReference)}` : v.serviceName ? `sp:${identityName(v.serviceName)}:${clinicalDay(v.prescribedAt)}` : null;
-        case 'prosthetic': return v.description ? `pr:${identityName(v.description)}:${clinicalDay(v.prescribedAt)}` : null;
-        case 'reported_scale': return v.scaleName ? `scale:${identityName(v.scaleName)}:${clinicalDay(v.date)}` : null;
-        default: return null;
+type ComparableField = 'code' | 'system' | 'description' | 'date' | 'startDate' | 'proposedStartDate' | 'endDate' | 'status'
+    | 'drugName' | 'activePrinciple' | 'dosage' | 'aic' | 'atc' | 'display' | 'observedAt' | 'value' | 'unitCode' | 'unit'
+    | 'refLow' | 'refHigh' | 'refText' | 'serviceName' | 'items' | 'prescribedAt' | 'requestReference' | 'priority'
+    | 'clinicalQuestion' | 'isoCode' | 'scaleName' | 'scaleTotal' | 'scaleMax';
+type Values = Readonly<Partial<Record<ComparableField, string | null>>>;
+type Indexed = { ref: string; values: Values };
+type Index = Map<string, Indexed[]>;
+
+const narrativeKinds = ['anamnesis', 'assessment', 'imaging_report', 'invalidity', 'care_context', 'document_entry'] as const satisfies readonly DossierFactKind[];
+const narrative = (kind: DossierFactKind): kind is typeof narrativeKinds[number] => narrativeKinds.some(item => item === kind);
+
+function keys(kind: DossierFactKind, v: Values, chart: boolean) {
+    const labels = new Set<string>();
+    if (narrative(kind)) return labels;
+    const add = (key: string | undefined, day = '') => { if (key) labels.add(JSON.stringify([kind, day, key])); };
+    const identifier = (prefix: string, value?: string | null, day = '') => { if (value?.trim()) add(prefix + ':' + value.trim(), day); };
+    const code = v.code?.trim().toUpperCase();
+    switch (kind) {
+        case 'diagnosis':
+            identifier('code:' + v.system?.toUpperCase(), code);
+            add(identityName(v.description));
+            break;
+        case 'exemption': add(code); break;
+        case 'therapy': {
+            const start = chart ? '' : clinicalDay(v.startDate || v.proposedStartDate);
+            add(identityName(v.drugName), start);
+            add(identityName(v.activePrinciple), start);
+            identifier('aic', v.aic, start);
+            identifier('atc', v.atc?.toUpperCase(), start);
+            break;
+        }
+        case 'observation': {
+            const day = clinicalDay(v.observedAt);
+            if (day) {
+                identifier('code', code, day);
+                add(identityName(v.display), day);
+            }
+            break;
+        }
+        case 'service_prescription':
+            identifier('ref', v.requestReference);
+            if (clinicalDay(v.prescribedAt)) add(identityName(v.serviceName), clinicalDay(v.prescribedAt));
+            break;
+        case 'prosthetic':
+            identifier('iso', v.isoCode, clinicalDay(v.prescribedAt));
+            add(identityName(v.description), clinicalDay(v.prescribedAt));
+            break;
+        case 'reported_scale':
+            if (clinicalDay(v.date)) add(identityName(v.scaleName), clinicalDay(v.date));
     }
+    return labels;
 }
 
-const observationUnit = (values: DossierFactValues) => values.unitCode || values.unit || '';
-const itemList = (value: string | undefined) => (value ?? '').split('\n').map((item) => identityName(item)).filter(Boolean).sort().join('|');
+const itemList = (value: string | null | undefined) => (value ?? '').split('\n').map(item => item.trim().toLowerCase()).filter(Boolean).sort().join('\n');
 
-/** Campi clinicamente diversi fra due fatti dello stesso soggetto. Vuoto = stesso contenuto. */
-export function dossierFactDifferences(left: DossierFact, right: DossierFact): string[] {
-    const a = left.values; const b = right.values;
-    const differences: string[] = [];
-    const check = (label: string, same: boolean) => { if (!same) differences.push(label); };
-    switch (left.kind) {
+function differences(a: Values, { kind, values: b }: DossierFact, chart: boolean) {
+    const result: string[] = [];
+    if (narrative(kind) || kind === 'exemption') return result;
+    const check = (label: string, same: boolean) => { if (!same) result.push(label); };
+    switch (kind) {
         case 'therapy':
-            check('posologia', sameDosage(a.dosage, b.dosage)); check('stato', sameOptional(a.status, b.status)); check('fine', sameDay(a.endDate, b.endDate));
+            check('farmaco', identityName(a.drugName) === identityName(b.drugName));
+            check('posologia', sameDosage(a.dosage, b.dosage)); check('stato', sameOptional(a.status, b.status));
+            check('inizio', sameDay(a.startDate, b.startDate)); check('fine', sameDay(a.endDate, b.endDate));
+            if (a.activePrinciple && b.activePrinciple) check('principio attivo', identityName(a.activePrinciple) === identityName(b.activePrinciple));
+            check('AIC', sameOptional(a.aic, b.aic)); check('ATC', sameClinicalText(a.atc, b.atc));
             break;
         case 'observation':
-            check('valore', sameClinicalValue(a.value, b.value)); check('unità', sameUnit(observationUnit(a), observationUnit(b)));
+            check('codice', sameClinicalText(a.code, b.code));
+            check('intervallo', sameClinicalValue(a.refLow, b.refLow) && sameClinicalValue(a.refHigh, b.refHigh) && sameClinicalText(a.refText, b.refText));
+            check('valore', sameClinicalValue(a.value, b.value)); check('unità', sameUnit(a.unitCode || a.unit, b.unitCode || b.unit));
             break;
         case 'diagnosis':
-            if (!a.code) check('descrizione', sameClinicalText(a.description, b.description));
+            if (b.code || !chart) check('codice', sameClinicalText(a.code, b.code) && sameClinicalText(a.system, b.system));
+            check('descrizione', sameClinicalText(a.description, b.description));
             break;
         case 'service_prescription':
+            check('riferimento', sameOptional(a.requestReference, b.requestReference));
+            check('prestazione', sameClinicalText(a.serviceName, b.serviceName));
             check('voci', itemList(a.items) === itemList(b.items)); check('priorità', sameOptional(a.priority, b.priority));
             check('quesito', sameClinicalText(a.clinicalQuestion, b.clinicalQuestion)); check('data', sameDay(a.prescribedAt, b.prescribedAt));
             break;
         case 'prosthetic':
+            check('descrizione', sameClinicalText(a.description, b.description));
             check('stato', sameOptional(a.status, b.status)); check('codice ISO', sameOptional(a.isoCode, b.isoCode));
             break;
         case 'reported_scale':
             check('totale', sameClinicalValue(a.scaleTotal, b.scaleTotal)); check('massimo', sameOptional(a.scaleMax, b.scaleMax));
-            break;
-        default:
-            break;
-    }
-    return differences;
-}
-
-/**
- * Classifica ogni fatto rispetto alla scheda corrente e alle fonti precedenti del dossier
- * (ordinate per data del documento; senza data restano dopo). Non decide nulla: segnala.
- * Stesso soggetto con contenuto diverso è sempre un conflitto, mai un duplicato.
- */
-export function reconcileDossierFacts(
-    documents: ReadonlyArray<{ documentKey: string; documentDate: string | null; facts: readonly DossierFact[] }>,
-    current: DossierCurrentRecords,
-): Map<string, DossierFactAssessment> {
-    const result = new Map<string, DossierFactAssessment>();
-    const ordered = [...documents].sort((a, b) => (a.documentDate ?? '9999').localeCompare(b.documentDate ?? '9999') || a.documentKey.localeCompare(b.documentKey));
-    const seenByKey = new Map<string, Array<{ ref: string; fact: DossierFact }>>();
-    for (const document of ordered) {
-        for (const fact of document.facts) {
-            const ref = dossierFactRef(document.documentKey, fact.factId);
-            if (fact.decision === 'rejected') { result.set(ref, { status: 'new', detail: 'Rifiutato', relatedFactRefs: [] }); continue; }
-            const presence = currentPresence(fact, ref, current);
-            if (presence) { result.set(ref, presence); continue; }
-            const key = identityKey(fact);
-            if (key) {
-                const earlier = seenByKey.get(key) ?? [];
-                seenByKey.set(key, [...earlier, { ref, fact }]);
-                const different = earlier.map((item) => ({ item, differences: dossierFactDifferences(item.fact, fact) })).filter((entry) => entry.differences.length);
-                if (different.length) {
-                    result.set(ref, { status: 'conflict', detail: `Stesso soggetto in un’altra fonte con ${[...new Set(different.flatMap((entry) => entry.differences))].join(', ')} diversi.`,
-                        relatedFactRefs: different.map((entry) => entry.item.ref) });
-                    continue;
-                }
-                if (earlier.length) {
-                    result.set(ref, { status: 'duplicate_in_dossier', detail: 'Stesso contenuto in un’altra fonte del dossier.', relatedFactRefs: earlier.map((item) => item.ref) });
-                    continue;
-                }
-            }
-            result.set(ref, { status: 'new', detail: 'Non presente in scheda.', relatedFactRefs: [] });
-        }
     }
     return result;
 }
 
-function currentPresence(fact: DossierFact, ref: string, current: DossierCurrentRecords): DossierFactAssessment | null {
-    const v = fact.values;
-    const present = (detail: string): DossierFactAssessment => ({ status: 'already_present', detail, relatedFactRefs: [] });
-    const conflict = (detail: string): DossierFactAssessment => ({ status: 'conflict', detail, relatedFactRefs: [] });
-    switch (fact.kind) {
-        case 'diagnosis': {
-            const match = current.diagnoses.find((diagnosis) => v.code
-                ? (diagnosis.code ?? '').toUpperCase() === v.code.toUpperCase() && (diagnosis.system ?? '').toUpperCase() === (v.system ?? '').toUpperCase()
-                : Boolean(v.description) && sameClinicalText(diagnosis.description, v.description));
-            return match ? present('Diagnosi già in scheda.') : null;
-        }
-        case 'exemption':
-            return current.exemptions.some((code) => code.toUpperCase() === (v.code ?? '').toUpperCase()) ? present('Esenzione già in scheda.') : null;
-        case 'therapy': {
-            const sameDrug = current.therapies.filter((therapy) => identityName(therapy.drugName) === identityName(v.drugName));
-            if (!sameDrug.length) return null;
-            const identical = sameDrug.find((therapy) => sameDosage(therapy.dosage, v.dosage) && sameOptional(therapy.status, v.status)
-                && sameDay(therapy.startDate, v.startDate) && sameDay(therapy.endDate, v.endDate));
-            if (identical) return present('Terapia già in scheda con stessa posologia, stato e date.');
-            const other = sameDrug[0];
-            return conflict(`Farmaco già in scheda (stato ${other.status}, posologia ${other.dosage}) con posologia, stato o date diversi. Valuta se è una terapia storica.`);
-        }
-        case 'observation': {
-            if (!clinicalDay(v.observedAt)) return null;
-            const sameExam = current.observations.filter((observation) => identityName(observation.code || observation.display) === identityName(v.code || v.display)
-                && sameDay(observation.observedAt, v.observedAt));
-            if (!sameExam.length) return null;
-            if (sameExam.some((observation) => sameClinicalValue(observation.value, v.value) && sameUnit(observation.unitCode, observationUnit(v)))) return present('Osservazione già in scheda.');
-            return conflict('In scheda c’è lo stesso esame alla stessa data con valore o unità diversi.');
-        }
-        case 'service_prescription': {
-            const match = current.servicePrescriptions.find((item) => (v.requestReference && sameOptional(item.requestReference, v.requestReference))
-                || (identityName(item.serviceName) === identityName(v.serviceName) && clinicalDay(v.prescribedAt) !== '' && sameDay(item.prescribedAt, v.prescribedAt)));
-            if (!match) return null;
-            return identityName(match.serviceName) === identityName(v.serviceName) && sameOptional(match.priority, v.priority)
-                ? present('Prescrizione già in scheda.') : conflict('In scheda c’è una prescrizione con lo stesso riferimento e contenuto diverso.');
-        }
-        case 'prosthetic': {
-            const match = current.prostheticPrescriptions.find((item) => identityName(item.description) === identityName(v.description) && sameDay(item.prescribedAt, v.prescribedAt));
-            if (!match) return null;
-            return sameOptional(match.status, v.status) && sameOptional(match.isoCode, v.isoCode) ? present('Ausilio già in scheda.')
-                : conflict('In scheda c’è lo stesso ausilio alla stessa data con stato o codice diversi.');
-        }
-        default:
-            return current.entries.some((entry) => entry.dossierFactRef === ref) ? present('Voce già nel diario.') : null;
+function insert(index: Index, labels: Set<string>, row: Indexed) {
+    for (const key of labels) {
+        const list = index.get(key);
+        if (list) list.push(row);
+        else index.set(key, [row]);
     }
+}
+
+export const unreadableClinicalRow = (row: object) => Object.values(row).some(v => isLockedDataPlaceholder(v) || isEncryptedFieldValue(v));
+
+function chartIndex(current: DossierCurrentRecords) {
+    const unreadable = new Set<DossierFactKind>();
+    const index: Index = new Map();
+    const rows = (kind: DossierFactKind, list: readonly Values[]) => {
+        if (list.some(unreadableClinicalRow)) unreadable.add(kind);
+        for (const values of list) insert(index, keys(kind, values, true), { ref: '', values });
+    };
+    rows('diagnosis', current.diagnoses);
+    rows('exemption', current.exemptions.map(code => ({ code })));
+    rows('therapy', current.therapies);
+    rows('observation', current.observations);
+    rows('service_prescription', current.servicePrescriptions);
+    rows('prosthetic', current.prostheticPrescriptions);
+    rows('reported_scale', current.entries);
+    const refs = new Set(current.entries.map(e => e.dossierFactRef).filter(Boolean));
+    return { index, refs, unreadable };
+}
+
+function compare(fact: DossierFact, ref: string, index: Index, chart: boolean): DossierFactAssessment | null {
+    const labels = keys(fact.kind, fact.values, chart);
+    const matches = new Set([...labels].flatMap(key => index.get(key) ?? []));
+    if (!chart) insert(index, labels, { ref, values: fact.values });
+    if (!matches.size) return null;
+    const fields = new Set<string>();
+    const conflicts: string[] = [];
+    for (const row of matches) {
+        const diff = differences(row.values, fact, chart);
+        if (diff.length && row.ref) conflicts.push(row.ref);
+        for (const key of diff) fields.add(key);
+    }
+    if (fields.size) return { status: 'conflict', detail: `Controlla i dati che differiscono ${chart ? 'dalla scheda' : 'tra le fonti'} (${[...fields].join(', ')}).`, relatedFactRefs: conflicts };
+    return chart ? { status: 'already_present', detail: 'Dato già in scheda.', relatedFactRefs: [] }
+        : { status: 'duplicate_in_dossier', detail: 'Stesso contenuto in un’altra fonte del dossier.', relatedFactRefs: [...matches].map(row => row.ref) };
+}
+
+function inChart(fact: DossierFact, ref: string, chart: ReturnType<typeof chartIndex>): DossierFactAssessment | null {
+    if (chart.unreadable.has(fact.kind)) return { status: 'conflict', detail: 'Una voce di questa categoria in scheda è illeggibile. Verificala prima di proseguire.', relatedFactRefs: [] };
+    return compare(fact, ref, chart.index, true) ?? (chart.refs.has(ref) ? { status: 'already_present', detail: 'Voce già nel diario.', relatedFactRefs: [] } : null);
+}
+
+export function currentPresence(fact: DossierFact, ref: string, current: DossierCurrentRecords) {
+    const result = inChart(fact, ref, chartIndex(current));
+    return result && (result.status === 'already_present' || result.status === 'conflict') ? { ...result, status: result.status } : null;
+}
+
+export function reconcileDossierFacts(
+    documents: ReadonlyArray<{ documentKey: string; documentDate: string | null; facts: readonly DossierFact[] }>,
+    current: DossierCurrentRecords,
+): Map<string, DossierFactAssessment> {
+    const chart = chartIndex(current);
+    const result = new Map<string, DossierFactAssessment>();
+    const ordered = [...documents].sort((a, b) => (a.documentDate ?? '9999').localeCompare(b.documentDate ?? '9999') || a.documentKey.localeCompare(b.documentKey));
+    const seen: Index = new Map();
+    for (const document of ordered) {
+        for (const fact of document.facts) {
+            const ref = dossierFactRef(document.documentKey, fact.factId);
+            if (fact.decision === 'rejected') { result.set(ref, { status: 'new', detail: 'Rifiutato', relatedFactRefs: [] }); continue; }
+            const presence = inChart(fact, ref, chart);
+            const earlier = compare(fact, ref, seen, false);
+            result.set(ref, earlier?.status === 'conflict' ? earlier : presence ?? earlier ?? { status: 'new', detail: 'Non presente in scheda.', relatedFactRefs: [] });
+        }
+    }
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -1280,6 +1311,7 @@ export interface DossierRecord {
     storage?: { originalCiphertextChars: number; measuredAt: string };
     separation?: DossierSeparationReceipt;
     extractionAttempts?: DossierExtractionAttempt[];
+    reviewedTherapies?: Record<string, string>;
     pendingWrites?: DossierWriteClaim[];
     extraction: DossierExtraction;
     cda?: DossierCda;
@@ -1294,7 +1326,6 @@ export interface DossierRecord {
 }
 
 const SHA256 = /^[a-f0-9]{64}$/u;
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** Impronta sincrona del contenuto deciso di un fatto (non è una firma: rileva cambiamenti). */
 export function dossierFactFingerprint(fact: DossierFact): string {
@@ -1318,16 +1349,27 @@ export function preservationIsCurrent(record: DossierRecord, sourceRef: string |
     return record.preservation.state === 'verified' && Boolean(sourceRef) && record.preservation.verifiedSourceRef === sourceRef;
 }
 
-function validFact(value: unknown): value is DossierFact {
-    if (!isRecord(value) || typeof value.factId !== 'string' || typeof value.kind !== 'string' || !(value.kind in DOSSIER_FACT_TARGET)
-        || typeof value.negated !== 'boolean' || !isRecord(value.values) || typeof value.decision !== 'string') return false;
-    return Object.values(value.values).every((entry) => typeof entry === 'string')
-        && ['pending', 'accepted', 'rejected', 'already_present'].includes(value.decision)
-        && (value.cdaEvidence === undefined || cdaFactEvidenceSchema.safeParse(value.cdaEvidence).success)
-        && (value.origin !== 'parser:cda' || value.cdaEvidence !== undefined)
-        && (value.recordId === undefined || typeof value.recordId === 'string')
-        && (value.decidedBy === undefined || value.decidedBy === 'accept_verified');
-}
+const digest = z.string().regex(SHA256);
+const factShape = z.object({
+    factId: z.string(), kind: z.enum(Object.keys(DOSSIER_FACT_TARGET)), negated: z.boolean(),
+    values: z.record(z.string(), z.string()), decision: z.enum(['pending', 'accepted', 'rejected', 'already_present']),
+    cdaEvidence: cdaFactEvidenceSchema.optional(), origin: z.unknown().optional(),
+    recordId: z.string().optional(), decidedBy: z.literal('accept_verified').optional(),
+}).refine(f => f.origin !== 'parser:cda' || f.cdaEvidence !== undefined);
+const separationShape = z.object({
+    parentSha256: digest, confirmedAt: z.string().refine(date => Number.isFinite(Date.parse(date))),
+    parentPages: z.array(z.int().min(1).max(DOSSIER_MAP_MAX_PAGES)).min(1).max(DOSSIER_MAP_MAX_PAGES)
+        .refine(pages => pages.every((page, i) => page > (pages[i - 1] ?? 0))),
+});
+const container = z.custom<Record<string, unknown>>(isRecord);
+const dossierShape = z.object({
+    schemaVersion: z.literal(DOSSIER_SCHEMA_VERSION), importId: z.string(),
+    source: z.object({ sha256: digest, byteLength: z.int(), kind: z.unknown().optional() }),
+    preservation: container, extraction: container, residualReview: container, applied: z.array(z.unknown()),
+    facts: z.array(factShape), identity: z.object({ verification: z.literal('physician').optional() }),
+    separation: separationShape.optional(), cda: dossierCdaSchema.optional(),
+}).refine(({ source, separation, cda }) => (!separation || source.kind === 'pdf' && separation.parentSha256 !== source.sha256)
+    && (!cda || source.kind === 'pdf' && (cda.status !== 'structured' || cda.sourceSha256 === source.sha256)));
 
 /** Legge la chiave `dossier` dall'artefatto. Un record malformato vale come assente-ma-presente: `invalid`. */
 export function readDossierRecord(snapshot: string | null | undefined): { status: 'absent' } | { status: 'invalid' } | { status: 'present'; record: DossierRecord } {
@@ -1336,28 +1378,10 @@ export function readDossierRecord(snapshot: string | null | undefined): { status
     try { parsed = JSON.parse(snapshot); } catch { return { status: 'absent' }; }
     if (!isRecord(parsed) || parsed.dossier === undefined) return { status: 'absent' };
     const record = parsed.dossier;
-    if (!isRecord(record) || record.schemaVersion !== DOSSIER_SCHEMA_VERSION || typeof record.importId !== 'string'
-        || !isRecord(record.source) || typeof record.source.sha256 !== 'string' || !SHA256.test(record.source.sha256)
-        || !Number.isSafeInteger(record.source.byteLength) || !isRecord(record.preservation) || !isRecord(record.extraction)
-        || !Array.isArray(record.facts) || !record.facts.every(validFact) || !Array.isArray(record.applied)
-        || !isRecord(record.residualReview) || !isRecord(record.identity)
-        || (record.identity.verification !== undefined && record.identity.verification !== 'physician')) return { status: 'invalid' };
-    if (record.separation !== undefined) {
-        const receipt = record.separation;
-        if (record.source.kind !== 'pdf' || !isRecord(receipt)
-            || typeof receipt.parentSha256 !== 'string' || !SHA256.test(receipt.parentSha256) || receipt.parentSha256 === record.source.sha256
-            || typeof receipt.confirmedAt !== 'string' || !Number.isFinite(Date.parse(receipt.confirmedAt))
-            || !Array.isArray(receipt.parentPages) || !receipt.parentPages.length || receipt.parentPages.length > DOSSIER_MAP_MAX_PAGES
-            || !receipt.parentPages.every((page, index, pages) => Number.isSafeInteger(page) && page > (pages[index - 1] ?? 0)
-                && page <= DOSSIER_MAP_MAX_PAGES)) return { status: 'invalid' };
-    }
-    if (record.cda !== undefined) {
-        const cda = dossierCdaSchema.safeParse(record.cda);
-        if (!cda.success || (cda.data.status === 'structured' && cda.data.sourceSha256 !== record.source.sha256)
-            || record.source.kind !== 'pdf') return { status: 'invalid' };
-    }
-    const { stepMap: rawStepMap, prescriptionProfiles: rawProfiles, ...extraction } = record.extraction;
-    const stepMap = readDossierStepMap(rawStepMap, record.source.sha256);
+    const verified = dossierShape.safeParse(record);
+    if (!verified.success || !isRecord(record)) return { status: 'invalid' };
+    const { stepMap: rawStepMap, prescriptionProfiles: rawProfiles, ...extraction } = verified.data.extraction;
+    const stepMap = readDossierStepMap(rawStepMap, verified.data.source.sha256);
     const prescriptionProfiles = rawProfiles === undefined ? undefined : readDossierPrescriptionProfiles(rawProfiles) ?? 'invalid';
     return { status: 'present', record: { ...record, extraction: { ...extraction, ...(stepMap ? { stepMap } : {}),
         ...(prescriptionProfiles ? { prescriptionProfiles } : {}) } } as unknown as DossierRecord };
@@ -1452,8 +1476,7 @@ export function evaluateDossierCoverage(record: DossierRecord, textVerified: boo
 }
 
 export function latestAppliedOutcome(record: DossierRecord, factId: string): DossierAppliedEntry | undefined {
-    for (let index = record.applied.length - 1; index >= 0; index -= 1) if (record.applied[index].factId === factId) return record.applied[index];
-    return undefined;
+    return record.applied.findLast(entry => entry.factId === factId);
 }
 
 // ---------------------------------------------------------------------------

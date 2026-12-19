@@ -42,16 +42,33 @@ export async function syntheticMicrophone(page: Page, sound: SyntheticSound) {
     }, sound);
 }
 
-export async function syntheticPatient(page: Page, lastName: string): Promise<string> {
-    return page.evaluate(async (surname) => {
+export async function syntheticPatient(page: Page, lastName: string, firstName = 'Voce', birthDate = '1960-01-01'): Promise<string> {
+    return page.evaluate(async (identity) => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Voce', lastName: surname, taxCode: `VCE${crypto.randomUUID().replaceAll('-', '').slice(0, 13)}`, birthDate: '1960-01-01' }) });
+            body: JSON.stringify({ ...identity, taxCode: `VCE${crypto.randomUUID().replaceAll('-', '').slice(0, 13)}` }) });
         if (response.status !== 201) throw new Error(`Synthetic patient: ${response.status}`);
         return (await response.json() as { id: string }).id;
-    }, lastName);
+    }, { firstName, lastName, birthDate });
 }
 
 export async function liveSyntheticTracks(page: Page): Promise<number> {
     return page.evaluate(() => ((window as unknown as { mediflowSyntheticTracks?: MediaStreamTrack[] }).mediflowSyntheticTracks ?? [])
         .filter((track) => track.readyState === 'live').length);
+}
+
+export function wavAudio(pcm: Buffer, rate = 16_000, channels = 1) {
+    const header = Buffer.alloc(44);
+    header.write('RIFF');
+    header.writeUInt32LE(pcm.length + 36, 4);
+    header.write('WAVEfmt ', 8);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(channels, 22);
+    header.writeUInt32LE(rate, 24);
+    header.writeUInt32LE(rate * channels * 2, 28);
+    header.writeUInt16LE(channels * 2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write('data', 36);
+    header.writeUInt32LE(pcm.length, 40);
+    return { name: 'registrazione-privata.wav', mimeType: 'audio/wav', buffer: Buffer.concat([header, pcm]) };
 }

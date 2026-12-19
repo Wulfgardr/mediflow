@@ -4,6 +4,7 @@ import { initializeSqliteSchema } from './sqlite-schema';
 import { schemaSnapshot, schemaDifferences } from './sqlite-schema-shape';
 
 const PREDECESSORS = new Map([
+    [19, '79609a6c873d256d8455d45135f0ad1092e34a1a7ad7412c29747bdbc1cc34c2'],
     [18, '4f6974c0a2eeab4a33c64291986da3abb9e6a30e6a8ddf49133cd59c4c7cb0aa'],
     [17, 'b4725fc2c4d77c909947d8da241b94d6d5480ccc64dc274e8eaba0897f7ceece'],
     [16, 'ea327353130d278b5b335db78345238d6f46a46049f6009efd76686b364153bb'],
@@ -40,6 +41,16 @@ export function isRecoveryPredecessorVersion(version: number): boolean {
     return PREDECESSORS.has(version);
 }
 
+function restoreLegacyTherapyShape(db: Database.Database): void {
+    if (!db.memory) throw new Error("Expected in-memory schema");
+    db.exec('ALTER TABLE therapies DROP COLUMN reported_on; ALTER TABLE therapies DROP COLUMN report_source');
+    const ddl = String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='therapies'").pluck().get());
+    const indices = db.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name='therapies' AND type='index' AND sql IS NOT NULL").pluck().all();
+    db.exec(ddl.replace('CREATE TABLE therapies', 'CREATE TABLE old_therapies').replace('start_date INTEGER', 'start_date INTEGER NOT NULL'));
+    db.exec('INSERT INTO old_therapies SELECT * FROM therapies; DROP TABLE therapies; ALTER TABLE old_therapies RENAME TO therapies');
+    for (const sql of indices) db.exec(String(sql));
+}
+
 export function assertAmbulatoryCommandPredecessorRecoverySchema(probe: Database.Database): void {
     const version = Number(probe.pragma('user_version', { simple: true }));
     const fingerprint = PREDECESSORS.get(version);
@@ -47,9 +58,12 @@ export function assertAmbulatoryCommandPredecessorRecoverySchema(probe: Database
     const canonical = new Database(':memory:');
     try {
         initializeSqliteSchema(canonical);
-        canonical.exec('ALTER TABLE patients DROP COLUMN exemption_details');
-        for (const table of ['entries', 'therapies', 'prosthetic_prescriptions']) {
-            canonical.exec(`ALTER TABLE ${table} DROP COLUMN source_entry_id`);
+        restoreLegacyTherapyShape(canonical);
+        if (version < 19) {
+            canonical.exec('ALTER TABLE patients DROP COLUMN exemption_details');
+            for (const table of ['entries', 'therapies', 'prosthetic_prescriptions']) {
+                canonical.exec(`ALTER TABLE ${table} DROP COLUMN source_entry_id`);
+            }
         }
         if (version >= 13 && version < 18) {
             canonical.pragma('foreign_keys = OFF');

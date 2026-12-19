@@ -30,6 +30,7 @@ export function parseLegacyRevisionProtection(value: unknown): LegacyRevisionPro
             return { patientId: item.patientId, entryId: item.entryId, version: item.version, key: item.key, wrapIv: item.wrapIv, wrappedKey: item.wrappedKey };
         }
     } catch { return; }
+    return undefined;
 }
 
 export function isDiaryRevisionEnvelope(value: unknown): value is string {

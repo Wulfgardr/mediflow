@@ -1,3 +1,5 @@
+import { isRecord } from './is-record';
+
 export const REDACTION_VERSION = 'redaction.v1' as const;
 export const OPENMED_REDACTION_SETTINGS_KEYS = [
     'openmedUrl',
@@ -275,8 +277,4 @@ function normalizeInteger(value: unknown): number | null {
 function normalizeOptionalNumber(value: unknown): number | null {
     if (typeof value !== 'number' || !Number.isFinite(value)) return null;
     return Number(value.toFixed(3));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

@@ -32,7 +32,6 @@ const replacements: Record<string, string> = {
     '@/lib/security/local-api-auth': seam('local-api-auth.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer ${token}'?null:Response.json({error:'Unauthorized'},{status:401});`),
     '@/lib/security/server-auth': seam('server-auth.cjs', `const state=globalThis[Symbol.for(${JSON.stringify(stateKey)})];
 exports.requireSession=async()=>state.session;exports.readAuthenticatedWebSession=exports.requireSession;exports.requireSessionOrLocalToken=exports.requireSession;
-exports.requireLocalApiActorSession=async(request)=>request.headers.get('authorization')==='Bearer ${token}'?{...state.session,authChannel:'native'}:null;
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`),
 };
 const { registerHooks } = load('node:module') as { registerHooks: (hooks: { resolve: (specifier: string, context: unknown,
@@ -91,7 +90,7 @@ type Seed = ReturnType<typeof ids>;
 type Body = Record<string, unknown>;
 type Cell = {
     route: string; method: Method; table: Table; fields: string[]; params?: (id: Seed) => Record<string, string>;
-    body: (id: Seed) => Body; legacyRefusal?: true; wire?: (body: Body, value: string, field: string, id: Seed) => Body;
+    body: (id: Seed) => Body; legacyRefusal?: true; wire?: (body: Body, value: string | null, field: string, id: Seed) => Body;
 };
 const when = '2026-01-01T00:00:00.000Z';
 const sealed = 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(32);
@@ -149,33 +148,31 @@ for (const [table, route, idKey] of [
 }
 
 const webCells = [...cells];
-for (const namespace of ['v1', 'v1/network'] as const) {
-    for (const cell of webCells) {
-        const scoped = namespace === 'v1/network';
-        const routing = { entries: ['entryId', 'entry'], therapies: ['therapyId', 'therapy'],
-            checkups: ['checkupId', 'checkup'], observations: ['observationId', 'observation'] } as const;
-        if (cell.table in routing) {
-            if (scoped && cell.method === 'DELETE') continue;
-            const [param, key] = routing[cell.table as keyof typeof routing];
-            cells.push({ ...cell, route: namespace + '/patients/[id]/' + cell.table + (cell.method === 'POST' ? '' : '/[' + param + ']'),
-                params: id => ({ id: id.patient, [param]: id[key] }), body: id => {
-                    const body = cell.body(id); delete body.patientId; return body;
-                }, legacyRefusal: true });
-        } else if (cell.table === 'patients') {
-            cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true,
-                fields: cell.method === 'DELETE' ? cell.fields : encryptedFields.patients,
-                body: id => {
-                    const body = cell.body(id);
-                    if (scoped && cell.method === 'POST') delete body.ambulatoryId;
-                    return body;
-                } });
-        } else if (scoped && ['prosthetic_prescriptions', 'service_prescriptions', 'service_prescription_items'].includes(cell.table)) {
-            cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true, body: id => {
+const namespace = 'v1/network';
+for (const cell of webCells) {
+    const routing = { entries: ['entryId', 'entry'], therapies: ['therapyId', 'therapy'],
+        checkups: ['checkupId', 'checkup'], observations: ['observationId', 'observation'] } as const;
+    if (cell.table in routing) {
+        if (cell.method === 'DELETE') continue;
+        const [param, key] = routing[cell.table as keyof typeof routing];
+        cells.push({ ...cell, route: namespace + '/patients/[id]/' + cell.table + (cell.method === 'POST' ? '' : '/[' + param + ']'),
+            params: id => ({ id: id.patient, [param]: id[key] }), body: id => {
+                const body = cell.body(id); delete body.patientId; return body;
+            }, legacyRefusal: true });
+    } else if (cell.table === 'patients') {
+        cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true,
+            fields: cell.method === 'DELETE' ? cell.fields : encryptedFields.patients,
+            body: id => {
                 const body = cell.body(id);
-                for (const field of cell.fields) if (Object.hasOwn(body, field)) body[field] = sealed;
+                if (cell.method === 'POST') delete body.ambulatoryId;
                 return body;
             } });
-        }
+    } else if (['prosthetic_prescriptions', 'service_prescriptions', 'service_prescription_items'].includes(cell.table)) {
+        cells.push({ ...cell, route: namespace + '/' + cell.route, legacyRefusal: true, body: id => {
+            const body = cell.body(id);
+            for (const field of cell.fields) if (Object.hasOwn(body, field)) body[field] = sealed;
+            return body;
+        } });
     }
 }
 cells.push({ route: 'v1/network/patients/[id]/attachments', method: 'POST', table: 'attachments', legacyRefusal: true, params: item('patient'),
@@ -259,24 +256,14 @@ const routeModules: Record<string, () => Record<Method, Route>> = {
     'v1/network/service-prescriptions/complete': () => load('../app/api/v1/network/service-prescriptions/complete/route.ts'),
     'v1/network/service-prescriptions': () => load('../app/api/v1/network/service-prescriptions/route.ts'),
     'v1/network/service-prescriptions/[id]': () => load('../app/api/v1/network/service-prescriptions/[id]/route.ts'),
-    'v1/patients': () => load('../app/api/v1/patients/route.ts'),
-    'v1/patients/[id]': () => load('../app/api/v1/patients/[id]/route.ts'),
-    'v1/patients/[id]/checkups': () => load('../app/api/v1/patients/[id]/checkups/route.ts'),
-    'v1/patients/[id]/checkups/[checkupId]': () => load('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts'),
-    'v1/patients/[id]/entries': () => load('../app/api/v1/patients/[id]/entries/route.ts'),
-    'v1/patients/[id]/entries/[entryId]': () => load('../app/api/v1/patients/[id]/entries/[entryId]/route.ts'),
-    'v1/patients/[id]/observations': () => load('../app/api/v1/patients/[id]/observations/route.ts'),
-    'v1/patients/[id]/observations/[observationId]': () => load('../app/api/v1/patients/[id]/observations/[observationId]/route.ts'),
-    'v1/patients/[id]/therapies': () => load('../app/api/v1/patients/[id]/therapies/route.ts'),
-    'v1/patients/[id]/therapies/[therapyId]': () => load('../app/api/v1/patients/[id]/therapies/[therapyId]/route.ts'),
 };
-async function call(cell: Cell, id: Seed, body: Body) {
+async function call(cell: Cell, id: Seed, body: Body, proofs?: string) {
     const params = cell.params?.(id) ?? {};
     const path = cell.route.replace(/\[(\w+)\]/gu, (_, key: string) => params[key] ?? key);
-    const headers = new Headers(cell.route.startsWith('v1/network/') ? network.request.headers
-        : cell.route.startsWith('v1/') ? { authorization: `Bearer ${token}` } : {});
+    const headers = new Headers(cell.route.startsWith('v1/network/') ? network.request.headers : {});
     headers.set('content-type', 'application/json');
     headers.set('x-mediflow-archive-generation', archiveGeneration);
+    if (proofs !== undefined) headers.set('x-mediflow-read-proofs', proofs);
     const handler = routeModules[cell.route]?.()[cell.method];
     assert.ok(handler, 'missing handler for ' + cell.method + ' ' + cell.route);
     const response = await handler(syntheticLoopbackRequest('http://127.0.0.1/api/' + path, {
@@ -341,6 +328,61 @@ for (const { method, route, field, value, error } of [
     });
 }
 
+const rowKey: Partial<Record<Table, keyof Seed>> = { patients: 'patient', entries: 'entry', therapies: 'therapy', checkups: 'checkup', observations: 'observation',
+    attachments: 'attachment', prosthetic_prescriptions: 'prosthetic', service_prescriptions: 'service',
+    service_prescription_items: 'serviceItem', siss_handoff_events: 'handoff', conversations: 'patient' };
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const replacement = sealed + 'AAAA';
+const disabledSyntheticPacks = new Set(['TERRITORIAL_PACK_DISABLED', 'PROSTHETICS_CATALOG_REQUIRED']);
+function admittedPastReadProof(result: { status: number; value: Record<string, unknown> }, label: string) {
+    assert.ok(result.status < 300 || disabledSyntheticPacks.has(String(result.value.code)), label + ': ' + JSON.stringify(result));
+}
+const emptiedReadProofs = new Set<string>();
+for (const cell of cells.filter(cell => cell.method !== 'POST')) {
+    test(`${cell.method} ${cell.route} replaces a sealed field only with the digest of the envelope it read`, async t => {
+        for (const field of cell.fields) {
+            if (cell.route.startsWith('v1/network/patients') && ['aiSummary', 'documentInsights'].includes(field)) continue;
+            await t.test(field, async () => {
+                const sealedCase = () => {
+                    const owner = 'proof-' + (++sequence);
+                    seed(owner);
+                    const id = ids(owner), key = rowKey[cell.table];
+                    assert.ok(key, 'seeded row for ' + cell.table);
+                    sql.prepare(`UPDATE "${cell.table}" SET ${field.replace(/[A-Z]/gu, c => '_' + c.toLowerCase())} = ? WHERE id = ?`).run(sealed, id[key]);
+                    if (cell.table === 'entries') sql.prepare('UPDATE entries SET title = ?, content = ? WHERE id = ?').run(sealed, sealed, id.entry);
+                    const wire = (value: string | null) => cell.wire?.(cell.body(id), value, field, id) ?? { ...cell.body(id), [field]: value };
+                    return { id, wire };
+                };
+                const refused = sealedCase();
+                for (const [proofs, code] of [[undefined, 'READ_PROOF_CLIENT_OUTDATED'], ['', 'READ_PROOF_MISMATCH'], [digest(replacement), 'READ_PROOF_MISMATCH']] as const) {
+                    const before = snapshot(), changes = countChanges();
+                    const result = await call(cell, refused.id, refused.wire(replacement), proofs);
+                    assert.deepEqual({ status: result.status, code: result.value.code, field: result.value.field }, { status: 409, code, field }, JSON.stringify(result));
+                    assert.match(String(result.value.error), proofs === undefined ? /^Aggiorna MediFlow/u : /ricarica e riprova/u);
+                    assert.deepEqual(snapshot(), before, 'no classified row or audit record changes');
+                    assert.equal(countChanges(), changes, 'no SQLite row write even if rolled back');
+                }
+                for (const empty of [null, ''] as const) for (const proofs of [undefined, digest(replacement)]) {
+                    const before = snapshot(), changes = countChanges();
+                    const result = await call(cell, refused.id, refused.wire(empty), proofs);
+                    assert.ok(result.status >= 400, 'emptying ' + JSON.stringify(empty) + ': ' + JSON.stringify(result));
+                    if (result.status === 409) emptiedReadProofs.add(String(result.value.code));
+                    assert.deepEqual(snapshot(), before, 'emptying writes no classified row or audit record');
+                    assert.equal(countChanges(), changes);
+                }
+                const intact = await call(cell, refused.id, refused.wire(sealed));
+                admittedPastReadProof(intact, 'an untouched envelope needs no proof');
+                const proven = sealedCase();
+                admittedPastReadProof(await call(cell, proven.id, proven.wire(replacement), digest('ENC:other') + ' ' + digest(sealed)), 'a proven replacement');
+            });
+        }
+    });
+}
+
+test('emptying a sealed field is refused by the read proof, not only by the body schema', () => {
+    assert.deepEqual([...emptiedReadProofs].sort(), ['READ_PROOF_CLIENT_OUTDATED', 'READ_PROOF_MISMATCH']);
+});
+
 test('ordinary Web patient text may include the locked words inside a longer note', async () => {
     const caseId = 'matrix-phrase';
     seed(caseId);
@@ -369,7 +411,7 @@ for (const field of encryptedFields.entry_revisions) {
         assert.deepEqual(snapshot(), before);
         sql.prepare('UPDATE entries SET title=?, content=? WHERE id=?').run(sealed, sealed, id.entry);
         const replacement = sealed + 'AAAA';
-        const retained = await call(cell, id, { version: 2, [field]: replacement });
+        const retained = await call(cell, id, { version: 2, [field]: replacement }, digest(sealed));
         assert.equal(retained.status, 200, JSON.stringify(retained));
         const read = new Database(join(dataDir, 'medical.db'), { readonly: true });
         try {

@@ -16,7 +16,6 @@
     {
       "reason": "Estrazione, proiezione, proposta o trasporto. Non assegna valori del corpo ai campi classificati.",
       "methods": [
-        "POST ai/document-router-audit",
         "POST ai/document-synthesis/capture",
         "POST ai/document-synthesis/ingest",
         "POST ai/document-synthesis/preview",
@@ -26,8 +25,6 @@
         "POST ai/smart-import/ingest",
         "POST ai/smart-import/preview",
         "POST ai/smart-import/selection",
-        "POST ai/treatment-reasoning/ingest",
-        "POST ai/treatment-reasoning/preview",
         "POST attachments/[id]/local-extraction",
         "DELETE attachments/[id]/local-extraction",
         "POST attachments/[id]/ocr-replay",
@@ -44,7 +41,6 @@
         "POST proxy/ollama/generate",
         "POST siss/context",
         "POST siss/prescription",
-        "POST v1/fse/validate-document",
         "POST v1/network/ai/authority-retirement",
         "POST v1/network/ai/chatgpt/ordinary/cancel",
         "POST v1/network/ai/chatgpt/ordinary/consent",
@@ -104,8 +100,6 @@
         "POST auth/ambulatory-commands/receipt",
         "POST auth/ambulatory-commands/retire",
         "POST auth/change-pin",
-        "POST auth/local-client/login",
-        "POST auth/local-client/logout",
         "POST auth/lock",
         "POST auth/login",
         "POST auth/logout",
@@ -138,6 +132,8 @@
         "POST settings/ai/chatgpt/synthesis/cancel",
         "POST settings/ai/chatgpt/synthesis/consent",
         "POST settings/ai/chatgpt/synthesis/generate",
+        "POST settings/ai/provider-egress",
+        "PUT settings/ai/provider-egress",
         "POST settings/ai/chatgpt/synthesis/login/cancel",
         "POST settings/ai/chatgpt/synthesis/login/complete",
         "POST settings/ai/chatgpt/synthesis/login/start",
@@ -184,10 +180,7 @@
         "POST prosthetics/catalog/commit",
         "POST prosthetics/catalog/documents",
         "POST prosthetics/catalog/preview",
-        "POST service-catalog",
-        "POST v1/drugs",
-        "POST v1/exemptions",
-        "DELETE v1/exemptions"
+        "POST service-catalog"
       ]
     },
     {
@@ -347,9 +340,6 @@
     "app/api/system/restore-patient/route.ts": {
       "patients": 1
     },
-    "app/api/v1/patients/route.ts": {
-      "patients": 1
-    },
     "lib/agent-visit-application.ts": {
       "patients": 1
     },
@@ -365,10 +355,6 @@
     "lib/entry-write-operation.ts": {
       "entries": 2,
       "entry_revisions": 1
-    },
-    "lib/local-operation/specialist/outcome-service.ts": {
-      "service_prescription_items": 1,
-      "service_prescriptions": 1
     },
     "lib/network-attachment-write.ts": {
       "attachments": 1
@@ -401,6 +387,9 @@
     "lib/service-prescription-write.ts": {
       "service_prescription_items": 3,
       "service_prescriptions": 4
+    },
+    "lib/sqlite-schema-open.ts": {
+      "therapies": 1
     },
     "lib/sqlite-schema.ts": {
       "attachments": 1,
@@ -435,7 +424,6 @@
       "table": "patients",
       "methods": [
         "DELETE patients/[id]",
-        "DELETE v1/patients/[id]",
         "DELETE v1/network/patients/[id]"
       ],
       "fields": [
@@ -459,7 +447,6 @@
       "table": "entries",
       "methods": [
         "POST entries",
-        "POST v1/patients/[id]/entries",
         "POST v1/network/patients/[id]/entries"
       ],
       "fields": [
@@ -470,8 +457,7 @@
     {
       "table": "entries",
       "methods": [
-        "DELETE entries/[id]",
-        "DELETE v1/patients/[id]/entries/[entryId]"
+        "DELETE entries/[id]"
       ],
       "fields": [
         "title",
@@ -485,7 +471,6 @@
       "table": "therapies",
       "methods": [
         "POST therapies",
-        "POST v1/patients/[id]/therapies",
         "POST v1/network/patients/[id]/therapies"
       ],
       "fields": [
@@ -497,7 +482,6 @@
       "table": "therapies",
       "methods": [
         "PUT therapies/[id]",
-        "PUT v1/patients/[id]/therapies/[therapyId]",
         "PUT v1/network/patients/[id]/therapies/[therapyId]"
       ],
       "fields": [
@@ -508,8 +492,7 @@
     {
       "table": "therapies",
       "methods": [
-        "DELETE therapies/[id]",
-        "DELETE v1/patients/[id]/therapies/[therapyId]"
+        "DELETE therapies/[id]"
       ],
       "fields": [
         "motivation"
@@ -520,7 +503,6 @@
       "table": "checkups",
       "methods": [
         "POST checkups",
-        "POST v1/patients/[id]/checkups",
         "POST v1/network/patients/[id]/checkups"
       ],
       "fields": [
@@ -531,8 +513,7 @@
     {
       "table": "checkups",
       "methods": [
-        "DELETE checkups/[id]",
-        "DELETE v1/patients/[id]/checkups/[checkupId]"
+        "DELETE checkups/[id]"
       ],
       "fields": [
         "notes"
@@ -543,7 +524,6 @@
       "table": "observations",
       "methods": [
         "POST observations",
-        "POST v1/patients/[id]/observations",
         "POST v1/network/patients/[id]/observations"
       ],
       "fields": [
@@ -554,8 +534,7 @@
     {
       "table": "observations",
       "methods": [
-        "DELETE observations/[id]",
-        "DELETE v1/patients/[id]/observations/[observationId]"
+        "DELETE observations/[id]"
       ],
       "fields": [
         "notes"

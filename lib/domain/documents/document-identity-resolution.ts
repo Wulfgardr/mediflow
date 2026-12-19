@@ -2,7 +2,6 @@ import { isValidItalianTaxCode, identifierError, inferIdentifierType } from '../
 import {
     createDocumentDecisionEvidenceRef,
     type DocumentDecisionEvidenceRef,
-    type DocumentDecisionIdentity,
     type DocumentDecisionIdentityRole,
     type DocumentDecisionTaxCodeRole,
 } from './document-decision';
@@ -303,46 +302,6 @@ export function resolveDocumentTaxCodeRoles(
             ? reviewRationale(taxCodes, conflictingTaxCodeValues)
             : 'Un solo codice fiscale paziente esplicito identificato; eventuale link/create resta soggetto a review.',
     };
-}
-
-export function buildDocumentDecisionIdentityFromTaxCodes(
-    result: ResolveDocumentTaxCodeRolesResult,
-    action: DocumentDecisionIdentity['action'] = 'review_identity',
-    patientId?: string,
-): DocumentDecisionIdentity {
-    const patientTaxCodes = result.taxCodes.filter((taxCode) => taxCode.role === 'patient_cf');
-    const highConfidencePatientTaxCodes = patientTaxCodes.filter((taxCode) => taxCode.confidence === 'high');
-    const unknownTaxCodes = result.taxCodes.filter((taxCode) => taxCode.role === 'unknown_cf');
-    const taxCodesAreSafe = patientTaxCodes.length === 1
-        && highConfidencePatientTaxCodes.length === 1
-        && unknownTaxCodes.length === 0
-        && conflictingRoleTaxCodeValues(result.taxCodes).length === 0;
-
-    const requestedActionIsSafe = taxCodesAreSafe
-        && (action !== 'link_existing_patient' || Boolean(patientId));
-    const safeAction: DocumentDecisionIdentity['action'] = requestedActionIsSafe ? action : 'review_identity';
-    const humanRequired = result.humanRequired || safeAction === 'review_identity';
-    const common = {
-        candidatePatientIds: [] as string[],
-        taxCodes: result.taxCodes,
-        rationale: result.rationale,
-        humanRequired,
-    };
-
-    if (safeAction === 'link_existing_patient') {
-        return {
-            ...common,
-            action: 'link_existing_patient',
-            patientId: patientId!,
-        };
-    }
-    if (safeAction === 'create_patient_candidate') {
-        return { ...common, action: 'create_patient_candidate', patientId };
-    }
-    if (safeAction === 'review_identity') {
-        return { ...common, action: 'review_identity', patientId };
-    }
-    return { ...common, action: 'attach_without_patient', patientId };
 }
 
 function conflictingRoleTaxCodeValues(taxCodes: DocumentDecisionTaxCodeRole[]): string[] {

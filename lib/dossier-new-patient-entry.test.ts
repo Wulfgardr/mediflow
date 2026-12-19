@@ -189,6 +189,49 @@ test('trascrizione di una visita: il nome di un familiare non diventa una propos
 const spokenIdentity = (text: string) => groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf')
     .map((proposal) => [proposal.field, proposal.value]);
 
+test('nascita nella visita differita, il passaggio conserva anche «del» e la data del medico resta fuori', () => {
+    const text = 'Medico: Io sono nato il 10 marzo 1983. Paziente: Mi chiamo Anna Bianchi. Sono nata il 12 marzo del 1951.';
+    const offers = groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf');
+    assert.deepEqual(offers.filter(item => item.field === 'birthDate').map(({ value, excerpt }) => [value, excerpt]),
+        [['1951-03-12', 'nata il 12 marzo del 1951']]);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata il 29 febbraio del 1951.'), []);
+    assert.deepEqual(spokenIdentity('Paziente: Mio padre è nato il 3 maggio del 1947.'), []);
+    assert.deepEqual(spokenIdentity('Medico: Sono nato il 3 maggio 1989.'), []);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata il 4 marzo del 19512.'), []);
+});
+
+test('la presentazione del paziente con la data di nascita fornisce tre proposte separate', () => {
+    for (const phrase of ["Buongiorno, sono Lucia Colombo, sono nata l'8 aprile del 1964, non ho allergie.",
+        'Buongiorno. Sono Lucia Colombo. Sono nata l’8 aprile 1964.']) {
+        assert.deepEqual(spokenIdentity('Paziente: ' + phrase), [['lastName', 'Colombo'], ['firstName', 'Lucia'], ['birthDate', '1964-04-08']]);
+        assert.deepEqual(spokenIdentity('Medico: ' + phrase), []);
+    }
+    const document = group(source('origine.pdf', { text: 'Sono Lucia Colombo. Sono nata l’8 aprile 1964. Data di nascita 02/05/1950.' }));
+    assert.deepEqual(groupIdentityProposals(document, 'origine.pdf').map(item => item.value), ['1950-05-02']);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata l’11/2/1964.'), [['birthDate', '1964-02-11']]);
+    assert.deepEqual(spokenIdentity('Paziente: Mia madre è nata l’11/2/1964.'), []);
+    assert.deepEqual(spokenIdentity('Paziente: Sono nata l’31 aprile 1964.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Metformina Teva. Ne prendo due.'), []);
+    assert.deepEqual(spokenNames('Paziente: Le pastiglie sono Metformina Teva. Sono nata il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Dottor Verdi, sono nato il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Lucia Colombo. Medico: Sono nato il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Lucia Colombo. Mia madre è nata il 10 marzo 1983.'), []);
+    assert.deepEqual(spokenNames('Paziente: Sono Anna Maria Colombo. Sono nata il 10 marzo 1983.'), []);
+});
+
+test('due date discordanti nella trascrizione richiedono una scelta', () => {
+    const text = 'Paziente: Sono nata il 12 marzo 1951. Anzi, sono nata il 13 marzo 1951.';
+    const offers = groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf');
+    assert.deepEqual(allIdentityProposals(offers), { values: {}, undecided: ['birthDate'], leftOut: [] });
+});
+
+test('due pronunce discordanti del cognome non decidono quale scrivere nella scheda', () => {
+    const text = 'Paziente: Mi chiamo Anna Bianchi. Mi chiamo Anna Biaghi. Mi chiamo Anna Bianchi.';
+    const offers = groupIdentityProposals(group(source('visita.pdf', { text, transcript: true })), 'visita.pdf');
+    assert.deepEqual(offers.map(item => item.value), ['Bianchi', 'Biaghi', 'Anna']);
+    assert.deepEqual(allIdentityProposals(offers), { values: { firstName: 'Anna' }, undecided: ['lastName'], leftOut: [] });
+});
+
 test('trascrizione di una visita: ciò che si dice di un familiare o di un altro curante non diventa anagrafica del paziente', () => {
     for (const text of [
         'Medico: Buongiorno, chi è con lei?\nPaziente: Sono qui con mia moglie. Si chiama Anna Bianchi.',

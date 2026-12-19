@@ -1,5 +1,15 @@
 [
   {
+    "path": "e2e/fixtures/clinical-gestures.ts",
+    "reason": "Helper Playwright condiviso da e2e/web-gestures.spec.ts, e2e/ux-hillclimb.spec.ts e scripts/benchmark-gestures.mts; nessun test autonomo.",
+    "owner": "@Wulfgardr"
+  },
+  {
+    "path": "scripts/test-support/web-patient-fixture.mjs",
+    "reason": "WUL-987. Fixture Web di creazione, lettura e cancellazione dei pazienti sintetici importata dagli smoke home-base e dai test HTTP clinici; nessun test autonomo.",
+    "owner": "@Wulfgardr"
+  },
+  {
     "path": "scripts/benchmark-gestures.mts",
     "reason": "WUL-986. Banco Playwright autonomo eseguito con benchmark:gestures su una build di produzione e un archivio sintetico.",
     "owner": "@Wulfgardr"
@@ -92,16 +102,6 @@
   {
     "path": "e2e/fixtures/settings-closure-gallery.ts",
     "reason": "WUL-787: galleria aggiuntiva richiamata dagli spec Impostazioni, senza test autonomi.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "e2e/fixtures/treatment-reasoning-denial.ts",
-    "reason": "Fixture sintetica con seed e asserzioni condivise, consumata dalle spec selezionate treatment-proposal-composition, treatment-reasoning-fabric-review, treatment-reasoning-kill-switch e ordinary-chatgpt-four-functions; nessuna registrazione autonoma di test.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "e2e/fixtures/treatment-reasoning.ts",
-    "reason": "Synthetic patient and therapy factories consumed by e2e/fixtures/treatment-reasoning-denial.ts; no standalone test registration.",
     "owner": "@Wulfgardr"
   },
   {
@@ -220,34 +220,9 @@
     "owner": "@Wulfgardr"
   },
   {
-    "path": "lib/local-operation/specialist/browser-adapter.ts",
-    "reason": "Adapter del solo simulatore CU-1; usa Chromium come esecutore locale, non registra test. Esercitato da vertical.test.ts e protocol.test.ts.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "lib/local-operation/specialist/browser-network.ts",
-    "reason": "Confine di rete del simulatore CU-1; avvia Chromium senza registrare test. Esercitato da vertical.test.ts e protocol.test.ts.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "lib/local-operation/specialist/browser-input.ts",
-    "reason": "Osservatore CDP degli input del simulatore CU-1; non registra test. Esercitato da vertical.test.ts, incluse indisponibilita del canale e falsificazione.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "lib/local-operation/specialist/browser-census.ts",
-    "reason": "Censimento CDP del simulatore CU-1; non registra test. Esercitato da vertical.test.ts.",
-    "owner": "@Wulfgardr"
-  },
-  {
     "path": "e2e/fixtures/patient-closure-gallery.ts",
     "reason": "Fixture Playwright e galleria opzionale della vista paziente; esercitata dagli spec Quadro, Follow-up e worklist, non contiene una suite autonoma.",
     "owner": "WUL-787"
-  },
-  {
-    "path": "lib/local-operation/specialist/acceptance.test-support.ts",
-    "reason": "WUL-791: Harness interattivo per Leonardo con helper nativo e Touch ID reale; richiede selezione, diniego e gesto personale. Non registra test automatici. Procedura in docs/analysis/2026-10-30-cu-acceptance/accettazione-leonardo.md.",
-    "owner": "@Wulfgardr"
   },
   {
     "path": "scripts/verify-windows-bootstrap-rebuild.mjs",

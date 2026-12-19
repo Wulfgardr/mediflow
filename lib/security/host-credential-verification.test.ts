@@ -328,7 +328,7 @@ test('audit is awaited, redacted, and absorbs rejected promise, thenable, specie
         assert.equal(events[0]?.subjectRef, undefined);
         assert.equal(events[0]?.requestId, undefined);
         const rejectedThenable = { then: (_resolve: unknown, reject: (reason: unknown) => void) => setTimeout(() => reject(new Error('synthetic rejection')), 1) };
-        class SpeciesAuditPromise extends Promise<string> { static get [Symbol.species](): PromiseConstructor { speciesReads += 1; return Promise; } }
+        class SpeciesAuditPromise extends Promise<string> { static override get [Symbol.species](): PromiseConstructor { speciesReads += 1; return Promise; } }
         const writers = [
             async () => Promise.reject(new Error('synthetic rejection')),
             (() => rejectedThenable as unknown as Promise<string>),

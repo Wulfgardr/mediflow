@@ -322,7 +322,7 @@ final class PairedPatientsWorkspaceModelS6Tests: XCTestCase {
         let countAfterChange = await source.fetchPatientCount
         let status = await model.statusMessage
         XCTAssertEqual(countAfterChange, 1)
-        XCTAssertEqual(status, "Home-base aggiornato, dati ricaricati.")
+        XCTAssertEqual(status, "Computer aggiornato, dati ricaricati.")
     }
 
     @MainActor

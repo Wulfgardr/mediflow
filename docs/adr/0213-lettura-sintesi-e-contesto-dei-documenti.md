@@ -38,7 +38,7 @@ Verso un provider esce solo il testo dei passi necessari al compito, pseudonimiz
 
 L’uscita richiede insieme queste condizioni.
 
-1. La funzione è stata abilitata per quel provider. In origine è spenta.
+1. La funzione è stata abilitata per quel provider. In origine è spenta. Abilitazione e dichiarazione del titolare stanno solo nella memoria del processo: a ogni avvio di MediFlow ripartono spente e il medico le riconferma, e nessuna riga del database le accende.
 2. Esiste un’evidenza valida della pseudonimizzazione per il motore di redazione in uso.
 3. Il medico ha visto l’anteprima dei byte in uscita. Il consenso vale per quei byte e scade.
 4. L’audit registra l’impronta della richiesta e l’esito. Se l’audit non si può scrivere, la richiesta non parte.

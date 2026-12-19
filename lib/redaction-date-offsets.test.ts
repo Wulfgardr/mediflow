@@ -157,3 +157,25 @@ test('birth cues protect written, abbreviated and ISO dates when the model retur
         } finally { session.close(); }
     }
 });
+
+test('an ISO date is a clinical date like the others: it leaves as an offset, keeps intervals and restores its own spelling', () => {
+    const text = 'Documento del 2026-02-08, visita 12/03/2026, controllo 2026-03-22, esame del 2026-02-08T10:30, referto 2026/03/23 e 2026.03.24.';
+    const session = createRedactionSession();
+    try {
+        const prepared = session.prepare({ text, entities: [] });
+        assert.doesNotMatch(prepared.redactedText, /2026[-/.]0[23][-/.][0-9]{2}|12\/03\/2026/u);
+        const [document, visit, control, again, report, later] = offsets(prepared.redactedText);
+        assert.deepEqual([visit - document, control - document, again, report - document, later - document], [32, 42, document, 43, 44]);
+        assert.equal(prepared.rehydrate(prepared.redactedText), text);
+        assert.deepEqual(session.resolve(prepared.redactedText.match(/\[\[MF_GG[^\]]+\]\]/u)![0]), { role: 'GG', value: '2026-02-08' });
+    } finally { session.close(); }
+    assert.equal(clinicalDateDay('2026-02-08'), clinicalDateDay('08/02/2026'));
+    assert.equal(clinicalDateDay('2025-02-29'), null);
+    assert.equal(clinicalDateDay('2026/02-08'), null);
+    assert.equal(clinicalDateDay('1899-12-31'), null);
+    const lonely = createRedactionSession();
+    try {
+        const old = lonely.prepare({ text: 'Visita 03/11/2026, nota d’archivio 1948-03-17.', entities: [] });
+        assert.match(old.redactedText, /^Visita \[\[MF_GG[+-][0-9]+_[a-z2-7]{8}\]\], nota d’archivio \[\[MF_DAT1_[a-z2-7]{8}\]\]\.$/u);
+    } finally { lonely.close(); }
+});

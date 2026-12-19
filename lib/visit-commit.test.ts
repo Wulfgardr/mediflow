@@ -61,10 +61,16 @@ async function draft(): Promise<VisitDraft> {
 const prepare = (value: VisitDraft) => prepareVisitCommit(value, { id: value.patientId, version: 1,
     diagnoses: [legacyDiagnosis], exemptions: ['PRE'] }, seal);
 
+function readProofs(patientId: string) {
+    const row = sqlite.prepare<[string], Record<string, unknown>>('SELECT diagnoses, exemptions, exemption_details FROM patients WHERE id=?').get(patientId);
+    return Object.values(row ?? {}).filter(value => typeof value === 'string' && value.startsWith('ENC:'))
+        .map(value => createHash('sha256').update(String(value)).digest('hex')).join(' ');
+}
 async function send(patientId: string, input: unknown, headers: Record<string, string> = {}) {
     const url = 'http://127.0.0.1/api/patients/' + patientId + '/visit-commit';
     const request = syntheticWebClientRequest(url, { method: 'POST', headers: { origin: 'http://127.0.0.1',
-        'sec-fetch-site': 'same-origin', 'content-type': 'application/json', 'x-mediflow-archive-generation': currentArchiveGeneration(), ...headers },
+        'sec-fetch-site': 'same-origin', 'content-type': 'application/json', 'x-mediflow-archive-generation': currentArchiveGeneration(),
+        'x-mediflow-read-proofs': readProofs(patientId), ...headers },
         body: JSON.stringify(input) });
     http.headers = request.headers;
     return POST(request, { params: Promise.resolve({ id: patientId }) });
@@ -89,7 +95,7 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     visit.items = [
         { id: randomUUID(), kind: 'diagnosis', code: who.code, description: who.title, canonicalUri: who.uri, datasetSnapshotId: 'sha256:' + store.status().manifest!.sha256 },
         { id: randomUUID(), kind: 'therapy', aic: '000000101', drugName: 'ACIDO SINTETICO', catalogVersion: manifest!.version, catalogSha256: manifest!.sha256,
-            dosage: 'Posologia sintetica', motivation: 'Indicazione sintetica' },
+            reported: true, dosage: 'Posologia sintetica', motivation: 'Indicazione sintetica' },
         { id: randomUUID(), kind: 'prosthetic', selection: { entryId: device.id, revision: found.revision }, catalogDescription: device.description, clinicalReason: 'Motivo sintetico' },
         { id: randomUUID(), kind: 'exemption', code: 'SYN', description: 'Esenzione sintetica', startDate: '2026-02-01', catalogUpdatedAt: date },
         { id: randomUUID(), kind: 'scale', scaleId: 'adl', answers: { bath: 1, dress: 1, toilet: 1, transfer: 1, cont: 1, feed: 0 } },
@@ -131,6 +137,7 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     assert.equal(assessment.sourceEntryId, sourceEntryId);
     assert.equal((await open(assessment.metadata!) as { score: number }).score, 5);
     const therapy = db.select().from(therapies).where(eq(therapies.patientId, patientId)).all();
+    assert.deepEqual(therapy.map(row => [row.startDate, row.reportSource, row.reportedOn]), [[null, 'patient', '2026-02-01']]);
     assert.deepEqual(therapy.map(row => [row.id, row.sourceEntryId, row.atc]), [[receipt.items[1].id, sourceEntryId, 'B01AC06']]);
     const prescription = db.select().from(prostheticPrescriptions).where(eq(prostheticPrescriptions.patientId, patientId)).get()!;
     assert.equal(prescription.status, 'draft');
@@ -207,6 +214,14 @@ test('la rotta richiede sessione Web, origine, generazione corrente e campi sigi
     assert.equal((await send(visit.patientId, input, { 'x-mediflow-archive-generation': randomUUID() })).status, 409);
     assert.equal((await send(visit.patientId, { ...input, entry: visit.entry })).status, 400);
     assert.equal((await send(visit.patientId, { ...input, profile: { diagnoses: await seal([]) } })).status, 400);
+    const who = getWhoCatalogStore().findCode('CA22')!;
+    visit.items = [{ id: randomUUID(), kind: 'diagnosis', code: who.code, description: who.title, canonicalUri: who.uri,
+        datasetSnapshotId: 'sha256:' + getWhoCatalogStore().status().manifest!.sha256 }];
+    const diagnosed = await prepare(visit);
+    const unread = await send(visit.patientId, diagnosed, { 'x-mediflow-read-proofs': '' });
+    assert.equal(unread.status, 409);
+    assert.deepEqual(await unread.json(), { code: 'READ_PROOF_MISMATCH', field: 'diagnoses',
+        error: 'Un campo cifrato è cambiato o non è stato letto in questa sessione: ricarica e riprova. Nessuna modifica.' });
     assert.deepEqual(snapshot(visit.patientId), before);
 });
 
@@ -227,7 +242,9 @@ test('il client Web sbloccato prepara e rilegge la scheda dalla rotta paziente',
         visit.items.push({ id: randomUUID(), kind: 'exemption', code: 'SYN-WEB', description: 'Verifica sintetica', startDate: '2026-02-01', catalogUpdatedAt: date });
         db.insert(exemptions).values({ code: 'SYN-WEB', description: 'Verifica sintetica', updatedAt: new Date(date) }).run();
         const command = await client.prepareVisitCommit(visit);
-        assert.equal((await send(id, command)).status, 200);
+        const { readProofsFor } = await import('./read-proof-ledger.ts');
+        assert.equal(readProofsFor('/api/patients/' + id + '/visit-commit'), readProofs(id));
+        assert.equal((await send(id, command, { 'x-mediflow-read-proofs': readProofsFor('/api/patients/' + id + '/visit-commit') })).status, 200);
         const read = await client.patients.get(id);
         assert.deepEqual(read?.exemptions, ['PRE', 'SYN-WEB']);
         assert.deepEqual(read?.diagnoses, [legacyDiagnosis]);

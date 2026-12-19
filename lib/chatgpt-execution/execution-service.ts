@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { createExecutionQuotaMonitor, type ExecutionQuotaMonitor } from './execution-quota';
 import type { ExecutionQuotaView } from './quota-view';
-import { ExecutionError, isSupportedChatGptPlan } from './execution-contract';
+import { ExecutionError, isSupportedChatGptPlan, MODEL_EFFORTS } from './execution-contract';
 import { reportExecutionDiagnostic, type ExecutionDiagnostic } from './execution-transport';
 import { readPreparedOrdinaryProfile, closePreparedOrdinaryProfile, type PreparedOrdinaryProfile, type PreparedOrdinaryRead } from './ordinary-preparation';
 import { assertOrdinaryProductConsent, ordinaryConsentIsCurrent, closeOrdinaryProductConsent, type OrdinaryProductConsent } from '../chatgpt-product/product-consent';
@@ -16,7 +16,7 @@ const record = (value: unknown): RecordValue => value !== null && typeof value =
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const boundedText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value);
 const exactKeys = (value: RecordValue, keys: string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
-const efforts = new Set<ModelEffort>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const efforts = new Set(MODEL_EFFORTS);
 const outputSchema = {
     type: 'object', additionalProperties: false, required: ['summary', 'explanation', 'citations'],
     properties: {
@@ -77,6 +77,7 @@ function createTaskExecutionService<Result extends object>(options: ExecutionAut
             if (!boundaryQualified()) return 'unqualified_boundary';
             if (!isCurrent() || task.localCurrent && !task.localCurrent()) return 'revoked';
         } catch { return 'revoked'; }
+        return undefined;
     }
     function guard() {
         const code = terminal ?? authority();

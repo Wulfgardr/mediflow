@@ -84,7 +84,8 @@ type DocumentRuntime = Readonly<{
     now(): number;
     scheduleDeadline(callback: () => void, delayMs: number): unknown;
     cancelDeadline(handle: unknown): void;
-    extractImage(input: unknown, control: ProcessControl): Promise<AnyDocAppleVisionOcrResult>;
+    extractImage(input: Buffer, control: ProcessControl): Promise<AnyDocAppleVisionOcrResult>;
+    release?(): void;
 }>;
 type OwnedProcessResult = Readonly<{
     raw: string; code: number | null; durationMs: number; timeoutMs: number;
@@ -141,16 +142,17 @@ function readLines(text: string, lineBounds: unknown): readonly DossierStepConte
     const texts = text.split('\n', lineBounds.length + 1);
     if (texts.length !== lineBounds.length || texts.some((line) => !line.trim())) return null;
     const lines: DossierStepContent[] = [];
-    for (const [index, raw] of lineBounds.entries()) {
+    for (const [index, line] of texts.entries()) {
+        const raw: unknown = lineBounds[index];
         if (raw === null) {
-            lines.push(Object.freeze({ text: texts[index], bounds: null }));
+            lines.push(Object.freeze({ text: line, bounds: null }));
             continue;
         }
         if (!Array.isArray(raw) || raw.length !== 4) return null;
         const [x, y, width, height] = raw;
         const bounds: unknown = { x, y, width, height };
         if (!readDossierStepBounds(bounds)) return null;
-        lines.push(Object.freeze({ text: texts[index], bounds: Object.freeze(bounds) }));
+        lines.push(Object.freeze({ text: line, bounds: Object.freeze(bounds) }));
     }
     return lines.some(({ bounds }) => bounds !== null) ? Object.freeze(lines) : null;
 }
@@ -172,14 +174,9 @@ function processEnvelope(raw: string, exitCode: number | null):
     }
     return 'recognition_failed';
 }
-async function runOwnedScript(script: string, bytes: Buffer, temporaryRootOwner: TemporaryRootOwner,
+async function runOwnedScript(script: string, bytes: Buffer, temporaryRoot: string,
     control: ProcessControl): Promise<OwnedProcessResult | AnyDocAppleVisionOcrFailureReason> {
     if (control.signal.aborted) { bytes.fill(0); return 'timeout'; }
-    let temporaryRoot: string;
-    try { temporaryRoot = temporaryRootOwner.create(); }
-    catch { bytes.fill(0); return 'temporary_storage_unavailable'; }
-    if (typeof temporaryRoot !== 'string' || !path.isAbsolute(temporaryRoot) || temporaryRoot.length < 2
-        || temporaryRoot.includes('\0')) { bytes.fill(0); return 'temporary_storage_unavailable'; }
     const startedAt = performance.now();
     const sandboxProfile = appleVisionSandboxProfile(temporaryRoot);
     let result: OwnedProcessResult | AnyDocAppleVisionOcrFailureReason;
@@ -187,7 +184,8 @@ async function runOwnedScript(script: string, bytes: Buffer, temporaryRootOwner:
         result = 'engine_unavailable';
     } else try {
         result = await new Promise((resolve) => {
-            const child = spawn('/usr/bin/sandbox-exec', ['-p', sandboxProfile, '/usr/bin/xcrun', 'swift', script], {
+            const child = spawn('/usr/bin/sandbox-exec', ['-p', sandboxProfile, '/usr/bin/xcrun', 'swift',
+                '-module-cache-path', path.join(temporaryRoot, 'Modules'), script], {
                 cwd: path.dirname(script), env: { NODE_ENV: 'production', PATH: '/usr/bin:/bin', LC_ALL: 'C',
                     TMPDIR: `${temporaryRoot}${path.sep}` },
                 stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: true,
@@ -226,23 +224,14 @@ async function runOwnedScript(script: string, bytes: Buffer, temporaryRootOwner:
         });
     } catch { result = 'engine_unavailable'; }
     bytes.fill(0);
-    try { temporaryRootOwner.remove(temporaryRoot); }
-    catch { return 'cleanup_failed'; }
     return result;
 }
 
-async function extractWithTemporaryRootOwner(input: unknown, temporaryRootOwner: TemporaryRootOwner,
-    control: ProcessControl): Promise<AnyDocAppleVisionOcrResult> {
-    if (control.signal.aborted) return denied('timeout');
-    if (process.platform !== 'darwin') return denied('engine_unavailable');
-    if (types.isProxy(input) || !(input instanceof Uint8Array)) return denied('invalid_input');
-    let bytes: Buffer; try { bytes = Buffer.from(input); } catch { return denied('invalid_input'); }
-    if (bytes.byteLength < 1) return denied('invalid_input');
-    if (bytes.byteLength > MAX_INPUT_BYTES) { bytes.fill(0); return denied('resource_limit'); }
-    const script = resolveOwnedScript(); if (!script) { bytes.fill(0); return denied('engine_unavailable'); }
-    if (control.signal.aborted) { bytes.fill(0); return denied('timeout'); }
+async function extractPage(bytes: Buffer, temporaryRoot: string, control: ProcessControl): Promise<AnyDocAppleVisionOcrResult> {
+    const script = resolveOwnedScript();
+    if (!script) return denied('engine_unavailable');
     const inputSha256 = sha256(bytes); const inputByteLength = bytes.byteLength;
-    const processResult = await runOwnedScript(script, bytes, temporaryRootOwner, control);
+    const processResult = await runOwnedScript(script, bytes, temporaryRoot, control);
     if (typeof processResult === 'string') return denied(processResult);
     const parsed = processEnvelope(processResult.raw, processResult.code);
     if (typeof parsed === 'string') return denied(parsed);
@@ -283,10 +272,7 @@ function snapshotDocumentImages(input: unknown): readonly Buffer[] | AnyDocApple
 }
 
 function createDocumentExtractor(runtime: DocumentRuntime) {
-    let activeDocument = false;
-    return async (input: unknown): Promise<AnyDocAppleVisionOcrDocumentResult> => {
-        if (activeDocument) return documentDenied('resource_limit');
-        activeDocument = true;
+    const readDocument = async (input: unknown): Promise<AnyDocAppleVisionOcrDocumentResult> => {
         const controller = new AbortController();
         let deadlineHandle: unknown;
         let images: readonly Buffer[] = Object.freeze([]);
@@ -302,12 +288,12 @@ function createDocumentExtractor(runtime: DocumentRuntime) {
             deadlineHandle = runtime.scheduleDeadline(() => controller.abort(),
                 Math.min(ANYDOC_APPLE_VISION_OCR_DOCUMENT_TIMEOUT_MS, initialRemaining));
             const pages: AnyDocAppleVisionOcrSuccess[] = [];
-            for (let index = 0; index < images.length; index += 1) {
+            for (const image of images) {
                 const remainingMs = Math.ceil(deadlineAt - runtime.now());
                 if (controller.signal.aborted || remainingMs < 1) {
                     controller.abort(); return documentDenied('timeout');
                 }
-                const result = await runtime.extractImage(images[index], Object.freeze({
+                const result = await runtime.extractImage(image, Object.freeze({
                     signal: controller.signal,
                     timeoutMs: Math.min(ANYDOC_APPLE_VISION_OCR_TIMEOUT_MS, remainingMs),
                 }));
@@ -322,20 +308,42 @@ function createDocumentExtractor(runtime: DocumentRuntime) {
             if (deadlineHandle !== undefined) { try { runtime.cancelDeadline(deadlineHandle); } catch { /* fail closed above */ } }
             controller.abort();
             for (const image of images) image.fill(0);
-            activeDocument = false;
         }
+    };
+    let activeDocument = false;
+    return async (input: unknown): Promise<AnyDocAppleVisionOcrDocumentResult> => {
+        if (activeDocument) return documentDenied('resource_limit');
+        activeDocument = true;
+        try { return await readDocument(input).finally(runtime.release); }
+        catch { return documentDenied('cleanup_failed'); }
+        finally { activeDocument = false; }
     };
 }
 
-function runtimeWithTemporaryRootOwner(temporaryRootOwner: TemporaryRootOwner): DocumentRuntime {
+function runtimeWithTemporaryRootOwner(owner: TemporaryRootOwner): DocumentRuntime {
+    let root: string | undefined;
     return Object.freeze({
         now: () => performance.now(),
         scheduleDeadline(callback: () => void, delayMs: number) {
             const timer = setTimeout(callback, delayMs); timer.unref(); return timer;
         },
         cancelDeadline: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-        extractImage: (input: unknown, control: ProcessControl) =>
-            extractWithTemporaryRootOwner(input, temporaryRootOwner, control),
+        async extractImage(input: Buffer, control: ProcessControl) {
+            if (process.platform !== 'darwin') return denied('engine_unavailable');
+            if (!root) {
+                let directory: string;
+                try { directory = owner.create(); } catch { return denied('temporary_storage_unavailable'); }
+                if (typeof directory !== 'string' || !path.isAbsolute(directory) || directory.length < 2
+                    || directory.includes('\0')) return denied('temporary_storage_unavailable');
+                root = directory;
+            }
+            return extractPage(input, root, control);
+        },
+        release() {
+            const directory = root;
+            root = undefined;
+            if (directory) owner.remove(directory);
+        },
     });
 }
 
@@ -353,19 +361,15 @@ export async function extractAnyDocAppleVisionImage(input: unknown): Promise<Any
 }
 
 /** Test-only seam for exercising owned temporary-root failures without observing or mutating global tmp state. */
-export function createAnyDocAppleVisionImageExtractorForTest(dependencies: unknown) {
+export function createOwnedAppleVisionDocumentExtractorForTest(dependencies: unknown) {
     const value = TEST_HARNESS ? exact(dependencies, ['createTemporaryRoot', 'removeTemporaryRoot']) : null;
     const createTemporaryRoot = value?.createTemporaryRoot; const removeTemporaryRoot = value?.removeTemporaryRoot;
     if (typeof createTemporaryRoot !== 'function' || types.isProxy(createTemporaryRoot)
         || typeof removeTemporaryRoot !== 'function' || types.isProxy(removeTemporaryRoot))
-        return async (_input: unknown): Promise<AnyDocAppleVisionOcrResult> => denied('engine_unavailable');
+        return async (_input: unknown): Promise<AnyDocAppleVisionOcrDocumentResult> => documentDenied('engine_unavailable');
     const owner: TemporaryRootOwner = Object.freeze({ create: () => Reflect.apply(createTemporaryRoot, undefined, []) as string,
         remove: (temporaryRoot: string) => { Reflect.apply(removeTemporaryRoot, undefined, [temporaryRoot]); } });
-    const extractDocument = createDocumentExtractor(runtimeWithTemporaryRootOwner(owner));
-    return async (input: unknown): Promise<AnyDocAppleVisionOcrResult> => {
-        const result = await extractDocument([input]);
-        return result.status === 'recognized' ? result.pages[0] ?? denied('recognition_failed') : denied(result.reason);
-    };
+    return createDocumentExtractor(runtimeWithTemporaryRootOwner(owner));
 }
 
 /** Test-only deterministic owner seam; production never accepts clocks, schedulers, limits, or runners. */

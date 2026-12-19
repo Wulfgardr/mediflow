@@ -7,10 +7,8 @@ import { FUNCTION_META, FUNCTION_STATE_LABELS, parseFunctionStatus, type Functio
 import { SETTINGS_SECONDARY_BUTTON_CLASS } from './settings-ui';
 import styles from './function-status-panel.module.css';
 
-/* Fabric presents intelligent functions; ICD-11 belongs to Repertori.
-   The complete seven-row API snapshot is still validated without modification. */
 const FUNCTION_GROUPS: readonly { id: string; title: string; functions: readonly FunctionId[] }[] = [
-    { id: 'summaries', title: 'Sintesi, importazione e revisione del trattamento', functions: ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'] },
+    { id: 'summaries', title: 'Sintesi e importazione', functions: ['patient_insight', 'smart_import', 'document_synthesis'] },
     { id: 'reading', title: 'Lettura dei documenti', functions: ['document_text', 'document_ocr'] },
 ];
 
@@ -32,10 +30,6 @@ function FunctionCard({ row }: { row: FunctionStatusRow }) {
             <p>{row.reason}</p>
             <div className={styles.footer}>
                 <Link className={SETTINGS_SECONDARY_BUTTON_CLASS} href={action.href}>{action.action}</Link>
-                <details>
-                    <summary>Come leggere lo stato</summary>
-                    <p>Questa vista legge la configurazione, non prova il funzionamento. «Da provare» non significa pronta all’uso clinico. Controlla il risultato e le fonti nella cartella: qui non è rilevata l’ultima esecuzione. Lo stato del collegamento account e l’esito della demo OpenAI non sostituiscono i controlli della singola funzione.</p>
-                </details>
             </div>
         </li>
     );
@@ -62,13 +56,13 @@ export function FunctionStatusPanel() {
         <section className={styles.panel} aria-labelledby="function-status-title" data-testid="function-status-panel">
             <header className={styles.header}>
                 <div>
-                    <h2 id="function-status-title">Le tue funzioni</h2>
-                    <p>Per ogni attività: configurazione, eventuali blocchi e prossimo passo. Questa lettura non attiva funzioni e non autorizza l’invio di dati.</p>
+                    <h2 id="function-status-title">Funzioni sul Mac</h2>
+                    <p>«Da provare» indica che puoi fare una prova nella scheda. Confronta sempre il risultato con la fonte.</p>
                 </div>
                 <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={state.kind === 'loading'} onClick={() => setRevision(value => value + 1)}>Rileggi stato</button>
             </header>
             {state.kind === 'loading' && <p className="py-5 text-sm" role="status">Lettura dello stato…</p>}
-            {state.kind === 'error' && <p className="py-5 text-sm" role="alert">Stato non disponibile. Premi «Rileggi stato»: un errore di lettura non significa che le funzioni siano spente.</p>}
+            {state.kind === 'error' && <p className="py-5 text-sm" role="alert">Stato non disponibile. Un errore di lettura non significa che le funzioni siano spente. Premi «Rileggi stato».</p>}
             {state.kind === 'unauthorized' && <p className="py-5 text-sm" role="alert">Sblocca la sessione per leggere lo stato.</p>}
             {state.kind === 'ready' && <>
                 <p className={styles.checkedAt}>Configurazione letta il <time dateTime={state.snapshot.checkedAt}>{new Date(state.snapshot.checkedAt).toLocaleString('it-IT')}</time>. Questo controllo non esegue modelli.</p>

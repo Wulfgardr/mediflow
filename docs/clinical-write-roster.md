@@ -1,5 +1,5 @@
 ---
-summary: "Roster operativo C05 delle mutazioni cliniche Web, API v1 e paired: ingressi, validazione, transazione, audit e prove da collegare."
+summary: "Roster operativo C05 delle mutazioni cliniche Web e paired: ingressi, validazione, transazione, audit e prove da collegare."
 read_when:
   - "Preparare una coorte WUL-720 o modificare una scrittura clinica ordinaria."
 ---
@@ -30,10 +30,11 @@ correlazione, non una chiave generale di idempotenza.
   distingue presenza e selezione dall'esecuzione. Le prove sotto sono riferimenti,
   non nuovi PASS. La classificazione degli obblighi è nell’[elenco audit C04](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/audit-writers.md).
 
-**Superfici.** Web usa la sessione ammessa dall'adapter; v1 usa l'autorità locale
-prevista dalla route; paired richiede capability e contesto rete, con scope
-ambulatoriale e vincoli ENC dei rispettivi wrapper. Un endpoint non presente
-non viene inventato per uniformare la tabella. L'API locale non equivale alla rete.
+**Superfici.** Web usa la sessione ammessa dall'adapter; paired richiede
+capability e contesto rete, con scope ambulatoriale e vincoli ENC dei rispettivi
+wrapper. Le route API v1 locali non `network` sono state rimosse con WUL-987:
+nel CSV restano come righe `retired`. Un endpoint non presente non viene
+inventato per uniformare la tabella.
 
 **Body.** `4 MiB` indica il reader applicativo bounded (4.194.304 byte), non un
 limite RSS/trasporto. `JSON non bounded` indica `request.json()` senza un limite
@@ -52,7 +53,7 @@ per compilare questo documento.
 
 Sorgenti: [lib/patient-write-normalization.ts](../lib/patient-write-normalization.ts), [lib/patient-json-object.ts](../lib/patient-json-object.ts), [lib/patient-profile-service.ts](../lib/patient-profile-service.ts), [lib/patient-update-operation.ts](../lib/patient-update-operation.ts), [lib/patient-delete-operation.ts](../lib/patient-delete-operation.ts), [lib/patient-create-service.ts](../lib/patient-create-service.ts), [lib/network-patient-write.ts](../lib/network-patient-write.ts), [lib/network-patient-lifecycle.ts](../lib/network-patient-lifecycle.ts).
 
-I percorsi PUT Web **P-01**, v1 **P-08** e paired **P-05** attraversano
+I percorsi PUT Web **P-01** e paired **P-05** attraversano
 `updatePatientProfile` in `patient-profile-service`; il paired vi arriva
 tramite `updateNetworkScopedPatient` in `network-patient-write`. Il commit
 rimane in `patient-update-operation`. La porta resta un servizio Node
@@ -68,7 +69,7 @@ Non cambia il writer paired né quello degli allegati. Prove sintetiche:
 `session::document_archive_tests` e `shell::document_curation::tests`.
 
 
-Prove di riferimento: [lib/patient-profile-service.test.ts](../lib/patient-profile-service.test.ts), [lib/patient-required-audit.test.ts](../lib/patient-required-audit.test.ts), [lib/patient-create-required-audit.test.ts](../lib/patient-create-required-audit.test.ts), [lib/network-patient-lifecycle-required-audit.test.ts](../lib/network-patient-lifecycle-required-audit.test.ts), [lib/patient-json-envelope.test.ts](../lib/patient-json-envelope.test.ts), [lib/patient-create-service.test.ts](../lib/patient-create-service.test.ts). test:concurrency:patients; test:network:home-base-patient-lifecycle-write; HTTP create in scripts/patient-create-required-audit-http.test.mjs. Create Web/v1/paired genera UUID solo quando ID è omesso; ID forniti non stringa, null o vuoti dopo trim danno 400, mentre gli ID opachi validi restano invariati. Il registro `patient_retired_ids` impedisce la ricreazione degli ID ritirati dal purge: retirement, cancellazione e audit condividono IMMEDIATE; Web/v1/paired danno 409 dopo ammissione del target/scope. Il guard importa gli ID esatti dai soli audit purge riusciti con subject valido e li conserva alle riaperture; purge storici privi di evidenza ed export/restore C15 non sono qualificati. Prove ABA, retirement ignorato/rollback e backfill nelle famiglie create/purge/network-lifecycle e bootstrap esistenti. Il duplicato esplicito dà 409 dopo ammissione del target/scope e senza nuovi dati o audit; la prenotazione del create-context viene annullata col rollback. Le prove SQLite e di normalizzazione coprono questi casi; OpenAPI 1.34.0 e ADR 0139 descrivono il contratto. Il create Web legacy/v1 rifiuta una destinazione inesistente con 404 nella transazione prima del lookup duplicato, senza effetti. V1 rifiuta `ambulatoryId` originale non stringa o blank con 400, conserva omissione/null senza membership e stringhe opache valide senza trim; la stessa famiglia SQLite verifica questi casi. Le ammissioni paired/fixed-preview/create-context restano invariate; il parser condiviso ora rifiuta versioni non safe con 400. Il core PUT paziente respinge versioni correnti esaurite con 409 prima degli effetti; MAX−1→MAX resta consentito. La successiva coorte lifecycle/move/clear aggiunge guardie di esaurimento nei percorsi esplicitati sotto; le altre operazioni amministrative restano fuori scope.
+Prove di riferimento: [lib/patient-profile-service.test.ts](../lib/patient-profile-service.test.ts), [lib/patient-required-audit.test.ts](../lib/patient-required-audit.test.ts), [lib/patient-create-required-audit.test.ts](../lib/patient-create-required-audit.test.ts), [lib/network-patient-lifecycle-required-audit.test.ts](../lib/network-patient-lifecycle-required-audit.test.ts), [lib/patient-json-envelope.test.ts](../lib/patient-json-envelope.test.ts), [lib/patient-create-service.test.ts](../lib/patient-create-service.test.ts). test:concurrency:patients; test:network:home-base-patient-lifecycle-write; HTTP create in scripts/patient-create-required-audit-http.test.mjs. Create Web/paired genera UUID solo quando ID è omesso; ID forniti non stringa, null o vuoti dopo trim danno 400, mentre gli ID opachi validi restano invariati. Il registro `patient_retired_ids` impedisce la ricreazione degli ID ritirati dal purge: retirement, cancellazione e audit condividono IMMEDIATE; Web/paired danno 409 dopo ammissione del target/scope. Il guard importa gli ID esatti dai soli audit purge riusciti con subject valido e li conserva alle riaperture; purge storici privi di evidenza ed export/restore C15 non sono qualificati. Prove ABA, retirement ignorato/rollback e backfill nelle famiglie create/purge/network-lifecycle e bootstrap esistenti. Il duplicato esplicito dà 409 dopo ammissione del target/scope e senza nuovi dati o audit; la prenotazione del create-context viene annullata col rollback. Le prove SQLite e di normalizzazione coprono questi casi; OpenAPI 1.34.0 e ADR 0139 descrivono il contratto. Il create Web legacy/v1 rifiuta una destinazione inesistente con 404 nella transazione prima del lookup duplicato, senza effetti. V1 rifiuta `ambulatoryId` originale non stringa o blank con 400, conserva omissione/null senza membership e stringhe opache valide senza trim; la stessa famiglia SQLite verifica questi casi. Le ammissioni paired/fixed-preview/create-context restano invariate; il parser condiviso ora rifiuta versioni non safe con 400. Il core PUT paziente respinge versioni correnti esaurite con 409 prima degli effetti; MAX−1→MAX resta consentito. La successiva coorte lifecycle/move/clear aggiunge guardie di esaurimento nei percorsi esplicitati sotto; le altre operazioni amministrative restano fuori scope.
 
 ### E — Diario
 
@@ -100,7 +101,7 @@ Sorgenti: [lib/checkup-json-body.ts](../lib/checkup-json-body.ts), [lib/api-v1-c
 
 Schema/stati/date normalizzati; ID create, parent attivo nella transazione; update e DELETE con versione attesa/CAS. Figlio vincolato al patientId path v1/paired; membership e ENC paired. PUT comprende stato e lifecycle, DELETE locale logico; non conferisce autorità alla transizione headless.
 
-Prove di riferimento: [lib/checkup-required-audit.test.ts](../lib/checkup-required-audit.test.ts), [lib/checkup-json-envelope.test.ts](../lib/checkup-json-envelope.test.ts). test:network:home-base-checkup-write. Create Web/v1/paired genera UUID solo se ID omesso; ID fornito non stringa, null o vuoto dopo trim dà 400 e gli ID opachi validi restano invariati. Duplicato dà 409 dopo parent/scope, senza effetti o dettagli del record esistente. La suite SQLite e lo schema coprono questi casi; OpenAPI 1.33.0 e ADR 0015 descrivono la restrizione. I caller Web forniscono UUID e Swift omette l’ID, quindi restano compatibili. Le prove body/date e audit restano invarianti ADR 0015/0141. Il parser condiviso rifiuta versioni non safe con 400. Il core update checkup, usato da PUT e dai DELETE che lo attraversano, verifica prima lookup/scope/stale e poi respinge la versione esaurita con 409 prima degli effetti; MAX−1→MAX resta consentito e il replay è stale. OpenAPI 1.35.0 e ADR 0010 documentano il limite del parser anche negli altri ingressi interessati. La successiva coorte lifecycle/move/clear aggiunge il guard di esaurimento ai percorsi sotto, senza estenderlo alle altre operazioni amministrative.
+Prove di riferimento: [lib/checkup-required-audit.test.ts](../lib/checkup-required-audit.test.ts), [lib/checkup-json-envelope.test.ts](../lib/checkup-json-envelope.test.ts). test:network:home-base-checkup-write. Create Web/paired genera UUID solo se ID omesso; ID fornito non stringa, null o vuoto dopo trim dà 400 e gli ID opachi validi restano invariati. Duplicato dà 409 dopo parent/scope, senza effetti o dettagli del record esistente. La suite SQLite e lo schema coprono questi casi; OpenAPI 1.33.0 e ADR 0015 descrivono la restrizione. I caller Web forniscono UUID e Swift omette l’ID, quindi restano compatibili. Le prove body/date e audit restano invarianti ADR 0015/0141. Il parser condiviso rifiuta versioni non safe con 400. Il core update checkup, usato da PUT e dai DELETE che lo attraversano, verifica prima lookup/scope/stale e poi respinge la versione esaurita con 409 prima degli effetti; MAX−1→MAX resta consentito e il replay è stale. OpenAPI 1.35.0 e ADR 0010 documentano il limite del parser anche negli altri ingressi interessati. La successiva coorte lifecycle/move/clear aggiunge il guard di esaurimento ai percorsi sotto, senza estenderlo alle altre operazioni amministrative.
 
 ### PR — Prescrizioni protesiche
 
@@ -122,7 +123,7 @@ Prove di riferimento: [lib/service-prescription-atomic.test.ts](../lib/service-p
 
 Sorgenti: [lib/ambulatory-write.ts](../lib/ambulatory-write.ts), [lib/network-ambulatory-write.ts](../lib/network-ambulatory-write.ts).
 
-Validazione nel core, ID/versione, CAS, default e relativi incrementi; delete rifiuta contenitori ancora collegati. Clear è riservato al contenitore test, verifica versione e produce eventi per paziente più evento aggregato. Scope/capability paired resta nell’adapter, che prepara anche la guardia di autorità corrente: create, PUT, DELETE e clear paired la rieseguono nella transazione immediata prima degli effetti, e una revoca successiva all’ammissione dà 401/403 senza righe né audit. Il core rifiuta una scrittura paired priva di guardia prima della transazione. /api/v1/ambulatories è soltanto GET.
+Validazione nel core, ID/versione, CAS, default e relativi incrementi; delete rifiuta contenitori ancora collegati. Clear è riservato al contenitore test, verifica versione e produce eventi per paziente più evento aggregato. Scope/capability paired resta nell’adapter, che prepara anche la guardia di autorità corrente: create, PUT, DELETE e clear paired la rieseguono nella transazione immediata prima degli effetti, e una revoca successiva all’ammissione dà 401/403 senza righe né audit. Il core rifiuta una scrittura paired priva di guardia prima della transazione.
 
 Prove di riferimento: [lib/ambulatory-atomic.test.ts](../lib/ambulatory-atomic.test.ts), [lib/test-container-clear.test.ts](../lib/test-container-clear.test.ts), [lib/network-ambulatory-write.test.ts](../lib/network-ambulatory-write.test.ts), [lib/network-ambulatory-commit-currentness.test.ts](../lib/network-ambulatory-commit-currentness.test.ts). test:network:home-base-ambulatory-write; scripts/ambulatory-audit-guard.test.mjs. Il body Web usa il parser condiviso con limite inclusivo di 4 MiB: JSON malformato o non oggetto dà 400, oltre soglia 413 prima degli effetti. DELETE vuoto conserva l’errore di versione mancante. Prova: [lib/ambulatory-json-body.test.ts](../lib/ambulatory-json-body.test.ts), selezionata dalla suite unit. Il create condiviso Web/paired rifiuta ID forniti non stringa o vuoti, `isDefault` non booleano e date di tipo non ammesso; ID omesso e data omessa conservano i default host. Le prove esistenti body Web e writer paired coprono il collegamento al parser condiviso. Clear non equivale a nukeTestData.
 
@@ -140,8 +141,8 @@ La [suite SQLite delle membership](../lib/patient-membership-required-audit.test
 selezionata dal profilo unit richiesto, verifica successo con identità host,
 rollback di tutto il batch al secondo audit, replay/no-op e 4xx senza effetti, compresi relink e clear interposti. Il clipboard copy invia la mappa versioni catturata; nessun nuovo writer nella facade.
 Lo smoke [patient-concurrency](../scripts/patient-concurrency.test.mjs) usa
-l'origine e i metadati di trasporto richiesti dal client Web. I suoi cinque
-scenari verificano conflitti Web/API v1 e contesa del move; la prova specifica
+l'origine e i metadati di trasporto richiesti dal client Web. I suoi tre
+scenari verificano conflitti fra due sessioni Web e contesa del move; la prova specifica
 di assign/unassign resta nella suite SQLite delle membership.
 
 La [suite SQLite del trasferimento](../lib/patient-move-required-audit.test.ts)
@@ -265,10 +266,9 @@ roster non li promuove a un nuovo dominio di commit clinico.
 - Diario/terapia/osservazione/checkup paired espongono POST e PUT: eliminazione
   logica/ripristino passano dai campi lifecycle ammessi del PUT. Non inventare
   DELETE paired. Prescrizioni paired non espongono DELETE.
-- Ambulatori API v1 locale: [route](../app/api/v1/ambulatories/route.ts) solo GET;
-  CRUD/clear host e paired sono distinti. Bulk paziente, SISS persistito e
-  manutenzione admin non hanno equivalenti v1/paired nella base.
-- Allegati API v1 locale: nessun writer dedicato; paired ha upload, non PUT/DELETE
+- Ambulatori: CRUD/clear host e paired sono distinti. Bulk paziente, SISS
+  persistito e manutenzione admin non hanno equivalenti paired nella base.
+- Allegati: nessun writer locale dedicato; paired ha upload, non PUT/DELETE
   del dettaglio. Policy document-derived: [ADR 0076](./adr/0076-paired-document-domain-write-policy.md).
 - Transizione checkup trusted e attestazioni di ruolo hanno i propri owner,
   receipt e replay: [ADR 0116](./adr/0116-agentic-checkup-status-transition.md).

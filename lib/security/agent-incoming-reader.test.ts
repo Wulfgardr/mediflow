@@ -71,6 +71,29 @@ test('the inbox lists only metadata and loads only the requested cassette payloa
     assert.equal((await fetch(origin + '?visit=' + other.id)).status, 404);
 });
 
+test('an unchanged cassette revalidates with 304 and no payload; a change, another session or a foreign cassette never does', async () => {
+    const cassette = own;
+    assert.ok(cassette);
+    const detail = await fetch(origin + '?visit=' + cassette.id);
+    const tag = detail.headers.get('etag') ?? '';
+    assert.match(tag, /^"[A-Za-z0-9_-]{43}"$/u);
+    const revalidated = await fetch(origin + '?visit=' + cassette.id, { headers: { 'If-None-Match': tag } });
+    assert.equal(revalidated.status, 304);
+    assert.equal(await revalidated.text(), '');
+    assert.equal(revalidated.headers.get('cache-control'), 'no-store');
+    assert.equal((await fetch(origin + '?visit=' + other.id, { headers: { 'If-None-Match': tag } })).status, 404);
+    f.database.prepare('UPDATE agent_cassettes SET modified_at=modified_at+1 WHERE id=?').run(cassette.id);
+    try {
+        const changed = await fetch(origin + '?visit=' + cassette.id, { headers: { 'If-None-Match': tag } });
+        assert.equal(changed.status, 200);
+        assert.notEqual(changed.headers.get('etag'), tag);
+        assert.equal((await changed.json()).id, cassette.id);
+    } finally { f.database.prepare('UPDATE agent_cassettes SET modified_at=modified_at-1 WHERE id=?').run(cassette.id); }
+    session = { ...context.session, id: context.session.id + '-other' };
+    try { assert.equal((await fetch(origin + '?visit=' + cassette.id, { headers: { 'If-None-Match': tag } })).status, 200); }
+    finally { session = context.session; }
+});
+
 test('a large inbox crosses the cursor without returning another physician’s cassette', async () => {
     const ids = Array.from({ length: 65 }, () => randomUUID());
     f.run(() => { for (const id of ids) copyCassette.run(id, f.actorRef, own.id); });

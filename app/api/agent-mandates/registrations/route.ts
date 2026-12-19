@@ -16,8 +16,11 @@ export async function GET(request: Request): Promise<Response> {
         const access = await requireAgentSettingsSession(request, false);
         if (!access) return reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
         const database = openDbServer();
-        const id = new URL(request.url).searchParams.get('pendingVisits');
-        if (id === null) return reply(createAgentRegistrationStore(database).list(access.session.userId));
+        const params = new URL(request.url).searchParams;
+        const store = createAgentRegistrationStore(database);
+        if (params.get('view') === 'permissions') return reply(store.permissions(access.session.userId, access.generation));
+        const id = params.get('pendingVisits');
+        if (id === null) return reply(store.list(access.session.userId));
         if (!isAgentId(id)) return reply({ code: 'INVALID_INPUT' }, 400);
         return reply({ pendingVisits: pendingAgentVisitCount(database, access.session.userId, access.generation, id) });
     } catch { return reply({ code: 'AGENT_REGISTRATION_UNAVAILABLE' }, 503); }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { navigationIntent } from './clinical-tactile';
+import { decisionBusy } from '@/app/da-decidere/decision-busy';
+import { clinicalInkMs, navigationIntent } from './clinical-tactile';
 
 test('navigation waits for sustained pointer or keyboard intent, cancels on exit and retires with its link', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -28,4 +29,19 @@ test('navigation waits for sustained pointer or keyboard intent, cancels on exit
     intent.cancel();
     t.mock.timers.tick(100);
     assert.equal(reads, 1);
+});
+
+test('the dry ink receipt stays on screen without holding the next decision', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let feedback: { phase: 'saving' | 'committed' } | null = { phase: 'saving' };
+    assert.equal(decisionBusy(false, feedback), true);
+    feedback = { phase: 'committed' };
+    setTimeout(() => { feedback = null; }, clinicalInkMs);
+    assert.equal(decisionBusy(false, feedback), false);
+    assert.equal(decisionBusy(true, feedback), true);
+    t.mock.timers.tick(clinicalInkMs - 1);
+    assert.deepEqual(feedback, { phase: 'committed' });
+    t.mock.timers.tick(1);
+    assert.equal(feedback, null);
+    assert.equal(decisionBusy(false, feedback), false);
 });

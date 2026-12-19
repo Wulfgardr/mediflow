@@ -26,6 +26,7 @@ async function patientCount(page: Page): Promise<number> {
 
 async function stage(page: Page, lastName: string, pin = PIN) {
     await openUnlockedDocument(page, '/patients/new', pin);
+    await page.getByRole('group', { name: 'Da che cosa parti', exact: true }).getByRole('button', { name: 'Da documenti', exact: true }).click();
     await page.getByTestId('patient-document-create').locator('input[type="file"]').setInputFiles({ name: `referto-${lastName}.pdf`, mimeType: 'application/pdf', buffer: await syntheticPdf(lastName) });
     const panel = page.getByTestId('dossier-new-patient').getByTestId('patient-document-create');
     await panel.getByRole('button', { name: 'Avvia la revisione del documento' }).click({ timeout: 60_000 });
@@ -192,6 +193,31 @@ test('nuova scheda da documento: revisione, PIN, allegato riletto e aperto', asy
     expect(await patientCount(page)).toBe(before + 1);
 });
 
+test('il riferimento cambiato prima del PIN non crea una scheda e conserva l’altra lavorazione', async ({ page }) => {
+    test.setTimeout(90_000);
+    await bootstrapUnlockedSession(page, isolatedPin);
+    const panel = await stage(page, 'SecondaFinestra', isolatedPin);
+    await fillName(panel, 'SecondaFinestra');
+    await panel.getByLabel('Data di nascita', { exact: true }).fill('1980-02-03');
+    await identifierSelect(panel).selectOption({ label: 'La persona non ha un identificativo' });
+    await prepareConfirmation(panel);
+    const other = JSON.stringify({ commandId: randomUUID() });
+    const key = await page.evaluate(value => {
+        const key = Object.keys(localStorage).find(key => key.startsWith('mediflow:patient-document-command:v2:'))!;
+        localStorage.setItem(key, value);
+        return key;
+    }, other);
+    const calls: string[] = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/patients/document-create') calls.push(request.postDataJSON().operation);
+    });
+    await submitPin(panel, isolatedPin);
+    await expect(panel.getByRole('alert')).toContainText('Il riferimento della lavorazione');
+    expect(calls).not.toContain('execute');
+    expect(await patientCount(page)).toBe(0);
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(other);
+});
+
 test('risposta persa dopo la conferma: l’esito si rilegge, nessuna seconda scheda', async ({ page }) => {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     await bootstrapUnlockedSession(page, PIN);
@@ -228,6 +254,7 @@ test('annullamento: la lavorazione si ritira e nessuna scheda viene creata', asy
     expect(await patientCount(page)).toBe(before);
     await page.reload();
     await unlockIfNeeded(page, PIN);
+    await page.getByRole('group', { name: 'Da che cosa parti', exact: true }).getByRole('button', { name: 'Da documenti', exact: true }).click();
     await expect(page.getByTestId('patient-document-create').getByRole('heading', { name: 'Trascina qui uno o più documenti del paziente, oppure sceglili.' })).toBeVisible();
 });
 
@@ -238,7 +265,7 @@ test('arrivo da documento e lettura tardiva rispettano il focus già scelto', as
     await openUnlockedDocument(page, '/patients/new#documento', PIN);
     const panel = page.getByTestId('patient-document-create');
     await expect(panel.getByRole('button', { name: 'Scegli i documenti' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: /^Nome\b/u })).not.toBeFocused();
+    await expect(page.locator('#dati input[name="firstName"]')).not.toBeFocused();
     const picker = page.waitForEvent('filechooser');
     await panel.getByRole('button', { name: 'Scegli i documenti' }).click();
     await (await picker).setFiles({ name: 'referto-focus-sintetico.pdf', mimeType: 'application/pdf', buffer: await syntheticPdf(lastName) });

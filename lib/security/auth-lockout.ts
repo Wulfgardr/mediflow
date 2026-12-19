@@ -65,41 +65,6 @@ export function resetLockoutState() {
     };
 }
 
-export function recordFailedLogin(state: LockoutState, now: Date = new Date()): LockoutFailureResult {
-    const activeLockout = isLockoutActive(state, now);
-    if (activeLockout) {
-        return {
-            failedLoginAttempts: Math.max(state.failedLoginAttempts ?? AUTH_LOCKOUT_MAX_FAILURES, AUTH_LOCKOUT_MAX_FAILURES),
-            firstFailedLoginAt: normalizeLockoutDate(state.firstFailedLoginAt) ?? now,
-            lockedUntil: activeLockout,
-            remainingAttempts: 0,
-            isLocked: true,
-        };
-    }
-
-    const firstFailedLoginAt = normalizeLockoutDate(state.firstFailedLoginAt);
-    const currentAttempts = typeof state.failedLoginAttempts === 'number' && state.failedLoginAttempts > 0
-        ? Math.trunc(state.failedLoginAttempts)
-        : 0;
-
-    const withinWindow = firstFailedLoginAt
-        ? now.getTime() - firstFailedLoginAt.getTime() <= AUTH_LOCKOUT_WINDOW_MS
-        : false;
-
-    const nextAttempts = withinWindow ? currentAttempts + 1 : 1;
-    const nextFirstFailure = withinWindow && firstFailedLoginAt ? firstFailedLoginAt : now;
-    const isLocked = nextAttempts >= AUTH_LOCKOUT_MAX_FAILURES;
-    const lockedUntil = isLocked ? new Date(now.getTime() + AUTH_LOCKOUT_DURATION_MS) : null;
-
-    return {
-        failedLoginAttempts: nextAttempts,
-        firstFailedLoginAt: nextFirstFailure,
-        lockedUntil,
-        remainingAttempts: Math.max(AUTH_LOCKOUT_MAX_FAILURES - nextAttempts, 0),
-        isLocked,
-    };
-}
-
 export function createInvalidCredentialsResponse(remainingAttempts?: number): AuthFailureResponse {
     const message = typeof remainingAttempts === 'number' && remainingAttempts > 0
         ? `PIN non valido. Tentativi rimasti: ${remainingAttempts}.`
@@ -130,21 +95,6 @@ export function createLockoutResponse(lockedUntil: Date, now: Date = new Date())
         },
         retryAfterSeconds,
     };
-}
-
-export function createFailureResponseFromResult(
-    result: Pick<LockoutFailureResult, 'lockedUntil' | 'remainingAttempts'>,
-    now: Date = new Date(),
-): AuthFailureResponse {
-    if (result.lockedUntil) {
-        return createLockoutResponse(result.lockedUntil, now);
-    }
-    return createInvalidCredentialsResponse(result.remainingAttempts);
-}
-
-export function getActiveLockoutResponse(state: LockoutState, now: Date = new Date()): AuthFailureResponse | null {
-    const lockedUntil = isLockoutActive(state, now);
-    return lockedUntil ? createLockoutResponse(lockedUntil, now) : null;
 }
 
 export function createInvalidCredentialsPayload(

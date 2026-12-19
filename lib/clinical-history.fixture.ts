@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { installNetworkPatientCookieFixture } from './network-patient-authority-test-fixture';
@@ -49,11 +49,14 @@ export async function openClinicalHistoryFixture() {
     let session = login();
     const generation = currentArchiveGeneration();
     const master = await generateMasterKey();
+    const readEnvelopes = new Set<string>();
     const seal = async (value: unknown) => {
         const { iv, data } = await encryptData(value, master);
+        readEnvelopes.add(createHash('sha256').update('ENC:' + iv + ':' + data).digest('hex'));
         return 'ENC:' + iv + ':' + data;
     };
     const open = async (value: string) => {
+        readEnvelopes.add(createHash('sha256').update(value).digest('hex'));
         const [prefix, iv, data] = value.split(':');
         if (prefix !== 'ENC') throw new Error('Campo sintetico privo di cifratura.');
         return decryptData(data, iv, master);
@@ -61,7 +64,8 @@ export async function openClinicalHistoryFixture() {
     const web = (handler: Handler, path: string, options: WebCall = {}) => {
         const cookies = new Map([['mediflow_session', session.session.id], ['mediflow_auth_control', session.controlId], ['ambulatory_id', ambulatoryId]]);
         const headers = { origin: 'http://127.0.0.1', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json',
-            'x-mediflow-archive-generation': generation, cookie: [...cookies].map(([key, value]) => key + '=' + value).join('; '), ...options.headers };
+            'x-mediflow-archive-generation': generation, cookie: [...cookies].map(([key, value]) => key + '=' + value).join('; '),
+            'x-mediflow-read-proofs': [...readEnvelopes].join(' '), ...options.headers };
         const request = syntheticWebClientRequest('http://127.0.0.1' + path, { method: options.method, headers,
             body: options.body ?? JSON.stringify(options.json), ...(options.body && { duplex: 'half' }) });
         return calls.run({ headers: request.headers, cookies }, () => handler(request));

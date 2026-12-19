@@ -24,6 +24,11 @@ test('rejects closed-shape, model, provider-receipt, egress, and provenance mism
     for (const value of [provenance(receipt({ model: 'other' })), provenance(receipt(), { preprocessing: ['envelope_validation', 'context_minimization'] }), provenance(receipt(), { preprocessing: ['context_minimization'] }), provenance(receipt(), { extra: true })]) assert.equal(snapshotSmartImportFabricProvenance(value, parsed), null);
 });
 
+test('la ricevuta conserva il modello solo se è presente anche nel messaggio JSON', () => {
+    const hidden = Object.defineProperty(receipt(), 'model', { enumerable: false });
+    assert.equal(snapshotSmartImportFabricResolutionReceipt(hidden), null);
+});
+
 test('rejects hostile nested descriptors, symbols, cycles, and arrays without generic JSON handling', () => {
     const accessor = receipt(); Object.defineProperty(accessor, 'model', { enumerable: true, get() { throw new Error('synthetic raw marker'); } });
     const symbol = receipt(); Object.defineProperty(symbol, Symbol('synthetic'), { value: true });

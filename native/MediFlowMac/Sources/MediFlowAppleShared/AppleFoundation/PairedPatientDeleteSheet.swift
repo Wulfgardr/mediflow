@@ -23,7 +23,7 @@ struct PairedPatientDeleteSheet: View {
                     }
                 }
                 Section {
-                    Text("Il paziente verrà spostato nel Cestino e potrà essere ripristinato da lì. Nessuna eliminazione definitiva dal client paired.")
+                    Text("Il paziente verrà spostato nel Cestino e potrà essere ripristinato.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -3,7 +3,7 @@ import { ProductError } from '../chatgpt-product/product-contract';
 import { NATIVE_PROJECTION_FIELDS, type NativeProjectionBody, type NativeProjectionSelector } from '../chatgpt-product/native-ordinary-projection-wire';
 import type { NativeOrdinarySourceRows } from './server-session-clinical-context-native-source-rows';
 const invalid = (): never => { throw new ProductError('invalid_state'); };
-const entities = ['patient', 'entries', 'therapies', 'observations', 'attachments'] as const;
+const entities = ['patient', 'entries', 'therapies', 'attachments'] as const;
 export function nativeEncryptedSourceRoster(rows: NativeOrdinarySourceRows): readonly NativeProjectionSelector[] {
     const roster: NativeProjectionSelector[] = [];
     for (const entity of entities) {
@@ -31,7 +31,7 @@ export function nativeEncryptedSourceRoster(rows: NativeOrdinarySourceRows): rea
 export function projectNativeSourceRows(rows: NativeOrdinarySourceRows, body: NativeProjectionBody): NativeOrdinarySourceRows {
     const result = structuredClone(rows);
     for (const projected of body.rows) {
-        if (projected.entity === 'attachment_bytes') return invalid();
+        if (projected.entity === 'attachment_bytes' || projected.entity === 'observations') return invalid();
         const selected = projected.entity === 'patient' ? [result.patient] : result[projected.entity];
         const row = selected.find((row: { id: string }) => row.id === projected.id) as unknown as Record<string, unknown> | undefined;
         if (!row) return invalid();

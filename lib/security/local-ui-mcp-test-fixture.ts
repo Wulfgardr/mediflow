@@ -8,7 +8,7 @@ const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28',
   'io.modelcontextprotocol/clientCapabilities': {},
   'io.modelcontextprotocol/clientInfo': { name: 'synthetic-local-ui-test', version: '1' } };
 
-export function fixture(ready = true, navigate?: (intent: LocalUiIntent, signal: AbortSignal) => Promise<void>) {
+export function fixture(ready = true, navigate?: (intent: LocalUiIntent, signal: AbortSignal) => Promise<void>, readyTimeoutMs?: number) {
   const child = spawn(process.execPath, ['--import', pathToFileURL(`${process.cwd()}/scripts/register-strip-types-loader.mjs`).href,
     'scripts/local-ui-mcp-stdio.mjs'], { env: { MEDIFLOW_DATA_DIR: process.env.MEDIFLOW_DATA_DIR, MEDIFLOW_E2E_DISABLE_LEGACY_COPY: '1', NODE_ENV: 'test', MEDIFLOW_AIP_OPERATION_RPC: LOCAL_UI_RPC_MODE, NODE_NO_WARNINGS: '1' },
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
@@ -34,7 +34,7 @@ export function fixture(ready = true, navigate?: (intent: LocalUiIntent, signal:
     sendWeb(frame: string, done: (error: Error | null) => void) { web.push(frame); done(null); },
     onTerminal(listener: () => void) { terminal = listener; return () => { terminal = undefined; }; },
     terminateAll() { stopped = true; child.kill(); }, terminateMcp() { child.kill(); }, terminateWeb() {} };
-  const runtime = createLocalUiSupervisorRuntime(children as unknown as PortableSupervisorProductionChildProcessesV1, navigate);
+  const runtime = createLocalUiSupervisorRuntime(children as unknown as PortableSupervisorProductionChildProcessesV1, navigate, readyTimeoutMs);
   if (ready) webListener?.(LOCAL_UI_WEB_READY);
   const request = (method: string, params: object, timeout = 5_000) => {
     const id = ++counter;

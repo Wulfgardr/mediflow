@@ -7,3 +7,8 @@ export const UNREADABLE_LIST = {
     diagnoses: 'Le diagnosi di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
     exemptions: 'Le esenzioni di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
 } as const;
+
+export const UNREADABLE_LIST_SUMMARY = Object.freeze({
+    diagnoses: 'Diagnosi non leggibili con la chiave di questa sessione.',
+    documentInsights: 'Sintesi documentali non leggibili con la chiave di questa sessione.',
+});

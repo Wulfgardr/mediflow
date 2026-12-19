@@ -275,7 +275,7 @@ final class NativeOrdinaryModel: ObservableObject {
         case HomeBaseClientError.transport(let issue):
             switch issue {
             case .tlsHandshakeFailed: reason = "verifica TLS non riuscita"
-            case .unreachable: reason = "home-base non raggiungibile"
+            case .unreachable: reason = "computer non raggiungibile"
             case .timeout: reason = "tempo di risposta scaduto"
             case .other: reason = "trasporto non disponibile"
             }

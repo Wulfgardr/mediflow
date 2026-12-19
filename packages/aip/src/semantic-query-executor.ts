@@ -106,7 +106,7 @@ function requiredFields(value: unknown, keys: readonly string[]): Record<string,
 }
 function discardPromise(value: unknown): boolean {
   if (!isPromise(value)) return false;
-  try { reflectApply(promiseThen, value, [() => undefined, () => undefined]); } catch { /* denied */ }
+  try { void reflectApply(promiseThen, value, [() => undefined, () => undefined]); } catch {}
   return true;
 }
 
@@ -170,7 +170,7 @@ export function createSemanticQueryExecutorV1(sourcesValue: unknown) {
     catch { /* denied below */ }
     if (!promise) { discardPromise(value); return fail(failure); }
     const observed = new Promise<Readonly<{ ok: boolean; value?: unknown }>>((resolve) => {
-      reflectApply(promiseThen, promise, [(result: unknown) => resolve(record({ ok: true, value: result })),
+      void reflectApply(promiseThen, promise, [(result: unknown) => resolve(record({ ok: true, value: result })),
         () => resolve(record({ ok: false }))]);
     });
     const settled = await Promise.race([observed, terminal]);

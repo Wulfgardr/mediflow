@@ -1,6 +1,7 @@
 'use client';
 
 import { agentBase64, agentBytes } from './agent-cassette-crypto';
+import { sha256Hex } from './read-proof-ledger';
 import { agentReviewFieldLabels, agentReviewFieldValues, agentReviewItemLabels } from './agent-visit-review-labels';
 import { visitConfirmationPurpose, type VisitConfirmationPresentation } from './agent-visit-confirmation-contract';
 import type { AgentVisitReview } from './agent-visit-review';
@@ -12,9 +13,6 @@ function shownWhole(value: unknown): string {
     if (typeof value !== 'string' || !value.trim() || new TextEncoder().encode(value).length > nativeFieldBytes
         || /[\p{Cf}]|(?!\n)\p{Cc}/u.test(value)) throw unavailable();
     return value;
-}
-async function textHash(value: string): Promise<string> {
-    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 const depositedText = { note: 'Scritta dal modello', transcription: 'Depositata dall’agente' } as const;
 
@@ -34,7 +32,7 @@ export async function agentVisitPresentation(review: AgentVisitReview, plan: Age
         if (sourceItem.kind === 'note' || sourceItem.kind === 'transcription') {
             const value = shownWhole(sourceItem.value.text);
             proposals.push({ id: sourceItem.id, kind: sourceItem.kind, title: agentReviewItemLabels[sourceItem.kind], fields: [{ label: 'Testo', value }], current: 'Non presente',
-                sourceName: 'Cassetta della visita', sourceQuote: depositedText[sourceItem.kind], sourceHash: await textHash(value) });
+                sourceName: 'Cassetta della visita', sourceQuote: depositedText[sourceItem.kind], sourceHash: await sha256Hex(value) });
             continue;
         }
         const { source, quote, values } = sourceItem.value;

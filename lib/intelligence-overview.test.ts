@@ -10,7 +10,7 @@ import {
     deriveIntelligenceOverview,
     parseNetworkOperatingMode,
     pendingSwitches,
-    readSendingAuthorizations,
+    readChatGptFunctions, readSendingAuthorizations,
     type IntelligenceReadings,
     type MandateSummary,
 } from './intelligence-overview';
@@ -36,13 +36,13 @@ const allLocal: IntelligenceReadings = {
     fabric: { kind: 'read', value: fabric },
     mandates: { kind: 'read', value: [] },
     network: { kind: 'read', value: 'local-only' },
-    chatgpt: { kind: 'read', value: 'disconnected' },
+    chatgpt: { kind: 'read', value: [] },
     preferences: { kind: 'read', value: preferences(true) },
     now: NOW,
 };
 
 const mandate = (overrides: Partial<MandateSummary> = {}): MandateSummary => ({
-    provider: 'openai', allowsClinicalEgress: true, expiresAt: NOW + 4 * HOUR, revokedAt: null, ...overrides,
+    provider: 'openai', operations: ['visita.apri'], allowsClinicalEgress: true, expiresAt: NOW + 4 * HOUR, revokedAt: null, ...overrides,
 });
 
 test('tutto locale: la risposta è No soltanto con tutte le letture riuscite', () => {
@@ -64,8 +64,8 @@ test('tutto locale: la risposta è No soltanto con tutte le letture riuscite', (
     assert.equal(byId.get('agents')?.leaves.label, 'No, nessuna autorizzazione attiva');
 });
 
-test('ChatGPT collegato: uscita possibile solo con conferma del singolo invio', () => {
-    const overview = deriveIntelligenceOverview({ ...allLocal, chatgpt: { kind: 'read', value: 'connected' } });
+test('ChatGPT abilitato per una sola funzione richiede conferma del singolo invio', () => {
+    const overview = deriveIntelligenceOverview({ ...allLocal, chatgpt: { kind: 'read', value: ['document_synthesis'] } });
     assert.equal(overview.egress.kind, 'yes');
     assert.deepEqual(overview.egress.paths.map(path => path.id), ['chatgpt']);
     assert.equal(overview.counts.external, 1);
@@ -80,11 +80,11 @@ test('mandato con invio: l’assistente è un’uscita fino alla scadenza più l
     const overview = deriveIntelligenceOverview({ ...allLocal, mandates: { kind: 'read', value } });
     assert.equal(overview.egress.kind, 'yes');
     const agents = overview.egress.paths.find(path => path.id === 'agents');
-    assert.equal(agents?.label, '2 assistenti collegati');
+    assert.equal(agents?.label, 'Agenti per le visite');
     assert.equal(agents?.expiresAt, NOW + 3 * HOUR);
     const row = overview.rows.find(entry => entry.id === 'agents');
     assert.deepEqual(row?.status, { kind: 'mandates', active: 2, latestExpiry: NOW + 3 * HOUR });
-    assert.equal(row?.leaves.label, 'Sì, l’autorizzazione lo consente');
+    assert.equal(row?.leaves.label, 'Secondo il mandato');
     assert.equal(overview.counts.external, 1);
 });
 
@@ -119,7 +119,7 @@ test('una lettura fallita rende la risposta «Non letto» e nomina la lettura', 
         assert.equal(answer.kind, 'unread', name);
         assert.deepEqual(answer.kind === 'unread' ? answer.unread : null, [name]);
     }
-    const partial = deriveEgressAnswer({ ...allLocal, network: { kind: 'unread' }, chatgpt: { kind: 'read', value: 'connected' } });
+    const partial = deriveEgressAnswer({ ...allLocal, network: { kind: 'unread' }, chatgpt: { kind: 'read', value: ['document_synthesis'] } });
     assert.equal(partial.kind, 'unread');
     assert.deepEqual(partial.paths.map(path => path.id), ['chatgpt']);
 });
@@ -142,59 +142,62 @@ test('proprietà: «No» richiede tutte e quattro le letture riuscite e nessun p
     const reading = <T>(value: fc.Arbitrary<T>) => fc.oneof(fc.constant({ kind: 'unread' } as const), value.map(v => ({ kind: 'read', value: v } as const)));
     fc.assert(fc.property(
         reading(fc.constant(fabric)),
-        reading(fc.array(fc.record({ provider: fc.constantFrom('openai', 'anthropic', 'local'), allowsClinicalEgress: fc.boolean(),
+        reading(fc.array(fc.record({ operations: fc.constant(['visita.apri']), provider: fc.constantFrom('openai', 'anthropic', 'local'), allowsClinicalEgress: fc.boolean(),
             expiresAt: fc.integer({ min: NOW - 5 * HOUR, max: NOW + 5 * HOUR }), revokedAt: fc.constantFrom(null, NOW - HOUR) }), { maxLength: 4 })),
         reading(fc.constantFrom('local-only', 'network-home-base')),
-        reading(fc.constantFrom('unavailable', 'disconnected', 'connected', 'error')),
+        reading(fc.constantFrom([], ['patient_insight'], ['smart_import', 'document_synthesis'])),
         (fabricReading, mandates, network, chatgpt) => {
             const readings = { ...allLocal, fabric: fabricReading, mandates, network, chatgpt } as IntelligenceReadings;
             const answer = deriveEgressAnswer(readings);
             if (answer.kind !== 'no') return;
             assert.ok(EGRESS_READINGS.every(name => readings[name].kind === 'read'));
             assert.notEqual(network.kind === 'read' && network.value, 'network-home-base');
-            assert.notEqual(chatgpt.kind === 'read' && chatgpt.value, 'connected');
+            assert.ok(chatgpt.kind === 'read' && chatgpt.value.length === 0);
             if (mandates.kind === 'read') assert.ok(!mandates.value.some(entry => entry.allowsClinicalEgress && entry.revokedAt === null && entry.expiresAt > NOW));
         },
     ), { numRuns: 300 });
 });
 
-const reader = (oneOff: unknown, registered: unknown) => async (url: string) => {
-    if (url === '/api/agent-mandates') return oneOff;
-    if (url === '/api/agent-mandates/registrations') return registered;
-    throw new Error(url);
-};
-const registration = (overrides: Record<string, unknown> = {}) => ({ id: 'agent-x', name: 'Assistente', lastRenewalAt: NOW - HOUR, revokedAt: null, currentMandate: mandate(), ...overrides });
-
-test('un assistente registrato con il mandato rinnovato conta come invio autorizzato anche senza mandati singoli', async () => {
-    const mandates = await readSendingAuthorizations(reader([], [registration()]));
-    assert.deepEqual(mandates, [mandate()]);
-    const overview = deriveIntelligenceOverview({ ...allLocal, mandates: { kind: 'read', value: mandates } });
+test('la sola lettura delle autorizzazioni accetta solo i dati necessari e identifica la singola app', async () => {
+    const codex = mandate({ operations: ['chat.codex'] });
+    const claude = mandate({ provider: 'anthropic', operations: ['chat.claude'], expiresAt: NOW + HOUR });
+    const reads: string[] = [];
+    const value = await readSendingAuthorizations(async url => { reads.push(url); return [codex, claude, mandate()]; });
+    assert.deepEqual(reads, ['/api/agent-mandates/registrations?view=permissions']);
+    assert.deepEqual(value, [codex, claude, mandate()]);
+    const readings = { ...allLocal, mandates: { kind: 'read', value } } as const;
+    const overview = deriveIntelligenceOverview(readings);
     assert.equal(overview.egress.kind, 'yes');
-    assert.deepEqual(overview.egress.paths.map(path => path.id), ['agents']);
-    assert.equal(overview.counts.external, 1);
-    assert.deepEqual(overview.rows.find(row => row.id === 'agents')?.status, { kind: 'mandates', active: 1, latestExpiry: NOW + 4 * HOUR });
+    assert.deepEqual(overview.egress.paths.map(path => path.id), ['claude_desktop', 'chatgpt_codex_local', 'agents']);
+    assert.equal(overview.counts.external, 3);
+    assert.deepEqual(deriveEgressAnswer({ ...readings, now: NOW + HOUR }).paths.map(path => path.id), ['chatgpt_codex_local', 'agents']);
+    assert.equal(deriveEgressAnswer({ ...readings, now: NOW + HOUR * 4 }).kind, 'no');
+    for (const path of overview.egress.paths.slice(0, 2)) {
+        assert.match(path.when, /anteprima/u);
+        assert.doesNotMatch(path.when, /invio di documenti/u);
+    }
 });
 
-test('gli assistenti revocati o mai rinnovati non aggiungono mandati; quelli rinnovati si sommano ai mandati singoli', async () => {
-    assert.deepEqual(await readSendingAuthorizations(reader([], [registration({ revokedAt: NOW - HOUR }), registration({ currentMandate: null })])), []);
-    const oneOff = mandate({ provider: 'anthropic', allowsClinicalEgress: false });
-    assert.deepEqual(await readSendingAuthorizations(reader([{ ...oneOff, id: 'x', operations: [] }], [registration()])), [oneOff, mandate()]);
+test('ogni funzione usa l’impostazione effettiva di OpenAI e il proprio interruttore', () => {
+    const available = { schema: 'mediflow.chatgpt-ordinary-settings.v1', revision, enabled: true, retention: 'chatgpt_service_terms_apply',
+        preferences: Object.fromEntries(preferences(true).functions.map(({ id }) => [id, { use: 'local', model: null, effort: null }])),
+        lanes: { patient_insight: 'enabled', document_synthesis: 'disabled', smart_import: '1', treatment_reasoning: 'enabled' } };
+    assert.deepEqual(readChatGptFunctions({ ...available, enabled: false }), []);
+    assert.deepEqual(readChatGptFunctions({ ...available, lanes: {} }), []);
+    assert.throws(() => readChatGptFunctions({ state: 'connected' }));
+    const selected = readChatGptFunctions(available);
+    assert.deepEqual(selected, ['patient_insight', 'smart_import']);
+    const overview = deriveIntelligenceOverview({ ...allLocal, chatgpt: { kind: 'read', value: selected } });
+    assert.deepEqual(overview.rows.filter(row => row.leaves.kind === 'conditional').map(row => row.id), selected);
 });
 
-test('se l’elenco degli assistenti registrati non si legge, la lettura dei mandati è incompleta e la risposta resta Non letto', async () => {
-    const refused = async (url: string) => { if (url === '/api/agent-mandates/registrations') throw new Error('refused'); return []; };
-    await assert.rejects(readSendingAuthorizations(refused));
-    for (const registered of [null, {}, [{ revokedAt: null }], [registration({ currentMandate: { ...mandate(), provider: 'other' } })]]) {
-        await assert.rejects(readSendingAuthorizations(reader([], registered)));
+test('non si dichiara assenza di permessi se la vista dei mandati è incompleta', async () => {
+    await assert.rejects(readSendingAuthorizations(async () => { throw new Error('refused'); }));
+    for (const invalid of [null, {}, [{ ...mandate(), provider: 'other' }], [{ ...mandate(), id: 'x' }],
+        [mandate({ operations: [] })], [mandate({ operations: ['chat.claude', 'chat.claude'] })], [{ ...mandate(), expiresAt: '1' }]]) {
+        await assert.rejects(readSendingAuthorizations(async () => invalid));
     }
     assert.equal(deriveIntelligenceOverview({ ...allLocal, mandates: { kind: 'unread' } }).egress.kind, 'unread');
-});
-
-test('i confini validano le letture', async () => {
-    assert.deepEqual(await readSendingAuthorizations(reader([{ ...mandate(), id: 'x', operations: [] }], [])), [mandate()]);
-    for (const value of [null, {}, [{ provider: 'other', allowsClinicalEgress: true, expiresAt: 1, revokedAt: null }], [{ ...mandate(), expiresAt: '1' }]]) {
-        await assert.rejects(readSendingAuthorizations(reader(value, [])));
-    }
     assert.equal(parseNetworkOperatingMode({ session: { operatingMode: 'network-home-base' } }), 'network-home-base');
     for (const value of [null, {}, { session: {} }, { session: { operatingMode: 'cloud' } }]) assert.throws(() => parseNetworkOperatingMode(value));
 });

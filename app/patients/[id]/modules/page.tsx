@@ -1,5 +1,6 @@
 'use client';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
+import { readPatientSection } from '@/lib/patient-opening';
 import { useEntryDraftMarker, useEntryDraftWords } from '@/hooks/use-entry-local-draft';
 import { patientDisplayName, patientAgeLabel } from '@/lib/patient-identity';
 
@@ -9,11 +10,15 @@ import { projectFollowupReadState } from '@/lib/followup-read-state';
 import { ViewState } from '@/components/ui/view-state';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useRuntimeTwinDesign, useRuntimeTwinFolder } from '@/components/runtime-twin-design';
+import { useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import { useEntryDraftOnOpen } from '@/lib/hooks/effects/use-entry-draft-on-open';
 import { useParams, useSearchParams } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Clock3, FileText as DraftIcon, FolderOpen, HeartPulse, History, Mic, Plus, Sparkles, UserRound } from 'lucide-react';
+import { useSissHandoff } from '@/hooks/use-siss-handoff';
+import { tooltipProps } from '@/lib/ui/tooltip';
+import { normalizeSissPatientTaxCode } from '@/lib/siss-patient-context-shared';
+import { SISS_ACTION_LIST, getSissActionDescriptor } from '@/lib/siss-catalog';
+import { ExternalLink, Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Clock3, FileText as DraftIcon, FolderOpen, HeartPulse, History, Mic, Plus, UserRound } from 'lucide-react';
 
 import { PluginLocalUiNavigation, PluginPrescribingGuide } from '@/components/plugin-local-ui-navigation';
 import { PatientClinicalSupport, PatientProposalsSummary } from '@/components/patient-clinical-support';
@@ -44,7 +49,6 @@ import ProstheticPrescriptionManager from '@/components/prosthetic-prescription-
 import ServicePrescriptionManager from '@/components/service-prescription-manager';
 import sissStyles from '@/components/siss-workspace.module.css';
 import TherapyManager from '@/components/therapy-manager';
-import TreatmentReasoningPanel from '@/components/treatment-reasoning-panel';
 import Timeline from '@/components/timeline';
 import { Kree8WorkspaceShell, type Kree8WorkspaceNavItem } from '@/components/kree8/kree8-workspace-shell';
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
@@ -57,8 +61,8 @@ import { db, type Checkup, type ExemptionCode } from '@/lib/db';
 import { buildValidationMessage, type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-contract';
 import { FhirExportPrecheckError } from '@/lib/fhir/export-precheck';
 import { buildFhirExportBlockingToast } from '@/lib/fhir/export-error-message';
+import { useServiceRegister, useProstheticRegister, useTherapyRegister } from '@/lib/hooks/use-patient-registers';
 import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
-import { buildPatientWorkspaceFromRecords } from '@/lib/patient-workspace';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import { buildPatientReviewQueueSummary } from '@/lib/domain/documents/patient-review-queue-summary';
@@ -128,15 +132,16 @@ function FolderTray({ children, kind }: { children: ReactNode; kind: 'diario' | 
 
 export default function PatientDetailPage() {
     const { id } = useParams<{ id: string }>();
-    const writing = useSearchParams().get('voce') === 'nuova';
-    return <PatientDetail key={id} id={id} writing={writing} />;
+    const entryParam = useSearchParams().get('voce');
+    return <PatientDetail key={id} id={id} entryParam={entryParam} />;
 }
 
-function PatientDetail({ id, writing: requested }: { id: string; writing: boolean }) {
-    const { proposal } = useRuntimeTwinDesign();
-    const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id, proposal);
+function PatientDetail({ id, entryParam }: { id: string; entryParam: string | null }) {
+    const requested = entryParam === 'nuova';
+    const entryId = requested ? null : entryParam;
+    const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id);
     const [surfaceOpening, setSurfaceOpening] = useState<EntrySurfaceOpening | null>(null);
-    const writing = requested || draftOnOpen || surfaceOpening !== null;
+    const writing = requested || (draftOnOpen && !entryId) || surfaceOpening !== null;
     const savedDraft = useEntryDraftMarker(id);
     const [fullDiary, setFullDiary] = useState(false);
     const diaryControl = useRef<HTMLButtonElement>(null);
@@ -152,7 +157,12 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
         setFullDiary(false);
         requestAnimationFrame(() => composerFocus.current?.resume());
     };
-    const [openSource, setOpenSource] = useState<SheetSource | null>(null);
+    const [previousEntryId, setPreviousEntryId] = useState(entryId);
+    const [openSource, setOpenSource] = useState<SheetSource | null>(() => entryId ? { kind: 'entry', id: entryId } : null);
+    if (previousEntryId !== entryId) {
+        setPreviousEntryId(entryId);
+        setOpenSource(entryId ? { kind: 'entry', id: entryId } : null);
+    }
     const sourceTrigger = useRef<HTMLElement | null>(null);
     const sourceSelection = {
         source: openSource,
@@ -189,18 +199,17 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const confirm = useConfirm();
     const { showToast } = useToast();
 
-    const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => db.patients.get(id), [id], undefined, ['patients']);
+    const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => readPatientSection(id, 'patient'), [id], undefined, ['patients']);
     const { data: diarySnapshot, loading: entriesLoading, error: entriesError, refresh: refreshEntries } = useLiveQueryState(
         async () => {
-            const items = await db.entries.query({ patientId: id, includeDeleted: true }).toArray({ rejectAuthUnavailable: true });
+            const items = await readPatientSection(id, 'diary');
             const entries = items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
             return { entries, readAt: new Date() };
         },
-        [id],
-        undefined,
-        ['entries'],
+        [id], undefined, ['entries'],
     );
     const entries = diarySnapshot?.entries;
+    const loadingSource = openSource?.kind === 'entry' && !entriesError && (entriesLoading || entries === undefined);
     const [visitReference, setVisitReference] = useState<ReturnType<typeof projectVisitReference>>();
     if (!visitReference && diarySnapshot && !entriesLoading && !entriesError) {
         setVisitReference(projectVisitReference(id, diarySnapshot.entries, diarySnapshot.readAt));
@@ -212,39 +221,23 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
        come prossimo follow-up. */
     const { data: checkups, loading: checkupsLoading, error: checkupsError } = useLiveQueryState(
         async () => {
-            const items = await db.checkups.query({ patientId: id }).toArray({ rejectAuthUnavailable: true });
+            const items = await readPatientSection(id, 'checkups');
             return items
                 .filter((checkup: Checkup) => !checkup.deletedAt && checkup.status !== 'completed' && checkup.status !== 'cancelled')
                 .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
         },
-        [id],
-        undefined,
-        ['checkups'],
+        [id], undefined, ['checkups'],
     );
     const followupRead = projectFollowupReadState({ data: checkups, loading: checkupsLoading, error: checkupsError });
     /* The sheet consumes metadata and stored summaries, not original file bytes. */
     const { data: attachmentSnapshot, loading: attachmentsLoading, error: attachmentsError, refresh: refreshAttachments } = useLiveQueryState(
-        async () => ({
-            records: await db.attachments.query({ patientId: id, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal(), rejectAuthUnavailable: true }),
-            readAt: new Date(),
-        }),
-        [id],
-        undefined,
-        ['attachments'],
+        async () => ({ records: await readPatientSection(id, 'attachments'), readAt: new Date() }),
+        [id], undefined, ['attachments'],
     );
     const attachments = attachmentSnapshot?.records;
-    /* WUL-UIUX Fase 7: array completi per buildPatientWorkspaceFromRecords,
-       le stesse letture che il cockpit fa per il Quadro (tutte le terapie e tutte
-       le osservazioni del paziente, senza filtri). */
-    const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = useLiveQueryState(
-        async () => ({ records: await db.therapies.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
-        [id],
-        undefined,
-        ['therapies'],
-    );
+    const therapyRegister = useTherapyRegister(id);
+    const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = therapyRegister;
     const therapies = therapySnapshot?.records;
-    // La sintesi usa la stessa lettura, mantenendo solo le terapie attive
-    // e l'ordine per inizio terapia; il workspace riceve l'insieme completo.
     const activeTherapies = useMemo(
         () => therapies
             ?.filter((therapy) => therapy.status === 'active' && !therapy.deletedAt)
@@ -255,34 +248,19 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             }),
         [therapies],
     );
-    const { data: observationSnapshot, loading: observationsLoading, error: observationsError } = useLiveQueryState(
-        async () => ({ records: await db.observations.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }), readAt: new Date() }),
-        [id],
-        undefined,
-        ['observations'],
+    const { data: observationSnapshot, loading: observationsLoading, error: observationsError, refresh: refreshObservations } = useLiveQueryState(
+        async () => ({ records: await readPatientSection(id, 'observations'), readAt: new Date() }),
+        [id], undefined, ['observations'],
     );
     const observations = observationSnapshot?.records;
-    const comparisonReadAt = new Date(Math.max(currentTimestampMs,
+    const comparisonTime = Math.max(currentTimestampMs,
         diarySnapshot?.readAt.getTime() ?? 0, therapySnapshot?.readAt.getTime() ?? 0,
-        attachmentSnapshot?.readAt.getTime() ?? 0, observationSnapshot?.readAt.getTime() ?? 0));
-    const servicePrescriptionItems = useLiveQuery(
-        async () => db.servicePrescriptionItems.query({ patientId: id }).toArray(),
-        [id],
-        undefined,
-        ['service_prescription_items'],
-    );
-    const servicePrescriptions = useLiveQuery(
-        async () => db.servicePrescriptions.query({ patientId: id }).toArray(),
-        [id],
-        undefined,
-        ['service_prescriptions'],
-    );
-    const { data: prostheticPrescriptions, error: prostheticPrescriptionsError } = useLiveQueryState(
-        async () => db.prostheticPrescriptions.query({ patientId: id }).toArray({ rejectAuthUnavailable: true }),
-        [id],
-        undefined,
-        ['prosthetic_prescriptions'],
-    );
+        attachmentSnapshot?.readAt.getTime() ?? 0, observationSnapshot?.readAt.getTime() ?? 0);
+    const comparisonReadAt = useMemo(() => new Date(comparisonTime), [comparisonTime]);
+    const serviceRegister = useServiceRegister(id);
+    const { data: servicePrescriptions, items: servicePrescriptionItems } = serviceRegister;
+    const prostheticRegister = useProstheticRegister(id);
+    const { data: prostheticPrescriptions, error: prostheticPrescriptionsError } = prostheticRegister;
     const serviceCatalogItemIds = (servicePrescriptionItems ?? [])
         .map((item) => item.catalogEntryId)
         .filter((catalogEntryId): catalogEntryId is string => Boolean(catalogEntryId))
@@ -294,9 +272,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             return (await Promise.all(ids.map((catalogEntryId) => db.serviceCatalogEntries.get(catalogEntryId))))
                 .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
         },
-        [serviceCatalogItemIds],
-        undefined,
-        ['service_catalog_entries'],
+        [serviceCatalogItemIds], undefined, ['service_catalog_entries'],
     );
     // Un'unica lettura alimenta l'ultima osservazione e la sua variazione.
     const datedObservations = useMemo(
@@ -305,42 +281,30 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             .sort((left, right) => new Date(right.observedAt).getTime() - new Date(left.observedAt).getTime()),
         [observations],
     );
-    const latestObservation = datedObservations === undefined ? undefined : datedObservations[0] ?? null;
+    const latestObservation = datedObservations?.[0];
     /* WUL-UIUX: conteggi leggeri per i chip delle sezioni collassabili. */
     const prestazioniCount = servicePrescriptions?.length;
-    const protesicaCount = useLiveQuery(
-        async () => db.prostheticPrescriptions.query({ patientId: id }).count(),
-        [id],
-        undefined,
-        ['prosthetic_prescriptions'],
-    );
+    const protesicaCount = prostheticPrescriptions?.length;
+    const siss = useSissHandoff({ patientId: id });
     const territorialPacks = useTerritorialPacks();
     const sissHandoffCount = useLiveQuery(
-        async () => db.sissHandoffs.query({ patientId: id }).count(),
-        [id],
-        undefined,
-        ['siss_handoff_events'],
+        () => territorialPacks.lombardy ? db.sissHandoffs.query({ patientId: id }).count() : undefined,
+        [id, territorialPacks.lombardy], undefined, ['siss_handoff_events'],
     );
     const { data: documentSynthesisKillSwitch, loading: documentSynthesisKillSwitchLoading } = useLiveQueryState(
         () => db.settings.get(AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, { signal: db.getSessionReadSignal() }),
-        [],
-        undefined,
-        ['settings'],
+        [], undefined, ['settings'],
     );
     /* LUME-104/68: non derivare lo stato fail-closed del pannello mentre
        la preferenza e ancora in caricamento: aprirebbe la sezione per un falso
        "bloccato" e CollapsibleSection, correttamente, non la richiuderebbe. */
     const { data: patientInsightKillSwitch, loading: patientInsightKillSwitchLoading } = useLiveQueryState(
         () => db.settings.get(AI_PATIENT_INSIGHT_KILL_SWITCH_KEY),
-        [],
-        undefined,
-        ['settings'],
+        [], undefined, ['settings'],
     );
     const smartImportKillSwitch = useLiveQuery(
         () => db.settings.get(AI_SMART_IMPORT_KILL_SWITCH_KEY),
-        [],
-        undefined,
-        ['settings'],
+        [], undefined, ['settings'],
     );
     const exemptionCodes = Array.isArray(patient?.exemptions) ? patient.exemptions : [];
     const exemptionDetails = useLiveQuery(
@@ -371,32 +335,26 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 description: detailByCode.get(code)?.description || '',
             }));
         },
-        [exemptionCodes.join('|')],
-        undefined,
-        ['exemptions'],
+        [exemptionCodes.join('|')], undefined, ['exemptions'],
     );
 
-    /* WUL-UIUX Fase 7: stessa pipeline del Quadro (lib/patient-workspace).
-       I numeri della Scheda con un omologo nel cockpit derivano da qui e non
-       possono divergere per costruzione. Finche una query non e pronta il
-       workspace resta undefined: mai zeri finti durante il caricamento. */
-    const workspace = useMemo(
-        () => (patient && entries && therapies && checkups && observations && attachments
-            ? buildPatientWorkspaceFromRecords({ patient, entries, therapies, checkups, observations, attachments })
-            : undefined),
-        [patient, entries, therapies, checkups, observations, attachments],
-    );
-    const patientSummary = patient && visitReference && (entries || entriesError) && (therapies || therapiesError) && (observations || observationsError)
-        && (checkups || checkupsError) && (attachments || attachmentsError) && servicePrescriptions && servicePrescriptionItems
-        && (prostheticPrescriptions || prostheticPrescriptionsError)
-        ? projectPatientSummary({
-            patient, reference: visitReference, readAt: comparisonReadAt,
-            entries: entriesError ? null : entries ?? null, therapies: therapiesError ? null : therapies ?? null,
-            observations: observationsError ? null : observations ?? null, checkups: checkupsError ? null : checkups ?? null,
-            attachments: attachmentsError ? null : attachments ?? null, servicePrescriptions, servicePrescriptionItems,
-            prostheticPrescriptions: prostheticPrescriptionsError ? null : prostheticPrescriptions ?? null,
-        })
-        : undefined;
+    const patientSummary = useMemo(() => {
+        if (!patient || !visitReference || !servicePrescriptions || !servicePrescriptionItems) return;
+        const summaryEntries = entriesError ? null : entries;
+        const summaryTherapies = therapiesError ? null : therapies;
+        const summaryObservations = observationsError ? null : observations;
+        const summaryCheckups = checkupsError ? null : checkups;
+        const summaryAttachments = attachmentsError ? null : attachments;
+        const devices = prostheticPrescriptionsError ? null : prostheticPrescriptions;
+        if (summaryEntries === undefined || summaryTherapies === undefined || summaryObservations === undefined
+            || summaryCheckups === undefined || summaryAttachments === undefined || devices === undefined) return;
+        return projectPatientSummary({
+            patient, reference: visitReference, readAt: comparisonReadAt, entries: summaryEntries,
+            therapies: summaryTherapies, observations: summaryObservations, checkups: summaryCheckups,
+            attachments: summaryAttachments, servicePrescriptions, servicePrescriptionItems, prostheticPrescriptions: devices,
+        });
+    }, [patient, visitReference, comparisonReadAt, entries, entriesError, therapies, therapiesError, observations, observationsError,
+        checkups, checkupsError, attachments, attachmentsError, servicePrescriptions, servicePrescriptionItems, prostheticPrescriptions, prostheticPrescriptionsError]);
     const openSummarySource = (source: SummarySource) => {
         if (source.kind === 'document') sourceSelection.select({ kind: 'document', id: source.attachmentId });
         else if (source.kind === 'record' && source.table === 'entries') sourceSelection.select({ kind: 'entry', id: source.id });
@@ -453,6 +411,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     /* WUL-UIUX: il Diario non deve mostrare le compilazioni scala (hanno
        la loro sezione). Manteniamo le voci cancellate per il toggle audit interno
        di Timeline; filtriamo solo il tipo scala, cosi il conteggio del chip torna. */
+    const timelineDocuments = { patientId: id, files: attachmentsError || attachmentsLoading ? undefined : attachments, refresh: refreshAttachments };
     const timelineEntries = entries?.filter((entry) => entry.type !== 'scale');
     // Proiezione read-only dei follow-up suggeriti dai documenti (nessun auto-write).
     const followupSuggestions = projectFollowupSuggestions(documentInsights);
@@ -515,7 +474,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const clinicalTimestamps: number[] = [
         patient.updatedAt ? new Date(patient.updatedAt).getTime() : 0,
         ...activeEntries.map((entry) => (entry.date ? new Date(entry.date).getTime() : 0)),
-        ...(activeTherapies ?? []).map((therapy) => new Date(therapy.updatedAt ?? therapy.startDate).getTime()),
+        ...(activeTherapies ?? []).map((therapy) => new Date(therapy.updatedAt ?? therapy.startDate ?? therapy.createdAt).getTime()),
         /* WUL-UIUX: usa il max tra prelievo e registrazione, cosi una misura
            retrodatata trascritta oggi rende comunque stale l'insight. */
         latestObservation
@@ -563,32 +522,43 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     const reviewQueueAttentionRows = reviewQueueSummary.rows.filter((row) =>
         ['da-rivedere', 'bloccato', 'serve-testo'].includes(row.state),
     );
-    const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-    });
+    const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const openLoopCount = openLoopProjection.groups.reduce((total, group) => total + group.loops.length, 0)
         + openLoopProjection.standaloneLoops.length;
     /* WUL-560 L7B / D-WebRail-01: ordine raggruppato esplicito; ogni
        oggetto conserva href, label e meta del caller senza binding inferiti. */
+    const scaleCount = entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined;
+    const sissCount = sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined;
+    const eventCount = entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined;
+    const diaryCount = entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined;
     const workspaceNavItems: Kree8WorkspaceNavItem[] = [
         { href: '#quadro', label: 'Quadro' },
         { href: '#attenzione', label: 'Attenzione', meta: formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount + Number(hasInsightProposal), 'elemento', 'elementi') },
         { href: '#identita', label: 'Anagrafica' },
         { href: '#clinica', label: 'Clinica', meta: formatCountLabel(diagnosisItems.length, 'diagnosi', 'diagnosi') },
         { href: '#amministrazione', label: 'Amministrazione', meta: formatCountLabel(exemptionCodes.length, 'esenzione', 'esenzioni') },
-        { href: '#parametri', label: 'Parametri', meta: workspace ? String(workspace.observationsCount) : undefined },
-        { href: '#terapie', label: 'Terapie', meta: workspace ? String(workspace.activeTherapiesCount) : undefined },
+        { href: '#parametri', label: 'Parametri', meta: observations?.length.toString() },
+        { href: '#terapie', label: 'Terapie', meta: therapies?.filter(therapy => therapy.status === 'active').length.toString() },
         { href: '#prestazioni', label: 'Prestazioni', meta: prestazioniCount !== undefined ? formatCountLabel(prestazioniCount, 'prestazione totale', 'prestazioni totali') : undefined },
         { href: '#protesica', label: 'Protesica', meta: protesicaCount !== undefined ? formatCountLabel(protesicaCount, 'prescrizione', 'prescrizioni') : undefined },
-        { href: '#scale', label: 'Scale', meta: entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined },
+        { href: '#scale', label: 'Scale', meta: scaleCount },
         { href: '#documenti', label: 'Documenti', meta: attachments === undefined || attachmentsError ? undefined : String(attachmentItems.length) },
-        { href: '#siss', label: 'SISS e FSE', meta: sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined },
-        { href: '#timeline', label: 'Timeline', meta: entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined },
-        { href: '#diario', label: 'Diario', meta: entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined },
+        { href: '#siss', label: 'SISS e FSE', meta: sissCount },
+        { href: '#timeline', label: 'Timeline', meta: eventCount },
+        { href: '#diario', label: 'Diario', meta: diaryCount },
         { href: '#follow-up', label: 'Follow-up', meta: followupRead.count },
     ];
+    const hasSissId = normalizeSissPatientTaxCode(patient.taxCode, patient.identifierType) !== null;
+    const missingIdentity = 'Aggiungi un codice fiscale, STP o ENI in anagrafica';
+    const portalStrip = (action: 'prescription.create' | 'prosthetics.open', label: string, caption: string) => territorialPacks.lombardy && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+            <button type="button" className="mf-button-secondary" disabled={!hasSissId || Boolean(siss.activeAction)}
+                {...tooltipProps(hasSissId ? getSissActionDescriptor(action).tooltip : missingIdentity)} onClick={() => void siss.launch(action)}>
+                {label} <ExternalLink size={15} aria-hidden />
+            </button>
+            <p className="type-meta">{caption}</p>
+        </div>
+    );
     const workspaceNavGroups = filterTerritorialRailGroups(buildPatientModuleRailGroups(workspaceNavItems), territorialPacks);
 
     /* Validates against the FSE and builds the bundle, or returns null
@@ -691,10 +661,10 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
     };
 
     const handleReportPdf = async () => {
-        const reportTherapies = await db.therapies.query({ patientId: id }).toArray();
-        const reportObservations = await db.observations.query({ patientId: id }).toArray();
-        const reportService = await import('@/lib/report-service');
-        reportService.generatePatientReport(patient, nonScaleEntries, scaleEntries, reportTherapies, reportObservations);
+        const [reportTherapies, reportObservations, reportService] = await Promise.all([
+            db.therapies.query({ patientId: id }).toArray(), db.observations.query({ patientId: id }).toArray(), import('@/lib/report-service'),
+        ]);
+        await reportService.generatePatientReport(patient, nonScaleEntries, scaleEntries, reportTherapies, reportObservations);
     };
 
     const handleSendToCodex = async () => {
@@ -763,13 +733,26 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
             }}
             recordVisit={{ id, reference: visitReference?.latest ?? undefined, today: comparisonReadAt, proposals: Number(hasInsightProposal) }}
             prescriptionAction={!writing ? <><PatientSheetMenu label="Prescrivi" trigger={props => <button {...props} className="mf-button-secondary"><ClipboardPenLine size={15} aria-hidden />Prescrivi</button>}>
+                {territorialPacks.lombardy && <>
+                    <div className="type-meta px-3 py-1">Apri sul SISS · CF copiato</div>
+                    {SISS_ACTION_LIST.filter(item => item.inPrescribeMenu).map(item => (
+                        <button key={item.action} type="button" role="menuitem" tabIndex={-1} className="mf-popover-row"
+                            disabled={!hasSissId || Boolean(siss.activeAction)} {...tooltipProps(hasSissId ? item.tooltip : missingIdentity)}
+                            onClick={() => void siss.launch(item.action)}>
+                            {item.shortLabel}<ExternalLink size={15} aria-hidden />
+                        </button>
+                    ))}
+                    <a href="#siss" role="menuitem" tabIndex={-1} className="mf-popover-row">Tutti i servizi SISS e dati da copiare</a>
+                    <hr className="my-1" />
+                    <div className="type-meta px-3 py-1">Registra in cartella</div>
+                </>}
                 <a href="#prestazioni" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione di una prestazione</a>
                 {workspaceNavGroups.some(group => group.items.some(item => item.href === '#protesica')) ? <a href="#protesica" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione protesica</a> : null}
             </PatientSheetMenu><RecordVisitCommand patientId={id} /></> : undefined}
             navGroups={workspaceNavGroups}
             headerActions={(
                 <>
-                {writing ? <Link href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce" title="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
+                {writing ? <Link href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
                 {!writing ? <PatientHeaderActions key={`${patient.id}:${patient.ambulatoryId ?? ''}`}
                     patientId={patient.id} ambulatoryId={patient.ambulatoryId ?? null} checkups={checkups ?? []}
                     patientLabel={patientDisplayName(patient, 'given-first')}
@@ -784,18 +767,19 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                 </>
             )}
         >
-            {proposal && savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
+            {savedDraft && !writing ? <DraftReturn patientId={id} /> : null}
             <div className={workspaceStyles.clinicalStack}>
+                {writing && loadingSource ? <p role="status">Caricamento della voce…</p> : null}
                 <EntrySurface writing={writing} hasDraft={savedDraft} opening={surfaceOpening} onOpen={setSurfaceOpening} focusRef={composerFocus}
-                    sources={sourceSelection} entries={entriesError ? undefined : entries}
+                    sources={loadingSource ? undefined : sourceSelection} entries={entriesError ? undefined : entries}
                     chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
                 <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || hasInsightProposal} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
                         <div className={disclosure.attentionHeading}>
-                            {!proposal ? <p className={workspaceStyles.sectionLabel}>Attenzione</p> : null}
+
                             <span className={`${surface.islandIcon} ${disclosure.folderOnly}`} aria-hidden="true"><Activity size={16} /></span>
-                            <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{proposal ? 'Da rivedere' : 'Cosa fare adesso'}</h2>
+                            <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{'Da rivedere'}</h2>
                             <span className={disclosure.folderOnly}>
                                 {formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount + Number(hasInsightProposal), 'elemento', 'elementi')}
                             </span>
@@ -850,7 +834,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             ) : null}
                         </div>
                     </div>
-                    <PatientClinicalSupport patient={patient} stale={insightStale} onProposalChange={onInsightProposalChange} />
+                    <PatientClinicalSupport patient={patient} enabled={isAiPatientInsightEnabledValue(patientInsightKillSwitch?.value)} stale={insightStale} onProposalChange={onInsightProposalChange} />
                 </section>
 
                 </FolderTray>
@@ -864,17 +848,17 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     notesContent={<PatientProfileNotes patientId={id} patientVersion={patient.version} />}
                     problems={{ data: diagnosisItems, loading: patientLoading, error: patientError }}
                     therapies={{ data: activeTherapies, loading: therapiesLoading, error: therapiesError }}
-                    diary={<Timeline entries={timelineEntries} readFailed={Boolean(entriesError)} onRetry={refreshEntries} patientDiary section={{
+                    diary={<Timeline documents={timelineDocuments} entries={timelineEntries} readFailed={Boolean(entriesError)} onRetry={refreshEntries} patientDiary section={{
                         id: 'diario',
                         title: 'Diario clinico',
-                        count: entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined,
+                        count: diaryCount,
                         defaultOpen: true,
                         surfaceClassName: workspaceStyles.clinicalSection,
                         keepMounted: true,
                     }} />}
                     writing={writing}
                     diaryTools={writing ? { full: fullDiary, control: diaryControl, show: showFullDiary, resume: returnFromDiary } : undefined}
-                    sources={<PatientSheetSources patientId={id} selection={sourceSelection} entries={entriesError ? undefined : entries} data={attachments} loading={attachmentsLoading} error={attachmentsError}
+                    sources={loadingSource ? <p role="status">Caricamento della voce…</p> : <PatientSheetSources patientId={id} selection={sourceSelection} entries={entriesError ? undefined : entries} data={attachments} loading={attachmentsLoading} error={attachmentsError}
                         onRefresh={refreshAttachments} archiveLink />}
                     activity={<PatientSheetActivity patientId={id} reference={visitReference} now={comparisonReadAt}
                         entries={entriesError ? undefined : entries} therapies={therapiesError ? undefined : therapies}
@@ -909,7 +893,7 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                     id="timeline"
                     title="Timeline clinica"
                     icon={History}
-                    count={entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined}
+                    count={eventCount}
                     summary="Diario, controlli e referti in ordine cronologico."
                     surfaceClassName={workspaceStyles.clinicalSection}
                 >
@@ -918,28 +902,27 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         entriesUnavailable={Boolean(entriesError) && entries === undefined} documentInsights={documentInsights} />
                 </CollapsibleSection>
 
-                    <TherapyManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
-                        before={<PluginPrescribingGuide />}>
-                        <TreatmentReasoningPanel patient={patient} entries={entries} therapies={therapies}
-                            observations={observations} attachments={attachments} />
-                    </TherapyManager>
+                    <TherapyManager patientId={id} patient={patient} register={therapyRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
+                        before={<>{portalStrip('prescription.create', 'Apri PRREG (CF copiato)', 'La ricetta si emette su PRREG.')}<PluginPrescribingGuide /></>} />
 
-                    <ServicePrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection}
-                        before={territorialPacks.lombardy ? <MountOnSectionOpen><ServicePackageProposals patientId={id}
+                    <ServicePrescriptionManager patientId={id} register={serviceRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
+                        before={territorialPacks.lombardy ? <>{portalStrip('prescription.create', 'Prescrivi su PRREG (CF copiato)', 'Registro locale di richieste, prenotazioni e referti. La ricetta si emette sul Prescrittivo Regionale.')}
+                            <MountOnSectionOpen><ServicePackageProposals patientId={id}
                             territorialCapability={territorialPacks.capability} diagnoses={diagnosisItems}
                             exemptionCodes={exemptionCodes} prescriptions={servicePrescriptions} items={servicePrescriptionItems}
-                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen> : null} />
+                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen></> : null} />
 
-                    <ObservationManager patientId={id} embedded prefill={observationPrefill}
+                    <ObservationManager patientId={id} records={observations} observationsLoading={observationsLoading} observationsError={observationsError} refresh={refreshObservations} embedded prefill={observationPrefill}
                         surfaceClassName={workspaceStyles.clinicalSection} />
 
-                    <ProstheticPrescriptionManager patientId={id} embedded surfaceClassName={workspaceStyles.clinicalSection} />
+                    <ProstheticPrescriptionManager patientId={id} register={prostheticRegister}
+                        before={portalStrip('prosthetics.open', 'Prescrivi su Protesic@-RL (CF copiato)', 'Registro locale di ausili e collaudi. La prescrizione si emette su Protesic@-RL.')} embedded surfaceClassName={workspaceStyles.clinicalSection} />
 
                     {territorialPacks.lombardy && <CollapsibleSection
                         id="siss"
                         title="SISS e FSE"
                         icon={ClipboardPenLine}
-                        count={sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined}
+                        count={sissCount}
                         summary="Apertura assistita dei portali regionali e diario dei passaggi."
                         surfaceClassName={`${workspaceStyles.clinicalSection} ${sissStyles.section}`}
                     >
@@ -981,18 +964,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             ) : null}
                         </DocumentUpload>
                     </MountOnSectionOpen>
-                    {smartImportSourceCount > 0 && smartImportFabricCaptureInput ? <section className={disclosure.clinicalSupport} aria-label="Smart Import">
-                        <div className={surface.islandHeader}>
-                            <span className={surface.islandIcon} aria-hidden="true"><Sparkles size={16} /></span>
-                            <h3>Smart Import</h3>
-                        </div>
-                        <Disclosure id="smart-import" className={disclosure.disclosure} title="Proposte">
-                            <PatientSmartImportFabricPreviewCard patientId={patient.id}
-                                captureInput={smartImportFabricCaptureInput}
-                                enabled={isAiSmartImportEnabledValue(smartImportKillSwitch?.value)}
-                                onProposalChange={setSmartImportProposalCapture} />
-                        </Disclosure>
-                    </section> : <section id="smart-import" className={`hidden target:block ${disclosure.clinicalSupport}`}>
+                    {smartImportSourceCount > 0 && smartImportFabricCaptureInput ? <Disclosure id="smart-import" className={disclosure.clinicalSupport}
+                        title={smartImportProposalCapture === smartImportFabricCaptureInput ? 'Smart Import · 1 proposta' : 'Smart Import'}>
+                        <PatientSmartImportFabricPreviewCard patientId={patient.id}
+                            captureInput={smartImportFabricCaptureInput}
+                            enabled={isAiSmartImportEnabledValue(smartImportKillSwitch?.value)}
+                            onProposalChange={setSmartImportProposalCapture} />
+                    </Disclosure> : <section id="smart-import" className={`hidden target:block ${disclosure.clinicalSupport}`}>
                         <h3>Smart Import</h3>
                         <p>{entriesError || attachmentsError || therapiesError ? 'Fonti non disponibili.'
                             : !smartImportFabricCaptureInput ? 'Caricamento fonti…'
@@ -1006,13 +984,13 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                         title="Scale di valutazione"
                         icon={Activity}
                         surfaceClassName={workspaceStyles.clinicalSection}
-                        count={entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined}
+                        count={scaleCount}
                     >
                         {/* Read stored results without rescoring historical instruments. */}
                         <div className="mb-8 space-y-4">
                             {entries ? (
                                 <Timeline
-                                    entries={scaleHistoryEntries}
+                                    documents={timelineDocuments} entries={scaleHistoryEntries}
                                     label="Storico delle scale del paziente"
                                     heading="Valutazioni registrate"
                                     emptyMessage="Nessuna valutazione registrata."
@@ -1022,9 +1000,11 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                             ) : entriesError ? <ViewState state="error" title="Impossibile leggere le valutazioni." action={{ label: 'Riprova', onClick: refreshEntries }} />
                             : <ViewState state="loading" title="Valutazioni in caricamento." />}
                         </div>
-                        {/* WUL-678: one target per scale, with explicit spacing. */}
                         <div className={scaleStyles.quickStart}>
-                            <h4 className="text-base font-semibold text-[color:var(--lume-ink)]">Nuova valutazione</h4>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4 className="type-section-heading text-[color:var(--lume-ink)]">Nuova valutazione</h4>
+                                <Link href={`/patients/${id}/scales`} className="mf-button-text">Apri libreria scale</Link>
+                            </div>
                             <div className={scaleStyles.catalog}>
                                 {[
                                     ['tinetti-poma28-v1', 'Tinetti POMA-28'],
@@ -1035,9 +1015,6 @@ function PatientDetail({ id, writing: requested }: { id: string; writing: boolea
                                     </Link>
                                 ))}
                             </div>
-                            <Link href={`/patients/${id}/scales`} className={scaleStyles.control}>
-                                Apri libreria scale
-                            </Link>
                         </div>
                     </CollapsibleSection>
 

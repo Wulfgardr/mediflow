@@ -36,10 +36,6 @@ import {
     serializeAiSmartImportKillSwitchState,
 } from '@/lib/ai-smart-import-kill-switch';
 import {
-    AI_TREATMENT_REASONING_KILL_SWITCH_KEY,
-    isAiTreatmentReasoningEnabledValue,
-} from '@/lib/ai-treatment-reasoning-kill-switch';
-import {
     DEFAULT_DOCUMENT_ROUTER_CONTROL_FLOW_MODE,
     DOCUMENT_ROUTER_CONTROL_FLOW_SETTING_KEY,
     parseDocumentRouterControlFlowMode,
@@ -105,7 +101,6 @@ export function useAiSettingsController() {
     const [patientInsightEnabled, setPatientInsightEnabled] = useState(true);
     const [documentSynthesisEnabled, setDocumentSynthesisEnabled] = useState(true);
     const [smartImportEnabled, setSmartImportEnabled] = useState(true);
-    const [treatmentReasoningEnabled, setTreatmentReasoningEnabled] = useState(false);
     const [documentRouterControlFlowMode, setDocumentRouterControlFlowMode] = useState<DocumentRouterControlFlowMode>(
         DEFAULT_DOCUMENT_ROUTER_CONTROL_FLOW_MODE,
     );
@@ -123,32 +118,14 @@ export function useAiSettingsController() {
     async function loadAiConfig(isCurrent: () => boolean, preserveDraft = false) {
         try {
             await ensureTextModelDefaultsUpgraded();
-            const observed = new Map<string, { value?: string } | undefined>();
-            const readSetting = async (key: string) => {
-                if (!observed.has(key)) observed.set(key, await db.settings.get(key));
-                return observed.get(key);
-            };
-            // Capture exactly the raw values used to build this draft, including missing keys.
-            const hardware = await readSetting('hardwareProfile');
-            const modelClinical = await readSetting('aiModel_clinical');
-            const modelReasoning = await readSetting('aiModel_reasoning');
-            const legacyModel = await readSetting('aiModel');
-            const genericUrl = await readSetting('aiUrl');
-            const legacyUrl = await readSetting('ollamaUrl');
-            await readSetting('aiProvider');
-            const patientInsightKillSwitch = await readSetting(AI_PATIENT_INSIGHT_KILL_SWITCH_KEY);
-            const documentSynthesisKillSwitch = await readSetting(AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY);
-            const smartImportKillSwitch = await readSetting(AI_SMART_IMPORT_KILL_SWITCH_KEY);
-            const treatmentReasoningKillSwitch = await readSetting(AI_TREATMENT_REASONING_KILL_SWITCH_KEY);
-            const documentRouterControlFlow = await readSetting(DOCUMENT_ROUTER_CONTROL_FLOW_SETTING_KEY);
-
-            let currentUrl = genericUrl?.value;
-            if (!currentUrl) currentUrl = legacyUrl?.value;
-            if (!currentUrl || currentUrl.includes(':8080')) currentUrl = 'http://127.0.0.1:11434/v1';
-
-            const insightSettings = await loadAIInsightStoredSettings({ get: readSetting });
+            const observed = new Map<string, { value?: string } | undefined>(await Promise.all(
+                AI_CONFIGURATION_KEYS.map(async key => [key, await db.settings.get(key)] as const),
+            ));
+            const insightSettings = await loadAIInsightStoredSettings({ get: async key => observed.get(key) });
             if (!isCurrent()) return;
             const snapshot = Object.fromEntries(AI_CONFIGURATION_KEYS.map(key => [key, observed.get(key)?.value ?? null])) as AiConfigurationSnapshot;
+            let currentUrl = snapshot.aiUrl || snapshot.ollamaUrl;
+            if (!currentUrl || currentUrl.includes(':8080')) currentUrl = 'http://127.0.0.1:11434/v1';
             expectedValues.current = snapshot;
             if (preserveDraft) {
                 setAiSettingsReadback(snapshot);
@@ -156,22 +133,21 @@ export function useAiSettingsController() {
                 setAiSettingsLoadState('ready');
                 return;
             }
-            setHardwareProfile((hardware?.value as HardwareProfile) || 'custom');
+            setHardwareProfile((snapshot.hardwareProfile as HardwareProfile) || 'custom');
             setAiConfig({
                 provider: 'ollama',
-                model_clinical: resolveTextModel(modelClinical?.value, legacyModel?.value),
-                model_reasoning: resolveTextModel(modelReasoning?.value, legacyModel?.value),
+                model_clinical: resolveTextModel(snapshot.aiModel_clinical, snapshot.aiModel),
+                model_reasoning: resolveTextModel(snapshot.aiModel_reasoning, snapshot.aiModel),
                 url: currentUrl,
             });
             setAiInsightSettings({
                 mode: insightSettings.mode,
                 manualConfig: insightSettings.manualConfig,
             });
-            setPatientInsightEnabled(isAiPatientInsightEnabledValue(patientInsightKillSwitch?.value));
-            setDocumentSynthesisEnabled(isAiDocumentSynthesisEnabledValue(documentSynthesisKillSwitch?.value));
-            setSmartImportEnabled(isAiSmartImportEnabledValue(smartImportKillSwitch?.value));
-            setTreatmentReasoningEnabled(isAiTreatmentReasoningEnabledValue(treatmentReasoningKillSwitch?.value));
-            setDocumentRouterControlFlowMode(parseDocumentRouterControlFlowMode(documentRouterControlFlow?.value));
+            setPatientInsightEnabled(isAiPatientInsightEnabledValue(snapshot[AI_PATIENT_INSIGHT_KILL_SWITCH_KEY]));
+            setDocumentSynthesisEnabled(isAiDocumentSynthesisEnabledValue(snapshot[AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY]));
+            setSmartImportEnabled(isAiSmartImportEnabledValue(snapshot[AI_SMART_IMPORT_KILL_SWITCH_KEY]));
+            setDocumentRouterControlFlowMode(parseDocumentRouterControlFlowMode(snapshot[DOCUMENT_ROUTER_CONTROL_FLOW_SETTING_KEY]));
             setAiSettingsLoadState('ready');
         } catch (e) {
             if (!isCurrent()) return;
@@ -201,8 +177,6 @@ export function useAiSettingsController() {
             ['document_synthesis', AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, setDocumentSynthesisEnabled],
             ['smart_import', AI_SMART_IMPORT_KILL_SWITCH_KEY, setSmartImportEnabled],
         ] as const;
-        const treatment = dto.functions.find(row => row.id === 'treatment_reasoning');
-        if (treatment) setTreatmentReasoningEnabled(treatment.enabled);
         if (!expectedValues.current || saving.current) return;
         saving.current = true;
         setIsSavingAi(true);
@@ -409,8 +383,6 @@ export function useAiSettingsController() {
         setDocumentSynthesisEnabled,
         smartImportEnabled,
         setSmartImportEnabled,
-        treatmentReasoningEnabled,
-        setTreatmentReasoningEnabled,
         documentRouterControlFlowMode,
         setDocumentRouterControlFlowMode,
         selectedInsightMode,

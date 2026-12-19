@@ -9,7 +9,7 @@ async function installMaintenanceMocks(page: Page, baseURL: string) {
     const rows = [{ id: '11111111-1111-4111-8111-111111111111', name: 'Ambulatorio Uno inventato', address: 'Via inventata 1', parentId: null, type: 'live', isDefault: true, version: 1, createdAt: '2026-10-27T00:00:00Z' },
         { id: '22222222-2222-4222-8222-222222222222', name: 'Reparto inventato', address: '', parentId: '11111111-1111-4111-8111-111111111111', type: 'test', isDefault: false, version: 1, createdAt: '2026-10-27T00:00:00Z' },
         { id: '33333333-3333-4333-8333-333333333333', name: 'Ambulatorio Due inventato', address: '', parentId: null, type: 'test', isDefault: false, version: 1, createdAt: '2026-10-27T00:00:00Z' }];
-    const state = { readStatus: 200 as 200 | 401 | 403, versionAbsent: false, holdWrite: null as Promise<void> | null, holdRead: null as Promise<void> | null, readError: false, defaultError: false, failNextRead: false, native: 'ack' as 'ack' | 'error', reset: 'commitfailed' as 'commitfailed' | 'abort', holdNative: null as Promise<void> | null, holdPatient: null as Promise<void> | null };
+    const state = { readStatus: 200 as 200 | 401 | 403, versionAbsent: false, holdWrite: null as Promise<void> | null, holdRead: null as Promise<void> | null, readError: false, defaultError: false, failNextRead: false, reset: 'commitfailed' as 'commitfailed' | 'abort', holdPatient: null as Promise<void> | null };
     const calls: Array<{
         method: string;
         path: string;
@@ -68,12 +68,6 @@ async function installMaintenanceMocks(page: Page, baseURL: string) {
             }
             return route.fulfill({ status: 409, json: { error: 'SYNTHETIC DESTRUCTIVE DENIED' } });
         }
-        if (p === '/api/system/native') {
-            calls.push({ method: m, path: p, mock: true });
-            if (state.holdNative)
-                await state.holdNative;
-            return state.native === 'ack' ? route.fulfill({ json: { success: true } }) : route.fulfill({ status: 500, json: { error: 'SYNTHETIC NATIVE DENIED' } });
-        }
         if (p === '/api/auth/reset') {
             calls.push({ method: m, path: p, mock: true });
             return state.reset === 'abort' ? route.abort() : route.fulfill({ status: 500, json: { success: false, code: 'RESET_AUTHORITY_COMMIT_FAILED', error: 'SYNTHETIC COMMIT UNKNOWN' } });
@@ -97,7 +91,7 @@ test('Settings maintenance: scopes, canceled effects and uncertain reset', async
         throw Error('Synthetic runtime required');
     const zoom = await openBrowserZoomFixture(baseURL!), page = zoom.page, f = await installMaintenanceMocks(page, baseURL!);
     const directory = process.env.SETTINGS_MAINTENANCE_SCREENSHOTS, captureDirectory = directory || process.env.SETTINGS_MAINTENANCE_STATE_SCREENSHOTS, frames: unknown[] = [], errors: string[] = [];
-    let releaseNative = () => { }, releasePatient = () => { }, releaseRead = () => { }, releaseWrite = () => { };
+    let releasePatient = () => { }, releaseRead = () => { }, releaseWrite = () => { };
     page.on('pageerror', e => errors.push(e.message));
     const shot = async (name: string, target: Locator) => { await target.scrollIntoViewIfNeeded(); const probe = await target.evaluate(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e), root = getComputedStyle(document.documentElement), hit = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(20, r.height / 2)); return { text: e.textContent, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, viewport: { width: innerWidth, height: innerHeight }, centerHit: hit === e || e.contains(hit), fontSize: s.fontSize, palette: { ink: root.getPropertyValue('--lume-ink'), surface: root.getPropertyValue('--lume-surface-field'), color: s.color }, active: document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent }; }); expect(probe.centerHit).toBe(true); frames.push({ name, ...probe }); if (captureDirectory) {
         await mkdir(captureDirectory, { recursive: true });
@@ -258,19 +252,6 @@ test('Settings maintenance: scopes, canceled effects and uncertain reset', async
         await expect(slider).toHaveValue('1');
         releasePatient();
         await expect(seeder.getByRole('button', { name: 'Genera', exact: true })).toBeEnabled();
-        const native = page.getByRole('button', { name: 'Apri applicazione nativa', exact: true });
-        f.state.holdNative = new Promise<void>(resolve => releaseNative = resolve);
-        await native.click();
-        await expect(page.getByRole('button', { name: 'Avvio in corso...', exact: true })).toBeDisabled();
-        await shot('native-pending', page.getByRole('button', { name: 'Avvio in corso...', exact: true }));
-        releaseNative();
-        await expect(page.getByText('Richiesta di apertura inviata.', { exact: true })).toBeVisible();
-        await shot('native-ack', page.getByText('Richiesta di apertura inviata.', { exact: true }));
-        await expect(page.getByText('Richiesta di apertura inviata.', { exact: true })).toHaveCount(0);
-        f.state.native = 'error';
-        await native.click();
-        await expect(page.getByText('Impossibile inviare la richiesta di apertura.', { exact: true })).toBeVisible();
-        await shot('native-error', page.getByText('Impossibile inviare la richiesta di apertura.', { exact: true }));
         await page.goto('/settings/zona-pericolo');
         const field = page.getByTestId('danger-zone-confirm-input'), reset = page.getByTestId('danger-zone-reset-button');
         await expect(reset).toBeDisabled();
@@ -301,7 +282,6 @@ test('Settings maintenance: scopes, canceled effects and uncertain reset', async
         expect(f.allBlocked).toEqual([]);
     }
     finally {
-        releaseNative();
         releasePatient();
         releaseRead();
         releaseWrite();

@@ -9,9 +9,7 @@ import { asc, eq, or, sql } from 'drizzle-orm';
 import {
     AIFA_CATALOG_MANIFEST_SETTING_KEY,
     AIFA_CLEAR_CONFIRMATION,
-    AIFA_LEGACY_REPLACE_CONFIRMATION,
     buildAifaCatalogManifest,
-    normalizeAifaSearchText,
     parseAifaCsv,
     parseStoredAifaCatalogManifest,
     validateAifaManifestInput,
@@ -260,10 +258,6 @@ export class AifaClearDeniedError extends AifaUpdateError {
     constructor() { super('Svuotamento del catalogo riservato all’amministratore', 403); }
 }
 
-export class AifaLegacyReplaceDeniedError extends AifaUpdateError {
-    constructor() { super('Sostituzione del catalogo riservata all’amministratore', 403); }
-}
-
 export type AifaCatalogClearReceipt = {
     operation: 'aifa-catalog-clear';
     confirmation: typeof AIFA_CLEAR_CONFIRMATION;
@@ -277,21 +271,6 @@ export type AifaCatalogClearReceipt = {
 };
 
 export type AifaCatalogClearResult = AifaCatalogStatus & { snapshot: string; receipt: AifaCatalogClearReceipt };
-
-export type AifaLegacyReplaceReceipt = {
-    operation: 'aifa-catalog-legacy-replace';
-    confirmation: typeof AIFA_LEGACY_REPLACE_CONFIRMATION;
-    auditEventId: string;
-    replacedAt: string;
-    previousSnapshot: string;
-    previousCount: number;
-    previousState: AifaCatalogStatus['state'];
-    previousManifestSha256: string | null;
-    count: number;
-    snapshot: string;
-};
-
-export type AifaLegacyReplaceResult = AifaCatalogStatus & { snapshot: string; receipt: AifaLegacyReplaceReceipt };
 
 type AifaAdminCommandInput = {
     session: ServerSession | null;
@@ -357,43 +336,6 @@ export function clearAifaCatalogWithAuthority(input: AifaAdminCommandInput): Aif
             previousState: previous.state, previousManifestSha256: previous.manifest?.sha256 ?? null, snapshot,
         } };
     });
-}
-
-/**
- * Legacy whole-catalog replacement from POST /api/v1/drugs (WUL-802). The rows carry no
- * source file or hash, so the manifest is removed and the catalog becomes `unverified`;
- * it therefore needs the same authority as the clear, and its audit row is part of the write.
- */
-export function replaceLegacyDrugCatalogWithAuthority(
-    input: AifaAdminCommandInput & { items: readonly (typeof drugs.$inferInsert)[] },
-): AifaLegacyReplaceResult {
-    if (input.items.length === 0) throw new AifaUpdateError('Catalogo farmaci legacy vuoto', 400);
-    const normalizedItems = input.items.map((item) => ({
-        ...item,
-        packagingSearch: item.packagingSearch ?? normalizeAifaSearchText(item.packaging || ''),
-    }));
-    return runAifaAdminCommand(input, AIFA_LEGACY_REPLACE_CONFIRMATION, () => new AifaLegacyReplaceDeniedError(),
-        ({ transaction, previous, expectedSnapshot }) => {
-            transaction.delete(drugs).run();
-            for (let offset = 0; offset < normalizedItems.length; offset += INSERT_BATCH_SIZE) {
-                transaction.insert(drugs).values(normalizedItems.slice(offset, offset + INSERT_BATCH_SIZE)).run();
-            }
-            transaction.delete(settings)
-                .where(or(eq(settings.key, AIFA_CATALOG_MANIFEST_SETTING_KEY), eq(settings.key, DRUG_CATALOG_SOURCE_SETTING_KEY)))
-                .run();
-            const auditEventId = writeAuditEventInTransaction(transaction, { ...input.audit, outcome: 'success',
-                redactedMetadata: { ...input.audit.redactedMetadata, counts: normalizedItems.length,
-                    flags: [...(input.audit.redactedMetadata?.flags ?? []), 'mode:legacy-replace'],
-                    aifaCatalog: { mode: 'legacy-replace', before: previous.manifest, after: null, forcedReduction: false } } });
-            const snapshot = catalogSnapshot(transaction);
-            const status = readCatalogStatus(transaction);
-            return { ...status, snapshot, receipt: {
-                operation: 'aifa-catalog-legacy-replace', confirmation: AIFA_LEGACY_REPLACE_CONFIRMATION, auditEventId,
-                replacedAt: new Date().toISOString(), previousSnapshot: expectedSnapshot, previousCount: previous.count,
-                previousState: previous.state, previousManifestSha256: previous.manifest?.sha256 ?? null,
-                count: status.count, snapshot,
-            } };
-        });
 }
 
 export async function searchAifaCatalog(

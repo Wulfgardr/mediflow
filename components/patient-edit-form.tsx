@@ -1,7 +1,6 @@
 'use client';
 
 import { formatCountLabel } from '@/lib/format-count';
-import styles from './clinical-register.module.css';
 import { useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { PatientIdentifierConflictError } from '@/lib/patient-identity';
@@ -111,8 +110,9 @@ export default function PatientEditForm({ initialRecord, onSaved, onReloaded }: 
     const interrupted = result?.status === 'interrupted' ? result : null;
     const conflict = interrupted?.error instanceof ApiConflictError;
     const identifierConflict = interrupted?.error instanceof PatientIdentifierConflictError ? interrupted.error : null;
+    const reloadCommand = <button type="button" onClick={() => void reload()} disabled={busy} className="mf-button-text">Rileggi i dati salvati</button>;
     return (
-        <div className="space-y-5" aria-busy={busy}>
+        <div className="grid min-w-0 gap-4" aria-busy={busy}>
             {editor.error && <p role="alert" className="mf-alert mf-alert-critical">{editor.error}</p>}
             {interrupted && (
                 <section role="alert" className="mf-alert mf-alert-warning space-y-3">
@@ -121,14 +121,10 @@ export default function PatientEditForm({ initialRecord, onSaved, onReloaded }: 
                     <p>{identifierConflict ? identifierConflict.message : conflict
                         ? 'Un record è cambiato altrove. Rileggi i dati salvati e rivedi le modifiche: non verranno riapplicate con versioni nuove.'
                         : 'L’esito dell’operazione interrotta non è confermato. Il retry mantiene ID e versioni originali e salta le operazioni confermate. Una risposta persa può richiedere la rilettura.'}</p>
-                    {!conflict && !identifierConflict && <button type="button" onClick={() => void save()} disabled={busy} className="mf-btn-secondary">Riprova operazioni residue</button>}
+                    {!conflict && !identifierConflict && <button type="button" onClick={() => void save()} disabled={busy} className="mf-button-secondary">Riprova operazioni residue</button>}
                 </section>
             )}
-            <div className={styles.toolbar}>
-                <p className="text-sm">Il modulo conserva i dati dell’apertura. La rilettura richiede una conferma.</p>
-                <button type="button" onClick={() => void reload()} disabled={busy} className="mf-btn-secondary">Rileggi i dati salvati</button>
-            </div>
-            {editor.session && (
+            {editor.session ? (
                 <PatientForm
                     key={generation}
                     defaultValues={editor.session.getDefaultValues()}
@@ -136,8 +132,9 @@ export default function PatientEditForm({ initialRecord, onSaved, onReloaded }: 
                     isSubmitting={busy}
                     disabled={editor.session.locked}
                     isEditMode
+                    thresholdStart={reloadCommand}
                 />
-            )}
+            ) : <div>{reloadCommand}</div>}
         </div>
     );
 }

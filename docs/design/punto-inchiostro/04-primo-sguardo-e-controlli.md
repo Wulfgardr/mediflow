@@ -85,7 +85,7 @@ un codice che non la attesta.
 
 «Terapie attive» dice che cosa il paziente assume oggi. Le variazioni dicono
 che cosa è cambiato: per ogni terapia l'ultimo evento che la scheda attesta
-(Avviata, Aggiornata, Sospesa, Conclusa) con la sua data. Le due liste non si
+(Avviata, Registrata, Aggiornata, Sospesa, Conclusa) con la sua data. Le due liste non si
 fondono e non usano lo stesso titolo.
 
 Al ritorno le variazioni di terapia sono righe della fascia (D28). Quando la
@@ -316,7 +316,7 @@ GPUI: le due superfici ricevono gli stessi dati, salvo dove indicato.
 | Elemento | Dato | Che cosa si mostra | Quando il dato manca |
 | --- | --- | --- | --- |
 | Visita di riferimento | Voce con `type` «visit», `createdAt`, `recordedBy` | Data e autore nell'intestazione | Senza visita: «Nessuna visita registrata.». Senza autore: solo la data |
-| Terapia | `status`, `version`, `updatedAt`, `createdAt`, `startDate`, `endDate`, `dosage`, `motivation` | Avviata, Aggiornata, Sospesa o Conclusa con la data di registrazione. Nel dettaglio: stato e posologia attuali, indicazione, inizio e fine | «Valore precedente non conservato». Nessun motivo, autore o fonte: non sono nei dati. «Aggiornata» non diventa «Posologia», perché non si sa quale campo è cambiato |
+| Terapia | `status`, `version`, `updatedAt`, `createdAt`, `startDate`, `endDate`, `dosage`, `motivation` | Avviata (se la data d'inizio coincide con la registrazione), Registrata (se manca o cade in un giorno diverso, con «inizio <data>» in riga quando la data d'inizio è nota), Aggiornata, Sospesa o Conclusa con la data di registrazione. Nel dettaglio: stato e posologia attuali, indicazione, inizio e fine | «Valore precedente non conservato». Nessun motivo, autore o fonte: non sono nei dati. «Aggiornata» non diventa «Posologia», perché non si sa quale campo è cambiato |
 | Voci dello stesso giorno | Voci con `createdAt` nel giorno della modifica | Nel dettaglio della terapia, un comando per voce: «Diario del 12/11: Telefonata». Apre la voce nel Contesto | Nessuna voce quel giorno: nessun comando. Il testo non dice mai «fonte» o «motivo» |
 | Parametro | `value`, `refLow`, `refHigh`, `observedAt`, `code` | Entra nella fascia solo fuori intervallo, con ▲ e «Fuori intervallo». Nel dettaglio: «4,8 mmol/L (02/10) → 5,6 mmol/L», riferimento e data della misura | Senza `refLow` o `refHigh` numerici non entra nella fascia e in «Parametri recenti» non ha segno. Senza una misura precedente con lo stesso codice: «Nessuna misura precedente» |
 | Voce di diario | `type`, `title`, `content`, `recordedBy`, `createdAt` | Nel conteggio per tipo e nel diario | Senza autore: «Registrata» senza nome |
@@ -326,7 +326,7 @@ GPUI: le due superfici ricevono gli stessi dati, salvo dove indicato.
 | Allergie | Elenco del paziente sul Web. Il DTO GPUI non le porta | Elenco, oppure «Allergie: nessuna registrata» | «Allergie: dato non disponibile», mai «nessuna» |
 | Conteggi | Letture della pagina | Il numero letto | Una lettura fallita mostra lo stato della sezione, mai 0 (D12) |
 
-La regola di «Avviata, Aggiornata, Sospesa, Conclusa» è quella di
+La regola di «Avviata, Registrata, Aggiornata, Sospesa, Conclusa» è quella di
 `lib/patient-therapy-changes.ts`. Per sapere «sulla base di che cosa» una
 terapia è cambiata servirebbe registrare motivo e fonte al momento della
 modifica: è un cambiamento dei dati e delle scritture, fuori da questo
@@ -547,7 +547,7 @@ capire o agire.
 | Intestazione della fascia | Dall'ultima visita · 04/11 · Autore |
 | Senza visita | Nessuna visita registrata. |
 | Visita senza variazioni | Dall'ultima visita · 14/11 · Autore: nessuna variazione registrata. |
-| Parole di variazione | Avviata · Aggiornata · Sospesa · Conclusa · Fuori intervallo · Documento aggiunto · Proposta |
+| Parole di variazione | Avviata · Registrata · Aggiornata · Sospesa · Conclusa · Fuori intervallo · Documento aggiunto · Proposta |
 | Terapia, dettaglio | Stato attuale: Sospesa · posologia / Indicazione: … / Inizio 03/2024 · Registrata il 12/11 / Valore precedente non conservato |
 | Rimando allo stesso giorno | Diario del 12/11: Telefonata |
 | Parametro, dettaglio | 4,8 mmol/L (02/10) → 5,6 mmol/L / Riferimento 3,5–5,1 mmol/L · Misura del 10/11 / Nessuna misura precedente |
@@ -669,7 +669,7 @@ Le modifiche GPUI sono state rimosse dalla PR secondo la direzione del 25/11.
   con il ruolo `--type-record-person`, flusso del caso in un vassoio
   (`--lume-record-tray`, raggio 16 px) e sezioni come isole
   (`--lume-record-island`, raggio 14 px). La superficie di review
-  (`/mockups/kree8`) non cambia.
+  (`/mockups/kree8`) non cambia; è stata ritirata il 16 dicembre 2026 (ADR 0060).
 - Web, viste fuori dal cockpit: nuova voce clinica, revisione delle note e
   «Il tuo modo di lavorare» usano lo stesso titolo; il profilo di lavoro e il
   primo avvio condividono l'isola. Le domande del profilo usano

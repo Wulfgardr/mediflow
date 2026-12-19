@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { completeSissPortalHandoff, isAllowedSissHandoffUrl, openSissPrescrizione, prepareSissPortalWindow } from './siss';
+import { completeSissPortalHandoff, isAllowedSissHandoffUrl, prepareSissPortalWindow } from './siss';
+import { SISS_ACTION_URLS, SISS_URLS } from './siss-urls';
 
 type PopupStub = {
     opener: unknown;
@@ -127,57 +128,20 @@ test('completeSissPortalHandoff reuses provided popup without opening a second w
 
     try {
         const result = await completeSissPortalHandoff({
-            handoffUrl: 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard',
+            handoffUrl: SISS_URLS.PRESCRITTIVO_REGIONALE,
             clipboardText: 'rssmra85t10a562s',
             popupWindow: popup as unknown as Window,
         });
 
         assert.equal(openCalls, 0);
         assert.equal(copiedText, 'RSSMRA85T10A562S');
-        assert.equal(popup.location.href, 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard');
+        assert.doesNotMatch(result.message, /RSSMRA85T10A562S/i);
+        assert.equal(popup.location.href, SISS_URLS.PRESCRITTIVO_REGIONALE);
         assert.equal(popup.focusCalls, 1);
         assert.deepEqual(result, {
             success: true,
             opened: true,
-            message: 'CF "RSSMRA85T10A562S" copiato! Incollalo nel modulo SISS (Cmd+V).',
-        });
-    } finally {
-        restoreDocument();
-        restoreNavigator();
-        restoreWindow();
-    }
-});
-
-test('openSissPrescrizione opens the PRREG dashboard and copies the fiscal code', async () => {
-    const popup = createPopupStub();
-    let copiedText: string | null = null;
-    const restoreWindow = replaceGlobal('window', {
-        open: () => popup,
-        focus: () => undefined,
-    });
-    const restoreNavigator = replaceGlobal('navigator', {
-        clipboard: {
-            writeText: async (value: string) => {
-                copiedText = value;
-            },
-        },
-    });
-    const restoreDocument = replaceGlobal('document', {
-        body: {
-            appendChild: () => undefined,
-            removeChild: () => undefined,
-        },
-    });
-
-    try {
-        const result = await openSissPrescrizione('rssmra85t10a562s');
-
-        assert.equal(copiedText, 'RSSMRA85T10A562S');
-        assert.equal(popup.location.href, 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard');
-        assert.deepEqual(result, {
-            success: true,
-            opened: true,
-            message: 'CF "RSSMRA85T10A562S" copiato! Incollalo nel Prescrittivo Regionale (PRREG) (Cmd+V).',
+            message: 'Codice fiscale copiato negli appunti: incolla con ⌘V nel portale regionale.',
         });
     } finally {
         restoreDocument();
@@ -193,7 +157,7 @@ test('completeSissPortalHandoff reports blocked popup when pre-open fails', asyn
 
     try {
         const result = await completeSissPortalHandoff({
-            handoffUrl: 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard',
+            handoffUrl: SISS_URLS.PRESCRITTIVO_REGIONALE,
         });
 
         assert.deepEqual(result, {
@@ -232,17 +196,18 @@ test('completeSissPortalHandoff keeps the popup open when clipboard copy fails',
 
     try {
         const result = await completeSissPortalHandoff({
-            handoffUrl: 'https://operatorisiss.servizirl.it/fse/',
+            handoffUrl: SISS_URLS.FSE,
             clipboardText: 'rssmra85t10a562s',
             popupWindow: popup as unknown as Window,
         });
 
-        assert.equal(popup.location.href, 'https://operatorisiss.servizirl.it/fse/');
+        assert.equal(popup.location.href, SISS_URLS.FSE);
+        assert.doesNotMatch(result.message, /RSSMRA85T10A562S/i);
         assert.equal(popup.focusCalls, 1);
         assert.deepEqual(result, {
             success: false,
             opened: true,
-            message: 'Portale SISS aperto, ma non sono riuscito a copiare il CF. Copia manualmente: RSSMRA85T10A562S',
+            message: 'Portale SISS aperto, ma copia negli appunti non riuscita. Copia il codice fiscale dall’intestazione della scheda.',
         });
     } finally {
         restoreDocument();
@@ -281,19 +246,19 @@ test('completeSissPortalHandoff skips clipboard writes when the document is not 
 
     try {
         const result = await completeSissPortalHandoff({
-            handoffUrl: 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard',
+            handoffUrl: SISS_URLS.PRESCRITTIVO_REGIONALE,
             clipboardText: 'rssmra85t10a562s',
             popupWindow: popup as unknown as Window,
         });
 
         assert.equal(writeCalls, 0);
         assert.equal(capturedErrors.calls.length, 0);
-        assert.equal(popup.location.href, 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard');
+        assert.equal(popup.location.href, SISS_URLS.PRESCRITTIVO_REGIONALE);
         assert.equal(popup.focusCalls, 1);
         assert.deepEqual(result, {
             success: false,
             opened: true,
-            message: 'Portale SISS aperto, ma non sono riuscito a copiare il CF. Copia manualmente: RSSMRA85T10A562S',
+            message: 'Portale SISS aperto, ma copia negli appunti non riuscita. Copia il codice fiscale dall’intestazione della scheda.',
         });
     } finally {
         restoreDocument();
@@ -306,7 +271,7 @@ test('completeSissPortalHandoff skips clipboard writes when the document is not 
 const SECURE = 'https:';
 const PLAIN = 'http:';
 
-test('the SISS popup only ever navigates to an https page of the regional portal', async () => {
+test('the SISS popup only ever navigates to a canonical page of the regional portal', async () => {
     for (const handoffUrl of [
         'javascript:alert(document.cookie)',
         ' JavaScript:alert(1)',
@@ -315,6 +280,12 @@ test('the SISS popup only ever navigates to an https page of the regional portal
         `${SECURE}//operatorisiss.servizirl.it.attacker.example/fse/`,
         `${SECURE}//user:secret@operatorisiss.servizirl.it/fse/`,
         `${SECURE}//attacker.example/`,
+        `${SECURE}//operatorisiss.servizirl.it/fse/`,
+        `${SECURE}//operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard`,
+        `${SISS_URLS.PRESCRITTIVO_REGIONALE}?x=1`,
+        `${SISS_URLS.FSE}#cf`,
+        `${SISS_URLS.FSE}extra`,
+        SISS_URLS.EROGAZIONE_AMBULATORIALE,
         '/api/patients',
         '',
     ]) {
@@ -326,7 +297,9 @@ test('the SISS popup only ever navigates to an https page of the regional portal
         assert.equal(popup.location.href, '', handoffUrl);
         assert.equal(popup.closed, true, handoffUrl);
     }
-    for (const handoffUrl of ['https://operatorisiss.servizirl.it/fse/', 'https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard?x=1']) {
+    const canonical = Object.values(SISS_ACTION_URLS);
+    assert.equal(canonical.length, 11);
+    for (const handoffUrl of [...canonical, ` ${SISS_URLS.FSE} `]) {
         assert.equal(isAllowedSissHandoffUrl(handoffUrl), true, handoffUrl);
     }
 });

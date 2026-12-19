@@ -8,6 +8,7 @@ import test from 'node:test';
 import { eq } from 'drizzle-orm';
 import { ambulatories, patients, patientsToAmbulatories, settings } from './schema';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { NETWORK_PAIRING_STATE_KEY, serializeNetworkPairingState } from './network-pairing-model';
 import { clearAllSessions, retireServerSessionForLogout } from './security/server-session';
 import { currentArchiveGeneration } from './security/archive-session-generation';
@@ -286,6 +287,7 @@ test('paired title-only edits preserve the stored diary classification and conte
         assert.ok(patch, type);
         const originalRequest = request(path, patch);
         const write = new Request(originalRequest, { method: 'PUT' });
+        write.headers.set('x-mediflow-read-proofs', storedReadProofs(dbServer.$client, 'entries'));
         const saved = await entryDetail.PUT(write, params);
         assert.equal(saved.status, 200, await saved.clone().text());
         const reread = await entryDetail.GET(request(path), params);

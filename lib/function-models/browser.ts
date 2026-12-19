@@ -1,4 +1,5 @@
-import { AiFunctionUnavailableError, assertFunctionAvailableInRelease } from '../ai-function-availability';
+import { z } from 'zod';
+import { AiFunctionUnavailableError, assertFunctionAvailableInRelease, FUNCTION_MODEL_IDS } from '../ai-function-availability';
 /* browser projection of ADR0129; the server remains the catalog authority. */
 import type { FunctionModelPreferences, FunctionModelCommand, FunctionModelId, FunctionModelChoice, FunctionModelOption, FunctionPreferenceRow, LegacyFunctionModelOption } from '../ai-providers/fabric/function-model-preferences';
 export type { FunctionModelPreferences, FunctionModelCommand, FunctionModelId, FunctionModelChoice, FunctionModelOption, FunctionPreferenceRow, LegacyFunctionModelOption };
@@ -13,39 +14,28 @@ export const errorText = (error: unknown) => error instanceof AiFunctionUnavaila
     : 'Impossibile confermare le impostazioni. Rileggi prima di continuare.';
 const record = (x: unknown): Record<string, unknown> => { if (!x || typeof x !== 'object' || Array.isArray(x) || Object.getPrototypeOf(x) !== Object.prototype || Reflect.ownKeys(x).some(key => typeof key !== 'string' || !Object.getOwnPropertyDescriptor(x, key)?.enumerable || !('value' in Object.getOwnPropertyDescriptor(x, key)!))) throw new ModelUiError('invalid'); return x as Record<string, unknown>; };
 const exactKeys = (row: Record<string, unknown>, keys: readonly string[]) => { if (Object.keys(row).length !== keys.length || keys.some(key => !Object.hasOwn(row, key))) throw new ModelUiError('invalid'); };
-const rev = (x: unknown): x is string => typeof x === 'string' && /^sha256_[0-9a-f]{64}$/u.test(x);
-const option = (x: unknown): x is string => typeof x === 'string' && /^model_option_[0-9a-f]{32}$/u.test(x);
+const revision = z.string().regex(/^sha256_[0-9a-f]{64}$/u);
+const optionId = z.string().regex(/^model_option_[0-9a-f]{32}$/u);
+const modelChoice = z.preprocess(record, z.strictObject({
+    modelOptionId: optionId, label: z.string().max(256).regex(/^[^\u0000-\u001f]+$/u).refine(value => !!value.trim()),
+    provider: z.literal('ollama'), state: z.enum(['available_unqualified', 'unavailable']),
+}));
+const preference = z.preprocess(record, z.strictObject({
+    id: z.enum(FUNCTION_MODEL_IDS), enabled: z.boolean(),
+    defaultModelOptionId: optionId.nullable(), defaultSource: z.enum(['saved_preference', 'host_configuration']),
+    bindingState: z.enum(['current', 'stale', 'unsupported']),
+    options: z.array(modelChoice).max(100).refine(rows => new Set(rows.map(row => row.modelOptionId)).size === rows.length),
+}));
+const preferences = z.preprocess(record, z.strictObject({
+    schemaVersion: z.enum(['mediflow.function-preferences.v1', 'mediflow.function-preferences.v2']),
+    revision, catalogRevision: revision, check: z.literal('configuration_only'), apply: z.literal('denied'),
+    functions: z.array(preference).length(FUNCTION_MODEL_IDS.length).refine(rows => new Set(rows.map(row => row.id)).size === rows.length),
+    presets: z.tuple([z.literal('host_defaults'), z.literal('all_off')]),
+}));
 export function parsePreferences(value: unknown): FunctionModelPreferences {
-    const row = record(value);
-    exactKeys(row, ['schemaVersion', 'revision', 'catalogRevision', 'check', 'functions', 'presets', 'apply']);
-    if ((row.schemaVersion !== 'mediflow.function-preferences.v1' && row.schemaVersion !== 'mediflow.function-preferences.v2') || !rev(row.revision) || !rev(row.catalogRevision) || row.check !== 'configuration_only' || row.apply !== 'denied'
-        || !Array.isArray(row.functions) || row.functions.length !== 4 || !Array.isArray(row.presets) || row.presets.join(',') !== 'host_defaults,all_off') throw new ModelUiError('invalid');
-    const portableVersion = row.schemaVersion === 'mediflow.function-preferences.v2';
-    const seen = new Set<string>();
-    const functions: FunctionPreferenceRow[] = row.functions.map(value => {
-        const f = record(value); exactKeys(f, ['id', 'enabled', 'defaultModelOptionId', 'defaultSource', 'bindingState', 'options']); const id = f.id as FunctionModelId;
-        if (!Object.hasOwn(names, id) || seen.has(id) || typeof f.enabled !== 'boolean' || !(f.defaultModelOptionId === null || option(f.defaultModelOptionId))
-            || !['saved_preference', 'host_configuration'].includes(f.defaultSource as string) || !['current', 'stale', 'unsupported'].includes(f.bindingState as string)
-            || !Array.isArray(f.options) || f.options.length > 100) throw new ModelUiError('invalid');
-        seen.add(id); const ids = new Set<string>();
-        const options: FunctionModelOption[] = f.options.map(value => {
-            const o = record(value);
-            if (!option(o.modelOptionId) || ids.has(o.modelOptionId) || typeof o.label !== 'string' || !o.label.trim() || o.label.length > 256 || /[\u0000-\u001f]/u.test(o.label)
-                || o.provider !== 'ollama' || !['available_unqualified', 'unavailable'].includes(o.state as string)) throw new ModelUiError('invalid');
-            exactKeys(o, ['modelOptionId', 'label', 'provider', 'state']);
-            ids.add(o.modelOptionId);
-            const common = { modelOptionId: o.modelOptionId, label: o.label,
-                state: o.state as 'available_unqualified' | 'unavailable' };
-            return { ...common, provider: 'ollama' };
-        });
-        return { id, enabled: f.enabled, defaultModelOptionId: f.defaultModelOptionId as string | null, defaultSource: f.defaultSource as 'saved_preference' | 'host_configuration', bindingState: f.bindingState as 'current' | 'stale' | 'unsupported', options };
-    });
-    const common = { revision: row.revision, catalogRevision: row.catalogRevision, check: 'configuration_only' as const,
-        presets: ['host_defaults', 'all_off'] as const, apply: 'denied' as const };
-    if (portableVersion) return { ...common, schemaVersion: 'mediflow.function-preferences.v2', functions };
-    return { ...common, schemaVersion: 'mediflow.function-preferences.v1', functions: functions.map(row => ({ ...row,
-        options: row.options })) };
-
+    const parsed = preferences.safeParse(value);
+    if (!parsed.success) throw new ModelUiError('invalid');
+    return parsed.data;
 }
 export async function api(request: typeof fetch, signal: AbortSignal, command?: FunctionModelCommand, preview = false, version: 'v1' | 'v2' = 'v2'): Promise<unknown> {
     const response = await request('/api/settings/ai/functions' + (preview ? '/preview' : ''), { method: command ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', signal,

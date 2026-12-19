@@ -9,7 +9,7 @@ import { readScaleCatalog } from '../scale-catalog';
 import { visitCommitSchema } from '../visit-commit-contract';
 import { buildClinicalEntryCatalog, parseClinicalEntryCatalogPayload, parseClinicalEntryDiagnosesPayload,
     type ClinicalEntryCatalogPayload, type ClinicalEntryDiagnosesPayload } from './catalog-payload';
-import { draftItemsReducer, includedItems, projectChips, toVisitDraft, type DraftItemsState, type SurfaceItem } from './draft-items';
+import { draftItemsReducer, existingRecordsOf, includedItems, projectChips, toVisitDraft, type DraftItemsState, type SurfaceItem } from './draft-items';
 
 const manifest = JSON.parse(readFileSync('assets/reference-data/icd11/manifest.json', 'utf8'));
 const who = parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip'), manifest);
@@ -90,6 +90,19 @@ test('già in scheda, accettato e scartato cambiano il chip senza duplicarlo', (
     assert.equal(dismissed.some(chip => chip.code === 'R03BB04'), false);
 });
 
+test('una scheda con diagnosi o esenzioni illeggibili non fa proporre come nuova una voce che potrebbe già esserci', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('../locked-field-guard');
+    const readable = existingRecordsOf({ diagnoses: [{ code: 'CA22' }], exemptions: ['048'] }, [{ atc: 'C09AA05' }, {}]);
+    assert.deepEqual([readable.diagnosisCodes, readable.exemptionCodes, readable.therapyAtc].map(set => set && [...set]), [['CA22'], ['048'], ['C09AA05']]);
+    assert.deepEqual(existingRecordsOf(undefined, []).diagnosisCodes, new Set());
+    const locked = existingRecordsOf({ diagnoses: LOCKED_DATA_PLACEHOLDER, exemptions: LOCKED_DATA_PLACEHOLDER }, []);
+    assert.equal(locked.diagnosisCodes, null);
+    assert.equal(locked.exemptionCodes, null);
+    const chip = projectChips(note, matchClinicalEntry(note, catalog.index), empty, locked).find(item => item.code === 'CA22');
+    assert.deepEqual(chip && [chip.state, chip.action, chip.note], ['unreadable', 'none', 'scheda non leggibile']);
+    assert.match(chip?.accessibleName ?? '', /scheda non leggibile$/u);
+});
+
 function diagnosis(): SurfaceItem {
     const row = catalog.diagnosis('CA22')!;
     return { id: '6b0b8f4e-2f1f-4a0c-9d55-1f9a5c0f0a01', kind: 'diagnosis', included: true, chip: 'diagnosis:' + row.uri, label: 'Broncopneumopatia cronica ostruttiva',
@@ -109,7 +122,7 @@ test('il riduttore non duplica, deseleziona senza cancellare e ricorda gli scart
 });
 
 test('la bozza diventa un VisitDraft con i soli elementi scelti, accettato dal contratto dopo la preparazione', async () => {
-    const therapy: SurfaceItem = { id: '6b0b8f4e-2f1f-4a0c-9d55-1f9a5c0f0a03', kind: 'therapy', included: true, label: 'Tiotropio', aic: '035668019',
+    const therapy: SurfaceItem = { id: '6b0b8f4e-2f1f-4a0c-9d55-1f9a5c0f0a03', kind: 'therapy', included: true, reported: true, label: 'Tiotropio', aic: '035668019',
         drugName: 'SPIRIVA', atc: 'R03BB04', catalogVersion: 'sintetica', catalogSha256: 'a'.repeat(64), dosage: '  1 inalazione al mattino ' };
     const exemption: SurfaceItem = { id: '6b0b8f4e-2f1f-4a0c-9d55-1f9a5c0f0a04', kind: 'exemption', included: false, label: 'Esenzione', code: '024',
         description: 'Sintetica', catalogUpdatedAt: null, startDate: '2026-12-03' };
@@ -117,6 +130,7 @@ test('la bozza diventa un VisitDraft con i soli elementi scelti, accettato dal c
         entry: { type: 'visit', date: '2026-12-03T09:00:00.000Z', setting: 'ambulatory', title: 'Visita ambulatoriale', content: '<p>Nota</p>' } },
     [diagnosis(), therapy, exemption]);
     assert.deepEqual(draft.items.map(item => item.kind), ['diagnosis', 'therapy']);
+    assert.ok(draft.items[1] && 'reported' in draft.items[1] && draft.items[1].reported);
     assert.equal((draft.items[1] as { dosage: string }).dosage, '1 inalazione al mattino');
     assert.equal('label' in draft.items[0], false);
     assert.equal('attachmentIds' in draft, false);

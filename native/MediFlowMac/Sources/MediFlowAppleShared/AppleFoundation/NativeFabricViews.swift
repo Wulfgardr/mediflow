@@ -8,19 +8,17 @@ struct NativeFabricLocalExperience: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(function.title).chartGroupHeading()
-            if model.phase != .completed { Text("La cartella non cambia.").font(.callout) }
             Text(model.message).font(.callout).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-fabric-status")
             if let selection = model.selection {
-                Text("\(selection.model) · \(selection.provider) · locale sull’home-base").font(.caption)
-                DisclosureGroup("Provenienza") {
-                    Text(selection.source == "saved_preference" ? "Preferenza salvata sull’home-base" : "Configurazione dell’home-base")
+                Text("\(selection.model) · \(selection.provider) · locale sul computer").font(.caption)
+                DisclosureGroup("Dettagli tecnici") {
+                    Text(selection.source == "saved_preference" ? "Preferenza salvata sul computer" : "Configurazione del computer")
                     Text("Opzione: \(selection.modelOptionId)")
                     Text("Catalogo: \(selection.catalogRevision)")
-                    Text("Nessuna uscita cloud; nessuna alternativa automatica.")
                 }.font(.caption).textSelection(.enabled)
             }
-            if model.isWorking { ProgressView("Verifica sull’home-base…") }
+            if model.isWorking { ProgressView("Verifica sul computer…") }
             if model.phase == .idle {
                 Button("Genera proposta") { model.prepare() }.disabled(!model.canPrepare)
                     .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-fabric-prepare")

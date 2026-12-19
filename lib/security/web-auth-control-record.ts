@@ -479,6 +479,3 @@ export function retireAuthControlTicket(ticket: unknown, reason: unknown): 0 | 1
     ticketOperationActive = false; ticketOperationPoisoned = false;
     return 1;
 }
-export const WEB_AUTH_PENDING_TTL_MS = PENDING_TTL_MS;
-export const WEB_AUTH_REPLAY_TTL_MS = REPLAY_TTL_MS;
-export const WEB_AUTH_IDEMPOTENCY_CAP = IDEMPOTENCY_CAP;

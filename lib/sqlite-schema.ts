@@ -395,6 +395,8 @@ function applySchemaGuards(sqlite: Database.Database) {
     }
     try {
         ensureColumn(sqlite, 'therapies', 'active_principle', 'active_principle TEXT');
+        ensureColumn(sqlite, 'therapies', 'reported_on', 'reported_on TEXT');
+        ensureColumn(sqlite, 'therapies', 'report_source', 'report_source TEXT');
         ensureColumn(sqlite, 'therapies', 'motivation', 'motivation TEXT');
         ensureColumn(sqlite, 'therapies', 'diagnosis_code', 'diagnosis_code TEXT');
         ensureColumn(sqlite, 'therapies', 'diagnosis_name', 'diagnosis_name TEXT');

@@ -1,4 +1,4 @@
-import { assertFunctionAvailableInRelease } from '../../ai-function-availability';
+import { assertFunctionAvailableInRelease, FUNCTION_MODEL_IDS, type FunctionModelId } from '../../ai-function-availability';
 import { FUNCTION_MODEL_CONFIGURATION_GENERATION_KEY, nextFunctionModelConfigurationGeneration, readFunctionModelConfigurationGeneration } from './function-model-configuration-generation';
 import { createHash } from 'node:crypto';
 import { isAiLaneEnabledValue } from '../../ai-lane-kill-switch';
@@ -6,8 +6,7 @@ import { resolveTextModel } from '../../ai-model-selection';
 import { DEFAULT_OLLAMA_BASE_URL, resolveOllamaBaseUrl } from '../base-url';
 import { assertLocalOllamaModelReference, strictOllamaLoopbackBaseUrl } from '../ollama-locality';
 
-export const FUNCTION_MODEL_IDS = ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'] as const;
-export type FunctionModelId = typeof FUNCTION_MODEL_IDS[number];
+export { FUNCTION_MODEL_IDS, type FunctionModelId };
 export const FUNCTION_PREFERENCES_KEY = 'ai.fabric.functionPreferences';
 export const FUNCTION_SWITCH_KEYS = Object.freeze({ patient_insight: 'aiPatientInsightKillSwitch', smart_import: 'aiSmartImportKillSwitch',
     document_synthesis: 'aiDocumentSynthesisKillSwitch', treatment_reasoning: 'aiTreatmentReasoningKillSwitch' });

@@ -74,7 +74,7 @@ export type PatientSummaryInput = Readonly<{
 }>;
 
 const REPORT_AWAITED = new Set<ServicePrescription['status']>(['prescribed', 'booked', 'performed']);
-const CHANGE_RANK: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, 'Valore nuovo': 5, Documento: 6 };
+const CHANGE_RANK: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, Registrata: 4, 'Valore nuovo': 5, Documento: 6 };
 const PENDING_RANK: Partial<Record<SummaryRowKind, number>> = { checkup: 0, service_awaiting_report: 1, document_review: 2, series_without_recent_value: 3 };
 const KNOWN_RANK: Partial<Record<SummaryRowKind, number>> = { allergy: 0, problem: 1, therapy: 2, exemption: 3, prosthetic: 4 };
 const PROSTHETIC_STATUS_LABELS: Readonly<Record<Exclude<ProstheticPrescription['status'], 'cancelled'>, string>> = {
@@ -282,15 +282,17 @@ function documentRow(input: PatientSummaryInput, document: DocumentProvenance): 
     };
 }
 
-function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visitDate: Date): SummaryRow[] {
+function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visitDate: Date, known: readonly SummaryRow[]): SummaryRow[] {
     const { patient, readAt } = input;
     const inWindow = (date: Date | null): date is Date => date !== null && date > visitDate && date <= readAt;
     const rows: SummaryRow[] = [];
     for (const update of projectTherapyRecordUpdates(patient.id, input.therapies ?? [], readAt)) {
         if (!inWindow(update.date)) continue;
+        const knownRow = update.label === 'Registrata' ? known.find(row => row.key === therapySummaryKey(update.therapy.id)) : undefined;
         rows.push({
             key: `therapy_change:${update.therapy.id}`, kind: 'therapy_change', label: update.label, title: update.therapy.drugName,
-            detail: update.therapy.status === 'active' ? update.therapy.dosage?.trim() || undefined : undefined, ...dated([['registrata', update.date]]),
+            detail: update.therapy.status === 'active' ? update.therapy.dosage?.trim() || undefined : undefined,
+            ...dated([['registrata', update.date], ['iniziata', knownRow?.dates.find(item => item.role === 'iniziata')?.at]], knownRow?.gaps),
             sources: sources(record('therapies', update.therapy.id), sourcesForRecord(index, update.therapy.id)),
         });
     }
@@ -448,7 +450,7 @@ export function projectPatientSummary(input: PatientSummaryInput): PatientSummar
     const build: Record<SummarySectionId, () => readonly SummaryRow[]> = {
         da_chiarire: () => conflicts.map(conflict => conflict.row),
         da_sapere: () => known.filter(row => allowedKnown.has(row.kind)).sort((left, right) => (KNOWN_RANK[left.kind] ?? 9) - (KNOWN_RANK[right.kind] ?? 9)),
-        cambiato: () => visit ? changedSinceVisit(input, index, visit.date) : [],
+        cambiato: () => visit ? changedSinceVisit(input, index, visit.date, known) : [],
         risultati: () => latestResults(input, index),
         documento: () => arrived?.rows ?? [],
         documenti: () => practiceDocuments(input, index),
@@ -465,12 +467,6 @@ export function projectPatientSummary(input: PatientSummaryInput): PatientSummar
     };
 }
 
-const EMPTY_SECTIONS = new Map<SummarySectionId, SummarySection>();
-
 export function summarySection(summary: PatientSummary, id: SummarySectionId): SummarySection {
-    const found = summary.sections.find(section => section.id === id);
-    if (found) return found;
-    const empty = EMPTY_SECTIONS.get(id) ?? { id, title: SUMMARY_SECTION_TITLES[id], rows: [] };
-    EMPTY_SECTIONS.set(id, empty);
-    return empty;
+    return summary.sections.find(section => section.id === id) ?? { id, title: SUMMARY_SECTION_TITLES[id], rows: [] };
 }

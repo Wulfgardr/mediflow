@@ -23,7 +23,6 @@ function seam(name: string, source: string) {
 }
 const auth = seam('auth.cjs', `
 exports.requireSession=async()=>({id:'synthetic-web',userId:'synthetic-admin',role:'admin',authChannel:'web'});
-exports.requireLocalApiActorSession=async()=>({id:'synthetic-local',userId:'synthetic-local',role:'admin',authChannel:'system'});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
 exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`);
 const local = seam('local.cjs', `
@@ -55,8 +54,6 @@ const cleanupCookies = installNetworkPatientCookieFixture(dataDir, { cookies: ne
 const { ambulatories, patients, patientsToAmbulatories, checkups } = load('./schema.ts') as typeof import('./schema.ts');
 const webCreate = load('../app/api/checkups/route.ts') as typeof import('../app/api/checkups/route.ts');
 const webItem = load('../app/api/checkups/[id]/route.ts') as typeof import('../app/api/checkups/[id]/route.ts');
-const v1Create = load('../app/api/v1/patients/[id]/checkups/route.ts') as typeof import('../app/api/v1/patients/[id]/checkups/route.ts');
-const v1Item = load('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts') as typeof import('../app/api/v1/patients/[id]/checkups/[checkupId]/route.ts');
 const networkCreate = load('../app/api/v1/network/patients/[id]/checkups/route.ts') as typeof import('../app/api/v1/network/patients/[id]/checkups/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts');
 test.after(() => {
@@ -67,7 +64,7 @@ test.after(() => {
 });
 
 let serial = 0;
-type Surface = 'web' | 'v1' | 'network';
+type Surface = 'web' | 'network';
 type Operation = 'POST' | 'PUT';
 const initialDate = '2026-01-01T00:00:00.000Z';
 const nextDate = '2026-10-09T09:30:00.000Z';
@@ -101,14 +98,12 @@ async function invoke(surface: Surface, operation: Operation, ids: ReturnType<ty
         headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
     if (surface === 'web') return operation === 'POST' ? webCreate.POST(request)
         : webItem.PUT(request, { params: Promise.resolve({ id: ids.checkupId }) });
-    if (surface === 'v1') return operation === 'POST' ? v1Create.POST(request, { params: Promise.resolve({ id: ids.patientId }) })
-        : v1Item.PUT(request, { params: Promise.resolve({ id: ids.patientId, checkupId: ids.checkupId }) });
     for (const [key, value] of state.networkContext!.request.headers) request.headers.set(key, value);
     return operation === 'POST' ? networkCreate.POST(request, { params: Promise.resolve({ id: ids.patientId }) })
         : networkItem.PUT(request, { params: Promise.resolve({ id: ids.patientId, checkupId: ids.checkupId }) });
 }
 
-for (const surface of ['web', 'v1', 'network'] as const) {
+for (const surface of ['web', 'network'] as const) {
     for (const operation of ['POST', 'PUT'] as const) {
         const fields = operation === 'POST' ? ['date']
             : surface === 'network' ? ['date', 'deletedAt'] : ['date', 'updatedAt', 'deletedAt'];

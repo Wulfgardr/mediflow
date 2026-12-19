@@ -357,7 +357,7 @@
       "area": "siss",
       "feature": "Apertura portali regionali SISS/FSE (context panel + handoff diary)",
       "web": "apre portali con CF via clipboard/handoff, stato accesso regionale, pre-check FSE, diario handoff SISS CRUD (components/siss-patient-context-panel.tsx; siss-handoff-diary.tsx)",
-      "native": "partial utility: dalla scheda paziente l'azione PRREG copia il CF decifrato nella clipboard di sistema e apre la dashboard nel browser; restano assenti handoff FSE, stato sessione e diario handoff nativi",
+      "native": "partial utility: dalla scheda paziente l'azione PRREG copia il CF decifrato nella clipboard di sistema e apre il Prescrittivo Regionale nel browser; restano assenti handoff FSE, stato sessione e diario handoff nativi",
       "boundary": "host-only per integrazione regionale e diario: l'azione PRREG e tutta client-side sui dati gia decifrati e non introduce route paired SISS (app/api/siss/*)",
       "gap": "host-only",
       "wave": "HOST-ONLY",
@@ -606,9 +606,9 @@
     {
       "area": "FSE / conformità",
       "feature": "Validazione documento FSE singolo (profilo->payload) via v1",
-      "web": "app/api/v1/fse/validate-document/route.ts — POST {profile, document|payload} -> validateProfileDocument(), auth locale (requireLocalApiToken), DISTINTO da /api/fse/validate-patient (batch validazione retrospettiva paziente, session-auth, cita PROFILE_OBSERVATION_VITALS/PROFILE_THERAPY_MEDICATION su tutte le risorse del paziente)",
+      "web": "lib/fse-validate-document.ts — validateProfileDocument() {profile, document|payload}; la route locale app/api/v1/fse/validate-document senza client è rimossa (WUL-1004). DISTINTO da /api/fse/validate-patient (batch validazione retrospettiva paziente, session-auth, cita PROFILE_OBSERVATION_VITALS/PROFILE_THERAPY_MEDICATION su tutte le risorse del paziente)",
       "native": "full: azione Verifica FSE nell area documenti che invoca validateFseDocument sui record terapia/osservazione e mostra l esito per profilo; client method e boundary gia pronti (W2), UI aggiunta in W5",
-      "boundary": "full: POST /api/v1/network/fse/validate-document sotto capability network.fse.validate (logica condivisa con la route v1 locale)",
+      "boundary": "full: POST /api/v1/network/fse/validate-document sotto capability network.fse.validate (logica condivisa in lib/fse-validate-document.ts)",
       "gap": "full-parity",
       "wave": "W2-boundary+W5-ui",
       "evidence": "PR #16 (Wave 5) + PR #17 (gate XCUITest), CI GitHub pubblica; smoke documenti+diario reali verdi"
@@ -705,9 +705,9 @@
     },
     {
       "area": "settings-host",
-      "feature": "Governance AI: parliament dei modelli e prontezza al rollout",
-      "web": "AiModelParliamentPanel e AiRolloutReadinessPanel in app/settings/ai/governance/page.tsx",
-      "native": "host-only: parliament e readiness descrivono il runtime e la postura di rilascio del nodo host, non del client paired",
+      "feature": "Governance AI: prontezza al rollout",
+      "web": "AiRolloutReadinessPanel in app/settings/ai/governance/page.tsx",
+      "native": "host-only: la readiness descrive il runtime e la postura di rilascio del nodo host, non del client paired",
       "boundary": "host-only amministrativo: ADR0076 ammette soltanto i quattro consumer nominati ordinary/Fabric; la governance osserva e governa il calcolo dell'host e non e un gap di parity del client Apple.",
       "gap": "host-only",
       "wave": "W5-ai-avanzate",

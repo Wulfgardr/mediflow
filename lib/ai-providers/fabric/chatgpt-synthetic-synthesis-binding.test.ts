@@ -121,7 +121,7 @@ for (const reason of ['lock', 'dispose'] as const) test(`real owner ${reason} du
 test('explicit binding disposal during catalog also prevents late render', async t => {
     const f = fixture(t); const binding = f.bind();
     const response = deferred<unknown>(); const reached = deferred<void>();
-    f.transport.handler = method => { if (method === 'model/list') { reached.resolve(); return response.promise; } };
+    f.transport.handler = method => { if (method === 'model/list') { reached.resolve(); return response.promise; } return undefined; };
     let rendered = false;
     const pending = binding.catalog(() => { rendered = true; return Response.json({ forbidden: true }); });
     const rejection = assert.rejects(pending, denied); await reached.promise;

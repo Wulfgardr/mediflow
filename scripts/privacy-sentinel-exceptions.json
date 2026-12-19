@@ -1,1 +1,137 @@
-[]
+[
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/RIVALUTAZIONE DIABETOLOGICA/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Humalog/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Metformina/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/LIVIA ROBBIOLO/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/D\\.Lgs/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Dieta/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-review.test.ts",
+    "sentinel": "/Medicazioni/i",
+    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-credential-lease.test.ts",
+    "sentinel": "http",
+    "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoCredentialLeaseManager non esiste più."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-production-runtime.test.ts",
+    "sentinel": "/synthetic-client|SYNTHETIC_WHO|secret|token/iu",
+    "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoProductionRuntime non esiste più."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-production-runtime.test.ts",
+    "sentinel": "/icd11-who-server-owner|icd11-who-production-runtime|icd11-who-credential|createIcd11WhoNodeHttpsClient/u",
+    "reason": "Il test della facciata di produzione è spostato invariato in lib/reference-data/icd11-who-production.test.ts (WUL-987)."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-production-runtime.test.ts",
+    "sentinel": "/receipt\\.(?:query|entries|description|code)|console\\.|\\bfetch\\b/iu",
+    "reason": "Il test della facciata di produzione è spostato invariato in lib/reference-data/icd11-who-production.test.ts (WUL-987)."
+  },
+  {
+    "file": "lib/reference-data/icd11-who-service.test.ts",
+    "sentinel": "diabetes",
+    "reason": "Il test copriva solo codice rimosso perché senza chiamanti di produzione (WUL-987): createIcd11WhoReferenceDataService non esiste più."
+  },
+  {
+    "file": "lib/document-router-control-flow-audit.test.ts",
+    "sentinel": "/rawMarkdown|fileName|summary|Mario Rossi/i",
+    "reason": "Rimosso insieme a lib/document-router-control-flow-audit.ts e alla rotta ai/document-router-audit senza client (WUL-1004): il registro ombra del router documentale non esiste più."
+  },
+  {
+    "file": "lib/local-operation/journal-history.test.ts",
+    "sentinel": "synthetic-evidence",
+    "reason": "La prova sintetica local-operation (ADR 0162, CU-1) è stata tolta per decisione di Leonardo del 9/12/2026 (WUL-987, taglio T1b); il test che conteneva la sentinella è stato rimosso con il codice che verificava."
+  },
+  {
+    "file": "lib/local-operation/local-operation.test.ts",
+    "sentinel": "SENTINEL",
+    "reason": "La prova sintetica local-operation (ADR 0162, CU-1) è stata tolta per decisione di Leonardo del 9/12/2026 (WUL-987, taglio T1b); il test che conteneva la sentinella è stato rimosso con il codice che verificava."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/HTTP 503|Report non disponibile/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/HTTP 503 synthetic/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/OLD_REPORT_SENTINEL/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "components/settings/settings-presentation.test.ts",
+    "sentinel": "/OLD_REPORT_SENTINEL|HTTP 503/",
+    "reason": "I test coprivano il pannello del Parlamento dei modelli, rimosso con la rotta system/ai-parliament (WUL-987): il componente non esiste più."
+  },
+  {
+    "file": "lib/ai-providers/fabric/treatment-reasoning-projection.test.ts",
+    "sentinel": "/Synthetic Person|SYNTHETIC0000000|Synthetic address|0000000000/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/ai-providers/fabric/treatment-reasoning-projection.test.ts",
+    "sentinel": "/server-only|AIService|generateWithAthena|fetch\\(|db\\.|\\/api\\/|provider-lifecycle|apply|write/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/chatgpt-execution/ordinary-preparation.test.ts",
+    "sentinel": "/lane locale/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-context.test.ts",
+    "sentinel": "/Ada|Lovelace|LVLDDA/i",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-context.test.ts",
+    "sentinel": "/Nessuna diagnosi codificata/",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-contract.test.ts",
+    "sentinel": "/lane locale|Contesto paziente sintetico|local_model|\"prefill\"/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/treatment-reasoning-contract.test.ts",
+    "sentinel": "/chatgpt_subscription|sourceBindings/u",
+    "reason": "E-13: Treatment Reasoning è stato tolto dal Web e dal server; il test e il codice che la sentinella proteggeva non esistono più."
+  },
+  {
+    "file": "lib/domain/documents/patient-document-decision.test.ts",
+    "sentinel": "prescription_is_not_active_therapy",
+    "reason": "buildPatientDocumentDecision e la revisione d'importazione della nuova scheda sono stati rimossi come codice senza chiamanti in produzione (WUL-1072, D1); l'asserzione resta verificata da lib/domain/documents/document-decision.test.ts."
+  }
+]

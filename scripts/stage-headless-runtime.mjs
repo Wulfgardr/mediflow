@@ -68,13 +68,18 @@ export function traceSourceText(ts, file, source, root) {
       return `${lead}${JSON.stringify(resolved)}`;
     });
 }
+export function isOptionalCompilerTraceWarning(warning, root) {
+  const compiler = path.join(root, 'node_modules', 'typescript', 'lib', 'typescript.js').replaceAll('\\', '/');
+  return warning?.message?.replaceAll('\\', '/') === `Failed to resolve dependency "source-map-support":\nCannot find module 'source-map-support' loaded from ${compiler}`;
+}
 async function trace(nodeFileTrace, seeds, root, options = {}) {
   const result = await nodeFileTrace(seeds.map(file => path.join(root, file)), {
     base: root, processCwd: root, mixedModules: true,
     // Do not turn computed imports into a directory/package sweep.
     analysis: { emitGlobs: false, computeFileReferences: true, evaluatePureExpressions: true }, ...options,
   });
-  if (result.warnings.size) deny(`Headless trace is not closed:\n${[...result.warnings].map(value => value.message).sort().join('\n')}`);
+  const blocking = [...result.warnings].filter(value => !isOptionalCompilerTraceWarning(value, root));
+  if (blocking.length) deny(`Headless trace is not closed:\n${blocking.map(value => value.message).sort().join('\n')}`);
   return [...result.fileList].sort().map(relative => {
     if (privateDatabaseDependency(relative)) deny('Unexpected Headless database dependency.');
     const file = path.join(root, relative);

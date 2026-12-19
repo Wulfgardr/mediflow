@@ -656,13 +656,22 @@ test('smart import prompt prioritizes current pathology coding and active therap
     assert.match(prompt, /switch terapeutico, marca come transition sia il farmaco in uscita sia quello in ingresso/i);
 });
 
+test('compatta solo l’esempio della risposta e conserva i dati delle fonti', () => {
+    const source = 'prima  riga\nseconda  riga';
+    for (const prompt of [buildPatientInsightExtractionPrompt(source), buildSmartImportExtractionPrompt({ source }), buildDocumentSynthesisExtractionPrompt(source)]) {
+        const example = prompt.split('Usa esattamente questo envelope:\n')[1]!.split('\n\nRegole comuni:')[0]!;
+        assert.equal(example, JSON.stringify(JSON.parse(example)));
+        assert.ok(prompt.endsWith(source) || prompt.endsWith(JSON.stringify({ source }, null, 2)));
+    }
+});
+
 test('smart import prompt stays byte-identical through the compatible barrel', () => {
     const payload = { patientId: 'synthetic-patient', sources: [{ id: 'S1', text: 'Fixture clinica sintetica' }] };
     const prompt = buildSmartImportExtractionPrompt(payload);
 
     assert.equal(prompt, buildSmartImportPromptDirect(payload));
-    assert.equal(Buffer.byteLength(prompt, 'utf8'), 5614);
-    assert.equal(createHash('sha256').update(prompt).digest('hex'), 'b2d041180c61326f0093743f1f6b3ea07ff0ba91c7aea8f84babb221430f7dc4');
+    assert.equal(Buffer.byteLength(prompt, 'utf8'), 5177);
+    assert.equal(createHash('sha256').update(prompt).digest('hex'), 'aefbbcb3f782be1662d06d919bc473d62a42255335149fe2b12ff1840148ff50');
 });
 
 test('document synthesis prompt stays byte-identical through the compatible barrel', () => {
@@ -670,8 +679,8 @@ test('document synthesis prompt stays byte-identical through the compatible barr
     const prompt = buildDocumentSynthesisExtractionPrompt(rawText);
 
     assert.equal(prompt, buildDocumentSynthesisPromptDirect(rawText));
-    assert.equal(Buffer.byteLength(prompt, 'utf8'), 6519);
-    assert.equal(createHash('sha256').update(prompt).digest('hex'), '6f03db526863f776ac3efecaaab4730963eb3be982189a29c3b30292057a2624');
+    assert.equal(Buffer.byteLength(prompt, 'utf8'), 6011);
+    assert.equal(createHash('sha256').update(prompt).digest('hex'), '7c5974dde373ea17ec80bd64fff189ae55ca1b972fcbfb052e446f2f68610b5c');
 });
 
 test('document synthesis extraction keeps service prescriptions out of medication lanes', () => {

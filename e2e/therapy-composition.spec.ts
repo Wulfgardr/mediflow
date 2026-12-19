@@ -69,8 +69,7 @@ test('creazione testuale accanto al titolo anche nel vuoto', async ({ page }) =>
 
 test('Nuova terapia apre la sezione chiusa e mostra subito la bozza', async ({ page }) => {
     await fixture(page);
-    const toolbar = page.getByTestId('runtime-twin-toolbar');
-    if (await toolbar.count()) await toolbar.getByRole('button', { name: 'Originale', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-runtime-twin-design', 'proposal');
     const toggle = section(page).getByRole('button', { name: /Terapie farmacologiche/ });
     if (await toggle.count()) {
         await toggle.click();
@@ -177,10 +176,15 @@ for (const status of ['active', 'suspended', 'completed'] as const) for (const c
 test('creazione e modifica usano il form esistente e persistono i dati', async ({ page }) => {
     await fixture(page);
     await draft(page);
+    await section(page).getByRole('combobox', { name: 'Fonte', exact: true }).selectOption('patient');
+    await section(page).getByLabel('Data del riscontro').fill('2026-03-01');
     await section(page).getByRole('button', { name: 'Salva terapia' }).click();
     const created = row(page, 'Preparazione sintetica');
     await expect(created).toContainText('Dose inventata');
+    await expect(created).toContainText('Inizio non noto');
+    await expect(created).toContainText('Riferita dal paziente · Riscontro del 01/03/2026');
     await created.getByRole('button', { name: 'Modifica', exact: true }).click();
+    await section(page).getByLabel('Inizio, se noto').fill('2025-12-01');
     await section(page).locator('input[name="dosage"]').fill('Dose aggiornata');
     await section(page).getByRole('button', { name: 'Aggiorna terapia' }).click();
     await expect(created).toContainText('Dose aggiornata');
@@ -188,6 +192,8 @@ test('creazione e modifica usano il form esistente e persistono i dati', async (
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await openPatientSection(page, 'terapie');
     await expect(created).toContainText('Dose aggiornata');
+    await expect(created).toContainText('Dal 01/12/2025');
+    await expect(created).toContainText('Riscontro del 01/03/2026');
 });
 
 test('eliminazione conserva motivo obbligatorio, ritorno prioritario e un solo invio', async ({ page }) => {
@@ -329,4 +335,43 @@ test('Farmaco in Grafite mantiene bordo e focus visibile durante la compilazione
     await expect(drug).toHaveCSS('border-top-style', 'solid');
     expect(await drug.evaluate(element => getComputedStyle(element).borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
     expect(await drug.evaluate(element => parseFloat(getComputedStyle(element).outlineWidth))).toBeGreaterThanOrEqual(2);
+});
+
+test('assunzione da verificare resta distinta fino alla conferma esplicita', async ({ page }) => {
+    await fixture(page);
+    await draft(page);
+    await section(page).locator('select[name="status"]').selectOption('unverified');
+    await section(page).getByRole('button', { name: 'Salva terapia' }).click();
+    const item = row(page, 'Preparazione sintetica');
+    await expect(item).toContainText('Inizio non noto');
+    await item.getByRole('button', { name: 'Conferma assunzione', exact: true }).click();
+    await page.getByRole('button', { name: 'Conferma assunzione di Preparazione sintetica' }).click();
+    await expect(item).toContainText('Inizio non noto');
+    await expect(item.getByRole('button', { name: 'Conferma assunzione', exact: true })).toHaveCount(0);
+    await expect(item.getByRole('button', { name: 'Modifica', exact: true })).toBeVisible();
+});
+
+test('eliminazione di una terapia da verificare senza confermarne l’assunzione', async ({ page }) => {
+    await fixture(page);
+    await draft(page);
+    await section(page).locator('select[name="status"]').selectOption('unverified');
+    await section(page).getByRole('button', { name: 'Salva terapia' }).click();
+    const name = 'Preparazione sintetica';
+    const item = row(page, name);
+    await expect(item.getByRole('button', { name: 'Conferma assunzione', exact: true })).toBeVisible();
+    const changes: string[] = [];
+    page.on('request', request => {
+        if (request.method() !== 'GET' && /\/api\/(therapies|therapy-status-commands)\//.test(request.url())) changes.push(request.method());
+    });
+    const actions = await menu(page, name);
+    const remove = actions.getByRole('menuitem', { name: 'Elimina (inserita per errore)', exact: true });
+    await expect(remove).toBeVisible();
+    await remove.click();
+    const dialog = page.getByRole('dialog', { name: `Eliminare la terapia «${name}»?` });
+    const confirm = dialog.getByRole('button', { name: 'Elimina', exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('textbox', { name: "Motivazione dell'eliminazione" }).fill('Duplicato sintetico');
+    await confirm.click();
+    await expect(item).toHaveCount(0);
+    expect(changes).toEqual(['DELETE']);
 });

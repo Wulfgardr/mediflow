@@ -45,13 +45,6 @@ test('lume runtime tokens are the live default across theme changes, reload and 
   const liveCockpit = page.getByLabel('MediFlow · spazio clinico Kree8');
   await expect(liveCockpit).toBeVisible({ timeout: 20_000 });
   expect(await liveCockpit.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(GIORNO_CANVAS_RGB);
-  await openUnlockedDocument(page, '/mockups/kree8');
-  await page.waitForLoadState('domcontentloaded');
-  await expect(html).toHaveAttribute('data-lume', 'true');
-  await setThemeClass(page, 'light');
-  const reviewCockpit = page.getByLabel('MediFlow · Kree8 review surface');
-  await expect(reviewCockpit).toBeVisible({ timeout: 20_000 });
-  expect(await reviewCockpit.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(GIORNO_CANVAS_RGB);
   await page.evaluate(() => localStorage.setItem('mediflow-theme', 'dark'));
   await page.reload();
   await unlockIfNeeded(page, process.env.E2E_PIN || '1234');

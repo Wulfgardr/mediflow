@@ -12,7 +12,7 @@ import { useDialogA11y } from './use-dialog-a11y';
 
 export interface ConfirmOptions {
     title: string;
-    message?: string;
+    message?: ReactNode;
     confirmLabel?: string;
     cancelLabel?: string;
     tone?: 'danger' | 'default';

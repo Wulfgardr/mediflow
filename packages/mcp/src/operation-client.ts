@@ -6,14 +6,13 @@ import {
   AIP_OPERATION_RPC_AUTHENTICATED_ENV_V1, AIP_OPERATION_RPC_ENV_KEY_V1, AIP_OPERATION_RPC_LATE_BIND_ENV_V1,
 } from '../../aip/src/child-ipc-contract.ts';
 import {
-  CHECKUP_STATUS_TRANSITION_OPERATION_ID, FOLLOW_UP_PROPOSAL_OPERATION_ID, HEADLESS_STATUS,
-  OPEN_LOOPS_OPERATION_ID, OPERATION_DESCRIPTORS,
+  HEADLESS_STATUS, OPERATIONS, matchesOperation, boundOperationsSchema,
   RPC_REQUEST_SCHEMA, RPC_RESULT_SCHEMA, TERMINOLOGY_OPERATION_ID, followUpProposalArgumentsSchema,
   followUpProposalOutputSchema, openLoopsOutputSchema, publicCatalog, rpcOperationSchema,
-  SEMANTIC_QUERY_OPERATION_ID, selectBoundOperations, semanticQueryArgumentsSchema, semanticQueryOutputSchema,
+  semanticQueryArgumentsSchema, semanticQueryOutputSchema,
   terminologyArgumentsSchema, terminologyOutputSchema,
   checkupStatusTransitionArgumentsSchema, checkupStatusTransitionOutputSchema,
-  PATIENT_PROFILE_QUERY_OPERATION_ID, patientProfileQueryArgumentsSchema, patientProfileQueryOutputSchema,
+  patientProfileQueryArgumentsSchema, patientProfileQueryOutputSchema,
   type OperationDescriptor,
 } from './contracts.ts';
 
@@ -22,10 +21,23 @@ const MAX_REQUESTS = 256;
 const REQUEST_TIMEOUT_MS = 1_000;
 const encoder = new TextEncoder();
 const requestIdSchema = z.string().regex(/^rpc_[a-z0-9][a-z0-9_-]{0,63}$/u);
-const baseResultSchema = z.object({
-  schemaVersion: z.literal(RPC_RESULT_SCHEMA), requestId: requestIdSchema,
-  outcome: z.enum(['completed', 'denied', 'cancelled']),
-}).passthrough();
+const header = { schemaVersion: z.literal(RPC_RESULT_SCHEMA), requestId: requestIdSchema };
+const baseResultSchema = z.object({ ...header, outcome: z.enum(['completed', 'denied', 'cancelled']) });
+const catalogReply = z.strictObject({ ...header, outcome: z.literal('completed'),
+  result: z.strictObject({ operations: boundOperationsSchema }) });
+const callReply = z.discriminatedUnion('outcome', [
+  z.strictObject({ ...header, outcome: z.literal('completed'), result: z.strictObject({ operation: rpcOperationSchema, value: z.unknown() }) }),
+  z.strictObject({ ...header, outcome: z.literal('denied'), denialCode: z.string().max(64) }),
+]);
+
+function payload(descriptor: OperationDescriptor, values: object = {}) {
+  return { schemaVersion: descriptor.inputSchema, operationId: descriptor.operationId, ...values };
+}
+type Terminology = z.infer<typeof terminologyArgumentsSchema>;
+const search = (args: Terminology) => payload(OPERATIONS.terminology, { ...args, query: args.query.trim().replace(/\s+/gu, ' ') });
+const matchesSearch = (args: Terminology, out: z.infer<typeof terminologyOutputSchema>) =>
+  out.items.length <= args.limit && out.receipt.system === args.system;
+
 type Pending = { resolve: (value: unknown) => void; reject: (error: OperationClientError) => void;
   timer: ReturnType<typeof setTimeout>; abort?: () => void };
 
@@ -77,23 +89,19 @@ export function createOperationClient() {
     const error = new OperationClientError('protocol_invalid'); terminal(error); throw error;
   };
   const onMessage = (frame: unknown) => {
+    const max = state === 'unbound' ? AIP_BOOTSTRAP_BIND_MAX_FRAME_BYTES_V1 : MAX_FRAME_BYTES;
+    if (typeof frame !== 'string' || Buffer.byteLength(frame, 'utf8') > max) {
+      terminal(new OperationClientError('protocol_invalid')); return;
+    }
+    let decoded: unknown;
+    try { decoded = JSON.parse(frame); } catch { terminal(new OperationClientError('protocol_invalid')); return; }
     if (state === 'unbound') {
-      if (typeof frame !== 'string' || Buffer.byteLength(frame, 'utf8') > AIP_BOOTSTRAP_BIND_MAX_FRAME_BYTES_V1) {
-        terminal(new OperationClientError('protocol_invalid')); return;
-      }
-      let decoded: unknown;
-      try { decoded = JSON.parse(frame); } catch { terminal(new OperationClientError('protocol_invalid')); return; }
       const bind = z.object({ schemaVersion: z.literal(AIP_BOOTSTRAP_BIND_SCHEMA_V1), operation: z.literal('bind'),
         bootstrapRef: z.string().regex(/^aipb_[0-9a-f]{32}$/u) }).strict().safeParse(decoded);
       if (!bind.success) { terminal(new OperationClientError('protocol_invalid')); return; }
       beginBootstrap(bind.data.bootstrapRef);
       return;
     }
-    if (typeof frame !== 'string' || Buffer.byteLength(frame, 'utf8') > MAX_FRAME_BYTES) {
-      terminal(new OperationClientError('protocol_invalid')); return;
-    }
-    let decoded: unknown;
-    try { decoded = JSON.parse(frame); } catch { terminal(new OperationClientError('protocol_invalid')); return; }
     if (state === 'bootstrapping') {
       const connected = z.object({ schemaVersion: z.literal(AIP_BOOTSTRAP_RESULT_SCHEMA_V1),
         outcome: z.literal('connected') }).strict().safeParse(decoded);
@@ -160,39 +168,19 @@ export function createOperationClient() {
     }
     return bootstrapReady.then(() => exchangeBound(frame, label, signal, cancelOnTimeout));
   };
-  const parseCompleted = (value: unknown, expected: OperationDescriptor): unknown => {
-    const completed = z.object({
-      schemaVersion: z.literal(RPC_RESULT_SCHEMA), requestId: requestIdSchema, outcome: z.literal('completed'),
-      result: z.object({ operation: rpcOperationSchema, value: z.unknown() }).strict(),
-    }).strict().safeParse(value);
-    if (!completed.success) {
-      const denied = z.object({ schemaVersion: z.literal(RPC_RESULT_SCHEMA), requestId: requestIdSchema,
-        outcome: z.literal('denied'), denialCode: z.string().max(64) }).strict().safeParse(value);
-      if (denied.success) throw new OperationClientError('operation_denied', denied.data.denialCode);
-      return invalid();
-    }
-    const actual = completed.data.result.operation;
-    if (actual.operationId !== expected.operationId || actual.capabilityId !== expected.capabilityId
-        || actual.serviceRef !== expected.serviceRef || actual.maximumStage !== expected.maximumStage) {
-      return invalid();
-    }
-    return completed.data.result.value;
-  };
   const catalog = async (signal?: AbortSignal) => {
-    const value = await exchange({ method: 'catalog' }, 'catalog', signal);
-    const completed = z.object({ schemaVersion: z.literal(RPC_RESULT_SCHEMA), requestId: requestIdSchema,
-      outcome: z.literal('completed'), result: z.object({ operations: z.array(rpcOperationSchema).max(32) }).strict(),
-    }).strict().safeParse(value);
-    if (!completed.success) return invalid();
-    return selectBoundOperations(completed.data.result.operations);
+    const reply = catalogReply.safeParse(await exchange({ method: 'catalog' }, 'catalog', signal));
+    return reply.success ? reply.data.result.operations : invalid();
   };
-  const run = async (descriptor: OperationDescriptor, input: object, signal?: AbortSignal) => {
-    const bound = await catalog(signal);
-    if (!bound.some((item) => item.operationId === descriptor.operationId
-      && item.capabilityId === descriptor.capabilityId && item.serviceRef === descriptor.serviceRef
-      && item.maximumStage === descriptor.maximumStage)) throw new OperationClientError('operation_denied');
-    return parseCompleted(await exchange({ method: 'call', operationId: descriptor.operationId, input },
-      'call', signal, true), descriptor);
+  const run = async <T>(descriptor: OperationDescriptor, input: object, schema: z.ZodType<T>, signal?: AbortSignal) => {
+    if (!(await catalog(signal)).includes(descriptor)) throw new OperationClientError('operation_denied');
+    const frame = await exchange({ method: 'call', operationId: descriptor.operationId, input }, 'call', signal, true);
+    const reply = callReply.safeParse(frame);
+    if (!reply.success) return invalid();
+    if (reply.data.outcome === 'denied') throw new OperationClientError('operation_denied', reply.data.denialCode);
+    if (!matchesOperation(reply.data.result.operation, descriptor)) return invalid();
+    const output = schema.safeParse(reply.data.result.value);
+    return output.success ? output.data : invalid();
   };
 
   function beginBootstrap(reference: string): void {
@@ -215,68 +203,41 @@ export function createOperationClient() {
     publicCatalog: async (signal?: AbortSignal) => publicCatalog(await catalog(signal)),
     searchTerminology: async (argumentsValue: unknown, signal?: AbortSignal) => {
       const args = terminologyArgumentsSchema.parse(argumentsValue);
-      const descriptor = OPERATION_DESCRIPTORS.find((item) => item.operationId === TERMINOLOGY_OPERATION_ID)!;
-      const output = terminologyOutputSchema.safeParse(await run(descriptor, {
-        schemaVersion: descriptor.inputSchema, operationId: descriptor.operationId,
-        system: args.system, query: args.query.trim().replace(/\s+/gu, ' '), limit: args.limit,
-      }, signal));
-      if (!output.success || output.data.items.length > args.limit || output.data.receipt.system !== args.system) {
-        return invalid();
-      }
-      return output.data;
+      const out = await run(OPERATIONS.terminology, search(args), terminologyOutputSchema, signal);
+      return matchesSearch(args, out) ? out : invalid();
     },
-    readOpenLoops: async (signal?: AbortSignal) => {
-      const descriptor = OPERATION_DESCRIPTORS.find((item) => item.operationId === OPEN_LOOPS_OPERATION_ID)!;
-      const output = openLoopsOutputSchema.safeParse(await run(descriptor,
-        { schemaVersion: descriptor.inputSchema, operationId: descriptor.operationId }, signal));
-      return output.success ? output.data : invalid();
-    },
+    readOpenLoops: (signal?: AbortSignal) =>
+      run(OPERATIONS.openLoops, payload(OPERATIONS.openLoops), openLoopsOutputSchema, signal),
     proposeOpenLoopsFollowUp: async (argumentsValue: unknown, signal?: AbortSignal) => {
-      followUpProposalArgumentsSchema.parse(argumentsValue);
-      const descriptor = OPERATION_DESCRIPTORS.find((item) => item.operationId === FOLLOW_UP_PROPOSAL_OPERATION_ID)!;
-      const output = followUpProposalOutputSchema.safeParse(await run(descriptor,
-        { schemaVersion: descriptor.inputSchema, operationId: descriptor.operationId }, signal));
-      return output.success ? output.data : invalid();
+      const args = followUpProposalArgumentsSchema.parse(argumentsValue);
+      return run(OPERATIONS.followUp, payload(OPERATIONS.followUp, args), followUpProposalOutputSchema, signal);
     },
     previewCheckupStatusTransition: async (argumentsValue: unknown, signal?: AbortSignal) => {
       const args = checkupStatusTransitionArgumentsSchema.parse(argumentsValue);
-      const descriptor = OPERATION_DESCRIPTORS.find(
-        (item) => item.operationId === CHECKUP_STATUS_TRANSITION_OPERATION_ID)!;
-      const output = checkupStatusTransitionOutputSchema.safeParse(await run(descriptor, {
-        schemaVersion: descriptor.inputSchema, operationId: descriptor.operationId,
-        checkupRef: args.checkupRef, targetStatus: args.targetStatus, expectedRevision: args.expectedRevision,
-      }, signal));
-      return output.success ? output.data : invalid();
+      return run(OPERATIONS.checkup, payload(OPERATIONS.checkup, args), checkupStatusTransitionOutputSchema, signal);
     },
     readPatientProfile: async (argumentsValue: unknown, signal?: AbortSignal) => {
       const input = patientProfileQueryArgumentsSchema.parse(argumentsValue);
-      const descriptor = OPERATION_DESCRIPTORS.find(item => item.operationId === PATIENT_PROFILE_QUERY_OPERATION_ID)!;
-      const output = patientProfileQueryOutputSchema.safeParse(await run(descriptor, input, signal));
-      if (!output.success || output.data.projection !== input.projection
-        || (input.kind === 'open' && output.data.currentness.selectionEpoch !== input.expectedSelectionEpoch)
-        || (input.kind === 'read' && (output.data.handle !== input.handle || output.data.currentness.revision !== input.expectedRevision))) return invalid();
-      return output.data;
+      const output = await run(OPERATIONS.profile, input, patientProfileQueryOutputSchema, signal);
+      if (output.projection !== input.projection
+        || (input.kind === 'open' && output.currentness.selectionEpoch !== input.expectedSelectionEpoch)
+        || (input.kind === 'read' && (output.handle !== input.handle || output.currentness.revision !== input.expectedRevision))) return invalid();
+      return output;
     },
     executeSemanticQuery: async (argumentsValue: unknown, signal?: AbortSignal) => {
       const args = semanticQueryArgumentsSchema.parse(argumentsValue);
-      const descriptor = OPERATION_DESCRIPTORS.find((item) => item.operationId === SEMANTIC_QUERY_OPERATION_ID)!;
-      const steps = args.steps.map((step) => step.operationId === TERMINOLOGY_OPERATION_ID
-        ? { stepRef: step.stepRef, operationId: step.operationId, input: {
-          schemaVersion: 'mediflow.terminology.search.input.v1' as const, operationId: step.operationId,
-          system: step.input.system, query: step.input.query.trim().replace(/\s+/gu, ' '), limit: step.input.limit,
-        } } : { stepRef: step.stepRef, operationId: step.operationId, input: {
-          schemaVersion: 'mediflow.patient.open_loops.read.input.v1' as const, operationId: step.operationId,
-        } });
-      const output = semanticQueryOutputSchema.safeParse(await run(descriptor, {
-        schemaVersion: descriptor.inputSchema, operationId: descriptor.operationId,
-        budget: args.budget, explanation: args.explanation, steps,
-      }, signal));
-      if (!output.success || output.data.steps.length !== args.steps.length
-        || output.data.receipt.durationMs > args.budget.maxDurationMs
-        || encoder.encode(JSON.stringify(output.data)).byteLength > args.budget.maxOutputBytes
-        || output.data.steps.some((step, index) => step.stepRef !== args.steps[index]?.stepRef
-          || step.operationId !== args.steps[index]?.operationId)) return invalid();
-      return output.data;
+      const steps = args.steps.map(step => ({ ...step,
+        input: step.operationId === TERMINOLOGY_OPERATION_ID ? search(step.input) : payload(OPERATIONS.openLoops) }));
+      const output = await run(OPERATIONS.semantic, payload(OPERATIONS.semantic, { ...args, steps }), semanticQueryOutputSchema, signal);
+      if (output.steps.length !== args.steps.length || output.receipt.durationMs > args.budget.maxDurationMs
+        || encoder.encode(JSON.stringify(output)).byteLength > args.budget.maxOutputBytes) return invalid();
+      for (const [index, step] of output.steps.entries()) {
+        const requested = args.steps[index]!;
+        if (step.stepRef !== requested.stepRef || step.operationId !== requested.operationId) return invalid();
+        if (step.operationId === TERMINOLOGY_OPERATION_ID && requested.operationId === TERMINOLOGY_OPERATION_ID
+          && !matchesSearch(requested.input, step.output)) return invalid();
+      }
+      return output;
     },
     close: () => {
       terminal(new OperationClientError('host_unbound'));

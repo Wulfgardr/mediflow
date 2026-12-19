@@ -50,7 +50,7 @@ export async function GET() {
         const replacement = archiveReplacementResponse(error);
         if (replacement) return replacement;
         logServerError('GET backup scheduler status failed', error);
-        return NextResponse.json({ error: 'Failed to load backup scheduler status.' }, { status: 500 });
+        return NextResponse.json({ error: 'Lettura del backup automatico non riuscita.' }, { status: 500 });
     }
 }
 
@@ -135,8 +135,7 @@ function mutateScheduler(body: Record<string, unknown>, request: Request, sessio
         if (!adapter.isSupported()) {
             return NextResponse.json(
                 {
-                    error: 'Scheduling automatico del backup non disponibile su questa piattaforma.',
-                    detail: `Nessuno scheduler supportato rilevato su ${process.platform} (launchd su macOS, Task Scheduler su Windows, systemd-timer o cron su Linux). Il backup manuale "Esegui adesso" e la retention restano disponibili.`,
+                    error: 'Backup automatico non disponibile su questo sistema. «Esegui adesso» e la pulizia delle copie vecchie restano disponibili.',
                     supported: false,
                 },
                 { status: 501 },

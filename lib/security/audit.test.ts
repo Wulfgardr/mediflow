@@ -220,7 +220,7 @@ test('local API token auth accepts Bearer and legacy headers but rejects raw Aut
 
     try {
         assert.equal(
-            hasValidLocalApiToken(new Request('https://127.0.0.1/api/v1/patients', {
+            hasValidLocalApiToken(new Request('https://127.0.0.1/api/system/network-overview', {
                 headers: {
                     Authorization: 'Bearer test-local-token',
                 },
@@ -229,7 +229,7 @@ test('local API token auth accepts Bearer and legacy headers but rejects raw Aut
         );
 
         assert.equal(
-            hasValidLocalApiToken(new Request('https://127.0.0.1/api/v1/patients', {
+            hasValidLocalApiToken(new Request('https://127.0.0.1/api/system/network-overview', {
                 headers: {
                     Authorization: 'test-local-token',
                 },
@@ -238,7 +238,7 @@ test('local API token auth accepts Bearer and legacy headers but rejects raw Aut
         );
 
         assert.equal(
-            hasValidLocalApiToken(new Request('https://127.0.0.1/api/v1/patients', {
+            hasValidLocalApiToken(new Request('https://127.0.0.1/api/system/network-overview', {
                 headers: {
                     'x-mediflow-token': 'test-local-token',
                 },
@@ -247,7 +247,7 @@ test('local API token auth accepts Bearer and legacy headers but rejects raw Aut
         );
 
         assert.equal(
-            hasValidLocalApiToken(new Request('https://127.0.0.1/api/v1/patients', {
+            hasValidLocalApiToken(new Request('https://127.0.0.1/api/system/network-overview', {
                 headers: {
                     Authorization: 'Bearer wrong-token',
                 },
@@ -267,7 +267,7 @@ test('buildAuditWriteInputFromRequest derives actor, request id, and PHI-safe me
     const previousToken = process.env.MEDIFLOW_LOCAL_API_TOKEN;
     process.env.MEDIFLOW_LOCAL_API_TOKEN = 'test-local-token';
 
-    const request = new Request('https://127.0.0.1/api/v1/patients/patient-1/therapies', {
+    const request = new Request('https://127.0.0.1/api/therapies', {
         headers: {
             Authorization: 'Bearer test-local-token',
             'x-request-id': 'req-native-1',

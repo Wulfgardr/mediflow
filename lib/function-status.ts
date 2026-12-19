@@ -1,25 +1,33 @@
 /* WUL-674: configuration facts are not execution receipts. */
+import { z } from 'zod';
 import { OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES } from './ai-providers/ollama-locality';
 
 export const FUNCTION_STATUS_SCHEMA = 'mediflow.function-status.v1' as const;
-export const FUNCTION_IDS = ['document_text', 'document_ocr', 'patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning', 'icd11'] as const;
+export const FUNCTION_IDS = ['document_text', 'document_ocr', 'patient_insight', 'smart_import', 'document_synthesis', 'icd11'] as const;
 export type FunctionId = typeof FUNCTION_IDS[number];
-export type FunctionState = 'off' | 'needs_setup' | 'blocked' | 'unverified' | 'manual' | 'observed' | 'unavailable';
-export type FunctionStatusRow = Readonly<{
-    id: FunctionId; state: FunctionState; reason: string; provider: string;
-    model: string | null; lastExecutionAt: null;
-}>;
-export type FunctionStatusSnapshot = Readonly<{
-    schemaVersion: typeof FUNCTION_STATUS_SCHEMA; checkedAt: string;
-    check: 'configuration_only'; functions: readonly FunctionStatusRow[];
-}>;
+export const FUNCTION_STATE_LABELS = Object.freeze({
+    off: 'Spenta', needs_setup: 'Da configurare', blocked: 'Bloccata', unverified: 'Da provare', manual: 'Revisione manuale', observed: 'Risposta osservata', unavailable: 'Stato non disponibile',
+});
+const rowSchema = z.strictObject({
+    id: z.enum(FUNCTION_IDS), state: z.enum(Object.keys(FUNCTION_STATE_LABELS) as (keyof typeof FUNCTION_STATE_LABELS)[]),
+    reason: z.string().max(600), provider: z.string().max(80), lastExecutionAt: z.null(),
+    model: z.string().refine(value => new TextEncoder().encode(value).byteLength <= OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES).nullable(),
+}).readonly();
+const configuration = z.strictObject({
+    schemaVersion: z.literal(FUNCTION_STATUS_SCHEMA), check: z.literal('configuration_only'),
+    checkedAt: z.iso.datetime({ precision: 3 }).refine(value => new Date(value).toISOString() === value),
+    functions: z.array(rowSchema).length(FUNCTION_IDS.length).refine(rows => new Set(rows.map(row => row.id)).size === FUNCTION_IDS.length).readonly(),
+}).readonly();
+export type FunctionStatusRow = z.output<typeof rowSchema>;
+export type FunctionState = FunctionStatusRow['state'];
+export type FunctionStatusSnapshot = z.output<typeof configuration>;
 export type FunctionStatusSources = Readonly<{
     platform: string;
-    enabled: Readonly<Record<'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning', boolean>>;
+    enabled: Readonly<Record<'patient_insight' | 'smart_import' | 'document_synthesis', boolean>>;
     ollamaLifecycle: string;
     clinicalBinding: Readonly<{ state: 'configured' | 'invalid' | 'unavailable'; model: string | null }>;
     /* per-experience preferences override the historical shared role projection. */
-    functionBindings?: Readonly<Partial<Record<'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning',
+    functionBindings?: Readonly<Partial<Record<'patient_insight' | 'smart_import' | 'document_synthesis',
         Readonly<{ state: 'configured' | 'invalid' | 'unavailable'; model: string | null }>>>>;
     who: 'disabled' | 'credentials_absent' | 'configuration_required' | 'offline' | 'configured' | 'available' | 'unavailable';
 }>;
@@ -30,20 +38,15 @@ export const FUNCTION_META: Readonly<Record<FunctionId, Readonly<{ title: string
     patient_insight: { title: 'Quadro paziente', purpose: 'Prepara una sintesi da rivedere.', href: '/settings/ai/modelli', action: 'Configura il modello' },
     smart_import: { title: 'Importazione assistita', purpose: 'Propone dati dai documenti prima della conferma.', href: '/settings/ai/modelli', action: 'Configura il modello' },
     document_synthesis: { title: 'Sintesi dei documenti', purpose: 'Prepara una sintesi delle fonti selezionate.', href: '/settings/ai/modelli', action: 'Configura il modello' },
-    treatment_reasoning: { title: 'Revisione del trattamento', purpose: 'Le proposte salvate restano consultabili.', href: '/settings/ai/funzioni', action: 'Consulta lo stato' },
     icd11: { title: 'Terminologia WHO', purpose: 'Consulta ICD-11, release 2026-01 MMS in inglese.', href: '/settings/repertori#who-setup', action: 'Apri configurazione WHO' },
 };
-export const FUNCTION_STATE_LABELS: Readonly<Record<FunctionState, string>> = {
-    off: 'Spenta', needs_setup: 'Da configurare', blocked: 'Bloccata', unverified: 'Da provare', manual: 'Revisione manuale', observed: 'Risposta osservata', unavailable: 'Stato non disponibile',
-};
-
 function generativeState(enabled: boolean, lifecycle: string, binding: 'configured' | 'invalid' | 'unavailable'): Pick<FunctionStatusRow, 'state' | 'reason'> {
-    if (!enabled) return { state: 'off', reason: 'La funzione è disabilitata nelle impostazioni.' };
-    if (lifecycle === 'unavailable' || binding === 'unavailable') return { state: 'unavailable', reason: 'Non è stato possibile leggere i prerequisiti. Rileggi lo stato prima di cambiare la configurazione.' };
-    if (lifecycle === 'missing') return { state: 'needs_setup', reason: 'Manca la configurazione verificata del provider locale.' };
-    if (lifecycle !== 'available_unqualified') return { state: 'blocked', reason: 'Il provider locale non è ammesso: controlla il suo stato nei dettagli.' };
-    if (binding !== 'configured') return { state: 'needs_setup', reason: 'Il modello o il collegamento locale non sono configurati correttamente.' };
-    return { state: 'unverified', reason: 'Prerequisiti presenti. La disponibilità si verifica eseguendo la funzione su una fonte da rivedere.' };
+    if (!enabled) return { state: 'off', reason: 'Puoi attivarla in Impostazioni.' };
+    if (lifecycle === 'unavailable' || binding === 'unavailable') return { state: 'unavailable', reason: 'Verifica interrotta. Rileggi lo stato prima di cambiare la configurazione.' };
+    if (lifecycle === 'missing') return { state: 'needs_setup', reason: 'Configura Ollama su questo Mac.' };
+    if (lifecycle !== 'available_unqualified') return { state: 'blocked', reason: 'MediFlow ha bloccato il servizio locale. Controlla i dettagli di Ollama.' };
+    if (binding !== 'configured') return { state: 'needs_setup', reason: 'Verifica il collegamento a Ollama e scegli un modello installato.' };
+    return { state: 'unverified', reason: 'Prova la funzione nella scheda e confronta il risultato con la fonte.' };
 }
 
 export function buildFunctionStatus(sources: FunctionStatusSources, checkedAt: string): FunctionStatusSnapshot {
@@ -51,17 +54,16 @@ export function buildFunctionStatus(sources: FunctionStatusSources, checkedAt: s
     const row = (id: FunctionId, state: FunctionState, reason: string, provider: string, model: string | null = null): FunctionStatusRow =>
         Object.freeze({ id, state, reason, provider, model, lastExecutionAt: null });
     const functions: FunctionStatusRow[] = [
-        row('document_text', 'unverified', 'Apri un allegato e scegli Estrai testo. Il risultato viene mostrato solo dopo la lettura della sorgente corrente.', 'AnyDoc'),
+        row('document_text', 'unverified', 'Apri un allegato e scegli «Estrai testo».', 'AnyDoc'),
         row('document_ocr', sources.platform === 'darwin' ? 'unverified' : 'manual', sources.platform === 'darwin'
-            ? 'Il fallback PDF è previsto su Mac. Motore, limiti e risultato vengono verificati durante la lettura; le immagini singole restano manuali.'
-            : 'Il fallback Apple Vision non è qualificato su questa piattaforma. Le scansioni richiedono revisione manuale.', 'Apple Vision'),
+            ? 'Per i PDF scansionati MediFlow verifica Apple Vision durante la lettura. Controlla a mano le immagini singole.'
+            : 'Su questo dispositivo devi leggere le scansioni a mano.', 'Apple Vision'),
     ];
     for (const id of ['patient_insight', 'smart_import', 'document_synthesis'] as const) {
         const binding = sources.functionBindings?.[id] ?? sources.clinicalBinding;
         const result = generativeState(sources.enabled[id], sources.ollamaLifecycle, binding.state);
         functions.push(row(id, result.state, result.reason, 'Ollama', binding.model));
     }
-    functions.push(row('treatment_reasoning', 'unavailable', 'Non disponibile in questa versione. Le nuove proposte terapeutiche sono rinviate a una versione successiva.', '', null));
     const who: Record<FunctionStatusSources['who'], [FunctionState, string]> = {
         disabled: ['off', 'Il servizio WHO è disattivato sul server.'],
         credentials_absent: ['needs_setup', 'Mancano le credenziali WHO sul server.'],
@@ -75,22 +77,6 @@ export function buildFunctionStatus(sources: FunctionStatusSources, checkedAt: s
     return Object.freeze({ schemaVersion: FUNCTION_STATUS_SCHEMA, checkedAt, check: 'configuration_only', functions: Object.freeze(functions) });
 }
 
-/* reject incomplete snapshots instead of presenting missing rows as off. */
 export function parseFunctionStatus(value: unknown): FunctionStatusSnapshot {
-    if (!value || typeof value !== 'object') throw new Error('Invalid function status');
-    const data = value as Partial<FunctionStatusSnapshot>;
-    if (data.schemaVersion !== FUNCTION_STATUS_SCHEMA || data.check !== 'configuration_only'
-        || typeof data.checkedAt !== 'string' || new Date(data.checkedAt).toISOString() !== data.checkedAt
-        || !Array.isArray(data.functions) || data.functions.length !== FUNCTION_IDS.length) throw new Error('Invalid function status');
-    const seen = new Set<string>();
-    for (const item of data.functions) {
-        if (!item || typeof item !== 'object' || !FUNCTION_IDS.includes(item.id)
-            || !Object.hasOwn(FUNCTION_STATE_LABELS, item.state) || seen.has(item.id)
-            || typeof item.reason !== 'string' || item.reason.length > 600
-            || typeof item.provider !== 'string' || item.provider.length > 80
-            || (item.model !== null && (typeof item.model !== 'string' || new TextEncoder().encode(item.model).byteLength > OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES))
-            || item.lastExecutionAt !== null) throw new Error('Invalid function status');
-        seen.add(item.id);
-    }
-    return data as FunctionStatusSnapshot;
+    return configuration.parse(value);
 }

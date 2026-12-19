@@ -2,11 +2,9 @@
 import assert from 'node:assert/strict';
 import { createPatientInsightOrdinaryTaskProfile, createSmartImportOrdinaryTaskProfile, createDocumentSynthesisOrdinaryTaskProfile } from './ordinary-task-profile';
 import { captureDocumentSynthesisSourceSet } from '../ai-providers/fabric/document-synthesis-source-set-contract';
-import type { TreatmentReasoningPromptInput } from '../treatment-reasoning-contract';
 export const configuration = { pythonExecutable: '/synthetic/python', workerPath: '/synthetic/worker', modelDirectory: '/synthetic/model' };
 export const PI = { schemaVersion: 'mediflow.patient-insight.projection.v1', clinicalFocus: 'Bea Riva in controllo', activeConditions: ['Condizione di Bea Riva'], currentTherapies: [], recentClinicalEvents: [] } as const;
 export const SI = { schemaVersion: 'mediflow.smart-import.projection.v1', capability: 'smart_import', patientRef: 'patient_synthetic', selectionEpoch: 1, patientRevision: 1, sourceRevision: 1, capturedAt: '2026-09-12T10:00:00.000Z', currentDiagnoses: [], currentActiveTherapies: [], therapyCandidateHints: [], sources: [{ id: 'source_synthetic', kind: 'clinical-entry', label: 'Bea Riva', date: '2026-09-12T10:00:00.000Z', content: 'Bea Riva in controllo' }] } as const;
-export const TR: TreatmentReasoningPromptInput = { question: 'Bea Riva?', patientContext: 'Bea Riva in controllo', diagnoses: ['Ipertensione'], sources: [{ id: 'source_synthetic', sourceKind: 'clinical-entry', label: 'Bea Riva', excerpt: 'Bea Riva in controllo', date: '12/09/2026' }] };
 export function sourceSet(text = 'Bea Riva in controllo.', count = 1) {
     const result = captureDocumentSynthesisSourceSet({ sources: Array.from({ length: count }, (_, index) => ({ documentSourceRef: `doc-synthetic-${index}`, documentRevision: BigInt(1), documentFreshnessEpoch: BigInt(1), sourceText: text })), sourceSetEpoch: BigInt(1), revocationGeneration: BigInt(1) });
     assert.equal(result.status, 'available'); return result.sourceSet;

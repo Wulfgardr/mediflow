@@ -12,14 +12,19 @@ export function LocalVoiceModelInstall({ repair = false, onInstalled }: { repair
     return <LocalVoiceModelInstallView {...useLocalVoiceModelInstall(onInstalled)} repair={repair} />;
 }
 
-export function LocalVoiceModelInstallView({ state, busy, command, repair = false }: LocalVoiceModelInstallViewProps) {
+export function LocalVoiceModelInstallView({ state, busy, command, refresh, unconfirmed, repair = false }: LocalVoiceModelInstallViewProps) {
     const view = localVoiceModelView(state, { repair });
+    if (state?.reason === 'unread' || unconfirmed) return <div className={styles.actions}>
+        <p role="alert">{unconfirmed ? 'Il Mac non ha confermato il comando. Verifica lo stato prima di riprovare.' : 'Non riesco a verificare il modello vocale.'}</p>
+        <Button variant="secondary" onClick={refresh}>Verifica il modello</Button>
+    </div>;
+    if (busy) return <p role="status">Attendo la conferma dal Mac…</p>;
     if (!view) return null;
     if (view.kind === 'running') {
         return <div className={styles.actions} data-testid="local-voice-model" data-phase="running">
             <p role="status" aria-live="polite">{view.status}</p>
             <progress max={view.total} value={view.received} aria-label="Avanzamento dell’installazione" />
-            <Button variant="text" disabled={busy} onClick={() => void command('cancel')}>Annulla</Button>
+            <Button variant="text" onClick={() => void command('cancel')}>Annulla</Button>
         </div>;
     }
     if (view.kind === 'program') return <p className={styles.notice} role="alert" data-testid="local-voice-model" data-phase="program">{view.status}</p>;
@@ -27,6 +32,6 @@ export function LocalVoiceModelInstallView({ state, busy, command, repair = fals
     return <div className={styles.actions} data-testid="local-voice-model" data-phase={state?.phase}>
         {view.outcome ? <p role="alert">{view.outcome}</p> : null}
         <p>{view.plan}</p>
-        <Button variant="secondary" disabled={busy} onClick={() => void command('start')}>{view.action}</Button>
+        <Button variant="secondary" onClick={() => void command('start')}>{view.action}</Button>
     </div>;
 }

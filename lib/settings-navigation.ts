@@ -83,7 +83,7 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
         keywords: ['intelligenza', 'intelligenza artificiale', 'ai', 'ia', 'funzioni cliniche', 'spegnere l’intelligenza', 'spegnere l\'intelligenza', 'spegnere una funzione', 'kill switch', 'interruttore', 'patient insight', 'quadro paziente', 'document synthesis', 'sintesi dei documenti', 'smart import', 'importazione assistita', 'treatment reasoning', 'budget insight', 'ocr',
             'riservatezza', 'chi fa cosa', 'esce dal mac', 'uscita dati', 'egress', 'fabric', 'intelligence fabric', 'capability', 'capacità ai', 'venue', 'dove gira', 'connettori', 'connessioni', 'provenienza', 'daemon locale', 'home base', 'registro capability', 'provider', 'dettagli tecnici'],
         anchors: [
-            { id: DICTATION_ANCHOR, label: 'Dettatura', keywords: ['dettatura', 'voce locale', 'modello vocale', 'modello della voce', 'registrazione della visita'] },
+            { id: DICTATION_ANCHOR, label: 'Dettatura', keywords: ['dettatura', 'voce locale', 'modello vocale', 'modello della voce', 'registrazione della visita', 'registrazione', 'trascrivi un file', 'file audio', 'trascrizione', 'microfono'] },
         ],
         children: [
             {
@@ -98,7 +98,7 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 href: '/settings/agenti',
                 label: 'Assistenti collegati',
                 description: 'Codex e altri assistenti, autorizzazioni e richieste di abbinamento',
-                keywords: ['agenti', 'mandato', 'mandati', 'visite', 'assistenti', 'codex', 'abbinamento'],
+                keywords: ['agenti', 'mandato', 'mandati', 'visite', 'assistenti', 'codex', 'abbinamento', 'Claude', 'Claude Desktop', 'Claude.app', 'ChatGPT.app', 'Codex in ChatGPT', 'chat desktop'],
             },
         ],
     },
@@ -141,8 +141,8 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 id: 'ai-governance',
                 href: '/settings/ai/governance',
                 label: 'Verifiche dei modelli',
-                description: 'Confronto fra modelli e prontezza prima dell’uso',
-                keywords: ['governance', 'governance e rollout', 'parliament', 'rollout', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli', 'verifiche dei modelli'],
+                description: 'Prontezza delle funzioni assistite prima dell’uso',
+                keywords: ['governance', 'governance e rollout', 'rollout', 'rollout readiness', 'prontezza', 'rilascio', 'guard', 'controllo modelli', 'verifiche dei modelli'],
             },
             {
                 id: 'compliance-evidence',
@@ -162,8 +162,8 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
                 id: 'sviluppo',
                 href: '/settings/sviluppo',
                 label: 'Strumenti di collaudo',
-                description: 'Dati dimostrativi, apertura dell’app nativa',
-                keywords: ['dati demo', 'dati dimostrativi', 'app nativa', 'shell macos', 'sviluppo', 'collaudo'],
+                description: 'Dati dimostrativi per il collaudo',
+                keywords: ['dati demo', 'dati dimostrativi', 'sviluppo', 'collaudo'],
             },
             {
                 id: 'zona-pericolo',

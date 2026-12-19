@@ -34,8 +34,9 @@ mockOrdinaryModule(import.meta.url, '../ai-redaction-session', { namedExports: {
     },
 } });
 mock.method(crypto, 'randomBytes', () => Buffer.alloc(16, 0x42));
+mock.method(crypto, 'randomInt', () => 0);
 syncBuiltinESMExports();
-const { createOrdinaryPreparation, readPreparedOrdinaryProfile, isPreparedOrdinaryProfileCurrent } = await import('./ordinary-preparation');
+const { createOrdinaryPreparation, readPreparedOrdinaryProfile, isPreparedOrdinaryProfileCurrent, DATE_OFFSET_NOTE } = await import('./ordinary-preparation');
 
 for (const retirement of ['close', 'abort'] as const) test(`three ordinary profiles retain golden bytes/results and retire RAM mappings on ${retirement}`, async () => {
     const snapshots = [];
@@ -71,7 +72,11 @@ for (const retirement of ['close', 'abort'] as const) test(`three ordinary profi
 
 const MF_PII_GOLDEN_PAYLOAD_BYTES = Object.freeze({ patient_insight: 7514, smart_import: 10406, document_synthesis: 12304 });
 test('role placeholders keep each golden payload shorter than the 44-character MF_PII form', () => {
-    const golden: { functionId: keyof typeof MF_PII_GOLDEN_PAYLOAD_BYTES; payloadBytes: number }[] = JSON.parse(readFileSync(new URL('./ordinary-preparation.golden.json', import.meta.url), 'utf8'));
+    const golden: { functionId: keyof typeof MF_PII_GOLDEN_PAYLOAD_BYTES; payload: string; payloadBytes: number }[] = JSON.parse(readFileSync(new URL('./ordinary-preparation.golden.json', import.meta.url), 'utf8'));
     assert.equal(golden.length, 3);
-    for (const { functionId, payloadBytes } of golden) assert.ok(payloadBytes < MF_PII_GOLDEN_PAYLOAD_BYTES[functionId], functionId);
+    const note = Buffer.byteLength(JSON.stringify(DATE_OFFSET_NOTE).slice(1, -1), 'utf8');
+    for (const { functionId, payload, payloadBytes } of golden) {
+        const withoutNote = payloadBytes - (payload.includes('Nota sulle date: ') ? note : 0);
+        assert.ok(withoutNote < MF_PII_GOLDEN_PAYLOAD_BYTES[functionId], functionId);
+    }
 });

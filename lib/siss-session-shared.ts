@@ -9,7 +9,7 @@ export const SISS_SESSION_OBSERVED_MODULE_LABELS: Record<SissSessionObservedModu
     prescription: 'Prescrittivo Regionale (PRREG)',
     prosthetics: 'Protesica-RL',
     fse: 'FSE OpeFseIE',
-    registry: 'Anagrafe Gaia',
+    registry: 'Anagrafe NICCE',
 };
 
 export const SISS_SESSION_CHECKPOINT_KEYS = [

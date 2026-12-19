@@ -1,14 +1,14 @@
 /* @Codex UI06: synthetic projection records, not DB fixtures or clinical data. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPatientWorkspaceFromRecords, countTodayCheckups, countPlannedCheckups, mapCheckupsForKree8, type Kree8CheckupSource } from '../../lib/patient-workspace';
+import { buildPatientWorkspace as buildPatientWorkspaceFromRecords, mapCheckupsForKree8, type Kree8CheckupSource } from '../../lib/patient-workspace';
 
 type Records = Parameters<typeof buildPatientWorkspaceFromRecords>[0];
 function records(): Records {
     const date = (day: number) => new Date(2026, 0, day, 12);
     // Only fields read by this pure projection are needed; these are NOT valid API payloads.
     return {
-        patient: { id: 'ui06-patient', firstName: 'Persona', lastName: 'Sintetica', diagnoses: [], documentInsights: [] },
+        patient: { raw: { id: 'ui06-patient', firstName: 'Persona', lastName: 'Sintetica', diagnoses: [], documentInsights: [] } },
         entries: Array.from({ length: 9 }, (_, i) => ({ id: `e${i}`, date: date(i + 1), title: `Voce ${i}`, type: 'note', deletedAt: i === 8 ? date(10) : null })),
         therapies: Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, drugName: `Nome sintetico ${i}`, status: i === 7 ? 'suspended' : 'active', createdAt: date(i + 1) })),
         checkups: Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, patientId: 'ui06-patient', date: date(i + 1), title: 'Controllo sintetico', status: i === 6 ? 'completed' : i === 7 ? 'cancelled' : 'pending' })),
@@ -45,10 +45,10 @@ test('empty counters render data zeros, not invented summaries', () => {
     assert.equal(result.latestEntry, undefined); assert.equal(result.latestObservation, undefined);
 });
 
-test('agenda counters cover all pending rows, even beyond the six-row presentation', () => {
+test('agenda counters cover all pending rows, without truncation', () => {
     const date = new Date(); date.setHours(12, 0, 0, 0);
     const rows: Kree8CheckupSource[] = Array.from({ length: 12 }, (_, i) => ({ id: `ui06-${i}`, patientId: 'ui06-patient', date, title: 'Passaggio sintetico', status: i === 10 ? 'completed' : i === 11 ? 'cancelled' : 'pending' }));
-    assert.equal(countTodayCheckups(rows), 10); assert.equal(countPlannedCheckups(rows), 10);
-    const rendered = mapCheckupsForKree8(rows, []);
-    assert.equal(rendered.length, 6); assert.equal(new Set(rendered.map(row => row.id)).size, 6);
+    const { rows: rendered, todayCount, plannedCount } = mapCheckupsForKree8(rows, []);
+    assert.equal(todayCount, 10); assert.equal(plannedCount, 10);
+    assert.equal(rendered.length, 10); assert.equal(new Set(rendered.map(row => row.id)).size, 10);
 });

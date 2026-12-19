@@ -48,7 +48,7 @@ export default function AmbulatoryManagerPage() {
     const selectedParent = newParentId ? ambulatoryById.get(newParentId) : null;
 
     useEffect(() => {
-        loadAmbulatories();
+        void loadAmbulatories();
     }, []);
 
     const loadAmbulatories = async () => {

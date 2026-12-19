@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
     DETERMINISTIC_CAPABILITY_IDS,
     EGRESS_PROFILES,
@@ -13,17 +14,16 @@ import {
     type FabricVenue,
 } from './ai-providers/fabric/contract';
 import {
-    VENUE_OBSERVATION_REASONS,
+    VENUE_OBSERVATION_REASONS, VENUE_OBSERVATION_STATES, buildObservabilitySnapshot,
     type FabricObservabilitySnapshot,
     type VenueObservation,
     type VenueObservationReason,
     type VenueObservationState,
 } from './ai-providers/fabric/routing-observability';
 import type { FabricStatusSnapshot } from './ai-providers/fabric/status';
-import { FABRIC_CAPABILITY_DESCRIPTORS } from './ai-providers/fabric/catalog';
+import { FABRIC_STATUS_CAPABILITIES } from './ai-providers/fabric/catalog';
 import {
-    PROVIDER_DISCLOSURE_IDS,
-    buildProviderDisclosureSnapshot,
+    LOCAL_DISCLOSURE_STATES, providerDisclosureFor,
     type ProviderDisclosureLifecycle,
     type ProviderDisclosureRow,
 } from './ai-providers/fabric/provider-disclosure';
@@ -38,7 +38,7 @@ export type FabricVenueCopy = Readonly<{
 export const FABRIC_VENUE_COPY: Readonly<Record<FabricVenue, FabricVenueCopy>> = Object.freeze({
     local_process: Object.freeze({
         title: 'Questo Mac',
-        description: 'Processi locali su questa postazione, incluso il daemon Ollama per le funzioni generative.',
+        description: 'Le funzioni locali usano questo Mac. Ollama gestisce i modelli installati.',
     }),
     home_base: Object.freeze({
         title: 'Postazione principale',
@@ -46,11 +46,11 @@ export const FABRIC_VENUE_COPY: Readonly<Record<FabricVenue, FabricVenueCopy>> =
     }),
     on_device: Object.freeze({
         title: 'Sul dispositivo',
-        description: 'Calcolo eseguito direttamente sul client; oggi nessuna capacità usa questa sede.',
+        description: 'Nessuna funzione del registro esegue il calcolo sul dispositivo abbinato.',
     }),
     cloud: Object.freeze({
         title: 'Fuori dalla postazione',
-        description: 'Oggi nessuna capacità usa servizi esterni e il profilo di uscita resta chiuso.',
+        description: 'Il registro locale non assegna funzioni a servizi esterni.',
     }),
 });
 
@@ -70,68 +70,29 @@ export const VENUE_OBSERVATION_STATE_LABELS: Readonly<Record<VenueObservationSta
     unknown: 'Stato non verificato',
 });
 
-export const PROVIDER_DISCLOSURE_LIFECYCLE_LABELS: Readonly<
-    Record<ProviderDisclosureLifecycle, string>
-> = Object.freeze({
-    available_unqualified: 'Lifecycle ammesso; readiness non qualificata',
-    degraded: 'Lifecycle degradato',
-    revoked: 'Lifecycle revocato',
-    missing: 'Lifecycle assente',
-    corrupt: 'Lifecycle non leggibile',
-    unavailable: 'Lifecycle non disponibile',
-    invalid: 'Lifecycle non valido',
+export const PROVIDER_DISCLOSURE_LIFECYCLE_LABELS: Readonly<Record<ProviderDisclosureLifecycle, string>> = Object.freeze({
+    available_unqualified: 'Configurazione presente',
+    degraded: 'Servizio con funzionalità ridotte',
+    revoked: 'Autorizzazione revocata',
+    missing: 'Configurazione assente',
+    corrupt: 'Configurazione illeggibile',
+    unavailable: 'Configurazione non disponibile',
+    invalid: 'Configurazione non valida',
     not_applicable: 'Non applicabile',
 });
 
-export type ProviderDisclosurePresentation = Readonly<{
-    declaredLifecycle: string;
-    declaredRuntimeObservation: string;
-    declaredVenue: string;
-    declaredEgress: string;
-    declaredCredentialClass: string;
-    declaredExecutionDisposition: string;
-    lifecycle: string;
-    runtimeObservation: string;
-    effectiveVenue: string;
-    effectiveEgress: string;
-    effectiveCredentialClass: string;
-    executionDisposition: string;
-    accessBoundary: string;
-}>;
-
-export function describeProviderDisclosure(
-    provider: ProviderDisclosureRow,
-): ProviderDisclosurePresentation {
+export function describeProviderDisclosure(provider: ProviderDisclosureRow) {
+    const { effective } = provider;
     return Object.freeze({
-        declaredLifecycle: provider.declared.lifecycle === 'host_managed'
-            ? 'Gestito dalla postazione'
-            : 'Solo informativo',
-        declaredRuntimeObservation: provider.declared.runtimeObservation === 'operation_receipt_required'
-            ? 'Richiede la prova dell’operazione corrente'
-            : 'Disabilitata',
-        declaredVenue: FABRIC_VENUE_COPY[provider.declared.venue].title,
-        declaredEgress: provider.declared.egress === 'none' ? 'Nessuna' : 'Disabilitata',
-        declaredCredentialClass: provider.declared.credentialClass === 'local_model'
-            ? 'Modello locale'
-            : 'Accesso API separato',
-        declaredExecutionDisposition: provider.declared.executionDisposition === 'proposal_only_candidate'
-            ? 'Candidato locale, massimo solo proposta'
-            : 'Esecuzione disabilitata',
-        lifecycle: PROVIDER_DISCLOSURE_LIFECYCLE_LABELS[provider.effective.lifecycle],
-        runtimeObservation: 'Non osservata: serve una prova dell’operazione corrente.',
-        effectiveVenue: 'Non osservata',
-        effectiveEgress: 'Non osservato',
-        effectiveCredentialClass: provider.effective.credentialClass === 'local_model'
-            ? 'Modello locale'
-            : 'Non osservata',
-        executionDisposition: provider.effective.executionDisposition === 'not_observed'
-            ? 'Nessuna esecuzione corrente osservata'
-            : provider.effective.executionDisposition === 'denied_by_contract'
-                ? 'Negata dal contratto'
-                : 'Esecuzione disabilitata',
-        accessBoundary: provider.declared.accessBoundary === 'consumer_subscription_is_not_api_access'
-            ? 'Un abbonamento consumer non equivale all’accesso API.'
-            : 'Non applicabile.',
+        declared: provider.id === 'ollama'
+            ? 'Solo proposte su questo Mac. Nessun invio esterno.'
+            : `Solo informativo. L’abbonamento a ${provider.id === 'openai' ? 'ChatGPT' : 'Claude'} non include l’accesso alle API.`,
+        lifecycle: PROVIDER_DISCLOSURE_LIFECYCLE_LABELS[effective.lifecycle],
+        executionDisposition: {
+            not_observed: 'Esecuzione da verificare',
+            denied_by_contract: 'Esecuzione bloccata',
+            execution_disabled: 'Esecuzione disabilitata nel registro',
+        }[effective.executionDisposition],
     });
 }
 
@@ -185,11 +146,11 @@ export const FABRIC_AVAILABILITY_COPY: Readonly<
 > = Object.freeze({
     available: Object.freeze({
         title: 'Disponibile nell’app',
-        description: 'Funzione applicativa disponibile; non attesta provider, modello o stato runtime.',
+        description: 'Puoi usare la funzione. Il servizio e il modello dipendono dalla configurazione.',
     }),
     proposal_only: Object.freeze({
         title: 'Solo proposta',
-        description: 'Prepara una proposta da rivedere; non applica dati clinici.',
+        description: 'Rivedi la proposta prima di inserirla nella scheda.',
     }),
     manual_only: Object.freeze({
         title: 'Solo manuale',
@@ -197,7 +158,7 @@ export const FABRIC_AVAILABILITY_COPY: Readonly<
     }),
     unavailable: Object.freeze({
         title: 'Non disponibile',
-        description: 'Classificata per trasparenza, ma non eseguibile.',
+        description: 'Il registro non può eseguire questa funzione.',
     }),
 });
 
@@ -211,7 +172,7 @@ export const EGRESS_PROFILE_LABELS: Readonly<Record<EgressProfileId, Readonly<{
     }),
     cloud_authorized_redacted: Object.freeze({
         title: 'Uscita esterna autorizzata e ridotta',
-        description: 'Chiuso per costruzione: rende esplicito il percorso, ma non lo apre.',
+        description: 'Il registro non consente invii con questo profilo.',
     }),
 });
 
@@ -314,228 +275,56 @@ export function venueReasonLabel(reason: VenueObservationReason | null): string 
     return reason === null ? 'Nessun limite rilevato dalla verifica corrente.' : VENUE_OBSERVATION_REASON_LABELS[reason];
 }
 
-const FABRIC_STATUS_KEYS = Object.freeze([
-    'capabilities',
-    'contractVersion',
-    'egressGateOpen',
-    'providerDisclosure',
-    'readinessNote',
-    'schemaVersion',
-] as const);
-
-const FABRIC_STATUS_CAPABILITY_KEYS = Object.freeze([
-    'availabilityDisposition',
-    'class',
-    'contractSchema',
-    'egressProfile',
-    'id',
-    'killSwitch',
-    'operation',
-    'review',
-    'venues',
-] as const);
-
-const FABRIC_STATUS_EGRESS_PROFILE_KEYS = Object.freeze([
-    'egress',
-    'id',
-    'version',
-] as const);
-
-const PROVIDER_DISCLOSURE_KEYS = Object.freeze(['providers', 'schemaVersion'] as const);
-const PROVIDER_DISCLOSURE_ROW_KEYS = Object.freeze(['declared', 'effective', 'id', 'label'] as const);
-const PROVIDER_DECLARED_KEYS = Object.freeze([
-    'accessBoundary',
-    'credentialClass',
-    'egress',
-    'executionDisposition',
-    'lifecycle',
-    'runtimeObservation',
-    'venue',
-] as const);
-const PROVIDER_EFFECTIVE_KEYS = Object.freeze([
-    'credentialClass',
-    'egress',
-    'executionDisposition',
-    'lifecycle',
-    'runtimeObservation',
-    'venue',
-] as const);
-const CANONICAL_PROVIDER_DISCLOSURE = buildProviderDisclosureSnapshot({
-    ollama: () => ({ status: 'denied', reason: 'unavailable' }),
+const statusEnvelope = z.strictObject({
+    schemaVersion: z.literal('mediflow.ai.fabric-status.v1'),
+    contractVersion: z.literal(FABRIC_SCHEMA_VERSION),
+    egressGateOpen: z.boolean(),
+    readinessNote: z.literal('available_unqualified'),
+    providerDisclosure: z.unknown(),
+    capabilities: z.array(z.unknown()),
 });
 
-function hasExactKeys(value: object, expected: readonly string[]): boolean {
-    const keys = Object.keys(value);
-    return keys.length === expected.length && keys.every((key) => expected.includes(key));
-}
+const observationsEnvelope = z.strictObject({
+    schemaVersion: z.literal('mediflow.ai.fabric-observability.v1'),
+    fallback: z.literal('denied_by_contract'),
+    observations: z.array(z.unknown()),
+});
 
-function equalsStringArray(value: unknown, expected: readonly string[]): boolean {
-    return Array.isArray(value)
-        && value.length === expected.length
-        && value.every((item, index) => item === expected[index]);
-}
+const venueRows = z.array(z.strictObject({
+    venue: z.enum(FABRIC_VENUES), state: z.enum(VENUE_OBSERVATION_STATES), reason: z.enum(VENUE_OBSERVATION_REASONS).nullable(),
+})).length(FABRIC_VENUES.length);
 
-function isCanonicalProviderDisclosure(value: unknown): boolean {
-    if (!value || typeof value !== 'object' || Array.isArray(value)
-        || !hasExactKeys(value, PROVIDER_DISCLOSURE_KEYS)) return false;
-    const disclosure = value as Record<string, unknown>;
-    if (disclosure.schemaVersion !== 'mediflow.ai.provider-disclosure.v1'
-        || !Array.isArray(disclosure.providers)
-        || disclosure.providers.length !== PROVIDER_DISCLOSURE_IDS.length) return false;
-
-    return disclosure.providers.every((candidate, index) => {
-        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)
-            || !hasExactKeys(candidate, PROVIDER_DISCLOSURE_ROW_KEYS)) return false;
-        const row = candidate as Record<string, unknown>;
-        const expected = CANONICAL_PROVIDER_DISCLOSURE.providers[index];
-        const declared = row.declared;
-        const effective = row.effective;
-        if (row.id !== expected.id || row.label !== expected.label
-            || !declared || typeof declared !== 'object' || Array.isArray(declared)
-            || !hasExactKeys(declared, PROVIDER_DECLARED_KEYS)
-            || !effective || typeof effective !== 'object' || Array.isArray(effective)
-            || !hasExactKeys(effective, PROVIDER_EFFECTIVE_KEYS)) return false;
-        const declaredRecord = declared as Record<string, unknown>;
-        const expectedDeclared = expected.declared as Record<string, unknown>;
-        if (PROVIDER_DECLARED_KEYS.some((key) => declaredRecord[key] !== expectedDeclared[key])) return false;
-
-        const effectiveRecord = effective as Record<string, unknown>;
-        if (effectiveRecord.runtimeObservation !== 'not_observed'
-            || effectiveRecord.venue !== null
-            || effectiveRecord.egress !== null) return false;
-        const local = expected.id === 'ollama';
-        if (!local) {
-            return effectiveRecord.lifecycle === 'not_applicable'
-                && effectiveRecord.credentialClass === null
-                && effectiveRecord.executionDisposition === 'execution_disabled';
-        }
-        const lifecycle = effectiveRecord.lifecycle;
-        const lifecycleObserved = lifecycle === 'available_unqualified'
-            || lifecycle === 'degraded'
-            || lifecycle === 'revoked';
-        const denied = lifecycle !== 'available_unqualified';
-        return (
-            lifecycleObserved
-            || lifecycle === 'missing'
-            || lifecycle === 'corrupt'
-            || lifecycle === 'unavailable'
-            || lifecycle === 'invalid'
-        )
-            && effectiveRecord.credentialClass === (lifecycleObserved ? 'local_model' : null)
-            && effectiveRecord.executionDisposition === (denied ? 'denied_by_contract' : 'not_observed');
+function matchesRecord(actual: unknown, expected: unknown): boolean {
+    if (actual === expected) return true;
+    if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object' || Array.isArray(actual) !== Array.isArray(expected)) return false;
+    const keys = Reflect.ownKeys(expected);
+    return Reflect.ownKeys(actual).length === keys.length && keys.every(key => {
+        const field = Object.getOwnPropertyDescriptor(actual, key);
+        return field && 'value' in field && matchesRecord(field.value, Reflect.get(expected, key));
     });
 }
 
-export function parseFabricSnapshotPair(
-    status: unknown,
-    observability: unknown,
-): Readonly<{
-    status: FabricStatusSnapshot;
-    observability: FabricObservabilitySnapshot;
+const disclosures = LOCAL_DISCLOSURE_STATES.map(providerDisclosureFor);
+const catalog = new Map<string, FabricStatusCapability>(FABRIC_STATUS_CAPABILITIES.map(entry => [entry.id, entry]));
+
+export function parseFabricSnapshotPair(status: unknown, observability: unknown): Readonly<{
+    status: FabricStatusSnapshot; observability: FabricObservabilitySnapshot;
 }> {
-    if (
-        !status
-        || typeof status !== 'object'
-        || !hasExactKeys(status, FABRIC_STATUS_KEYS)
-        || !('schemaVersion' in status)
-        || status.schemaVersion !== 'mediflow.ai.fabric-status.v1'
-        || !('contractVersion' in status)
-        || status.contractVersion !== FABRIC_SCHEMA_VERSION
-        || !('egressGateOpen' in status)
-        || typeof status.egressGateOpen !== 'boolean'
-        || !('readinessNote' in status)
-        || status.readinessNote !== 'available_unqualified'
-        || !('capabilities' in status)
-        || !Array.isArray(status.capabilities)
-        || !('providerDisclosure' in status)
-        || !observability
-        || typeof observability !== 'object'
-        || !('schemaVersion' in observability)
-        || observability.schemaVersion !== 'mediflow.ai.fabric-observability.v1'
-        || !('fallback' in observability)
-        || observability.fallback !== 'denied_by_contract'
-        || !('observations' in observability)
-        || !Array.isArray(observability.observations)
-    ) {
-        throw new Error('Snapshot Fabric non conforme al contratto atteso.');
-    }
-
-    if (!isCanonicalProviderDisclosure(status.providerDisclosure)) {
-        throw new Error('Disclosure provider Fabric non conforme.');
-    }
-
-    const capabilityIds = new Set<string>([
-        ...GENERATIVE_CAPABILITY_IDS,
-        ...DETERMINISTIC_CAPABILITY_IDS,
-    ]);
-    const venueIds = new Set<string>(FABRIC_VENUES);
-    const reasons = new Set<string>(VENUE_OBSERVATION_REASONS);
-
-    if (status.capabilities.some((capability) => {
-        if (
-            !capability
-            || typeof capability !== 'object'
-            || !('id' in capability)
-            || typeof capability.id !== 'string'
-            || !capabilityIds.has(capability.id)
-            || !hasExactKeys(capability, FABRIC_STATUS_CAPABILITY_KEYS)
-        ) return true;
-
-        const expected = FABRIC_CAPABILITY_DESCRIPTORS[capability.id as FabricCapabilityId];
-        const record = capability as Record<string, unknown>;
-        const expectedProfile = EGRESS_PROFILES[expected.egressProfileId];
-        const profile = record.egressProfile;
-        return record.class !== expected.class
-            || record.operation !== expected.operation
-            || record.review !== expected.review
-            || record.availabilityDisposition !== expected.availabilityDisposition
-            || !equalsStringArray(record.venues, expected.venues)
-            || record.killSwitch !== expected.killSwitch
-            || record.contractSchema !== expected.contractSchema
-            || !profile
-            || typeof profile !== 'object'
-            || Array.isArray(profile)
-            || !hasExactKeys(profile, FABRIC_STATUS_EGRESS_PROFILE_KEYS)
-            || !('id' in profile)
-            || profile.id !== expectedProfile.id
-            || !('version' in profile)
-            || profile.version !== expectedProfile.version
-            || !('egress' in profile)
-            || profile.egress !== expectedProfile.egress;
-    })) {
-        throw new Error('Registro delle funzioni Fabric non conforme.');
-    }
-    const observedCapabilityIds = status.capabilities.map((capability) => capability.id as string);
-    if (
-        observedCapabilityIds.length !== capabilityIds.size
-        || new Set(observedCapabilityIds).size !== capabilityIds.size
-        || observedCapabilityIds.some((id) => !capabilityIds.has(id))
-    ) {
-        throw new Error('Registro delle funzioni Fabric incompleto o duplicato.');
-    }
-
-    if (observability.observations.some((observation) => (
-        !observation
-        || typeof observation !== 'object'
-        || !('venue' in observation)
-        || typeof observation.venue !== 'string'
-        || !venueIds.has(observation.venue)
-        || !('reason' in observation)
-        || (observation.reason !== null && (typeof observation.reason !== 'string' || !reasons.has(observation.reason)))
-    ))) {
-        throw new Error('Osservazioni Fabric non conformi.');
-    }
-    const observedVenues = observability.observations.map((observation) => observation.venue as string);
-    if (
-        observedVenues.length !== venueIds.size
-        || new Set(observedVenues).size !== venueIds.size
-        || observedVenues.some((venue) => !venueIds.has(venue))
-    ) {
-        throw new Error('Osservazioni Fabric incomplete o duplicate.');
-    }
-
-    return Object.freeze({
-        status: status as FabricStatusSnapshot,
-        observability: observability as FabricObservabilitySnapshot,
+    const header = statusEnvelope.safeParse(status);
+    const routing = observationsEnvelope.safeParse(observability);
+    if (!header.success || !routing.success) throw new Error('Snapshot Fabric non conforme al contratto atteso.');
+    const providerDisclosure = disclosures.find(row => matchesRecord(header.data.providerDisclosure, row));
+    if (!providerDisclosure) throw new Error('Disclosure provider Fabric non conforme.');
+    const capabilities = header.data.capabilities.map(value => {
+        const entry = value && typeof value === 'object' && 'id' in value && typeof value.id === 'string' ? catalog.get(value.id) : undefined;
+        if (!entry || !matchesRecord(value, entry)) throw new Error('Registro delle funzioni Fabric non conforme.');
+        return entry;
     });
+    if (capabilities.length !== catalog.size || new Set(capabilities).size !== catalog.size) throw new Error('Registro delle funzioni Fabric incompleto o duplicato.');
+    try {
+        return Object.freeze({
+            status: Object.freeze({ ...header.data, capabilities: Object.freeze(capabilities), providerDisclosure }),
+            observability: buildObservabilitySnapshot(venueRows.parse(routing.data.observations)),
+        });
+    } catch (cause) { throw new Error('Osservazioni Fabric non conformi.', { cause }); }
 }

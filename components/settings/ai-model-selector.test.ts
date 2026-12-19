@@ -38,7 +38,7 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
     });
     const bundle = result.outputFiles.find(file => file.path.endsWith('.js'))!.text;
     const settings = new Map(Object.entries({ aiModelDefaultVersion: 'qwen35-default-v1' }));
-    let failSave = false; let reads = 0; let posts = 0; let pulls = 0;
+    let failSave = false; let reads = 0; let inventories = 0; let posts = 0; let pulls = 0;
     const browser = await chromium.launch(secureLaunch({ headless: true }));
     try {
         const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
@@ -68,6 +68,7 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
                 await route.fulfill({ json: settings.has(key) ? { key, value: settings.get(key) } : null }); return;
             }
             if (url.pathname === '/api/ai/models') {
+                inventories++;
                 await route.fulfill({ json: { models: [{ name: 'synthetic-local' }] } }); return;
             }
             if (url.pathname === '/api/ai/pull') { pulls++; await route.fulfill({ status: 403, json: {} }); return; }
@@ -87,6 +88,7 @@ test('salvataggio riuscito rilegge il passo 4 senza attivare; errore di salvatag
         await expect(page.getByRole('button', { name: 'Salva configurazione', exact: true })).toBeEnabled();
         const selector = page.getByTestId('ai-model-selector-clinical');
         await expect(selector.getByRole('status')).toHaveText('1 modello presente in Ollama.');
+        assert.equal(inventories, 1);
         await selector.getByRole('combobox').selectOption('synthetic-local');
         await page.getByTestId('ai-model-selector-reasoning').getByRole('combobox').selectOption('synthetic-local');
         await page.getByRole('button', { name: 'Verifica connessione', exact: true }).click();

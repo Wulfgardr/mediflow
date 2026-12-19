@@ -6,7 +6,8 @@ import {
 } from '@/lib/ai-insight-settings';
 import { renderDocumentEvidencePackContext } from '@/lib/domain/documents/document-evidence-pack';
 import { compareClinicalDatesDesc as compareDatesDesc, parseClinicalDate } from './clinical-date';
-import { parsePatientDatedRecords } from '@/lib/patient-structured-fields';
+import { readPatientDatedRecords } from '@/lib/patient-structured-fields';
+import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import { dedupeDocumentInsightsForContext } from '@/lib/domain/documents/document-insight-context';
 import { normalizeDocumentInput } from '@/lib/domain/documents/document-input-normalization';
 import {
@@ -574,7 +575,7 @@ export async function buildPatientInsightContext(
     options: PatientInsightContextBuildOptions = {},
 ): Promise<PatientInsightContextSnapshot> {
     const patient = await db.patients.get(patientId);
-    if (!patient) {
+    if (!patientId || patient?.id !== patientId) {
         return {
             prompt: '',
             sourceRefs: [],
@@ -586,39 +587,25 @@ export async function buildPatientInsightContext(
     }
 
     const age = patientAgeLabel(patient) ?? 'N/A';
-    const allDiagnoses = parsePatientDatedRecords<Diagnosis>(patient.diagnoses)
+    const readableDiagnoses = readPatientDatedRecords<Diagnosis>(patient.diagnoses);
+    const allDiagnoses = (readableDiagnoses ?? [])
         .sort((left, right) => compareDatesDesc(left.date, right.date));
     const diagnoses = allDiagnoses.slice(0, MAX_DIAGNOSES);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const allEntries = await db.entries.filter((entry: any) => entry.patientId === patient.id).toArray();
-    const activeEntries = allEntries
-        .filter((entry) => !entry.deletedAt && entry.content?.trim())
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .sort((left: any, right: any) => compareDatesDesc(left.date, right.date));
-
-    const therapies = await db.therapies
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((therapy: any) => therapy.patientId === patient.id && therapy.status === 'active')
-        .toArray();
+    const scope = { patientId: patient.id };
+    const read = { rejectAuthUnavailable: true };
+    const [allEntries, therapies, observations, checkups, attachments] = await Promise.all([
+        db.entries.query(scope).filter(entry => entry.patientId === patient.id).toArray(read),
+        db.therapies.query(scope).filter(therapy => therapy.patientId === patient.id && therapy.status === 'active').toArray(read),
+        db.observations.query(scope).filter(observation => observation.patientId === patient.id).toArray(read),
+        db.checkups.query(scope).filter(checkup => checkup.patientId === patient.id && checkup.status !== 'completed' && checkup.status !== 'cancelled').toArray(read),
+        db.attachments.query({ ...scope, metadataOnly: !options.recoverAttachmentText }).filter(attachment => attachment.patientId === patient.id).toArray(read),
+    ]);
+    const activeEntries = allEntries.filter(entry => !entry.deletedAt && entry.content?.trim())
+        .sort((left, right) => compareDatesDesc(left.date, right.date));
     therapies.sort((left, right) => compareDatesDesc(left.startDate, right.startDate));
-
-    const observations = await db.observations
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((observation: any) => observation.patientId === patient.id)
-        .toArray();
     observations.sort((left, right) => compareDatesDesc(left.observedAt, right.observedAt));
-
-    const checkups = await db.checkups
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((checkup: any) => checkup.patientId === patient.id && checkup.status !== 'completed' && checkup.status !== 'cancelled')
-        .toArray();
     checkups.sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
-
-    const attachments = await db.attachments
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((attachment: any) => attachment.patientId === patient.id)
-        .toArray();
     attachments.sort((left, right) => compareDatesDesc(left.createdAt, right.createdAt));
     const evidenceQueue = buildEvidenceQueue({
         patientId: patient.id,
@@ -646,7 +633,8 @@ export async function buildPatientInsightContext(
         })),
     });
 
-    const parsedArchiveInsights = parsePatientDatedRecords<DocumentInsight>(patient.documentInsights)
+    const readableArchiveInsights = readPatientDatedRecords<DocumentInsight>(patient.documentInsights);
+    const parsedArchiveInsights = (readableArchiveInsights ?? [])
         .sort((left, right) => compareDatesDesc(left.date, right.date));
     const dedupedArchiveInsights = dedupeDocumentInsightsForContext(parsedArchiveInsights);
     const recoverAttachmentText = options.recoverAttachmentText ?? defaultRecoverAttachmentText;
@@ -697,6 +685,8 @@ export async function buildPatientInsightContext(
             }),
     );
     const limitations: string[] = [];
+    if (!readableDiagnoses) limitations.push(UNREADABLE_LIST_SUMMARY.diagnoses);
+    if (!readableArchiveInsights) limitations.push(UNREADABLE_LIST_SUMMARY.documentInsights);
     const recoveredAttachmentCount = attachmentCandidates.filter((candidate) => candidate.recoveredDirectText).length;
     const omittedLowSignalAttachmentCount = attachmentCandidates.filter((candidate) => candidate.omittedLowSignalSummary).length;
 
@@ -773,12 +763,12 @@ export async function buildPatientInsightContext(
         allowNarrativeNotes ? `- Note scheda: ${compactText(patientNotes, 220)}` : '',
     ].filter(Boolean);
 
-    const diagnosisLines = diagnoses
+    const diagnosisLines = readableDiagnoses ? diagnoses
         .map((diagnosis) => {
             const when = formatDate(diagnosis.date);
             const detail = `${diagnosis.system || 'ICD'} ${diagnosis.code}: ${compactText(diagnosis.description, 140)}`;
             return `- ${when ? `${detail} (registrata il ${when})` : detail}`;
-        });
+        }) : [`- ${UNREADABLE_LIST_SUMMARY.diagnoses} [DATI-INCOMPLETI]`];
 
     const therapyLines = therapies
         .slice(0, MAX_THERAPIES)
@@ -908,7 +898,7 @@ export async function buildPatientInsightContext(
         renderSourceRefs(diaryRefs.refs) || 'Nessuna nota recente.',
         '',
         '[DOCUMENTI RECENTI]',
-        renderSourceRefs(documentRefs.refs) || 'Nessun documento analizzato.',
+        renderSourceRefs(documentRefs.refs) || (readableArchiveInsights ? 'Nessun documento analizzato.' : `${UNREADABLE_LIST_SUMMARY.documentInsights} [DATI-INCOMPLETI]`),
         '--- FINE CONTESTO ---',
         'Usa solo queste informazioni per rispondere alla richiesta dell\'utente.',
     ].join('\n');

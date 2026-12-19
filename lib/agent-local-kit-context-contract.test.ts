@@ -94,6 +94,7 @@ test('buildAgentPatientContextPayload keeps the source tax code outside the kit 
         },
     ];
     const therapies: Therapy[] = [
+        { id: 'pending', patientId: patient.id, drugName: 'Sintetico', dosage: 'Da chiarire', status: 'unverified', startDate: null, createdAt: now },
         { id: 't1', patientId: patient.id, drugName: 'Bisoprololo 2.5 mg', dosage: '1 cp/die', status: 'suspended', startDate: new Date('2025-01-01T00:00:00Z'), createdAt: now },
         { id: 't2', patientId: patient.id, drugName: 'Ramipril 5 mg', activePrinciple: 'ramipril', dosage: '1 cp al mattino', status: 'active', startDate: now, createdAt: now },
     ];
@@ -122,6 +123,7 @@ test('buildAgentPatientContextPayload keeps the source tax code outside the kit 
     }
     assert.deepEqual(payload.patient, { isAdi: true });
     assert.equal(payload.therapies[0]?.drugName, 'Ramipril 5 mg');
+    assert.deepEqual(payload.therapies.map(item => item.status), ['active', 'suspended']);
     assert.equal(payload.recentNotes.length, 1);
     assert.equal(payload.recentNotes[0]?.text.includes('<p>'), false);
     assert.equal(payload.recentNotes[0]?.text.includes('benessere,'), true);

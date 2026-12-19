@@ -20,6 +20,7 @@
     ]
   },
   "classifications": {
+    "read-proof-admission": "WUL-1006: read-only lookup of the stored envelopes of the row a write names, compared with the client read proof before any write. No writer and no key access.",
     "local-diary-revisions": "ADR0183: read-only diary history through the existing SQLite authority. Generation, patient, note and paired scope share one read transaction.",
     "device-pairing-host": "ADR0048: one-time device offers use the existing admitted SQLite handle for bounded offer state and transactional audit. Redemption composes the canonical pairing writer without a separate connection or clinical authority.",
     "legacy-node-http": "Existing Web/local/paired HTTP adapters importing the current Node SQL authority; not migrated by WUL-576.",
@@ -644,116 +645,6 @@
       "classification": "legacy-node-http"
     },
     {
-      "file": "app/api/v1/exemptions/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/checkups/[checkupId]/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/checkups/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/entries/[entryId]/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/entries/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/observations/[observationId]/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/observations/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/therapies/[therapyId]/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/[id]/therapies/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
-      "file": "app/api/v1/patients/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
       "file": "lib/ai-providers/fabric/document-synthesis-production-operation.ts",
       "target": "lib/db-server.ts",
       "capability": "server:lib/db-server.ts",
@@ -886,6 +777,17 @@
       ],
       "count": 1,
       "classification": "legacy-node-service"
+    },
+    {
+      "file": "lib/locked-field-read-proof.ts",
+      "target": "lib/db-server.ts",
+      "capability": "server:lib/db-server.ts",
+      "form": "import",
+      "symbols": [
+        "dbServer"
+      ],
+      "count": 1,
+      "classification": "read-proof-admission"
     },
     {
       "file": "lib/attachment-content-cas-route.ts",
@@ -2209,7 +2111,7 @@
       "file": "scripts/stage-headless-runtime.mjs",
       "kind": "require-base",
       "expression": "createRequire(path.join(layout.web, 'package.json'))",
-      "sourceSha256": "fecea72a456b57d97edb12a40d1ea951d92f7801491d823c7564843470314cf4",
+      "sourceSha256": "236112b83ee7122ecb4b7430b58245a73a1a67941752bfbcb49207b984391020",
       "count": 1,
       "reason": "Staging resolves only the shared better-sqlite3 dependency in the selected Web payload and enforces its physical package confinement. This exact source digest is required."
     },
@@ -2217,7 +2119,7 @@
       "file": "scripts/stage-headless-runtime.mjs",
       "kind": "require-base",
       "expression": "createRequire(path.join(ROOT, 'package.json'))",
-      "sourceSha256": "fecea72a456b57d97edb12a40d1ea951d92f7801491d823c7564843470314cf4",
+      "sourceSha256": "236112b83ee7122ecb4b7430b58245a73a1a67941752bfbcb49207b984391020",
       "count": 1,
       "reason": "Build-only closure tracing resolves the installed Next tracer and TypeScript from the repository package root. This exact source digest is required."
     },
@@ -2249,7 +2151,7 @@
       "file": "scripts/stage-headless-runtime.mjs",
       "kind": "dynamic",
       "expression": "import(pathToFileURL(launcher).href)",
-      "sourceSha256": "fecea72a456b57d97edb12a40d1ea951d92f7801491d823c7564843470314cf4",
+      "sourceSha256": "236112b83ee7122ecb4b7430b58245a73a1a67941752bfbcb49207b984391020",
       "count": 1,
       "reason": "Existing staging verifier imports the generated launcher from its selected runtime payload. This exact source digest is required."
     },

@@ -10,7 +10,9 @@ export function buildFhirExportBlockingToast(
         return { tone: 'error', title: 'Esportazione bloccata', description: 'Una terapia ha un periodo da verificare.' };
     }
     if (error.category !== 'scale') {
-        const description = error.category === 'diagnosis'
+        const description = error.code === 'UNREADABLE_DIAGNOSES'
+            ? 'Le diagnosi della scheda non sono leggibili con la chiave di questa sessione.'
+            : error.category === 'diagnosis'
             ? 'Una diagnosi è priva di una data di registrazione valida.'
             : error.code === 'INVALID_ENCOUNTER_PAIR'
                 ? 'Il luogo registrato è assente o incompatibile con il tipo di incontro.'

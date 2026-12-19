@@ -7,10 +7,10 @@ import {
     type AiRolloutGuardPayload,
 } from './ai-rollout-model-guard.ts';
 
-test('collectAiRolloutModelGuards reports hold verdict for selected challenger model', () => {
+test('collectAiRolloutModelGuards reports hold verdict for the selected model', () => {
     const payload: AiRolloutGuardPayload = {
         lanes: [{
-            lane: 'generative_challenger',
+            lane: 'clinical_entities',
             available: true,
             report: {
                 status: 'hold',
@@ -29,7 +29,7 @@ test('collectAiRolloutModelGuards reports hold verdict for selected challenger m
     assert.equal(guards[0]?.model, 'gemma4:e4b');
     assert.equal(guards[0]?.status, 'hold');
     assert.deepEqual(guards[0]?.roles, ['Radiologo & Clinico']);
-    assert.deepEqual(guards[0]?.lanes, ['Generative Challenger']);
+    assert.deepEqual(guards[0]?.lanes, ['Clinical Entities']);
     assert.match(guards[0]?.blockerMessages.join(' | ') || '', /therapyStateRecall 0.7 < 0.95/);
 });
 
@@ -37,12 +37,12 @@ test('collectAiRolloutModelGuards aggregates roles and promotes rollback-require
     const payload: AiRolloutGuardPayload = {
         lanes: [
             {
-                lane: 'generative_challenger',
+                lane: 'clinical_entities',
                 available: true,
                 report: {
                     status: 'hold',
                     selectedModel: 'gemma4:e4b',
-                    blockers: [{ message: 'Challenger still under review.' }],
+                    blockers: [{ message: 'Clinical entities still under review.' }],
                 },
             },
             {
@@ -65,7 +65,7 @@ test('collectAiRolloutModelGuards aggregates roles and promotes rollback-require
     assert.equal(guards.length, 1);
     assert.equal(guards[0]?.status, 'rollback-required');
     assert.deepEqual(guards[0]?.roles, ['Radiologo & Clinico', 'Internista (Reasoning)']);
-    assert.deepEqual(guards[0]?.lanes, ['Generative Challenger', 'Smart Import']);
+    assert.deepEqual(guards[0]?.lanes, ['Clinical Entities', 'Smart Import']);
     assert.equal(guards[0]?.blockerMessages.length, 2);
 });
 

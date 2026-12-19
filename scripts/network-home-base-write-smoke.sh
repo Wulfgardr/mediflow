@@ -97,16 +97,16 @@ echo "Starting Next.js dev server for network home-base write smoke..."
 node "$ROOT_DIR/node_modules/next/dist/bin/next" dev "$WORKSPACE_DIR" --webpack --hostname "$HOST" --port "$PORT" >"$DEV_LOG" 2>&1 &
 DEV_PID=$!
 
-echo "Waiting for $BASE_URL/api/v1/ambulatories ..."
+echo "Waiting for $BASE_URL/api/system/network-overview ..."
 for _ in {1..120}; do
-  if curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/v1/ambulatories" >/dev/null 2>&1; then
+  if curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/system/network-overview" >/dev/null 2>&1; then
     echo "Server is ready."
     break
   fi
   sleep 1
 done
 
-if ! curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/v1/ambulatories" >/dev/null 2>&1; then
+if ! curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/system/network-overview" >/dev/null 2>&1; then
   echo "Server did not become ready in time."
   echo "Check log: $DEV_LOG"
   exit 1

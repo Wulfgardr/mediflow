@@ -111,28 +111,6 @@ type ValidationArtifact = {
     promotionReady?: boolean;
 };
 
-type ParliamentCandidate = {
-    id: string;
-    label: string;
-    runtimeModel: string | null;
-    verdict: string;
-    contractChamber: {
-        available: boolean;
-        passed: boolean;
-        reasons: string[];
-    };
-    smartImportChamber: {
-        available: boolean;
-        passed: boolean;
-        reasons: string[];
-    };
-};
-
-type ParliamentReport = {
-    generatedAt?: string;
-    candidates?: ParliamentCandidate[];
-};
-
 type EvaluateOptions = {
     lane: RolloutLane;
     reportPath: string;
@@ -215,8 +193,7 @@ function isAllowedLane(value: string | null): value is RolloutLane {
     return value === 'patient_insight'
         || value === 'smart_import'
         || value === 'redaction'
-        || value === 'clinical_entities'
-        || value === 'generative_challenger';
+        || value === 'clinical_entities';
 }
 
 function isAllowedCurrentState(value: string): value is RolloutCurrentState {
@@ -641,91 +618,6 @@ function evaluateValidationArtifact(
     };
 }
 
-function evaluateGenerativeChallenger(report: ParliamentReport, requestedModel: string | null | undefined) {
-    const blockers: Blocker[] = [];
-    const warnings: Warning[] = [];
-    const candidates = report.candidates || [];
-    const selectedCandidate = requestedModel
-        ? candidates.find((candidate) => candidate.runtimeModel === requestedModel || candidate.id === requestedModel) || null
-        : null;
-
-    if (!requestedModel) {
-        blockers.push({
-            scope: 'report',
-            id: 'model-required',
-            message: 'Generative challenger readiness requires `--model` to identify the candidate inside the parliament report.',
-        });
-    } else if (!selectedCandidate) {
-        blockers.push({
-            scope: 'report',
-            id: 'missing-requested-model',
-            message: `No parliament candidate matches \`${requestedModel}\`.`,
-        });
-    }
-
-    if (!selectedCandidate) {
-        return {
-            selectedModel: requestedModel || null,
-            reportGeneratedAt: typeof report.generatedAt === 'string' ? report.generatedAt : null,
-            blockers,
-            warnings,
-        };
-    }
-
-    if (!selectedCandidate.contractChamber.available) {
-        blockers.push({
-            scope: 'report',
-            id: 'contract-chamber-missing',
-            message: 'Shared-contract chamber is not available for this candidate.',
-        });
-    }
-    if (!selectedCandidate.smartImportChamber.available) {
-        blockers.push({
-            scope: 'report',
-            id: 'smart-import-chamber-missing',
-            message: 'Smart Import chamber is not available for this candidate.',
-        });
-    }
-    if (!selectedCandidate.contractChamber.passed) {
-        for (const reason of selectedCandidate.contractChamber.reasons) {
-            blockers.push({
-                scope: 'metric',
-                id: 'contract-chamber',
-                message: reason,
-            });
-        }
-    }
-    if (!selectedCandidate.smartImportChamber.passed) {
-        for (const reason of selectedCandidate.smartImportChamber.reasons) {
-            blockers.push({
-                scope: 'metric',
-                id: 'smart-import-chamber',
-                message: reason,
-            });
-        }
-    }
-
-    if (selectedCandidate.verdict === 'missing_runtime' || selectedCandidate.verdict === 'blocked' || selectedCandidate.verdict === 'lane_pending') {
-        blockers.push({
-            scope: 'report',
-            id: 'candidate-verdict',
-            message: `Candidate verdict is \`${selectedCandidate.verdict}\`, so it is not rollout-ready.`,
-        });
-    } else if (selectedCandidate.verdict === 'prune_redundant') {
-        warnings.push({
-            id: 'redundant-candidate',
-            message: 'Candidate passes chambers but is currently classified as redundant in parliament retention.',
-        });
-    }
-
-    return {
-        selectedModel: selectedCandidate.runtimeModel,
-        reportGeneratedAt: typeof report.generatedAt === 'string' ? report.generatedAt : null,
-        blockers,
-        warnings,
-    };
-}
-
 export function evaluateRolloutReadiness(options: EvaluateOptions): RolloutReadinessReport {
     const owner = options.owner?.trim() || null;
     const blockers: Blocker[] = [];
@@ -773,14 +665,8 @@ export function evaluateRolloutReadiness(options: EvaluateOptions): RolloutReadi
         reportGeneratedAt = result.reportGeneratedAt;
         blockers.push(...result.blockers);
         warnings = warnings.concat(result.warnings);
-    } else if (options.lane === 'clinical_entities') {
-        const result = evaluateValidationArtifact(options.report as ValidationArtifact, 'promotionReady', 'Promotion-readiness');
-        selectedModel = result.selectedModel;
-        reportGeneratedAt = result.reportGeneratedAt;
-        blockers.push(...result.blockers);
-        warnings = warnings.concat(result.warnings);
     } else {
-        const result = evaluateGenerativeChallenger(options.report as ParliamentReport, options.model);
+        const result = evaluateValidationArtifact(options.report as ValidationArtifact, 'promotionReady', 'Promotion-readiness');
         selectedModel = result.selectedModel;
         reportGeneratedAt = result.reportGeneratedAt;
         blockers.push(...result.blockers);
@@ -870,7 +756,7 @@ export function buildRolloutReadinessMarkdown(report: RolloutReadinessReport) {
 async function main() {
     const args = parseArgs(process.argv);
     if (!isAllowedLane(args.lane)) {
-        throw new Error('Passa `--lane` con uno di: patient_insight, smart_import, redaction, clinical_entities, generative_challenger.');
+        throw new Error('Passa `--lane` con uno di: patient_insight, smart_import, redaction, clinical_entities.');
     }
     if (!args.report) {
         throw new Error('Passa `--report <path>` con un artifact JSON gia prodotto.');

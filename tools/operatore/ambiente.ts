@@ -2,12 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-export type AmbienteOperatore = Readonly<{
-    origin: string;
-    richiestaPrefisso: string;
-    richieste(): number;
-}>;
-
 class MemoriaStorage {
     protected valori = new Map<string, string>();
     get length() { return this.valori.size; }
@@ -27,7 +21,7 @@ class FileStorage extends MemoriaStorage {
             for (const [key, value] of Object.entries(letto)) if (typeof value === 'string') this.valori.set(key, value);
         } catch { this.valori.clear(); }
     }
-    protected salva() {
+    protected override salva() {
         mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
         const temporaneo = `${this.file}.${process.pid}.tmp`;
         writeFileSync(temporaneo, JSON.stringify(Object.fromEntries(this.valori)), { mode: 0o600 });
@@ -71,7 +65,7 @@ export function gestoRiservato(method: string, pathname: string): string | null 
  * eventi, `location` sull'origine loopback, storage e `fetch` same-origin con i cookie della
  * sessione. Ogni richiesta porta `x-request-id` con il prefisso dell'operatore, che l'audit registra.
  */
-export function installaAmbienteOperatore(options: { origin: string; storageFile: string | null }): AmbienteOperatore {
+export function installaAmbienteOperatore(options: { origin: string; storageFile: string | null }) {
     const origin = new URL(options.origin).origin;
     const host = new URL(origin).hostname;
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) throw new Error('L’operatore lavora solo sul loopback.');
@@ -79,6 +73,7 @@ export function installaAmbienteOperatore(options: { origin: string; storageFile
     const cookies = new Map<string, { value: string; httpOnly: boolean }>();
     const prefisso = `mfop-${randomUUID().slice(0, 8)}`;
     let contatore = 0;
+    let sedeLettura = '';
     const nativo = globalThis.fetch.bind(globalThis);
 
     const fetchOperatore: typeof fetch = async (input, init) => {
@@ -88,7 +83,9 @@ export function installaAmbienteOperatore(options: { origin: string; storageFile
         const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
         const riservato = gestoRiservato(method, url.pathname);
         if (riservato) throw new GestoRiservatoAlMedico(riservato);
-        if (cookies.size) headers.set('cookie', [...cookies].map(([name, cookie]) => `${name}=${cookie.value}`).join('; '));
+        const inviati = new Map(cookies);
+        if (sedeLettura && method === 'GET' && url.pathname === '/api/patients') inviati.set('ambulatory_id', { value: encodeURIComponent(sedeLettura), httpOnly: false });
+        if (inviati.size) headers.set('cookie', [...inviati].map(([name, cookie]) => `${name}=${cookie.value}`).join('; '));
         headers.set('sec-fetch-site', 'same-origin');
         if (method !== 'GET' && method !== 'HEAD') headers.set('origin', origin);
         headers.set('x-request-id', `${prefisso}-${++contatore}`);
@@ -125,5 +122,5 @@ export function installaAmbienteOperatore(options: { origin: string; storageFile
         },
     });
     Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'MediFlow-Operatore', onLine: true }, configurable: true });
-    return { origin, richiestaPrefisso: prefisso, richieste: () => contatore };
+    return { origin, fissaSede(id: string) { sedeLettura = id; }, richiestaPrefisso: prefisso, richieste: () => contatore };
 }

@@ -108,8 +108,8 @@ export async function executeSissAdapterRequest(
     input: SissAdapterRequest,
     deps: SissAdapterDeps,
 ): Promise<SissAdapterResult> {
-    const action = normalizeAction(input.action);
     const correlationId = normalizeCorrelationId(input.correlationId, deps.createCorrelationId ?? createSissCorrelationId);
+    const action = normalizeAction(input.action, correlationId);
     const fiscalCode = normalizeFiscalCode(input.fiscalCode);
     const maxAttempts = normalizeAttempts(input.maxAttempts);
     const sleep = deps.sleep ?? defaultSleep;
@@ -239,8 +239,15 @@ export function buildSissAuditMetadata(input: {
     });
 }
 
-function normalizeAction(value: SissAction): SissAction {
-    return SISS_ACTIONS.includes(value) ? value : 'prescription.create';
+function normalizeAction(value: SissAction, correlationId: string): SissAction {
+    if (SISS_ACTIONS.includes(value)) return value;
+    throw new SissAdapterError(defaultSissErrorMessage('SISS_INVALID_INPUT'), {
+        code: 'SISS_INVALID_INPUT',
+        retryable: false,
+        correlationId,
+        attempts: 0,
+        auditMetadata: null,
+    });
 }
 
 function normalizeCorrelationId(value: string | null | undefined, createCorrelationId: () => string): string {

@@ -15,7 +15,7 @@ final class SettingsAccessModel: ObservableObject {
         if workspaceModel.connectionState == .pairedOnline {
             return "Accedi con il PIN operatore per sbloccare la cifratura prima di modificare l'accesso."
         }
-        return "Collega l'home-base e accedi con il PIN operatore per gestire l'accesso."
+        return "Collega il computer e accedi con il PIN operatore per gestire l'accesso."
     }
 
     func changePin(
@@ -90,7 +90,7 @@ final class SettingsProfileModel: ObservableObject {
             requestGeneration &+= 1
             isWorking = false
             requiresRead = true
-            message = "Operazione non confermata. La bozza è conservata. Rileggi il profilo prima di salvare."
+            message = "Operazione non confermata. La bozza è conservata. Usa «Ricarica salvato» prima di salvare."
         }
     }
 
@@ -125,7 +125,7 @@ final class SettingsProfileModel: ObservableObject {
             }
             requiresRead = false
             profileUpdated(profile, connection.accountIdentity)
-            message = initial ? nil : "Profilo riletto. Confronta i valori salvati con la tua bozza prima di salvare."
+            message = initial ? nil : "Profilo ricaricato. Confronta i valori salvati con la tua bozza prima di salvare."
         } catch {
             guard isCurrent(connection, generation) else { return }
             await present(error)
@@ -169,7 +169,7 @@ final class SettingsProfileModel: ObservableObject {
                 do {
                     try validate(profile, userId: identity.userId)
                     currentProfile = profile
-                    message = "Il profilo è cambiato su un altro dispositivo. La tua bozza è conservata. Rileggi e confronta i valori prima di salvare."
+                    message = "Il profilo è cambiato su un altro dispositivo. La tua bozza è conservata. Usa «Ricarica salvato» e confronta i valori prima di salvare."
                 } catch { await present(error) }
             } else { await present(error) }
         }
@@ -197,7 +197,7 @@ final class SettingsProfileModel: ObservableObject {
             await sessionExpired()
             return
         }
-        message = "Operazione non confermata. La bozza è conservata. Verifica l’accesso e rileggi il profilo prima di riprovare."
+        message = "Operazione non confermata. La bozza è conservata. Verifica l’accesso e usa «Ricarica salvato» prima di riprovare."
     }
 }
 
@@ -225,7 +225,7 @@ final class SettingsAmbulatoriesModel: ObservableObject {
 
     func load() async {
         guard let connection = connectionProvider()?.readRequest else {
-            state = .unavailable("Collega l'home-base e accedi con il PIN operatore per gestire gli ambulatori.")
+            state = .unavailable("Collega il computer e accedi con il PIN operatore per gestire gli ambulatori.")
             return
         }
         state = .loading
@@ -344,7 +344,7 @@ final class SettingsAmbulatoriesModel: ObservableObject {
         }
         guard isConflict else { return false }
         await load()
-        message = "I dati sono cambiati sull'home-base. La lista è stata aggiornata."
+        message = "I dati sono cambiati sul computer. La lista è stata aggiornata."
         return true
     }
 
@@ -388,7 +388,7 @@ final class SettingsAiFunctionsModel: ObservableObject {
     func load() async {
         guard let connection = connectionProvider()?.readRequest else {
             runtime = nil
-            state = .unavailable("Collega l'home-base e accedi con il PIN operatore per consultare le funzioni IA.")
+            state = .unavailable("Collega il computer e accedi con il PIN operatore per consultare le funzioni IA.")
             return
         }
 
@@ -663,17 +663,19 @@ struct SettingsWorkspaceView: View {
                 Task { await profileModel.save(identity: workspaceModel.operatorIdentity) }
             }
             .disabled(profileModel.isWorking || profileModel.requiresRead)
-            Button("Rileggi profilo mantenendo la bozza") {
-                Task { await profileModel.read(identity: workspaceModel.operatorIdentity) }
+            if profileModel.requiresRead {
+                Button("Ricarica salvato") {
+                    Task { await profileModel.read(identity: workspaceModel.operatorIdentity) }
+                }
+                .disabled(profileModel.isWorking)
             }
-            .disabled(profileModel.isWorking)
             if let current = profileModel.currentProfile, profileModel.message != nil {
                 Text("Valori salvati: \(current.displayName ?? "Nome medico vuoto") · \(current.ambulatoryName ?? "Nome ambulatorio vuoto")")
                     .font(.callout).foregroundStyle(.secondary)
             }
             if let message = profileModel.message { settingsMessage(message) }
         } else {
-            settingsMessage("Collega l'home-base e accedi con il PIN operatore per aggiornare il profilo.")
+            settingsMessage("Collega il computer e accedi con il PIN operatore per aggiornare il profilo.")
         }
     }
 

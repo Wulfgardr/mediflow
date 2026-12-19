@@ -6,7 +6,7 @@
  * official regional web applications currently reachable from MediFlow. It does
  * not implement a certified SISS backend integration.
  */
-import { SISS_URLS } from './siss-urls';
+import { SISS_ACTION_URLS } from './siss-urls';
 import { copyToClipboard } from './clipboard';
 
 // --- Open SISS Prescrizione ---
@@ -58,13 +58,12 @@ function navigateSissPortalWindow(popupWindow: Window, handoffUrl: string): bool
     }
 }
 
-const SISS_PORTAL_HOSTS: ReadonlySet<string> = new Set(Object.values(SISS_URLS).map((url) => new URL(url).hostname));
+const SISS_HANDOFF_URLS: ReadonlySet<string> = new Set(Object.values(SISS_ACTION_URLS).map((url) => new URL(url).href));
 
-/** The popup shares the MediFlow origin until it navigates: only an https page of the regional portal may load there. */
 export function isAllowedSissHandoffUrl(handoffUrl: string): boolean {
     try {
         const url = new URL(handoffUrl.trim());
-        return url.protocol === 'https:' && !url.username && !url.password && SISS_PORTAL_HOSTS.has(url.hostname);
+        return url.protocol === 'https:' && !url.username && !url.password && SISS_HANDOFF_URLS.has(url.href);
     } catch {
         return false;
     }
@@ -125,27 +124,13 @@ export async function completeSissPortalHandoff(input: SissPortalHandoffInput): 
         return {
             success: false,
             opened,
-            message: `Portale SISS aperto, ma non sono riuscito a copiare il CF. Copia manualmente: ${normalizedText}`,
+            message: 'Portale SISS aperto, ma copia negli appunti non riuscita. Copia il codice fiscale dall’intestazione della scheda.',
         };
     }
 
     return {
         success: true,
         opened,
-        message: input.successMessage ?? `CF "${normalizedText}" copiato! Incollalo nel modulo SISS (Cmd+V).`,
+        message: input.successMessage ?? 'Codice fiscale copiato negli appunti: incolla con ⌘V nel portale regionale.',
     };
-}
-
-/**
- * Opens the official Prescrittivo Regionale (PRREG) web application and copies
- * the patient's CF to clipboard.
- * @param codiceFiscale - The patient's Codice Fiscale
- * @returns Result object with success status and user-friendly message
- */
-export async function openSissPrescrizione(codiceFiscale: string): Promise<OpenSissResult> {
-    return await completeSissPortalHandoff({
-        handoffUrl: SISS_URLS.PRESCRITTIVO_REGIONALE,
-        clipboardText: codiceFiscale,
-        successMessage: `CF "${codiceFiscale.trim().toUpperCase()}" copiato! Incollalo nel Prescrittivo Regionale (PRREG) (Cmd+V).`,
-    });
 }

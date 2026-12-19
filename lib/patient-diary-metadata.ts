@@ -1,5 +1,4 @@
-import { format } from 'date-fns';
-import { it } from 'date-fns/locale';
+import { formatCalendarDate } from './calendar-format';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from './locked-field-guard';
 
 type DiaryMetadata = { state: 'absent' | 'unreadable'; value?: undefined }
@@ -97,6 +96,6 @@ export function patientDiaryRegistration(entry: { recordedBy?: string | null; cr
     const name = author && !isEncryptedFieldValue(author) && !isLockedDataPlaceholder(author) ? ` da ${author}` : '';
     const createdAt = entry.createdAt ? new Date(entry.createdAt) : null;
     const timestamp = createdAt && Number.isFinite(createdAt.getTime())
-        ? ` il ${format(createdAt, 'dd MMMM yyyy', { locale: it })} alle ${format(createdAt, 'HH:mm', { locale: it })}` : '';
+        ? ` il ${formatCalendarDate(createdAt, 'dd MMMM yyyy')} alle ${formatCalendarDate(createdAt, 'HH:mm')}` : '';
     return `Registrata${name}${timestamp}`;
 }

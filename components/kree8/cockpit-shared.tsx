@@ -1,3 +1,4 @@
+import PrivacyBlur from '@/components/privacy-blur';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import type * as React from 'react';
@@ -51,8 +52,6 @@ export type AreaId =
 
 /* WUL-UIUX: id validi per il deep-link ?area= letto da app/page.tsx. */
 export const AREA_ID_VALUES: AreaId[] = ['turno', 'incarico', 'scheda', 'diario', 'revisione', 'repertori', 'handoff', 'governance'];
-type DocDecision = 'pending' | 'apply' | 'note' | 'ignore';
-type StageId = 'identity' | 'consent' | 'handoff' | 'outcome';
 type StatusFilter = AgendaFilter;
 type InboxScope = 'ambulatorio' | 'network' | 'tutti';
 type HandoffFeedback = {
@@ -110,11 +109,7 @@ type Kree8AgendaClientState = {
   hasSnapshot?: boolean;
   canRefresh?: boolean;
   patientsUnavailable?: boolean;
-  /* WUL-UIUX: conteggio degli appuntamenti di oggi sull'intero set, non
-     limitato alle max 6 righe mostrate. */
   todayCount?: number;
-  /* WUL-UIUX: totale dei passaggi pianificati (oggi + futuri) prima dello
-     slice(0,6), cosi la testata non dichiara solo le righe visibili. */
   plannedCount?: number;
 };
 
@@ -201,18 +196,6 @@ type Kree8DiaryClientState = {
   patientsUnavailable?: boolean;
 };
 
-type Kree8DecisionCard = {
-  title: string;
-  body: string;
-  pill: string;
-  pillVariant: PillVariant;
-  action: string;
-  /* every rendered decision CTA must resolve to an explicit area;
-     patient-bound actions may also switch context before navigation. */
-  target: AreaId;
-  patientId?: string;
-};
-
 const AREAS: { id: AreaId; label: string; icon: typeof Inbox; meta?: string }[] = [
   { id: 'turno', label: 'Agenda', icon: CalendarClock },
   { id: 'incarico', label: 'Pazienti', icon: Inbox },
@@ -236,21 +219,10 @@ function railAreaIsSelected(navArea: AreaId, currentArea: AreaId): boolean {
 
 const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: 'Tutti' },
-  { id: 'urgent', label: 'Urgenti' },
-  { id: 'ai', label: 'Proposti' },
-  { id: 'manual', label: 'Inseriti a mano' },
+  { id: 'overdue', label: 'Scaduti' },
+  { id: 'today', label: 'Oggi' },
+  { id: 'upcoming', label: 'Prossimi' },
 ];
-
-const STAGES: { id: StageId; index: number; label: string; title: string }[] = [
-  { id: 'identity', index: 1, label: 'Passo 1', title: 'Identità & ruolo' },
-  { id: 'consent', index: 2, label: 'Passo 2', title: 'Consenso assistito' },
-  { id: 'handoff', index: 3, label: 'Passo 3', title: 'Portale ufficiale' },
-  { id: 'outcome', index: 4, label: 'Passo 4', title: 'Esito registrato' },
-];
-
-const STAGE_ORDER: StageId[] = ['identity', 'consent', 'handoff', 'outcome'];
-
-type FieldKind = 'structured' | 'note' | 'blocked';
 
 type Kree8CatalogFreshness = 'fresh' | 'ok' | 'stale' | 'broken' | 'off';
 
@@ -270,163 +242,6 @@ type Kree8CatalogClientState = {
   status: Kree8CatalogStatus;
   rows: Kree8CatalogRow[];
   indexedCount: number;
-};
-
-const REVIEW_AGENDA: Kree8AgendaRow[] = [
-  {
-    id: 'review-agenda-0830',
-    time: '08:30',
-    title: 'Visita ambulatoriale · paziente AB-2026-014',
-    sub: 'Controllo cronicità',
-    pill: 'success',
-    pillLabel: 'Confermata',
-    filterCategory: 'manual',
-  },
-  {
-    id: 'review-agenda-0915',
-    time: '09:15',
-    title: 'Telefonata follow-up · paziente CD-2026-088',
-    sub: 'Esito esami ematochimici',
-    pill: 'warning',
-    pillLabel: 'Da preparare',
-    filterCategory: 'manual',
-  },
-  {
-    id: 'review-agenda-1000',
-    time: '10:00',
-    title: 'Domiciliare · paziente EF-2026-002',
-    sub: 'Medicazione + vitali',
-    pill: 'plum',
-    pillLabel: 'Logistica',
-    filterCategory: 'urgent',
-  },
-  {
-    id: 'review-agenda-1130',
-    time: '11:30',
-    title: 'Riunione équipe distretto',
-    sub: 'Discussione casi complessi',
-    pill: 'neutral',
-    pillLabel: 'Interno',
-    filterCategory: 'manual',
-  },
-  {
-    id: 'review-agenda-1500',
-    time: '15:00',
-    title: 'Revisione documenti firmati',
-    sub: 'Coda decisioni IA · 7 casi',
-    pill: 'plum',
-    pillLabel: 'IA',
-    filterCategory: 'ai',
-  },
-  {
-    id: 'review-agenda-1745',
-    time: '17:45',
-    title: 'Prescrizione SISS',
-    sub: 'Sessione consenso scaduta tra 6g',
-    pill: 'warning',
-    pillLabel: 'Attenzione',
-    filterCategory: 'urgent',
-  },
-];
-
-const REVIEW_PATIENT_LIST: Kree8Patient[] = [
-  {
-    id: 'p1',
-    name: 'M. R.',
-    code: 'AB-2026-014',
-    scope: 'ambulatorio',
-    list: 'attivi',
-    status: 'neutral',
-    statusLabel: 'Cronicità',
-    diagnoses: ['Ipertensione', 'Dislipidemia', 'BPCO lieve'],
-    lastTouch: '08 mag · Diario',
-    pathway: 'Ambulatorio locale',
-    href: '/patients/p1',
-    modulesHref: '/patients/p1/modules',
-    ageLabel: '64 anni',
-    summary: 'Profilo a cronicità multipla · aderenza terapeutica buona · vitali ultima rilevazione nella norma.',
-    raw: { id: 'p1' },
-  },
-  {
-    id: 'p2',
-    name: 'C. D.',
-    code: 'CD-2026-088',
-    scope: 'ambulatorio',
-    list: 'attivi',
-    status: 'neutral',
-    statusLabel: 'Follow-up',
-    diagnoses: ['Esenzione 031', 'Diabete tipo 2'],
-    lastTouch: '07 mag · Documento',
-    pathway: 'Ambulatorio locale',
-    href: '/patients/p2',
-    modulesHref: '/patients/p2/modules',
-    ageLabel: 'Età n/d',
-    summary: 'Follow-up e verifica esami in preparazione.',
-    raw: { id: 'p2' },
-  },
-  {
-    id: 'p3',
-    name: 'E. F.',
-    code: 'EF-2026-002',
-    scope: 'network',
-    list: 'attivi',
-    status: 'neutral',
-    statusLabel: 'Territorio attivo',
-    diagnoses: ['ADI · medicazione', 'Vitali instabili'],
-    lastTouch: '06 mag · Visita domic.',
-    pathway: 'Rete locale',
-    href: '/patients/p3',
-    modulesHref: '/patients/p3/modules',
-    ageLabel: 'Età n/d',
-    summary: 'Percorso territoriale attivo con continuità domiciliare.',
-    raw: { id: 'p3' },
-  },
-  {
-    id: 'p4',
-    name: 'G. H.',
-    code: 'GH-2025-921',
-    scope: 'ambulatorio',
-    list: 'archivio',
-    status: 'neutral',
-    statusLabel: 'Archiviato',
-    diagnoses: ['Storico clinico', 'Percorso chiuso'],
-    lastTouch: '12 ott 2025',
-    pathway: 'Ambulatorio locale',
-    href: '/patients/p4',
-    modulesHref: '/patients/p4/modules',
-    ageLabel: 'Età n/d',
-    summary: 'Percorso chiuso, consultabile come storico clinico. Nessuna azione di scrittura.',
-    raw: { id: 'p4' },
-  },
-  {
-    id: 'p5',
-    name: 'I. L.',
-    code: 'IL-2026-047',
-    scope: 'ambulatorio',
-    list: 'attivi',
-    status: 'warning',
-    statusLabel: 'Smart Import in revisione',
-    diagnoses: ['Nuova scheda', 'Documento in coda'],
-    lastTouch: '08 mag · Smart Import',
-    pathway: 'Ambulatorio locale',
-    href: '/patients/p5',
-    modulesHref: '/patients/p5/modules',
-    ageLabel: 'Età n/d',
-    summary: 'Documento in coda di revisione.',
-    raw: { id: 'p5' },
-  },
-];
-
-const REVIEW_DIARY_ENTRIES: Kree8DiaryEntry[] = [
-  { id: 'review-diary-1', patientId: 'p1', patientName: 'M. R.', patientCode: 'AB-2026-014', patientHref: '/patients/p1', title: 'Controllo pressorio domiciliare', typeLabel: 'Visita', dateLabel: '08 mag, 09:30', preview: 'Pressione domiciliare nella norma, terapia confermata e prossimo controllo programmato.', deleted: false, attachmentCount: 1 },
-  { id: 'review-diary-2', patientId: 'p2', patientName: 'C. D.', patientCode: 'CD-2026-088', patientHref: '/patients/p2', title: 'Review esami metabolici', typeLabel: 'Nota', dateLabel: '07 mag, 11:15', preview: 'Documenti in revisione: verificare esenzione e follow-up diabetologico.', deleted: false, attachmentCount: 2 },
-];
-
-const REVIEW_DIARY_STATE: Kree8DiaryClientState = {
-  status: 'ready',
-  entries: REVIEW_DIARY_ENTRIES,
-  activeCount: REVIEW_DIARY_ENTRIES.filter((entry) => !entry.deleted).length,
-  patientCount: new Set(REVIEW_DIARY_ENTRIES.map((entry) => entry.patientId)).size,
 };
 
 function formatPatientDate(value: string | Date | null | undefined, formatter: Intl.DateTimeFormat): string {
@@ -601,12 +416,12 @@ export function buildPatientPreviewSummary(
   return 'Nessuna sintesi clinica disponibile.';
 }
 
-function patientMatchesSearch(patient: Kree8Patient, query: string): boolean {
-  if (!query) return true;
-  const searchable = normalizeClinicalSearch([
+function patientSearchText(patient: Kree8Patient): string {
+  return normalizeClinicalSearch([
     patient.name,
     patient.code,
     patient.raw.taxCode ?? '',
+    patient.raw.notes ?? '',
     patient.ageLabel,
     patient.pathway,
     patient.statusLabel,
@@ -614,7 +429,6 @@ function patientMatchesSearch(patient: Kree8Patient, query: string): boolean {
     patient.summary,
     ...patient.diagnoses,
   ].join(' '));
-  return searchable.includes(query);
 }
 
 function mapPatientForKree8(patient: Kree8PatientSource, dateFormatter: Intl.DateTimeFormat): Kree8Patient {
@@ -677,6 +491,7 @@ function buildGlobalDiaryState(
   if (!includeEntries) return { status: 'ready', entries: [], activeCount, patientCount };
 
   const patientById = new Map(patients.map((patient) => [patient.id, patient]));
+  const month = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' });
   const mappedEntries = recentEntries.map((entry) => {
     const patient = patientById.get(entry.patientId);
     const deleted = Boolean(entry.deletedAt);
@@ -699,7 +514,7 @@ function buildGlobalDiaryState(
       ...projection,
       presentation: entryPresentation(projection, entry),
       monthLabel: date && Number.isFinite(date.getTime())
-        ? new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(date)
+        ? month.format(date)
         : 'Voci recenti',
     };
   });
@@ -758,7 +573,6 @@ function DiagnosisPill({ diagnosis }: { diagnosis: string }) {
     <span
       className={classNames(styles.pill, styles.diagnosisPill)}
       data-lume-status=""
-      title={diagnosis}
     >
       {code ? <span className={styles.diagnosisCode}>{code}</span> : null}
       {code ? <span aria-hidden>·</span> : null}
@@ -772,7 +586,6 @@ function Toolbar({
   onSearchRequest,
   onOpenCommand,
   commandsInWorkspace = false,
-  searchAcrossAreas = false,
   operatorName,
 }: {
   activeArea: AreaId;
@@ -782,14 +595,13 @@ function Toolbar({
   onSearchRequest: () => void;
   onOpenCommand: () => void;
   commandsInWorkspace?: boolean;
-  searchAcrossAreas?: boolean;
   operatorName: string;
 }) {
   const operatorInitials = buildOperatorInitials(operatorName);
 
   return (
     <div className={shellStyles.toolbar} data-mobile-commands={commandsInWorkspace ? 'workspace' : undefined}>
-      {(activeArea === 'incarico' || searchAcrossAreas) && <button
+      {activeArea === 'incarico' && <button
         type="button"
         className={shellStyles.search}
         onClick={onSearchRequest}
@@ -919,7 +731,7 @@ function ClinicalAgendaBridgePanel({
               <span className={styles.agendaCandidateTime}>
                 {formatCandidateTime(candidate.startIso)}
               </span>
-              <span className={styles.agendaCandidateMain}>
+              <PrivacyBlur className={styles.agendaCandidateMain}>
                 <span className={styles.agendaCandidateTitle}>
                   {candidate.title}
                 </span>
@@ -930,7 +742,7 @@ function ClinicalAgendaBridgePanel({
                 <span className={styles.agendaCandidateReason}>
                   {candidate.reasons.slice(0, 2).join(' · ')}
                 </span>
-              </span>
+              </PrivacyBlur>
               <span className={styles.agendaCandidateEnd}>
                 <PillBadge variant="warning">da rivedere</PillBadge>
               </span>
@@ -946,13 +758,8 @@ export {
   AREAS,
   PRIMARY_AREA_IDS,
   STATUS_FILTERS,
-  STAGES,
-  STAGE_ORDER,
-  REVIEW_AGENDA,
-  REVIEW_PATIENT_LIST,
-  REVIEW_DIARY_STATE,
   normalizeClinicalSearch,
-  patientMatchesSearch,
+  patientSearchText,
   mapPatientsForKree8,
   buildGlobalDiaryState,
   classNames,
@@ -964,8 +771,6 @@ export {
 };
 
 export type {
-  DocDecision,
-  StageId,
   StatusFilter,
   InboxScope,
   HandoffFeedback,
@@ -978,8 +783,6 @@ export type {
   Kree8AgendaClientState,
   Kree8DiaryEntry,
   Kree8DiaryClientState,
-  Kree8DecisionCard,
-  FieldKind,
   Kree8CatalogFreshness,
   Kree8CatalogStatus,
   Kree8CatalogRow,

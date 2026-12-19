@@ -5,83 +5,9 @@ import {
     DOCUMENT_OCR_QUEUE_STATE_LABELS_IT,
     canTransitionDocumentOcrQueueState,
     describeDocumentOcrQueueEntry,
-    evaluateDocumentOcrQueueCandidate,
-    hasUsableDocumentOcrText,
     isDocumentOcrQueueReason,
     isDocumentOcrQueueState,
 } from './document-ocr-queue';
-
-// Fixture sintetiche (mai documenti reali): PDF muto, scansione simulata, testo clinico Mario Rossi.
-const SYNTHETIC_EMPTY_PDF_TEXT = '';
-const SYNTHETIC_SCAN_NOISE = 'scan scan scan scan scan scan scan scan scan scan scan scan';
-const SYNTHETIC_SHORT_TEXT = 'Referto ORL';
-const SYNTHETIC_CLINICAL_TEXT = 'Paziente Mario Rossi. Diagnosi: scompenso cardiaco cronico. Terapia: furosemide 25 mg al giorno.';
-
-test('empty PDF (synthetic) is queued as pending with text_layer_absent', () => {
-    const candidate = evaluateDocumentOcrQueueCandidate({
-        inputKind: 'pdf',
-        extractedText: SYNTHETIC_EMPTY_PDF_TEXT,
-    });
-
-    assert.deepEqual(candidate, { queued: true, state: 'pending', reason: 'text_layer_absent' });
-});
-
-test('simulated scan image with low-signal OCR noise is queued as image_or_scan', () => {
-    const candidate = evaluateDocumentOcrQueueCandidate({
-        inputKind: 'image',
-        extractedText: SYNTHETIC_SCAN_NOISE,
-    });
-
-    assert.deepEqual(candidate, { queued: true, state: 'pending', reason: 'image_or_scan' });
-});
-
-test('PDF with too little text is queued as text_too_short', () => {
-    const candidate = evaluateDocumentOcrQueueCandidate({
-        inputKind: 'pdf',
-        extractedText: SYNTHETIC_SHORT_TEXT,
-    });
-
-    assert.deepEqual(candidate, { queued: true, state: 'pending', reason: 'text_too_short' });
-});
-
-test('PDF with long but low-signal noise is queued as text_too_short', () => {
-    const candidate = evaluateDocumentOcrQueueCandidate({
-        inputKind: 'pdf',
-        extractedText: SYNTHETIC_SCAN_NOISE,
-    });
-
-    assert.deepEqual(candidate, { queued: true, state: 'pending', reason: 'text_too_short' });
-});
-
-test('document with sufficient synthetic clinical text is not queued', () => {
-    assert.equal(hasUsableDocumentOcrText(SYNTHETIC_CLINICAL_TEXT), true);
-    assert.deepEqual(
-        evaluateDocumentOcrQueueCandidate({ inputKind: 'pdf', extractedText: SYNTHETIC_CLINICAL_TEXT }),
-        { queued: false },
-    );
-});
-
-test('extraction failures map to corrupted_pdf and password_protected reasons', () => {
-    assert.deepEqual(
-        evaluateDocumentOcrQueueCandidate({ inputKind: 'pdf', extractedText: '', extractionFailure: 'corrupted_pdf' }),
-        { queued: true, state: 'pending', reason: 'corrupted_pdf' },
-    );
-    assert.deepEqual(
-        evaluateDocumentOcrQueueCandidate({ inputKind: 'pdf', extractedText: '', extractionFailure: 'password_protected' }),
-        { queued: true, state: 'pending', reason: 'password_protected' },
-    );
-});
-
-test('inspection stop reasons remain explicit in the OCR queue', () => {
-    assert.deepEqual(
-        evaluateDocumentOcrQueueCandidate({ inputKind: 'pdf', extractedText: '', extractionFailure: 'parser_failed' }),
-        { queued: true, state: 'pending', reason: 'parser_failed' },
-    );
-    assert.deepEqual(
-        evaluateDocumentOcrQueueCandidate({ inputKind: 'pdf', extractedText: '', extractionFailure: 'resource_limit' }),
-        { queued: true, state: 'pending', reason: 'resource_limit' },
-    );
-});
 
 test('Italian UI vocabulary matches the agreed queue labels', () => {
     assert.equal(DOCUMENT_OCR_QUEUE_STATE_LABELS_IT.pending, 'in attesa');

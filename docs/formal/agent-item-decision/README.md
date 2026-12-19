@@ -24,6 +24,11 @@ Le guardie sono costanti del modello. Con TLC 1.7.4, dalla cartella del modello:
 java -cp "$TLA_JAR" tlc2.TLC -config MC.cfg ItemDecision.tla
 ```
 
+Il comando generale è `npm run verify:formal-models`: controlla le impronte di
+`coverage.json`, esegue il modello, le quattro mutazioni della tabella e il
+testimone `ReachPartial`, poi toglie dal codice il controllo della scheda in
+`decideAgentVisitItem` e richiede che la prova della seconda scheda fallisca.
+
 Il 25/11/2026 TLC ha esplorato 5.516 stati distinti senza violazioni.
 Mettendo a `FALSE` una guardia per volta:
 
@@ -47,3 +52,7 @@ di «Applica la visita» dopo uno scarto.
 
 Il modello non descrive l'identità della prima scheda: il server non legge il
 codice fiscale cifrato e la verifica resta nel browser sbloccato (ADR 0190).
+
+## Raccordo WUL-1006. Prova di lettura dei campi cifrati
+
+Nella stessa transazione `immediate`, dopo il controllo di versione della scheda, `decideAgentVisitItem` e `applyAgentVisit` rifiutano con 409 una diagnosi o un'esenzione che sostituirebbe un campo cifrato senza l'impronta dell'involucro letto (`lib/locked-field-read-proof.ts`). È un diniego senza effetti, come una scheda cambiata: voci, scheda e audit restano invariati e la consegna successiva vede lo stesso stato.

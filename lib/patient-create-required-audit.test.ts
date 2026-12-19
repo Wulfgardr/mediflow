@@ -28,7 +28,6 @@ function seam(name: string, source: string) {
 }
 const auth = seam('auth.cjs', `const s=globalThis[Symbol.for(${JSON.stringify(`c05-create-seam-${dataDir}`)})];
 exports.requireSession=async()=>s.session;
-exports.requireLocalApiActorSession=async()=>({id:'local-api',userId:'local-api',role:'admin',archiveGeneration:s.generation});
 exports.unauthorizedResponse=()=>Response.json({error:'Unauthorized'},{status:401});
 exports.forbiddenResponse=()=>Response.json({error:'Forbidden'},{status:403});`);
 const token = seam('token.cjs', `exports.requireLocalApiToken=(request)=>request.headers.get('authorization')==='Bearer c05-create-synthetic-token'
@@ -55,7 +54,6 @@ openDbServer();
 const archiveGeneration = state.generation = bindSyntheticArchiveSessions();
 const { ambulatories, patients, patientsToAmbulatories } = load('./schema.ts') as typeof import('./schema.ts');
 const web = load('../app/api/patients/route.ts') as typeof import('../app/api/patients/route.ts');
-const v1 = load('../app/api/v1/patients/route.ts') as typeof import('../app/api/v1/patients/route.ts');
 const { patientCreateContexts, PATIENT_CREATE_HEADERS } = load('./security/patient-create-context.ts') as typeof import('./security/patient-create-context.ts');
 const physicalOwner = load('@mediflow/web-auth-lifecycle-owner') as typeof import('@mediflow/web-auth-lifecycle-owner');
 const sql = new Database(join(dataDir, 'medical.db'));
@@ -111,7 +109,7 @@ function readBack(id: string) {
     } finally { reopened.close(); }
 }
 
-type Surface = 'web-legacy' | 'web-fixed-preview-v1' | 'v1';
+type Surface = 'web-legacy' | 'web-fixed-preview-v1';
 type Precondition = { nonce: string; ambulatoryId: string };
 function capturePreview() {
     assert(state.session);
@@ -127,7 +125,6 @@ async function create(surface: Surface, id: string, options: {
 } = {}) {
     const requestHeaders = new Headers({ 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json',
         'x-request-id': `synthetic-${id}`, ...options.headers });
-    if (surface === 'v1') requestHeaders.set('authorization', 'Bearer c05-create-synthetic-token');
     if (surface === 'web-fixed-preview-v1') {
         const preview = options.precondition ?? capturePreview();
         requestHeaders.set(PATIENT_CREATE_HEADERS.mode, 'fixed-preview-v1');
@@ -136,10 +133,10 @@ async function create(surface: Surface, id: string, options: {
     }
     const body = { id, firstName: 'Ada', lastName: 'Sintetica', taxCode: syntheticTaxCode(id),
         ambulatoryId: 'c05-create-a', ...options.body };
-    const request = new Request(`http://127.0.0.1/${surface === 'v1' ? 'api/v1' : 'api'}/patients`, {
+    const request = new Request('http://127.0.0.1/api/patients', {
         method: 'POST', headers: requestHeaders, body: JSON.stringify(body),
     });
-    return surface === 'v1' ? v1.POST(request) : web.POST(request);
+    return web.POST(request);
 }
 
 function newSession(suffix: string) {
@@ -192,7 +189,7 @@ test('identità compatibile: PUT web preserva il CF storico invariato e rifiuta 
     assert.equal(legacy.identifier_type, 'cf');
 });
 
-for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
+for (const surface of ['web-legacy', 'web-fixed-preview-v1'] as const) {
     for (const [timing, fault] of auditInsertFaults) {
         test(`${surface} audit ${timing} ${fault} rolls back patient, membership, and event`, async () => {
             reset();
@@ -214,7 +211,7 @@ for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
     }
 }
 
-for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
+for (const surface of ['web-legacy', 'web-fixed-preview-v1'] as const) {
     test(`${surface} succeeds with exactly one host-attributed minimal audit event`, async () => {
         reset(); newSession(`${surface}-success`);
         const id = `c05-create-${surface}-success`;
@@ -234,9 +231,9 @@ for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
         assert.equal(event.event_type, 'patient.created');
         assert.equal(event.outcome, 'success');
         assert.equal(event.subject_ref, id);
-        assert.equal(event.actor_type, surface === 'v1' ? 'system' : 'user');
-        assert.equal(event.actor_ref, surface === 'v1' ? 'local-api' : 'synthetic-create-user');
-        assert.equal(event.source_surface, surface === 'v1' ? 'api' : 'web');
+        assert.equal(event.actor_type, 'user');
+        assert.equal(event.actor_ref, 'synthetic-create-user');
+        assert.equal(event.source_surface, 'web');
         assert.equal(event.request_id, `synthetic-${id}`);
         const metadata = JSON.parse(event.redacted_metadata as string) as Record<string, unknown>;
         assert.equal(metadata.resourceVersion, 1);
@@ -305,7 +302,7 @@ test('expired fixed-preview precondition is denied without writes', async () => 
     } finally { clockHolder.clock = originalClock; }
 });
 
-for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
+for (const surface of ['web-legacy', 'web-fixed-preview-v1'] as const) {
     test(`${surface} simultaneous create-only calls and lost-response retry leave one event`, async () => {
         reset(); newSession(`${surface}-competing-create`);
         const id = `c05-create-${surface}-competing`;
@@ -322,7 +319,7 @@ for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
     });
 }
 
-for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
+for (const surface of ['web-legacy', 'web-fixed-preview-v1'] as const) {
     test(`${surface} rejects original numeric create identity without fallback writes`, async () => {
         reset(); newSession(`${surface}-invalid-id`);
         const before = sql.prepare('SELECT (SELECT count(*) FROM patients) AS patients, (SELECT count(*) FROM patients_to_ambulatories) AS memberships, (SELECT count(*) FROM audit_events) AS audit').get();
@@ -333,7 +330,7 @@ for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
     });
 }
 
-for (const surface of ['web-legacy', 'v1'] as const) {
+for (const surface of ['web-legacy'] as const) {
     test(`${surface} invalid destination precedes duplicate identity lookup`, async () => {
         reset(); newSession(`${surface}-invalid-destination`);
         const id = `c05-${surface}-existing`;
@@ -348,36 +345,7 @@ for (const surface of ['web-legacy', 'v1'] as const) {
 }
 
 
-test('v1 validates original destination and preserves omitted, null and opaque destinations', async () => {
-    reset(); newSession('v1-destination-input');
-    const counts = () => sql.prepare('SELECT (SELECT count(*) FROM patients) AS patients, (SELECT count(*) FROM patients_to_ambulatories) AS memberships, (SELECT count(*) FROM audit_events) AS audit').get();
-    for (const ambulatoryId of [42, false, {}, [], '', '   ']) {
-        const before = counts();
-        const response = await create('v1', 'c05-malformed-destination', { body: { ambulatoryId } });
-        assert.equal(response.status, 400);
-        assert.deepEqual(await response.json(), { error: 'Invalid ambulatoryId' });
-        assert.deepEqual(counts(), before);
-    }
-    for (const [label, ambulatoryId] of [['omitted', undefined], ['null', null]] as const) {
-        const id = `c05-destination-${label}`;
-        assert.equal((await create('v1', id, { body: { ambulatoryId } })).status, 201);
-        const snapshot = readBack(id);
-        assert.equal((snapshot.patient as { ambulatory_id: string | null }).ambulatory_id, null);
-        assert.deepEqual(snapshot.memberships, []);
-        assert.equal(snapshot.audit.length, 1);
-    }
-    const ambulatoryId = ' opaque destination ';
-    dbServer.insert(ambulatories).values({ id: ambulatoryId, name: 'Destinazione sintetica opaca', type: 'live' }).run();
-    const id = 'c05-destination-opaque';
-    assert.equal((await create('v1', id, { body: { ambulatoryId } })).status, 201);
-    const snapshot = readBack(id);
-    assert.equal((snapshot.patient as { ambulatory_id: string }).ambulatory_id, ambulatoryId);
-    assert.equal((snapshot.memberships[0] as { ambulatory_id: string }).ambulatory_id, ambulatoryId);
-    assert.equal(snapshot.audit.length, 1);
-});
-
-
-test('purged patient identity cannot be recreated by Web or v1 and old PUT remains absent', async () => {
+test('purged patient identity cannot be recreated by Web and old PUT remains absent', async () => {
     reset(); newSession('retired-identity');
     const detail = load('../app/api/patients/[id]/route.ts') as typeof import('../app/api/patients/[id]/route.ts');
     const purge = load('../app/api/system/purge-patient/route.ts') as typeof import('../app/api/system/purge-patient/route.ts');
@@ -397,7 +365,7 @@ test('purged patient identity cannot be recreated by Web or v1 and old PUT remai
     const before = readBack(id);
     assert.equal(before.patient, null);
     assert.equal(before.audit.length, 4);
-    for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1'] as const) {
+    for (const surface of ['web-legacy', 'web-fixed-preview-v1'] as const) {
         const recreated = await create(surface, id);
         assert.equal(recreated.status, 409);
         assert.deepEqual(await recreated.json(), { error: 'Patient create conflict' });
@@ -407,6 +375,5 @@ test('purged patient identity cannot be recreated by Web or v1 and old PUT remai
     assert.deepEqual(readBack(id), before);
     state.selected = 'missing-destination';
     assert.equal((await create('web-legacy', id)).status, 404);
-    assert.equal((await create('v1', id, { body: { ambulatoryId: 'missing-destination' } })).status, 404);
     assert.deepEqual(readBack(id), before);
 });

@@ -1,6 +1,6 @@
 # ADR 0162 — Esecutore locale per procedure clinico-amministrative
 
-- Stato: **Proposed** — resta tale finché le prove di CU-1 non sono accettate.
+- Stato: **Ritirato** il 9/12/2026. Leonardo ha deciso di togliere la prova sintetica `local-operation` (WUL-987, taglio T1b); codice, verificatori e modello formale sono stati rimossi.
 - Decisione del 30/10/2026: Leonardo è favorevole; accettazione solo dopo prova e verbale. Lo stato resta Proposed.
 - Data: 2026-10-23
 - Autore: Astra

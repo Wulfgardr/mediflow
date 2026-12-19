@@ -13,8 +13,6 @@ const load = createRequire(import.meta.url);
 const ownerPath = load.resolve(process.env.MEDIFLOW_TEST_OWNER_PATH ?? '@mediflow/web-auth-lifecycle-owner');
 const owner = load(ownerPath) as typeof Owner;
 assert.equal(JSON.parse(readFileSync(join(dirname(ownerPath), 'package.json'), 'utf8')).version, '0.8.11');
-// Use the actual built-in SQLite, not an emulated database. Local typing keeps
-// the test compatible with the project's @types/node20 without changing deps.
 type SqliteValue = string | number | null;
 interface SqliteConnection {
     exec(sql: string): void;

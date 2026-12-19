@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3200';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-smoke-local-token';
@@ -63,8 +64,8 @@ test('home-base catalog read is paired, capability-gated and response-compatible
         ...login.webHeaders,
     };
 
-    const drugsHost = await request('GET', '/api/v1/drugs?q=amoxi&limit=10', {
-        headers: localApiHeaders(),
+    const drugsHost = await request('GET', '/api/drugs?q=amoxi&limit=10', {
+        headers: login.webHeaders,
     });
     const drugsNetwork = await request('GET', '/api/v1/network/drugs?q=amoxi&limit=10', {
         headers: authenticatedHeaders,
@@ -76,15 +77,10 @@ test('home-base catalog read is paired, capability-gated and response-compatible
     assert.deepEqual(drugsNetwork.json[0], TERMINOLOGY_PARITY.webDrug);
     assertDrugSummary(drugsNetwork.json[0]);
 
-    const exemptionsHost = await request('GET', '/api/v1/exemptions?q=E01&limit=10', {
-        headers: localApiHeaders(),
-    });
     const exemptionsNetwork = await request('GET', '/api/v1/network/exemptions?q=E01&limit=10', {
         headers: authenticatedHeaders,
     });
-    assert.equal(exemptionsHost.response.status, 200);
     assert.equal(exemptionsNetwork.response.status, 200);
-    assert.deepEqual(exemptionsNetwork.json, exemptionsHost.json);
     assert.ok(Array.isArray(exemptionsNetwork.json));
     assertExemptionSummary(exemptionsNetwork.json[0]);
 
@@ -96,15 +92,10 @@ test('home-base catalog read is paired, capability-gated and response-compatible
             limit: '10',
         });
         const searchPath = `/terminology/search?${searchParams}`;
-        const terminologySearchHost = await request('GET', `/api/v1${searchPath}`, {
-            headers: localApiHeaders(),
-        });
         const terminologySearchNetwork = await request('GET', `/api/v1/network${searchPath}`, {
             headers: authenticatedHeaders,
         });
-        assert.equal(terminologySearchHost.response.status, 200);
         assert.equal(terminologySearchNetwork.response.status, 200);
-        assert.deepEqual(terminologySearchNetwork.json, terminologySearchHost.json);
         assert.ok(Array.isArray(terminologySearchNetwork.json));
         const matched = terminologySearchNetwork.json.find((item) => item.code === expected.code);
         assert.deepEqual(matched, expected);
@@ -113,27 +104,17 @@ test('home-base catalog read is paired, capability-gated and response-compatible
 
         const resolveParams = new URLSearchParams({ system: expected.system, code: expected.code });
         const resolvePath = `/terminology/resolve?${resolveParams}`;
-        const terminologyResolveHost = await request('GET', `/api/v1${resolvePath}`, {
-            headers: localApiHeaders(),
-        });
         const terminologyResolveNetwork = await request('GET', `/api/v1/network${resolvePath}`, {
             headers: authenticatedHeaders,
         });
-        assert.equal(terminologyResolveHost.response.status, 200);
         assert.equal(terminologyResolveNetwork.response.status, 200);
-        assert.deepEqual(terminologyResolveNetwork.json, terminologyResolveHost.json);
         assert.deepEqual(terminologyResolveNetwork.json, expected);
     }
 
-    const terminologySystemsHost = await request('GET', '/api/v1/terminology/systems', {
-        headers: localApiHeaders(),
-    });
     const terminologySystemsNetwork = await request('GET', '/api/v1/network/terminology/systems', {
         headers: authenticatedHeaders,
     });
-    assert.equal(terminologySystemsHost.response.status, 200);
     assert.equal(terminologySystemsNetwork.response.status, 200);
-    assert.deepEqual(terminologySystemsNetwork.json, terminologySystemsHost.json);
     assert.ok(Array.isArray(terminologySystemsNetwork.json));
     const focusedSystems = terminologySystemsNetwork.json
         .filter((item) => TERMINOLOGY_PARITY.systems.includes(item.system));
@@ -158,10 +139,10 @@ test('home-base catalog read is paired, capability-gated and response-compatible
 });
 
 async function assertServerReady() {
-    const response = await request('GET', '/api/v1/ambulatories', {
+    const response = await request('GET', LOCAL_TOKEN_READY_PATH, {
         headers: localApiHeaders(),
     });
-    assert.equal(response.response.status, 200, `Expected ${BASE_URL}/api/v1/ambulatories to be reachable`);
+    assert.equal(response.response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 async function enableHomeBaseMode() {
@@ -180,33 +161,27 @@ async function enableHomeBaseMode() {
 
 async function seedCatalogs(webHeaders) {
     const writeHeaders = {
-        ...localApiHeaders(),
         ...webHeaders,
         Origin: new URL(BASE_URL).origin,
         'Sec-Fetch-Site': 'same-origin',
     };
-    const legacyBody = await request('POST', '/api/v1/drugs', {
-        headers: writeHeaders,
-        body: [TERMINOLOGY_PARITY.webDrug],
-    });
-    assert.equal(legacyBody.response.status, 400);
-    assert.equal(legacyBody.json?.code, 'AIFA_LEGACY_REPLACE_COMMAND_REQUIRED');
-
     const status = await request('GET', '/api/drugs?count=1', { headers: webHeaders });
     assert.equal(status.response.status, 200);
-    const drugs = await request('POST', '/api/v1/drugs', {
-        headers: writeHeaders,
-        body: {
-            items: [TERMINOLOGY_PARITY.webDrug],
-            expectedSnapshot: status.json?.snapshot,
-            confirmation: legacyBody.json?.confirmation,
-        },
-    });
-    assert.equal(drugs.response.status, 200);
-    assert.equal(drugs.json?.success, true);
-    assert.equal(typeof drugs.json?.receipt?.auditEventId, 'string');
+    const drug = TERMINOLOGY_PARITY.webDrug;
+    const csv = 'codice_aic;denominazione;descrizione;ragione_sociale;codice_atc;pa_associati;fascia;prezzo\n'
+        + [drug.aic, drug.name, drug.packaging, drug.company, drug.atc, drug.activePrinciple, drug.class, drug.price].join(';') + '\n';
+    const form = new FormData();
+    form.set('file', new File([csv], 'aifa-parity.csv', { type: 'text/csv' }));
+    form.set('sourceUrl', 'https://www.aifa.gov.it/open-data');
+    form.set('downloadedAt', '2026-10-01');
+    form.set('version', 'terminology-parity');
+    form.set('expectedSnapshot', status.json?.snapshot);
+    const drugs = await fetch(`${BASE_URL}/api/drugs`, { method: 'POST', headers: writeHeaders, body: form });
+    const drugsJson = await drugs.json().catch(() => null);
+    assert.equal(drugs.status, 200, JSON.stringify(drugsJson));
+    assert.equal(drugsJson?.state, 'ready');
 
-    const exemptions = await request('POST', '/api/v1/exemptions', {
+    const exemptions = await request('POST', '/api/exemptions', {
         headers: localApiHeaders(),
         body: {
             code: 'E01',
