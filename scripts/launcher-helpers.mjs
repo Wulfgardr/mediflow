@@ -107,7 +107,8 @@ export function checkNode(checkNative = false, root = fileURLToPath(new URL('../
         const runtime = assertNodeRuntime(contract);
         if (checkNative) {
             const manifest = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
-            if (manifest('node_modules/next/package.json').version !== manifest('package.json').dependencies.next)
+            const expected = manifest('package.json').dependencies?.next;
+            if (typeof expected !== 'string' || !expected.trim() || manifest('node_modules/next/package.json').version !== expected)
                 throw new Error('La versione installata di Next è diversa da quella del progetto.');
             verifyPinnedNativeBinding(root);
         }
