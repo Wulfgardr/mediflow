@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Attachment } from '@/lib/db';
 import {
     DOSSIER_FACT_KIND_LABELS, DOSSIER_FACT_TARGET, readDossierRecord,
@@ -112,14 +113,10 @@ export function documentProvenance(patientId: string, attachments: readonly Atta
 }
 
 export function readDocumentRefs(value: string | null | undefined): string[] {
-    if (!value) return [];
-    let parsed: unknown;
-    try { parsed = JSON.parse(value); } catch { return []; }
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((item): string[] => {
-        const attachmentId = item && typeof item === 'object' ? (item as { attachmentId?: unknown }).attachmentId : undefined;
-        return typeof attachmentId === 'string' ? [attachmentId] : [];
-    });
+    try {
+        const refs = z.array(z.object({ attachmentId: z.string() }).nullable().catch(null));
+        return refs.parse(JSON.parse(value ?? '[]')).flatMap(item => item ? [item.attachmentId] : []);
+    } catch { return []; }
 }
 
 export function sourcesForRecord(index: ProvenanceIndex, recordId: string, referencedAttachments: readonly string[] = []): SummaryDocumentSource[] {
