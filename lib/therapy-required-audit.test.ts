@@ -55,7 +55,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('../lib/db-server.ts');
 const archiveGeneration = bindSyntheticArchiveSessions('synthetic-web', 'synthetic-local', 'synthetic-native');
 openDbServer();
-const { ambulatories, patients, patientsToAmbulatories, therapies } = load('./schema.ts') as typeof import('../lib/schema.ts');
+const { ambulatories, patients, patientsToAmbulatories, therapies, attachments, entries } = load('./schema.ts') as typeof import('../lib/schema.ts');
 const { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } = load('./network-patient-authority-test-fixture.ts') as typeof import('./network-patient-authority-test-fixture');
 const networkCookies = { cookies: new Map<string, string>() };
 const cleanupCookies = installNetworkPatientCookieFixture(dataDir, networkCookies);
@@ -934,4 +934,81 @@ test('rettifica web di una sospensione impropria senza duplicare la terapia o in
     assert.equal(saved.dosage, change.dosage);
     assert.equal(saved.motivation, 'ENC:synthetic:motivation');
     for (const key of ['start_date', 'end_date', 'reported_on', 'report_source']) assert.equal(saved[key], null);
+});
+
+function reconciliationFixture() {
+    const ids = seed('reconciliation', false);
+    const { patientId } = ids;
+    const attachmentId = nextId('document');
+    const currentness = { sourceRef: createHash('sha256').update(attachmentId).digest('hex'), revision: 4, freshnessEpoch: 7 };
+    const entry = { id: nextId('entry'), version: 2 };
+    dbServer.insert(attachments).values({ id: attachmentId, patientId, name: 'fixture.pdf', type: 'application/pdf', size: 1,
+        path: '', documentSourceRef: currentness.sourceRef, documentRevision: 4, documentFreshnessEpoch: 7 }).run();
+    dbServer.insert(entries).values({ ...entry, patientId, type: 'note', date: new Date(), content: 'Synthetic' }).run();
+    const proof = { ambulatoryId: state.scopeAmbulatoryId, patientVersion: 1, attachmentId, currentness, entry };
+    return { ...ids, proof };
+}
+
+test('Reconciliation rejects a changed patient, document, diary entry or therapy collection before insert and audit', async () => {
+    const { patientId, therapyId, proof } = reconciliationFixture();
+    const reconciliation = { ...proof, therapies: [] };
+    const body = { id: therapyId, patientId, drugName: 'Synthetic A', dosage: 'Synthetic dose', startDate: null, status: 'unverified', reconciliation };
+    const post = (data: unknown) => webCreate.POST(request('POST', data, 'web'));
+    const before = readBack(patientId, therapyId);
+    const { entry, currentness } = proof;
+    for (const diff of [{ patientVersion: 2 }, { ambulatoryId: 'c05-therapy-other' }, { entry: { ...entry, version: 1 } },
+        { currentness: { ...currentness, revision: 3 } }, { currentness: { ...currentness, freshnessEpoch: 6 } },
+        { currentness: { ...currentness, sourceRef: '0'.repeat(64) } }, { attachmentId: nextId('unrelated') },
+        { entry: undefined }, { therapies: undefined }, { therapies: [{ id: nextId('absent'), version: 1 }] }]) {
+        assert.equal((await post({ ...body, reconciliation: { ...reconciliation, ...diff } })).status, 409, JSON.stringify(diff));
+        assert.deepEqual(readBack(patientId, therapyId), before);
+    }
+    assert.equal((await post({ ...body, status: 'active', startDate: '2025-01-01' })).status, 400);
+    assert.equal((await post({ ...body, dossierReview: true })).status, 400);
+    assert.deepEqual(readBack(patientId, therapyId), before);
+    const id = nextId('concurrent');
+    assert.equal((await post({ ...body, id, reconciliation: undefined, status: 'active', startDate: '2025-01-02' })).status, 201);
+    const current = readBack(patientId, therapyId);
+    for (const expected of [[], [{ id, version: 2 }], [{ id: nextId('other'), version: 1 }]]) {
+        assert.equal((await post({ ...body, reconciliation: { ...proof, therapies: expected } })).status, 409);
+        assert.deepEqual(readBack(patientId, therapyId), current);
+    }
+    const updated = { ...body, drugName: 'Synthetic B', reconciliation: { ...proof, therapies: [{ id, version: 1 }] } };
+    assert.equal((await post(updated)).status, 201);
+    const saved = readBack(patientId, therapyId);
+    assert.equal(saved.audit.length, 2);
+    assert.deepEqual(sql.prepare('SELECT source_entry_id, status FROM therapies WHERE id=?').get(therapyId), { source_entry_id: entry.id, status: 'unverified' });
+    assert.equal((await post(updated)).status, 409);
+    assert.deepEqual(readBack(patientId, therapyId), saved);
+});
+
+test('Reconciliation refuses stale evidence on the real profile route without changing the profile or its audit', async () => {
+    const { patientId, therapyId, proof } = reconciliationFixture();
+    const route = await import('../app/api/patients/[id]/route.ts');
+    const put = (reconciliation: unknown) => route.PUT(request('PUT', { version: 1, phone: 'ENC:synthetic:phone', reconciliation }, 'web'),
+        { params: Promise.resolve({ id: patientId }) });
+    const read = () => [readBack(patientId, therapyId), sql.prepare('SELECT * FROM audit_events WHERE subject_ref=?').all(patientId)];
+    const before = read();
+    const other = reconciliationFixture();
+    for (const stale of [{ ...proof, entry: { ...proof.entry, version: 3 } }, { ...proof, currentness: { ...proof.currentness, revision: 3 } },
+        { ...proof, entry: other.proof.entry }, other.proof, null]) {
+        assert.equal((await put(stale)).status, 409);
+        assert.deepEqual(read(), before);
+    }
+    assert.equal((await put(proof)).status, 200);
+    assert.deepEqual(sql.prepare('SELECT version, phone FROM patients WHERE id=?').get(patientId), { version: 2, phone: 'ENC:synthetic:phone' });
+    assert.equal(sql.prepare('SELECT * FROM audit_events WHERE subject_ref=?').all(patientId).length, 1);
+});
+
+test('retiring the session while encrypting the therapy prevents the POST', async t => {
+    clientDb.setKey(await generateMasterKey());
+    t.after(() => clientDb.setKey(null));
+    const signal = clientDb.getSessionReadSignal();
+    const dispatch = t.mock.method(globalThis, 'fetch', async () => Response.json({ id: 'unexpected' }));
+    const pending = clientDb.therapies.add({ id: 'held', patientId: 'synthetic', drugName: 'A', dosage: '5 mg',
+        status: 'unverified', startDate: null, createdAt: new Date() }, { signal });
+    clientDb.setKey(null);
+    assert.equal(signal.aborted, true);
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.equal(dispatch.mock.callCount(), 0);
 });

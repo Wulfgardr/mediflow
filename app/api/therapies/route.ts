@@ -76,6 +76,10 @@ export async function POST(request: Request) {
         if (Array.from(request.headers.keys()).some(name => name.startsWith('x-dossier-'))) return NextResponse.json({ status: 'denied' }, { status: 400 });
         const parsed = await readTherapyJsonObject(request, 'web', 'create');
         if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+        const { reconciliation } = parsed.body;
+        delete parsed.body.reconciliation;
+        if (reconciliation !== undefined && (session.authChannel !== 'web' || parsed.body.dossierReview !== undefined
+            || parsed.body.status !== 'unverified' || parsed.body.startDate !== null)) return NextResponse.json({ status: 'denied' }, { status: 400 });
         const review = parsed.body.dossierReview === true;
         const dossier = parsed.body.dossierReview === 'commit';
         if (review || dossier) delete parsed.body.dossierReview;
@@ -109,7 +113,7 @@ export async function POST(request: Request) {
         const context = auditContextFromSession(session);
         const result = createTherapyOperation({
             patientId: body.patientId, therapyId: newId, values: therapyValues,
-            changedFields: therapyChangedFields(therapyValues, parsed.body), mode: 'web', dossier,
+            changedFields: therapyChangedFields(therapyValues, parsed.body), mode: 'web', dossier, reconciliation,
             audit: { archiveGeneration: context.archiveGeneration, actorType: context.actorType, actorRef: context.actorRef,
                 sourceSurface: context.sourceSurface, requestId: requestIdFromRequest(request),
                 flags: [`auth:${context.authContext}`] },

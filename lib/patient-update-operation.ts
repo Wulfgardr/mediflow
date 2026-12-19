@@ -1,3 +1,4 @@
+import { currentReconciliation, reconciliationConflict } from './dossier-reconciliation';
 import { birthError, identifierError, inferLegacyIdentifierType, normalizeIdentifierValue } from './patient-identity';
 import { hasPatientIdentifierConflict, PATIENT_IDENTIFIER_DUPLICATE } from './patient-identifier-conflict';
 /* WUL-718 one authoritative patient-profile update and membership commit. */
@@ -29,6 +30,7 @@ type PatientUpdateOperationInput = PatientProfileUpdateContract & {
     scopeAmbulatoryId?: string;
     audit: RequiredAuditContext;
     authorizeCommit?: NetworkPatientCommitGuard;
+    reconciliation?: string;
     reviewedNotes?: Readonly<{ command: PatientProfileUpdateEnvelope; permit: ProfileNotesCommitPermit }>;
 };
 
@@ -86,11 +88,10 @@ export function updatePatientOperationInTransaction(tx: Tx, input: PatientUpdate
     const prior = replay ? readProfileNotesCommitReceipt(tx, replay) : null;
     if (prior) return { status: 200, value: { success: true }, existing, receipt: prior };
 
-    if (existing.version !== input.expectedVersion) return { status: 409,
-        value: buildPatientVersionConflictPayload(input.expectedVersion, input.patientId, existing) };
-    if (existing.version >= Number.MAX_SAFE_INTEGER) return { status: 409,
+    if (existing.version !== input.expectedVersion || existing.version >= Number.MAX_SAFE_INTEGER) return { status: 409,
         value: buildPatientVersionConflictPayload(input.expectedVersion, input.patientId, existing) };
 
+    if (input.reconciliation !== undefined && !currentReconciliation(tx, input.patientId, JSON.parse(input.reconciliation), 'profile')) return reconciliationConflict;
     const values = { ...input.values };
     const hasIdentityWrite = values.taxCode !== undefined || values.identifierType !== undefined;
     const hasBirthChange = ['birthDate', 'birthYear', 'birthDatePrecision'].some(key => Reflect.get(values, key) !== undefined);

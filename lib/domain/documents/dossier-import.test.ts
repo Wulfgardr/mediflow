@@ -1045,3 +1045,127 @@ test('diagnosi e ICD separano il nome dalla provenienza e scartano i soli metada
     });
     assert.equal(presence?.status, 'already_present');
 });
+
+test('confronta tutte le corrispondenze in scheda prima di dichiarare un dato già presente', () => {
+    const day = '2025-02-04';
+    const diagnosis = { description: 'Emicrania', code: '8A80.Z', system: 'ICD-11' };
+    const observation = { display: 'Esempio', code: '1234-5', observedAt: day, value: '<4', unitCode: 'mg/L' };
+    const drug = { drugName: 'Prodotto Esempio', activePrinciple: 'Alfa', dosage: '2 mg', status: 'active', startDate: day };
+    const service = { serviceName: 'Visita', requestReference: 'R1', prescribedAt: day, priority: 'D', clinicalQuestion: 'Quesito A' };
+    const device = { description: 'Ausilio A', prescribedAt: day, status: 'prescribed', isoCode: '03.01' };
+    const current = {
+        diagnoses: [diagnosis, { description: 'Esito senza codice' }], exemptions: ['021'],
+        observations: [{ id: '1', ...observation }, { id: '2', ...observation, value: '4' }],
+        therapies: [{ id: '3', ...drug }, { id: '4', ...drug, dosage: '5 mg' }],
+        servicePrescriptions: [{ id: '5', ...service }], prostheticPrescriptions: [{ id: '6', ...device }],
+        entries: [{ id: '7', dossierFactRef: 'vecchio#p', date: day, scaleName: 'Esempio', scaleTotal: '2', scaleMax: '10' }],
+    };
+    const esito = (kind: DossierFact['kind'], v: Record<string, string>) => reconcileDossierFacts([
+        { documentKey: 'nuovo', documentDate: day, facts: [fact(kind, v, 'x')] },
+    ], current).get('nuovo#x')?.status;
+    assert.equal(esito('diagnosis', diagnosis), 'already_present');
+    assert.equal(esito('diagnosis', { description: diagnosis.description }), 'already_present');
+    assert.equal(esito('diagnosis', { ...diagnosis, description: 'Esito senza codice', code: 'BA00.Z' }), 'conflict');
+    assert.equal(esito('diagnosis', { ...diagnosis, code: '8A80.0' }), 'conflict');
+    assert.equal(esito('therapy', drug), 'conflict');
+    assert.equal(esito('therapy', { ...drug, drugName: 'Alfa', activePrinciple: '' }), 'conflict');
+    assert.equal(esito('observation', observation), 'conflict');
+    assert.equal(esito('observation', { ...observation, code: '1234-6' }), 'conflict');
+    assert.equal(esito('observation', { ...observation, code: '' }), 'conflict');
+    assert.equal(esito('observation', { ...observation, observedAt: '2025-02-05' }), 'new');
+    assert.equal(esito('service_prescription', { ...service, clinicalQuestion: 'Quesito B' }), 'conflict');
+    assert.equal(esito('service_prescription', { ...service, requestReference: 'R2' }), 'conflict');
+    assert.equal(esito('prosthetic', { ...device, description: 'Ausilio B' }), 'conflict');
+    assert.equal(esito('prosthetic', device), 'already_present');
+    assert.equal(esito('exemption', { code: '021' }), 'already_present');
+    const scala = { date: day, scaleName: 'Esempio', scaleTotal: '2', scaleMax: '10' };
+    assert.equal(esito('reported_scale', scala), 'already_present');
+    assert.equal(esito('reported_scale', { ...scala, scaleMax: '12' }), 'conflict');
+    assert.equal(esito('reported_scale', { ...scala, date: '2025-02-05' }), 'new');
+});
+
+test('fonti incrociate: descrizione, codice, principio attivo e riferimento convergono senza perdere le differenze', () => {
+    const day = '2025-02-04';
+    const candidati = [
+        fact('diagnosis', { description: 'Emicrania', code: '8A80.Z', system: 'ICD-11' }, 'dx'),
+        fact('therapy', { drugName: 'Esempio', activePrinciple: 'Alfa', dosage: '5 mg', status: 'active', startDate: day }, 'rx'),
+        fact('observation', { code: '1234-5', display: 'Parametro A', observedAt: day, value: '1', unitCode: 'mg/L' }, 'lab'),
+        fact('service_prescription', { serviceName: 'Visita A', requestReference: 'A', prescribedAt: day }, 'sp'),
+        fact('prosthetic', { description: 'Dispositivo A', isoCode: '03.22', prescribedAt: day }, 'pr'),
+    ];
+    const varianti = [{ code: '8A80.0' }, { drugName: 'Alfa', activePrinciple: '', dosage: '15 mg' },
+        { code: '1234-6' }, { requestReference: 'B' }, { description: 'Dispositivo B' }];
+    const risultati = reconcileDossierFacts([
+        { documentKey: 'a', documentDate: day, facts: candidati },
+        { documentKey: 'b', documentDate: day, facts: candidati.map((f, i) => fact(f.kind, Object.assign({}, f.values, varianti[i]), f.factId)) },
+    ], { diagnoses: [], therapies: [], observations: [], servicePrescriptions: [], prostheticPrescriptions: [], entries: [], exemptions: [] });
+    for (const f of candidati) {
+        assert.equal(risultati.get('b#' + f.factId)?.status, 'conflict', f.kind);
+        assert.deepEqual(risultati.get('b#' + f.factId)?.relatedFactRefs, ['a#' + f.factId]);
+    }
+});
+
+test('una chiave ereditata non è una categoria clinica e un record malformato non è riconciliabile', () => {
+    const d = fact('diagnosis', { description: 'Emicrania' });
+    const base = record({ facts: [d] });
+    const read = (patch: object) => readDossierRecord(JSON.stringify({ dossier: { ...base, ...patch } })).status;
+    assert.equal(read({}), 'present');
+    for (const patch of [{ kind: 'constructor' }, { kind: '__proto__' }, { kind: 'toString' }, { origin: 'parser:cda' },
+        { decidedBy: 'manual' }, { recordId: null }, { decision: 'active' }, { values: { code: 4 } }]) {
+        assert.equal(read({ facts: [{ ...d, ...patch }] }), 'invalid', JSON.stringify(patch));
+    }
+    const separation = { parentSha256: 'c'.repeat(64), confirmedAt: '2025-01-02', parentPages: [1, 2] };
+    assert.equal(read({ separation }), 'present');
+    for (const patch of [{ parentSha256: base.source.sha256 }, { confirmedAt: 'x' }, { parentPages: [] },
+        { parentPages: [1, 1] }, { parentPages: [2, 1] }, { parentPages: [0] }, { parentPages: [1.5] }]) {
+        assert.equal(read({ separation: { ...separation, ...patch } }), 'invalid');
+    }
+});
+
+test('un codice in comune non nasconde dosi, descrizioni o intervalli diversi', () => {
+    const day = '2025-04-05';
+    const drug = { drugName: 'A', atc: 'Z99XX00', dosage: '1 mg', status: 'active', startDate: day };
+    const dx = { code: '8A80.Z', system: 'ICD-11', description: 'Emicrania' };
+    const lab = { display: 'Parametro A', code: '1234-5', value: '3', unitCode: 'mg/L', observedAt: day, refHigh: '4' };
+    const current = { diagnoses: [dx], therapies: [{ id: '1', ...drug }], observations: [{ id: '2', ...lab }],
+        entries: [], servicePrescriptions: [], prostheticPrescriptions: [], exemptions: [] };
+    const result = reconcileDossierFacts([{ documentKey: 'd', documentDate: day, facts: [
+        fact('therapy', { ...drug, drugName: 'B', dosage: '4 mg' }, 't'),
+        fact('diagnosis', { ...dx, description: 'Voce diversa' }, 'd'),
+        fact('observation', { ...lab, refHigh: '5' }, 'o'),
+    ] }], current);
+    assert.deepEqual([...result.values()].map(v => v.status), ['conflict', 'conflict', 'conflict']);
+    const alternate = fact('therapy', { ...drug, drugName: 'Other', atc: 'z99xx00' }, 'alt');
+    const byAtc = reconcileDossierFacts([{ documentKey: 'a', documentDate: day, facts: [alternate] }], current);
+    assert.equal(byAtc.get('a#alt')?.status, 'conflict');
+});
+
+test('una riga non leggibile impedisce la riconciliazione automatica soltanto nella categoria interessata', () => {
+    const day = '2025-04-05';
+    const therapy = { drugName: 'Esempio', dosage: '5 mg', startDate: day, status: 'active' };
+    for (const locked of ['ENC:synthetic:1', 'ENC2:synthetic:2', '[LOCKED DATA]']) {
+        const current = { diagnoses: [{ description: 'Esempio' }], therapies: [{ ...therapy, id: '1', drugName: locked }],
+            observations: [], entries: [], servicePrescriptions: [], prostheticPrescriptions: [], exemptions: [] };
+        const result = reconcileDossierFacts([{ documentKey: 'd', documentDate: day, facts: [
+            fact('therapy', therapy, 't'), fact('diagnosis', { description: 'Esempio' }, 'd'),
+        ] }], current);
+        assert.equal(result.get('d#t')?.status, 'conflict');
+        assert.equal(result.get('d#d')?.status, 'already_present');
+    }
+});
+
+test('le voci narrative si riconoscono dal collegamento al Diario, le esenzioni dal codice', () => {
+    const kinds: DossierFact['kind'][] = ['anamnesis', 'assessment', 'imaging_report', 'invalidity', 'care_context', 'document_entry'];
+    const facts = kinds.map(kind => fact(kind, { text: 'Testo dimostrativo', date: '2025-01-01' }, kind));
+    facts.push(fact('exemption', { code: 'E01' }, 'exemption'));
+    const documents = ['primo', 'secondo'].map(documentKey => ({ documentKey, documentDate: '2025-01-01', facts }));
+    const results = reconcileDossierFacts(documents, {
+        entries: kinds.map(id => ({ id, dossierFactRef: 'primo#' + id })), exemptions: ['e01'],
+        diagnoses: [], therapies: [], observations: [], servicePrescriptions: [], prostheticPrescriptions: [],
+    });
+    for (const kind of kinds) {
+        assert.equal(results.get('primo#' + kind)?.status, 'already_present', kind);
+        assert.equal(results.get('secondo#' + kind)?.status, 'new', kind);
+    }
+    for (const doc of documents) assert.equal(results.get(doc.documentKey + '#exemption')?.status, 'already_present');
+});
