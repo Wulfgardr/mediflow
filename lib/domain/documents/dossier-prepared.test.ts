@@ -1189,6 +1189,13 @@ test('WUL-1039: ECG e radiografia conservano la categoria nella verifica della p
     }
 });
 
+test('WUL-1039: una prestazione attaccata al quesito resta non verificata senza interrompere la verifica', () => {
+    const body = 'Si richiede ecografia tiroide\u00e0quesito: nodulo palpabile\nSi richiede ecografia tiroidea.';
+    const fact = only(preparedOn(body, [{ kind: 'service_prescription', quote: body, values: { serviceName: 'ecografia tiroidea', category: 'imaging' } }]));
+    assert.equal(fact.values.preparedCheck, 'value_missing');
+    assert.equal(preparedFactEligible(fact, new Set()), false);
+});
+
 test('WUL-1039: il quesito sulla riga seguente appartiene alla sola seconda prescrizione', () => {
     const first = 'Si richiede ecografia addome completo';
     const second = 'Si richiede ecografia tiroidea bilaterale';
