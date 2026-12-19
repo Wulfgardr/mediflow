@@ -184,8 +184,9 @@ async function pair(platform) {
   const capabilities = (await request('/api/v1/network/capabilities', { headers })).json;
   const requestedCapabilities = capabilities.capabilities.map(c => c.key);
   const intent = (await request('/api/v1/network/pairing-intents', { method: 'POST', body: { deviceName: `UI Sintetica ${platform}`, clientPlatform: platform, requestedCapabilities } })).json;
-  const confirmed = (await request(`/api/v1/network/pairing-intents/${intent.intentId}/confirm`, { method: 'POST', headers })).json;
   const auth = await login();
+  const admin = { ...auth.proof, Cookie: auth.cookie, Origin: httpURL, 'Sec-Fetch-Site': 'same-origin', 'x-mediflow-archive-generation': auth.json.archiveGeneration };
+  const confirmed = (await request(`/api/v1/network/pairing-intents/${intent.intentId}/confirm`, { method: 'POST', headers: admin, body: {} })).json;
   const reference = JSON.parse(fs.readFileSync(`${data}/reference.json`));
   const paired = { ...auth.proof, Cookie: auth.cookie, 'x-mediflow-paired-client-id': confirmed.pairedClient.clientId, 'x-mediflow-paired-client-token': confirmed.pairedClientToken, 'x-mediflow-expected-ambulatory-id': 'performance-baseline-ambulatory' };
   const detail = await request(`/api/v1/network/patients/${reference.referenceId}`, { headers: paired });

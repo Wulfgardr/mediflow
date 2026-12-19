@@ -56,13 +56,7 @@ async function saveSetting(key: string, value: string): Promise<void> {
 }
 
 async function loadSettingValue(key: string): Promise<string | null> {
-    const row = await dbServer
-        .select({ value: settings.value })
-        .from(settings)
-        .where(eq(settings.key, key))
-        .get();
-
-    return row?.value ?? null;
+    return loadSettingValueSync(key);
 }
 
 export async function loadNetworkSettingsSnapshot(): Promise<NetworkSettingsSnapshot> {
@@ -170,14 +164,16 @@ export async function getNetworkPairingActivity() {
     return { pairedClientCount: clients.length, lastContactAt };
 }
 
-function pairingStateForGeneration(rawValue: string | null, generation: string): NetworkPairingState {
+function currentPairingValue(rawValue: string | null, generation: string): string | null {
     try {
-        const stored = rawValue === null ? null : JSON.parse(rawValue);
-        if (stored?.archiveGeneration === generation && currentArchiveGeneration() === generation) {
-            return parseNetworkPairingState(rawValue);
-        }
-    } catch { /* Unbound or obsolete grants never acquire current authority. */ }
-    return parseNetworkPairingState(null);
+        const stored = JSON.parse(rawValue ?? 'null');
+        if (stored?.archiveGeneration === generation && currentArchiveGeneration() === generation) return rawValue;
+    } catch { return null; }
+    return null;
+}
+
+function pairingStateForGeneration(rawValue: string | null, generation: string): NetworkPairingState {
+    return parseNetworkPairingState(currentPairingValue(rawValue, generation));
 }
 
 const PAIRING_STATE_CAS_ATTEMPTS = 5;
@@ -203,31 +199,13 @@ export async function mutateNetworkPairingState<T>(
             archiveGeneration: generation });
         const changed = runDbServerImmediateTransaction(() => {
             assertArchiveGeneration(dbServer, generation);
-            if (rawValue === null) {
-                const insertResult = dbServer
-                    .insert(settings)
-                    .values({ key: NETWORK_PAIRING_STATE_KEY, value: serialized })
-                    .onConflictDoNothing()
-                    .run();
-                if (insertResult.changes === 1) {
-                    outcome.commit?.(generation);
-                    return true;
-                }
-            } else {
-                const updateResult = dbServer
-                    .update(settings)
-                    .set({ value: serialized })
-                    .where(and(
-                        eq(settings.key, NETWORK_PAIRING_STATE_KEY),
-                        eq(settings.value, rawValue),
-                    ))
-                    .run();
-                if (updateResult.changes === 1) {
-                    outcome.commit?.(generation);
-                    return true;
-                }
-            }
-            return false;
+            const write = rawValue === null
+                ? dbServer.insert(settings).values({ key: NETWORK_PAIRING_STATE_KEY, value: serialized }).onConflictDoNothing()
+                : dbServer.update(settings).set({ value: serialized })
+                    .where(and(eq(settings.key, NETWORK_PAIRING_STATE_KEY), eq(settings.value, rawValue)));
+            if (write.run().changes !== 1) return false;
+            outcome.commit?.(generation);
+            return true;
         });
         if (changed) return { conflict: false, result: outcome.result };
     }
@@ -245,15 +223,7 @@ function loadSettingValueSync(key: string): string | null {
 }
 
 function pendingIntentsForGeneration(rawValue: string | null, generation: string): NetworkPairingIntentResponse[] {
-    try {
-        const stored = rawValue === null ? null : JSON.parse(rawValue);
-        if (stored?.archiveGeneration === generation && currentArchiveGeneration() === generation) {
-            return parsePendingPairingIntents(rawValue);
-        }
-    } catch {
-        return [];
-    }
-    return [];
+    return parsePendingPairingIntents(currentPairingValue(rawValue, generation));
 }
 
 function savePendingIntentsSync(intents: NetworkPairingIntentResponse[], generation: string): void {
@@ -310,7 +280,7 @@ export async function listNetworkPairingIntents(): Promise<NetworkPairingIntentR
     return mergePendingIntents(dedicated, legacy);
 }
 
-export async function confirmNetworkPairingIntent(intentId: string): Promise<{
+export async function confirmNetworkPairingIntent(intentId: string, generation = currentArchiveGeneration()): Promise<{
     status: 201 | 404 | 409;
     value: NetworkPairingConfirmationResponse | { error: string; code?: string; message?: string };
 }> {
@@ -326,7 +296,6 @@ export async function confirmNetworkPairingIntent(intentId: string): Promise<{
         };
     }
 
-    const generation = currentArchiveGeneration();
     const persisted = await mutateNetworkPairingState<ReturnType<typeof confirmPendingPairingIntent>>((state) => {
         const dedicated = pendingIntentsForGeneration(loadSettingValueSync(NETWORK_PAIRING_INTENTS_KEY), generation);
         const combinedIntents = mergePendingIntents(dedicated, state.intents);
@@ -382,7 +351,7 @@ export async function authenticateNetworkPairedClient(request: Request) {
 
 export function revokeNetworkPairedClient(clientId: string, actor: {
     actorRef: string;
-    sourceSurface: 'web' | 'api';
+    sourceSurface: 'web';
     expectedGeneration?: string;
 }) {
     return mutateNetworkPairingState<RemovePairedClientResult>(state => {
@@ -396,7 +365,7 @@ export function revokeNetworkPairedClient(clientId: string, actor: {
                 writeAuditEventInTransaction(dbServer, {
                     eventType: 'network.pairing.client.revoked',
                     outcome: 'success',
-                    actorType: actor.sourceSurface === 'web' ? 'user' : 'system',
+                    actorType: 'user',
                     actorRef: actor.actorRef,
                     subjectType: 'network_pairing',
                     subjectRef: clientId,

@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { pairingAdminHeaders, loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
 import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
@@ -94,7 +94,7 @@ test('paired ambulatory audit failures roll back indirect defaults and patient c
 
 async function assertServerReady() { const result = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: localApiHeaders() }); assert.equal(result.response.status, 200); }
 async function enableHomeBaseMode() { const result = await request('PUT', '/api/settings/network.mode', { headers: localApiHeaders(), body: { value: 'network-home-base' } }); assert.equal(result.response.status, 200); }
-async function pairClient(requestedCapabilities, deviceName) { const intent = await request('POST', '/api/v1/network/pairing-intents', { body: { deviceName, clientPlatform: 'ipados', appVersion: '0.7.1-smoke', requestedCapabilities } }); assert.equal(intent.response.status, 201); const confirmed = await request('POST', `/api/v1/network/pairing-intents/${intent.json.intentId}/confirm`, { headers: localApiHeaders() }); assert.equal(confirmed.response.status, 201); return { pairedClientId: confirmed.json.pairedClient.clientId, pairedClientToken: confirmed.json.pairedClientToken }; }
+async function pairClient(requestedCapabilities, deviceName) { const intent = await request('POST', '/api/v1/network/pairing-intents', { body: { deviceName, clientPlatform: 'ipados', appVersion: '0.7.1-smoke', requestedCapabilities } }); assert.equal(intent.response.status, 201); const confirmed = await request('POST', `/api/v1/network/pairing-intents/${intent.json.intentId}/confirm`, { headers: await pairingAdminHeaders(BASE_URL, USERNAME, PIN) }); assert.equal(confirmed.response.status, 201); return { pairedClientId: confirmed.json.pairedClient.clientId, pairedClientToken: confirmed.json.pairedClientToken }; }
 async function create(client, sessionHeaders, body) { return mutate('POST', '/api/v1/network/ambulatories', client, sessionHeaders, body); }
 async function list(client, sessionHeaders) { return request('GET', '/api/v1/network/ambulatories', { headers: { ...pairedHeaders(client), ...sessionHeaders } }); }
 async function mutate(method, pathname, client, sessionHeaders, body) { return request(method, pathname, { headers: { ...pairedHeaders(client), ...sessionHeaders }, body }); }

@@ -189,6 +189,9 @@ test('intent e conferma reali passano dalla primitiva e restano funzionanti', as
     assert.equal(draft.ok, true);
     if (!draft.ok) return;
 
+    const stale = await confirmNetworkPairingIntent(draft.value.intentId, 'replaced-generation');
+    assert.equal(stale.status, 409);
+    assert.equal((await loadNetworkPairingState()).clients.length, 0);
     const confirmed = await confirmNetworkPairingIntent(draft.value.intentId);
     assert.equal(confirmed.status, 201);
     const finalState = await loadNetworkPairingState();

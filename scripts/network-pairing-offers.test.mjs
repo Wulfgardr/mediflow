@@ -131,7 +131,17 @@ test('valid redemption requires TLS, consumes the secret once and revocation imm
     assert.equal(listed.status, 200);
     const projection = await listed.text();
     assert.ok(projection.includes(clientId) && !projection.includes(pairedClientToken) && !projection.includes('tokenHash'));
-    const revoked = await fetch(`${fixture.httpOrigin}${clientsRoute}/${clientId}`, { method: 'DELETE', headers: fixture.webHeaders });
+    const revokeRoute = `${clientsRoute}/${clientId}`;
+    const revokedFromLAN = await fixture.lan(revokeRoute, { method: 'DELETE', headers: session });
+    assert.equal(revokedFromLAN.status, 403);
+    const tokenOnly = await fetch(fixture.httpOrigin + revokeRoute, {
+        method: 'DELETE', headers: { Authorization: `Bearer ${fixture.localApiToken}` },
+    });
+    assert.equal(tokenOnly.status, 401);
+    assert.equal(setting(pairingKey), pairingBeforeContact);
+    assert.deepEqual(audit(), auditBeforeRead);
+    assert.equal((await fixture.lan('/api/v1/network/patients', { headers: session })).status, 200);
+    const revoked = await fetch(fixture.httpOrigin + revokeRoute, { method: 'DELETE', headers: fixture.webHeaders });
     assert.equal(revoked.status, 200);
     assert.equal((await fixture.lan('/api/v1/network/patients', { headers: session })).status, 401);
     assert.equal((await fixture.lan('/api/v1/network/node', { headers: paired })).status, 401);

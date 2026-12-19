@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launcherBrowserEnvironment, launcherSystemEnvironment } from './launcher-child-env.mjs';
 import { assertNodeRuntime, readNodeContract, verifyPinnedNativeBinding } from './node-runtime-contract.mjs';
 
@@ -101,11 +101,17 @@ export function openUrl(url) {
 }
 
 /** Verify the exact project Node contract, optionally including the native SQLite binding. */
-export function checkNode(checkNative = false) {
+export function checkNode(checkNative = false, root = fileURLToPath(new URL('../', import.meta.url))) {
     try {
-        const contract = readNodeContract();
+        const contract = readNodeContract(root);
         const runtime = assertNodeRuntime(contract);
-        if (checkNative) verifyPinnedNativeBinding();
+        if (checkNative) {
+            const manifest = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
+            const expected = manifest('package.json').dependencies?.next;
+            if (typeof expected !== 'string' || !expected.trim() || manifest('node_modules/next/package.json').version !== expected)
+                throw new Error('La versione installata di Next è diversa da quella del progetto.');
+            verifyPinnedNativeBinding(root);
+        }
         return { ok: true, ...runtime, required: contract.engines, nativeBinding: checkNative ? 'ready' : 'not-checked' };
     } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
