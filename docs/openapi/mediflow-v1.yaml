@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 3.0.0
+  version: 3.1.0
   summary: Executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -2127,18 +2127,43 @@ paths:
       tags:
         - Network
       operationId: listNetworkPatients
-      summary: List patients through the paired home-base data plane
+      summary: List patients or check for changes through the paired home-base data plane
       description: |
         Returns read-only patient summaries scoped by the effective ambulatory
         resolved on the home-base node. This route requires both a valid paired
         client credential and an operator session cookie. `includeDeleted=true`
         also requires `network.replica.write-patient-lifecycle` and returns
         tombstoned patients with their deletion metadata.
+
+        With `view=revision`, the response contains only an opaque change token
+        and uses `Cache-Control: private, no-store`. It covers the list visible
+        to this operator and paired client, including tombstones only when the
+        client has the lifecycle capability. If `patientId` identifies an active
+        patient in scope, it also covers the clinical collections the client
+        may read for that patient. An unavailable patient adds no clinical data.
+        Compare tokens only for the same scope, credentials and patient selection.
+        The default list response is unchanged when the view is omitted.
       security:
         - pairedClientId: []
           pairedClientToken: []
           sessionCookieAuth: []
       parameters:
+        - name: view
+          in: query
+          required: false
+          description: Request a change token instead of the patient list.
+          schema:
+            type: string
+            enum: [revision]
+        - name: patientId
+          in: query
+          required: false
+          description: Optional patient selection for the revision view. Ignored for list requests.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 160
+            pattern: '\S'
         - name: includeDeleted
           in: query
           required: false
@@ -2155,13 +2180,27 @@ paths:
               - diagnoses
       responses:
         '200':
-          description: Read-only scoped patient summaries from the paired node.
+          description: Scoped patient summaries by default, or a change token for the revision view.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/PatientSummary'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/PatientSummary'
+                  - type: object
+                    additionalProperties: false
+                    required: [dataRevision]
+                    properties:
+                      dataRevision:
+                        type: string
+                        pattern: '^[a-f0-9]{64}$'
+        '400':
+          description: In the revision view, patientId is blank or exceeds 160 UTF-16 code units.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/NetworkDataPlaneUnauthorized'
         '403':

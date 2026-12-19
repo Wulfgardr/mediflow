@@ -478,11 +478,18 @@ struct PairedPatientDetailSection: View {
     /// Full-length labels inside the menu, where there is room for them.
     private var patientActionsOverflowMenu: some View {
         Menu {
+            #if os(iOS)
+            Button("Aggiorna scheda", systemImage: "arrow.clockwise") {
+                Task { await model.refreshPatientData() }
+            }
+            .disabled(!model.canRequestPatientDataRefresh)
+            .accessibilityIdentifier("patient-chart-refresh")
+            #endif
             if let onShowAdjacentDiary {
                 Button("Affianca diario", systemImage: "rectangle.split.2x1", action: onShowAdjacentDiary)
                     .accessibilityIdentifier("patient-spread-show-diary")
-                Divider()
             }
+            Divider()
             if detail.isArchived == true {
                 Button {
                     patientLifecycleSheet = .unarchive

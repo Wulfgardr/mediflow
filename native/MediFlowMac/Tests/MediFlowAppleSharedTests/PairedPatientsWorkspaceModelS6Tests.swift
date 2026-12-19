@@ -104,6 +104,95 @@ final class PairedPatientsWorkspaceModelS6Tests: XCTestCase {
         XCTAssertEqual(restored.1, Date(timeIntervalSince1970: 1_780_000_000))
     }
 
+    func testChoosingNoneUnlinksTheDiagnosisWithExplicitNulls() async throws {
+        let body = try await editedTherapyBody(savedCode: "5A11", savedName: "Diabete sintetico") { model in
+            model.editTherapyDiagnosisCode = ""
+        }
+        XCTAssertTrue(body["diagnosisCode"] is NSNull)
+        XCTAssertTrue(body["diagnosisName"] is NSNull)
+    }
+
+    func testSwitchingDiagnosisSendsTheNewCodeWithoutNulls() async throws {
+        let body = try await editedTherapyBody(savedCode: "5A11", savedName: "Diabete sintetico") { model in
+            model.editTherapyDiagnosisCode = "BA00"
+        }
+        XCTAssertEqual(body["diagnosisCode"] as? String, "BA00")
+        XCTAssertFalse(body["diagnosisName"] is NSNull)
+    }
+
+    func testEditingOnlyTheDoseKeepsAnUncataloguedDiagnosisLinked() async throws {
+        let body = try await editedTherapyBody(savedCode: "XX-STORICO", savedName: "Diagnosi storica") { model in
+            model.editTherapyDosage = "2 cp"
+        }
+        XCTAssertEqual(body["dosage"] as? String, "2 cp")
+        XCTAssertEqual(body["diagnosisCode"] as? String, "XX-STORICO")
+        XCTAssertFalse(body.keys.contains("diagnosisName"))
+    }
+
+    func testEditingATherapyWithoutDiagnosisOmitsBothFields() async throws {
+        let body = try await editedTherapyBody(savedCode: nil, savedName: nil) { model in
+            model.editTherapyStatus = .suspended
+        }
+        XCTAssertEqual(body["status"] as? String, "suspended")
+        XCTAssertFalse(body.keys.contains("diagnosisCode"))
+        XCTAssertFalse(body.keys.contains("diagnosisName"))
+    }
+
+    func testHistoricalNameOnlyDiagnosisCanBeUnlinkedOrKept() async throws {
+        let unlinked = try await editedTherapyBody(savedCode: nil, savedName: "Diagnosi storica") { model in
+            XCTAssertEqual(model.editTherapyDiagnosisChoices.map(\.label), ["Diagnosi storica"])
+            model.editTherapyDiagnosisCode = ""
+        }
+        XCTAssertTrue(unlinked["diagnosisCode"] is NSNull)
+        XCTAssertTrue(unlinked["diagnosisName"] is NSNull)
+        let kept = try await editedTherapyBody(savedCode: nil, savedName: "Diagnosi storica") { model in
+            model.editTherapyDosage = "2 cp"
+        }
+        XCTAssertEqual(kept["dosage"] as? String, "2 cp")
+        XCTAssertFalse(kept.keys.contains("diagnosisCode"))
+        XCTAssertFalse(kept.keys.contains("diagnosisName"))
+    }
+
+    func testHistoricalCodeOnlyDiagnosisOffersNoneWithAnEmptyDiagnosisList() async throws {
+        let body = try await editedTherapyBody(savedCode: "XX-STORICO", savedName: nil) { model in
+            XCTAssertEqual(model.editTherapyDiagnosisChoices.map(\.tag), ["XX-STORICO"])
+            model.editTherapyDiagnosisCode = ""
+        }
+        XCTAssertTrue(body["diagnosisCode"] is NSNull)
+        XCTAssertTrue(body["diagnosisName"] is NSNull)
+    }
+
+    func testClearingPayloadIgnoresStaleDiagnosisValues() throws {
+        let data = try JSONEncoder().encode(HomeBaseTherapyUpdatePayload(version: 2, diagnosisCode: "5A11", diagnosisName: "Diabete sintetico", clearsDiagnosis: true))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertTrue(body["diagnosisCode"] is NSNull)
+        XCTAssertTrue(body["diagnosisName"] is NSNull)
+        let partial = try JSONEncoder().encode(HomeBaseTherapyUpdatePayload(version: 2, dosage: "1 cp"))
+        let partialBody = try XCTUnwrap(JSONSerialization.jsonObject(with: partial) as? [String: Any])
+        XCTAssertFalse(partialBody.keys.contains("diagnosisCode"))
+        XCTAssertFalse(partialBody.keys.contains("diagnosisName"))
+    }
+
+    private func editedTherapyBody(
+        savedCode: String?,
+        savedName: String?,
+        edit: @MainActor @Sendable (PairedPatientsWorkspaceModel) -> Void
+    ) async throws -> [String: Any] {
+        let patient = detail(id: "p1")
+        let source = S6MockDataSource(details: ["p1": patient])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(masterKey: Self.operatorKey, selectedPatient: patient)
+        await model.startEditingTherapy(therapy(id: "t3", status: "active", endDate: nil, diagnosisCode: savedCode, diagnosisName: savedName))
+        await MainActor.run { edit(model) }
+        await model.updateEditingTherapy()
+        let captured = await source.lastTherapyUpdatePayload
+        let payload = try XCTUnwrap(captured)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(payload)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
     func testCompletingAheadOfAPlannedEndProposesToday() async {
         let patient = detail(id: "p1")
         let model = await makeModel(source: S6MockDataSource(details: ["p1": patient]))
@@ -303,26 +392,26 @@ final class PairedPatientsWorkspaceModelS6Tests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
-    func testRevisionGuardSeedsThenRefreshesOnFingerprintChange() async {
+    func testOldServerReturnReadsUnderTheSessionEveryTimeAndKeepsADraft() async {
         let patient = detail(id: "p1")
-        let source = S6MockDataSource(
-            details: ["p1": patient],
-            revisions: [
-                NetworkRevisionSummary(revision: "1", sourceFingerprint: "src-a", fingerprint: "a"),
-                NetworkRevisionSummary(revision: "2", sourceFingerprint: "src-b", fingerprint: "b"),
-            ]
-        )
+        let source = S6MockDataSource(details: ["p1": patient])
         let model = await makeModel(source: source)
         await model.configurePairedOnlineForTests(selectedPatient: patient)
 
-        await model.checkNetworkRevisionOnForeground()
-        let countAfterSeed = await source.fetchPatientCount
-        XCTAssertEqual(countAfterSeed, 0)
-        await model.checkNetworkRevisionOnForeground()
-        let countAfterChange = await source.fetchPatientCount
+        let first = await model.checkNetworkRevisionOnForeground()
+        let afterFirst = await (source.fetchPatientCount, source.listReadCount)
         let status = await model.statusMessage
-        XCTAssertEqual(countAfterChange, 1)
-        XCTAssertEqual(status, "Computer aggiornato, dati ricaricati.")
+        XCTAssertTrue(first); XCTAssertEqual(afterFirst.0, 1); XCTAssertEqual(afterFirst.1, 1)
+        XCTAssertEqual(status, "Dati aggiornati dal computer.")
+        let second = await model.checkNetworkRevisionOnForeground()
+        let afterSecond = await (source.fetchPatientCount, source.listReadCount)
+        XCTAssertTrue(second); XCTAssertEqual(afterSecond.0, 2); XCTAssertEqual(afterSecond.1, 2)
+        await MainActor.run { model.newEntryTitle = "Titolo sintetico" }
+        let withDraft = await model.checkNetworkRevisionOnForeground()
+        let afterDraft = await (source.fetchPatientCount, source.listReadCount)
+        let title = await model.newEntryTitle
+        XCTAssertTrue(withDraft); XCTAssertEqual(afterDraft.0, 2); XCTAssertEqual(afterDraft.1, 3)
+        XCTAssertEqual(title, "Titolo sintetico")
     }
 
     @MainActor
@@ -406,7 +495,6 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
     private var serviceItems: [HomeBaseServicePrescriptionItemSummary]
     private let prosthetics: [HomeBaseProstheticPrescriptionSummary]
     private let validationResponse: HomeBaseValidatePatientExportResponse
-    private var revisions: [NetworkRevisionSummary]
     private let scopedCheckups: [HomeBaseCheckupSummary]
     private let scopedEntries: [HomeBaseEntrySummary]
     private let capabilities: [NetworkCapability]
@@ -418,9 +506,11 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
     private(set) var lastServiceUpdate: ServiceUpdate?
     private(set) var itemUpdates: [ItemUpdate] = []
     private(set) var lastServiceCreatePayload: HomeBaseServicePrescriptionCreatePayload?
+    private(set) var lastTherapyUpdatePayload: HomeBaseTherapyUpdatePayload?
     private(set) var lastServiceItemCreatePayload: HomeBaseServicePrescriptionItemCreatePayload?
     private(set) var lastProstheticCreatePayload: HomeBaseProstheticPrescriptionCreatePayload?
     private(set) var fetchPatientCount = 0
+    private(set) var listReadCount = 0
     private(set) var fetchAmbulatoriesCount = 0
     private(set) var createAmbulatoryCount = 0
     private(set) var fetchAiRuntimeStatusCount = 0
@@ -431,7 +521,6 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         serviceItems: [HomeBaseServicePrescriptionItemSummary] = [],
         prosthetics: [HomeBaseProstheticPrescriptionSummary] = [],
         validation: HomeBaseValidatePatientExportResponse = PairedPatientsWorkspaceModelS6Tests.validation(),
-        revisions: [NetworkRevisionSummary] = [],
         scopedCheckups: [HomeBaseCheckupSummary] = [],
         scopedEntries: [HomeBaseEntrySummary] = [],
         capabilities: [NetworkCapability] = [],
@@ -446,7 +535,6 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         self.serviceItems = serviceItems
         self.prosthetics = prosthetics
         self.validationResponse = validation
-        self.revisions = revisions
         self.scopedCheckups = scopedCheckups
         self.scopedEntries = scopedEntries
         self.capabilities = capabilities
@@ -570,7 +658,8 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         ambulatoryId: String?,
         includeDiagnoses: Bool
     ) async throws -> [HomeBasePatientSummary] {
-        try await fetchPatients(
+        listReadCount += 1
+        return try await fetchPatients(
             credentials: credentials, sessionCookie: sessionCookie,
             ambulatoryId: ambulatoryId, includeDeleted: false)
     }
@@ -779,7 +868,8 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         sessionCookie: String,
         ambulatoryId: String?
     ) async throws -> HomeBaseMutationAcknowledgement {
-        HomeBaseMutationAcknowledgement(success: true)
+        lastTherapyUpdatePayload = payload
+        return HomeBaseMutationAcknowledgement(success: true)
     }
 
     func fetchCheckups(
@@ -994,9 +1084,7 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         sessionCookie: String,
         ambulatoryId: String?
     ) async throws -> NetworkRevisionSummary {
-        revisions.isEmpty
-            ? NetworkRevisionSummary(revision: "1", sourceFingerprint: "src", fingerprint: "stable")
-            : revisions.removeFirst()
+        NetworkRevisionSummary(revision: "1", sourceFingerprint: "src", fingerprint: "stable")
     }
 
     func fetchFseValidatePatient(
@@ -1193,10 +1281,10 @@ private func checkup(id: String, status: String) -> HomeBaseCheckupSummary {
     )
 }
 
-private func therapy(id: String, status: String, endDate: Date?) -> HomeBaseTherapySummary {
+private func therapy(id: String, status: String, endDate: Date?, diagnosisCode: String? = nil, diagnosisName: String? = nil) -> HomeBaseTherapySummary {
     HomeBaseTherapySummary(
         id: id, patientId: "p1", drugName: "Farmaco sintetico", aic: nil, atc: nil, activePrinciple: nil,
-        dosage: "1 cp", motivation: nil, diagnosisCode: nil, diagnosisName: nil, status: status,
+        dosage: "1 cp", motivation: nil, diagnosisCode: diagnosisCode, diagnosisName: diagnosisName, status: status,
         startDate: Date(timeIntervalSince1970: 1_750_000_000), endDate: endDate, version: 1,
         createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil
     )
