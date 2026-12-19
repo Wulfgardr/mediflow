@@ -23,7 +23,7 @@ export function DiagnosisEvaluation({ patientId, index, version, done, busy }: {
     const [choice, select] = useState({ code: '', description: '', system: 'ICD-11', canonicalUri: '', datasetSnapshotId: '' });
     const [mode, setMode] = useState('');
     const [text, write] = useState('');
-    const [error, fail] = useState(false);
+    const [error, fail] = useState<'session' | 'decision'>();
     async function commit(revoke: boolean) {
         if (!snapshot || !(await confirm({ title: revoke ? 'Revocare la codifica?' : 'Adottare la codifica ICD-11?',
             message: revoke ? 'La valutazione resterà nel diario.' : choice.code + ' · ' + choice.description, confirmLabel: revoke ? 'Revoca' : 'Adotta' })).confirmed) return;
@@ -32,14 +32,15 @@ export function DiagnosisEvaluation({ patientId, index, version, done, busy }: {
             const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
             const { code, description, canonicalUri, datasetSnapshotId } = choice;
             const command = await prepareDiagnosisDecision(snapshot.patient, snapshot.row, snapshot.entries, { ambulatoryId, confirmed: true,
-                selection: revoke ? null : { code, description, canonicalUri, datasetSnapshotId }, mode: assessment.shape.mode.parse(mode), interpretation: text.trim() || undefined }, value => db.sealLocalDraft(value));
+                selection: revoke ? null : { code, description, canonicalUri, datasetSnapshotId }, mode: assessment.shape.mode.parse(mode), ...(text.trim() ? { interpretation: text } : {}) }, value => db.sealLocalDraft(value));
             snapshot.signal.throwIfAborted();
             if ((await sendVisitCommit(command)).outcome !== 'committed') throw new Error();
             done();
-        } catch { fail(true); busy(false); }
+        } catch (error) { fail(error instanceof DOMException && error.name === 'AbortError' ? 'session' : 'decision'); busy(false); }
     }
+    if (error === 'session') return <p role="alert">Sessione cambiata. Riapri la scheda.</p>;
     if (error) return <p role="alert">Valutazione non verificata. Rileggi la scheda prima di riprovare.</p>;
-    if (!snapshot) return <button type="button" className="mf-button-text" onClick={() => void load(patientId, index, version).then(show).catch(() => fail(true))}>Valuta la diagnosi</button>;
+    if (!snapshot) return <button type="button" className="mf-button-text" onClick={() => void load(patientId, index, version).then(show).catch(() => fail('decision'))}>Valuta la diagnosi</button>;
     return <div className="grid gap-2">
         {snapshot.history.map(item => <p key={item.id}>{item.date.toLocaleDateString('it-IT')} · {item.recordedBy} · {item.original.description} · {item.original.system} {item.original.code} · {item.interpretation} · {item.adopted ? item.adopted.code + ' ' + item.adopted.description + ' (' + item.adopted.reference.releaseId + ')' : 'Revocata'}</p>)}
         <label>Modalità<select className="mf-input" value={mode} onChange={e => setMode(e.target.value)}><option value="">Scegli</option>

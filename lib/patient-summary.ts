@@ -149,7 +149,10 @@ function problemCode(diagnosis: Diagnosis, input: PatientSummaryInput) {
     try {
         const active = diagnosis.id && input.entries && diagnosisHistory(input.patient.id, diagnosis.id, input.entries).active;
         return active ? [diagnosis.code && 'Fonte ' + diagnosis.code, 'Adottato ICD-11 ' + active.code].filter(Boolean).join(' · ') : diagnosis.code || undefined;
-    } catch { return 'Valutazione non leggibile'; }
+    } catch (error) {
+        if (error instanceof Error) return 'Valutazione non leggibile';
+        throw error;
+    }
 }
 
 function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
