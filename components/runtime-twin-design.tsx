@@ -56,15 +56,15 @@ export function RuntimeTwinDesignProvider({ children }: { children: ReactNode })
         window.dispatchEvent(new Event(COMPOSITION_EVENT));
     }, []);
     const [forms, setForms] = useState(() => new Map<string, PendingForm>());
+    const formsRef = useRef(forms);
     const register = useCallback((id: string, form: PendingForm | null) => {
-        setForms(current => {
-            const next = new Map(current); if (form) next.set(id, form); else next.delete(id);
-            return next;
-        });
+        const next = new Map(formsRef.current); if (form) next.set(id, form); else next.delete(id);
+        formsRef.current = next;
+        setForms(next);
     }, []);
     const discardPendingForms = useCallback(async () => {
-        for (const form of [...forms.values()].sort((a, b) => Number(b.pending === 'voice') - Number(a.pending === 'voice'))) await form.discard();
-    }, [forms]);
+        for (const form of [...formsRef.current.values()].sort((a, b) => Number(b.pending === 'voice') - Number(a.pending === 'voice'))) await form.discard();
+    }, []);
     useEffect(() => {
         document.documentElement.dataset.twinComposition = composition;
     }, [composition]);
