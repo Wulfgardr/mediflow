@@ -26,8 +26,16 @@ const scale = z.object({
     title: sealed, content: sealed, metadata: sealed,
 }).strict();
 
+export const selection = diagnosis.omit({ id: true, kind: true }).extend({ code: z.string().regex(/^[A-Z0-9][A-Z0-9.-]{0,31}$/u) });
+const decision = z.strictObject({ confirmed: z.literal(true), diagnosisId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u), previous: z.string().max(160).nullable(), selection: selection.nullable() });
+export function decisionPrefix(diagnosisId: string) { return 'dx1.' + diagnosisId + '.'; }
+export function decisionId(d: z.infer<typeof decision>, count: number, attempt: string) {
+    const action = !d.selection ? 'revoca' : d.previous && !d.previous.includes('.revoca.') ? 'sostituzione' : 'adozione';
+    return decisionPrefix(d.diagnosisId) + String(count + 1).padStart(8, '0') + '.' + action + '.' + attempt;
+}
+
 export const visitCommitSchema = z.object({
-    entryAttempt: id, patientId: z.string().min(1).max(256), ambulatoryId: z.string().min(1).max(256),
+    decision: decision.optional(), entryAttempt: id, patientId: z.string().min(1).max(256), ambulatoryId: z.string().min(1).max(256),
     expectedVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1),
     entry: z.object({ type: z.enum(['visit', 'phone', 'exam', 'hospitalization', 'access', 'note', 'remote']),
         date, setting: z.enum(['home', 'hospital', 'ambulatory']).optional(), title: sealed, content: sealed, metadata: sealed,
@@ -36,13 +44,11 @@ export const visitCommitSchema = z.object({
     items: z.array(z.discriminatedUnion('kind', [diagnosis, therapy, prosthetic, exemption, scale])).max(100),
     profile: z.object({ diagnoses: sealed.optional(), exemptions: sealed.optional(), exemptionDetails: sealed.optional() }).strict(),
 }).strict().refine(value => {
+    if (value.decision) return value.entry.type === 'note' && !value.items.length && !value.attachmentIds && !value.entry.attachments
+        && !value.profile.exemptions && !value.profile.exemptionDetails && (!value.decision.previous || !value.profile.diagnoses);
     if (Boolean(value.attachmentIds) !== Boolean(value.entry.attachments)
         || new Set(value.attachmentIds).size !== (value.attachmentIds?.length ?? 0)) return false;
-    const ids = new Set([value.entryAttempt]);
-    for (const { id } of value.items) {
-        if (ids.has(id)) return false;
-        ids.add(id);
-    }
+    if (new Set([value.entryAttempt, ...value.items.map(item => item.id)]).size !== value.items.length + 1) return false;
     const diagnoses = value.items.some(item => item.kind === 'diagnosis');
     const exemptions = value.items.some(item => item.kind === 'exemption');
     return diagnoses === Boolean(value.profile.diagnoses) && exemptions === Boolean(value.profile.exemptions)
