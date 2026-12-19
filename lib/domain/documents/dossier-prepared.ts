@@ -237,6 +237,8 @@ const REFERENCE_RANGE = new RegExp(
 const RANGE_LABEL = /^[ \t|]*(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+riferimento\b/iu;
 const PRIORITY = /\bpriorit[àa]\s*[:.=]?\s*\(?([UBDP])\)?(?![\p{L}\p{N}])/giu;
 const ALTERNATIVE_PRIORITY = /^\s*(?:[/|,]|\b(?:o|oppure|e)\b)\s*\(?[UBDP]\b/iu;
+const ORDER_BREAK = /\n(?![ \t]*quesito\b)|,(?=\s*(?:(?:non )?si |prestazione ))|(?:;|(?<!priorit[àa]|nre)\.(?!\d))(?!\s*(?:(?:altra |classe di )?priorit[àa]|quesito\b|riferimento\b|nre\b))/iu;
+const ORDER_EXCLUSION = new Set([...legacyPreparedNegation, 'o', 'oppure']);
 
 function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
     const tokens = preparedTokens(quoted);
@@ -284,37 +286,39 @@ export function dossierObservationFieldsWritten(values: Readonly<Record<string, 
         && (!values.refText || sameClinicalText(values.refText, written));
 }
 
-function servicePrescriptionWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
-    const priorities = [...quoted.matchAll(PRIORITY)];
-    if (!priorities.length && values.priority) return false;
-    const service = values.serviceName ?? '';
-    if (![undefined, '', 'other', inferServicePrescriptionCategory(service)].includes(values.category)) return false;
-    if (priorities.some(match => match[1].toUpperCase() !== values.priority
-        || ALTERNATIVE_PRIORITY.test(quoted.slice(match.index + match[0].length)))) return false;
-    const tokens = preparedTokens(quoted);
+export function dossierServiceItemCategory(name: string) {
+    const [category = 'other', second] = new Set(name.split(/\s+(?:ed?|o|con)\s+|[+,/;]/iu).map(inferServicePrescriptionCategory).filter(value => value !== 'other'));
+    return second ? 'other' : category;
+}
+
+function servicePassage(body: string, start: number, end: number, service = '') {
+    const tail = body.slice(end);
+    const adjacent = /^[. ;\t]*(?:\r?\n)?[ \t]*quesito(?: diagnostico| clinico)?\s*[:=-][^\n;]*/iu.exec(tail) ?? ALTERNATIVE_PRIORITY.exec(tail);
+    const wanted = words(service);
+    const [row = '', duplicate] = (body.slice(start, end) + (adjacent?.[0] ?? '')).split(ORDER_BREAK).filter(line => contiguous(words(line), wanted) >= 0);
+    return duplicate ? '' : row;
+}
+
+function servicePrescriptionWritten(values: Readonly<Record<string, string>>, quoted: string, body: string, start: number): boolean {
+    const { category, priority, requestReference, serviceName = '' } = values;
+    if (![undefined, '', 'other', dossierServiceItemCategory(serviceName)].includes(category)) return false;
+    const order = quoted.replace(/\bquesito\b[^;\n]*/giu, '');
+    const priorities = [...order.matchAll(PRIORITY)];
+    if (Boolean(priority) !== Boolean(priorities.length) || priorities.some(match => match[1].toUpperCase() !== priority
+        || ALTERNATIVE_PRIORITY.test(order.slice(match.index + match[0].length)))) return false;
+    if (requestReference && !order.match(/[\p{L}\p{N}]+(?:[./-][\p{L}\p{N}]+)*/gu)?.includes(requestReference)) return false;
+    const before = body.startsWith(quoted, start) ? sentenceBefore(body, start) : [];
+    const tokens = preparedTokens(order);
     const passage = tokens.map(token => token.text);
     const endOfItem = (item: string, from = 0) => {
         const wanted = words(item);
         const end = contiguous(passage, wanted, from);
-        return wanted.length && end >= 0
-            && sameClinicalText(item, quoted.slice(tokens[end - wanted.length].start, tokens[end - 1].end)) ? end : -1;
+        const first = end - wanted.length;
+        return wanted.length && first >= 0 && !before.concat(passage.slice(from, first)).some(word => ORDER_EXCLUSION.has(word))
+            && sameClinicalText(item, order.slice(tokens[first].start, tokens[end - 1].end)) ? end : -1;
     };
-    if (endOfItem(service) < 0) return false;
     let from = 0;
-    for (const item of dossierServiceItems(values.items)) {
-        from = endOfItem(item, from);
-        if (from < 0) return false;
-    }
-    return true;
-}
-
-function proposedPassage(field: string, body: string, start: number, end: number, service: string) {
-    if (field === 'temporality') return clinicalSentencesAround(body, start, end);
-    const quote = body.slice(start, end);
-    if (field !== 'clinicalQuestion') return quote;
-    const adjacent = /^[. ;\t]*(?:\r?\n)?[ \t]*quesito(?: diagnostico)?\s*[:=-][^\n;]*/iu.exec(body.slice(end))?.[0] ?? '';
-    const rows = (quote + adjacent).split(/\n(?![ \t]*quesito\b)|[.;]\s*(?=si (?:richiede|prescrive)|prestazione richiesta)/iu);
-    return rows.find(row => contiguous(words(row), words(service)) >= 0) ?? '';
+    return endOfItem(serviceName) > 0 && dossierServiceItems(values.items).every(item => (from = endOfItem(item, from)) > 0);
 }
 
 export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[],
@@ -468,13 +472,13 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
     const fail = (check: PreparedFieldCheck['check']) => ({ ...out, check });
     if (['dosage', 'value', 'scaleTotal', 'scaleMax', 'percentage'].some(field => FOREIGN_DIGITS.test(values[field] ?? ''))) return fail('value_missing');
     const { body = passage.join(' '), start: quoteStart = 0, end: quoteEnd = body.length } = source ?? {};
-    const quote = body.slice(quoteStart, quoteEnd);
+    const quote = kind === 'service_prescription' ? servicePassage(body, quoteStart, quoteEnd, values.serviceName) : body.slice(quoteStart, quoteEnd);
     const context = source?.context ?? clinicalFactContext(kind, values, body, quoteStart, quoteEnd);
     let datePassage: string | null = null;
     for (const field of ['temporality', 'clinicalQuestion', 'text'] as const) {
         const value = values[field];
         if (!value || (field === 'text' && kind !== 'reported_scale')) continue;
-        if (contiguous(words(proposedPassage(field, body, quoteStart, quoteEnd, values.serviceName ?? '')), words(value)) >= 0) continue;
+        if (contiguous(words(field === 'temporality' ? clinicalSentencesAround(body, quoteStart, quoteEnd) : quote), words(value)) >= 0) continue;
         out.notes.push(`${PROPOSED_TEXT_LABELS[field]} proposto, non scritto nel documento: ${value}.`);
         out.drop.push(field);
     }
@@ -526,7 +530,7 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
             }
             break;
         case 'service_prescription':
-            if (!servicePrescriptionWritten(values, quote) || contiguous(passage, words(values.requestReference)) < 0) return fail('value_missing');
+            if (!servicePrescriptionWritten(values, quote, body, quoteStart)) return fail('value_missing');
             break;
         case 'prosthetic':
             if (!aidWritten(values, quote)) return fail('value_missing');
@@ -842,6 +846,7 @@ export function preparedFactEligible(fact: DossierFact, exemptionCodes: Readonly
         && !declaresDoubt(fact.values.certainty) && fact.values.preparedCheck === undefined;
     if (fact.origin === 'prepared') {
         if (isPreparedSummary(fact)) return includeSummaries;
+        if (fact.kind === 'service_prescription' && dossierServiceItems(fact.values.items).some(name => dossierServiceItemCategory(name) === 'other')) return false;
         return Boolean(fact.evidence) && VERIFIED_CHECKS.has(fact.values.preparedCheck) && (QUALIFIERS_WRITTEN.has(fact.kind) || !declaresDoubt(fact.values.certainty));
     }
     return !fact.values.preparedCheck && PARSER_ELIGIBLE.has(fact.origin) && PARSER_ELIGIBLE_KINDS.has(fact.kind) && Boolean(fact.evidence);

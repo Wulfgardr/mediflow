@@ -15,7 +15,7 @@ import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './do
 import { decideByPhysician, dossierFactFingerprint, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
-import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedExtraction } from './domain/documents/dossier-prepared';
+import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, preparedFactEligible, type PreparedExtraction } from './domain/documents/dossier-prepared';
 
 // Archivio sintetico: stessa semantica dei writer (CAS currentness, collezione osservata,
 // id duplicato 409, versione paziente). Nessun dato reale.
@@ -1700,29 +1700,114 @@ for (const separate of [false, true]) {
     });
 }
 
-test('WUL-1039: una vecchia accettazione automatica non scrive la categoria di un’altra prestazione', async () => {
-    const quote = 'Si prescrive ecografia addome completo';
-    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${quote}`;
-    for (const category of ['lab', 'imaging']) {
-        const { ports, records, files } = setup([['lettera-sintetica.pdf', text]]);
-        const prepared = preparedFor([{ text, cf: CF_A, facts: [{
-            kind: 'service_prescription', quote, values: { serviceName: 'ecografia addome completo', category },
-        }] }]);
-        const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
-        assert.ok(group);
-        const source = group.sources[0];
-        assert.ok(source);
-        source.facts = source.facts.map(fact => fact.kind === 'service_prescription' && fact.origin === 'prepared'
-            ? { ...fact, decision: 'accepted', decidedBy: 'accept_verified', values: { ...fact.values, preparedCheck: 'verified' } } : fact);
-        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
-        assert.equal(stored?.status, 'stored');
-        const doc = (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0];
-        const fact = doc?.record.facts.find(f => f.kind === 'service_prescription' && f.origin === 'prepared');
-        assert.ok(doc && fact);
-        assert.equal(fact.decision, category === 'lab' ? 'pending' : 'accepted');
-        await applyDossierDocument(ports, { patientId: 'pa', attachmentId: doc.attachment.id, expected: doc.attachment.currentness!, ...live });
-        assert.deepEqual([...records].filter(([key]) => key.startsWith('service_prescriptions:')).map(([, row]) => row.category),
-            category === 'lab' ? [] : ['imaging']);
+async function preparedOrder(body: string, values: Record<string, string>, legacy: boolean, quote = body) {
+    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${body}`;
+    const { ports, files, records, attachments } = setup([['lettera-sintetica.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'service_prescription', quote, values }] }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    const fact = group?.sources[0]?.facts.find(f => f.kind === 'service_prescription' && f.origin === 'prepared');
+    assert.ok(group && fact);
+    if (legacy) {
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        fact.negated = false;
+        fact.values = { ...fact.values, ...values, preparedCheck: 'verified' };
+    }
+    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(stored?.status, 'stored');
+    const [item] = attachments.values();
+    assert.ok(item);
+    const params = () => ({ patientId: 'pa', attachmentId: item.meta.id, expected: item.meta.currentness!, ...live });
+    const apply = (verifiedOnly = false) => applyDossierDocument(ports, { ...params(), verifiedOnly });
+    const bulk = () => acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+    const view = async () => (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0]?.record.facts.find(f => f.factId === fact.factId);
+    const rows = () => [...records].filter(([key]) => key.startsWith('service_prescription')).map(([, row]) => row);
+    return { ports, fact, params, apply, bulk, view, rows };
+}
+
+const ecgOrder = { serviceName: 'ECG a riposo', category: 'procedure' };
+const chestXray = 'Radiografia del torace';
+const twoOrders = `Si richiede ECG a riposo.\nSi richiede ${chestXray}. Priorità U. Riferimento R777. Quesito: tosse persistente.`;
+
+for (const [label, body, values, quote] of [
+    ['priorità vicina', twoOrders, { ...ecgOrder, priority: 'U' }],
+    ['richieste senza spazio', `Si richiede ECG a riposo;Si richiede ${chestXray}. Priorità U.`, { ...ecgOrder, priority: 'U' }],
+    ['priorità alternativa', 'Si richiede ECG a riposo. Priorità U oppure B', { ...ecgOrder, priority: 'U' }, 'Si richiede ECG a riposo. Priorità U'],
+    ['riferimento vicino', twoOrders.replace(' Priorità U.', ''), { ...ecgOrder, requestReference: 'R777' }],
+    ['riferimento incompleto', 'Si richiede ECG a riposo. Riferimento R777X', { ...ecgOrder, requestReference: 'R777' }],
+    ['voce di altra richiesta', `Si richiede ECG a riposo. Si prescrive ${chestXray}.`, { ...ecgOrder, items: chestXray }],
+    ['categoria errata', 'Si prescrive ecografia addome completo', { serviceName: 'ecografia addome completo', category: 'lab' }],
+    ['prestazione negata', 'Non si richiede ECG a riposo. Si richiede radiografia del torace.', ecgOrder],
+    ['negazione prima della citazione', 'Non si richiede ECG a riposo.', ecgOrder, 'si richiede ECG a riposo'],
+    ['seconda voce negata', `Si richiede ECG a riposo ma non ${chestXray}`, { ...ecgOrder, items: `ECG a riposo\n${chestXray}` }],
+    ['voci alternative', `Si richiede ECG a riposo oppure ${chestXray}`, { ...ecgOrder, items: `ECG a riposo\n${chestXray}` }],
+    ['voce senza categoria certa', 'Si richiedono ECG a riposo e prova aggiuntiva', { ...ecgOrder, items: 'ECG a riposo\nprova aggiuntiva' }],
+    ['due categorie in una voce', `Si richiedono ECG a riposo e ${chestXray}`, { ...ecgOrder, items: `ECG a riposo e ${chestXray}` }],
+    ['voce incerta con categoria generica', 'Si richiedono ECG a riposo e prova aggiuntiva', { ...ecgOrder, category: 'other', items: 'ECG a riposo\nprova aggiuntiva' }],
+    ['nome ripetuto', 'Si richiede ECG a riposo. Si richiede ECG a riposo. Priorità U.', { ...ecgOrder, priority: 'U' }],
+] as const) {
+    test('WUL-1039: la prescrizione resta da verificare per ' + label, async () => {
+        for (const mode of ['nuova', 'diretta', 'verificata', 'in blocco']) {
+            const x = await preparedOrder(body, values, mode !== 'nuova', quote);
+            if (mode === 'nuova') assert.equal(preparedFactEligible(x.fact, new Set()), false);
+            if (mode === 'in blocco') assert.equal((await x.view())?.decision, 'pending');
+            if (mode === 'nuova' || mode === 'in blocco') await x.bulk();
+            else await x.apply(mode === 'verificata');
+            assert.deepEqual(x.rows(), [], mode);
+        }
+    });
+}
+
+test('WUL-1039: restano valide le richieste di imaging anche senza contrasto', async () => {
+    for (const serviceName of ['ecografia addome completo', 'TC encefalo senza contrasto']) {
+        const x = await preparedOrder('Si prescrive ' + serviceName, { serviceName, category: 'imaging' }, true);
+        assert.equal((await x.view())?.decision, 'accepted');
+        await x.apply();
+        assert.deepEqual(x.rows().map(row => row.category), ['imaging']);
+    }
+});
+
+test('WUL-1039: la negazione della prima prestazione non blocca la seconda', async () => {
+    const body = `Non si richiede ${chestXray}. Si richiede ECG a riposo. Priorità. U.`;
+    for (const legacy of [false, true]) {
+        const x = await preparedOrder(body, { ...ecgOrder, priority: 'U' }, legacy);
+        if (legacy) await x.apply();
+        else await x.bulk();
+        assert.deepEqual(x.rows().map(row => [row.serviceName, row.priority]), [[ecgOrder.serviceName, 'U']]);
+    }
+});
+
+test('WUL-1039: priorità, quesito e riferimento restano sulla prescrizione pertinente', async () => {
+    const clinicalQuestion = 'tosse persistente';
+    for (const legacy of [false, true]) {
+        const first = await preparedOrder(twoOrders, { ...ecgOrder, clinicalQuestion }, legacy);
+        if (legacy) await first.apply();
+        else await first.bulk();
+        assert.deepEqual(first.rows().map(row => [row.serviceName, row.priority, row.clinicalQuestion, row.requestReference]),
+            legacy ? [] : [[ecgOrder.serviceName, undefined, null, null]]);
+        const second = await preparedOrder(twoOrders, { serviceName: chestXray, category: 'imaging', priority: 'U', clinicalQuestion, requestReference: 'R777' }, legacy);
+        if (legacy) {
+            assert.equal((await second.view())?.decision, 'accepted');
+            await second.apply();
+        } else await second.bulk();
+        assert.deepEqual(second.rows().map(row => [row.serviceName, row.category, row.priority, row.clinicalQuestion, row.requestReference]),
+            [[chestXray, 'imaging', 'U', clinicalQuestion, 'R777']]);
+    }
+});
+
+test('WUL-1039: ogni voce conserva la propria categoria anche dopo la scelta individuale', async () => {
+    for (const [name, category] of [[chestXray, 'imaging'], ['ECG da sforzo', 'procedure'], ['prova aggiuntiva', 'other']] as const) {
+        for (const mode of category === 'other' ? ['individuale'] : ['nuova', 'ereditata', 'individuale']) {
+            const x = await preparedOrder(`Si richiedono ECG a riposo e ${name}`, { ...ecgOrder, items: `ECG a riposo\n${name}` }, mode !== 'nuova');
+            if (category === 'other') assert.equal((await x.view())?.decision, 'pending');
+            if (mode === 'individuale') await saveDossierReview(x.ports, { ...x.params(), change: record => ({ ...record,
+                facts: record.facts.map(f => f.factId === x.fact.factId ? decideByPhysician(f, 'accepted') : f) }) });
+            if (mode === 'nuova') await x.bulk();
+            else await x.apply();
+            await x.apply();
+            assert.deepEqual(x.rows().map(row => [row.serviceName, row.category, row.ordinal]),
+                [[ecgOrder.serviceName, 'procedure', undefined], [ecgOrder.serviceName, 'procedure', 1], [name, category, 2]], mode);
+        }
     }
 });
 
