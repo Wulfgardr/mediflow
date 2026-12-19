@@ -1,6 +1,6 @@
 import { parseClinicalDate } from '../../clinical-date';
 import { patientDisplayName } from '../../patient-identity';
-import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
+import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, negationCues, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { inferServicePrescriptionCategory } from '../../prescription-domain';
 import { catalogObservationCode, prostheticStatusOf } from './dossier-sections';
@@ -224,6 +224,9 @@ const FOREIGN_DIGITS = /[^\P{N}0-9]/u;
 const DOSAGE_NOT_STATED = 'non indicata nel documento';
 const VERIFIED_CHECKS = new Set<string | undefined>(['verified', 'approximate']);
 const AID_CATEGORY = new Map(Object.entries({ oxygen: /ossigen/iu, repair: /riparaz/iu, replacement: /sostituz/iu, trial: /\bprova\b/iu }));
+const AID_SEPARATOR = /[;\n]|\s+e\s+|(?:(?<!\d),|,(?!\d))(?![ \t]*\d+(?:[ \t]*(?:pz|pezz[oi]|confezion[ie]))?(?:\/\w+)?[ \t]*(?:[,;\n]|e\s+|$))/iu;
+const AID_COUNT = /^(\d+(?: (?:pz|pezz[oi]|confezion[ie]))?)(?: di)? (.+?)(?= (?:die|giorno|mese)\b|$)/u;
+const invalidityNegations = (text: string) => Array.from(negationCues(text), cue => cue.text.toLowerCase()).join(' ');
 const DENIED = /indennit[àa] di accompagnamento\s*:?\s*(?:negata|non riconosciuta)|(?:negata|non (?:è )?riconosciuta) (?:l['’])?indennit[àa] di accompagnamento/iu;
 const ALLOWANCE = new Map([
     ['riconosciuta', /indennit[àa] di accompagnamento\s*:?\s*(?:riconosciuta|concessa)|(?:^|[.,;:]\s*)riconosciuta (?:l['’])?indennit[àa] di accompagnamento/iu],
@@ -443,15 +446,13 @@ function diagnosisPassage(values: Readonly<Record<string, string>>, body: string
 
 function aidWritten(values: Readonly<Record<string, string>>, quote: string) {
     const { category = 'standard', status = 'prescribed' } = values;
-    return quote.split(/[;\n]|,(?!\d)|\s+e\s+/iu).some(item => {
+    const name = words(values.description);
+    return name.length > 0 && quote.split(AID_SEPARATOR).some(item => {
         const passage = words(item);
-        const name = words(values.description);
-        const numbers = name.filter(isNumber);
-        const printed = passage.filter(isNumber);
-        const prefix = isNumber(passage[0] ?? '') && numbers.sort().join('|') === printed.sort().join('|');
-        return name.length > 0 && name.every(word => passage.includes(word)) && contiguous(passage, words(values.isoCode)) >= 0
-            && (!numbers.length || contiguous(passage, name) >= 0 || prefix)
-            && !/\b(?:non|mai)\s+(?:ancora\s+)?(?:consegnat|fornit|collaudat|autorizzat|prescri)/iu.test(item)
+        const matches = name.some(isNumber) ? contiguous(passage, name) >= 0 || passage.join(' ').replace(AID_COUNT, '$2 $1') === name.join(' ')
+            : name.every(word => passage.includes(word));
+        return matches && contiguous(passage, words(values.isoCode)) >= 0
+            && !/\b(?:non|mai)\s+(?:(?:è|sono|stat[oaie]|ancora|mai)\s+)*(?:consegnat|fornit|collaudat|autorizzat|prescri)/iu.test(item)
             && status === (prostheticStatusOf(item) || 'prescribed')
             && (['standard', 'other'].includes(category) || AID_CATEGORY.get(category)?.test(item));
     });
@@ -547,6 +548,7 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
             break;
         case 'assessment': case 'care_context': case 'document_entry': case 'imaging_report': break;
         case 'invalidity':
+            if (invalidityNegations(clinicalSentencesAround(body.replaceAll(';', '\n'), quoteStart, quoteEnd)) !== invalidityNegations(values.text ?? quote)) return fail('value_missing');
             if (values.percentage && !percentageWritten(values.percentage, quote)) return fail('value_missing');
             if (values.allowance && !ALLOWANCE.get(values.allowance)?.test(quote)) return fail('value_missing');
     }
