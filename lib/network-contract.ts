@@ -4,6 +4,7 @@ import { createDefaultTerritorialPackCapability, type TerritorialPackCapability 
 import type {
     NetworkCapabilitiesResponse,
     NetworkCapability,
+    NetworkCapabilityKey,
     NetworkCapabilityStatus,
     NetworkErrorResponse,
     NetworkNodeSummary,
@@ -457,6 +458,14 @@ export function buildNetworkCapabilitiesResponse(input: {
     };
 }
 
+let networkCapabilityKeys: ReadonlySet<string> | undefined;
+
+export function isNetworkCapabilityKey(value: string): value is NetworkCapabilityKey {
+    networkCapabilityKeys ??= new Set(buildNetworkCapabilitiesResponse({ nodeId: '', snapshot: {}, platform: '' })
+        .capabilities.map(capability => capability.key));
+    return networkCapabilityKeys.has(value);
+}
+
 function invalidPairingIntent(message: string): PairingIntentError {
     return {
         ok: false,
@@ -532,6 +541,9 @@ function validatePairingIntentRequest(
     const normalizedCapabilities = Array.isArray(requestedCapabilities)
         ? dedupeCapabilities(requestedCapabilities as string[])
         : [];
+    if (!normalizedCapabilities.every(isNetworkCapabilityKey)) {
+        return invalidPairingIntent('requestedCapabilities must list only capabilities published by GET /api/v1/network/capabilities.');
+    }
 
     return {
         ok: true,
@@ -584,6 +596,7 @@ export function createPairingIntentDraft(input: {
 
 export function createConfirmedPairingResponse(input: {
     intent: NetworkPairingIntentResponse;
+    grantedCapabilities: string[];
     clientId: string;
     pairedAt: string;
     pairedClientToken: string;
@@ -601,7 +614,7 @@ export function createConfirmedPairingResponse(input: {
             deviceName: input.intent.requestedBy.deviceName,
             clientPlatform: input.intent.requestedBy.clientPlatform,
             appVersion: input.intent.requestedBy.appVersion,
-            grantedCapabilities: input.intent.requestedCapabilities,
+            grantedCapabilities: input.grantedCapabilities,
             pairedAt: input.pairedAt,
             lastSeenAt: null,
         },

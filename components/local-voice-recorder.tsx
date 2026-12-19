@@ -144,7 +144,10 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const ids = useId();
     const confirm = useConfirm();
     const [view, recorder] = useLocalVoiceRecorder(subject);
-    useRuntimeTwinPendingForm(view.file || ['live', 'review'].includes(view.phase) ? 'voice' : false);
+    const discardOnExit = useCallback(async () => {
+        if (!await recorder.discard() && recordingOpen(recorder.getSnapshot())) throw new Error('Registrazione non scartata');
+    }, [recorder]);
+    useRuntimeTwinPendingForm(view.file || ['live', 'review'].includes(view.phase) ? 'voice' : false, discardOnExit);
     const panel = useRef<HTMLElement>(null);
     const [held, setHeld] = useState(false);
     if (held && !recordingOpen(view)) setHeld(false);
