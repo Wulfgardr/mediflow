@@ -9,9 +9,9 @@ final class PairedDiarySaveTests: XCTestCase {
     @MainActor
     func testTitleEditPreservesRemoteAndScaleType() async throws {
         var writes: [String: [String: Any]] = [:]
-        for kind in ["note", "remote", "scale"] {
+        for kind in ["note", "remote", "scale", "visit"] {
             let (model, transport) = try harness()
-            let entry = DiaryFixture.entry(type: kind)
+            let entry = DiaryFixture.entry(type: kind, metadata: #"{"assessment":{"mode":"per_atti"},"visitItems":[]}"#)
             transport.entries = [entry]
             model.startEditingEntry(entry)
             model.editEntryTitle = "Solo titolo corretto"
@@ -1083,10 +1083,10 @@ private enum DiaryFixture {
         version: 1, ambulatoryId: "scope-a", createdAt: nil, updatedAt: nil)
     static func entry(id: String = "entry-a", version: Int = 1,
                       content: String = "<p>Voce <strong>sintetica</strong> iniziale</p>",
-                      title: String = "Titolo sintetico", type: String = "note", attachments: String? = nil,
+                      title: String = "Titolo sintetico", type: String = "note", metadata: String? = nil, attachments: String? = nil,
                       deletedAt: Date? = nil, date: Date = Date(timeIntervalSince1970: 1), patientID: String = "patient-a") -> HomeBaseEntrySummary {
         .init(id: id, patientId: patientID, type: type, title: title,
-              date: date, content: content, setting: nil, metadata: nil,
+              date: date, content: content, setting: nil, metadata: metadata,
               attachments: attachments, deletedAt: deletedAt, deletionReason: nil, version: version, createdAt: nil, updatedAt: nil)
     }
 }
