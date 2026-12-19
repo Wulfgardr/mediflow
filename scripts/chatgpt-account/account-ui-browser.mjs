@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../../e2e/fixtures/secure-browser.ts';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 import { createServer } from 'node:http';
@@ -49,7 +50,7 @@ function status(state, notice = null) {
         inferenceEnabled: false, executionBlock: 'data_boundary_unqualified' };
 }
 try {
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch(secureLaunch({ headless: true }));
     const page = await browser.newPage({ reducedMotion: 'reduce' });
     let state = 'disconnected'; let notice = null; let delayedStart = null;
     const calls = [];
