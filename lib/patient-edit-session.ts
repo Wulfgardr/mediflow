@@ -6,7 +6,7 @@ type DateInput = Date | string;
 type CheckupStatus = 'pending' | 'completed' | 'cancelled';
 type CheckupSource = 'manual' | 'ai_suggestion';
 
-type DiagnosisInput = { code: string; description: string; system: string; date?: DateInput | null;
+type DiagnosisInput = { id?: string; code: string; description: string; system: string; date?: DateInput | null;
     canonicalUri?: string | null; reference?: WhoReference | null };
 export type CheckupFormInput = {
     id?: string;
@@ -61,6 +61,7 @@ function referenceFormValue(reference: WhoReference): WhoReference {
 
 function diagnosisFormValue(diagnosis: DiagnosisInput) {
     return {
+        ...(diagnosis.id ? { id: diagnosis.id } : {}),
         code: diagnosis.code,
         description: diagnosis.description,
         system: diagnosis.system,
@@ -83,8 +84,10 @@ function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof di
         rows.push(row);
         byValue.set(key, rows);
     }
+    const remaining = new Set(initial.map(row => row.id));
     const nextCounts = new Map<string, number>();
     for (const row of next) {
+        if (row.id && !remaining.delete(row.id)) throw new Error('ID diagnosi duplicato o estraneo alla scheda.');
         const key = JSON.stringify(row);
         nextCounts.set(key, (nextCounts.get(key) ?? 0) + 1);
     }
@@ -93,8 +96,6 @@ function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof di
             const editable = diagnosisFormValue(row);
             return Object.keys(row).some(field => !Object.prototype.hasOwnProperty.call(editable, field));
         });
-        // Diagnoses have no stable row ID. Do not guess by index/date which opaque
-        // fields to transfer on an edit/removal or which identical duplicate survived.
         if (hasOpaqueFields && nextCounts.get(key) !== rows.length) {
             throw new Error('La modifica delle diagnosi coinvolge metadati non gestiti dal modulo. '
                 + 'Impossibile conservarne con certezza l’associazione: nessuna scrittura eseguita.');
@@ -102,7 +103,7 @@ function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof di
     }
     return next.map(row => {
         const original = byValue.get(JSON.stringify(row))?.shift();
-        return { ...structuredClone(original ?? { id: newId() }), ...row, date: row.date === null ? null : new Date(row.date) };
+        return { ...structuredClone(original ?? { id: row.id ?? newId() }), ...row, date: row.date === null ? null : new Date(row.date) };
     });
 }
 

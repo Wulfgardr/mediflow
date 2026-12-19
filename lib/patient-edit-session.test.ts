@@ -385,7 +385,7 @@ for (const action of ['reorder', 'add duplicate', 'remove'] as const) {
 
 function recordWithOpaqueDiagnosis() {
     const record = fixture();
-    const opaque = { ...record.diagnoses![0], id: 'diagnosis-a', sourceEntryId: 'visit-a', provenance: { source: 'synthetic-source', tags: ['b', 'a'] } };
+    const opaque = { ...record.diagnoses![0], provenance: { source: 'synthetic-source', tags: ['b', 'a'] } };
     return { ...record, diagnoses: [opaque, { ...record.diagnoses![0], code: 'TEST-B', description: 'Other diagnosis' }] };
 }
 
@@ -476,4 +476,22 @@ test('allergies: form preserves the structured list and records changes and remo
         assert.equal((await session.submit(draft, port, () => 'synthetic-new')).status, 'complete');
         assert.deepEqual(writes, [{ id: seed.id, changes: { version: 3, allergies: next } }]);
     }
+});
+
+test('La diagnosi manuale mantiene il proprio ID alle modifiche successive e rifiuta ID estranei o ripetuti', async () => {
+    const record = fixture();
+    const manual = { ...record.diagnoses![0], id: 'manual' };
+    const linked = { ...manual, id: 'linked', sourceEntryId: 'source', description: 'Da visita' };
+    const seed = { ...record, diagnoses: [manual, linked] };
+    const memory = store(seed);
+    const session = new PatientEditSession(seed);
+    const draft = session.getDefaultValues();
+    draft.diagnoses[0].description = 'Modifica sintetica';
+    for (const id of ['linked', 'estraneo']) {
+        const invalid = { ...draft, diagnoses: [{ ...draft.diagnoses[0], id }, draft.diagnoses[1]] };
+        await assert.rejects(new PatientEditSession(seed).submit(invalid, memory.port, newId));
+    }
+    assert.equal(memory.calls.length, 0);
+    await session.submit(draft, memory.port, newId);
+    assert.deepEqual(memory.patient.diagnoses, [{ ...manual, description: 'Modifica sintetica' }, linked]);
 });
