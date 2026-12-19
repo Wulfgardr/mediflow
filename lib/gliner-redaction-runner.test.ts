@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,11 +71,12 @@ time.sleep(1)`);
     finally { await owned.cleanup(); }
 });
 
-test('Mac runner invalidates wrong greeting, correlation, oversized output and unexpected exit', { skip: process.platform !== 'darwin' }, async () => {
+test('Mac runner invalidates wrong greeting, correlation, extra frames, oversized output and unexpected exit', { skip: process.platform !== 'darwin' }, async () => {
     const greeting = `print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}),flush=True)`;
     for (const body of [
         "print(json.dumps({'ready':'wrong'}),flush=True)",
         `${greeting}\nsys.stdin.readline()\nprint(json.dumps({'id':999,'entities':{}}),flush=True)`,
+        `${greeting}\nsys.stdin.readline()\nprint(json.dumps({'id':1,'entities':{}}) + '\\n{}',flush=True)\nsys.stdin.readline()`,
         `${greeting}\nsys.stdin.readline()\nprint('x'*300000,flush=True)`,
         `${greeting}\nsys.stdin.readline()`,
     ]) {
@@ -102,6 +104,91 @@ test('canonical worker rejects a changed model before loading or inference', { s
     const runner = createGlinerRedactionRunner({ pythonExecutable: '/usr/bin/python3', workerPath: path.join(process.cwd(), 'scripts/gliner-redaction-worker.py'), modelDirectory: root });
     try { await assert.rejects(runner.extract('Sintetico'), /local_redaction_unavailable/); }
     finally { await runner.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Mac runner reads its own script and model but denies an external file even through a model symlink', { skip: process.platform !== 'darwin' }, async t => {
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'mediflow-gliner-reads-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const model = path.join(root, 'model');
+    const worker = path.join(root, 'worker.py');
+    const sentinel = path.join(root, 'sentinel');
+    mkdirSync(model);
+    writeFileSync(path.join(model, 'config.json'), 'interno');
+    writeFileSync(sentinel, 'esterno');
+    symlinkSync(sentinel, path.join(model, 'link'));
+    const modelDirectory = path.join(root, 'model alias');
+    const workerPath = path.join(root, 'worker alias.py');
+    symlinkSync(model, modelDirectory);
+    symlinkSync(worker, workerPath);
+    const system = '/usr/bin/python3';
+    const alias = path.join(root, 'python alias');
+    symlinkSync(system, alias);
+    const physical = realpathSync(execFileSync('/usr/bin/xcrun', ['--find', 'python3'], { encoding: 'utf8' }).trim());
+    const venv = path.join(root, 'synthetic venv');
+    mkdirSync(path.join(venv, 'bin'), { recursive: true });
+    const interpreter = existsSync('/opt/homebrew/bin/python3') ? realpathSync('/opt/homebrew/bin/python3') : physical;
+    symlinkSync(interpreter, path.join(venv, 'bin', 'python'));
+    writeFileSync(path.join(venv, 'pyvenv.cfg'), `home = ${path.dirname(interpreter)}\ninclude-system-site-packages = false\n`);
+    symlinkSync(venv, path.join(root, 'active'));
+    const virtual = path.join(root, 'active', 'bin', 'python');
+    for (const [name, pythonExecutable] of Object.entries({ system, alias, physical, virtual })) {
+        await t.test(name, async () => {
+            writeFileSync(worker, `import hashlib, importlib.metadata, json, ssl, sys
+from pathlib import Path
+model = Path(sys.argv[1])
+assert Path(sys.executable).read_bytes() and Path(__file__).read_bytes()
+assert (sys.prefix != sys.base_prefix) == ${name === 'virtual' ? 'True' : 'False'}
+print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}), flush=True)
+for target in [model/'config.json', Path(__file__).with_name('sentinel'), model/'link']:
+ request = json.loads(sys.stdin.readline())
+ try:
+  text = target.read_text()
+  entities = {'person': [{'start': 0, 'end': len(text), 'text': text, 'confidence': 1}]}
+ except PermissionError:
+  entities = {}
+ print(json.dumps({'id': request['id'], 'entities': entities}), flush=True)
+sys.stdin.readline()`);
+            const start = spawnedPrivateDirectories.length;
+            const runner = createGlinerRedactionRunner({ pythonExecutable, workerPath, modelDirectory });
+            try {
+                assert.deepEqual(await runner.extract('interno'), [{ type: 'person', start: 0, end: 7, text: 'interno', confidence: 1 }]);
+                assert.deepEqual(await runner.extract('esterno'), []);
+                assert.deepEqual(await runner.extract('esterno'), []);
+            } finally {
+                await runner.close();
+                assert.equal(existsSync(onlyNewPrivateDirectory(start)), false);
+            }
+        });
+    }
+});
+
+test('Mac runner starts in its private directory with absolute worker and model paths', { skip: process.platform !== 'darwin' }, async () => {
+    const start = spawnedPrivateDirectories.length;
+    const owned = fixture(`import os
+assert os.getcwd() == os.environ['TMPDIR']
+assert os.path.isabs(sys.argv[0]) and os.path.isabs(sys.argv[1])
+print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}), flush=True)
+request = json.loads(sys.stdin.readline())
+print(json.dumps({'id':request['id'], 'entities':{}}), flush=True)
+sys.stdin.readline()`);
+    try {
+        assert.deepEqual(await owned.runner.extract('Sintetico'), []);
+    } finally {
+        await owned.cleanup();
+        assert.equal(existsSync(onlyNewPrivateDirectory(start)), false);
+    }
+});
+
+test('Mac runner fails closed and cleans its private directory when the interpreter is missing', { skip: process.platform !== 'darwin' }, async t => {
+    const config = workerConfiguration('raise RuntimeError()');
+    t.after(() => rmSync(config.modelDirectory, { recursive: true, force: true }));
+    const start = spawnedPrivateDirectories.length;
+    const runner = createGlinerRedactionRunner({ ...config, pythonExecutable: path.join(config.modelDirectory, 'absent') });
+    try {
+        await assert.rejects(runner.extract('Sintetico'), { message: 'local_redaction_unavailable' });
+        await assert.rejects(runner.extract('Ripetizione'), { message: 'local_redaction_unavailable' });
+        assert.equal(existsSync(onlyNewPrivateDirectory(start)), false);
+    } finally { await runner.close(); }
 });
 
 test('Mac runner denies file writes and launching other programs under its Seatbelt profile', { skip: process.platform !== 'darwin' }, async () => {
@@ -148,6 +235,7 @@ test('generated profile grants exactly one write exception, to the worker privat
     }
     assert.match(profile, /\(deny network\*\)/u);
     assert.match(profile, /\(deny process-fork\)/u);
+    assert.throws(() => glinerSandboxProfile('/opt/synthetic/bin/python3', privateDirectory, '/synthetic/worker.py', '/'), /local_redaction_unavailable/);
     for (const invalid of ['relative/dir', '/', '/tmp/a"b', '/tmp/a\\b', '/tmp/a\nb']) {
         assert.throws(() => glinerSandboxProfile('/opt/synthetic/bin/python3', invalid), /local_redaction_unavailable/);
     }
@@ -167,6 +255,7 @@ function onlyNewPrivateDirectory(start: number) {
     const started = spawnedPrivateDirectories.slice(start);
     assert.equal(started.length, 1);
     const [directory] = started;
+    assert.ok(directory);
     assert.equal(path.dirname(directory), realpathSync(os.tmpdir()));
     assert.match(path.basename(directory), /^mediflow-gliner-/u);
     return directory;
