@@ -1005,3 +1005,19 @@ for (const surface of ['web', 'network'] as const) {
         assert.equal(entry.metadata, SEALED_METADATA);
     });
 }
+
+for (const surface of ['web', 'network'] as const) {
+    test(`${surface} non può creare, correggere o ritirare una decisione diagnostica`, async () => {
+        const ids = seed(surface + '-decision', false);
+        ids.entryId = 'dx1.' + crypto.randomUUID() + '.00000001.adozione.' + crypto.randomUUID();
+        const before = readBack(ids.patientId, ids.entryId);
+        assert.equal((await invoke(surface, 'POST', ids, validBody(surface, 'POST', ids))).status, 409);
+        assert.deepEqual(readBack(ids.patientId, ids.entryId), before);
+        sql.prepare("INSERT INTO entries (id,patient_id,type,title,content,date,version) VALUES (?,?,'note','Sintetica','Testo',1,3)").run(ids.entryId, ids.patientId);
+        const saved = readBack(ids.patientId, ids.entryId);
+        for (const operation of surface === 'web' ? ['PUT', 'DELETE'] as const : ['PUT'] as const) {
+            assert.equal((await invoke(surface, operation, ids, validBody(surface, operation, ids))).status, 409);
+            assert.deepEqual(readBack(ids.patientId, ids.entryId), saved);
+        }
+    });
+}

@@ -24,6 +24,7 @@ type UpdateInput = EntryAuthority & {
     request?: Request; values: Partial<typeof entries.$inferInsert>;
 };
 
+const protectedDecision = { status: 409, value: { code: 'DIAGNOSIS_DECISION_IMMUTABLE', error: 'La valutazione si può solo sostituire o revocare.' } } as const;
 type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 
@@ -73,6 +74,7 @@ export function createEntryOperation(input: CreateInput): Result {
 export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
+    if (input.id.startsWith('dx1.') || input.values.id.startsWith('dx1.')) return protectedDecision;
     if (input.values.type === 'scale' && (input.values.patientId !== input.patientId || input.values.id !== input.id)) {
         return { status: 409, value: { code: 'SCALE_IDEMPOTENCY_CONFLICT', error: 'Identificativo o paziente incoerente con la richiesta.' } };
     }
@@ -119,6 +121,7 @@ export function updateEntryOperation(input: UpdateInput): Result {
 export function updateEntryOperationInTransaction(tx: Tx, input: UpdateInput): Result {
     const denial = input.authorizeCommit?.(tx) ?? rejectUnreadFieldWrite('entries', input.values, input.request, input.entryId);
     if (denial) return denial;
+    if (input.entryId.startsWith('dx1.')) return protectedDecision;
     const existing = input.mode === 'network'
         ? tx.select({ entry: entries }).from(entries)
             .innerJoin(patientsToAmbulatories, eq(entries.patientId, patientsToAmbulatories.patientId))

@@ -7,7 +7,7 @@ export type WhoLocalStatus = 'disabled' | 'configuration_required' | 'configured
 export type WhoLocalEntry = Readonly<{ code: string; description: string; system: 'ICD-11'; canonicalUri: string }>;
 export const whoBase = z.object({ releaseId: z.literal('2026-01'), language: z.literal('en') });
 export const whoDigest = z.string().refine(isWhoArtifactDigest);
-const local = whoBase.extend({ bindingId: z.literal(WHO_LOCAL_BINDING_ID), imageDigest: whoDigest, datasetSnapshotId: whoDigest });
+export const local = whoBase.extend({ bindingId: z.literal(WHO_LOCAL_BINDING_ID), imageDigest: whoDigest, datasetSnapshotId: whoDigest });
 export const whoTiming = { completedAt: z.string().refine(timestamp), latencyMs: z.int().nonnegative() };
 const localReceipt = local.extend({ ...whoTiming, deployment: z.literal('local'), source: z.enum(['live', 'cache']),
     schemaVersion: z.literal('mediflow.reference-data.icd11-search-receipt.v2'), operation: z.literal('mediflow.reference_data.icd11.search.v2'),
@@ -95,22 +95,29 @@ export function parseWhoLocalReceipt(value: unknown, count: number): WhoLocalRec
 }
 
 export function parseWhoLocalSearchResponse(value: unknown): WhoLocalSearchResult | null {
+    return whoSearchResponse(value, 'v2', /^[A-Z0-9][A-Z0-9.&/-]{0,31}$/u, validLocalTitle, parseWhoLocalReceipt);
+}
+export function validLocalTitle(text: unknown) {
+    return !(typeof text !== 'string' || !text || text.length > 4096
+            || text !== text.trim().replace(/\s+/gu, ' ')
+            || /[\u0000-\u001f\u007f<>\u061c\u200e\u200f\ud800-\udfff\u202a-\u202e\u2066-\u2069]/u.test(text));
+}
+export function whoSearchResponse<T>(value: unknown, version: 'v2' | 'v3', pattern: RegExp, validTitle: (text: unknown) => boolean,
+    parse: (raw: unknown, count: number) => T | null) {
     const root = whoExactRecord(value, ['schemaVersion', 'entries', 'partial', 'receipt']);
-    if (!root || root.schemaVersion !== 'mediflow.reference-data.icd11-search-response.v2'
+    if (!root || root.schemaVersion !== 'mediflow.reference-data.icd11-search-response.' + version
         || typeof root.partial !== 'boolean' || !Array.isArray(root.entries) || root.entries.length > 25) return null;
     const seen = new Set<string>();
     const entries: WhoLocalEntry[] = [];
     for (const raw of root.entries) {
         const e = whoExactRecord(raw, ['code', 'description', 'system', 'canonicalUri']);
-        if (!e || typeof e.code !== 'string' || !/^[A-Z0-9][A-Z0-9.&/-]{0,31}$/u.test(e.code)
+        if (!e || typeof e.code !== 'string' || !pattern.test(e.code)
             || e.code === 'N/A' || seen.has(e.code) || e.system !== 'ICD-11'
-            || typeof e.description !== 'string' || !e.description || e.description.length > 4096
-            || e.description !== e.description.trim().replace(/\s+/gu, ' ')
-            || /[\u0000-\u001f\u007f<>\u061c\u200e\u200f\ud800-\udfff\u202a-\u202e\u2066-\u2069]/u.test(e.description)
+            || !validTitle(e.description)
             || !isWhoCanonicalMmsUri(e.canonicalUri, e.code)) return null;
         seen.add(e.code); entries.push(Object.freeze(e) as WhoLocalEntry);
     }
-    const receipt = parseWhoLocalReceipt(root.receipt, entries.length);
+    const receipt = parse(root.receipt, entries.length);
     return receipt ? Object.freeze({ entries: Object.freeze(entries), partial: root.partial, receipt }) : null;
 }
 

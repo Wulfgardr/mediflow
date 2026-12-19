@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { whoBase, whoDigest, whoTiming, exactWho, isWhoCanonicalMmsUri, whoExactRecord } from './icd11-who-local-contract';
+import { whoBase, whoDigest, whoTiming, exactWho, whoSearchResponse } from './icd11-who-local-contract';
 
 export const WHO_EMBEDDED_BINDING = 'who.icd11.2026-01.mms.en.embedded.v1' as const;
 export const WHO_EMBEDDED_LABEL = 'Catalogo WHO incorporato, release 2026-01';
 export const WHO_EMBEDDED_ATTRIBUTION = 'ICD-11, World Health Organization (WHO), CC BY-ND 3.0 IGO';
-const embedded = whoBase.extend({ bindingId: z.literal(WHO_EMBEDDED_BINDING), datasetSnapshotId: whoDigest });
+export const embedded = whoBase.extend({ bindingId: z.literal(WHO_EMBEDDED_BINDING), datasetSnapshotId: whoDigest });
 const receiptSchema = embedded.extend({ ...whoTiming, source: z.literal('embedded'), resultCount: z.int(),
     schemaVersion: z.literal('mediflow.reference-data.icd11-search-receipt.v3'), operation: z.literal('mediflow.reference_data.icd11.search.v3') });
 const readiness = whoBase.extend({ deployment: z.literal('embedded'), schemaVersion: z.literal('mediflow.reference-data.icd11-who-readiness.v3'),
@@ -25,17 +25,6 @@ export function parseWhoEmbeddedReadiness(value: unknown): WhoEmbeddedReadiness 
     return r?.status === 'available' && (r.catalogState !== 'ready' || !r.datasetSnapshotId) ? null : r;
 }
 export function parseWhoEmbeddedSearchResponse(value: unknown): WhoEmbeddedSearchResult | null {
-    const root = whoExactRecord(value, ['schemaVersion', 'entries', 'partial', 'receipt']);
-    if (!root || root.schemaVersion !== 'mediflow.reference-data.icd11-search-response.v3'
-        || !Array.isArray(root.entries) || root.entries.length > 25 || typeof root.partial !== 'boolean') return null;
-    const entries: WhoEmbeddedEntry[] = [], seen = new Set<string>();
-    for (const raw of root.entries) {
-        const e = whoExactRecord(raw, ['code', 'description', 'system', 'canonicalUri']);
-        if (!e || typeof e.code !== 'string' || !/^[A-Z0-9][A-Z0-9.-]{0,31}$/u.test(e.code)
-            || seen.has(e.code) || e.system !== 'ICD-11' || !isWhoCanonicalMmsUri(e.canonicalUri, e.code)
-            || !isWhoEmbeddedTitle(e.description)) return null;
-        seen.add(e.code); entries.push(Object.freeze(e) as WhoEmbeddedEntry);
-    }
-    const receipt = exactWho(receiptSchema, root.receipt);
-    return receipt?.resultCount === entries.length ? { entries, partial: root.partial, receipt } : null;
+    return whoSearchResponse(value, 'v3', /^[A-Z0-9][A-Z0-9.-]{0,31}$/u, isWhoEmbeddedTitle,
+        (raw, count) => { const receipt = exactWho(receiptSchema, raw); return receipt?.resultCount === count ? receipt : null; });
 }

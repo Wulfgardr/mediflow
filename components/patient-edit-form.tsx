@@ -12,6 +12,7 @@ import {
     type PatientEditResult,
 } from '@/lib/patient-edit-session';
 import type { PatientFormValues } from '@/lib/schemas';
+import { DiagnosisEvaluation } from './diagnosis-evaluation';
 import PatientForm from '@/components/patient-form';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 
@@ -127,6 +128,7 @@ export default function PatientEditForm({ initialRecord, onSaved, onReloaded }: 
             {editor.session ? (
                 <PatientForm
                     key={generation}
+                    evaluate={index => <DiagnosisEvaluation index={index} patientId={patientId} version={editor.session?.version} done={onSaved} busy={setBusy} />}
                     defaultValues={editor.session.getDefaultValues()}
                     onSubmit={save}
                     isSubmitting={busy}
