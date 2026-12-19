@@ -1,3 +1,4 @@
+import { BackupLineDecoder, MAX_BACKUP_ROW_BYTES } from './backup-row-layout';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ import {
     BackupArtifactError,
     createBackupArtifact,
     parseBackupArtifact,
-    serializeBackupArtifact,
+    serializeBackupArtifact, serializeBackupRows,
     stableStringify,
 } from './backup-artifact';
 
@@ -510,4 +511,22 @@ test('portable diary history rejects clear text, mismatched events and cross-ent
         await assert.rejects(() => reauthor(artifact).then(parseBackupArtifact),
             (error: unknown) => error instanceof BackupArtifactError && error.code === 'invalid-manifest');
     }
+});
+
+test('il backup programmato conserva la riga allegato fino a 64 MiB e rifiuta il byte successivo', () => {
+    const riga = attachmentCurrentness({ data: '', parseEvidenceArtifactSnapshot: 'ENC:iv:synthetic' });
+    const spazio = MAX_BACKUP_ROW_BYTES - Buffer.byteLength(stableStringify(riga));
+    const righe = (n: number) => serializeBackupRows({ ...basePayload, attachments: [{ ...riga, data: 'A'.repeat(n) }] }, new Date());
+    const decoder = new BackupLineDecoder();
+    let trovato = false;
+    for (const line of righe(spazio)) {
+        for (const { text } of decoder.push(Buffer.from(line))) if (text.length === MAX_BACKUP_ROW_BYTES) {
+            trovato = true;
+            assert.equal(JSON.parse(text).data.length, spazio);
+            assert.equal(JSON.parse(text).documentSourceRef, riga.documentSourceRef);
+        }
+    }
+    decoder.finish();
+    assert.ok(trovato);
+    assert.throws(() => Array.from(righe(spazio + 1)), /backup completo di recupero/u);
 });
