@@ -7,6 +7,7 @@ import { isWhoCanonicalMmsUri } from './reference-data/icd11-who-local-contract'
 import { parseClinicalDate } from './clinical-date';
 
 export const diagnosisSchema = z.object({
+    id: z.string().min(1).optional(),
     code: z.string().min(1, "Codice richiesto"),
     description: z.string().min(1, "Descrizione richiesta"),
     system: z.enum(['ICD-9', 'ICD-10', 'ICD-11']),
