@@ -2084,6 +2084,24 @@ test('WUL-1039: una modifica in memoria non può ritirare una scrittura prenotat
     assert.deepEqual(x.record(), before);
 });
 
+test('WUL-1039: il catalogo non basta se il codice di esenzione accettato non è nella riga', async () => {
+    for (const edit of ['unchanged', 'other-code', 'other-line', 'missing-line']) {
+        const { ports, patients, attachments, attachmentId } = await storedDocument(labText(CF_A));
+        const { meta } = attachments.get(attachmentId)!;
+        const snapshot: { dossier: DossierRecord } = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+        const fact = snapshot.dossier.facts.find(f => f.origin === 'parser:exemption');
+        assert.ok(fact?.evidence);
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        if (edit === 'other-code') fact.values.code = '048';
+        if (edit === 'other-line') fact.evidence.start = 0;
+        if (edit === 'missing-line') fact.evidence = null;
+        meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: meta.currentness!, ...live });
+        assert.deepEqual(patients[0].exemptions, edit === 'unchanged' ? ['031'] : [], edit);
+    }
+});
+
 test('WUL-1039: una misura già accettata dal parser richiede ancora valore, unità e riga della fonte', async () => {
     for (const field of ['value', 'unitCode', 'evidence', 'intact']) {
         const { ports, attachments, attachmentId, records } = await storedDocument(labText(CF_A));

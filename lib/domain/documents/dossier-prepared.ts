@@ -1,15 +1,15 @@
 import { parseClinicalDate } from '../../clinical-date';
 import { patientDisplayName } from '../../patient-identity';
-import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyIcdPattern, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
+import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { inferServicePrescriptionCategory } from '../../prescription-domain';
-import { catalogObservationCode, reportedObservationCode, prostheticStatusOf } from './dossier-sections';
+import { catalogObservationCode, prostheticStatusOf } from './dossier-sections';
 import { writtenIsoDates } from './dossier-explicit-date';
 import { anchorTabularQuote } from './dossier-tabular-quote';
 import { identityName, normalizeDosage, sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
 import { isWhoCheckCode } from '../../reference-data/icd11-who-code-check-contract';
 import {
-    DOSSIER_FACT_TARGET, decideByPhysician, diagnosisName, dossierFactBlockers, dossierFactId, dossierServiceItems, doubtfulDiagnosis, isWrittenOutcome, latestAppliedOutcome, unitText,
+    DOSSIER_FACT_TARGET, decideByPhysician, diagnosisName, dossierFactBlockers, dossierFactId, dossierServiceItems, doubtfulDiagnosis, extractDossierCandidates, isWrittenOutcome, latestAppliedOutcome, unitText,
     type DossierEvidence, type DossierFact, type DossierFactAssessment, type DossierFactKind, type DossierRecord, type DossierUnit,
 } from './dossier-import';
 import { isRecord } from '../../is-record';
@@ -321,23 +321,40 @@ function servicePrescriptionWritten(values: Readonly<Record<string, string>>, qu
     return endOfItem(serviceName) > 0 && dossierServiceItems(values.items).every(item => (from = endOfItem(item, from)) > 0);
 }
 
-export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[],
-    date: string | null = null, exemptionCodes: ReadonlySet<string> = new Set()): DossierFact {
+function parsedFields({ kind, origin, negated, evidence, values, cdaEvidence }: DossierFact) {
+    return JSON.stringify([kind, origin, negated, evidence?.unit, evidence?.start, evidence?.end, evidence?.excerpt,
+        Object.keys(values).sort().map(key => [key, values[key]]), cdaEvidence]);
+}
+
+export function dossierFieldRecheck(exemptionCodes: ReadonlySet<string>) {
+    let parsed: { source: string; layout: string; facts: Map<string, DossierFact> } | undefined;
+    return (fact: DossierFact, text: string | null, units: readonly DossierUnit[], date: string | null = null): DossierFact => {
+        if (!PARSER_ELIGIBLE.has(fact.origin)) return recheckPrepared(fact, text, units, date, exemptionCodes);
+        const missing = { ...fact, values: { ...fact.values, preparedCheck: 'value_missing' } };
+        if (text === null || !fact.evidence) return missing;
+        const layout = JSON.stringify([date, units]);
+        if (parsed?.source !== text || parsed.layout !== layout) {
+            const { facts } = extractDossierCandidates({ fileName: '', text, units, documentDate: date, exemptionCodes });
+            parsed = { source: text, layout, facts: new Map(facts.map(item => [item.factId, item])) };
+        }
+        const source = parsed.facts.get(fact.factId);
+        if (!source || !preparedFactEligible(source, exemptionCodes) || parsedFields(fact) !== parsedFields(source)) return missing;
+        if (fact.kind === 'diagnosis') {
+            const { unit, start, end } = fact.evidence;
+            const context = contextAcrossPage(fact.kind, fact.values, text, units, units.find(row => row.index === unit)!, start, end);
+            if (context.doubtful || contextReview(context)) return missing;
+        }
+        return fact;
+    };
+}
+
+function recheckPrepared(fact: DossierFact, text: string | null, units: readonly DossierUnit[], date: string | null,
+    exemptionCodes: ReadonlySet<string>): DossierFact {
     const { values, evidence, kind, origin } = fact;
-    if (origin === 'parser:lab') {
-        const row = units.find(unit => unit.index === evidence?.unit);
-        const code = reportedObservationCode(values.display ?? '', values.unit ?? '', values.value ?? '');
-        if (kind === 'observation' && evidence && row && text !== null && values.observedAt === (date ?? '')
-            && values.code === (code?.code ?? '') && values.unitCode === (code?.unitCode ?? '')
-            && dossierFactId(kind, row.index, evidence.start, values) === fact.factId
-            && dossierObservationFieldsWritten(values, unitText(text, row), evidence.start, evidence.end)) return fact;
-        return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
-    }
-    const parsedDiagnosis = origin === 'parser:icd' && kind === 'diagnosis';
-    if (origin !== 'prepared' && !parsedDiagnosis) return fact;
+    if (origin !== 'prepared') return fact;
     if (fact.decidedBy === 'accept_verified' && !preparedFactEligible(fact, exemptionCodes, true))
         return decideByPhysician(fact, 'pending');
-    if (!parsedDiagnosis && !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
+    if (!VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
@@ -345,16 +362,6 @@ export function recheckPreparedWrittenFields(fact: DossierFact, text: string | n
         if (kind === 'diagnosis' && (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > body.length))
             return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
         const context = contextAcrossPage(kind, values, text, units, unit, start, end);
-        if (parsedDiagnosis) {
-            if (context.doubtful && !declaresDoubt(values.certainty)) return { ...fact, values: { ...values, certainty: 'incerta' } };
-            const icd = new RegExp(legacyIcdPattern, 'iuy');
-            icd.lastIndex = start;
-            const match = icd.exec(body);
-            if (match?.[2] && start + match[0].length === end && !contextReview(context)
-                && values.code === match[2].toUpperCase() && values.system === 'ICD-' + match[1]
-                && values.date === date && sameClinicalText(values.description, diagnosisName(match[3]))) return fact;
-            return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
-        }
         const tokens = preparedTokens(body.slice(start, end));
         const temporality = values.temporality?.replace(/;? ?indicata in corso dal documento, non recente$/u, '') ?? '';
         const fields = verifyPreparedFields(kind, { ...values, temporality }, tokens.map(token => token.text), { body, start, end, date, context });
@@ -875,7 +882,7 @@ export function preparedBulkDecisions(input: PreparedBulkInput): PreparedBulkRes
     const acceptedNow = new Set(input.acceptedElsewhere);
     const setAsideNow = new Set(input.setAsideElsewhere);
     const supersedableHere = new Set(record.facts.filter((fact) => SUPERSEDABLE.has(fact.origin) && fact.decision === 'pending').map(refOf));
-    const heldForPhysician = (fact: DossierFact) => fact.negated || latestAppliedOutcome(record, fact.factId)?.outcome === 'uncertain'
+    const heldForPhysician = (fact: DossierFact) => fact.negated || fact.values.preparedCheck === 'value_missing' || latestAppliedOutcome(record, fact.factId)?.outcome === 'uncertain'
         || input.conflicted.has(refOf(fact)) || input.assessment(refOf(fact))?.status === 'conflict'
         || fact.kind === 'diagnosis' && (fact.origin === 'parser:icd' || fact.origin === 'prepared') && !preparedFactEligible(fact, input.exemptionCodes);
     const decide = (fact: DossierFact, decision: DossierFact['decision'], note?: string): DossierFact =>
