@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesOpenCheckup, mapCheckupsForKree8, type Kree8CheckupSource, type Kree8Patient } from './patient-workspace';
+import type { DocumentInsight, Patient } from './db';
 
 /* The agenda keyed its rows on `time + title`, and the row type did not
    carry the checkup id at all. Two patients seen at the same hour for the same
@@ -78,16 +79,26 @@ test('l’agenda conserva scaduti, oggi e prossimi rispetto al giorno richiesto'
     assert.equal(input[0]?.id, '13');
 });
 
-test('una scheda con diagnosi o sintesi illeggibili lo dice invece di contarle come assenti', async () => {
+test('una scheda con diagnosi illeggibili lo dice invece di contarle come assenti', async () => {
   const { buildPatientWorkspace } = await import('./patient-workspace');
   const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
   const { UNREADABLE_LIST_SUMMARY } = await import('./encrypted-list');
   const build = (raw: Kree8Patient['raw']) => buildPatientWorkspace({ patient: { raw }, entries: [], therapies: [], checkups: [], observations: [], attachments: [] });
   const locked = build(Object.assign({ id: 'p', diagnoses: [], documentInsights: [] }, { diagnoses: LOCKED_DATA_PLACEHOLDER, documentInsights: LOCKED_DATA_PLACEHOLDER }));
   assert.ok(UNREADABLE_LIST_SUMMARY.diagnoses);
-  assert.equal(locked.documentInsightCount, null);
   assert.deepEqual(locked.codingHints, [UNREADABLE_LIST_SUMMARY.diagnoses]);
   const empty = build({ id: 'p' });
-  assert.equal(empty.documentInsightCount, 0);
   assert.deepEqual(empty.codingHints, ['Diagnosi da collegare a codifica clinica']);
+});
+
+test('la riga leggera della directory non diventa zero sintesi: senza scheda completa il conteggio resta non disponibile', async () => {
+  const { readDocumentInsightCount } = await import('./patient-workspace');
+  const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+  const insight: DocumentInsight = { id: 'i', date: new Date(2026, 0, 1), fileName: 'referto-inventato.pdf', rawMarkdown: 'Testo inventato', summary: 'Sintesi inventata' };
+  const locked: Pick<Patient, 'documentInsights'> = {};
+  Reflect.set(locked, 'documentInsights', LOCKED_DATA_PLACEHOLDER);
+  assert.equal(readDocumentInsightCount(undefined), undefined);
+  assert.equal(readDocumentInsightCount({ documentInsights: [insight, { ...insight, id: 'j' }] }), 2);
+  assert.equal(readDocumentInsightCount(locked), null);
+  assert.equal(readDocumentInsightCount({}), 0);
 });
