@@ -2611,7 +2611,7 @@
     "catch-discards-error": 2,
     "empty-catch": 1,
     "exact-optional-property-types": 1,
-    "type-assertion": 4
+    "type-assertion": 1
   },
   "lib/backup-streaming-scale.test.ts": {
     "type-assertion": 3
@@ -4927,8 +4927,7 @@
   },
   "lib/security/audit.ts": {
     "catch-discards-error": 1,
-    "exact-optional-property-types": 6,
-    "switch-default-over-union": 1,
+    "exact-optional-property-types": 4,
     "type-assertion": 5
   },
   "lib/security/auth-health-classifier.ts": {

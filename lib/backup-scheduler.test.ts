@@ -570,3 +570,10 @@ test('scheduler status reports the size of the last artifact and null when it is
     t.mock.method(fs, 'statSync', () => { throw Object.assign(new Error('synthetic EACCES'), { code: 'EACCES' }); });
     assert.equal(statusFor(artifact).lastArtifactSizeBytes, null);
 });
+
+test('lo stato conserva la data del backup anche con campi di conservazione mancanti o malformati', () => {
+    const lastRunAt = '2026-01-02T03:04:05Z';
+    const run = { lastRunAt, lastRunStatus: 'success', lastRetentionDeletedBytes: '12 byte', lastRetentionDeletedCount: -1, lastRetentionMode: 'altro' };
+    const state = readBackupSchedulerStateFromValue(JSON.stringify({ run }));
+    assert.deepEqual(state.run, { ...getDefaultBackupSchedulerState().run, lastRunAt, lastRunStatus: 'success', lastRetentionDeletedBytes: 12 });
+});
