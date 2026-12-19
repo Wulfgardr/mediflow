@@ -446,6 +446,72 @@ test('ricaricare una scheda in pausa chiude la visita precedente', async ({ page
     await capture(info, page, '13-ricarico-dopo-pausa.png');
 });
 
+test('«Scarta ed esci» chiede lo scarto al servizio prima di uscire; se non riesce la registrazione resta', async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await startService();
+    await syntheticMicrophone(page, { tone: TONE_HZ });
+    await bootstrapUnlockedSession(page, pin);
+    const patientId = await syntheticPatient(page, 'Scarto');
+    await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`, pin);
+    const recorder = page.getByTestId('local-voice-recorder');
+    await recordUntilReview(page, recorder, false);
+    const refused: string[] = [];
+    await page.route('**/api/local-voice/**', async (route) => {
+        if (route.request().method() !== 'DELETE') return route.fallback();
+        refused.push(route.request().url());
+        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'failed' }) });
+    });
+    const leave = page.getByRole('dialog', { name: 'Scartare la registrazione?' });
+    await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+    await leave.getByRole('button', { name: 'Scarta ed esci', exact: true }).click();
+    await expect.poll(() => refused.length).toBe(1);
+    await expect(page.getByText('Bozza non eliminata. La compilazione resta aperta.')).toBeVisible();
+    await expect(recorder.getByTestId('local-voice-notice')).toHaveText('Richiesta non riuscita. Riprova.');
+    await expect(recorder.getByTestId('local-voice-review')).toHaveValue(/Continuiamo così/u);
+    expect(service().state.session?.subject).toBe(`paziente:${patientId}`);
+    await capture(info, page, '17-scarto-non-riuscito.png');
+
+    await page.unroute('**/api/local-voice/**');
+    await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+    await leave.getByRole('button', { name: 'Scarta ed esci', exact: true }).click();
+    await expect(recorder).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Registra la visita' })).toBeVisible();
+    await expect.poll(() => service().state.session).toBeNull();
+    expect(service().state.requests.filter((item) => item.method === 'DELETE')).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+});
+
+test('«Scarta ed esci» con allegato e testo scritto: se lo scarto della voce fallisce la bozza conservata resta', async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await startService();
+    await syntheticMicrophone(page, { tone: TONE_HZ });
+    await bootstrapUnlockedSession(page, pin);
+    const patientId = await syntheticPatient(page, 'Bozza');
+    await openUnlockedDocument(page, `/patients/${patientId}/modules?voce=nuova`, pin);
+    const storedDrafts = () => page.evaluate((id) => Object.keys(localStorage)
+        .filter((key) => key.startsWith('mediflow:entry-draft:v1:') && key.includes(`"patient":"${id}"`)).length, patientId);
+    const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
+    await editor.click();
+    await page.keyboard.type('Nota scritta prima della registrazione.');
+    await expect.poll(storedDrafts).toBe(1);
+    await page.getByRole('region', { name: 'Allegati della voce' }).locator('input[type="file"]')
+        .setInputFiles({ name: 'Allegato sintetico.txt', mimeType: 'text/plain', buffer: Buffer.from('Allegato sintetico. Nessun dato reale.') });
+    const recorder = page.getByTestId('local-voice-recorder');
+    await recordUntilReview(page, recorder, false);
+    await page.route('**/api/local-voice/**', async (route) => {
+        if (route.request().method() !== 'DELETE') return route.fallback();
+        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'failed' }) });
+    });
+    await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Scartare la registrazione?' }).getByRole('button', { name: 'Scarta ed esci', exact: true }).click();
+    await expect(page.getByText('Bozza non eliminata. La compilazione resta aperta.')).toBeVisible();
+    await expect(recorder.getByTestId('local-voice-review')).toHaveValue(/Continuiamo così/u);
+    await expect(editor).toContainText('Nota scritta prima della registrazione.');
+    await expect(page.getByRole('navigation', { name: 'Cartelle aperte' }).getByLabel('Bozza conservata')).toBeVisible();
+    expect(await storedDrafts()).toBe(1);
+    await capture(info, page, '18-scarto-voce-fallito-bozza-conservata.png');
+});
+
 test('lascio la nuova voce mentre il microfono si apre: nessun microfono resta aperto e nessuna sessione nasce', async ({ page }, info) => {
     test.setTimeout(120_000);
     await startService();

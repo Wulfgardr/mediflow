@@ -18,8 +18,7 @@ import type { ClinicalProjection } from '../packages/aip/src/desktop-chat-channe
 
 test.describe.configure({ mode: 'serial', retries: 0 });
 const secret = randomBytes(32).toString('hex');
-const port = 40_000 + Math.floor(Math.random() * 9_000);
-process.env.MEDIFLOW_LOCAL_VOICE_URL = `http://127.0.0.1:${port}`;
+let port = 0;
 process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
 test.use({ permissions: ['microphone'] });
 
@@ -38,7 +37,13 @@ const service = () => { if (!fake) throw new Error('Synthetic voice service not 
 async function startService(model: 'ready' | 'missing' = 'ready') {
     await fake?.close();
     fake = await startFakeLocalVoice({ secret, port, model, lines: SPOKEN });
+    port = Number(new URL(fake.url).port);
 }
+
+test.beforeAll(async () => {
+    await startService();
+    process.env.MEDIFLOW_LOCAL_VOICE_URL = service().url;
+});
 
 test.afterAll(async () => {
     await fake?.close();
@@ -240,7 +245,6 @@ function temporaryFiles(root: string): string[] {
 
 test('la visita registrata e rivista arriva alla chat solo come fatti approvati, legati alla revisione', async ({ page, context, isolatedRuntime }, info) => {
     test.setTimeout(300_000);
-    await startService();
     const pcm = twoVoices();
     await syntheticMicrophone(page, { pcm16k: pcm.pcm16k });
     const chat = await connectChat(page, isolatedRuntime.url, isolatedRuntime.dataDirectory);
