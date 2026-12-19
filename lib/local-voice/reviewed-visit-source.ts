@@ -11,7 +11,7 @@ const NUMBER_WORDS: Record<string, number> = {
     duecento: 200, cinquecento: 500, mille: 1000,
 };
 const UNIT_WORDS: Record<string, 'mg' | 'g' | 'ug' | 'mL' | '[iU]'> = {
-    mg: 'mg', milligrammi: 'mg', milligrammo: 'mg', g: 'g', grammi: 'g', grammo: 'g', mcg: 'ug', ug: 'ug', 'µg': 'ug',
+    mg: 'mg', milligrammi: 'mg', milligrammo: 'mg', g: 'g', grammi: 'g', grammo: 'g', mcg: 'ug', ug: 'ug', 'µg': 'ug', 'μg': 'ug',
     microgrammi: 'ug', microgrammo: 'ug', ml: 'mL', millilitri: 'mL', millilitro: 'mL', ui: '[iU]', unità: '[iU]',
 };
 const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
