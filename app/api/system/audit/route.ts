@@ -1,10 +1,9 @@
 import { eventoOperatore, riferimento } from '@/lib/operator-audit';
-import { statoArchivio } from '@/lib/operator-archive';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { logServerError } from '@/lib/server-error-log';
 import { NextResponse } from 'next/server';
 import {
-    buildAuditWriteInputFromRequest, writeAuditEvent, listAuditEvents,
+    buildAuditWriteInputFromRequest, writeAuditEvent, listAuditEvents, readArchiveAuditSummary,
     summarizeAuditEvents,
     type AuditEventType,
     type AuditOutcome,
@@ -34,7 +33,7 @@ export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
         const view = searchParams.get('view');
-        if (view === 'archive') return NextResponse.json(statoArchivio());
+        if (view === 'archive') return NextResponse.json(await readArchiveAuditSummary());
         if (view === 'operator') {
             const rif = riferimento.safeParse(searchParams.get('rif'));
             if (!rif.success) return NextResponse.json({}, { status: 400 });
