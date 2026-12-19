@@ -4,7 +4,7 @@ import { parseDraftItems, type SurfaceItem } from './entry-surface/draft-items';
 export type EntryLocalDraft = {
     editState: 'pristine' | 'dirty';
     dateSource: 'default' | 'user';
-    type: 'visit' | 'remote' | 'note';
+    type: 'visit' | 'remote' | 'note' | 'per_atti';
     content: string;
     setting: 'ambulatory' | 'home';
     entryDate: string;
@@ -56,7 +56,7 @@ export function createEntryLocalDraft(scope: Scope, storage: Pick<Storage, 'getI
             if (!observed) return null;
             const envelope = await cipher.openLocalDraft(observed) as { scope: Scope; draft: EntryLocalDraft };
             if (JSON.stringify(envelope.scope) !== JSON.stringify(scope) || !envelope.draft
-                || !['visit', 'remote', 'note'].includes(envelope.draft.type)
+                || !['visit', 'remote', 'note', 'per_atti'].includes(envelope.draft.type)
                 || !['ambulatory', 'home'].includes(envelope.draft.setting)
                 || !['content', 'entryDate', 'dictatedDraft'].every(field => typeof envelope.draft[field as keyof EntryLocalDraft] === 'string')) {
                 throw new Error('Bozza non riconosciuta.');
