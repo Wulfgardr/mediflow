@@ -866,8 +866,11 @@ test('WUL-1039: a proposed date stands only if it is the document date or is wri
     assert.equal(written.values.proposedStartDate, '2026-09-03');
     const lab = onLetter({ kind: 'observation', quote: 'Potassio 4,1 mmol/L', values: { display: 'Potassio', value: '4,1', unit: 'mmol/L', observedAt: '2026-10-15' } });
     assert.equal(lab.values.preparedCheck, 'verified');
+    const therapy = onLetter(ramiprilFact({ startDate: '1953-03-12' }));
+    assert.equal(therapy.values.startDate, '');
+    assert.equal(therapy.values.proposedStartDate, '1953-03-12');
+    assert.doesNotMatch(therapy.values.preparedNotes ?? '', /Data proposta, non scritta nel passo/u);
     const unwritten: PreparedFactInput[] = [
-        ramiprilFact({ startDate: '1953-03-12' }),
         ramiprilFact({ endDate: '2026-10-25' }),
         { kind: 'observation', quote: 'Potassio 4,1 mmol/L', values: { display: 'Potassio', value: '4,1', unit: 'mmol/L', observedAt: '2025-01-10' } },
         { kind: 'diagnosis', quote: 'Diagnosi: Ipertensione arteriosa essenziale', values: { description: 'Ipertensione arteriosa essenziale', date: '2019-05-01' } },
