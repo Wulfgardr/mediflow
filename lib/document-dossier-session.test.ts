@@ -1726,6 +1726,121 @@ test('WUL-1039: una vecchia accettazione automatica non scrive la categoria di u
     }
 });
 
+async function diagnosisDocument(body: string, proposal?: Record<string, string>) {
+    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${body}`;
+    const { ports, files, patients, attachments } = setup([['lettera-sintetica.pdf', text]]);
+    const facts = proposal ? [{ kind: 'diagnosis', quote: body, values: proposal }] : [];
+    const prepared = preparedFor([{ text, cf: CF_A, facts }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.ok(group);
+    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(stored?.status, 'stored');
+    const [item] = attachments.values();
+    const [patient] = patients;
+    assert.ok(item && patient);
+    const target = (record: DossierRecord) => {
+        const fact = record.facts.find(f => f.kind === 'diagnosis' && f.origin === (proposal ? 'prepared' : 'parser:icd'));
+        assert.ok(fact);
+        return fact;
+    };
+    const view = async () => {
+        const doc = (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0];
+        assert.ok(doc?.textVerified);
+        return target(doc.record);
+    };
+    const params = () => {
+        assert.ok(item.meta.currentness);
+        return { ...live, patientId: 'pa', attachmentId: item.meta.id, expected: item.meta.currentness };
+    };
+    return { ports, patient, item, target, params, view, bulk: () => acceptVerifiedAndApply(ports, { ...live, patientId: 'pa' }),
+        apply: (verifiedOnly = false) => applyDossierDocument(ports, { ...params(), verifiedOnly }) };
+}
+
+test('WUL-1039: il blocco e il rientro vincolano la diagnosi alla propria frase', async () => {
+    const description = 'neuropatia sensitiva distale';
+    const icd = 'ICD-10 G62.9 ' + description;
+    const cases: [string, Record<string, string> | undefined, boolean][] = [
+        ['Sospetta ' + icd, undefined, false],
+        ['Sospetta:\n' + icd, undefined, false],
+        ['Confermata ' + icd, undefined, true],
+        [description + ' sx', { description: description + ' dx' }, false],
+        [description + ' sx', { description: description + ' sx' }, true],
+        [description + '. I10 ipertensione arteriosa', { description, code: 'I10' }, false],
+        [description + '. Visita il 18/04/2022', { description, date: '2022-04-18' }, false],
+        ['In data 18/04/2022 confermata ' + description, { description, date: '2022-04-18' }, true],
+    ];
+    for (const [body, proposal, valid] of cases) {
+        for (const mode of ['nuovo', 'rientro', 'diretta', 'verificata']) {
+            const x = await diagnosisDocument(body, proposal);
+            if (mode !== 'nuovo') await saveDossierReview(x.ports, { ...x.params(), change(record) {
+                const fact = x.target(record);
+                fact.decision = 'accepted';
+                fact.decidedBy = 'accept_verified';
+                fact.values.certainty = '';
+                if (proposal) fact.values.preparedCheck = 'verified';
+                return record;
+            } });
+            if (mode === 'nuovo' || mode === 'rientro') await x.bulk();
+            else await x.apply(mode === 'verificata');
+            const label = `${mode} · ${body}`;
+            const viewed = await x.view();
+            assert.equal(viewed.decision, valid ? 'accepted' : 'pending', label);
+            assert.equal(viewed.decidedBy, valid ? 'accept_verified' : undefined, label);
+            assert.deepEqual(x.patient.diagnoses, valid ? [{
+                code: proposal ? '' : 'G62.9', system: proposal ? '' : 'ICD-10',
+                description: proposal?.description ?? description, date: (proposal?.date ?? '2026-11-03') + 'T00:00:00.000Z',
+            }] : [], label);
+            assert.deepEqual((await x.apply()).outcomes, [], label);
+        }
+    }
+});
+
+test('WUL-1039: la scelta individuale su una diagnosi ICD incerta resta tale anche dopo la scrittura', async () => {
+    const x = await diagnosisDocument('Sospetta:\nICD-10 G62.9 neuropatia sensitiva distale');
+    await x.bulk();
+    assert.equal((await x.view()).decision, 'pending');
+    assert.deepEqual(x.patient.diagnoses, []);
+    await saveDossierReview(x.ports, { ...x.params(), change(record) {
+        const target = x.target(record);
+        return { ...record, facts: record.facts.map(fact => fact === target ? decideByPhysician(fact, 'accepted') : fact) };
+    } });
+    assert.deepEqual((await x.apply()).outcomes.map(entry => entry.outcome), ['applied']);
+    await x.bulk();
+    const written = await x.view();
+    assert.equal(written.decision, 'accepted');
+    assert.equal(written.decidedBy, undefined);
+    assert.equal(x.patient.diagnoses?.length, 1);
+    assert.deepEqual((await x.apply()).outcomes, []);
+});
+
+test('WUL-1039: il rientro su una diagnosi ICD dubbia conserva le ricevute e non ripete la scrittura', async () => {
+    for (const written of [false, true]) {
+        const x = await diagnosisDocument('Sospetta:\nICD-10 G62.9 neuropatia sensitiva distale');
+        const snapshot = x.item.meta.parseEvidenceArtifactSnapshot;
+        assert.ok(snapshot);
+        const artifact: { dossier: DossierRecord } = JSON.parse(snapshot);
+        const fact = x.target(artifact.dossier);
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        fact.values.certainty = '';
+        const claim = { factId: fact.factId, recordId: null, at: x.ports.now().toISOString(), factFingerprint: dossierFactFingerprint(fact) };
+        if (written) {
+            artifact.dossier.applied.push({ ...claim, target: 'patient_diagnoses', outcome: 'applied' });
+            x.patient.diagnoses = [{ code: 'G62.9', description: 'neuropatia sensitiva distale', system: 'ICD-10', date: '2026-11-03T00:00:00.000Z' }];
+        } else artifact.dossier.pendingWrites = [claim];
+        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(artifact);
+        const before = structuredClone(x.patient);
+        const result = await x.apply();
+        assert.deepEqual(x.patient, before);
+        assert.equal(result.partial, !written);
+        assert.deepEqual(await x.view(), fact);
+        const saved = readDossierRecord(x.item.meta.parseEvidenceArtifactSnapshot);
+        assert.equal(saved.status, 'present');
+        assert.deepEqual(saved.record.applied, artifact.dossier.applied);
+        assert.deepEqual(saved.record.pendingWrites, artifact.dossier.pendingWrites);
+    }
+});
+
 test('WUL-1039: il dubbio e la negazione escludono una conferma precedente anche prima della rilettura', async () => {
     const description = 'neuropatia sensitiva distale';
     for (const [prefix, certainty, check, admitted] of [

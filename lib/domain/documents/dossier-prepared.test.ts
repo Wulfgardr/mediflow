@@ -902,6 +902,82 @@ test('WUL-1039: a doubt declared or written in the source keeps the diagnosis ou
     assert.equal(preparedFactEligible(entry, new Set()), true, 'la voce di diario scrive la certezza nel testo');
 });
 
+test('WUL-1039: lato, codice intero e data devono riferirsi alla stessa diagnosi', () => {
+    const name = 'neuropatia sensitiva distale';
+    const dated = { description: name, date: '2022-04-18' };
+    const coded = { description: name, code: 'G62.9', system: 'ICD-10' };
+    const check = (body: string, values: Record<string, string>, expected: boolean, quote = body) => {
+        const fact = only(preparedOn(body, [{ kind: 'diagnosis', quote, values }]));
+        assert.equal(preparedFactEligible(fact, new Set()), expected, body);
+        const saved: DossierFact = { ...fact, decision: 'accepted', decidedBy: 'accept_verified',
+            values: { ...fact.values, certainty: 'confermata', preparedCheck: 'verified' } };
+        const checked = recheckPreparedWrittenFields(saved, body, splitDossierUnits(body, null).units, '2026-10-20');
+        assert.equal(checked === saved, expected, body);
+    };
+    check(name + ' sx', { description: name + ' dx' }, false);
+    check(name + ' sx', { description: name }, false, name);
+    check(name, { description: name + ' dx' }, false);
+    check(name + ' sx. Dolore dx', { description: name + ' dx' }, false);
+    check(name + '; dx', { description: name + ' dx' }, false);
+    check(name + ' sx', { description: name + ' sx' }, true);
+    check('Sospetta:\n' + name, { description: name }, false, name);
+    check('Si sospetta\n' + name, { description: name }, false, name);
+    check('Sospetta:\nAltra diagnosi.\n\nConfermata ' + name, { description: name }, true, name);
+    check('G62.9 ' + name + '. I10 ipertensione', coded, true);
+    check('G62.9 ' + name + '. I10 ipertensione', { ...coded, code: 'I10' }, false);
+    check('G62.9 ' + name + ' e I10 ipertensione', { ...coded, code: 'I10' }, false);
+    check('G62.9 ' + name + ' I10 ipertensione', { ...coded, code: 'I10' }, false);
+    check(name + ' (G62.9)', coded, true);
+    check('| 013 - DIABETE MELLITO | E11.9 | 20/10/2026 |', { description: 'Diabete mellito', code: 'E11.9' }, true);
+    check('013 - DIABETE MELLITO    E11.9    20/10/2026', { description: 'Diabete mellito', code: 'E11.9' }, true);
+    check('G62.91 ' + name, coded, false);
+    check('ICD-9 G62.9 ' + name, coded, false);
+    check(name + '. Visita il 18/04/2022', dated, false);
+    check(name + '; visita il 18/04/2022', dated, false);
+    check('In data 18/04/2022 confermata ' + name, dated, true, name);
+});
+
+test('WUL-1039: il dubbio del parser ICD vale anche a capo e si ferma alla nuova sezione', () => {
+    const label = 'ICD-10 G62.9 neuropatia sensitiva distale';
+    const date = '2026-10-20';
+    for (const [prefix, certain] of [
+        ['Sospetta ', false], ['Sospetta:\n', false], ['Si sospetta\n', false], ['Sospetto di\r\n', false],
+        ['Sospetta:\n\nConfermata ', true], ['Sospetta:\n## Diagnosi\n', true], ['Confermata ', true],
+    ] as const) {
+        const text = prefix + label;
+        const units = splitDossierUnits(text, null).units;
+        const parsed = extractDossierCandidates({ fileName: 'prova.pdf', text, units, documentDate: date, exemptionCodes: new Set() })
+            .facts.find(f => f.origin === 'parser:icd');
+        assert.ok(parsed);
+        assert.equal(preparedFactEligible(parsed, new Set()), certain, prefix);
+        const legacy: DossierFact = { ...parsed, decision: 'accepted', decidedBy: 'accept_verified', values: { ...parsed.values, certainty: '' } };
+        const checked = recheckPreparedWrittenFields(legacy, text, units, date);
+        assert.equal(checked === legacy, certain, prefix);
+        assert.equal(preparedFactEligible(checked, new Set()), certain, prefix);
+    }
+});
+
+test('WUL-1039: la fonte del parser ICD resta necessaria per ogni conferma automatica', () => {
+    const description = 'neuropatia sensitiva distale sx';
+    const date = '2026-10-20';
+    const text = 'Confermata ICD-10 G62.9 ' + description;
+    const units = splitDossierUnits(text, null).units;
+    const input = { fileName: 'prova.pdf', text, units, documentDate: date, exemptionCodes: new Set<string>() };
+    const parsed = extractDossierCandidates(input).facts.find(f => f.origin === 'parser:icd');
+    assert.ok(parsed);
+    const saved: DossierFact = { ...parsed, decision: 'accepted', decidedBy: 'accept_verified' };
+    assert.equal(recheckPreparedWrittenFields(saved, text, units, date), saved);
+    assert.notEqual(recheckPreparedWrittenFields(saved, null, units, date), saved);
+    const changes: DossierFact['values'][] = [{ description: 'neuropatia sensitiva distale dx' }, { code: 'I10' },
+        { system: 'ICD-9' }, { date: '2026-10-19' }, { certainty: 'incerta' }];
+    for (const change of changes) {
+        const altered = { ...saved, values: { ...saved.values, ...change } };
+        const checked = recheckPreparedWrittenFields(altered, text, units, date);
+        assert.notEqual(checked, altered);
+        assert.equal(preparedFactEligible(checked, new Set()), false);
+    }
+});
+
 test('WUL-1039: a therapy proposed as suspended needs a suspension in the source, an aid its written quantities', () => {
     assert.equal(onLetter(ramiprilFact({ status: 'suspended' })).values.preparedCheck, 'value_missing');
     const aid = (description: string) => onLetter({ kind: 'prosthetic', quote: 'siringhe tipo schizzettoni 3 die 90 pz mese', values: { description } }).values.preparedCheck;
