@@ -1,15 +1,15 @@
 import { parseClinicalDate } from '../../clinical-date';
 import { patientDisplayName } from '../../patient-identity';
-import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
+import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyIcdPattern, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { inferServicePrescriptionCategory } from '../../prescription-domain';
-import { catalogObservationCode, reportedObservationCode, prostheticStatusOf, SOURCE_DOUBT } from './dossier-sections';
+import { catalogObservationCode, reportedObservationCode, prostheticStatusOf } from './dossier-sections';
 import { writtenIsoDates } from './dossier-explicit-date';
 import { anchorTabularQuote } from './dossier-tabular-quote';
 import { identityName, normalizeDosage, sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
 import { isWhoCheckCode } from '../../reference-data/icd11-who-code-check-contract';
 import {
-    DOSSIER_FACT_TARGET, decideByPhysician, diagnosisName, dossierFactBlockers, dossierFactId, dossierServiceItems, isWrittenOutcome, latestAppliedOutcome, unitText,
+    DOSSIER_FACT_TARGET, decideByPhysician, diagnosisName, dossierFactBlockers, dossierFactId, dossierServiceItems, doubtfulDiagnosis, isWrittenOutcome, latestAppliedOutcome, unitText,
     type DossierEvidence, type DossierFact, type DossierFactAssessment, type DossierFactKind, type DossierRecord, type DossierUnit,
 } from './dossier-import';
 import { isRecord } from '../../is-record';
@@ -55,8 +55,6 @@ const NARRATIVE = new Set<DossierFactKind>(['anamnesis', 'assessment', 'imaging_
 const QUALIFIERS_WRITTEN = new Set<DossierFactKind>([...NARRATIVE, 'reported_scale']);
 const UNDOUBTED_CERTAINTY = new Set(['', 'certa', 'certo', 'confermata', 'confermato']);
 const declaresDoubt = (certainty = '') => !UNDOUBTED_CERTAINTY.has(certainty.trim().toLowerCase());
-const doubtfulDiagnosis = (kind: DossierFactKind, body: string, start: number, end: number) =>
-    kind === 'diagnosis' && SOURCE_DOUBT.test(clinicalSentencesAround(body, start, end));
 const PROPOSED_TEXT_LABELS = { temporality: 'Riferimento temporale', clinicalQuestion: 'Quesito', text: 'Testo' } as const;
 const NARRATIVE_TITLES: Partial<Record<DossierFactKind, string>> = {
     anamnesis: 'Anamnesi da documento', assessment: 'Valutazione da documento', imaging_report: 'Referto di imaging',
@@ -331,20 +329,33 @@ export function recheckPreparedWrittenFields(fact: DossierFact, text: string | n
             && dossierObservationFieldsWritten(values, unitText(text, row), evidence.start, evidence.end)) return fact;
         return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
     }
-    if (origin !== 'prepared') return fact;
+    const parsedDiagnosis = origin === 'parser:icd' && kind === 'diagnosis';
+    if (origin !== 'prepared' && !parsedDiagnosis) return fact;
     if (fact.decidedBy === 'accept_verified' && !preparedFactEligible(fact, exemptionCodes, true))
         return decideByPhysician(fact, 'pending');
-    if (!VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
+    if (!parsedDiagnosis && !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
         const { start, end } = evidence;
-        const tokens = preparedTokens(body.slice(start, end));
+        if (kind === 'diagnosis' && (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > body.length))
+            return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
         const context = contextAcrossPage(kind, values, text, units, unit, start, end);
+        if (parsedDiagnosis) {
+            if (context.doubtful && !declaresDoubt(values.certainty)) return { ...fact, values: { ...values, certainty: 'incerta' } };
+            const icd = new RegExp(legacyIcdPattern, 'iuy');
+            icd.lastIndex = start;
+            const match = icd.exec(body);
+            if (match?.[2] && start + match[0].length === end && !contextReview(context)
+                && values.code === match[2].toUpperCase() && values.system === 'ICD-' + match[1]
+                && values.date === date && sameClinicalText(values.description, diagnosisName(match[3]))) return fact;
+            return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
+        }
+        const tokens = preparedTokens(body.slice(start, end));
         const temporality = values.temporality?.replace(/;? ?indicata in corso dal documento, non recente$/u, '') ?? '';
         const fields = verifyPreparedFields(kind, { ...values, temporality }, tokens.map(token => token.text), { body, start, end, date, context });
         if (fields.negated && !fact.negated) fields.check = 'value_missing';
-        if (!declaresDoubt(values.certainty) && doubtfulDiagnosis(kind, body, start, end)) fields.check = 'value_missing';
+        if (context.doubtful && !declaresDoubt(values.certainty)) fields.check = 'value_missing';
         const narrative = words(values.text);
         if (NARRATIVE.has(kind) && (tokens.length !== narrative.length || quoteDifferences(tokens, 0, narrative) > Math.max(1, Math.floor(narrative.length / 6)))) fields.check = 'value_missing';
         if (end <= body.length && fields.check === 'ok' && !fields.drop.length) return fact;
@@ -379,6 +390,44 @@ function inOrder(passage: readonly string[], wanted: readonly string[]): number 
         if (long.every(word => (at = passage.indexOf(word, at) + 1) > 0) && at <= start + long.length * 3 + 2) return at;
     }
     return -1;
+}
+
+const DIAGNOSIS_BREAK = /[,;•]|\b(?:e|ed|oppure|mentre)\b/iu;
+const DIAGNOSIS_CODE = /[\p{L}\p{N}]+(?:[./&-][\p{L}\p{N}]+)*/gu;
+const LATERALITY = /\b(?:dx|sx|sn|ds|destr[oaie]|sinistr[oaie]|bilateral[ei])\b/iu;
+const CODE_END = /^(?:\s*(?:$|[).|])|(?: {2,}|\t+)\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\s*$)/u;
+
+function diagnosisPassage(values: Readonly<Record<string, string>>, body: string, start: number, end: number) {
+    const tokens = preparedTokens(body.slice(start, end));
+    const name = words(values.description);
+    const to = contiguous(tokens.map(token => token.text), name);
+    const firstToken = tokens[to - name.length];
+    const lastToken = tokens[to - 1];
+    if (!firstToken || !lastToken) return null;
+    const first = start + firstToken.start;
+    const last = start + lastToken.end;
+    const { passage, after } = clinicalSentence(body, first, first);
+    if (last - first > after.length || /[;•|]/u.test(body.slice(first, last))) return null;
+    const left = passage.slice(0, passage.length - after.length).split(DIAGNOSIS_BREAK).at(-1) ?? '';
+    const right = after.slice(last - first).split(DIAGNOSIS_BREAK, 1)[0] ?? '';
+    if (LATERALITY.test(left) || LATERALITY.test(right)) return null;
+    const phrase = left + body.slice(first, last) + right;
+    const code = values.code?.toUpperCase();
+    if (code) {
+        const label = /\bICD[- ]?(9|10|11)\b/iu.exec(phrase);
+        if (label && values.system !== 'ICD-' + label[1]) return null;
+        if (!/\d/u.test(code) || /^ICD[- ]?(?:9|10|11)$/u.test(code)) return null;
+        const written = [...phrase.matchAll(DIAGNOSIS_CODE)].some(match => {
+            const from = first - left.length + match.index;
+            const until = from + match[0].length;
+            if (from < start || until > end || match[0].toUpperCase() !== code) return false;
+            if (until > first && (from < last || !CODE_END.test(phrase.slice(match.index + match[0].length)))) return false;
+            const gap = until <= first ? body.slice(until, first) : body.slice(last, from);
+            return /^[\s():|–—-]*(?:ICD[- ]?(?:9|10|11)(?:\s*:)?\s*)?$/iu.test(gap);
+        });
+        if (!written) return null;
+    }
+    return phrase;
 }
 
 function aidWritten(values: Readonly<Record<string, string>>, quote: string) {
@@ -421,6 +470,7 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
     const { body = passage.join(' '), start: quoteStart = 0, end: quoteEnd = body.length } = source ?? {};
     const quote = body.slice(quoteStart, quoteEnd);
     const context = source?.context ?? clinicalFactContext(kind, values, body, quoteStart, quoteEnd);
+    let datePassage: string | null = null;
     for (const field of ['temporality', 'clinicalQuestion', 'text'] as const) {
         const value = values[field];
         if (!value || (field === 'text' && kind !== 'reported_scale')) continue;
@@ -470,6 +520,10 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
         case 'diagnosis':
         case 'exemption':
             if (contiguous(passage, words(values.code)) < 0 || inOrder(passage, words(values.description)) < 0) return fail('value_missing');
+            if (kind === 'diagnosis') {
+                datePassage = diagnosisPassage(values, body, quoteStart, quoteEnd);
+                if (!datePassage) return fail('value_missing');
+            }
             break;
         case 'service_prescription':
             if (!servicePrescriptionWritten(values, quote) || contiguous(passage, words(values.requestReference)) < 0) return fail('value_missing');
@@ -486,7 +540,7 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
             if (values.allowance && !ALLOWANCE.get(values.allowance)?.test(quote)) return fail('value_missing');
     }
     if (source?.date !== undefined) {
-        const dates = writtenIsoDates(clinicalSentencesAround(body, quoteStart, quoteEnd));
+        const dates = writtenIsoDates(datePassage ?? clinicalSentencesAround(body, quoteStart, quoteEnd));
         const missing = ['date', 'observedAt', 'prescribedAt', 'endDate'].map(field => values[field]).filter(value => value && value !== source.date && !dates.has(value));
         if (missing.length) { out.notes.push(`Data proposta, non scritta nel passo: ${missing.join(', ')}.`); return fail('value_missing'); }
     }
@@ -500,12 +554,16 @@ const PAGE_MARKER_LINE = /^## Pagina \d+\r?\n/u;
 
 function contextAcrossPage(kind: DossierFactKind, values: Readonly<Record<string, string>>, text: string, units: readonly DossierUnit[], unit: DossierUnit, start: number, end: number) {
     const body = unitText(text, unit);
+    const read = (source: string, from: number, to: number) => ({
+        ...clinicalFactContext(kind, values, source, from, to),
+        doubtful: kind === 'diagnosis' && doubtfulDiagnosis(source, from, to),
+    });
     const previous = units.find((candidate) => unit.kind === 'page' && candidate.index === unit.index - 1);
-    if (!previous) return clinicalFactContext(kind, values, body, start, end);
+    if (!previous) return read(body, start, end);
     const page = body.replace(PAGE_MARKER_LINE, '');
     const tail = unitText(text, previous).replace(PAGE_MARKER_LINE, '').replace(/\s*$/u, '\n');
     const shift = tail.length - body.length + page.length;
-    return clinicalFactContext(kind, values, tail + page, start + shift, end + shift);
+    return read(tail + page, start + shift, end + shift);
 }
 
 function sentenceBefore(body: string, start: number): string[] {
@@ -646,7 +704,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                     const review = contextReview(context, declaredSuspension);
                     if (review) values.contextReview = review;
                 }
-                if (!declaresDoubt(values.certainty) && doubtfulDiagnosis(item.kind, body, start, end)) {
+                if (!declaresDoubt(values.certainty) && context?.doubtful) {
                     values.certainty = 'incerta';
                     factNotes.push('Il documento esprime un dubbio su questa diagnosi.');
                 }
@@ -662,7 +720,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         }
         if (item.kind === 'diagnosis' && (item.hasDiagnosisCodeProposal || values.proposedCode)) {
             const verified = VERIFIED_CHECKS.has(check);
-            const writtenCodes: readonly string[] = evidence?.excerpt.toUpperCase().match(/[\p{L}\p{N}]+(?:[./&-][\p{L}\p{N}]+)*/gu) ?? [];
+            const writtenCodes: readonly string[] = evidence?.excerpt.toUpperCase().match(DIAGNOSIS_CODE) ?? [];
             if (!verified || !values.code || !writtenCodes.includes(values.code.toUpperCase()) || !['ICD-9', 'ICD-10', 'ICD-11'].includes(values.system)) {
                 if (verified && values.code) check = 'value_missing';
                 delete values.code;
@@ -780,6 +838,8 @@ export const isPreparedSummary = (fact: DossierFact) =>
 /** Una proposta entra nel blocco solo se verificabile sulla fonte (la sintesi solo su richiesta esplicita). */
 export function preparedFactEligible(fact: DossierFact, exemptionCodes: ReadonlySet<string>, includeSummaries = false): boolean {
     if (fact.values.proposedCode || fact.negated || dossierFactBlockers(fact, { exemptionCodes, askPhysician: ['startDate'] }).length) return false;
+    if (fact.origin === 'parser:icd') return fact.kind === 'diagnosis' && Boolean(fact.evidence && fact.values.code)
+        && !declaresDoubt(fact.values.certainty) && fact.values.preparedCheck === undefined;
     if (fact.origin === 'prepared') {
         if (isPreparedSummary(fact)) return includeSummaries;
         return Boolean(fact.evidence) && VERIFIED_CHECKS.has(fact.values.preparedCheck) && (QUALIFIERS_WRITTEN.has(fact.kind) || !declaresDoubt(fact.values.certainty));
@@ -811,7 +871,8 @@ export function preparedBulkDecisions(input: PreparedBulkInput): PreparedBulkRes
     const setAsideNow = new Set(input.setAsideElsewhere);
     const supersedableHere = new Set(record.facts.filter((fact) => SUPERSEDABLE.has(fact.origin) && fact.decision === 'pending').map(refOf));
     const heldForPhysician = (fact: DossierFact) => fact.negated || latestAppliedOutcome(record, fact.factId)?.outcome === 'uncertain'
-        || input.conflicted.has(refOf(fact)) || input.assessment(refOf(fact))?.status === 'conflict';
+        || input.conflicted.has(refOf(fact)) || input.assessment(refOf(fact))?.status === 'conflict'
+        || fact.kind === 'diagnosis' && (fact.origin === 'parser:icd' || fact.origin === 'prepared') && !preparedFactEligible(fact, input.exemptionCodes);
     const decide = (fact: DossierFact, decision: DossierFact['decision'], note?: string): DossierFact =>
         ({ ...fact, decision, decidedBy: 'accept_verified', ...(note ? { note } : {}) });
     const accept = (fact: DossierFact) => { counts.accepted += 1; accepted.push(refOf(fact)); acceptedNow.add(refOf(fact)); return decide(fact, 'accepted'); };
