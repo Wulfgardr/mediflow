@@ -10,8 +10,6 @@ import { startFakeLocalVoice } from '../lib/local-voice/fake-service.test-suppor
 test.describe.configure({ mode: 'serial', retries: 0 });
 const pin = '314159';
 const secret = randomBytes(32).toString('hex');
-const port = 40_000 + Math.floor(Math.random() * 9_000);
-process.env.MEDIFLOW_LOCAL_VOICE_URL = `http://127.0.0.1:${port}`;
 process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
 const hardening = secureBrowserUse.launchOptions ?? {};
 test.use({
@@ -24,7 +22,8 @@ let fake: Awaited<ReturnType<typeof startFakeLocalVoice>> | null = null;
 const service = () => { if (!fake) throw new Error('Synthetic voice service not running'); return fake; };
 
 test.beforeAll(async () => {
-    fake = await startFakeLocalVoice({ secret, port, model: 'ready', lines: [{ speaker: 'doctor', text: 'Testo che non deve arrivare.' }] });
+    fake = await startFakeLocalVoice({ secret, model: 'ready', lines: [{ speaker: 'doctor', text: 'Testo che non deve arrivare.' }] });
+    process.env.MEDIFLOW_LOCAL_VOICE_URL = fake.url;
 });
 
 test.afterAll(async () => {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    buildNetworkCapabilitiesResponse,
     buildNetworkNodeSummary,
     createPairingIntentDraft,
     NETWORK_MODE_KEY,
@@ -308,4 +309,51 @@ test('legacy pending state is bounded on read and write while confirmed clients 
     const expected = { intents: valid.slice(0, MAX_PENDING_PAIRING_INTENTS), clients };
     assert.deepEqual(parseNetworkPairingState(JSON.stringify(legacy), new Date(intent.requestedAt)), expected);
     assert.deepEqual(JSON.parse(serializeNetworkPairingState(legacy)), expected);
+});
+
+function draftWithCapabilities(requestedCapabilities: string[]) {
+    const snapshot = { [NETWORK_MODE_KEY]: 'network-home-base' };
+    return createPairingIntentDraft({
+        nodeSummary: buildNetworkNodeSummary({ nodeId: 'node-1', snapshot, hostName: 'synthetic-host' }),
+        snapshot,
+        payload: { deviceName: 'Synthetic iPad', clientPlatform: 'ipados', requestedCapabilities },
+        now: new Date('2026-04-04T09:00:00.000Z'),
+    });
+}
+
+test('a pairing intent asking for a capability outside the published catalog is rejected', () => {
+    for (const unknown of ['network.replica.write-everything', 'network.discovery.read', 'admin', 'NETWORK.REPLICA.READONLY-PATIENTS']) {
+        const result = draftWithCapabilities(['network.replica.readonly-patients', unknown]);
+        assert.equal(result.ok, false, unknown);
+        if (result.ok) continue;
+        assert.equal(result.status, 400);
+        assert.equal(result.value.code, 'PAIRING_REQUEST_INVALID');
+    }
+});
+
+test('every capability published by the catalog can still be requested and is granted on confirmation', () => {
+    const catalog = buildNetworkCapabilitiesResponse({ nodeId: 'node-1', snapshot: { [NETWORK_MODE_KEY]: 'network-home-base' }, platform: 'darwin' })
+        .capabilities.map(capability => capability.key);
+    const draft = draftWithCapabilities(catalog);
+    assert.equal(draft.ok, true);
+    if (!draft.ok) return;
+    assert.deepEqual(draft.value.requestedCapabilities, catalog);
+    const confirmed = confirmPendingPairingIntent({ state: admitIntent(draft.value), intentId: draft.value.intentId, now: new Date('2026-04-04T09:01:00.000Z') });
+    assert.equal(confirmed.ok, true);
+    if (!confirmed.ok) return;
+    assert.deepEqual(confirmed.value.pairedClient.grantedCapabilities, catalog);
+    assert.deepEqual(confirmed.nextState.clients[0]?.grantedCapabilities, catalog);
+});
+
+test('confirming a stored intent grants only catalog capabilities, in the response and in the stored client', () => {
+    const intent = buildHomeBaseIntent();
+    const stored = parseNetworkPairingState(JSON.stringify({
+        intents: [{ ...intent, requestedCapabilities: ['network.replica.readonly-patients', 'network.replica.write-everything'] }],
+        clients: [],
+    }), new Date(intent.requestedAt));
+    const confirmed = confirmPendingPairingIntent({ state: stored, intentId: intent.intentId, now: new Date('2026-04-04T09:01:00.000Z') });
+    assert.equal(confirmed.ok, true);
+    if (!confirmed.ok) return;
+    assert.deepEqual(confirmed.value.pairedClient.grantedCapabilities, ['network.replica.readonly-patients']);
+    assert.deepEqual(confirmed.nextState.clients[0]?.grantedCapabilities, ['network.replica.readonly-patients']);
 });
