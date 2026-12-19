@@ -128,6 +128,7 @@ export default function PatientEditForm({ initialRecord, onSaved, onReloaded }: 
             {editor.session ? (
                 <PatientForm
                     key={generation}
+                    confirmRemoval={async () => (await confirm({ title: 'Togliere la diagnosi?', message: 'Le eventuali valutazioni resteranno nel diario.', confirmLabel: 'Togli diagnosi' })).confirmed}
                     evaluate={index => <DiagnosisEvaluation index={index} patientId={patientId} version={editor.session?.version} done={onSaved} busy={setBusy} />}
                     defaultValues={editor.session.getDefaultValues()}
                     onSubmit={save}
