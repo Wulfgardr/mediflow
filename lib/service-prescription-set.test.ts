@@ -239,9 +239,11 @@ test('incoherent prescriptions with items are refused before any write', async (
     const duplicated = withItems('items-duplicated', ['uno', 'due'], () => ({ id: 'items-duplicated-item' }));
     const missingId = withItems('items-missing-id', ['uno'], () => ({ id: undefined }));
     const tooMany = withItems('items-too-many', Array.from({ length: 51 }, (_, index) => `voce-${index}`));
+    const halfLimit = Array.from({ length: 26 }, (_, index) => `voce-${index}`);
+    const tooManyAcross = [withItems('items-across-a', halfLimit), withItems('items-across-b', halfLimit)];
     const bothShapes = { ...withItems('items-both', ['uno']), item: entry('items-both', '95.11').item };
     for (const body of [{ entries: [otherPatientItem] }, { entries: [wrongParent] }, { entries: [duplicated] }, { entries: [missingId] },
-        { entries: [tooMany] }, { entries: [bothShapes] }, { entries: [{ ...withItems('items-empty', []) }] }]) {
+        { entries: [tooMany] }, { entries: tooManyAcross }, { entries: [bothShapes] }, { entries: [{ ...withItems('items-empty', []) }] }]) {
         assert.equal((await writers.createHostServicePrescriptionSet(context, body)).status, 400, JSON.stringify(body).slice(0, 80));
     }
     const lockedItem = withItems('items-locked', ['uno', 'due'], index => index === 1 ? { serviceName: LOCKED_DATA_PLACEHOLDER } : {});

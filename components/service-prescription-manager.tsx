@@ -141,6 +141,8 @@ function serviceStatusSignal(value: ServicePrescriptionStatus): SemanticSignal {
     return value === 'performed' || value === 'report_received' ? 'success' : 'neutral';
 }
 
+const CLOSED_STATUSES: readonly ServicePrescriptionStatus[] = ['performed', 'report_received', 'cancelled'];
+
 const STEP_DATES = { booked: 'scheduledAt', performed: 'performedAt', report_received: 'reportReceivedAt' } as const;
 
 const MATCH_LABELS: Partial<Record<ServicePrescriptionItemMatchStatus, string>> = { matched: 'match', candidate: 'candidato', manual: 'manuale' };
@@ -297,7 +299,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
         setIsSaving(true);
         const outcome = await submitServicePrescriptionWithItems(draft);
         setIsSaving(false);
-        setUnconfirmedDraft(outcome.kind === 'unconfirmed' ? draft : null);
+        setUnconfirmedDraft(outcome.kind === 'unconfirmed' ? draft : outcome.kind === 'saved' ? null : unconfirmedDraft);
         if (outcome.kind !== 'saved') return setError(servicePrescriptionFailureMessage(outcome));
         setForm(emptyForm());
         setIsFormOpen(false);
@@ -600,7 +602,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                     <table className={`${styles.table} ${styles.therapyTable}`}><thead><tr><th>Prestazione</th><th className={styles.secondaryColumn}>Prescritta il</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>
                     {prescriptions.map((item) => {
                         const refs = parseDocumentRefs(item.documentRefs);
-                        const isClosed = item.status === 'performed' || item.status === 'report_received' || item.status === 'cancelled';
+                        const isClosed = CLOSED_STATUSES.includes(item.status);
                         const canBook = isServicePrescriptionForwardStep(item.status, 'booked');
                         const canPerform = isServicePrescriptionForwardStep(item.status, 'performed');
                         const canReceiveReport = isServicePrescriptionForwardStep(item.status, 'report_received');
