@@ -157,9 +157,9 @@ Regole minime:
 - Mantieni `/api/v1/*` stabile e retrocompatibile.
 - Il bearer token locale non equivale a una sessione amministrativa umana:
   le route di sistema distruttive o amministrative richiedono una sessione Web amministrativa con la prova del client. In particolare audit, backup export/restore, backup scheduler,
-  repair DB, purge e restore paziente e start/stop MLX non devono accettare
+  repair DB, purge e restore paziente non devono accettare
   solo il token locale.
-- Le eccezioni che riconoscono il token fuori da `/api/v1/*` servono soltanto al supporto e all’avvio locale: cataloghi locali, settings/native bootstrap, proxy AI locale, controlli locali di salute e oscuramento dei dati identificativi, panoramica di rete e stato MLX in sola lettura. Non conferiscono privilegi amministrativi generali. Ogni nuova eccezione deve documentare perché non richieda una sessione admin web.
+- Le eccezioni che riconoscono il token fuori da `/api/v1/*` servono soltanto al supporto e all’avvio locale: cataloghi locali, settings/native bootstrap, proxy AI locale, controlli locali di salute e oscuramento dei dati identificativi e panoramica di rete. Non conferiscono privilegi amministrativi generali. Ogni nuova eccezione deve documentare perché non richieda una sessione admin web.
 
 ### Trasporto
 
@@ -260,8 +260,8 @@ evitare l’accesso a destinazioni arbitrarie, prevedo tre regole minime che il 
 
 MediFlow deve poter essere usato anche senza AI. Ho affidato alla Fabric l’organizzazione
 delle funzioni intelligenti facoltative e dei relativi controlli. La responsabilità
-di modificare la cartella non passa al modello. I quattro percorsi della 0.8.5 sono
-Patient Insight, Smart Import, Document Synthesis e Treatment Reasoning. Quando
+di modificare la cartella non passa al modello. I percorsi della 0.8.5 ancora
+attivi sono Patient Insight, Smart Import e Document Synthesis. Quando
 leggono note del paziente, diario clinico o documenti analizzati, devono
 rispettare anche queste regole:
 
@@ -284,18 +284,14 @@ Anche quando un documento riporti un codice ICD esplicito, la diagnosi estratta
 resta una proposta da rivedere. Per questo il payload automatico della sintesi
 non include `patients.diagnoses` (vedi ADR 0084).
 
-Quando sono configurati, Ollama serve Patient Insight, Smart Import e Document
-Synthesis, mentre ATHENA su MLX serve soltanto Treatment Reasoning. L’host governa
-separatamente i due cicli di vita: stato, revoca, autorizzazioni o percorsi
-alternativi di un provider non valgono per l’altro. Gli adapter OpenAI e
-Anthropic restano `default OFF` e non intervengono come ripiego automatico.
-
-ATHENA richiede che runner e artefatto del modello siano locali. L’impostazione
-controllata dall’host `MEDIFLOW_ATHENA_MLX_GENERATE_BIN` accetta soltanto un
-percorso assoluto a `mlx_lm.generate`, senza argomenti, shell o risoluzione di
-pacchetti. Il launcher `uvx` predefinito forza la modalità offline: se la cache
-necessaria manca, interrompe l’operazione invece di cercare un’alternativa.
-Avere il runner non dimostra quindi che ATHENA sia pronta in ogni ambiente.
+Quando è configurato, Ollama serve Patient Insight, Smart Import e Document
+Synthesis. Gli adapter OpenAI e Anthropic restano `default OFF` e non
+intervengono come ripiego automatico. Il runner ATHENA e il suo launcher MLX
+sono stati rimossi e un valore residuo di `MEDIFLOW_ATHENA_MLX_GENERATE_BIN`
+viene ignorato. Treatment Reasoning resta non disponibile su ogni superficie:
+`lib/ai-function-availability.ts` rifiuta le nuove richieste, mentre le
+proposte già salvate restano consultabili
+([ADR 0180](docs/adr/0180-athena-fuori-dal-nucleo-modelli-per-dominio.md)).
 
 ### Processi documentali
 
@@ -432,10 +428,7 @@ l’inferenza rileva alcune variazioni, ma non impedisce una sostituzione ABA,
 con ritorno al modello iniziale durante l’esecuzione.
 
 Né una ricevuta né una dichiarazione di tipo autorizzano un componente
-consumatore. La qualificazione della disponibilità resta bloccata. ATHENA
-mantiene attestazione, interruttore di arresto e ciclo di vita propri: il
-runtime MLX generico usato per amministrazione e benchmark non ne prova la
-disponibilità qualificata.
+consumatore. La qualificazione della disponibilità resta bloccata.
 
 `clinical_application` e `engineering_operator` non condividono grant.
 
@@ -453,8 +446,8 @@ ADR 0092 non definisce il contratto Intelligence Fabric. ADR 0094 governa le
 capability 0.8.5, le venue, i production root e l'assenza di authority caller.
 
 > [!IMPORTANT]
-> I quattro flussi AI clinici (patient-insight, smart-import,
-> document-synthesis e treatment-reasoning) restano subordinati ai controlli
+> I tre flussi AI clinici (patient-insight, smart-import e
+> document-synthesis) restano subordinati ai controlli
 > di sicurezza, all’interruttore di arresto e alla governance dei modelli per
 > le decisioni documentali. Nei percorsi AI locali la revisione viene prima
 > dell’uso: nessuna scrittura clinica autonoma.
@@ -476,6 +469,44 @@ Regole minime:
 - non riceve authority clinica e non può generare apply automatici
 - non espone segreti, prompt, output clinico o raw response in receipt e log
 - non autorizza claim di zero retention senza prova dell'account
+
+### Voce locale, chat desktop ed uscita del testo clinico
+
+La voce passa dal servizio locale `mediflow-voice` (`native/local-voice/`,
+[ADR 0204](docs/adr/0204-servizio-locale-della-voce.md)). Il servizio ascolta
+solo sul loopback e non usa librerie di rete. Il microfono lo apre la pagina
+Web, che invia i blocchi audio al servizio. La trascrizione avviene sul Mac e
+il medico la rivede prima di portarla nella nota o di prepararla per la chat.
+
+ChatGPT e Claude ricevono dati da MediFlow solo attraverso il pacchetto della
+chat desktop ([ADR 0209](docs/adr/0209-chat-desktop-e-proiezione-clinica.md)):
+un file `.mcpb` per Claude Desktop e un plugin locale per Codex in ChatGPT.
+L’anteprima mostra il destinatario e i fatti clinici tipizzati scelti dal
+medico. Dopo la conferma la porta consegna una sola volta gli stessi byte. Se
+il testo o la data cambiano, la scelta decade. Codice fiscale, nomi, audio,
+trascrizione originale ed identificativi interni restano in MediFlow. Una
+combinazione rara di fatti clinici può comunque rendere riconoscibile una
+persona. Quanto il medico scrive o detta direttamente nell’app della chat
+raggiunge il fornitore prima di MediFlow e resta soggetto alla conservazione
+dell’host. L’ADR 0209 è ancora in attesa di deliberazione: prima dell’uso
+clinico servono la decisione sul confine dei dati ed il collaudo nelle app.
+
+Il testo clinico narrativo non esce verso provider remoti.
+`lib/ai-egress-gate.ts` sostituisce nomi, date di nascita ed identificativi
+riconosciuti con segnaposto, ma restituisce sempre
+`closed_pending_redaction_lane`: `isEgressGateOpen()` resta `false` finché non
+esiste una corsia di oscuramento promossa
+([ADR 0077](docs/adr/0077-ai-provider-abstraction-and-egress-anonymization-boundary.md)).
+Per questo il ciclo di vita dei provider rifiuta le credenziali diverse da
+`local_model` e l’abilitazione dei provider solo cloud si ferma.
+
+Gli adapter di Anthropic e di OpenAI passano tutti dall’esecutore comune
+`lib/ai-providers/v2/official-api-execution.ts`. Prima di chiedere il segreto
+del provider, l’esecutore cerca nel testo in uscita gli identificativi
+riconosciuti da `egressIdentifierSpans()` e, se ne trova, si ferma con
+`identifiers_in_clear`. La stessa ricerca vale per la prova con i provider
+esterni (`lib/ai-provider-egress/provider-egress.ts`), che controlla anche gli
+identificativi noti del paziente prima dell’invio.
 
 ---
 
