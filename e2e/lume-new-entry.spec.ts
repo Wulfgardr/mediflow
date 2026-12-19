@@ -217,7 +217,7 @@ test('nuova voce Lume espone stato, focus, errori e salvataggio senza affidarsi 
     const entryType = page.getByRole('combobox', { name: 'Tipo di voce', exact: true });
     const setting = page.getByRole('combobox', { name: 'Luogo della voce clinica', exact: true });
     await expect(entryType).toHaveValue('visit');
-    await expect(entryType.locator('option')).toHaveText(['Visita', 'Remoto', 'Nota']);
+    await expect(entryType.locator('option')).toHaveText(['Visita', 'Per atti', 'Remoto', 'Nota']);
     await expect(setting).toHaveValue('ambulatory');
     await expect(setting.locator('option')).toHaveText(['Ambulatorio', 'Domicilio']);
     await setting.selectOption('home');

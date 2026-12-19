@@ -244,6 +244,10 @@ test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna a
     const portal = { itemId: 'd', portale: 'FSE', consultazione: '2026-01-01', riferimento: 'riferimento-privato' };
     const metadata = { assessment: { mode: 'per_atti', portals: [portal] }, visitItems: [{ id: 'd', kind: 'diagnosis', sourceEntryId: 'v' }] };
     const visit = entry('v', 'visit', 2, { metadata });
+    const legacy = documentProvenance(P, [], [{ ...visit, metadata: { visitItems: metadata.visitItems } }]);
+    assert.deepEqual(legacy.sources('diagnosis', 'd'), [{ kind: 'valutazione', entryId: 'v' }]);
+    assert.equal(legacy.acts.has('v'), false);
+    assert.deepEqual(legacy.sources('therapy', 'd'), [{ kind: 'sconosciuta' }]);
     const index = documentProvenance(P, [file, { ...file, id: 'b' }, { ...file, patientId: 'altro', id: 'c' }], [visit]);
     assert.deepEqual(index.sources('diagnosis', 'd').map(s => s.kind), ['documento', 'documento', 'valutazione', 'consultazione_portale']);
     assert.deepEqual(index.sources('invalidity', 'i')[0], { kind: 'documento', attachmentId: 'a', sha256: SHA, factId: 'h', page: 2, step: null });
@@ -260,6 +264,15 @@ test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna a
     const row = summary.sections.flatMap(s => s.rows).find(r => r.kind === 'problem');
     assert.ok(row?.sources.some(s => s.kind === 'record' && s.assessmentLabel === 'Valutazione per atti · FSE'));
     assert.ok(!JSON.stringify(summary).includes(portal.riferimento));
+});
+
+test('La fonte della prescrizione distingue le righe dello stesso paziente', () => {
+    const line = { id: 'r1', patientId: P, prescriptionId: 'prestazione-1', ordinal: 1, status: 'booked' as const,
+        serviceName: 'Sintetica', matchStatus: 'manual' as const, version: 1, createdAt: day(15) };
+    const summary = projectPatientSummary(baseInput({ servicePrescriptionItems: [line, { ...line, id: 'r2', patientId: 'altro' },
+        { ...line, id: 'r3', prescriptionId: 'altra' }] }));
+    assert.deepEqual(summarySection(summary, 'in_sospeso').rows.find(row => row.kind === 'service_awaiting_report')?.sources[0],
+        { kind: 'record', table: 'service_prescriptions', id: 'prestazione-1', itemIds: ['r1'] });
 });
 
 test('Il riepilogo distingue la fonte dalla codifica adottata e segnala una storia non leggibile', () => {

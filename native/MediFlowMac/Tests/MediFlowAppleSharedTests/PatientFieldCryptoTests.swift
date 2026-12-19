@@ -59,7 +59,7 @@ final class PatientFieldCryptoTests: XCTestCase {
     }
 
     func testAllergiesDecodeFromOptionalPatientDTOAndDecryptAsStructuredData() throws {
-        let json = #"[{"substance":"Amoxicillina","reaction":"Orticaria","severity":"moderate"}]"#
+        let json = #"[{"id":"allergy-1","substance":"Amoxicillina","reaction":"Orticaria","severity":"moderate"}]"#
         let encrypted = try XCTUnwrap(CryptoService.encryptField(json, masterKey: key))
         let raw = detail(address: nil, diagnoses: nil, notes: "Nessuna deduzione dalle note", allergies: encrypted)
         let wire = try JSONEncoder().encode(raw)
@@ -67,6 +67,8 @@ final class PatientFieldCryptoTests: XCTestCase {
         XCTAssertEqual(decoded.allergies, encrypted)
         XCTAssertEqual(PatientFieldCrypto.decryptDetail(decoded, masterKey: key).allergies, json)
         XCTAssertEqual(PatientAllergiesCodec.decodeResult(json).values?.map(\.substance), ["Amoxicillina"])
+        let encoded = try JSONEncoder().encode(XCTUnwrap(PatientAllergiesCodec.decodeResult(json).values))
+        XCTAssertTrue(String(decoding: encoded, as: UTF8.self).contains(#""id":"allergy-1""#))
         for unavailableKey in [nil, SymmetricKey(data: Data(repeating: 9, count: 32))] {
             XCTAssertNil(PatientFieldCrypto.decryptDetail(decoded, masterKey: unavailableKey).allergies)
             XCTAssertTrue(PatientFieldCrypto.isLocked(decoded.allergies, masterKey: unavailableKey))
