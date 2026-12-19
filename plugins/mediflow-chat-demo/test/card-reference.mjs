@@ -1,4 +1,5 @@
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../../../e2e/fixtures/secure-browser.ts';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -13,7 +14,7 @@ const output = new URL('../dist/card-evidence/', import.meta.url);
 await mkdir(output, { recursive: true });
 const html = await readFile(new URL('../dist/card.html', import.meta.url));
 assert.ok(gzipSync(html).byteLength < 250_000, 'bundle gzip <250000 bytes');
-const browser = await chromium.launch({ headless: true, channel: 'chromium' });
+const browser = await chromium.launch(secureLaunch({ headless: true, channel: 'chromium' }));
 const runs = [];
 async function mounted(page) {
   await page.waitForFunction(() => document.querySelector('iframe'));

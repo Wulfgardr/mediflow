@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { secureLaunch } from '../e2e/fixtures/secure-browser.ts';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -87,11 +88,10 @@ function readInputs(file, names) {
 const inputs = declarations.flatMap(([file, names]) => readInputs(file, names));
 let browser;
 before(async () => {
-  browser = await chromium.launch({
+  browser = await chromium.launch(secureLaunch({
     headless: true,
-    ...(process.env.MEDIFLOW_PIN_BROWSER_EXECUTABLE
-      ? { executablePath: process.env.MEDIFLOW_PIN_BROWSER_EXECUTABLE } : {}),
-  });
+    executablePath: process.env.MEDIFLOW_PIN_BROWSER_EXECUTABLE || undefined,
+  }));
 });
 after(async () => { await browser?.close(); });
 

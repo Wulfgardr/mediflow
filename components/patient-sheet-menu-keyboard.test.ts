@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test, type TestContext } from 'node:test';
 import { chromium, expect, type Browser } from '@playwright/test';
+import { secureLaunch } from '../e2e/fixtures/secure-browser';
 import { build } from 'esbuild';
 
 let browser: Browser;
@@ -20,7 +21,7 @@ createRoot(document.getElementById('root')).render(<PatientSheetMenu label="Azio
         jsx: 'automatic', define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
     });
     script = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch(secureLaunch({ headless: true }));
 });
 after(async () => { await browser?.close(); });
 
