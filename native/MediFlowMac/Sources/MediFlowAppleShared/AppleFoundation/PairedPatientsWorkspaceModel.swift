@@ -283,6 +283,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     var editTherapySavedEndDate: Date?
     /// Stato salvato della terapia in modifica: limita le scelte ai passaggi ammessi.
     @Published var editTherapySavedStatus: PairedTherapyStatus?
+    private(set) var editTherapySavedDiagnosisCode: String?
+    private(set) var editTherapySavedDiagnosisName: String?
     var editTherapyStatusOptions: [PairedTherapyStatus] {
         editTherapySavedStatus?.allowedTargets ?? PairedTherapyStatus.allCases
     }
@@ -3041,6 +3043,24 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         return DiagnosesCodec.decode(detail.diagnoses)
     }
 
+    static let storedTherapyDiagnosisNameTag = "#diagnosi-storica"
+
+    var newTherapyDiagnosisChoices: [PairedTherapyDiagnosisChoice] {
+        currentPatientDiagnoses.map { PairedTherapyDiagnosisChoice(tag: $0.code, label: $0.displayText) }
+    }
+
+    var editTherapyDiagnosisChoices: [PairedTherapyDiagnosisChoice] {
+        let listed = newTherapyDiagnosisChoices
+        let name = editTherapySavedDiagnosisName
+        guard let code = editTherapySavedDiagnosisCode else {
+            guard let name else { return listed }
+            return [PairedTherapyDiagnosisChoice(tag: Self.storedTherapyDiagnosisNameTag, label: name)] + listed
+        }
+        if listed.contains(where: { $0.tag == code }) { return listed }
+        let label = ClinicalDiagnosis(code: code, description: name ?? "", system: nil).displayText
+        return [PairedTherapyDiagnosisChoice(tag: code, label: label)] + listed
+    }
+
     // Resolve the display name for a linked diagnosis code from the patient's diagnoses.
     // diagnosisCode/diagnosisName are PLAINTEXT on therapy (only motivation/deletion_reason
     // are encrypted), so no sealing here.
@@ -3151,7 +3171,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editTherapyStartDate = therapy.startDate ?? Date()
         editTherapyHasEndDate = therapy.endDate != nil
         editTherapyEndDate = therapy.endDate ?? Date()
-        editTherapyDiagnosisCode = therapy.diagnosisCode ?? ""
+        editTherapySavedDiagnosisCode = therapy.diagnosisCode?.trimmedOrNil
+        editTherapySavedDiagnosisName = therapy.diagnosisName?.trimmedOrNil
+        editTherapyDiagnosisCode = editTherapySavedDiagnosisCode
+            ?? (editTherapySavedDiagnosisName == nil ? "" : Self.storedTherapyDiagnosisNameTag)
         resetEditTherapyDrugCatalogSearch(clearAvailability: false)
         statusMessage = "Modifica terapia pronta."
     }
@@ -3172,6 +3195,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editTherapyHasEndDate = false
         editTherapyEndDate = Date()
         editTherapyDiagnosisCode = ""
+        editTherapySavedDiagnosisCode = nil
+        editTherapySavedDiagnosisName = nil
         resetEditTherapyDrugCatalogSearch(clearAvailability: false)
     }
 
@@ -3192,8 +3217,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let dosage = editTherapyDosage.trimmingCharacters(in: .whitespacesAndNewlines)
         let motivation = editTherapyMotivation.trimmingCharacters(in: .whitespacesAndNewlines)
         let locked = editingTherapyLockedFields
-        let diagnosisCode = editTherapyDiagnosisCode.trimmedOrNil
+        let selectedDiagnosis = editTherapyDiagnosisCode.trimmedOrNil
+        let diagnosisCode = selectedDiagnosis == Self.storedTherapyDiagnosisNameTag ? nil : selectedDiagnosis
         let diagnosisName = therapyDiagnosisName(forCode: diagnosisCode)
+        let clearsDiagnosis = selectedDiagnosis == nil
+            && (editTherapySavedDiagnosisCode != nil || editTherapySavedDiagnosisName != nil)
         await runTask {
             let acknowledgement = try await self.makeClient().updateTherapy(
                 patientId: patientId,
@@ -3206,6 +3234,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     activePrinciple: activePrinciple,
                     diagnosisCode: diagnosisCode,
                     diagnosisName: diagnosisName,
+                    clearsDiagnosis: clearsDiagnosis,
                     dosage: dosage,
                     status: self.editTherapyStatus.rawValue,
                     startDate: self.editTherapyHasStart ? self.editTherapyStartDate : nil,
@@ -6037,6 +6066,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             && (PairedProstheticPrescriptionStatus(rawValue: prescription.status).map { $0.allowedTargets.contains(.tested) } ?? true)
             && !isWorking
     }
+}
+
+struct PairedTherapyDiagnosisChoice: Hashable {
+    let tag: String
+    let label: String
 }
 
 /// Field-crypto failures surfaced to the operator when a write cannot be sealed.
