@@ -358,6 +358,7 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         const registro = await operatore(isolatedRuntime.url, stato, ['registro', '--rif', rif], { segreto });
         expect(JSON.parse(registro.stdout).righe, registro.stderr).toHaveLength(3);
         expect(JSON.parse(registro.stdout).righe).toContainEqual(expect.objectContaining({ comando: 'dossier', esito: 0, impronte: [sha256] }));
+        expect(JSON.parse(registro.stdout).righe).toContainEqual(expect.objectContaining({ comando: 'documenti', esito: 0, impronte: lettura.paziente.sha256 }));
         for (const valore of [text, person.code, telefono, identita.nome, segreto]) expect(registro.stdout).not.toContain(valore);
         const scheda = await operatore(isolatedRuntime.url, stato, ['scheda'], { segreto, paziente: identita });
         expect(JSON.parse(scheda.stdout), scheda.stderr).toMatchObject({ diagnosi: [], terapie: [], allergie: [], invalidita: [] });
@@ -405,6 +406,12 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         try { db.prepare('UPDATE attachments SET document_source_ref = ? WHERE patient_id = ?').run('a'.repeat(64), before.id); }
         finally { db.close(); }
         expect((await leggi()).documenti[0].originale_verificato).toBe(false);
+        const leggiScheda = () => operatore(isolatedRuntime.url, stato, ['scheda'], { segreto, paziente: identita });
+        expect((await leggiScheda()).code).toBe(0);
+        const diario = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'));
+        try { expect(diario.prepare("UPDATE entries SET metadata = 'ENC:00:00' WHERE patient_id = ?").run(before.id).changes).toBeGreaterThan(0); }
+        finally { diario.close(); }
+        expect((await leggiScheda()).code).toBe(4);
     } finally { rmSync(stato, { recursive: true, force: true }); }
 });
 

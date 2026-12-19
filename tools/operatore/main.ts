@@ -102,8 +102,8 @@ async function main(argv: string[]): Promise<number> {
         const richiesta = comando === 'scheda' ? leggiRichiesta(identita, dati, daStdin) : comando === 'documenti' ? leggiRichiesta(documentiRichiesti, dati, daStdin) : confronto ? leggiConfronto(dati, daStdin, comando) : null;
         if (values.lotto && z.object({ paziente: z.json() }).safeParse(dati).success) return 2;
         const accesso = ingresso ?? richiesta ?? atteso;
-        const fonte = z.object({ sha256: z.string() }).safeParse(richiesta?.paziente).data;
-        if (fonte) impronte = [fonte.sha256];
+        const fonte = z.object({ sha256: z.union([z.string(), z.array(z.string())]) }).safeParse(richiesta?.paziente).data;
+        if (fonte) impronte = [fonte.sha256].flat();
         const ambiente = installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
         const credenziali = accesso?.segreto ? accesso : daStdin ? (['registro', 'stato'].includes(comando))
             ? { segreto: z.strictObject({ segreto: z.string().min(1).max(256) }).parse(dati).segreto }
