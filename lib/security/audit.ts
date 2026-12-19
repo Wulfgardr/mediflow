@@ -438,8 +438,15 @@ export async function writeAuditEvent(input: AuditWriteInput): Promise<string> {
     return row.eventId;
 }
 
+const auditReader = () => import('../db-server');
+
+export async function readArchiveAuditSummary() {
+    const { statoArchivio } = await import('../operator-archive');
+    return statoArchivio((await auditReader()).dbServer);
+}
+
 export async function listAuditEvents(filters: AuditListFilters = {}): Promise<AuditRecord[]> {
-    const { dbServer } = await import('../db-server');
+    const { dbServer } = await auditReader();
     const limit = normalizeLimit(filters.limit);
     const origin = filters.origin ?? 'local';
     const clauses = [eq(auditOrigin(auditEvents.eventId), origin)];
