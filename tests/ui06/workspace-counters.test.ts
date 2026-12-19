@@ -41,7 +41,7 @@ test('empty counters render data zeros, not invented summaries', () => {
     const input = records();
     for (const key of ['entries', 'therapies', 'checkups', 'observations', 'attachments'] as const) input[key] = [];
     const result = buildPatientWorkspaceFromRecords(input);
-    for (const key of ['entriesCount', 'activeTherapiesCount', 'pendingCheckupsCount', 'observationsCount', 'attachmentsCount', 'documentInsightCount'] as const) assert.equal(result[key], 0);
+    for (const key of ['entriesCount', 'activeTherapiesCount', 'pendingCheckupsCount', 'observationsCount', 'attachmentsCount'] as const) assert.equal(result[key], 0);
     assert.equal(result.latestEntry, undefined); assert.equal(result.latestObservation, undefined);
 });
 

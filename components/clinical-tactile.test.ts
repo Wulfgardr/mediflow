@@ -172,9 +172,9 @@ test('decisioni e cartelle nella postazione Web', { timeout: 55_000 }, async t =
             await expect(keep).toBeEnabled();
             await page.route(origin + '/decision', route => route.fulfill({ json: {} }));
             await keep.click();
-            await expect(page.getByRole('status').filter({ hasText: 'Voci ancora da decidere in questa visita: 1.' })).toBeVisible();
+            await expect(page.getByRole('region', { name: 'Voci decise' }).filter({ hasText: 'ne resta 1' })).toBeVisible();
             await page.getByRole('button', { name: 'Tieni', exact: true }).click();
-            await expect(page.getByRole('status').filter({ hasText: 'Visita completata.' })).toBeVisible();
+            await expect(page.getByRole('status').filter({ hasText: 'Visita completata e tolta dalla coda.' })).toBeVisible();
         } finally { await page.close(); }
     });
 

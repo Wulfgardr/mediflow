@@ -20,3 +20,14 @@ export function explicitDossierDateSpans(text: string) {
         start: match.index, end: match.index + match[0].length,
     }));
 }
+
+const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const NAMED_DATE = new RegExp(String.raw`(\d{1,2})\s+(${MONTHS.join('|')})\s+(\d{4})`, 'giu');
+
+export function writtenIsoDates(text: string): ReadonlySet<string | null> {
+    const dates = new Set<string | null>();
+    text.replace(/(\d{4})-(\d{2})-(\d{2})/gu, '$3/$2/$1')
+        .replace(NAMED_DATE, (_, day: string, month: string, year: string) => `${day}/${MONTHS.indexOf(month.toLowerCase()) + 1}/${year}`)
+        .replace(new RegExp(String.raw`(?<!\d)${DAY_MONTH_YEAR}(?!\d)`, 'gu'), (written, day: string, month: string, year: string) => { dates.add(isoDate(day, month, year)); return written; });
+    return dates;
+}

@@ -27,11 +27,13 @@ const HEADING_RE = new RegExp(String.raw`^[ \t]*#{1,6}[ \t]*(${LABELS.map((label
 const suspensionLabels = suspensionHeadings.map(label => labelSource(label));
 const SUSPENSION_LABEL_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])(${suspensionLabels.join('|')})[ \t]*:`, 'giu');
 
+const CUED_KINDS = new Set<DossierSectionKind>(['medication', 'diagnosis']);
+
 function kindOf(label: string, structured: boolean): DossierSectionKind | undefined {
     if (structured && suspensionLabels.some((source) => new RegExp(`^(?:${source})$`, 'iu').test(label))) return 'medication';
     const hasCue = structured && contextReview(headingQualifiers(label));
     return LABELS.find(({ kind, source }) => {
-        const ending = hasCue && (kind === 'medication' || kind === 'diagnosis') ? String.raw`(?:[ \t].*)?$` : '$';
+        const ending = hasCue && CUED_KINDS.has(kind) ? String.raw`(?:[ \t].*)?$` : '$';
         return new RegExp(`^(?:${source})${ending}`, 'iu').test(label);
     })?.kind;
 }
@@ -76,7 +78,6 @@ export function splitSectionItems(text: string, start: number, end: number): Dos
     let cursor = 0;
     const push = (from: number, to: number) => {
         const raw = body.slice(from, to);
-        // Marcatori di elenco (-, *, •, 1), 2.) e titoli markdown non fanno parte della voce.
         const marker = /^\s*(?:#{1,6}\s*|[-*•]\s+|\d{1,2}[).]\s+)?/u.exec(raw)?.[0].length ?? 0;
         const rest = raw.slice(marker);
         const lead = marker + (rest.length - rest.trimStart().length);
@@ -88,7 +89,7 @@ export function splitSectionItems(text: string, start: number, end: number): Dos
     return items;
 }
 
-const UNCERTAINTY = /\b(?:sospett[oaie]?|probabil[ei]|possibil[ei]|verosimil[ei]|da\s+escludere|in\s+corso\s+di\s+accertamento|da\s+confermare|dubbi[oa])\b|\?/iu;
+export const SOURCE_DOUBT = /\b(?:sospett[oaie]?|probabil[ei]|possibil[ei]|verosimil[ei]|da\s+escludere|in\s+corso\s+di\s+accertamento|da\s+confermare|dubbi[oa])\b|\?/iu;
 
 export interface DossierQualifiers { negated: boolean; subject: 'paziente' | 'familiare'; certainty: '' | 'incerta'; temporality: string }
 
@@ -101,7 +102,7 @@ export function legacyQualifiersOf(item: string, sectionKind: DossierSectionKind
     return {
         negated: legacySectionNegation.test(item.split(/[,:]/u)[0] ?? item) || /^\s*(?:nega|non|no)\b/iu.test(item),
         subject: sectionKind === 'anamnesis_family' || legacySectionFamily.test(item) ? 'familiare' : 'paziente',
-        certainty: UNCERTAINTY.test(item) ? 'incerta' : '',
+        certainty: SOURCE_DOUBT.test(item) ? 'incerta' : '',
         temporality,
     };
 }

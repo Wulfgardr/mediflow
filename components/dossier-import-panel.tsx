@@ -39,7 +39,7 @@ import {
 } from '@/lib/document-dossier-session';
 import {
     DOSSIER_FACT_KIND_LABELS, DOSSIER_GAP_LABELS, buildDossierReceipt, createManualDossierFact, decideByPhysician, dossierFactBlockers, dossierFactRef,
-    excludedProfessionalCode, extractDossierCandidates, latestAppliedOutcome, unitText,
+    excludedProfessionalCode, extractDossierCandidates, isWrittenOutcome, latestAppliedOutcome, unitText,
     type DossierCoverage, type DossierFact, type DossierFactKind, type DossierRecord,
 } from '@/lib/domain/documents/dossier-import';
 import {
@@ -122,6 +122,8 @@ const RETRY_NOTICE: Record<string, string> = {
 };
 const STOPPED_LABEL: Record<string, string> = { stale: 'documento cambiato', identity: 'identità da risolvere', registry: 'registro non aggiornato' };
 const PRESERVATION_LABEL: Record<string, string> = { verified: 'riletto identico', mismatch: 'diverso alla rilettura' };
+const KNOWN_SOURCE_STATUSES = new Set(['already_imported', 'duplicate_in_selection']);
+const TAX_CODE_ROLE_LABEL: Partial<Record<string, string>> = { patient_cf: 'paziente', secondary_cf: 'familiare o delegato' };
 const ASSESSMENT_LABEL: Record<string, string> = {
     new: 'Nuovo rispetto alla scheda', already_present: 'Già in scheda', duplicate_in_dossier: 'Duplicato di un’altra fonte', conflict: 'In conflitto',
 };
@@ -564,7 +566,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                             const acquirable = effectiveGroup.sources.filter((source) => source.status === 'ready' && !activeUncertainKeys.has(source.key)
                                 && source.unverifiedIdentity !== 'pending').length;
                             const fresh = effectiveGroup.sources.filter((source) => source.status === 'ready').length;
-                            const knownCount = effectiveGroup.sources.filter((source) => source.status === 'already_imported' || source.status === 'duplicate_in_selection').length;
+                            const knownCount = effectiveGroup.sources.filter((source) => KNOWN_SOURCE_STATUSES.has(source.status)).length;
                             const match = identity.status === 'matched' ? patients.find((patient) => patient.id === linked) : undefined;
                             const sole = effectiveGroup.sources.length === 1 && effectiveGroup.sources[0];
                             const transcript = first === group && match && !identity.blocking && !baseUncertainByKey.size
@@ -587,7 +589,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                             const isUncertain = Boolean(uncertainDoc && activeUncertainKeys.has(source.key));
                                             const taxCodes = source.taxCodes.map((code) => `${code.value} (${!code.checksumValid ? 'controllo formale non valido'
                                                 : excludedProfessionalCode(code) ? 'professionista esplicito'
-                                                    : code.role === 'patient_cf' ? 'paziente' : code.role === 'secondary_cf' ? 'familiare o delegato' : 'attribuzione da verificare'})`);
+                                                    : TAX_CODE_ROLE_LABEL[code.role] ?? 'attribuzione da verificare'})`);
                                             return <tr key={source.key} role="row" data-testid="dossier-source" data-source-status={source.status}
                                                 data-identity-uncertain={uncertainDoc ? (isUncertain ? 'true' : 'confirmed') : undefined}>
                                                 <td role="cell" data-label="N.">{index + 1}</td>
@@ -821,7 +823,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         </div> : null}
         {bulkResult ? <p role="status" data-testid="dossier-bulk-result">
             {formatCountLabel(bulkResult.accepted, 'proposta accettata', 'proposte accettate')}, {formatCountLabel(bulkResult.alreadyPresent, 'già presente', 'già presenti')}, {formatCountLabel(bulkResult.superseded + bulkResult.setAside, 'messa da parte', 'messe da parte')}; {formatCountLabel(bulkResult.leftPending, 'resta da decidere', 'restano da decidere')}.
-            {' '}{formatCountLabel(bulkResult.applied.reduce((sum, item) => sum + item.outcomes.filter((entry) => entry.outcome === 'applied' || entry.outcome === 'already_present').length, 0), 'scrittura confermata', 'scritture confermate')}
+            {' '}{formatCountLabel(bulkResult.applied.reduce((sum, item) => sum + item.outcomes.filter((entry) => isWrittenOutcome(entry.outcome)).length, 0), 'scrittura confermata', 'scritture confermate')}
             {bulkResult.applied.some((item) => item.partial) ? '; alcune applicazioni sono parziali: controlla i documenti segnati.' : '.'}</p> : null}
         {visitId ? <p data-testid="dossier-summary">{complete ? 'Revisione completata.' : 'Controlla le proposte di questa visita. Puoi decidere quali voci aggiungere alla scheda.'}</p>
         : <p data-testid="dossier-summary"><strong>{complete} di {formatCountLabel(view.documents.length, 'documento', 'documenti')} completi.</strong> Un documento è completo solo con originale riletto, testo verificato, ogni proposta decisa, il residuo rivisto e le scritture confermate.</p>
@@ -864,7 +866,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
     const record = document.record;
     const handledSections = handledDossierSections(record, acquisition?.state === 'read' ? acquisition.receipt : null);
     const visibleFact = (fact: DossierFact) => dossierFactVisible(fact, handledSections);
-    const written = (fact: DossierFact) => { const outcome = latestAppliedOutcome(record, fact.factId)?.outcome; return outcome === 'applied' || outcome === 'already_present'; };
+    const written = (fact: DossierFact) => isWrittenOutcome(latestAppliedOutcome(record, fact.factId)?.outcome);
     const updateFact = (factId: string, change: (fact: DossierFact) => DossierFact) =>
         setDraft((current) => ({ ...current, facts: current.facts.map((fact) => fact.factId === factId ? invalidateTherapyEdit(fact, change(fact)) : fact) }));
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
@@ -1046,7 +1048,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
             {result?.admission ? <p role="status" data-testid="dossier-apply-result" className={styles.notice}>{DOSSIER_ADMISSION_LABEL[result.admission.code]}</p>
                 : result ? <p role="status" data-testid="dossier-apply-result" className={result.partial ? styles.notice : undefined}>
                 {result.partial ? 'Applicazione parziale: ' : 'Applicazione completata: '}
-                {formatCountLabel(result.outcomes.filter((entry) => entry.outcome === 'applied' || entry.outcome === 'already_present').length, 'scrittura confermata', 'scritture confermate')} su {formatCountLabel(result.outcomes.length, 'tentata', 'tentate')}
+                {formatCountLabel(result.outcomes.filter((entry) => isWrittenOutcome(entry.outcome)).length, 'scrittura confermata', 'scritture confermate')} su {formatCountLabel(result.outcomes.length, 'tentata', 'tentate')}
                 {result.stopped ? `; interrotta (${STOPPED_LABEL[result.stopped] ?? 'sessione'}). Riprendi: le scritture confermate non vengono ripetute.` : '.'}
             </p> : null}
         </article>
