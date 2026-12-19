@@ -1,27 +1,30 @@
+import { z } from 'zod';
 // Public data-only contract. No runtime, environment, HTTP or credential imports.
 export const WHO_LOCAL_BINDING_ID = 'who.icd11.v2.2026-01.mms.en.local.v1' as const;
 export const WHO_LOCAL_TTL_MS = 86_400_000;
 export const WHO_LOCAL_ATTRIBUTION = 'ICD-11, World Health Organization (WHO), CC BY-ND 3.0 IGO';
 export type WhoLocalStatus = 'disabled' | 'configuration_required' | 'configured' | 'available' | 'unavailable';
 export type WhoLocalEntry = Readonly<{ code: string; description: string; system: 'ICD-11'; canonicalUri: string }>;
-export type WhoLocalReference = Readonly<{ releaseId: '2026-01'; language: 'en'; bindingId: typeof WHO_LOCAL_BINDING_ID;
-    imageDigest: string; datasetSnapshotId: string }>;
-export type WhoLocalReceipt = Readonly<{
-    schemaVersion: 'mediflow.reference-data.icd11-search-receipt.v2';
-    operation: 'mediflow.reference_data.icd11.search.v2';
-    releaseId: '2026-01'; language: 'en'; deployment: 'local'; bindingId: typeof WHO_LOCAL_BINDING_ID;
-    imageDigest: string; datasetSnapshotId: string; source: 'live' | 'cache';
-    resultCount: number; latencyMs: number; fetchedAt: string; expiresAt: string; completedAt: string;
-}>;
-export type WhoLocalSearchResult = Readonly<{
-    entries: readonly WhoLocalEntry[]; partial: boolean; receipt: WhoLocalReceipt;
-}>;
-export type WhoLocalReadiness = Readonly<{
-    schemaVersion: 'mediflow.reference-data.icd11-who-readiness.v2';
-    status: WhoLocalStatus; releaseId: '2026-01'; language: 'en'; deployment: 'local';
-    bindingId: typeof WHO_LOCAL_BINDING_ID; imageDigest: string | null; datasetSnapshotId: string | null;
-    lastLiveObservedAt: string | null; lastResultSource: 'live' | 'cache' | null;
-}>;
+export const whoBase = z.object({ releaseId: z.literal('2026-01'), language: z.literal('en') });
+export const whoDigest = z.string().refine(isWhoArtifactDigest);
+const local = whoBase.extend({ bindingId: z.literal(WHO_LOCAL_BINDING_ID), imageDigest: whoDigest, datasetSnapshotId: whoDigest });
+export const whoTiming = { completedAt: z.string().refine(timestamp), latencyMs: z.int().nonnegative() };
+const localReceipt = local.extend({ ...whoTiming, deployment: z.literal('local'), source: z.enum(['live', 'cache']),
+    schemaVersion: z.literal('mediflow.reference-data.icd11-search-receipt.v2'), operation: z.literal('mediflow.reference_data.icd11.search.v2'),
+    resultCount: z.number(), fetchedAt: whoTiming.completedAt, expiresAt: whoTiming.completedAt });
+const readiness = local.extend({ deployment: z.literal('local'), schemaVersion: z.literal('mediflow.reference-data.icd11-who-readiness.v2'),
+    status: z.enum(['disabled', 'configuration_required', 'configured', 'available', 'unavailable']),
+    imageDigest: whoDigest.nullable(), datasetSnapshotId: whoDigest.nullable(), lastLiveObservedAt: whoTiming.completedAt.nullable(),
+    lastResultSource: localReceipt.shape.source.nullable() });
+export type WhoLocalReference = Readonly<z.infer<typeof local>>;
+export type WhoLocalReceipt = Readonly<z.infer<typeof localReceipt>>;
+export type WhoLocalSearchResult = Readonly<{ entries: readonly WhoLocalEntry[]; partial: boolean; receipt: WhoLocalReceipt }>;
+export type WhoLocalReadiness = Readonly<z.infer<typeof readiness>>;
+
+export function exactWho<T extends z.ZodObject>(schema: T, value: unknown) {
+    const parsed = schema.safeParse(whoExactRecord(value, Object.keys(schema.shape)));
+    return parsed.success ? Object.freeze(parsed.data) : null;
+}
 
 export function isWhoArtifactDigest(value: unknown): value is string {
     return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/u.test(value);
@@ -81,28 +84,14 @@ function timestamp(value: unknown): value is string {
     try { return new Date(value).toISOString() === value; } catch { return false; }
 }
 
-export function parseWhoLocalReference(value: unknown): WhoLocalReference | null {
-    const r = whoExactRecord(value, ['releaseId', 'language', 'bindingId', 'imageDigest', 'datasetSnapshotId']);
-    return r && r.releaseId === '2026-01' && r.language === 'en' && r.bindingId === WHO_LOCAL_BINDING_ID
-        && isWhoArtifactDigest(r.imageDigest) && isWhoArtifactDigest(r.datasetSnapshotId)
-        ? Object.freeze(r) as WhoLocalReference : null;
-}
-
+export const parseWhoLocalReference = (value: unknown): WhoLocalReference | null => exactWho(local, value);
 export function parseWhoLocalReceipt(value: unknown, count: number): WhoLocalReceipt | null {
-    const r = whoExactRecord(value, ['schemaVersion', 'operation', 'releaseId', 'language', 'deployment',
-        'bindingId', 'imageDigest', 'datasetSnapshotId', 'source', 'resultCount', 'latencyMs',
-        'fetchedAt', 'expiresAt', 'completedAt']);
-    if (!r || r.schemaVersion !== 'mediflow.reference-data.icd11-search-receipt.v2'
-        || r.operation !== 'mediflow.reference_data.icd11.search.v2' || r.releaseId !== '2026-01'
-        || r.language !== 'en' || r.deployment !== 'local' || r.bindingId !== WHO_LOCAL_BINDING_ID
-        || !isWhoArtifactDigest(r.imageDigest) || !isWhoArtifactDigest(r.datasetSnapshotId)
-        || !['live', 'cache'].includes(r.source as string) || r.resultCount !== count
-        || !Number.isSafeInteger(r.latencyMs) || (r.latencyMs as number) < 0
-        || !timestamp(r.fetchedAt) || !timestamp(r.expiresAt) || !timestamp(r.completedAt)) return null;
+    const r = exactWho(localReceipt, value);
+    if (!r || r.resultCount !== count) return null;
     const fetched = Date.parse(r.fetchedAt), expires = Date.parse(r.expiresAt), completed = Date.parse(r.completedAt);
     if (expires - fetched !== WHO_LOCAL_TTL_MS || completed < fetched || completed >= expires
-        || (r.source === 'live' && completed - fetched > (r.latencyMs as number))) return null;
-    return Object.freeze(r) as WhoLocalReceipt;
+        || (r.source === 'live' && completed - fetched > r.latencyMs)) return null;
+    return r;
 }
 
 export function parseWhoLocalSearchResponse(value: unknown): WhoLocalSearchResult | null {
@@ -126,18 +115,10 @@ export function parseWhoLocalSearchResponse(value: unknown): WhoLocalSearchResul
 }
 
 export function parseWhoLocalReadiness(value: unknown): WhoLocalReadiness | null {
-    const r = whoExactRecord(value, ['schemaVersion', 'status', 'releaseId', 'language', 'deployment',
-        'bindingId', 'imageDigest', 'datasetSnapshotId', 'lastLiveObservedAt', 'lastResultSource']);
-    if (!r || r.schemaVersion !== 'mediflow.reference-data.icd11-who-readiness.v2'
-        || !['disabled', 'configuration_required', 'configured', 'available', 'unavailable'].includes(r.status as string)
-        || r.releaseId !== '2026-01' || r.language !== 'en' || r.deployment !== 'local'
-        || r.bindingId !== WHO_LOCAL_BINDING_ID
-        || (r.imageDigest !== null && !isWhoArtifactDigest(r.imageDigest))
-        || (r.datasetSnapshotId !== null && !isWhoArtifactDigest(r.datasetSnapshotId))
-        || (r.lastLiveObservedAt !== null && !timestamp(r.lastLiveObservedAt))
-        || ![null, 'live', 'cache'].includes(r.lastResultSource as string | null)) return null;
+    const r = exactWho(readiness, value);
+    if (!r) return null;
     if (!['disabled', 'configuration_required'].includes(r.status as string)
         && (!r.imageDigest || !r.datasetSnapshotId)) return null;
     if (r.status === 'available' && r.lastLiveObservedAt === null) return null;
-    return Object.freeze(r) as WhoLocalReadiness;
+    return r;
 }
