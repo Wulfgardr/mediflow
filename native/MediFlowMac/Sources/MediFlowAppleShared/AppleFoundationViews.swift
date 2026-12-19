@@ -4,9 +4,15 @@ import MediFlowCore
 import AppKit
 #endif
 
+private struct PatientDataObservation: Equatable {
+    let enabled: Bool
+    let connection: ClinicalWorkspaceConnection.Identity?
+}
+
 public struct AppleFoundationMobileRootView: View {
     @ObservedObject private var appearance: AppleAppearanceStore
     @Environment(\.dynamicTypeSize) private var inheritedDynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     private let dynamicTypeSizeOverride: DynamicTypeSize?
 
     #if os(iOS)
@@ -21,6 +27,7 @@ public struct AppleFoundationMobileRootView: View {
     @State private var patientPreviewID: String?
     @State private var showsAdjacentDiary = false
     @State private var showsMeasuresFirst = false
+    @State private var foregroundGate = PrivacyShield.ForegroundGate.open
     @StateObject private var navigationRouter = ClinicalNavigationRouter()
     @StateObject private var workspaceModel = PairedPatientsWorkspaceModel()
     @StateObject private var capabilitiesStore = ClinicalWorkspaceCapabilitiesStore()
@@ -132,7 +139,19 @@ public struct AppleFoundationMobileRootView: View {
         .environment(\.appleReduceMotionOverride, appearance.reduceMotionOverride)
         .environment(\.dynamicTypeSize, dynamicTypeSizeOverride ?? inheritedDynamicTypeSize)
         .respectsAppleMotionPreference()
-        .privacyShield(appearance: appearance)
+        .privacyShield(
+            appearance: appearance,
+            gate: $foregroundGate,
+            verify: { await workspaceModel.checkNetworkRevisionOnForeground() },
+            lock: { await workspaceModel.lockSessionNow() }
+        )
+        .task(id: PatientDataObservation(
+            enabled: PrivacyShield.observesPatientData(scenePhase: scenePhase, gate: foregroundGate),
+            connection: workspaceModel.clinicalWorkspaceConnection?.identity
+        )) {
+            guard PrivacyShield.observesPatientData(scenePhase: scenePhase, gate: foregroundGate) else { return }
+            await workspaceModel.observePatientData()
+        }
         .tint(PlatformColors.freshInk)
         .foregroundStyle(PlatformColors.ink)
         .inkRegister()

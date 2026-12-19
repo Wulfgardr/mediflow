@@ -2581,6 +2581,123 @@ final class HomeBasePatientsClientTests: XCTestCase {
         XCTAssertEqual(paths, ["/api/v1/network/capabilities", "/api/v1/network/identity", "/api/v1/network/node", "/api/v1/network/revision"])
     }
 
+    func testPatientDataRevisionSendsOnlyRevisionViewAndOptionalPatientThroughExistential() async throws {
+        let revision = String(repeating: "0123456789abcdef", count: 4)
+        var urls: [String] = []
+        let client = makeClient { request in
+            urls.append(try XCTUnwrap(request.url?.absoluteString))
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.httpBody)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+            XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalAndRemoteCacheData)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-MediFlow-Source-Surface"), "native")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-mediflow-paired-client-id"), "paired-client-1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-mediflow-paired-client-token"), "paired-token-1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "mediflow_session=session-123; ambulatory_id=amb-42")
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Cache-Control": "private, no-store"])!,
+                    Data(#"{"dataRevision":"\#(revision)"}"#.utf8))
+        }
+        let source: any HomeBasePatientsDataSource = client
+        let list = try await source.fetchPatientDataRevision(patientId: nil, credentials: creds, sessionCookie: cookie, ambulatoryId: "amb-42")
+        let selected = try await source.fetchPatientDataRevision(patientId: "patient-1", credentials: creds, sessionCookie: cookie, ambulatoryId: "amb-42")
+        XCTAssertEqual(list, revision)
+        XCTAssertEqual(selected, revision)
+        XCTAssertEqual(urls, [
+            "https://localhost:3443/api/v1/network/patients?view=revision",
+            "https://localhost:3443/api/v1/network/patients?view=revision&patientId=patient-1",
+        ])
+    }
+
+    func testPatientDataRevisionRecognizesPreviousServerPatientArrayWithoutFurtherRequests() async throws {
+        let bodies = [
+            "[]",
+            #"[{"id":"patient-1","firstName":"Sintetico","lastName":"Uno","birthDate":null,"taxCode":"","isAdi":false,"isArchived":false,"version":1,"updatedAt":null}]"#,
+        ]
+        for body in bodies {
+            var requests = 0
+            let client = makeClient { request in
+                requests += 1
+                XCTAssertEqual(request.url?.absoluteString, "https://localhost:3443/api/v1/network/patients?view=revision&patientId=patient-1")
+                return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            }
+            let revision = try await client.fetchPatientDataRevision(patientId: "patient-1", credentials: creds, sessionCookie: cookie, ambulatoryId: nil)
+            XCTAssertNil(revision)
+            XCTAssertEqual(requests, 1)
+        }
+    }
+
+    func testPatientDataRevisionRejectsIncoherentBodies() async throws {
+        let valid = String(repeating: "a", count: 64)
+        let bodies = [
+            #"[{"id":"patient-1"}]"#,
+            #"[1]"#,
+            #"{}"#,
+            #"{"dataRevision":null}"#,
+            #"{"dataRevision":7}"#,
+            #"{"dataRevision":"\#(String(repeating: "a", count: 63))"}"#,
+            #"{"dataRevision":"\#(String(repeating: "a", count: 65))"}"#,
+            #"{"dataRevision":"\#(String(repeating: "A", count: 64))"}"#,
+            #"{"dataRevision":"\#(String(repeating: "g", count: 64))"}"#,
+            #"{"dataRevision":"\#(valid)\n"}"#,
+            #"{"dataRevision":"\#(valid)","patients":1}"#,
+            #"{"revision":"\#(valid)"}"#,
+            #""\#(valid)""#,
+            "",
+            "not json",
+        ]
+        for body in bodies {
+            let client = makeClient { request in
+                (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            }
+            do {
+                _ = try await client.fetchPatientDataRevision(patientId: nil, credentials: creds, sessionCookie: cookie, ambulatoryId: nil)
+                XCTFail("Expected contract error for \(body)")
+            } catch let error as HomeBaseClientError {
+                XCTAssertEqual(error, .contract, body)
+            }
+        }
+    }
+
+    func testPatientDataRevisionPropagatesHttpAndTransportFailures() async throws {
+        for status in [401, 403, 404, 500] {
+            let client = makeClient { request in
+                (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status, httpVersion: nil, headerFields: nil)!,
+                 Data(#"{"error":"Synthetic denial"}"#.utf8))
+            }
+            do {
+                _ = try await client.fetchPatientDataRevision(patientId: nil, credentials: creds, sessionCookie: cookie, ambulatoryId: nil)
+                XCTFail("Expected HTTP \(status)")
+            } catch let error as HomeBaseClientError {
+                XCTAssertEqual(error, .httpStatus(status, "Synthetic denial"))
+            }
+        }
+        let offline = makeClient { _ in throw URLError(.notConnectedToInternet) }
+        do {
+            _ = try await offline.fetchPatientDataRevision(patientId: nil, credentials: creds, sessionCookie: cookie, ambulatoryId: nil)
+            XCTFail("Expected transport failure")
+        } catch let error as HomeBaseClientError {
+            XCTAssertEqual(error, .transport(.unreachable))
+        }
+    }
+
+    func testPatientDataRevisionRejectsBlankPatientBeforeAnyRequest() async throws {
+        var requests = 0
+        let client = makeClient { request in
+            requests += 1
+            return (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, Data("[]".utf8))
+        }
+        for patientId in ["", "  "] {
+            do {
+                _ = try await client.fetchPatientDataRevision(patientId: patientId, credentials: creds, sessionCookie: cookie, ambulatoryId: nil)
+                XCTFail("Expected contract error")
+            } catch let error as HomeBaseClientError {
+                XCTAssertEqual(error, .contract)
+            }
+        }
+        XCTAssertEqual(requests, 0)
+    }
+
     func testFseValidationMethodsUseNetworkBoundaryAndDecodeResponses() async throws {
         var step = 0
         let client = makeClient { request in

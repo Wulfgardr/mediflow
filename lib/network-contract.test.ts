@@ -77,6 +77,43 @@ test('buildNetworkCapabilitiesResponse disables pairing bootstrap while node sta
     assert.equal(aiRuntime.status, 'disabled');
 });
 
+test('buildNetworkCapabilitiesResponse gates every paired data-plane capability on home-base mode with fresh entries', () => {
+    const plannedOrIndependent = new Set([
+        'network.pairing.bootstrap',
+        'network.replica.sync',
+        'network.ai.central-runtime',
+        'network.catalogs.sync',
+        'local.backup.artifact.v1',
+        'local.backup.scheduler.macos',
+    ]);
+    const localOnly = buildNetworkCapabilitiesResponse({ nodeId: 'node-1', snapshot: {}, platform: 'linux' });
+    const homeBase = buildNetworkCapabilitiesResponse({
+        nodeId: 'node-1',
+        snapshot: { [NETWORK_MODE_KEY]: 'network-home-base' },
+        platform: 'linux',
+    });
+
+    const gated = localOnly.capabilities.filter((item) => !plannedOrIndependent.has(item.key));
+    assert.equal(gated.length, 23);
+    for (const item of gated) {
+        assert.deepEqual(Object.keys(item), ['key', 'status', 'requiresPairing', 'description']);
+        assert.equal(item.status, 'disabled');
+        assert.equal(item.requiresPairing, true);
+    }
+    assert.deepEqual(
+        homeBase.capabilities.filter((item) => !plannedOrIndependent.has(item.key)).map((item) => item.status),
+        gated.map(() => 'available'),
+    );
+    assert.deepEqual(localOnly.capabilities.map((item) => item.key), homeBase.capabilities.map((item) => item.key));
+
+    const [first, second] = gated;
+    assert.ok(first && second);
+    first.status = 'available';
+    assert.equal(second.status, 'disabled');
+    const fresh = buildNetworkCapabilitiesResponse({ nodeId: 'node-1', snapshot: {}, platform: 'linux' });
+    assert.equal(fresh.capabilities.find((item) => item.key === first.key)?.status, 'disabled');
+});
+
 test('buildNetworkCapabilitiesResponse surfaces centralized AI availability when the node runtime is ready', () => {
     const response = buildNetworkCapabilitiesResponse({
         nodeId: 'node-1',
