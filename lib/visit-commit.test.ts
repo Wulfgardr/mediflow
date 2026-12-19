@@ -100,7 +100,10 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
         { id: randomUUID(), kind: 'exemption', code: 'SYN', description: 'Esenzione sintetica', startDate: '2026-02-01', catalogUpdatedAt: date },
         { id: randomUUID(), kind: 'scale', scaleId: 'adl', answers: { bath: 1, dress: 1, toilet: 1, transfer: 1, cont: 1, feed: 0 } },
     ];
+    visit.assessment = { mode: 'per_atti', portals: [{ itemId: visit.items[0].id, portale: 'SGDT', consultazione: '2026-02-01', riferimento: 'fonte-sintetica' }] };
+    await assert.rejects(prepare({ ...visit, assessment: { ...visit.assessment, portals: [{ ...visit.assessment.portals![0], itemId: randomUUID() }] } }));
     const command = await prepare(visit);
+    assert.doesNotMatch(JSON.stringify(command), /fonte-sintetica|per_atti|SGDT/);
     const { patientId, entryAttempt: sourceEntryId } = command;
     const before = snapshot(patientId);
     const invalid = structuredClone(command);
@@ -132,6 +135,14 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     assert.equal(notes.length, 2);
     const note = notes.find(n => n.id === sourceEntryId)!;
     assert.equal(await open(note.content), visit.entry.content);
+    const metadata = await open(note.metadata!) as Record<string, unknown>;
+    assert.deepEqual(metadata.assessment, visit.assessment);
+    const { documentProvenance } = await import('./patient-summary-provenance.ts');
+    const provenance = documentProvenance(patientId, [], [{ ...visit.entry, date: new Date(date), id: sourceEntryId, patientId, metadata, createdAt: new Date(date), updatedAt: new Date(date) }]);
+    for (const item of visit.items) assert.deepEqual(provenance.sources(item.kind, item.id)[0], { kind: 'valutazione', entryId: sourceEntryId });
+    assert.equal(provenance.sources('diagnosis', visit.items[0].id).length, 2);
+    assert.equal(provenance.sources('therapy', visit.items[1].id).length, 1);
+    assert.doesNotMatch(JSON.stringify(snapshot(patientId).audits), /fonte-sintetica|per_atti|SGDT/);
     assert.equal(note.recordedBy, 'Operatore sintetico');
     const assessment = notes.find(n => n.type === 'scale')!;
     assert.equal(assessment.sourceEntryId, sourceEntryId);

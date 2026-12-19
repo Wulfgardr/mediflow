@@ -71,7 +71,7 @@ function diagnosisFormValue(diagnosis: DiagnosisInput) {
 }
 
 /** Preserve opaque snapshot fields, never schema-stripped metadata from the draft. */
-function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof diagnosisFormValue>[]) {
+function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof diagnosisFormValue>[], newId: () => string) {
     const byValue = new Map<string, DiagnosisInput[]>();
     for (const original of initial) {
         // Known optional nulls mean absence, not opaque metadata. Keep other fields.
@@ -102,7 +102,7 @@ function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof di
     }
     return next.map(row => {
         const original = byValue.get(JSON.stringify(row))?.shift();
-        return { ...structuredClone(original ?? {}), ...row, date: row.date === null ? null : new Date(row.date) };
+        return { ...structuredClone(original ?? { id: newId() }), ...row, date: row.date === null ? null : new Date(row.date) };
     });
 }
 
@@ -262,7 +262,7 @@ export class PatientEditSession {
         for (const key of Object.keys(this.defaults) as Array<keyof typeof this.defaults>) {
             if (key === 'checkups' || equal(this.defaults[key], next[key])) continue;
             changes[key] = key === 'birthDate' ? (next.birthDate ? new Date(next.birthDate) : null)
-                : key === 'diagnoses' ? diagnosesForWrite(this.initial.diagnoses ?? [], next.diagnoses)
+                : key === 'diagnoses' ? diagnosesForWrite(this.initial.diagnoses ?? [], next.diagnoses, newId)
                     : structuredClone(next[key]);
         }
         if (Object.keys(changes).length > 1) operations.push({ kind: 'patient', id: this.initial.id, changes });

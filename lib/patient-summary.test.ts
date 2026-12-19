@@ -234,3 +234,30 @@ test('I riferimenti espliciti ignorano elementi illeggibili senza scartare quell
     for (const raw of [null, undefined, '', '{', '{}', 'null']) assert.deepEqual(readDocumentRefs(raw), []);
     assert.deepEqual(readDocumentRefs('[null,1,{},{"attachmentId":1},{"attachmentId":"a"},{"attachmentId":"a"}]'), ['a', 'a']);
 });
+
+test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna attribuzione per testo', async () => {
+    const { documentProvenance } = await import('./patient-summary-provenance.ts');
+    const sourceRef = 'originale';
+    const snapshot = dossierSnapshot([fact('f', 'diagnosis', 'd', {}), fact('g', 'therapy', 'd', {}), fact('h', 'invalidity', 'i', {})])
+        .replace('"reusedExisting":false', '"verifiedSourceRef":"originale"');
+    const file = { ...attachment('a', 2, snapshot), currentness: { sourceRef, revision: 1, freshnessEpoch: 1 } };
+    const portal = { itemId: 'd', portale: 'FSE', consultazione: '2026-01-01', riferimento: 'sintetico' };
+    const metadata = { assessment: { mode: 'per_atti', portals: [portal] }, visitItems: [{ id: 'd', kind: 'diagnosis', sourceEntryId: 'v' }] };
+    const visit = entry('v', 'visit', 2, { metadata });
+    const index = documentProvenance(P, [file, { ...file, id: 'b' }, { ...file, patientId: 'altro', id: 'c' }], [visit]);
+    assert.deepEqual(index.sources('diagnosis', 'd').map(s => s.kind), ['documento', 'documento', 'valutazione', 'consultazione_portale']);
+    assert.deepEqual(index.sources('invalidity', 'i')[0], { kind: 'documento', attachmentId: 'a', sha256: SHA, factId: 'h', page: 2, step: null });
+    assert.deepEqual(index.sources('therapy', 'd').map(s => s.kind), ['documento', 'documento']);
+    const unknown = [{ kind: 'sconosciuta' }];
+    assert.deepEqual(index.sources('diagnosis', undefined), unknown);
+    assert.deepEqual(index.sources('exemption', 'd'), unknown);
+    for (const invalid of [{ ...visit, deletedAt: day(4) }, { ...visit, patientId: 'altro' }, { ...visit, id: 'altra' },
+        { ...visit, metadata: {} }, { ...visit, metadata: { ...metadata, assessment: { mode: 'errata' } } }]) {
+        assert.deepEqual(documentProvenance(P, [{ ...file, currentness: undefined }], [invalid]).sources('diagnosis', 'd'), unknown);
+    }
+    const summary = projectPatientSummary(baseInput({ entries: [visit], patient: { id: P, diagnoses: [
+        { id: 'd', sourceEntryId: 'v', description: 'Sintetica', code: '', system: '', date: null }] } }));
+    const row = summary.sections.flatMap(s => s.rows).find(r => r.kind === 'problem');
+    assert.ok(row?.sources.some(s => s.kind === 'record' && s.assessmentLabel === 'Valutazione per atti · FSE'));
+    assert.ok(!JSON.stringify(summary).includes(portal.riferimento + '"}'));
+});

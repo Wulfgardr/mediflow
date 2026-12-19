@@ -992,3 +992,13 @@ for (const surface of ['web', 'network'] as const) {
         assert.deepEqual(readBack(ids.patientId, ids.entryId), saved);
     });
 }
+
+for (const surface of ['web', 'network'] as const) {
+    test(`${surface} conserva i metadati cifrati della valutazione alla modifica del titolo`, async () => {
+        const ids = seed(`${surface}-assessment`, true);
+        sql.prepare('UPDATE entries SET metadata=? WHERE id=?').run(SEALED_METADATA, ids.entryId);
+        const response = await invoke(surface, 'PUT', ids, validBody(surface, 'PUT', ids));
+        assert.equal(response.status, 200);
+        assert.equal((readBack(ids.patientId, ids.entryId).entry as Record<string, unknown>).metadata, SEALED_METADATA);
+    });
+}
