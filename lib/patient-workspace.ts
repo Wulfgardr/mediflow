@@ -55,7 +55,6 @@ export type Kree8PatientWorkspace = {
   latestObservation?: { label: string; date: string; value: string };
   attachmentsCount: number;
   recentAttachmentNames: string[];
-  documentInsightCount: number | null;
   codingHints: string[];
 };
 
@@ -203,6 +202,9 @@ function buildCodingHints(
   return hints.slice(0, 3);
 }
 
+export const readDocumentInsightCount = (record: Pick<Patient, 'documentInsights'> | undefined): number | null | undefined =>
+  record && (readEncryptedList(record.documentInsights)?.length ?? null);
+
 export function buildPatientWorkspace({
   patient,
   entries,
@@ -234,7 +236,6 @@ export function buildPatientWorkspace({
   const nextCheckup = pendingCheckups[0];
   const latestEntry = activeEntries[0];
   const latestObservation = latestObservations[0];
-  const documentInsightCount = readEncryptedList(patient.raw.documentInsights)?.length ?? null;
 
   return {
     entriesCount: activeEntries.length,
@@ -267,7 +268,6 @@ export function buildPatientWorkspace({
       : undefined,
     attachmentsCount: recentAttachments.length,
     recentAttachmentNames: recentAttachments.slice(0, 3).map((attachment) => attachment.name || 'Documento clinico'),
-    documentInsightCount,
     codingHints: buildCodingHints(patient, activeTherapies, recentAttachments),
   };
 }

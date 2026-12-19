@@ -14,10 +14,16 @@ import {
 import type { AreaId } from '../cockpit-shared';
 import { db } from '@/lib/db';
 import { useLiveQuery } from '@/lib/live-query';
-import { buildPatientWorkspace, type Kree8Patient, type Kree8PatientWorkspace } from '@/lib/patient-workspace';
+import { buildPatientWorkspace, readDocumentInsightCount, type Kree8Patient, type Kree8PatientWorkspace } from '@/lib/patient-workspace';
 import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import styles from '../kree8-clinical-cockpit-document-review.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
+
+type ReviewWorkspace = Kree8PatientWorkspace & { patientId: string; documentInsightCount: number | null | undefined };
+const INSIGHT_NOTES = new Map<number | null | undefined, string>([[null, 'non leggibili'], [undefined, 'non disponibili']]);
+
+const readSelectedPatientRecord = (patientId: string, signal = db.getSessionReadSignal()) => db.patients.get(patientId, { signal })
+  .catch(() => { signal.throwIfAborted(); console.error('Impossibile leggere le sintesi del paziente selezionato.'); return undefined; });
 
 /* Issue 109, riferimento 68 */
 function LiveDocumentReviewArea({
@@ -29,38 +35,35 @@ function LiveDocumentReviewArea({
   onOpenArea: (area: AreaId) => void;
   commandTrigger?: ReactNode;
 }) {
-  const workspace = useLiveQuery<Kree8PatientWorkspace | null>(
+  const liveWorkspace = useLiveQuery<ReviewWorkspace | null>(
     async () => {
       if (!patient) return null;
       const patientId = patient.id;
-      const [entries, therapies, checkups, observations, attachments] = await Promise.all([
+      const [entries, therapies, checkups, observations, attachments, record] = await Promise.all([
         db.entries.query({ patientId }).toArray(),
         db.therapies.query({ patientId }).toArray(),
         db.checkups.query({ patientId }).toArray(),
         db.observations.query({ patientId }).toArray(),
         db.attachments.query({ patientId, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }),
+        readSelectedPatientRecord(patientId),
       ]);
 
-      return buildPatientWorkspace({
-        patient,
-        entries,
-        therapies,
-        checkups,
-        observations,
-        attachments,
-      });
+      const built = buildPatientWorkspace({ patient, entries, therapies, checkups, observations, attachments });
+      return { ...built, patientId, documentInsightCount: readDocumentInsightCount(record) };
     },
     [patient?.id],
     undefined,
     ['patients', 'entries', 'therapies', 'checkups', 'observations', 'attachments'],
   );
+  const workspace = liveWorkspace?.patientId === patient?.id ? liveWorkspace : undefined;
   const isWorkspaceLoading = workspace === undefined;
   const codingHints = workspace?.codingHints ?? [];
   const documentNames = workspace?.recentAttachmentNames ?? [];
-  const insightsUnreadable = workspace?.documentInsightCount === null;
+  const insightsNote = workspace ? INSIGHT_NOTES.get(workspace.documentInsightCount) : undefined;
   const documentInsightCount = workspace?.documentInsightCount ?? 0;
-  const insightsLabel = insightsUnreadable ? 'sintesi non leggibili' : formatCountLabel(documentInsightCount, 'sintesi locale', 'sintesi locali');
-  const hasEvidence = documentNames.length > 0 || codingHints.length > 0 || documentInsightCount > 0 || insightsUnreadable;
+  const insightsLabel = insightsNote ? `sintesi ${insightsNote}` : formatCountLabel(documentInsightCount, 'sintesi locale', 'sintesi locali');
+  const hasDocumentEvidence = documentNames.length > 0 || documentInsightCount > 0 || insightsNote !== undefined;
+  const hasEvidence = hasDocumentEvidence || codingHints.length > 0;
   const reason = isWorkspaceLoading
     ? 'Il contesto locale è ancora in caricamento.'
     : hasEvidence
@@ -94,7 +97,7 @@ function LiveDocumentReviewArea({
             {patient ? <PrivacyBlur>{patient.name}</PrivacyBlur> : 'Caso non selezionato'}
           </h2>
           <p className={styles.register} data-lume-register="true">
-            Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {insightsUnreadable ? 'non leggibili' : documentInsightCount}
+            Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {insightsNote ?? documentInsightCount}
           </p>
           <div className={styles.rows} aria-label="Evidenze documentali">
             {isWorkspaceLoading ? (
@@ -121,7 +124,7 @@ function LiveDocumentReviewArea({
                     <span className={styles.status}>Da verificare</span>
                   </div>
                 ) : null}
-                {insightsUnreadable ? (
+                {workspace?.documentInsightCount === null ? (
                   <div className={styles.row}>
                     <div className={styles.rowMain}>
                       <Sparkles size={14} aria-hidden="true" />
@@ -130,9 +133,9 @@ function LiveDocumentReviewArea({
                     <span className={styles.status}>Dato protetto</span>
                   </div>
                 ) : null}
-                {documentNames.length === 0 && documentInsightCount === 0 && !insightsUnreadable ? (
+                {hasDocumentEvidence ? null : (
                   <p className={styles.empty}>Nessuna evidenza documentale agganciata al caso.</p>
-                ) : null}
+                )}
               </>
             )}
           </div>
@@ -177,20 +180,20 @@ function LiveDocumentReviewArea({
               Repertori
             </button>
             {patient ? (
-              <button {...tooltipProps('Torna al quadro clinico del paziente')} type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
-                <UserSquare2 size={12} aria-hidden="true" />
-                Torna al quadro
-              </button>
-            ) : null}
-            {patient ? (
-              <Link {...tooltipProps('Apre l’archivio documenti nella scheda del paziente')}
-                href={`${patient.modulesHref}#documenti`}
-                className={styles.primaryAction}
-                data-lume-primary="true"
-              >
-                <ArrowUpRight size={13} aria-hidden="true" />
-                Apri documenti
-              </Link>
+              <>
+                <button {...tooltipProps('Torna al quadro clinico del paziente')} type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
+                  <UserSquare2 size={12} aria-hidden="true" />
+                  Torna al quadro
+                </button>
+                <Link {...tooltipProps('Apre l’archivio documenti nella scheda del paziente')}
+                  href={`${patient.modulesHref}#documenti`}
+                  className={styles.primaryAction}
+                  data-lume-primary="true"
+                >
+                  <ArrowUpRight size={13} aria-hidden="true" />
+                  Apri documenti
+                </Link>
+              </>
             ) : (
               <button {...tooltipProps('Torna all’elenco dei pazienti per sceglierne uno')}
                 type="button"
