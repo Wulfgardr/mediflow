@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { collectPlaywrightTestFiles, PLAYWRIGHT_KNOWN_SECONDS, PLAYWRIGHT_SHARD_COUNT, PLAYWRIGHT_SHARD_ENV,
-  playwrightTestSelection, playwrightTestShards, playwrightTestWeight } from './playwright-test-selection.mjs';
+import { collectPlaywrightTestFiles, PLAYWRIGHT_SHARD_COUNT, PLAYWRIGHT_SHARD_ENV,
+  PLAYWRIGHT_UNMEASURED_ESTIMATE, playwrightMeasuredSeconds, playwrightTestSelection, playwrightTestShards, playwrightTestWeight } from './playwright-test-selection.mjs';
 import { shardLoads } from './test-shard-selection.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
+const PLAYWRIGHT_MEASURED_SECONDS = playwrightMeasuredSeconds(root);
 
 test('E2E shards are an exact, disjoint and deterministic partition of the Playwright inventory', () => {
   const files = collectPlaywrightTestFiles(root);
@@ -23,9 +25,21 @@ test('E2E shards are an exact, disjoint and deterministic partition of the Playw
   }
 });
 
-test('every known slow spec exists, so its weight is never silently dropped', () => {
+test('every measured spec exists, so its weight is never silently dropped', () => {
   const files = collectPlaywrightTestFiles(root);
-  for (const file of Object.keys(PLAYWRIGHT_KNOWN_SECONDS)) assert.ok(files.includes(file), file);
+  for (const file of Object.keys(PLAYWRIGHT_MEASURED_SECONDS)) assert.ok(files.includes(file), file);
+});
+
+test('a spec without a measurement is weighted by its size, so a new spec is never free', () => {
+  const weight = playwrightTestWeight(root);
+  const unmeasured = collectPlaywrightTestFiles(root).filter(file => !Object.hasOwn(PLAYWRIGHT_MEASURED_SECONDS, file));
+  assert.ok(unmeasured.length > 0);
+  const { baseSeconds, bytesPerSecond } = PLAYWRIGHT_UNMEASURED_ESTIMATE;
+  for (const file of unmeasured) {
+    assert.equal(weight(file), baseSeconds + fs.statSync(path.join(root, file)).size / bytesPerSecond, file);
+    assert.ok(weight(file) > baseSeconds, file);
+  }
+  for (const [file, seconds] of Object.entries(PLAYWRIGHT_MEASURED_SECONDS)) assert.equal(weight(file), seconds, file);
 });
 
 test('the matrix shard selections handed to Playwright cover every spec exactly once', () => {
