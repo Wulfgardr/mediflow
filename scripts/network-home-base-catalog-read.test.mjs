@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { pairingAdminHeaders, loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
 import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3200';
@@ -215,7 +215,7 @@ async function pairClient(requestedCapabilities, deviceName) {
         'POST',
         `/api/v1/network/pairing-intents/${intentId}/confirm`,
         {
-            headers: localApiHeaders(),
+            headers: await pairingAdminHeaders(BASE_URL, USERNAME, PIN),
         },
     );
     assert.equal(pairingConfirmation.response.status, 201);

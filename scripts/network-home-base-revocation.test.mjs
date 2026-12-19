@@ -34,6 +34,7 @@ test('revocation during a slow HTTP body leaves clinical rows and success audit 
     assert.equal((await call('PUT', '/api/settings/network.mode', { value: 'network-home-base' })).status, 200);
     const login = await loginWithWebAuthControl(base, { username: 'admin', password: '1234' });
     assert.equal(login.response.status, 200);
+    const admin = { ...login.webHeaders, Origin: base, 'Sec-Fetch-Site': 'same-origin' };
     const web = createWebPatientFixture({ baseUrl: base, username: 'admin', password: '1234' });
     const ambulatoryId = await web.defaultAmbulatoryId();
     for (const [resource, capability, payload] of cases) await t.test(resource, async () => {
@@ -41,7 +42,7 @@ test('revocation during a slow HTTP body leaves clinical rows and success audit 
         assert.equal((await web.createPatient(ambulatoryId, { id: patientId, firstName: 'Synthetic', lastName: 'Revocation', taxCode: patientId })).response.status, 201);
         const intent = await call('POST', '/api/v1/network/pairing-intents', { deviceName: 'Synthetic revocation', clientPlatform: 'ipados', appVersion: 'test', requestedCapabilities: [`network.replica.write-${capability}`, 'network.replica.readonly-patients'] });
         assert.equal(intent.status, 201);
-        const pairing = await call('POST', `/api/v1/network/pairing-intents/${intent.body.intentId}/confirm`);
+        const pairing = await call('POST', `/api/v1/network/pairing-intents/${intent.body.intentId}/confirm`, undefined, admin);
         assert.equal(pairing.status, 201);
         const clientId = pairing.body.pairedClient.clientId;
         const headers = { Origin: base, 'Sec-Fetch-Site': 'same-origin', ...login.webHeaders, 'x-mediflow-paired-client-id': clientId, 'x-mediflow-paired-client-token': pairing.body.pairedClientToken };
@@ -62,7 +63,7 @@ test('revocation during a slow HTTP body leaves clinical rows and success audit 
             request.on('error', reject); request.write(wire.slice(0, -1));
         });
         await new Promise(resolve => setTimeout(resolve, 1000));
-        assert.equal((await call('DELETE', `/api/v1/network/pairing-clients/${clientId}`)).status, 200);
+        assert.equal((await call('DELETE', `/api/v1/network/pairing-clients/${clientId}`, undefined, admin)).status, 200);
         request.end(wire.slice(-1));
         const result = await pending;
         assert.equal(result.status, 401, result.text);

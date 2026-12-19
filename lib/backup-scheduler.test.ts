@@ -577,3 +577,9 @@ test('lo stato conserva la data del backup anche con campi di conservazione manc
     const state = readBackupSchedulerStateFromValue(JSON.stringify({ run }));
     assert.deepEqual(state.run, { ...getDefaultBackupSchedulerState().run, lastRunAt, lastRunStatus: 'success', lastRetentionDeletedBytes: 12 });
 });
+
+test('the scheduler distinguishes saving new copies from manual cleanup', () => {
+    const panel = fs.readFileSync(new URL('../components/backup-scheduler-ui.tsx', import.meta.url), 'utf8');
+    assert.match(panel, /Copie da tenere dopo la pulizia manuale/u);
+    assert.match(panel, /Elimina copie vecchie/u);
+});
