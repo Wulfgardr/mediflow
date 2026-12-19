@@ -4594,9 +4594,6 @@
   "lib/reference-data/icd11-catalog-runtime.ts": {
     "catch-discards-error": 2
   },
-  "lib/reference-data/icd11-embedded-contract.ts": {
-    "catch-discards-error": 1
-  },
   "lib/reference-data/icd11-embedded-download.ts": {
     "empty-catch": 2,
     "no-unchecked-indexed-access": 1
@@ -4617,7 +4614,6 @@
     "type-assertion": 6
   },
   "lib/reference-data/icd11-who-code-check-contract.ts": {
-    "catch-discards-error": 1,
     "no-unchecked-indexed-access": 1
   },
   "lib/reference-data/icd11-who-code-check-http.ts": {

@@ -127,11 +127,13 @@ export function TimelineEntryCard({
     onRestore,
     files, onViewAttachment,
 }: TimelineEntryCardProps) {
+    const decision = entry.id.startsWith('dx1.');
+    if (decision) onDelete = undefined;
     const isDeleted = !!entry.deletedAt;
     const diaryMetadata = patientDiary ? readPatientDiaryMetadata(entry.metadata) : null;
     const metadataUnreadable = diaryMetadata?.state === 'unreadable';
     const settingLabel = entry.setting === 'home' ? 'Assistenza domiciliare' : entry.setting === 'hospital' ? 'Ospedale' : entry.setting === 'ambulatory' ? 'Ambulatorio' : undefined;
-    const typeLabel = TYPE_LABELS[entry.type] || (patientDiary ? PATIENT_TYPE_LABELS[entry.type] : undefined) || (entry.type === 'phone' ? 'Telefonata' : entry.type);
+    const typeLabel = decision ? 'Valutazione diagnostica' : TYPE_LABELS[entry.type] || (patientDiary ? PATIENT_TYPE_LABELS[entry.type] : undefined) || (entry.type === 'phone' ? 'Telefonata' : entry.type);
     const basePresentation = presentEntry(entry, diaryMetadata ? diaryMetadata.value : entry.metadata);
     const moment = patientDiaryMoment(entry.date, entry.metadata);
     const stateKnown = basePresentation.stateKnown;
@@ -244,7 +246,7 @@ export function TimelineEntryCard({
                         {tinetti.version && !entry.content.includes(tinetti.version) && <p>{tinetti.version}</p>}
                         <PrivacyBlur><ClinicalRichTextContent content={entry.content} /></PrivacyBlur>
                     </Disclosure>
-                </> : patientDiary && !reading && !isDeleted && entry.type !== 'scale'
+                </> : patientDiary && !reading && !isDeleted && !decision && entry.type !== 'scale'
                     ? <PatientEntryRevisions key={entry.id} entry={entry}>{prose}</PatientEntryRevisions> : prose}
 
                 {patientDiary ? <div className={twin.registration}>
