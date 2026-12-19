@@ -213,6 +213,35 @@ test.before(async () => {
 
 test.beforeEach(() => resetState());
 
+test('pairing requires the current local Web administrator for confirmation and revocation', async () => {
+    const { postNetworkPairingIntent }: typeof import('../network-home-base-server') = load('../network-home-base-server.ts');
+    const { getOrCreateLocalApiToken }: typeof import('./local-api-token') = load('./local-api-token.ts');
+    const { POST }: typeof import('../../app/api/v1/network/pairing-intents/[intentId]/confirm/route') = load('../../app/api/v1/network/pairing-intents/[intentId]/confirm/route.ts');
+    const { DELETE }: typeof import('../../app/api/v1/network/pairing-clients/[clientId]/route') = load('../../app/api/v1/network/pairing-clients/[clientId]/route.ts');
+    const draft = await postNetworkPairingIntent({ deviceName: 'Synthetic', clientPlatform: 'ios', appVersion: 'test',
+        requestedCapabilities: ['network.replica.readonly-patients'] });
+    assert.ok(draft.ok);
+    const intent = { params: Promise.resolve({ intentId: draft.value.intentId }) };
+    const mutation = (method: string, extra: Record<string, string> = {}) => localRequest('http://127.0.0.1/', { method,
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', origin: 'http://127.0.0.1',
+            'x-mediflow-archive-generation': webGeneration, ...extra } });
+    const token = getOrCreateLocalApiToken();
+    const denied: Record<string, string>[] = [{ authorization: 'Bearer ' + token }, { 'x-mediflow-token': token },
+        { origin: 'http://127.0.0.1:8080' }, { 'x-mediflow-archive-generation': randomUUID() }];
+    assert.equal((await POST(mutation('POST'), intent)).status, 401);
+    selectWebCookies();
+    for (const headers of denied) assert.equal((await POST(mutation('POST', headers), intent)).status, 401);
+    const response = await POST(mutation('POST'), intent);
+    assert.equal(response.status, 201);
+    const { pairedClient } = await response.json();
+    const client = { params: Promise.resolve({ clientId: pairedClient.clientId }) };
+    selectNativeCookies();
+    assert.equal((await DELETE(mutation('DELETE'), client)).status, 401);
+    selectWebCookies();
+    for (const headers of denied) assert.equal((await DELETE(mutation('DELETE', headers), client)).status, 401);
+    assert.equal((await DELETE(mutation('DELETE'), client)).status, 200);
+});
+
 test('GET returns exactly the ADR 0155 profile shape and a stable version', async () => {
     const first = await profileRoute.GET(profileRequest());
     assert.equal(first.status, 200);

@@ -110,9 +110,9 @@ export function clinicalRichTextToPlainText(value: string | null | undefined): s
 }
 
 export function compactClinicalRichText(value: string | null | undefined, maxChars = 220): string {
-    const normalized = clinicalRichTextToPlainText(value).replace(/\s+/g, ' ').trim();
-    if (!normalized) return '';
-    if (normalized.length <= maxChars) return normalized;
+    const text = isClinicalRichTextHtml(value) ? clinicalRichTextToPlainText(value) : decodeClinicalRichTextEntities(value ?? '');
+    const normalized = text.replace(/\s+/g, ' ').trim();
+    if (normalized.length <= Math.max(0, maxChars)) return normalized;
     return `${normalized.slice(0, Math.max(0, maxChars - 1)).trimEnd()}...`;
 }
 

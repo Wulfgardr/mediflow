@@ -66,6 +66,7 @@ syncBuiltinESMExports();`);
         for (const fault of ['enospc', 'readback', 'unencrypted']) {
             const failed = run(safe, fault);
             assert.equal(failed.status, 1, fault); assert.equal(failed.state.run.lastRunStatus, 'error');
+            assert.doesNotMatch(JSON.stringify([failed.result, failed.state.run]), /Synthetic ENOSPC/);
         }
         const exchanged = path.join(root, 'exchanged'); fs.mkdirSync(exchanged);
         const failed = run(exchanged, 'exchange');

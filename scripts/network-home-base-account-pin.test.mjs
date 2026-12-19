@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { pairingAdminHeaders, loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
 import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
@@ -138,7 +138,7 @@ async function login(pin) { return loginWithWebAuthControl(BASE_URL, { username:
 async function changePin(sessionHeaders, currentPin, newPin, blob, salt) { return request('POST', '/api/auth/change-pin', { headers: { ...sessionHeaders }, body: { currentPin, newPin, encryptedMasterKey: blob, salt: salt.toString('base64') } }); }
 async function rewrapMasterKey(sessionHeaders, body) { return request('POST', '/api/auth/rewrap-master-key', { headers: { ...sessionHeaders }, body }); }
 async function rewrapMasterKeyWithRawBody(sessionHeaders, body) { const response = await fetch(new URL('/api/auth/rewrap-master-key', BASE_URL), { method: 'POST', headers: { ...sessionHeaders, 'Content-Type': 'application/json' }, body }); const text = await response.text(); let json = null; try { json = text ? JSON.parse(text) : null; } catch { json = text; } return { response, json, text }; }
-async function pairClient(requestedCapabilities, deviceName) { const intent = await request('POST', '/api/v1/network/pairing-intents', { body: { deviceName, clientPlatform: 'ipados', appVersion: '0.7.1-smoke', requestedCapabilities } }); assert.equal(intent.response.status, 201); const confirmed = await request('POST', `/api/v1/network/pairing-intents/${intent.json.intentId}/confirm`, { headers: localApiHeaders() }); assert.equal(confirmed.response.status, 201); return { pairedClientId: confirmed.json.pairedClient.clientId, pairedClientToken: confirmed.json.pairedClientToken }; }
+async function pairClient(requestedCapabilities, deviceName) { const intent = await request('POST', '/api/v1/network/pairing-intents', { body: { deviceName, clientPlatform: 'ipados', appVersion: '0.7.1-smoke', requestedCapabilities } }); assert.equal(intent.response.status, 201); const confirmed = await request('POST', `/api/v1/network/pairing-intents/${intent.json.intentId}/confirm`, { headers: await pairingAdminHeaders(BASE_URL, USERNAME, PIN) }); assert.equal(confirmed.response.status, 201); return { pairedClientId: confirmed.json.pairedClient.clientId, pairedClientToken: confirmed.json.pairedClientToken }; }
 function patientPayload(id, notes) { const suffix = id.replace(/-/g, '').slice(0, 13).toUpperCase(); return { id, firstName: 'Account', lastName: 'Pin', taxCode: `ACP${suffix}`, notes, isAdi: false }; }
 async function wrapMasterKeyVersioned(masterKey, pin, salt, version) { return `v${version}:${await wrapMasterKey(masterKey, await deriveKek(pin, salt, version))}`; }
 async function unwrapMasterKeyVersioned(blob, pin, saltB64) { const match = /^v(\d+):(.*)$/.exec(blob); const version = match ? Number(match[1]) : 1; return unwrapMasterKey(match ? match[2] : blob, await deriveKek(pin, Buffer.from(saltB64, 'base64'), version)); }

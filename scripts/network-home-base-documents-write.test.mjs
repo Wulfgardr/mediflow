@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { pairingAdminHeaders, loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
 import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
@@ -142,7 +142,7 @@ async function pairClient(requestedCapabilities, deviceName) {
         body: { deviceName, clientPlatform: 'ipados', appVersion: '0.7.2-w5-smoke', requestedCapabilities },
     });
     assert.equal(intent.response.status, 201, 'Pairing intent must be created');
-    const confirmed = await request('POST', `/api/v1/network/pairing-intents/${intent.json?.intentId}/confirm`, { headers: localApiHeaders() });
+    const confirmed = await request('POST', `/api/v1/network/pairing-intents/${intent.json?.intentId}/confirm`, { headers: await pairingAdminHeaders(BASE_URL, USERNAME, PIN) });
     assert.equal(confirmed.response.status, 201, 'Pairing intent must be approved by the home base');
     assert.ok(confirmed.json?.pairedClient?.clientId, 'Approved pairing must return a client id');
     assert.ok(confirmed.json?.pairedClientToken, 'Approved pairing must return a client token');
