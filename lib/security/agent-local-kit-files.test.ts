@@ -12,6 +12,7 @@ import {
     type AgentRegistrationCredential,
 } from '../../packages/agent-client/src/credentials';
 import {
+    installLocalKitPatientReference,
     LocalKitPathError,
     readDepositoJson,
     removeLocalKitCredentials,
@@ -162,4 +163,43 @@ test('credenziali written through a symlinked parent of the kit resolve inside t
     const credentials = resolveKitCredentialsDirectory(physicalKit, { credenziali: credsThroughAlias });
     assert.equal(credentials, path.join(physicalKit, '.agente'));
     assert.throws(() => resolveKitCredentialsDirectory(physicalKit, { credenziali: path.join(alias, 'altrove') }));
+});
+
+function syntheticCredentials(): [AgentCredential, AgentRegistrationCredential] {
+    const agentRef = randomUUID();
+    return [
+        { agentRef, mandateRef: randomUUID(), token: 'mfa_' + randomBytes(32).toString('base64url'), expiresAt: Date.now() + 3600_000, origin: 'http://127.0.0.1:3000' },
+        { agentRef, token: 'mfr_' + randomBytes(32).toString('base64url'), origin: 'http://127.0.0.1:3000' },
+    ];
+}
+
+test('a deposito.json readable by others is replaced by a private file that links the agent', { skip: process.platform === 'win32' }, () => {
+    const root = makeTempRoot();
+    try {
+        const { kitDir } = makeKitFixture(root);
+        fs.chmodSync(path.join(kitDir, 'deposito.json'), 0o644);
+        const [access, registration] = syntheticCredentials();
+        writeLocalKitCredentials(kitDir, access, registration, 'a'.repeat(64));
+        assert.equal(readDepositoJson(kitDir).agente, access.agentRef);
+        assert.equal(fs.statSync(path.join(kitDir, 'deposito.json')).mode & 0o777, 0o600);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('a patient reference readable by others is not trusted and is not silently replaced', { skip: process.platform === 'win32' }, () => {
+    const root = makeTempRoot();
+    try {
+        const { kitDir } = makeKitFixture(root);
+        const key = 'b'.repeat(64);
+        installLocalKitPatientReference(kitDir, key);
+        const reference = path.join(kitDir, 'riferimento-pazienti.json');
+        const before = fs.readFileSync(reference, 'utf8');
+        fs.chmodSync(reference, 0o644);
+        assert.throws(() => installLocalKitPatientReference(kitDir, key), (error: unknown) => error instanceof LocalKitPathError && error.code === 'LOCAL_KIT_WRITE_FAILED');
+        assert.equal(fs.readFileSync(reference, 'utf8'), before);
+        assert.equal(fs.statSync(reference).mode & 0o777, 0o644);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });
