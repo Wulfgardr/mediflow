@@ -311,3 +311,190 @@ test('an installed copy whose ledger names another Node is refused even when its
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+function syntheticVisit(root: string, id: string, overrides: Record<string, unknown>) {
+    const folder = path.join(root, id);
+    const dettato = 'Dettato sintetico ' + id;
+    const pdf = createHash('sha256').update('pdf ' + id).digest('hex');
+    const dossier = createHash('sha256').update('dossier ' + id).digest('hex');
+    fs.mkdirSync(path.join(folder, 'dossier-' + dossier), { recursive: true, mode: 0o700 });
+    fs.chmodSync(folder, 0o700);
+    const write = (file: string, content: string) => fs.writeFileSync(path.join(folder, file), content, { mode: 0o600 });
+    write('trascrizione.txt', dettato);
+    write(pdf + '.pdf', '%PDF-sintetico');
+    for (const file of [pdf + '.pdf', 'nota-visita.pdf', 'trascrizione.txt', 'estrazione-preparata.json', 'verifica.json']) {
+        write(path.join('dossier-' + dossier, file), 'sintetico');
+    }
+    const today = new Date();
+    const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+    const manifest = {
+        id, date, from: 0, closed: 0, until: 0, cf: 'RSSMRA85T10A562S', cf_origine: 'dettato valido', cf_proposto: null,
+        pdf: { [pdf]: { patients: ['RSSMRA85T10A562S'], doctors: [] } }, pdf_accettati: [pdf], pdf_letti: [pdf],
+        frozen: true, dossier, raccolta_completa: true, avvisi: [], correzioni: [{ ora: 'sintetica', testo: 'correzione sintetica' }],
+        dettatoSha256: createHash('sha256').update(dettato).digest('hex'), ...overrides,
+    };
+    write('manifest.json', JSON.stringify(manifest));
+    return { folder, dettato, pdf, dossier, manifest: () => JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8')) };
+}
+
+function visitWorker(root: string, action: string, args: Record<string, unknown>, config: Record<string, unknown> = {}) {
+    const result = spawnSync('python3', ['-I', '-B', 'plugins/mediflow-ambulatorio/visit.py'], {
+        input: JSON.stringify({ root, config, action, args }), encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+}
+
+test('the visit worker clears plain copies only 24 hours after a confirmed closed receipt for that visit', {
+    skip: process.platform === 'win32',
+}, () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-ambulatorio-scadenza-test-'));
+    try {
+        const root = path.join(base, 'visite');
+        const downloads = path.join(base, 'scaricati');
+        fs.mkdirSync(root, { mode: 0o700 });
+        fs.mkdirSync(downloads, { mode: 0o700 });
+        fs.writeFileSync(path.join(downloads, 'esterno.pdf'), '%PDF-esterno', { mode: 0o600 });
+        const outside = path.join(base, 'fuori.pdf');
+        fs.writeFileSync(outside, '%PDF-fuori', { mode: 0o600 });
+        fs.mkdirSync(path.join(root, 'cartella-inattesa'), { mode: 0o700 });
+        fs.writeFileSync(path.join(root, 'cartella-inattesa', 'trascrizione.txt'), 'estraneo', { mode: 0o600 });
+
+        const deposited = syntheticVisit(root, '11111111-1111-4111-8111-111111111111', {});
+        const attempted = syntheticVisit(root, '22222222-2222-4222-8222-222222222222', {});
+        const running = syntheticVisit(root, '33333333-3333-4333-8333-333333333333', { frozen: false, dossier: null });
+        const historical = syntheticVisit(root, '44444444-4444-4444-8444-444444444444', { frozen: true });
+        const foreign = syntheticVisit(root, '55555555-5555-4555-8555-555555555555',
+            { ricevuta: { visitId: '11111111-1111-4111-8111-111111111111', revisione: 3, chiusa: 0, scadenza: 0 } });
+        const config = { downloads };
+        const invalidReceipt = (visitId: string) => ({ visitId, copieLocali: { stato: 'senza_scadenza', motivo: 'RICEVUTA_NON_VALIDA' } });
+
+        assert.deepEqual(visitWorker(root, 'receipt', { visitId: attempted.manifest().id, revisione: 2, stato: 'open' }, config), invalidReceipt(attempted.manifest().id));
+        assert.deepEqual(visitWorker(root, 'receipt', { visitId: running.manifest().id, revisione: 2, stato: 'closed' }, config), invalidReceipt(running.manifest().id));
+        for (const revisione of [0, -1, true, false, 1.5, '4', null])
+            assert.deepEqual(visitWorker(root, 'receipt', { visitId: attempted.manifest().id, revisione, stato: 'closed' }, config), invalidReceipt(attempted.manifest().id));
+        assert.equal(attempted.manifest().ricevuta, undefined);
+        assert.equal(running.manifest().ricevuta, undefined);
+        const renamed = syntheticVisit(root, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', { id: '77777777-7777-4777-8777-777777777777' });
+        assert.deepEqual(visitWorker(root, 'receipt', { visitId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', revisione: 4, stato: 'closed' }, config),
+            invalidReceipt('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'));
+        assert.equal(renamed.manifest().ricevuta, undefined);
+
+        const before = Date.now() / 1000;
+        assert.equal(visitWorker(root, 'receipt', { visitId: deposited.manifest().id, revisione: 4, stato: 'closed' }, config).stato, 'ricevuta_registrata');
+        const receipt = deposited.manifest().ricevuta;
+        assert.equal(receipt.visitId, deposited.manifest().id);
+        assert.ok(receipt.chiusa >= before - 1 && receipt.scadenza - receipt.chiusa === 24 * 3600);
+        visitWorker(root, 'receipt', { visitId: deposited.manifest().id, revisione: 5, stato: 'closed' }, config);
+        assert.deepEqual(deposited.manifest().ricevuta, receipt);
+
+        const kept = (visit: ReturnType<typeof syntheticVisit>) => {
+            assert.ok(fs.existsSync(path.join(visit.folder, 'trascrizione.txt')));
+            assert.ok(fs.existsSync(path.join(visit.folder, visit.pdf + '.pdf')));
+            assert.ok(fs.existsSync(path.join(visit.folder, 'dossier-' + visit.dossier, 'nota-visita.pdf')));
+        };
+        const rewrite = (visit: ReturnType<typeof syntheticVisit>, value: Record<string, unknown>) =>
+            fs.writeFileSync(path.join(visit.folder, 'manifest.json'), JSON.stringify(value), { mode: 0o600 });
+
+        const elapsed = (seconds: number) => ({ ...receipt, chiusa: receipt.chiusa - seconds, scadenza: receipt.scadenza - seconds });
+        rewrite(deposited, { ...deposited.manifest(), ricevuta: elapsed(24 * 3600 - 60) });
+        visitWorker(root, 'receipt', { visitId: deposited.manifest().id, revisione: 4, stato: 'closed' }, config);
+        kept(deposited);
+
+        fs.writeFileSync(path.join(deposited.folder, 'dossier-' + deposited.dossier, 'imprevisto.txt'), 'nome inatteso', { mode: 0o600 });
+        fs.symlinkSync(outside, path.join(deposited.folder, 'a'.repeat(64) + '.pdf'));
+        const aged = elapsed(24 * 3600 + 60);
+        rewrite(deposited, { ...deposited.manifest(), ricevuta: aged });
+        assert.deepEqual(visitWorker(root, 'deposit', { visitId: deposited.manifest().id }, config), { error: 'COPIE_LOCALI_RIMOSSE' });
+
+        assert.ok(!fs.existsSync(path.join(deposited.folder, 'trascrizione.txt')));
+        assert.ok(!fs.existsSync(path.join(deposited.folder, deposited.pdf + '.pdf')));
+        assert.deepEqual(fs.readdirSync(path.join(deposited.folder, 'dossier-' + deposited.dossier)), ['imprevisto.txt']);
+        assert.ok(fs.lstatSync(path.join(deposited.folder, 'a'.repeat(64) + '.pdf')).isSymbolicLink());
+        assert.equal(fs.readFileSync(outside, 'utf8'), '%PDF-fuori');
+        const residual = deposited.manifest();
+        for (const field of ['cf', 'pdf', 'correzioni', 'avvisi', 'dossier', 'cf_origine']) assert.equal(field in residual, false, field);
+        assert.deepEqual(residual.pdf_accettati, [deposited.pdf]);
+        assert.deepEqual(residual.ricevuta, aged);
+        assert.equal(residual.frozen, true);
+        assert.doesNotMatch(fs.readFileSync(path.join(deposited.folder, 'manifest.json'), 'utf8'), /RSSMRA85T10A562S|correzione sintetica/u);
+
+        for (const visit of [attempted, running, historical, foreign, renamed]) kept(visit);
+        assert.equal(fs.readFileSync(path.join(downloads, 'esterno.pdf'), 'utf8'), '%PDF-esterno');
+        assert.ok(fs.existsSync(path.join(root, 'cartella-inattesa', 'trascrizione.txt')));
+
+        assert.deepEqual(visitWorker(root, 'acquire', { dettato: deposited.dettato, visitId: '66666666-6666-4666-8666-666666666666' }, config),
+            { visitId: deposited.manifest().id, stato: 'depositata, copie locali rimosse' });
+        assert.equal(fs.existsSync(path.join(root, '66666666-6666-4666-8666-666666666666')), false);
+        assert.deepEqual(visitWorker(root, 'correct', { visitId: deposited.manifest().id, correzione: 'tardiva' }, config), { error: 'DEPOSITO_GIA_AVVIATO' });
+        assert.equal(visitWorker(root, 'receipt', { visitId: deposited.manifest().id, revisione: 4, stato: 'closed' }, config).stato, 'copie_rimosse');
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
+});
+
+function confirmedDaysAgo(visitId: string, days: number) {
+    const chiusa = Date.now() / 1000 - days * 24 * 3600;
+    return { visitId, revisione: 4, chiusa, scadenza: chiusa + 24 * 3600 };
+}
+
+test('copies stay until a coherent closed receipt for the same visit is 24 hours old', {
+    skip: process.platform === 'win32',
+}, () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-ambulatorio-ricevuta-test-'));
+    try {
+        fs.chmodSync(root, 0o700);
+        const now = Date.now() / 1000;
+        const ids = (index: number) => `a${index}aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+        const cases: Record<string, unknown>[] = [
+            { ricevuta: { visitId: ids(0), scadenza: now - 1 } },
+            { ricevuta: { visitId: ids(1), revisione: 5, chiusa: now - 24 * 3600 - 1 } },
+            { ricevuta: { visitId: ids(2), revisione: 4, chiusa: now - 1, scadenza: now - 1 } },
+            { ricevuta: { visitId: ids(3), chiusa: now - 24 * 3600 - 1, scadenza: now - 1 } },
+            { copie_rimosse: now - 10 },
+            { copie_rimosse: now - 10, frozen: false },
+            { ricevuta: { visitId: ids(6), revisione: 4, chiusa: now - 1, scadenza: false } },
+            { ricevuta: { ...confirmedDaysAgo(ids(7), 2), revisione: 0 } },
+            { ricevuta: { ...confirmedDaysAgo(ids(8), 2), revisione: true } },
+        ];
+        const visits = cases.map((overrides, index) => syntheticVisit(root, ids(index), overrides));
+        const closed = syntheticVisit(root, '99999999-9999-4999-8999-999999999999', { ricevuta: confirmedDaysAgo('99999999-9999-4999-8999-999999999999', 2) });
+
+        visitWorker(root, 'receipt', { visitId: closed.manifest().id, revisione: 4, stato: 'closed' });
+        visitWorker(root, 'receipt', { visitId: closed.manifest().id, revisione: 4, stato: 'closed' });
+
+        visits.forEach((visit, index) => {
+            assert.ok(fs.existsSync(path.join(visit.folder, 'trascrizione.txt')), String(index));
+            assert.ok(fs.existsSync(path.join(visit.folder, visit.pdf + '.pdf')), String(index));
+            assert.equal(visit.manifest().cf, 'RSSMRA85T10A562S', String(index));
+        });
+        assert.deepEqual(fs.readdirSync(closed.folder).filter(name => name !== 'manifest.json' && !name.startsWith('dossier-')), []);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('an interrupted clean-up resumes from the reduced manifest without touching other visits of the same day', {
+    skip: process.platform === 'win32',
+}, () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-ambulatorio-interruzione-test-'));
+    try {
+        fs.chmodSync(root, 0o700);
+        const interrupted = syntheticVisit(root, '77777777-7777-4777-8777-777777777777', {});
+        const reduced = { ...interrupted.manifest() };
+        for (const field of ['cf', 'cf_origine', 'cf_proposto', 'pdf', 'pdf_letti', 'dossier', 'avvisi', 'correzioni']) delete reduced[field];
+        fs.writeFileSync(path.join(interrupted.folder, 'manifest.json'), JSON.stringify({ ...reduced, copie_rimosse: 1, ricevuta: confirmedDaysAgo(reduced.id, 2) }), { mode: 0o600 });
+        fs.writeFileSync(path.join(interrupted.folder, '.scrittura-abc123'), '{"cf":"RSSMRA85T10A562S"}', { mode: 0o600 });
+        const sameDay = syntheticVisit(root, '88888888-8888-4888-8888-888888888888', { frozen: false, dossier: null, pdf_accettati: [] });
+
+        visitWorker(root, 'receipt', { visitId: sameDay.manifest().id, revisione: 1, stato: 'closed' });
+        assert.deepEqual(fs.readdirSync(interrupted.folder).sort(), ['manifest.json']);
+        assert.deepEqual(interrupted.manifest().pdf_accettati, [interrupted.pdf]);
+        assert.equal(interrupted.manifest().date, sameDay.manifest().date);
+        assert.ok(fs.existsSync(path.join(sameDay.folder, 'trascrizione.txt')));
+        assert.ok(fs.existsSync(path.join(sameDay.folder, sameDay.pdf + '.pdf')));
+        assert.equal(sameDay.manifest().ricevuta, undefined);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

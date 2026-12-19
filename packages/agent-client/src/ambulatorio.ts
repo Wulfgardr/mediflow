@@ -61,6 +61,7 @@ const depositResult = z.object({
     status: z.literal('closed'), revision: z.number(), itemCount: z.number(),
     modelProvider: z.literal('openai'), allowsClinicalEgress: z.literal(true),
     proposteInArrivo: nextProposals,
+    copieLocali: z.object({ stato: z.literal('senza_scadenza'), motivo: z.enum(['RICEVUTA_NON_VALIDA', 'PROMEMORIA_NON_REGISTRATO']) }).optional(),
 });
 
 export function createAmbulatorioServer(home: string, value: unknown, plugin: string) {
@@ -89,19 +90,16 @@ export function createAmbulatorioServer(home: string, value: unknown, plugin: st
             .sort((a, b) => (b.cached?.expiresAt ?? 0) - (a.cached?.expiresAt ?? 0))[0];
         if (!candidate) throw new AmbulatorioError('COLLEGA_MEDIFLOW');
         const context = await loadAgentVisitContext(credentials, candidate.ref, signal, config.origin);
-        if (context.modelProvider !== 'openai' || context.allowsClinicalEgress !== true) {
-            throw new AmbulatorioError('MANDATO_CODEX_NON_AUTORIZZATO');
-        }
+        if (context.modelProvider !== 'openai' || context.allowsClinicalEgress !== true) throw new AmbulatorioError('MANDATO_CODEX_NON_AUTORIZZATO');
         return context;
     };
     const run = async (action: () => Promise<Record<string, unknown>>) => {
         try {
             return visitReply(await action());
         } catch (error) {
-            const result = error instanceof AmbulatorioError ? { error: error.message }
+            return visitFailure(error instanceof AmbulatorioError ? { error: error.message }
                 : error instanceof AgentVisitOpenedUnderPreviousMandate ? { error: 'VISITA_APERTA_COL_MANDATO_PRECEDENTE', visitId: error.visitId }
-                    : agentCommandFailure(error);
-            return visitFailure(result);
+                    : agentCommandFailure(error));
         }
     };
 
@@ -154,11 +152,12 @@ export function createAmbulatorioServer(home: string, value: unknown, plugin: st
         const agentRef = resumeAgentReference(credentials, visitId);
         if (resumeOnly && !agentRef) throw new AmbulatorioError('DEPOSITO_NON_AVVIATO');
         const context = await active(signal, agentRef);
-        const payload = await worker('deposit', { visitId }, signal);
-        const prepared = z.object({ extraction: z.string(), fiscalCode: z.string(), transcription: z.string(), proposals: nextProposals.shape.elementi }).parse(payload);
+        const prepared = z.object({ extraction: z.string(), fiscalCode: z.string(), transcription: z.string(), proposals: nextProposals.shape.elementi }).parse(await worker('deposit', { visitId }, signal));
         const receipt = resumeOnly ? await resumeAgentVisit(credentials, context, visitId, signal)
             : await depositPreparedAgentVisit(credentials, context, prepared.extraction, prepared.fiscalCode, prepared.transcription, visitId, signal);
-        return depositResult.parse({ ...receipt, proposteInArrivo: { stato: 'da_verificare_in_mediflow', elementi: prepared.proposals } });
+        const result = depositResult.parse({ ...receipt, proposteInArrivo: { stato: 'da_verificare_in_mediflow', elementi: prepared.proposals } });
+        const copie = await worker('receipt', { visitId, revisione: result.revision, stato: result.status }, signal).catch(() => ({ copieLocali: { stato: 'senza_scadenza', motivo: 'PROMEMORIA_NON_REGISTRATO' } }));
+        return depositResult.parse({ ...copie, ...result });
     });
 
     server.registerTool('mediflow_deposita_visita', {

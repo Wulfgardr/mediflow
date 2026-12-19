@@ -40,6 +40,7 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
             const code = randomBytes(5).toString('hex').slice(0, 8).toUpperCase();
             return database.transaction(() => {
                 const createdAt = now();
+                database.prepare("DELETE FROM agent_pairing_requests WHERE status='pending' AND expires_at<=?").run(createdAt);
                 const pending = database.prepare("SELECT count(*) FROM agent_pairing_requests WHERE status='pending' AND expires_at>?").pluck().get(createdAt) as number;
                 if (pending >= AGENT_PAIRING_PENDING_LIMIT) throw new AgentPairingQueueFull();
                 const inserted = database.prepare(`INSERT INTO agent_pairing_requests(id,code,name,operations,claim_hash,created_at,expires_at,status)

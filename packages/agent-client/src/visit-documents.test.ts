@@ -213,7 +213,9 @@ test('Ambulatorio conserva identica una ripresa congelata anche se arrivano nuov
         assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
         assert.equal(receipt.itemCount, 3);
         assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId }), receipt);
-        assert.equal(fs.readFileSync(manifestPath, 'utf8'), frozenSnapshot);
+        const { ricevuta, ...frozen } = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        assert.deepEqual(frozen, JSON.parse(frozenSnapshot));
+        assert.equal(ricevuta.revisione, receipt.revision);
     } finally {
         await f.dispose();
     }
@@ -453,4 +455,61 @@ test('Ambulatorio deposita tre visite in arrivo e conserva solo i due PDF della 
         }
         assert.equal(expected.size, 0);
     } finally { db.setKey(null); await f.dispose(); }
+});
+
+test('Ambulatorio rimuove le copie locali 24 ore dopo una ricevuta chiusa e senza ricevuta valida le lascia senza scadenza', {
+    skip: process.platform === 'win32',
+}, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const prepare = async (dettato: string) => {
+            const visitId = await openVisit(f, dettato);
+            assert.equal((await f.send('mediflow_prepara_dossier', { visitId, scheda: syntheticSheet(dettato), fatti: [] })).stato, 'verificato');
+            return { visitId, folder: path.join(f.home, 'visite', visitId) };
+        };
+        const manifest = (folder: string) => JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
+        const rewrite = (folder: string, value: Record<string, unknown>) => fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify(value), { mode: 0o600 });
+        const copies = (folder: string) => fs.readdirSync(folder).filter(name => name !== 'manifest.json').sort();
+
+        const closed = await prepare('Controllo con ricevuta.');
+        const receipt = await f.send('mediflow_deposita_visita', { visitId: closed.visitId });
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.equal('copieLocali' in receipt, false);
+        const ricevuta = manifest(closed.folder).ricevuta;
+        assert.deepEqual([ricevuta.visitId, ricevuta.revisione, ricevuta.scadenza - ricevuta.chiusa], [closed.visitId, receipt.revision, 24 * 3600]);
+        const kept = copies(closed.folder);
+        assert.ok(kept.includes('trascrizione.txt') && kept.some(name => name.startsWith('dossier-')), kept.join());
+
+        const tampered = await prepare('Controllo con manifesto alterato.');
+        f.drop();
+        assert.equal((await f.send('mediflow_deposita_visita', { visitId: tampered.visitId })).error, 'AGENT_HTTP_UNAVAILABLE');
+        const withoutId = manifest(tampered.folder);
+        delete withoutId.id;
+        rewrite(tampered.folder, withoutId);
+        const unrecorded = await f.send('mediflow_riprendi_visita', { visitId: tampered.visitId });
+        assert.equal(unrecorded.status, 'closed', JSON.stringify(unrecorded));
+        assert.deepEqual(unrecorded.copieLocali, { stato: 'senza_scadenza', motivo: 'PROMEMORIA_NON_REGISTRATO' });
+        rewrite(tampered.folder, { ...withoutId, id: randomUUID() });
+        const unverified = await f.send('mediflow_riprendi_visita', { visitId: tampered.visitId });
+        assert.equal(unverified.status, 'closed', JSON.stringify(unverified));
+        assert.deepEqual(unverified.copieLocali, { stato: 'senza_scadenza', motivo: 'RICEVUTA_NON_VALIDA' });
+        assert.equal(manifest(tampered.folder).ricevuta, undefined);
+        const tamperedCopies = copies(tampered.folder);
+
+        const aged = { ...ricevuta, chiusa: ricevuta.chiusa - 24 * 3600 - 60, scadenza: ricevuta.scadenza - 24 * 3600 - 60 };
+        rewrite(closed.folder, { ...manifest(closed.folder), ricevuta: aged });
+        rewrite(tampered.folder, { ...manifest(tampered.folder), ricevuta: { ...aged, visitId: tampered.visitId, revisione: 0 } });
+        assert.deepEqual(await f.send('mediflow_deposita_visita', { visitId: closed.visitId }), { error: 'COPIE_LOCALI_RIMOSSE' });
+        assert.deepEqual(copies(closed.folder), []);
+        const residual = manifest(closed.folder);
+        assert.deepEqual(residual.ricevuta, aged);
+        for (const field of ['cf', 'pdf', 'dossier', 'avvisi', 'cf_origine']) assert.equal(field in residual, false, field);
+        assert.doesNotMatch(fs.readFileSync(path.join(closed.folder, 'manifest.json'), 'utf8'), new RegExp(cf));
+        assert.deepEqual(copies(tampered.folder), tamperedCopies);
+        assert.equal(manifest(tampered.folder).cf, cf);
+        assert.deepEqual(await f.send('mediflow_acquisisci_visita', { dettato: `Visita sintetica. CF paziente ${cf}. Controllo con ricevuta.` }),
+            { visitId: closed.visitId, stato: 'depositata, copie locali rimosse' });
+    } finally {
+        await f.dispose();
+    }
 });
