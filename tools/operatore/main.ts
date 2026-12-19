@@ -34,7 +34,7 @@ async function main(argv: string[]): Promise<number> {
         cartella: { type: 'string' }, estrazione: { type: 'string' }, ricevuta: { type: 'string' },
         'senza-creare': { type: 'boolean' }, 'senza-applicare': { type: 'boolean' }, aiuto: { type: 'boolean', short: 'h' },
     } });
-    const comando = positionals[0];
+    const [comando = ''] = positionals;
     if (!comando || values.aiuto) { process.stdout.write(USO); return comando ? 0 : 2; }
     const riferimentoUnico = z.tuple([riferimento]).transform(([rif]) => rif);
     const opzioni = z.object({ comando: comandoOperatore,
