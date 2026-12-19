@@ -22,7 +22,7 @@ export const identita = z.strictObject({
 }).refine(p => birthDateMatchesTaxCode(p.cf, p.nascita)
     && p.cf.startsWith(tripla(p.cognome, false) + tripla(p.nome, true)));
 
-const schema = identita.safeExtend({ fonti: z.array(fonte).min(1).max(8) });
+export const schema = identita.safeExtend({ fonti: z.array(fonte).min(1).max(8) });
 
 export function trovaPersona(elenco: Patient[], p: z.output<typeof identita>) {
     const stessaPersona = (r: Patient) => r.firstName.toUpperCase() === p.nome.toUpperCase()
@@ -35,10 +35,14 @@ export function trovaPersona(elenco: Patient[], p: z.output<typeof identita>) {
     return r;
 }
 
-export function leggiAnagrafica(input: unknown, conCredenziali: boolean) {
-    const risultato = conCredenziali ? z.strictObject({ segreto: z.string().min(1).max(256), paziente: schema }).safeParse(input)
+export const impronta = z.string().regex(/^[a-f0-9]{64}$/u);
+export const documentiRichiesti = identita.safeExtend({ sha256: z.array(impronta).min(1).max(200) });
+
+export function leggiRichiesta<T extends z.ZodType>(schema: T, input: unknown, conCredenziali: boolean, dossier = false) {
+    const accesso = z.strictObject({ segreto: z.string().min(1).max(256), paziente: schema });
+    const risultato = conCredenziali ? (dossier ? accesso.extend({ pin: z.string().regex(/^\d{4,12}$/u) }) : accesso).safeParse(input)
         : schema.transform(paziente => ({ paziente, segreto: undefined })).safeParse(input);
-    if (!risultato.success) throw new Error('Controlla anagrafica e fonti. Con --credenziali-stdin indica solo segreto e paziente, senza PIN di conferma.');
+    if (!risultato.success) throw new Error('Controlla identità e dati della richiesta. Con --credenziali-stdin il PIN di conferma serve solo per dossier.');
     return risultato.data;
 }
 
