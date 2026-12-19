@@ -1038,3 +1038,85 @@ test('WUL-888: a family heading at the bottom of a page qualifies a lab result o
     assert.equal(declared.values.preparedCheck, 'verified', 'dichiarato familiare: nessun conflitto');
     assert.equal(preparedFactEligible(declared, codes), false);
 });
+
+test('WUL-1039: ECG e radiografia conservano la categoria nella verifica della prestazione', () => {
+    for (const [serviceName, category, wrong] of [
+        ['ECG a riposo', 'procedure', 'imaging'],
+        ['Elettrocardiogramma basale', 'procedure', 'imaging'],
+        ['RX torace', 'imaging', 'procedure'],
+    ]) {
+        const quote = 'Si richiede ' + serviceName;
+        const fact = only(preparedOn(quote, [{ kind: 'service_prescription', quote, values: { serviceName, category } }]));
+        assert.equal(fact.values.preparedCheck, 'verified', serviceName);
+        const altered = { ...fact, values: { ...fact.values, category: wrong } };
+        assert.equal(recheckPreparedWrittenFields(altered, quote, splitDossierUnits(quote, null).units)
+            .values.preparedCheck, 'value_missing', serviceName);
+    }
+});
+
+test('WUL-1039: il quesito sulla riga seguente appartiene alla sola seconda prescrizione', () => {
+    const first = 'Si richiede ecografia addome completo';
+    const second = 'Si richiede ecografia tiroidea bilaterale';
+    const clinicalQuestion = 'nodulo tiroideo palpabile';
+    const body = [first, second, 'Quesito: ' + clinicalQuestion].join('\n');
+    const [a, b] = preparedOn(body, [first, second].map(quote => ({ kind: 'service_prescription', quote,
+        values: { serviceName: quote.slice(12), clinicalQuestion, category: 'imaging' } })));
+    assert.ok(a && b);
+    assert.equal(b.values.clinicalQuestion, clinicalQuestion);
+    assert.equal(a.values.clinicalQuestion, undefined);
+    assert.match(a.values.preparedNotes ?? '', /Quesito/u);
+    assert.equal(recheckPreparedWrittenFields({ ...a, values: { ...a.values, clinicalQuestion } }, body,
+        splitDossierUnits(body, null).units).values.preparedCheck, 'value_missing');
+});
+
+const aids = 'Carrozzina manuale 2 pezzi; Deambulatore pieghevole 4 pezzi';
+const invalidity = 'Invalidità civile 80%, indennità di accompagnamento non riconosciuta';
+const matrix: [PreparedFactInput, Record<string, string>][] = [
+    [{ kind: 'prosthetic', quote: aids, values: { description: 'Carrozzina manuale 2 pezzi', category: 'standard' } }, { description: 'Carrozzina manuale 4 pezzi' }],
+    [{ kind: 'prosthetic', quote: aids, values: { description: 'Deambulatore pieghevole 4 pezzi', category: 'standard' } }, { category: 'oxygen' }],
+    [{ kind: 'prosthetic', quote: aids, values: { description: 'Carrozzina manuale 2 pezzi' } }, { status: 'delivered' }],
+    [{ kind: 'service_prescription', quote: 'Si prescrive ecografia addome completo', values: { serviceName: 'ecografia addome completo', category: 'imaging' } }, { category: 'lab' }],
+    [{ kind: 'invalidity', values: { text: invalidity, percentage: '80' } }, { allowance: 'riconosciuta' }],
+    [{ kind: 'reported_scale', quote: 'Scala Barthel 60/100', values: { scaleName: 'Barthel', scaleTotal: '60', scaleMax: '100' } }, { scaleTotal: '70' }],
+];
+for (const [item, change] of matrix) {
+    const body = item.quote ?? item.values.text;
+    assert.ok(body);
+    const pages = splitDossierUnits(body, null).units;
+    const label = item.kind + JSON.stringify(change);
+    test('WUL-1039: rivalidazione ' + label, () => {
+        const fact = only(preparedOn(body, [item]));
+        assert.equal(fact.values.preparedCheck, 'verified');
+        assert.equal(recheckPreparedWrittenFields(fact, body, pages), fact);
+        for (const preparedCheck of ['verified', 'approximate']) {
+            const saved = { ...fact, values: { ...fact.values, ...change, preparedCheck } };
+            assert.equal(recheckPreparedWrittenFields(saved, body, pages).values.preparedCheck, 'value_missing');
+        }
+    });
+    test('WUL-1039: preparazione ' + label, () => {
+        const fact = only(preparedOn(body, [{ ...item, values: { ...item.values, ...change } }]));
+        assert.equal(fact.values.preparedCheck, 'value_missing');
+        assert.equal(preparedFactEligible(fact, new Set()), false);
+    });
+}
+
+test('WUL-1039: indennità esplicita, negata o assente dal verbale', () => {
+    const check = (phrase: string, allowance: string) => only(preparedOn(phrase, [
+        { kind: 'invalidity', values: { text: phrase, allowance } },
+    ])).values.preparedCheck;
+    const denial = 'Non è riconosciuta indennità di accompagnamento.';
+    assert.equal(check(denial, 'non riconosciuta'), 'verified');
+    assert.equal(check(denial, 'riconosciuta'), 'value_missing');
+    assert.equal(check('Indennità di accompagnamento riconosciuta.', 'riconosciuta'), 'verified');
+    assert.equal(check('Invalidità civile riconosciuta nella misura del 70%.', 'riconosciuta'), 'value_missing');
+});
+
+test('WUL-1039: le date di sessione ammettono la data del documento e quella locale', () => {
+    const quote = 'Si richiede visita di controllo il 15/10/2026';
+    const fact = only(preparedOn(quote, [{ kind: 'service_prescription', quote, values: { serviceName: 'visita di controllo', category: 'visit' } }]));
+    const check = (prescribedAt: string) => recheckPreparedWrittenFields({ ...fact, values: { ...fact.values, prescribedAt } },
+        quote, splitDossierUnits(quote, null).units, '2026-10-20').values.preparedCheck;
+    assert.equal(check('2026-10-20'), 'verified');
+    assert.equal(check('2026-10-15'), 'verified');
+    assert.equal(check('2026-10-16'), 'value_missing');
+});

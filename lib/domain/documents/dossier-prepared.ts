@@ -2,7 +2,8 @@ import { parseClinicalDate } from '../../clinical-date';
 import { patientDisplayName } from '../../patient-identity';
 import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
-import { catalogObservationCode, SOURCE_DOUBT } from './dossier-sections';
+import { inferServicePrescriptionCategory } from '../../prescription-domain';
+import { catalogObservationCode, prostheticStatusOf, SOURCE_DOUBT } from './dossier-sections';
 import { writtenIsoDates } from './dossier-explicit-date';
 import { anchorTabularQuote } from './dossier-tabular-quote';
 import { identityName, normalizeDosage, sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
@@ -156,15 +157,11 @@ export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-
 export function preparedPatientKey(patient: PreparedPatient | null, text: string | null): string | null {
     if (!patient || !text) return null;
     const written = words(text);
-    const inText = (value: string | undefined) => {
-        const wanted = words(value);
-        return wanted.length > 0 && contiguous(written, wanted) >= 0;
-    };
-    if (patient.taxCode && isValidItalianTaxCodeChecksum(patient.taxCode)) {
-        if (new RegExp(`(?:^|[^A-Z0-9])${patient.taxCode}(?:[^A-Z0-9]|$)`, 'u').test(text.toUpperCase())) return `cf:${patient.taxCode}`;
-    }
+    const inText = (wanted: string[]) => wanted.length > 0 && contiguous(written, wanted) >= 0;
+    if (patient.taxCode && isValidItalianTaxCodeChecksum(patient.taxCode)
+        && new RegExp(`(?:^|[^A-Z0-9])${patient.taxCode}(?:[^A-Z0-9]|$)`, 'u').test(text.toUpperCase())) return `cf:${patient.taxCode}`;
     const name = [patient.lastName, patient.firstName].map((part) => (part ?? '').toLocaleLowerCase('it-IT').replace(/\s+/gu, ' ').trim());
-    if (name[0] && name[1] && inText(patient.lastName) && inText(patient.firstName)) return `nome:${name[0]}|${name[1]}|${patient.birthDate ?? ''}`;
+    if (name.map(words).every(inText)) return `nome:${name[0]}|${name[1]}|${patient.birthDate ?? ''}`;
     return null;
 }
 
@@ -203,13 +200,8 @@ export function anchorPreparedQuote(text: string, units: readonly DossierUnit[],
     for (const unit of units) {
         const tokens = preparedTokens(unitText(text, unit));
         for (let start = 0; start + wanted.length <= tokens.length; start += 1) {
-            let differences = 0; let ok = true;
-            for (let k = 0; k < wanted.length && ok; k += 1) {
-                const doc = tokens[start + k].text;
-                if (doc === wanted[k]) continue;
-                if (withinOneEdit(doc, wanted[k])) differences += 1; else ok = false;
-            }
-            if (!ok || differences > allowed) continue;
+            const differences = quoteDifferences(tokens, start, wanted);
+            if (differences > allowed) continue;
             if (!best || differences < best.differences) best = { unit, from: start, tokens, differences };
             if (differences === 0) break;
         }
@@ -231,7 +223,12 @@ const isNumber = (word: string) => /^[0-9]/u.test(word);
 const FOREIGN_DIGITS = /[^\P{N}0-9]/u;
 const DOSAGE_NOT_STATED = 'non indicata nel documento';
 const VERIFIED_CHECKS = new Set<string | undefined>(['verified', 'approximate']);
-const RECHECKED_KINDS = new Set<DossierFactKind>(['therapy', 'observation', 'service_prescription']);
+const AID_CATEGORY = new Map(Object.entries({ oxygen: /ossigen/iu, repair: /riparaz/iu, replacement: /sostituz/iu, trial: /\bprova\b/iu }));
+const DENIED = /indennit[àa] di accompagnamento\s*:?\s*(?:negata|non riconosciuta)|(?:negata|non (?:è )?riconosciuta) (?:l['’])?indennit[àa] di accompagnamento/iu;
+const ALLOWANCE = new Map([
+    ['riconosciuta', /indennit[àa] di accompagnamento\s*:?\s*(?:riconosciuta|concessa)|(?:^|[.,;:]\s*)riconosciuta (?:l['’])?indennit[àa] di accompagnamento/iu],
+    ['negata o non riconosciuta', DENIED], ['non riconosciuta', DENIED], ['negata', DENIED],
+]);
 const VALUE_PREFIX = /^[ \t|:*]*(?:(?:pari a|di)[ \t]+)?((?:[<>]=?|[≤≥=])?[ \t]*[+−-]?[ \t]*)$/iu;
 const BOUND = String.raw`-?\d+(?:[.,]\d+)?`;
 const REFERENCE_RANGE = new RegExp(
@@ -290,6 +287,8 @@ export function dossierObservationFieldsWritten(values: Readonly<Record<string, 
 function servicePrescriptionWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
     const priorities = [...quoted.matchAll(PRIORITY)];
     if (!priorities.length && values.priority) return false;
+    const service = values.serviceName ?? '';
+    if (![undefined, '', 'other', inferServicePrescriptionCategory(service)].includes(values.category)) return false;
     if (priorities.some(match => match[1].toUpperCase() !== values.priority
         || ALTERNATIVE_PRIORITY.test(quoted.slice(match.index + match[0].length)))) return false;
     const tokens = preparedTokens(quoted);
@@ -300,7 +299,7 @@ function servicePrescriptionWritten(values: Readonly<Record<string, string>>, qu
         return wanted.length && end >= 0
             && sameClinicalText(item, quoted.slice(tokens[end - wanted.length].start, tokens[end - 1].end)) ? end : -1;
     };
-    if (endOfItem(values.serviceName) < 0) return false;
+    if (endOfItem(service) < 0) return false;
     let from = 0;
     for (const item of dossierServiceItems(values.items)) {
         from = endOfItem(item, from);
@@ -309,25 +308,42 @@ function servicePrescriptionWritten(values: Readonly<Record<string, string>>, qu
     return true;
 }
 
-function writtenFieldsMatch(kind: DossierFactKind, values: Readonly<Record<string, string>>, body: string, start: number, end: number): boolean {
-    switch (kind) {
-        case 'therapy': return therapyDosageWritten(values, body.slice(start, end));
-        case 'observation': return dossierObservationFieldsWritten(values, body, start, end);
-        case 'service_prescription': return servicePrescriptionWritten(values, body.slice(start, end));
-        default: return true;
-    }
+function proposedPassage(field: string, body: string, start: number, end: number, service: string) {
+    if (field === 'temporality') return clinicalSentencesAround(body, start, end);
+    const quote = body.slice(start, end);
+    if (field !== 'clinicalQuestion') return quote;
+    const adjacent = /^[. ;\t]*(?:\r?\n)?[ \t]*quesito(?: diagnostico)?\s*[:=-][^\n;]*/iu.exec(body.slice(end))?.[0] ?? '';
+    const rows = (quote + adjacent).split(/\n(?![ \t]*quesito\b)|[.;]\s*(?=si (?:richiede|prescrive)|prestazione richiesta)/iu);
+    return rows.find(row => contiguous(words(row), words(service)) >= 0) ?? '';
 }
 
-export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[]): DossierFact {
+export function recheckPreparedWrittenFields(fact: DossierFact, text: string | null, units: readonly DossierUnit[], date?: string | null): DossierFact {
     const { values, evidence, kind, origin } = fact;
-    if (origin !== 'prepared' || !RECHECKED_KINDS.has(kind)
-        || !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
+    if (origin !== 'prepared' || !VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
-        if (evidence.end <= body.length && writtenFieldsMatch(kind, values, body, evidence.start, evidence.end)) return fact;
+        const { start, end } = evidence;
+        const tokens = preparedTokens(body.slice(start, end));
+        const context = contextAcrossPage(kind, values, text, units, unit, start, end);
+        const temporality = values.temporality?.replace(/;? ?indicata in corso dal documento, non recente$/u, '') ?? '';
+        const fields = verifyPreparedFields(kind, { ...values, temporality }, tokens.map(token => token.text), { body, start, end, date, context });
+        const narrative = words(values.text);
+        if (NARRATIVE.has(kind) && (tokens.length !== narrative.length || quoteDifferences(tokens, 0, narrative) > Math.max(1, Math.floor(narrative.length / 6)))) fields.check = 'value_missing';
+        if (end <= body.length && fields.check === 'ok' && !fields.drop.length) return fact;
     }
     return { ...fact, values: { ...values, preparedCheck: text === null ? 'no_text' : 'value_missing' } };
+}
+
+function quoteDifferences(tokens: readonly Token[], start: number, wanted: readonly string[]) {
+    let differences = 0;
+    for (const [index, word] of wanted.entries()) {
+        const actual = tokens[start + index]?.text;
+        if (actual === word) continue;
+        if (!actual || !withinOneEdit(actual, word)) return Infinity;
+        differences += 1;
+    }
+    return differences;
 }
 
 function contiguous(passage: readonly string[], wanted: readonly string[], from = 0): number {
@@ -342,17 +358,26 @@ function inOrder(passage: readonly string[], wanted: readonly string[]): number 
     if (!long.length) return contiguous(passage, wanted);
     for (let start = 0; start < passage.length; start += 1) {
         if (passage[start] !== long[0]) continue;
-        let at = start + 1; let k = 1;
-        const limit = start + long.length * 3 + 2;
-        while (k < long.length && at < passage.length && at < limit) { if (passage[at] === long[k]) k += 1; at += 1; }
-        if (k === long.length) return at;
+        let at = start;
+        if (long.every(word => (at = passage.indexOf(word, at) + 1) > 0) && at <= start + long.length * 3 + 2) return at;
     }
     return -1;
 }
 
-function allNameWords(passage: readonly string[], wanted: readonly string[]): boolean {
-    const long = wanted.filter((word) => !isNumber(word) && word.length >= 4);
-    return long.length > 0 ? long.every((word) => passage.includes(word)) : wanted.every((word) => passage.includes(word));
+function aidWritten(values: Readonly<Record<string, string>>, quote: string) {
+    const { category = 'standard', status = 'prescribed' } = values;
+    return quote.split(/[;\n]|,(?!\d)|\s+e\s+/iu).some(item => {
+        const passage = words(item);
+        const name = words(values.description);
+        const numbers = name.filter(isNumber);
+        const printed = passage.filter(isNumber);
+        const prefix = isNumber(passage[0] ?? '') && numbers.sort().join('|') === printed.sort().join('|');
+        return name.length > 0 && name.every(word => passage.includes(word)) && contiguous(passage, words(values.isoCode)) >= 0
+            && (!numbers.length || contiguous(passage, name) >= 0 || prefix)
+            && !/\b(?:non|mai)\s+(?:ancora\s+)?(?:consegnat|fornit|collaudat|autorizzat|prescri)/iu.test(item)
+            && status === (prostheticStatusOf(item) || 'prescribed')
+            && (['standard', 'other'].includes(category) || AID_CATEGORY.get(category)?.test(item));
+    });
 }
 
 function firstNumbersAfter(passage: readonly string[], from: number, wanted: readonly string[]): number {
@@ -372,37 +397,50 @@ export interface PreparedFieldCheck { check: 'ok' | 'value_missing' | 'status_co
  * il soggetto del fatto (farmaco, esame, scala, diagnosi) e poi i suoi valori, nell'ordine
  * in cui il documento li scrive. Un valore preso da una riga vicina non passa.
  */
-export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Record<string, string>>, passage: readonly string[], source?: { body: string; start: number; end: number; context: ClinicalContext }): PreparedFieldCheck {
+export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Record<string, string>>, passage: readonly string[], source?: { body: string; start: number; end: number; context?: ClinicalContext | undefined; date?: string | null | undefined }): PreparedFieldCheck {
     const out: PreparedFieldCheck = { check: 'ok', negated: false, notes: [], drop: [] };
     const fail = (check: PreparedFieldCheck['check']) => ({ ...out, check });
-    const foreign = Object.entries(values).some(([field, value]) => ['dosage', 'value', 'scaleTotal', 'scaleMax', 'percentage'].includes(field) && FOREIGN_DIGITS.test(value));
-    if (foreign) return fail('value_missing');
-    let subjectAt = -1;
-    let drugEnd = 0;
+    if (['dosage', 'value', 'scaleTotal', 'scaleMax', 'percentage'].some(field => FOREIGN_DIGITS.test(values[field] ?? ''))) return fail('value_missing');
+    const { body = passage.join(' '), start: quoteStart = 0, end: quoteEnd = body.length } = source ?? {};
+    const quote = body.slice(quoteStart, quoteEnd);
+    const context = source?.context ?? clinicalFactContext(kind, values, body, quoteStart, quoteEnd);
+    for (const field of ['temporality', 'clinicalQuestion', 'text'] as const) {
+        const value = values[field];
+        if (!value || (field === 'text' && kind !== 'reported_scale')) continue;
+        if (contiguous(words(proposedPassage(field, body, quoteStart, quoteEnd, values.serviceName ?? '')), words(value)) >= 0) continue;
+        out.notes.push(`${PROPOSED_TEXT_LABELS[field]} proposto, non scritto nel documento: ${value}.`);
+        out.drop.push(field);
+    }
     switch (kind) {
         case 'therapy': {
             const drug = words(values.drugName);
             const end = contiguous(passage, drug);
-            if (!drug.length || end < 0) return fail('value_missing');
-            subjectAt = end - drug.length;
-            drugEnd = end;
-            if (firstNumbersAfter(passage, end, words(values.dosage).filter(isNumber)) < 0) return fail('value_missing');
+            if (end < 1) return fail('value_missing');
+            const subjectAt = end - drug.length;
+            const tokens = clinicalTokens(quote);
+            const { after } = clinicalSentence(body, quoteStart + tokens[subjectAt]!.start, quoteStart + tokens[end - 1]!.end);
+            const numbers = words(values.dosage).filter(isNumber);
+            if (firstNumbersAfter(passage, end, numbers) < 0 || firstNumbersAfter(words(after), 0, numbers) < 0) return fail('value_missing');
+            if (values.status === 'active' && context.suspended) return fail('status_conflict');
+            if (values.status === 'suspended' && !context.suspended) return fail('value_missing');
+            if (source && !therapyDosageWritten(values, quote)) return fail('value_missing');
             const principle = words(values.activePrinciple);
-            if (principle.length && contiguous(drug, principle) < 0) {
+            if (contiguous(drug, principle) < 0) {
                 const near = contiguous(passage.slice(Math.max(0, subjectAt - 6), end + 6), principle) >= 0;
                 if (!near) { out.notes.push(`Principio attivo proposto, non scritto nel documento accanto al farmaco: ${values.activePrinciple}.`); out.drop.push('activePrinciple'); }
             }
             break;
         }
         case 'observation': {
+            if (source && !dossierObservationFieldsWritten(values, body, quoteStart, quoteEnd)) return fail('value_missing');
             const display = words(values.display);
             const end = contiguous(passage, display);
-            if (!display.length || end < 0) return fail('value_missing');
+            if (end < 1) return fail('value_missing');
             const value = words(values.value);
             const valueEnd = value.some(isNumber) ? firstNumbersAfter(passage, end, value.filter(isNumber)) : contiguous(passage.slice(0, end + 4), value, end);
             if (valueEnd < 0) return fail('value_missing');
             const unit = words(values.unit);
-            if (unit.length && contiguous(passage.slice(0, valueEnd + unit.length + 2), unit, valueEnd) < 0) return fail('value_missing');
+            if (contiguous(passage.slice(0, valueEnd + unit.length + 2), unit, valueEnd) < 0) return fail('value_missing');
             break;
         }
         case 'reported_scale': {
@@ -412,40 +450,30 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
             if (firstNumbersAfter(passage, scale, numbers) < 0) return fail('value_missing');
             break;
         }
-        case 'diagnosis': {
-            const code = words(values.code);
-            const codeEnd = contiguous(passage, code);
-            const description = inOrder(passage, words(values.description));
-            if (codeEnd < 0 || description < 0) return fail('value_missing');
-            break;
-        }
+        case 'diagnosis':
         case 'exemption':
-            if (contiguous(passage, words(values.code)) < 0) return fail('value_missing');
+            if (contiguous(passage, words(values.code)) < 0 || inOrder(passage, words(values.description)) < 0) return fail('value_missing');
             break;
         case 'service_prescription':
-        case 'prosthetic': {
-            const [name, code] = kind === 'prosthetic' ? ['description', 'isoCode'] : ['serviceName', 'requestReference'];
-            if (!allNameWords(passage, words(values[name])) || contiguous(passage, words(values[code])) < 0
-                || words(values[name]).filter(isNumber).some((number) => !passage.includes(number))) return fail('value_missing');
+            if (!servicePrescriptionWritten(values, quote) || contiguous(passage, words(values.requestReference)) < 0) return fail('value_missing');
             break;
-        }
-        default:
+        case 'prosthetic':
+            if (!aidWritten(values, quote)) return fail('value_missing');
             break;
+        case 'anamnesis':
+            if (values.subject !== 'familiare' && passage.some(word => legacyPreparedFamily.test(word))) return fail('subject_conflict');
+            break;
+        case 'assessment': case 'care_context': case 'document_entry': case 'imaging_report': break;
+        case 'invalidity':
+            if (values.percentage && !percentageWritten(values.percentage, quote)) return fail('value_missing');
+            if (values.allowance && !ALLOWANCE.get(values.allowance)?.test(quote)) return fail('value_missing');
+    }
+    if (source?.date !== undefined) {
+        const dates = writtenIsoDates(clinicalSentencesAround(body, quoteStart, quoteEnd));
+        const missing = ['date', 'observedAt', 'prescribedAt', 'endDate'].map(field => values[field]).filter(value => value && value !== source.date && !dates.has(value));
+        if (missing.length) { out.notes.push(`Data proposta, non scritta nel passo: ${missing.join(', ')}.`); return fail('value_missing'); }
     }
     if (!structuredContextApplies(kind)) return out;
-    const body = source?.body ?? passage.join(' ');
-    const quoteStart = source?.start ?? 0;
-    const quoteEnd = source?.end ?? body.length;
-    const context = source?.context ?? clinicalFactContext(kind, values, body, quoteStart, quoteEnd);
-    if (kind === 'therapy') {
-        const tokens = clinicalTokens(body.slice(quoteStart, quoteEnd));
-        const start = quoteStart + tokens[subjectAt].start;
-        const end = quoteStart + tokens[drugEnd - 1].end;
-        const { after } = clinicalSentence(body, start, end);
-        if (firstNumbersAfter(words(after), 0, words(values.dosage).filter(isNumber)) < 0) return fail('value_missing');
-        if (values.status === 'active' && context.suspended) return fail('status_conflict');
-        if (values.status === 'suspended' && !context.suspended) return fail('value_missing');
-    }
     if (values.subject !== 'familiare' && context.family) return fail('subject_conflict');
     out.negated = context.negated;
     return out;
@@ -463,10 +491,8 @@ function contextAcrossPage(kind: DossierFactKind, values: Readonly<Record<string
     return clinicalFactContext(kind, values, tail + page, start + shift, end + shift);
 }
 
-function sentenceBefore(text: string, units: readonly DossierUnit[], evidence: DossierEvidence): string[] {
-    const unit = units.find((candidate) => candidate.index === evidence.unit);
-    if (!unit) return [];
-    const head = unitText(text, unit).slice(0, evidence.start);
+function sentenceBefore(body: string, start: number): string[] {
+    const head = body.slice(0, start);
     const boundary = Math.max(head.lastIndexOf('\n'), ...[...head.matchAll(/[.;!?](?=\s)/gu)].map((match) => match.index!));
     return words(head.slice(boundary + 1));
 }
@@ -582,63 +608,36 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         let check: PreparedCheck;
         let negated = false;
         if (text === null || !units.length) check = 'no_text';
-        else if (NARRATIVE.has(item.kind)) {
-            values.title = NARRATIVE_TITLES[item.kind] ?? values.title ?? '';
-            const textAnchor = values.text ? anchorPreparedQuote(text, units, values.text) : null;
-            const passage = textAnchor && textAnchor.words.length === preparedTokens(values.text).length ? textAnchor : null;
-            const quoted = item.quote ? anchorPreparedQuote(text, units, item.quote) : null;
-            evidence = passage?.evidence ?? quoted?.evidence ?? null;
-            check = passage ? (passage.match === 'exact' ? 'verified' : 'approximate') : 'paraphrase';
-            if (passage && item.kind === 'invalidity' && values.percentage && !percentageWritten(values.percentage, passage.evidence.excerpt)) check = 'value_missing';
-            if (passage && item.kind === 'anamnesis' && values.subject !== 'familiare'
-                && passage.words.some((word) => legacyPreparedFamily.test(word))) check = 'subject_conflict';
-        } else if (!item.quote) check = 'no_quote';
-        else if (!quoteLongEnough(item.quote)) check = 'short_quote';
         else {
-            const anchor = anchorPreparedQuote(text, units, item.quote);
-            if (!anchor) check = 'not_found';
+            const narrative = NARRATIVE.has(item.kind);
+            if (narrative) values.title = NARRATIVE_TITLES[item.kind]!;
+            const quote = narrative ? values.text : item.quote;
+            const anchor = anchorPreparedQuote(text, units, quote ?? '');
+            if (narrative && anchor?.words.length !== words(quote).length) {
+                evidence = anchorPreparedQuote(text, units, item.quote ?? '')?.evidence ?? null;
+                check = 'paraphrase';
+            } else if (!anchor) check = !quote ? 'no_quote' : quoteLongEnough(quote) ? 'not_found' : 'short_quote';
             else {
                 evidence = anchor.evidence;
-                const { start, end, unit: unitIndex } = anchor.evidence;
-                const unit = units.find((candidate) => candidate.index === unitIndex)!;
+                const { start, end } = evidence;
+                const unit = units.find(candidate => candidate.index === anchor.evidence.unit)!;
                 const body = unitText(text, unit);
                 const context = structuredContextApplies(item.kind) ? contextAcrossPage(item.kind, values, text, units, unit, start, end) : undefined;
-                const fields = verifyPreparedFields(item.kind, values, anchor.words, context && { body, start, end, context });
-                negated = context?.negated ?? sentenceBefore(text, units, evidence).some((word) => legacyPreparedNegation.has(word));
+                const fields = verifyPreparedFields(item.kind, values, anchor.words, { body, start, end, context, date });
+                negated = !narrative && (context?.negated ?? sentenceBefore(body, start).some((word) => legacyPreparedNegation.has(word)));
                 if (context) {
                     const declaredSuspension = item.kind === 'therapy' && isHistoricalTherapy(item.values.status);
                     if (context.suspended && declaredSuspension) values.documentedSuspension = 'true';
                     const review = contextReview(context, declaredSuspension);
                     if (review) values.contextReview = review;
                 }
+                if (item.kind === 'diagnosis' && !declaresDoubt(values.certainty) && SOURCE_DOUBT.test(clinicalSentencesAround(body, start, end))) {
+                    values.certainty = 'incerta';
+                    factNotes.push('Il documento esprime un dubbio su questa diagnosi.');
+                }
                 for (const field of fields.drop) delete values[field];
                 factNotes.push(...fields.notes);
                 check = fields.check === 'ok' ? (anchor.match === 'exact' ? 'verified' : 'approximate') : fields.check;
-                if (fields.check === 'ok' && !writtenFieldsMatch(item.kind, values, body, start, end)) check = 'value_missing';
-            }
-        }
-        if (text !== null && evidence) {
-            const { unit: unitIndex, start, end } = evidence;
-            const sourceUnit = units.find((candidate) => candidate.index === unitIndex);
-            const body = sourceUnit ? unitText(text, sourceUnit) : '';
-            const around = clinicalSentencesAround(body, start, end);
-            const writtenDates = writtenIsoDates(around);
-            const unwrittenDates = Object.entries(item.values)
-                .filter(([field, value]) => DATE_FIELDS.has(field) && values[field] === value && value !== date && !writtenDates.has(value));
-            if (unwrittenDates.length && VERIFIED_CHECKS.has(check)) {
-                check = 'value_missing';
-                factNotes.push(`Data proposta, non scritta nel passo: ${unwrittenDates.map(([, value]) => value).join(', ')}.`);
-            }
-            const proposedTexts = item.kind === 'reported_scale' ? ['temporality', 'clinicalQuestion', 'text'] as const : ['temporality', 'clinicalQuestion'] as const;
-            for (const field of proposedTexts) {
-                const value = values[field];
-                if (!value || contiguous(words(field === 'temporality' ? around : body), words(value)) >= 0) continue;
-                factNotes.push(`${PROPOSED_TEXT_LABELS[field]} proposto, non scritto nel documento: ${value}.`);
-                delete values[field];
-            }
-            if (item.kind === 'diagnosis' && !declaresDoubt(values.certainty) && SOURCE_DOUBT.test(around)) {
-                values.certainty = 'incerta';
-                factNotes.push('Il documento esprime un dubbio su questa diagnosi.');
             }
         }
         if (derivedTemporality.length) values.temporality = [values.temporality, ...derivedTemporality].filter(Boolean).join('; ');
@@ -678,7 +677,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         }
         values.preparedCheck = check;
         if (factNotes.length) values.preparedNotes = factNotes.join(' ');
-        if (!(RECHECKED_KINDS.has(item.kind) && check === 'value_missing')
+        if (check !== 'value_missing'
             && codedParser.some((fact) => fact.kind === item.kind && sameIdentity(fact, values))) continue;
         const factId = stableFactId(source.sha256, item.kind === 'therapy' ? { ...item, values } : item, evidence, text, units);
         if (ids.has(factId)) continue;
@@ -707,7 +706,7 @@ function sameSubject(left: DossierFact, right: DossierFact): boolean {
     const field = SUBJECT_FIELD[left.kind];
     if (!field) return false;
     const a = words(left.values[field]).filter((word) => word.length >= 4); const b = words(right.values[field]).filter((word) => word.length >= 4);
-    if (!a.length || !b.length) return false;
+    if (!Math.min(a.length, b.length)) return false;
     return a.every((word) => b.includes(word)) || b.every((word) => a.includes(word));
 }
 
@@ -815,7 +814,7 @@ export function preparedBulkDecisions(input: PreparedBulkInput): PreparedBulkRes
     };
     const first = record.facts.map((fact) => {
         if (fact.decision !== 'pending' || fact.values.proposedCode || OUTSIDE_BULK.has(fact.origin) || heldForPhysician(fact)) return fact;
-        if (fact.origin === 'prepared' && RECHECKED_KINDS.has(fact.kind) && ['value_missing', 'no_text'].includes(fact.values.preparedCheck)) return fact;
+        if (fact.origin === 'prepared' && ['value_missing', 'no_text'].includes(fact.values.preparedCheck)) return fact;
         const assessment = input.assessment(refOf(fact));
         if (assessment?.status === 'already_present') { counts.alreadyPresent += 1; return decide(fact, 'already_present'); }
         if (assessment?.status === 'duplicate_in_dossier') {
@@ -830,14 +829,13 @@ export function preparedBulkDecisions(input: PreparedBulkInput): PreparedBulkRes
         return preparedFactEligible(fact, input.exemptionCodes, input.includeSummaries) ? accept(fact) : fact;
     });
     const written = (fact: DossierFact) => isWrittenOutcome(latestAppliedOutcome(record, fact.factId)?.outcome);
-    const summaryAccepted = first.some((fact) => isPreparedSummary(fact) && fact.decision === 'accepted');
-    const summaryWritten = first.some((fact) => isPreparedSummary(fact) && fact.decision === 'accepted' && written(fact));
+    const summaries = first.filter(fact => isPreparedSummary(fact) && fact.decision === 'accepted');
     const keptPrepared = first.filter((fact) => fact.origin === 'prepared' && KEPT_DECISIONS.has(fact.decision) && !isPreparedSummary(fact));
     const facts = first.map((fact) => {
         if (fact.decision !== 'pending') return fact;
         if (fact.origin === 'parser:document') {
-            if (summaryWritten) return supersede(fact, BULK_NOTE.supersededBySummary);
-            if (!summaryAccepted && !dossierFactBlockers(fact, { exemptionCodes: input.exemptionCodes }).length) {
+            if (summaries.some(written)) return supersede(fact, BULK_NOTE.supersededBySummary);
+            if (!summaries.length && !dossierFactBlockers(fact, { exemptionCodes: input.exemptionCodes }).length) {
                 if (input.assessment(refOf(fact))?.status === 'already_present') { counts.alreadyPresent += 1; return decide(fact, 'already_present'); }
                 return accept(fact);
             }

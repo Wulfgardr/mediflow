@@ -1,3 +1,4 @@
+import { inferServicePrescriptionCategory } from './prescription-domain';
 import { filterServicePrescriptionTherapyCandidates, isServicePrescriptionLikeTherapy } from './prescription-boundary';
 import { stripModelArtifacts } from './model-artifacts';
 import { hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
@@ -1137,20 +1138,6 @@ function normalizeServicePrescriptionItem(value: unknown, parent: { category?: S
         evidence,
         sourceId: normalizeCompactText(record.sourceId, MAX_SMART_IMPORT_REFERENCE_CHARS) || parent.sourceId,
     };
-}
-
-function inferServicePrescriptionCategory(text: string): SmartImportServicePrescriptionCategory {
-    const normalized = text
-        .normalize('NFKD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase();
-    if (/\b(?:emocromo|creatinina|glicemia|hba1c|urine|colesterolo|pcr|proteina c reattiva|prelievo|laboratorio)\b/.test(normalized)) return 'lab';
-    if (/\b(?:ecografia|ecocolordoppler|eco|rx|radiografia|tac|tc|rm|risonanza|ecg|elettrocardiogramma|spirometria)\b/.test(normalized)) return 'imaging';
-    if (/\b(?:fisioterapia|riabilitazione|riabilitativa|fkt)\b/.test(normalized)) return 'rehab';
-    if (/\b(?:screening)\b/.test(normalized)) return 'screening';
-    if (/\b(?:visita|consulto|consulenza|controllo specialistico)\b/.test(normalized)) return 'visit';
-    if (/\b(?:procedura|prestazione)\b/.test(normalized)) return 'procedure';
-    return 'other';
 }
 
 function normalizeServicePrescription(value: unknown): SmartImportServicePrescriptionExtraction | null {
