@@ -9,6 +9,8 @@ import {
     readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview, verifyDossierPrescriptionRowFromBytes,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
+import { dossierBatchProposals } from './dossier-batch-patients';
+import { groupIdentityProposals, newPatientDossierStart, sourceConfirmsBatchIdentity } from './dossier-new-patient-entry';
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
@@ -788,10 +790,10 @@ function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino inizio 01/
     return `%PDF-1.4 sintetico\nLettera di dimissione\nPaziente: Xdemo Zcase codice fiscale ${cf}\nData: 20/10/2026\nDiagnosi: Ipertensione arteriosa essenziale\nTerapia: ${drug}\nIl paziente riferisce dispnea da sforzo da circa due mesi.`;
 }
 
-function preparedFor(entries: Array<{ text: string; cf: string; facts?: unknown[]; complete?: boolean }>): PreparedExtraction {
+function preparedFor(entries: Array<{ text: string; cf: string; birthDate?: string; facts?: unknown[]; complete?: boolean }>): PreparedExtraction {
     const parsed = parsePreparedExtraction(JSON.stringify({ schema: DOSSIER_PREPARED_SCHEMA, preparedAt: '2026-11-03T09:00:00Z', preparedBy: 'test',
         sources: entries.map((entry) => ({ sha256: sha(enc.encode(entry.text)), fileName: 'x.pdf', documentDate: '2026-10-20',
-            patient: { taxCode: entry.cf, lastName: 'Zcase', firstName: 'Xdemo' },
+            patient: { taxCode: entry.cf, lastName: 'Zcase', firstName: 'Xdemo', birthDate: entry.birthDate },
             summary: { title: 'Dimissione', text: 'Ricovero per ipertensione; dispnea da sforzo da due mesi.' },
             coverage: { pages: 1, unreadablePages: [], complete: entry.complete ?? true },
             facts: entry.facts ?? [
@@ -819,6 +821,85 @@ test('a mixed inbox folder groups by the prepared patient, and identity is still
     // Un'estrazione che attribuisce il documento al paziente sbagliato non supera il CF letto da MediFlow.
     const wrong = await buildDossierInventory(ports, [files[0]], { ...live, prepared: preparedFor([{ text: a, cf: CF_B }]) });
     assert.equal(evaluateDraftGroupIdentity(wrong[0], patientsFixture(), 'pb').status, 'discordant');
+});
+
+async function inventoryOfNamesakes() {
+    const a = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData di nascita: 01/01/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase, nato il 10 dicembre 1985\nData referto: 01/01/1980';
+    const fixture = setup([['lotto/a.pdf', a], ['lotto/b.pdf', b]]);
+    const prepared = preparedFor([a, b].map(text => ({ text, cf: '', birthDate: '1980-01-01', facts: [] })));
+    const groups = await buildDossierInventory(fixture.ports, fixture.files, { ...live, prepared });
+    return { ...fixture, groups };
+}
+
+test('omonimi senza CF: la stessa nascita proposta non riunisce due nascite documentate diverse', async () => {
+    const { groups, patients } = await inventoryOfNamesakes();
+    assert.deepEqual(groups.map(group => [group.key, group.sources.map(source => source.fileName)]), [
+        ['nome:zcase|xdemo|1980-01-01', ['a.pdf']], ['nome:zcase|xdemo|1985-12-10', ['b.pdf']],
+    ]);
+    const second = groups[1].sources[0];
+    assert.equal(second.prepared?.patient?.birthDate, '1980-01-01');
+    assert.deepEqual(groups.map(group => group.sources[0].prepared?.groupLabel), ['Zcase Xdemo · 1980-01-01', 'Zcase Xdemo · 1985-12-10']);
+    assert.equal(second.prepared?.patientLabel, 'Zcase Xdemo · 1980-01-01');
+    const birth = groupIdentityProposals(groups[1], second.key).find(proposal => proposal.field === 'birthDate');
+    assert.equal(birth?.excerpt, 'nato il 10 dicembre 1985');
+    const batch = dossierBatchProposals(groups, patients, {});
+    assert.deepEqual(batch.map(row => row.identity.birthDate), ['1980-01-01', '1985-12-10']);
+    assert.deepEqual(newPatientDossierStart(groups, patients), { kind: 'review', reason: 'several_groups' });
+});
+
+test('omonimi senza CF: una conferma del medico acquisisce soltanto il gruppo scelto', async () => {
+    const { ports, patients, attachments, groups } = await inventoryOfNamesakes();
+    for (const group of groups) {
+        assert.equal(dossierGroupDestination(group, patients, undefined), '');
+        assert.equal(evaluateDraftGroupIdentity(group, patients, null).status, 'no_document_cf');
+    }
+    await assert.rejects(acquireDossierGroup(ports, { group: groups[0], patientId: 'pa', confirmed: false, ...live }), /non confermato/u);
+    assert.equal(attachments.size, 0);
+    await acquireDossierGroup(ports, { group: groups[0], patientId: 'pa', confirmed: true, ...live });
+    assert.deepEqual([...attachments.values()].map(({ meta }) => [meta.name, meta.patientId]), [['a.pdf', 'pa']]);
+});
+
+test('senza CF le nascite concordi raggruppano gli originali anche se il JSON non indica la data', async () => {
+    const a = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase, nato il 1/1/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData di nascita: 01.01.1980';
+    const { ports, files } = setup([['lotto/uno/a.pdf', a], ['lotto/due/b.pdf', b]]);
+    const prepared = preparedFor([{ text: a, cf: '', birthDate: '1980-01-01' }, { text: b, cf: 'CF_TEST_00000008' }]);
+    const groups = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.deepEqual(groups.map(group => [group.key, group.sources.length]), [['nome:zcase|xdemo|1980-01-01', 2]]);
+});
+
+test('omonimi senza CF: se la nascita è solo proposta, ogni originale resta da confermare a parte', async () => {
+    const a = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData referto: 01/01/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData visita: 01/01/1980';
+    const { ports, files } = setup([['lotto/a.pdf', a], ['lotto/b.pdf', b]]);
+    const prepared = preparedFor([a, b].map(text => ({ text, cf: '', birthDate: '1980-01-01', facts: [] })));
+    const groups = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.deepEqual(groups.map(group => group.sources.map(source => source.fileName)), [['a.pdf'], ['b.pdf']]);
+    for (const group of groups) {
+        assert.equal(group.sources[0].prepared?.groupLabel, 'Zcase Xdemo');
+        const birth = groupIdentityProposals(group, group.sources[0].key).find(proposal => proposal.field === 'birthDate');
+        assert.equal(birth?.excerpt, 'Dall’estrazione preparata: 1980-01-01');
+    }
+});
+
+test('il CF scritto prevale sulla nascita proposta e il CF del solo JSON non conferma il paziente', async () => {
+    const a = letterText(CF_A) + '\nData di nascita: 01/01/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData di nascita: 01/01/1980';
+    const { ports, files, patients } = setup([['lotto/a.pdf', a], ['lotto/b.pdf', b]]);
+    const prepared = preparedFor([a, b].map(text => ({ text, cf: CF_A, birthDate: '1985-12-10', facts: [] })));
+    const [coded, named] = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.equal(coded.key, `cf:${CF_A}`);
+    assert.equal(dossierGroupDestination(coded, patients, undefined), 'pa');
+    assert.equal(evaluateDraftGroupIdentity(coded, patients, 'pb').status, 'discordant');
+    assert.equal(named.key, 'nome:zcase|xdemo|1980-01-01');
+    assert.equal(named.sources[0].prepared?.groupLabel, 'Zcase Xdemo · 1980-01-01');
+    assert.equal(dossierGroupDestination(named, patients, undefined), '');
+    const [documented, proposed] = dossierBatchProposals([coded, named], [], {});
+    assert.deepEqual(documented.identity, { taxCode: CF_A, lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' });
+    assert.deepEqual(proposed.identity, documented.identity);
+    assert.equal(sourceConfirmsBatchIdentity(documented.source, documented.identity), true);
+    assert.equal(sourceConfirmsBatchIdentity(proposed.source, proposed.identity), false);
 });
 
 test('a prepared patient that the document does not name does not group the source', async () => {

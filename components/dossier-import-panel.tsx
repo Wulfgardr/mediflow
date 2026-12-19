@@ -146,9 +146,9 @@ const ORIGIN_LABEL: Record<DossierFact['origin'], string> = {
 };
 
 function groupTitle(key: string, sources: DossierDraftGroup['sources']): string {
-    if (key.startsWith('cf:') || key.startsWith('nome:')) return `Paziente secondo l’estrazione preparata: ${sources.find((source) => source.prepared?.patientLabel)?.prepared?.patientLabel ?? key}`;
+    if (key.startsWith('cf:')) return `Paziente secondo l’estrazione preparata: ${sources[0]?.prepared?.patientLabel ?? key}`;
     if (key.startsWith('separato:')) return 'Originale separato';
-    return `Cartella ${key === '.' ? 'principale' : key}`;
+    return sources[0]?.prepared?.groupLabel ?? `Cartella ${key === '.' ? 'principale' : key}`;
 }
 
 function patientLabel(patient: DossierPatient): string {

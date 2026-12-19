@@ -5,6 +5,7 @@ import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { inferServicePrescriptionCategory } from '../../prescription-domain';
 import { catalogObservationCode, prostheticStatusOf } from './dossier-sections';
 import { writtenIsoDates } from './dossier-explicit-date';
+import { documentBirth } from './dossier-identity';
 import { anchorTabularQuote } from './dossier-tabular-quote';
 import { identityName, normalizeDosage, sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
 import { isWhoCheckCode } from '../../reference-data/icd11-who-code-check-contract';
@@ -149,25 +150,25 @@ export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-
     });
     return { ok: true, value: { schema: DOSSIER_PREPARED_SCHEMA, preparedAt: str(parsed.preparedAt, 40), preparedBy: str(parsed.preparedBy, 120), sources }, warnings };
 }
-/**
- * Chiave di raggruppamento per paziente: CF valido, altrimenti cognome, nome e nascita.
- * Vale solo ciò che MediFlow legge nel testo del documento: un CF o un nome proposti
- * dall'estrazione e non scritti nel documento non raggruppano la fonte sotto quel paziente.
- */
-export function preparedPatientKey(patient: PreparedPatient | null, text: string | null): string | null {
+export function preparedPatientGroup(patient: PreparedPatient | null, text: string | null) {
     if (!patient || !text) return null;
+    const { taxCode = '', lastName = '', firstName = '' } = patient;
+    if (isValidItalianTaxCodeChecksum(taxCode) && new RegExp(`(?:^|[^A-Z0-9])${taxCode}(?:[^A-Z0-9]|$)`, 'u').test(text.toUpperCase()))
+        return { key: `cf:${taxCode}` };
     const written = words(text);
-    const inText = (wanted: string[]) => wanted.length > 0 && contiguous(written, wanted) >= 0;
-    if (patient.taxCode && isValidItalianTaxCodeChecksum(patient.taxCode)
-        && new RegExp(`(?:^|[^A-Z0-9])${patient.taxCode}(?:[^A-Z0-9]|$)`, 'u').test(text.toUpperCase())) return `cf:${patient.taxCode}`;
-    const name = [patient.lastName, patient.firstName].map((part) => (part ?? '').toLocaleLowerCase('it-IT').replace(/\s+/gu, ' ').trim());
-    if (name.map(words).every(inText)) return `nome:${name[0]}|${name[1]}|${patient.birthDate ?? ''}`;
-    return null;
+    const name = [lastName, firstName].map(part => part.toLocaleLowerCase('it-IT').replace(/\s+/gu, ' ').trim());
+    if (!name.map(words).every(part => part.length && contiguous(written, part) >= 0)) return null;
+    const birth = documentBirth(text)?.value ?? '';
+    const key = patient.birthDate && !birth ? null : `nome:${name[0]}|${name[1]}|${birth}`;
+    return { key, label: [patientDisplayName(patient), birth].filter(Boolean).join(' · ') };
+}
+
+export function preparedPatientKey(patient: PreparedPatient | null, text: string | null): string | null {
+    return preparedPatientGroup(patient, text)?.key ?? null;
 }
 
 export function preparedPatientLabel(patient: PreparedPatient | null): string {
-    if (!patient) return '';
-    return [patientDisplayName(patient), patient.taxCode, patient.birthDate].filter(Boolean).join(' · ');
+    return patient ? [patientDisplayName(patient), patient.taxCode, patient.birthDate].filter(Boolean).join(' · ') : '';
 }
 
 type Token = ReturnType<typeof clinicalTokens>[number];

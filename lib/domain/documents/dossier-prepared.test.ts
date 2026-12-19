@@ -416,9 +416,9 @@ test('WUL-927 accept verified: one class per voce, nothing in doubt is decided',
     assert.equal(withSummaries.facts.find((item) => item.factId === 'document')!.decision, 'pending', 'la voce col testo intero aspetta la sintesi scritta');
 });
 
-test('patients group by valid tax code, otherwise by name and birth date', () => {
+test('patients group by valid tax code, otherwise by name and only the documented birth date', () => {
     assert.equal(preparedPatientKey({ taxCode: CF_A }, letter), `cf:${CF_A}`);
-    assert.equal(preparedPatientKey({ taxCode: 'CF_TEST_00000008', lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' }, letter), 'nome:zcase|xdemo|1980-01-01');
+    assert.equal(preparedPatientKey({ taxCode: 'CF_TEST_00000008', lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' }, letter), null);
     assert.equal(preparedPatientKey({ lastName: 'Zcase' }, letter), null);
     assert.equal(preparedPatientKey(null, letter), null);
 });
