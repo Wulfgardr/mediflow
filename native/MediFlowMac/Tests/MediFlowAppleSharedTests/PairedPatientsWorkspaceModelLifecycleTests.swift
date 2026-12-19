@@ -1760,6 +1760,43 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         XCTAssertTrue(shown); XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, ["nuovo"]); XCTAssertEqual(state.2, "a")
     }
 
+    @MainActor
+    func testDataRefreshKeepsOnlyAShareFromTheSameDocumentRevision() async throws {
+        let v1 = HomeBaseAttachmentCurrentness(sourceRef: "source", revision: 1, freshnessEpoch: 1)
+        let v2 = HomeBaseAttachmentCurrentness(sourceRef: "source", revision: 2, freshnessEpoch: 2)
+        let renewed = HomeBaseAttachmentCurrentness(sourceRef: "source", revision: 1, freshnessEpoch: 2)
+        let replaced = HomeBaseAttachmentCurrentness(sourceRef: "other", revision: 1, freshnessEpoch: 1)
+        let initial = attachment("doc", currentness: v1)
+        let legacy = attachment("doc")
+        let cases: [(HomeBaseAttachmentSummary, [HomeBaseAttachmentSummary], Bool)] = [
+            (initial, [initial], true), (initial, [attachment("doc", currentness: v2)], false),
+            (initial, [attachment("doc", currentness: renewed)], false),
+            (initial, [attachment("doc", currentness: replaced)], false), (initial, [], false),
+            (initial, [legacy], false), (legacy, [legacy], false)
+        ]
+        for (shown, rows, keep) in cases {
+            let source = LifecycleMockDataSource(
+                summaries: [summary(id: "a", archived: false, version: 2)],
+                details: ["a": detail(id: "a", archived: false, version: 2)],
+                attachmentRows: rows, dataRevisions: ["a": ["r2"], "list": ["l2"]])
+            let model = makeModel(source: source)
+            model.configurePairedOnlineForTests(
+                patients: [summary(id: "a", archived: false, version: 1)],
+                selectedPatient: detail(id: "a", archived: false, version: 1), attachments: [shown])
+            await model.openAttachmentDetail(shown)
+            model.prepareAttachmentShareFile()
+            let url = try XCTUnwrap(model.attachmentShareURL)
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            XCTAssertEqual(try Data(contentsOf: url), Data([65]))
+            let checked = await model.checkNetworkRevisionOnForeground()
+            XCTAssertTrue(checked)
+            XCTAssertEqual(model.selectedPatient?.version, 2)
+            XCTAssertEqual(model.attachments, rows)
+            XCTAssertEqual(model.selectedAttachmentDetail?.id, keep ? "doc" : nil, "Anteprima dopo il rientro")
+            XCTAssertEqual(model.attachmentShareURL, keep ? url : nil, "Condivisione dopo il rientro")
+        }
+    }
+
     func testDataRefreshInvalidatesPreparedReportAndFHIRExportOnlyWhenTheChartChanges() async {
         let a = detail(id: "a", archived: false, version: 1)
         let source = LifecycleMockDataSource(
@@ -2221,10 +2258,10 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         )
     }
 
-    private func attachment(_ id: String) -> HomeBaseAttachmentSummary {
+    private func attachment(_ id: String, currentness: HomeBaseAttachmentCurrentness? = nil) -> HomeBaseAttachmentSummary {
         HomeBaseAttachmentSummary(id: id, patientId: "a", name: "Documento sintetico", type: "text/plain", size: 12,
             path: "synthetic", summarySnapshot: nil, parseEvidenceArtifactSnapshot: nil, ocrQueueState: nil,
-            ocrQueueReason: nil, ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: nil)
+            ocrQueueReason: nil, ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: nil, currentness: currentness)
     }
 }
 
@@ -2727,7 +2764,11 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         patientId: String, attachmentId: String,
         credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?
     ) async throws -> HomeBaseAttachmentDetail {
-        throw HomeBaseClientError.httpStatus(404, "Not found")
+        guard attachmentId == "doc", patientId == "a" else { throw HomeBaseClientError.httpStatus(404, "Not found") }
+        return HomeBaseAttachmentDetail(id: attachmentId, patientId: patientId, name: "documento.txt", type: "text/plain",
+            size: 1, path: "synthetic", summarySnapshot: nil, parseEvidenceArtifactSnapshot: nil, ocrQueueState: nil,
+            ocrQueueReason: nil, ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: nil,
+            data: "data:text/plain;base64,QQ==")
     }
 
     func createAttachment(
