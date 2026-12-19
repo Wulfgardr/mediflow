@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { formatCountLabel } from '@/lib/format-count';
 /* shared AIFA surface; real client functions and existing server authority only. */
 import { useEffect, useRef, useState } from 'react';
@@ -78,7 +79,7 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                 <div className={styles.body}>
                     <p className="mt-1 text-sm leading-6 text-[color:var(--lume-ink-muted)]">
                         Confezioni con AIC, codici ATC e principi attivi del feed AIFA.{' '}
-                        <a
+                        <a {...tooltipProps("Consulta i dati aperti di AIFA")}
                             href={AIFA_CATALOG_DEFAULT_SOURCE_URL}
                             target="_blank"
                             rel="noopener noreferrer"
@@ -90,15 +91,15 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                     </p>
                 <AifaRemoteNotice {...remote} disabled={busy} settings />
                 <div className="space-y-2">
-                    <Button variant="secondary" onClick={() => void update()} disabled={writeDisabled || !remote.status?.networkAllowed}
+                    <Button {...tooltipProps("Scarica il catalogo aggiornato")} variant="secondary" onClick={() => void update()} disabled={writeDisabled || !remote.status?.networkAllowed}
                         style={AIFA_COMMAND_STYLE}>
                         Aggiorna ora
                     </Button>
                     <p className="text-sm leading-6 text-[color:var(--lume-ink-muted)]">
                         Scarica il feed ufficiale via Internet su tua richiesta. Il catalogo precedente resta disponibile fino al completamento della sostituzione atomica. Nessun dato clinico viene inviato.
-                        {' '}<a className="underline" href="https://drive.aifa.gov.it/farmaci/confezioni_fornitura.csv" target="_blank" rel="noopener noreferrer">Fonte: confezioni AIFA</a>.
+                        {' '}<a {...tooltipProps("Consulta la fonte delle confezioni")} className="underline" href="https://drive.aifa.gov.it/farmaci/confezioni_fornitura.csv" target="_blank" rel="noopener noreferrer">Fonte: confezioni AIFA</a>.
                         {' '}Dati descrittivi e provvisori: non certificano disponibilità, rimborsabilità o appropriatezza.
-                        {' '}<a className="underline" href="https://www.aifa.gov.it/copyright" target="_blank" rel="noopener noreferrer">Condizioni AIFA</a>.
+                        {' '}<a {...tooltipProps("Leggi le condizioni di utilizzo")} className="underline" href="https://www.aifa.gov.it/copyright" target="_blank" rel="noopener noreferrer">Condizioni AIFA</a>.
                     </p>
                     {progress && <div role="status" className="text-sm">
                         <p>{progress.phase === 'validating' ? 'Download completato. Validazione del catalogo…' : `${(progress.receivedBytes / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MiB ricevuti${progress.totalBytes ? ` su ${(progress.totalBytes / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MiB` : ''}`}</p>
@@ -108,8 +109,8 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                     {state.notice && <p role={state.notice.tone === 'error' ? 'alert' : 'status'} className="text-sm leading-6">{state.notice.text}</p>}
                     {state.reconciliationRequired && <p className="text-sm leading-6">Prima di un’altra modifica, rileggi il catalogo. Una richiesta di annullamento non conferma un rollback.</p>}
                     <div className="flex flex-wrap gap-2">
-                        {(state.phase === 'updating' || state.phase === 'cancelling') && <Button variant="secondary" style={AIFA_COMMAND_STYLE} disabled={state.phase === 'cancelling'} onClick={() => guide.current?.cancel()}>{state.phase === 'cancelling' ? 'Annullamento richiesto' : 'Annulla'}</Button>}
-                        <Button variant="secondary" style={AIFA_COMMAND_STYLE} disabled={busy} onClick={() => void guide.current?.refresh()}>Rileggi stato</Button>
+                        {(state.phase === 'updating' || state.phase === 'cancelling') && <Button {...tooltipProps("Ferma l’aggiornamento in corso")} variant="secondary" style={AIFA_COMMAND_STYLE} disabled={state.phase === 'cancelling'} onClick={() => guide.current?.cancel()}>{state.phase === 'cancelling' ? 'Annullamento richiesto' : 'Annulla'}</Button>}
+                        <Button {...tooltipProps("Controlla la versione installata")} variant="secondary" style={AIFA_COMMAND_STYLE} disabled={busy} onClick={() => void guide.current?.refresh()}>Rileggi stato</Button>
                     </div>
                 </div>
 
@@ -196,7 +197,7 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                     />
 
                     {!busy ? (
-                        <button
+                        <button {...tooltipProps("Seleziona il catalogo da importare")}
                             onClick={() => fileInputRef.current?.click()}
                             style={AIFA_UPLOAD_STYLE}
                             disabled={writeDisabled || !datasetVersion.trim() || !downloadedAt || !sourceUrl.trim()}
@@ -214,7 +215,7 @@ export default function AifaCatalogManager({ expanded, onExpandedChange }: { exp
                 </Disclosure>
 
                 {drugCatalog !== null && drugCatalog.count > 0 && (
-                    <Button variant="secondary" style={AIFA_COMMAND_STYLE}
+                    <Button {...tooltipProps("Rimuovi le voci dal catalogo locale")} variant="secondary" style={AIFA_COMMAND_STYLE}
                         onClick={handleClearDrugs}
                         disabled={writeDisabled}
                         className="text-[color:var(--lume-signal-critical)]"

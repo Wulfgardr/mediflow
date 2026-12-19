@@ -2,6 +2,7 @@
 
 // WUL-297 Diagnostica: moved from the monolithic settings page.
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { db } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
 import DiagnosticHub from '@/components/diagnostic-hub';
@@ -26,7 +27,7 @@ export default function SettingsDiagnosticsPage() {
                 {error && !loading ? (
                     <div className={styles.actions}>
                         <p role="alert">Conteggio non disponibile.</p>
-                        <button className={SETTINGS_SECONDARY_BUTTON_CLASS} type="button" onClick={refresh}>Riprova</button>
+                        <button {...tooltipProps("Ripeti la verifica del sistema")} className={SETTINGS_SECONDARY_BUTTON_CLASS} type="button" onClick={refresh}>Riprova</button>
                     </div>
                 ) : <p role="status">{loading ? 'Conteggio in corso…' : count}</p>}
                 <p>Il totale include anche le diagnosi inserite senza collegamento al catalogo.</p>
@@ -36,7 +37,7 @@ export default function SettingsDiagnosticsPage() {
             </Disclosure>
             <UpdateAwarenessPanel />
             <div id="who-setup" className={styles.actions}>
-                <Link className={SETTINGS_SECONDARY_BUTTON_CLASS} href="/settings/repertori#who-setup">Configura WHO nei Repertori</Link>
+                <Link {...tooltipProps("Configura il catalogo delle diagnosi")} className={SETTINGS_SECONDARY_BUTTON_CLASS} href="/settings/repertori#who-setup">Configura WHO nei Repertori</Link>
             </div>
         </section>
     );

@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 export default function DocumentOriginalSave({ file, fileName, signal }: { file: Blob | string; fileName: string; signal?: AbortSignal }) {
@@ -46,9 +47,9 @@ export default function DocumentOriginalSave({ file, fileName, signal }: { file:
     return <section className="flex flex-wrap items-center gap-3 p-3" aria-label="Salvataggio originale">
         {asking ? <>
             <p role="alert">Verrà salvata una copia decifrata sul computer. Chiunque abbia accesso al file potrà leggerlo. Scegli una cartella privata, fuori dalle cartelle sincronizzate.</p>
-            <button ref={confirm} type="button" className="mf-btn-secondary" onClick={save}>Salva copia decifrata</button>
-            <button type="button" className="mf-btn-secondary" onClick={() => { setConfirmation(null); window.requestAnimationFrame(() => trigger.current?.focus()); }}>Annulla</button>
-        </> : <button ref={trigger} type="button" className="mf-btn-secondary" disabled={signal?.aborted} onClick={() => { if (!signal?.aborted) { setFailed(null); setConfirmation(source); } }}>Salva originale</button>}
+            <button {...tooltipProps("Salva una copia leggibile fuori da MediFlow")} ref={confirm} type="button" className="mf-btn-secondary" onClick={save}>Salva copia decifrata</button>
+            <button {...tooltipProps("Chiudi senza salvare la copia")} type="button" className="mf-btn-secondary" onClick={() => { setConfirmation(null); window.requestAnimationFrame(() => trigger.current?.focus()); }}>Annulla</button>
+        </> : <button {...tooltipProps("Verifica l’originale prima di salvarlo")} ref={trigger} type="button" className="mf-btn-secondary" disabled={signal?.aborted} onClick={() => { if (!signal?.aborted) { setFailed(null); setConfirmation(source); } }}>Salva originale</button>}
         {failed === source && <p role="alert">Non è stato possibile salvare l’originale. Riapri il documento e riprova.</p>}
     </section>;
 }

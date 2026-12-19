@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import Link from 'next/link';
 import { useCallback, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { AudioLines, FileAudio, Mic, Pause, Play, Square, UsersRound } from 'lucide-react';
@@ -11,7 +12,7 @@ import { LocalVoiceModelInstall } from '@/components/local-voice-model-install';
 import { useLocalVoiceRecorder } from '@/lib/hooks/effects/use-local-voice-recorder';
 import { recordingOpen, type RecorderNotice, type RecorderView } from '@/lib/local-voice/recorder';
 import type { LocalVoiceMode } from '@/lib/local-voice/web-bridge';
-import { reviewChecks, soapStructured, voiceIdentityConflict, type VoicePatient } from '@/lib/local-voice/review-text';
+import { adjacentCheck, reviewChecks, soapStructured, voiceIdentityConflict, type VoicePatient } from '@/lib/local-voice/review-text';
 import styles from './local-voice-recorder.module.css';
 
 const NOTICES: Record<RecorderNotice, string> = {
@@ -95,6 +96,7 @@ function ReviewText({ id, review, audio, busy, edit, children }: {
     const [start, setStart] = useState(0);
     const checks = useMemo(() => reviewChecks(review.text), [review.text]);
     const offset = start < checks.length ? start : 0;
+    const cueTime = (point: typeof checks[number]) => review.cues.find(cue => cue.start === point.start && cue.end === point.end)?.seconds;
     const go = (check: typeof checks[number], seconds?: number) => {
         if (field.current) selectPassage(field.current, check.start, check.end);
         if (player.current && seconds !== undefined) player.current.currentTime = seconds;
@@ -107,19 +109,26 @@ function ReviewText({ id, review, audio, busy, edit, children }: {
         </div> : null}
         <label htmlFor={id}>Testo da rivedere</label>
         <PrivacyBlur><textarea id={id} ref={register} aria-invalid={!!review.issue} data-testid="local-voice-review" value={review.text} rows={Math.min(14, Math.max(5, review.text.split('\n').length + 1))}
-            readOnly={busy} onChange={event => edit(event.currentTarget.value)} /></PrivacyBlur>
+            readOnly={busy} aria-keyshortcuts="Alt+ArrowDown Alt+ArrowUp" onKeyDown={event => {
+                if (busy || !event.altKey || !['ArrowDown', 'ArrowUp'].includes(event.key) || !checks.length) return;
+                event.preventDefault();
+                const next = adjacentCheck(checks, event.currentTarget, event.key === 'ArrowDown');
+                setStart(next - next % 6);
+                const point = checks[next]!;
+                go(point, cueTime(point));
+            }} onChange={event => edit(event.currentTarget.value)} /></PrivacyBlur>
         {checks.length ? <div className={styles.checks}>
-            <p>Controlla date, dosi e negazioni, in particolare mg e microgrammi. {audio && review.cues.length
+            <p>{checks.length} punti da verificare · Nel testo usa ⌥↓ e ⌥↑ per passare tra dosi, valori, date e negazioni. {audio && review.cues.length
                 ? 'Il simbolo audio riporta all’inizio della frase.' : 'Seleziona un punto nel testo.'}</p>
             <PrivacyBlur className={styles.spots}>
                 {checks.slice(offset, offset + 6).map(check => {
-                    const seconds = audio ? review.cues.find(cue => cue.start === check.start && cue.end === check.end)?.seconds : undefined;
+                    const seconds = audio ? cueTime(check) : undefined;
                     return <button key={check.start} type="button" disabled={busy} onClick={() => go(check, seconds)}
-                        title={seconds === undefined ? 'Seleziona nel testo' : 'Vai alla frase a ' + clock(seconds * 1000)}>
+                        {...tooltipProps(seconds === undefined ? 'Seleziona nel testo' : 'Vai alla frase a ' + clock(seconds * 1000), '⌥↓ / ⌥↑')}>
                         {seconds !== undefined && <AudioLines size={14} aria-hidden="true" />}{check.value}</button>;
                 })}
             </PrivacyBlur>
-            {checks.length > 6 ? <Button variant="text" onClick={() => setStart(offset + 6 < checks.length ? offset + 6 : 0)}>
+            {checks.length > 6 ? <Button {...tooltipProps("Mostra il gruppo successivo di punti da verificare")} variant="text" onClick={() => setStart(offset + 6 < checks.length ? offset + 6 : 0)}>
                 {offset + 6 < checks.length ? 'Altri punti' : 'Torna ai primi'} · {offset + 1}–{Math.min(offset + 6, checks.length)} di {checks.length}
             </Button> : null}
         </div> : null}
@@ -135,7 +144,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
     const ids = useId();
     const confirm = useConfirm();
     const [view, recorder] = useLocalVoiceRecorder(subject);
-    useRuntimeTwinPendingForm(view.file || view.phase === 'live' || view.phase === 'review' ? 'voice' : false);
+    useRuntimeTwinPendingForm(view.file || ['live', 'review'].includes(view.phase) ? 'voice' : false);
     const panel = useRef<HTMLElement>(null);
     const [held, setHeld] = useState(false);
     if (held && !recordingOpen(view)) setHeld(false);
@@ -195,19 +204,19 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
         {snapshot?.limitReached && !file ? <p className={styles.notice} role="status">La registrazione ha raggiunto la durata massima e si è fermata.</p> : null}
 
         {view.audioGap ? <p role="alert" className={styles.notice}>Manca un tratto dell’audio. Verifica e completa il testo prima di usarlo.</p> : null}
-        {view.phase === 'unavailable' && view.notice === 'off' ? <div><Button variant="secondary" onClick={() => void recorder.refresh()}>Ricontrolla il servizio</Button></div> : null}
+        {view.phase === 'unavailable' && view.notice === 'off' ? <div><Button {...tooltipProps("Verifica se il microfono e il servizio sono disponibili")} variant="secondary" onClick={() => void recorder.refresh()}>Ricontrolla il servizio</Button></div> : null}
         {['idle', 'opening'].includes(view.phase) && !file ? <>
             <div className={styles.actions}>
-                <Button variant="secondary" ref={focusStart} disabled={busy} onClick={() => void recorder.start('visit', vocabulary)}>
+                <Button {...tooltipProps("Registra il dialogo tra medico e paziente")} variant="secondary" ref={focusStart} disabled={busy} onClick={() => void recorder.start('visit', vocabulary)}>
                     <UsersRound size={16} aria-hidden="true" />Ascolta la visita</Button>
-                <Button variant="secondary" disabled={busy} onClick={() => void recorder.start('dictation', vocabulary)}><Mic size={16} aria-hidden="true" />Detta</Button>
-                <Button variant="text" aria-expanded={chooseFile} aria-controls={ids + '-file'} disabled={busy} onClick={() => setChooseFile(!chooseFile)}>
+                <Button {...tooltipProps("Registra una sola voce")} variant="secondary" disabled={busy} onClick={() => void recorder.start('dictation', vocabulary)}><Mic size={16} aria-hidden="true" />Detta</Button>
+                <Button {...tooltipProps("Scegli il numero di voci e il file")} variant="text" aria-expanded={chooseFile} aria-controls={ids + '-file'} disabled={busy} onClick={() => setChooseFile(!chooseFile)}>
                     <FileAudio size={16} aria-hidden="true" />Trascrivi un file</Button>
             </div>
             <div hidden={!chooseFile} id={ids + '-file'}>
                 <div className={styles.files}>
                     <label>Chi parla nel file?
-                        <select value={fileMode} onChange={event => setFileMode(event.currentTarget.value === 'dictation' ? 'dictation' : 'visit')} disabled={busy}>
+                        <select {...tooltipProps("Indica quante persone parlano")} value={fileMode} onChange={event => setFileMode(event.currentTarget.value === 'dictation' ? 'dictation' : 'visit')} disabled={busy}>
                             <option value="visit">Medico e paziente</option>
                             <option value="dictation">Una sola persona</option>
                         </select>
@@ -218,19 +227,19 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                         setDate('');
                         if (source) void recorder.start(fileMode, vocabulary, source);
                     }} />
-                    <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()}><AudioLines size={16} aria-hidden="true" />Scegli audio</Button>
+                    <Button {...tooltipProps("Apri un file da trascrivere sul Mac")} variant="secondary" disabled={busy} onClick={() => input.current?.click()}><AudioLines size={16} aria-hidden="true" />Scegli audio</Button>
                     <p>Fino a un’ora e 256 MB. Usa WAV, MP3 o un formato che il browser sa leggere. Il file resta sul computer e non viene allegato.</p>
                 </div>
             </div>
             {busy ? <p role="status" className={styles.muted}>Avvio del microfono…</p> : null}
         </> : null}
 
-        {view.notice === 'file-discard' ? <div><Button variant="secondary" disabled={busy} onClick={() => void recorder.cancelFile()}>Riprova ad annullare</Button></div>
+        {view.notice === 'file-discard' ? <div><Button {...tooltipProps("Riprova a interrompere la trascrizione")} variant="secondary" disabled={busy} onClick={() => void recorder.cancelFile()}>Riprova ad annullare</Button></div>
             : file && !review ? <div className={styles.actions}>
-            <p role="status">{!file.samples ? 'Lettura del file…' : file.sent === file.samples ? 'Completo la trascrizione…'
+            <p role="status">{!file.samples ? 'Lettura del file…' : !file.sent ? 'Avvio il modello sul Mac…' : file.sent === file.samples ? 'Trascrivo il file sul Mac…'
                 : 'Audio ricevuto dal modello · ' + clock(file.sent / 16) + ' di ' + clock(file.samples / 16)}</p>
             <progress aria-label="Audio ricevuto dal modello" value={file.samples && file.sent < file.samples ? file.sent : undefined} max={file.samples || 1} />
-            <Button variant="text" disabled={view.pending === 'discard'} onClick={() => void recorder.cancelFile()}>Annulla trascrizione</Button>
+            <Button {...tooltipProps("Ferma la lettura e scarta la trascrizione")} variant="text" disabled={view.pending === 'discard'} onClick={() => void recorder.cancelFile()}>Annulla trascrizione</Button>
         </div> : null}
 
         {view.phase === 'foreign' && foreign ? <div className={styles.actions} data-testid="local-voice-foreign">
@@ -238,20 +247,20 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                 : foreign.owner.kind === 'first-visit' ? 'C’è da rivedere la registrazione di una prima visita aperta altrove.'
                     : 'Un altro utente ha una registrazione da rivedere.'}</p>
             {foreign.owner.kind === 'patient'
-                ? <Link className="mf-button-secondary" href={`/patients/${foreign.owner.patientId}/modules?voce=nuova#registrazione`}>Apri la sua scheda</Link>
+                ? <Link {...tooltipProps("Torna alla scheda con la registrazione aperta")} className="mf-button-secondary" href={`/patients/${foreign.owner.patientId}/modules?voce=nuova#registrazione`}>Apri la sua scheda</Link>
                 : foreign.owner.kind === 'first-visit' && foreign.session
-                    ? <Button variant="text" disabled={busy} onClick={() => void askDiscard(true)}>Scarta quella registrazione</Button> : null}
+                    ? <Button {...tooltipProps("Elimina la registrazione ancora aperta")} variant="text" disabled={busy} onClick={() => void askDiscard(true)}>Scarta quella registrazione</Button> : null}
         </div> : null}
 
         {view.phase === 'live' && snapshot ? <>
             <div className={styles.actions}>
-                {allowed.has('pause') ? <Button variant="secondary" disabled={busy} onClick={() => void recorder.pause()}><Pause size={16} aria-hidden="true" />Pausa</Button> : null}
-                {allowed.has('resume') ? <Button variant="secondary" disabled={busy} onClick={() => void recorder.resume()}><Play size={16} aria-hidden="true" />Riprendi</Button> : null}
-                {allowed.has('stop') ? <Button variant="secondary" disabled={busy} onClick={() => void recorder.stop()}><Square size={14} aria-hidden="true" />Termina</Button> : null}
+                {allowed.has('pause') ? <Button {...tooltipProps("Sospendi il microfono senza terminare")} variant="secondary" disabled={busy} onClick={() => void recorder.pause()}><Pause size={16} aria-hidden="true" />Pausa</Button> : null}
+                {allowed.has('resume') ? <Button {...tooltipProps("Continua la stessa registrazione")} variant="secondary" disabled={busy} onClick={() => void recorder.resume()}><Play size={16} aria-hidden="true" />Riprendi</Button> : null}
+                {allowed.has('stop') ? <Button {...tooltipProps("Ferma il microfono e rivedi il testo")} variant="secondary" disabled={busy} onClick={() => void recorder.stop()}><Square size={14} aria-hidden="true" />Termina</Button> : null}
                 {snapshot.state === 'error' && !['audio-lost', 'permission-denied'].includes(snapshot.fault ?? '')
-                    ? <Button variant="secondary" disabled={busy} onClick={() => void recorder.discard()}>Nuova registrazione</Button> : null}
+                    ? <Button {...tooltipProps("Riparti dopo l’interruzione")} variant="secondary" disabled={busy} onClick={() => void recorder.discard()}>Nuova registrazione</Button> : null}
             </div>
-            {snapshot.state === 'ready' || snapshot.state === 'preparing' ? <p className={styles.muted} role="status">Avvio della trascrizione…</p> : null}
+            {['ready', 'preparing'].includes(snapshot.state) ? <p className={styles.muted} role="status">Avvio della trascrizione… Preparo il modello sul Mac.</p> : null}
             {view.pending === 'stop' || snapshot.state === 'finalizing' ? <p className={styles.muted} role="status">Chiusura della trascrizione…</p> : null}
             {snapshot.live && (snapshot.live.confirmed || snapshot.live.provisional) ? <PrivacyBlur>
                 <p className={styles.live} data-testid="local-voice-live" aria-label="Trascrizione in corso">
@@ -266,13 +275,13 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                     <input ref={focusDate} type={dateOnly ? 'date' : 'datetime-local'} value={date} disabled={busy} aria-required="true"
                         aria-invalid={!!date && !validDate} aria-describedby={ids + '-when'} onChange={event => setDate(event.currentTarget.value)} />
                 </label>
-                <Button variant="text" disabled={busy} onClick={() => setDate(localDateTime(new Date()).slice(0, dateOnly ? 10 : 16))}>{dateOnly ? 'Oggi' : 'Adesso'}</Button>
+                <Button {...tooltipProps("Imposta la data corrente")} variant="text" disabled={busy} onClick={() => setDate(localDateTime(new Date()).slice(0, dateOnly ? 10 : 16))}>{dateOnly ? 'Oggi' : 'Adesso'}</Button>
                 <p id={ids + '-when'} role="status">{!date ? 'Indica quando si è svolta la visita per usare il testo.' : !validDate ? 'Verifica la data. La visita deve essere già avvenuta.'
                     : dateOnly ? 'La data comparirà sul documento della prima visita.' : 'La nota avrà la data e l’ora che scegli qui.'}</p>
             </ReviewText>
             {review.suggestions.length ? <PrivacyBlur className={styles.suggestions}>
                 <span>Forse intendevi</span>
-                {review.suggestions.map((item, index) => <Button key={item.start} disabled={busy} variant="text" onClick={() => recorder.suggest(index)}>
+                {review.suggestions.map((item, index) => <Button key={item.start} {...tooltipProps("Applica la sostituzione proposta")} disabled={busy} variant="text" onClick={() => recorder.suggest(index)}>
                     {item.original} → {item.replacement}</Button>)}
             </PrivacyBlur> : null}
             {dateOnly ? <p className={styles.muted}>Rivedrai i dati proposti prima di creare la scheda. Con il PIN alleghi il testo in PDF.</p> : null}
@@ -282,22 +291,22 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                 <p>Nel testo <PrivacyBlur>«{difference.phrase}»</PrivacyBlur><br />In scheda <PrivacyBlur>{difference.patient}</PrivacyBlur></p>
                 <p>Correggi gli errori di trascrizione. {file ? 'Se hai sbagliato scheda, scarta il testo e riapri il file nella scheda giusta.'
                     : 'Se hai sbagliato scheda, non usare il testo qui. Se lo scarti, non potrai recuperarlo.'}</p>
-                <label><input type="checkbox" checked={verified === difference} disabled={busy} onChange={event => {
+                <label><input {...tooltipProps("Conferma di aver controllato i dati discordanti")} type="checkbox" checked={verified === difference} disabled={busy} onChange={event => {
                     if (!event.currentTarget.checked) recorder.unshare();
                     setVerified(event.currentTarget.checked ? difference : null);
                 }} />Ho verificato che la visita riguarda il paziente in scheda</label>
             </div> : null}
             <div className={styles.actions}>
-                {review.mode === 'visit' && /^(Medico|Paziente):/mu.test(review.text) ? <Button variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}
-                {soapStructured(review.text) ? null : <Button variant="text" disabled={busy} onClick={() => recorder.soap()}>Aggiungi le sezioni della nota</Button>}
-                {view.notice === 'withdraw' ? <Button variant="secondary" disabled={busy} onClick={() => recorder.unshare()}>Riprova a chiudere</Button>
-                    : canShare && !view.shared ? <Button variant="text" disabled={!canTake} onClick={() => void recorder.share(file ? date.slice(0, 10) : undefined)}>{view.pending === 'share' ? 'Preparo i dati…' : 'Prepara per la chat'}</Button> : null}
-                <Button variant="text" disabled={busy} onClick={() => void askDiscard()}>Scarta</Button>
-                <Button className={styles.take} disabled={!canTake} onClick={() => void take()} data-testid="local-voice-take">{view.pending === 'prepare' ? 'Preparo il testo…' : takeLabel}</Button>
+                {review.mode === 'visit' && /^(Medico|Paziente):/mu.test(review.text) ? <Button {...tooltipProps("Inverti le voci in tutta la trascrizione")} variant="text" disabled={busy} onClick={() => recorder.swap()}>Scambia medico e paziente</Button> : null}
+                {soapStructured(review.text) ? null : <Button {...tooltipProps("Organizza il testo in sezioni")} variant="text" disabled={busy} onClick={() => recorder.soap()}>Aggiungi le sezioni della nota</Button>}
+                {view.notice === 'withdraw' ? <Button {...tooltipProps("Riprova a interrompere il collegamento")} variant="secondary" disabled={busy} onClick={() => recorder.unshare()}>Riprova a chiudere</Button>
+                    : canShare && !view.shared ? <Button {...tooltipProps("Scegli i fatti da mostrare alla chat")} variant="text" disabled={!canTake} onClick={() => void recorder.share(file ? date.slice(0, 10) : undefined)}>{view.pending === 'share' ? 'Preparo i dati…' : 'Prepara per la chat'}</Button> : null}
+                <Button {...tooltipProps("Scarta il testo dopo la conferma")} variant="text" disabled={busy} onClick={() => void askDiscard()}>Scarta</Button>
+                <Button {...tooltipProps("Usa il testo rivisto per proseguire")} className={styles.take} disabled={!canTake} onClick={() => void take()} data-testid="local-voice-take">{view.pending === 'prepare' ? 'Preparo il testo…' : takeLabel}</Button>
             </div>
             {canShare && view.shared ? <section className={styles.chat} aria-labelledby={`${ids}-chat`}>
                 <h3 id={`${ids}-chat`}>Collega questa chat</h3>{chat}
-                <Button variant="text" onClick={() => recorder.unshare()}>Chiudi il collegamento</Button>
+                <Button {...tooltipProps("Interrompi il collegamento con la chat")} variant="text" onClick={() => recorder.unshare()}>Chiudi il collegamento</Button>
             </section> : null}
         </div> : null}
     </section>;

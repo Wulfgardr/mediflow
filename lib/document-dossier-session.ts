@@ -1,7 +1,7 @@
 import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
-    currentPresence, decideByPhysician, dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
+    currentPresence, diagnosisName, decideByPhysician, dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
     extractDossierCandidates, findExplicitDocumentDate, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
     patientNameWords, resolveDossierText, splitDossierUnits, validIsoDate, writeDossierRecordIntoSnapshot,
     type DossierAppliedEntry, type DossierCoverage, type DossierCurrentRecords, type DossierExtraction, type DossierFact,
@@ -52,9 +52,7 @@ export async function readDossierAcquisitionSource(ports: DossierPorts, input: A
 }
 
 
-// ---------------------------------------------------------------------------
 // Porte: la facade cifrata in produzione, un archivio sintetico nei test
-// ---------------------------------------------------------------------------
 
 export type DossierCurrentness = Readonly<{ sourceRef: string; revision: number; freshnessEpoch: number }>;
 
@@ -116,9 +114,7 @@ export interface DossierPorts {
     limits: { createRequestBytes: number; updateRequestBytes: number };
 }
 
-// ---------------------------------------------------------------------------
 // Inventario
-// ---------------------------------------------------------------------------
 
 /** Ciò che la provenienza dichiara del file prima di leggerlo: la categoria scritta nel nome dalla fonte. */
 export interface DossierSourceHints {
@@ -512,9 +508,7 @@ export function dossierGroupDestination(group: DossierDraftGroup, patients: read
     return identity.status === 'suggested' ? identity.candidatePatientIds[0] : '';
 }
 
-// ---------------------------------------------------------------------------
 // Confini di scrittura: la revoca resta revoca, mai un errore di rete
-// ---------------------------------------------------------------------------
 
 type Guard = () => void;
 
@@ -533,9 +527,7 @@ async function boundary<T>(guard: Guard, operation: () => Promise<T>): Promise<T
     return value;
 }
 
-// ---------------------------------------------------------------------------
 // Acquisizione degli originali
-// ---------------------------------------------------------------------------
 
 export type DossierAcquireOutcome =
     | { key: string; status: 'stored' | 'reused'; attachmentId: string; verified: boolean; acquisition?: DossierAcquisitionReceipt; measured?: { original: number; artifact: number } }
@@ -793,9 +785,7 @@ async function verifyReadback(
     return same ? { key, status, attachmentId: attachment.id, verified: true } : { key, status: 'failed', reason: 'readback_mismatch', attachmentId: attachment.id };
 }
 
-// ---------------------------------------------------------------------------
 // Dossier del paziente: lettura dal sistema, non dalla memoria della pagina
-// ---------------------------------------------------------------------------
 
 export interface DossierDocumentView {
     attachment: DossierAttachmentMeta;
@@ -888,9 +878,7 @@ export async function loadPatientDossier(ports: DossierPorts, patientId: string,
     return { patient, documents, invalidDocuments, assessments, current, exemptionCodes };
 }
 
-// ---------------------------------------------------------------------------
 // Revisione: CAS sulla revisione mostrata al medico
-// ---------------------------------------------------------------------------
 
 export class DossierStaleError extends Error { constructor() { super('Il documento è cambiato: rileggi il dossier prima di continuare.'); } }
 export class DossierArtifactTooLarge extends Error { constructor() { super('Artefatto oltre il limite di aggiornamento.'); } }
@@ -1011,9 +999,7 @@ export async function saveDossierReview(
     catch (error) { if (error instanceof DossierVersionConflict) throw new DossierStaleError(); throw error; }
 }
 
-// ---------------------------------------------------------------------------
 // Riprova dell'estrazione locale dall'originale conservato
-// ---------------------------------------------------------------------------
 
 export type DossierRetryOutcome = 'extracted' | 'failed' | 'stale' | 'not_retryable' | 'source_changed';
 
@@ -1092,9 +1078,7 @@ export async function retryDossierExtraction(
     return cdaBlock ? 'failed' : extraction.state;
 }
 
-// ---------------------------------------------------------------------------
 // Applicazione attraverso i writer ordinari
-// ---------------------------------------------------------------------------
 
 export interface DossierApplyResult {
     attachmentId: string;
@@ -1237,6 +1221,7 @@ async function writeIdempotent(
 async function applyPatientCode(
     ports: DossierPorts, patientId: string, fact: DossierFact, signal: AbortSignal, guard: Guard, authorize: () => Promise<boolean>,
 ): Promise<WriteResult | 'unauthorized'> {
+    if (fact.kind === 'diagnosis' && !diagnosisName(fact.values.description)) return { outcome: 'failed', detail: 'Manca il nome della diagnosi.' };
     if (fact.kind === 'diagnosis' && fact.values.proposedCode && fact.values.code && fact.values.codeSelection !== 'document') {
         const code = fact.values.code;
         const title = await ports.icd11Title?.(code, signal).catch(() => null);
@@ -1258,7 +1243,7 @@ async function applyPatientCode(
     const version = patient.version;
     const code: DossierPatientCode = fact.kind === 'exemption'
         ? { exemption: fact.values.code.toUpperCase() }
-        : { diagnosis: { code: fact.values.code ?? '', description: fact.values.description.trim(),
+        : { diagnosis: { code: fact.values.code ?? '', description: diagnosisName(fact.values.description),
             system: fact.values.system || (fact.values.code ? 'ICD-10' : ''), date: dateIso(fact.values.date) } };
     if (!await authorize()) return 'unauthorized';
     try {
@@ -1485,9 +1470,7 @@ async function releaseClaim(
     return false;
 }
 
-// ---------------------------------------------------------------------------
 // Accettazione in blocco del verificato (ADR 0176)
-// ---------------------------------------------------------------------------
 
 export interface DossierBulkResult {
     documents: number;

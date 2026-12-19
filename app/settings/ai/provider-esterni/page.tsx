@@ -1,3 +1,4 @@
+import { tooltipProps } from '@/lib/ui/tooltip';
 import Link from 'next/link';
 import { ProviderEgressPanel } from '@/components/settings/provider-egress-panel';
 import { SETTINGS_SECONDARY_BUTTON_CLASS, SettingsSectionIntro } from '@/components/settings/settings-ui';
@@ -15,7 +16,7 @@ export default async function ProviderEgressPage() {
                 title="OpenAI e Anthropic"
                 description="Oggi esce solo un documento di prova: i documenti dei pazienti restano sul Mac."
             />
-            <Link href="/settings/intelligenza" prefetch={false} className={`${SETTINGS_SECONDARY_BUTTON_CLASS} ${styles.returnLink}`}>Torna a Intelligenza e riservatezza</Link>
+            <Link {...tooltipProps("Rivedi canali e autorizzazioni")} href="/settings/intelligenza" prefetch={false} className={`${SETTINGS_SECONDARY_BUTTON_CLASS} ${styles.returnLink}`}>Torna a Intelligenza e riservatezza</Link>
         </header>
         <ProviderEgressPanel status={status} />
     </div>;

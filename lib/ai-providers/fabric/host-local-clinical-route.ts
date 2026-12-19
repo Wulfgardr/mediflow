@@ -3,7 +3,7 @@ import type { HostLocalProviderBindingResult } from '../host-local-provider-bind
 import type { HostLocalProviderReadinessResult } from '../host-local-provider-readiness';
 import type { LocalProviderResolution } from '../registry';
 import type { routeHostResolvedCandidateCapability, HostResolvedCandidateRoutingInput } from './candidate-router';
-import type { FabricExecutionPolicy } from './contract';
+import { localExecutionPolicy } from './execution-policy';
 import { GENERATIVE_CAPABILITY_DESCRIPTORS } from './generative-catalog';
 import type { ProviderLifecycleRead } from './provider-lifecycle-service';
 
@@ -31,13 +31,7 @@ export async function readHostKillSwitchDenial(readKillSwitch: () => Promise<Kil
     return null;
 }
 
-function clinicalExecutionPolicy(capability: HostClinicalCapability, requestId: string): FabricExecutionPolicy {
-    const descriptor = GENERATIVE_CAPABILITY_DESCRIPTORS[capability];
-    return Object.freeze({ schemaVersion: 'mediflow.ai.execution-policy.v1', requestId, capability,
-        authorityPlane: 'clinical_application', operation: descriptor.operation, dataClass: descriptor.dataClass,
-        allowedVenues: Object.freeze(['local_process'] as const), egressProfileId: descriptor.egressProfileId,
-        consentRef: null, retention: 'not_persisted', review: descriptor.review, provenanceRequired: true, fallback: 'none' });
-}
+const LOCAL_PROCESS_ONLY = Object.freeze(['local_process'] as const);
 
 export async function resolveHostLocalClinicalRoute(dependencies: HostLocalClinicalRouteDependencies,
     capability: HostClinicalCapability, requestId: string): Promise<HostLocalClinicalRoute> {
@@ -65,7 +59,7 @@ export async function resolveHostLocalClinicalRoute(dependencies: HostLocalClini
     let routed: ReturnType<typeof routeHostResolvedCandidateCapability>;
     try {
         const routeInput: HostResolvedCandidateRoutingInput = Object.freeze({
-            policy: clinicalExecutionPolicy(capability, requestId),
+            policy: localExecutionPolicy(GENERATIVE_CAPABILITY_DESCRIPTORS[capability], requestId, LOCAL_PROCESS_ONLY),
             request: Object.freeze({ descriptor: GENERATIVE_CAPABILITY_DESCRIPTORS[capability], venue: 'local_process', generative: binding }),
             observations: Object.freeze([observation]),
         });

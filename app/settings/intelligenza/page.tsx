@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useSecurity } from '@/components/security-provider';
 import { FabricCapabilityRegistry } from '@/components/settings/fabric-capability-registry';
@@ -48,13 +49,13 @@ function formatTime(value: number): string {
 }
 
 function RereadButton({ onReread, label = 'Rileggi' }: { onReread: () => void; label?: string }) {
-    return <button type="button" className="mf-button-text" onClick={onReread}>{label}</button>;
+    return <button {...tooltipProps("Aggiorna lo stato delle funzioni")} type="button" className="mf-button-text" onClick={onReread}>{label}</button>;
 }
 
 function EgressAnswerView({ answer, now, onReread }: { answer: EgressAnswer; now: number; onReread: () => void }) {
     const paths = answer.paths.length ? <ul>{answer.paths.map(path => <li key={path.id}>
         <strong>{path.label}</strong> · {path.when}{path.expiresAt !== null ? ` Autorizzazione ${formatMandateExpiry(path.expiresAt, now)}.` : ''}{' '}
-        {path.href.startsWith('#') ? <a href={path.href}>{path.action}</a> : <SettingsSectionLink href={path.href}>{path.action}</SettingsSectionLink>}
+        {path.href.startsWith('#') ? <a {...tooltipProps("Apri le impostazioni della funzione")} href={path.href}>{path.action}</a> : <SettingsSectionLink href={path.href}>{path.action}</SettingsSectionLink>}
     </li>)}</ul> : null;
     if (answer.kind === 'unread') return <>
         <p className={styles.answer} data-answer="unread"><span className={styles.mark} aria-hidden="true">?</span> Verifica incompleta.</p>
@@ -106,7 +107,7 @@ function StatusCell({ row, control }: { row: OverviewRow; control: SwitchControl
     return <span className={styles.statusCell}>
         {pending === undefined ? <span>{status.enabled ? 'Attiva' : 'Spenta'}</span>
             : <span className={styles.pendingLabel}>{pending ? 'Da attivare' : 'Da spegnere'}</span>}
-        <button type="button" role="switch" aria-checked={shown} aria-label={row.title} className={styles.switch}
+        <button {...tooltipProps("Prepara la modifica da confermare")} type="button" role="switch" aria-checked={shown} aria-label={row.title} className={styles.switch}
             disabled={pending === undefined ? control.disabled : control.applying}
             onClick={() => control.onToggle(status.functionId, !shown)} />
     </span>;
@@ -204,10 +205,10 @@ function IntelligenceSettings() {
                     {local?.state === 'available' ? <p>Ollama risponde su questo Mac.</p> : null}
                 </section>
                 <nav className={`${lume.island} ${styles.shortcuts}`} aria-label="Configura i canali">
-                    <a href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>
+                    <a {...tooltipProps("Verifica la disponibilità della voce sul Mac")} href={`#${DICTATION_ANCHOR}`}>Registra o trascrivi una visita</a>
                     <SettingsSectionLink href="/settings/agenti#mandato-nuovo">Collega ChatGPT o Claude Desktop</SettingsSectionLink>
                     <SettingsSectionLink href="/settings/agenti#codex-ambulatorio">Configura l’agente per le visite</SettingsSectionLink>
-                    <a href="#canali">Tutte le impostazioni dei modelli</a>
+                    <a {...tooltipProps("Confronta i canali disponibili")} href="#canali">Tutte le impostazioni dei modelli</a>
                 </nav>
             </div>
 
@@ -226,8 +227,8 @@ function IntelligenceSettings() {
 
             {view.proposed ? <div className={styles.confirmBar} role="region" aria-label="Modifiche da confermare" data-testid="intelligence-confirm-bar">
                 <span>{changes === 1 ? '1 modifica da confermare' : `${changes} modifiche da confermare`}</span>
-                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={client.cancel}>Annulla</button>
-                <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>{view.busy ? 'Salvataggio…' : 'Applica'}</button>
+                <button {...tooltipProps("Abbandona la modifica proposta")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={view.busy} onClick={client.cancel}>Annulla</button>
+                <button {...tooltipProps("Salva la modifica mostrata")} type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={view.busy} onClick={() => void apply()}>{view.busy ? 'Salvataggio…' : 'Applica'}</button>
             </div> : null}
 
             {voiceModel.state ? <section id={DICTATION_ANCHOR} className={`${lume.island} ${styles.anchored}`}

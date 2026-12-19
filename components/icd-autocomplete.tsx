@@ -7,6 +7,7 @@ import type { ICDSearchResult } from '@/lib/icd-service';
 import { Search, X, Server } from 'lucide-react';
 import { WHO_EMBEDDED_BINDING, WHO_EMBEDDED_LABEL } from '@/lib/reference-data/icd11-embedded-contract';
 import { WHO_LOCAL_ATTRIBUTION } from '@/lib/reference-data/icd11-who-local-contract';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 /* optional provenance is additive at the selection callback boundary. */
 type ICDSelection = { code: string; description: string; system: string;
@@ -156,7 +157,7 @@ export default function ICDAutocomplete({ value, onChange, initialValue, onSelec
                 )}
 
                 {query && !isLoading && (
-                    <button
+                    <button {...tooltipProps('Svuota la ricerca e la diagnosi scelta')}
                         type="button"
                         onClick={() => {
                             cancelSearch();

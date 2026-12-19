@@ -1,5 +1,6 @@
 import { previewTimestamp as iso } from './preview-fields';
 import { clinicalRichTextToPlainText } from '../../clinical-rich-text';
+import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from '../../clinical-statement-text';
 import { readPreviewFields as exact, parseOrdinaryRemoteReceipt, parseOrdinaryRemoteProvenance, type OrdinaryRemoteReceipt, type OrdinaryRemoteProvenance } from '../../chatgpt-product/ordinary-wire';
 import type { PatientInsightCanonicalHostSources } from './patient-insight-host-projection';
 
@@ -171,9 +172,13 @@ export function buildPatientInsightPreviewRequest(input: CaptureInput): PatientI
     const ambulatoryId = typeof input.patient.ambulatoryId === 'string' && ENTITY_ID.test(input.patient.ambulatoryId) ? input.patient.ambulatoryId : null;
     if (!patientId || !ambulatoryId || !Number.isSafeInteger(input.patient.version) || (input.patient.version as number) < 1
         || !REQUEST_ID.test(input.requestId) || !iso(input.capturedAt)) throw new Error('Patient Insight preview input is unavailable.');
-    const conditions = labels(input.patient.diagnoses ?? [], (value) => {
+    const diagnoses = [...(input.patient.diagnoses ?? [])].sort((left, right) => (
+        clinicalRelevanceRank(String(left?.description ?? '')) - clinicalRelevanceRank(String(right?.description ?? ''))
+    ));
+    const conditions = labels(diagnoses, (value) => {
         const description = boundedText(value.description, 200); const code = boundedText(value.code, 32);
-        return description ? boundedText(`${description}${code ? ` (${code})` : ''}`) : null;
+        const statement = description === null ? '' : stripDocumentProvenance(description);
+        return hasClinicalContent(statement) ? boundedText(`${statement}${code ? ` (${code})` : ''}`) : null;
     });
     const activeTherapies = labels(input.therapies.filter((item) => item.status === 'active'), (value) => {
         const drug = boundedText(value.drugName, 160); const dosage = boundedText(value.dosage, 72);

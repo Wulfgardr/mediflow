@@ -19,6 +19,7 @@ import styles from '@/components/clinical-register.module.css';
 import { buildValidationMessage, type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-contract';
 import { FhirExportPrecheckError } from '@/lib/fhir/export-precheck';
 import { buildFhirExportBlockingToast } from '@/lib/fhir/export-error-message';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 const RELOAD_AND_RETRY = 'Ricarica la pagina e riprova.';
 
@@ -200,7 +201,7 @@ export default function EditPatientPage() {
                             {patient.archiveReason && patient.archiveNote ? ' · ' : null}
                             {patient.archiveNote}
                         </span>}
-                        <button type="button" onClick={handleRestore} className="mf-button-text">Riattiva scheda</button>
+                        <button {...tooltipProps('Riporta la scheda tra i pazienti in carico')} type="button" onClick={handleRestore} className="mf-button-text">Riattiva scheda</button>
                     </p>
                 )}
 
@@ -218,18 +219,18 @@ export default function EditPatientPage() {
                     <h2 id="patient-actions-title">Archiviazione ed eliminazione</h2>
                     <div className={styles.patientActionRow}>
                         <p>Esporta la scheda in formato FHIR.</p>
-                        <button type="button" onClick={() => { setActionType('export'); setIsActionModalOpen(true); }} className="mf-button-secondary">Esporta FHIR</button>
+                        <button {...tooltipProps('Scarica la scheda in formato FHIR per il Fascicolo o un altro sistema')} type="button" onClick={() => { setActionType('export'); setIsActionModalOpen(true); }} className="mf-button-secondary">Esporta FHIR</button>
                     </div>
                     {!patient.isArchived ? <div className={styles.patientActionRow}>
                         <p>La scheda esce dall’elenco degli attivi. Si può riattivare.</p>
-                        <button type="button" onClick={() => { setActionType('archive'); setIsActionModalOpen(true); }} className="mf-button-secondary">Archivia</button>
+                        <button {...tooltipProps('Toglie la scheda dai pazienti in carico senza cancellarla')} type="button" onClick={() => { setActionType('archive'); setIsActionModalOpen(true); }} className="mf-button-secondary">Archivia</button>
                     </div> : <div className={styles.patientActionRow}>
                         <p>La scheda è archiviata. Riattivata, torna fra gli attivi.</p>
-                        <button type="button" onClick={handleRestore} className="mf-button-secondary">Riattiva</button>
+                        <button {...tooltipProps('Riporta la scheda tra i pazienti in carico')} type="button" onClick={handleRestore} className="mf-button-secondary">Riattiva</button>
                     </div>}
                     <div className={styles.patientActionRow}>
                         <p>La scheda va nel Cestino con il motivo indicato.</p>
-                        <button type="button" onClick={() => { setActionType('delete'); setIsActionModalOpen(true); }} className="mf-button-destructive">Elimina</button>
+                        <button {...tooltipProps('Sposta la scheda nel cestino dopo una conferma')} type="button" onClick={() => { setActionType('delete'); setIsActionModalOpen(true); }} className="mf-button-destructive">Elimina</button>
                     </div>
                 </section>
 

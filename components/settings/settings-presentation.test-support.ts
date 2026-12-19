@@ -1,3 +1,4 @@
+import * as tooltip from '../../lib/ui/tooltip.ts';
 /* @Codex WUL-684: isolated JSX contract harness. Not React DOM, a browser, or a
    lifecycle/focus simulation. Callbacks execute their real component code against
    explicit test doubles; effects never run unless the test invokes one. */
@@ -79,6 +80,7 @@ export function mountContract(file: string, name: string, options: {
     } });
     assert.equal(compiled.diagnostics?.length ?? 0, 0);
     const requireDouble = (specifier: string): unknown => {
+        if (specifier === '@/lib/ui/tooltip') return tooltip;
         if (specifier === '@/components/disclosure') return { __esModule: true,
             Disclosure: (props: Record<string, unknown>) => mountContract('components/disclosure.tsx', 'Disclosure', { props }).render(),
             DisclosureControl: (props: Record<string, unknown>) => mountContract('components/disclosure.tsx', 'DisclosureControl', { props }).render(),

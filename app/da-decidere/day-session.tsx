@@ -5,12 +5,14 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 're
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacy } from '@/components/privacy-provider';
 import surface from '@/components/record-surface.module.css';
 import { db, type Patient } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
 import { daySessionCandidates, indexDaySessionPatients, readDaySession, type DaySessionDecision, type DaySessionEntry } from '@/lib/day-session';
 import { daySessionStorageKey, openDaySession, recordDaySessionDecision, replaceDaySession, updateDaySession, type DaySessionScope } from '@/lib/day-session-storage';
 import css from './day-session.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 const changed = 'mediflow:day-session-changed';
 const serverSnapshot = () => null;
@@ -41,6 +43,7 @@ function DaySessionTray({ entries, patients, busy, decide }: {
     decide: (entry: DaySessionEntry, decision: DaySessionDecision) => void;
 }) {
     const findCandidates = useMemo(() => indexDaySessionPatients(patients ?? []), [patients]);
+    const { isPrivacyMode } = usePrivacy();
     return <section className={surface.tray} aria-labelledby="day-session-tray">
         <h2 id="day-session-tray">Da collegare</h2>
         {entries.length === 0 ? <p>Nessun tratto da collegare.</p> : <ol className={css.list}>
@@ -58,12 +61,12 @@ function DaySessionTray({ entries, patients, busy, decide }: {
                                 {candidates.map(({ patient, reasons }, index) => <li key={patient.id} className={css.candidate}>
                                     <div id={`${entry.id}-candidate-${index}`}><PrivacyBlur><strong>{patientName(patient)}</strong>{patient.birthDate && <> · {date.format(patient.birthDate)}</>}
                                         {patient.taxCode && <> · {patient.taxCode}</>}</PrivacyBlur><div>{priority && index === 0 && <strong>Prima proposta · </strong>}{reasons.join(' · ')}</div></div>
-                                    <Button variant="secondary" disabled={busy} aria-label={`Collega a ${patientName(patient)}`} aria-describedby={`${entry.id}-candidate-${index}`}
+                                    <Button {...tooltipProps('Collega questo tratto di dettato alla scheda indicata')} variant="secondary" disabled={busy} aria-label={isPrivacyMode ? undefined : `Collega a ${patientName(patient)}`} aria-describedby={`${entry.id}-candidate-${index}`}
                                         onClick={() => decide(entry, { kind: 'linked', patientId: patient.id })}>Collega</Button>
                                 </li>)}
                             </ol>
                         </>}
-                        <div className={css.actions}><Button variant="text" disabled={busy} onClick={() => decide(entry, { kind: 'discarded' })}>Scarta tratto</Button></div>
+                        <div className={css.actions}><Button {...tooltipProps('Esclude questo tratto: non sarà collegato a nessuna scheda')} variant="text" disabled={busy} onClick={() => decide(entry, { kind: 'discarded' })}>Scarta tratto</Button></div>
                     </article>
                 </li>;
             })}
@@ -89,7 +92,7 @@ function DayTimeline({ entries, patients }: { entries: DaySessionEntry[]; patien
                         <span> · {entry.source}</span>
                         {document ? <div><PrivacyBlur>{document.name}</PrivacyBlur>{!document.assigned && (document.nearby ? ' · PDF vicino' : ' · Da verificare')}</div> : <>
                             {entry.decision?.kind === 'discarded' && <div>Scartato</div>}
-                            {linked && <div>{patient ? <>Collegato a <Link className={css.patientLink} href={`/patients/${patient.id}/modules`}><PrivacyBlur>{patientName(patient)}</PrivacyBlur></Link></> : 'Scheda collegata non disponibile'}</div>}
+                            {linked && <div>{patient ? <>Collegato a <Link {...tooltipProps('Apre la scheda collegata')} className={css.patientLink} href={`/patients/${patient.id}/modules`}><PrivacyBlur>{patientName(patient)}</PrivacyBlur></Link></> : 'Scheda collegata non disponibile'}</div>}
                             {!entry.decision && entry.type === 'pending' && <div>Da collegare</div>}
                             {entry.text && (entry.type === 'visit' || linked) && <Dictation text={entry.text} />}
                         </>}
@@ -154,7 +157,7 @@ export function DaySession({ scope }: { scope: DaySessionScope }) {
             <h2 id="day-session-import">Importa una giornata dal kit</h2>
             <p>I collegamenti restano in questo browser. Per registrare dati clinici, apri la scheda.</p>
             <div className={css.actions}>
-                <Button variant="secondary" disabled={busy || Boolean(result.error)} onClick={() => folderInput.current?.click()}>Scegli cartella</Button>
+                <Button {...tooltipProps('Sceglie la cartella con le registrazioni della giornata')} variant="secondary" disabled={busy || Boolean(result.error)} onClick={() => folderInput.current?.click()}>Scegli cartella</Button>
                 <input hidden ref={folderInput} type="file" aria-label="Cartella della giornata" {...({ webkitdirectory: '' } as Record<string, string>)}
                     onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; if (files.length) void importDay(files); }} />
             </div>
@@ -163,7 +166,7 @@ export function DaySession({ scope }: { scope: DaySessionScope }) {
             </select></label>}
             {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
             {Boolean(result.error) && <p role="alert">La seduta conservata in questo browser non è leggibile.</p>}
-            {Boolean(patients.error) && <p role="alert">Schede non disponibili. <Button variant="text" onClick={patients.refresh}>Riprova</Button></p>}
+            {Boolean(patients.error) && <p role="alert">Schede non disponibili. <Button {...tooltipProps('Rilegge l’elenco delle schede')} variant="text" onClick={patients.refresh}>Riprova</Button></p>}
         </section>
         {day && <><h2>{dayLabel(day)}</h2>
             <div className={css.review}>

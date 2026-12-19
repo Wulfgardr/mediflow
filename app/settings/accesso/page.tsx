@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState } from 'react';
 import { Lock, Shield } from 'lucide-react';
 import { Disclosure } from '@/components/disclosure';
@@ -115,7 +116,7 @@ export default function SettingsAccessPage() {
                             {visiblePinFeedback.message}
                         </div>}
                         <div className={styles.actions}>
-                            <button onClick={handleChangePin} disabled={isChangingPin || Boolean(pinLengthError)} className={SETTINGS_PRIMARY_BUTTON_CLASS}>
+                            <button {...tooltipProps("Salva il nuovo PIN")} onClick={handleChangePin} disabled={isChangingPin || Boolean(pinLengthError)} className={SETTINGS_PRIMARY_BUTTON_CLASS}>
                                 <Shield className="w-4 h-4" />{isChangingPin ? 'Aggiornamento…' : 'Aggiorna PIN'}
                             </button>
                         </div>
@@ -130,7 +131,7 @@ export default function SettingsAccessPage() {
                             <p className={styles.copy}>{user?.ambulatoryName || 'Ambulatorio non impostato'}</p>
                             <p className={styles.copy}>Dopo il blocco serve {passphrase ? 'la passphrase' : 'il PIN'} per rientrare.</p>
                         </div>
-                        <button type="button" onClick={() => lock()} className={SETTINGS_SECONDARY_BUTTON_CLASS}>
+                        <button {...tooltipProps("Blocca subito MediFlow")} type="button" onClick={() => lock()} className={SETTINGS_SECONDARY_BUTTON_CLASS}>
                             <Lock className="h-4 w-4" />{passphrase ? 'Blocca sessione adesso' : 'Blocca tutte le schede'}
                         </button>
                     </div>

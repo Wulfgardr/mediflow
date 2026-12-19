@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState, type FormEvent } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
@@ -96,8 +97,8 @@ export function AmbulatoryDestructiveDialog({ plan: initialPlan, onClose, onAppl
         {readback ? <div className="grid gap-4" aria-busy={sending}>
             <p role="status">{readbackMessages[readback]}</p>
             <div className="flex justify-end gap-3">
-                {readback === 'unknown' && <Button variant="secondary" onClick={() => void verify()} disabled={sending}>Verifica</Button>}
-                <Button variant="secondary" onClick={dismiss} disabled={sending}>Chiudi</Button>
+                {readback === 'unknown' && <Button {...tooltipProps("Controlla la disponibilità del catalogo")} variant="secondary" onClick={() => void verify()} disabled={sending}>Verifica</Button>}
+                <Button {...tooltipProps("Nascondi l’avviso")} variant="secondary" onClick={dismiss} disabled={sending}>Chiudi</Button>
             </div>
         </div> : <form onSubmit={submit} className="grid gap-4" aria-busy={sending}>
             {refreshed && <p role="status" className="text-sm font-semibold text-[color:var(--lume-ink)]">Controlla di nuovo i dati e conferma.</p>}
@@ -109,8 +110,8 @@ export function AmbulatoryDestructiveDialog({ plan: initialPlan, onClose, onAppl
             {pinEntry.legacyControl}
             {error && <p role="alert" className="text-sm text-[color:var(--lume-signal-critical)]">{error}</p>}
             <div className="flex flex-wrap justify-end gap-3">
-                <Button variant="secondary" onClick={dismiss} disabled={sending}>Annulla</Button>
-                <Button variant="destructive" confirmation type="submit" disabled={sending || pin.length === 0}>{clear ? 'Svuota' : 'Elimina'}</Button>
+                <Button {...tooltipProps("Chiudi senza modificare la sede")} variant="secondary" onClick={dismiss} disabled={sending}>Annulla</Button>
+                <Button {...tooltipProps("Conferma l’operazione sulla sede")} variant="destructive" confirmation type="submit" disabled={sending || pin.length === 0}>{clear ? 'Svuota' : 'Elimina'}</Button>
             </div>
         </form>}
     </Modal>;

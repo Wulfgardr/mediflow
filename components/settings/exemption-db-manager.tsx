@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { formatCountLabel } from '@/lib/format-count';
 import { useEffect, useRef, useState } from 'react';
 import { Disclosure } from '@/components/disclosure';
@@ -117,11 +118,11 @@ export default function ExemptionDbManager({ expanded, onExpandedChange }: { exp
                     </Disclosure>
                     {preview.valid && <>
                         <label className="flex items-start gap-2 text-sm">
-                            <input type="checkbox" checked={accepted} disabled={busy} className="mt-1 h-5 w-5 shrink-0"
+                            <input {...tooltipProps("Conferma il controllo dei dati")} type="checkbox" checked={accepted} disabled={busy} className="mt-1 h-5 w-5 shrink-0"
                                 onChange={(event) => setAccepted(event.target.checked)} />
                             Accetto l’import del subset indicato e l’esclusione delle altre colonne. Aggiorno il catalogo senza eliminare codici assenti dalla fonte.
                         </label>
-                        <button type="button" className="ui-btn-primary min-h-11" disabled={busy || !accepted} onClick={() => void run(commit)}>Conferma importazione</button>
+                        <button {...tooltipProps("Applica le voci verificate")} type="button" className="ui-btn-primary min-h-11" disabled={busy || !accepted} onClick={() => void run(commit)}>Conferma importazione</button>
                     </>}
                 </div>
             )}
@@ -135,8 +136,8 @@ export default function ExemptionDbManager({ expanded, onExpandedChange }: { exp
             </div>}
             {message && <p role="status" className="text-sm">{message}</p>}
             <div className="flex flex-wrap gap-3">
-                {source && <button type="button" className="ui-btn-secondary min-h-11" disabled={busy} onClick={() => void run(() => makePreview(source))}>Genera nuova anteprima</button>}
-                <button type="button" className="ui-btn-secondary min-h-11" disabled={busy} onClick={() => void run(() => reread())}>Rileggi stato</button>
+                {source && <button {...tooltipProps("Rileggi il file per controllare le modifiche")} type="button" className="ui-btn-secondary min-h-11" disabled={busy} onClick={() => void run(() => makePreview(source))}>Genera nuova anteprima</button>}
+                <button {...tooltipProps("Aggiorna lo stato delle funzioni")} type="button" className="ui-btn-secondary min-h-11" disabled={busy} onClick={() => void run(() => reread())}>Rileggi stato</button>
             </div>
             {status?.latestReceipt && !receipt && <p className="text-xs">Ultimo import registrato: {status.latestReceipt.committedAt}, {formatCountLabel(status.latestReceipt.applied, 'codice', 'codici')}. La registrazione non attesta l’attualità normativa della fonte.</p>}
             </div>

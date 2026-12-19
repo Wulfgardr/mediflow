@@ -57,7 +57,8 @@ import scaleStyles from '@/components/scales/scale-workspace.module.css';
 import { AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, isAiDocumentSynthesisEnabledValue } from '@/lib/ai-document-synthesis-kill-switch';
 import { AI_PATIENT_INSIGHT_KILL_SWITCH_KEY, isAiPatientInsightEnabledValue } from '@/lib/ai-patient-insight-kill-switch';
 import { AI_SMART_IMPORT_KILL_SWITCH_KEY, isAiSmartImportEnabledValue } from '@/lib/ai-smart-import-kill-switch';
-import { db, type Checkup, type ExemptionCode } from '@/lib/db';
+import { db, type Checkup } from '@/lib/db';
+import { readExemptionDescriptions } from '@/components/exemption-selector';
 import { buildValidationMessage, type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-contract';
 import { FhirExportPrecheckError } from '@/lib/fhir/export-precheck';
 import { buildFhirExportBlockingToast } from '@/lib/fhir/export-error-message';
@@ -109,12 +110,12 @@ function navigateToObservationForm(): void {
 
 function RecordVisitCommand({ patientId }: { patientId: string }) {
     if (!useLocalVoiceConfigured()) return null;
-    return <Link href={`/patients/${patientId}/modules?voce=nuova#registrazione`} className="mf-button-secondary"><Mic size={15} aria-hidden="true" />Registra la visita</Link>;
+    return <Link {...tooltipProps('Apre una nuova voce con la dettatura vocale locale')} href={`/patients/${patientId}/modules?voce=nuova#registrazione`} className="mf-button-secondary"><Mic size={15} aria-hidden="true" />Registra la visita</Link>;
 }
 
 function DraftReturn({ patientId }: { patientId: string }) {
     const count = useEntryDraftWords(patientId);
-    return <Link href={`/patients/${patientId}/modules?voce=nuova`} className="mf-draft-return"
+    return <Link {...tooltipProps('Riapre la voce non ancora registrata')} href={`/patients/${patientId}/modules?voce=nuova`} className="mf-draft-return"
         aria-label="Torna alla bozza" aria-describedby={count ? 'bozza-parole' : undefined}>
         <DraftIcon size={15} aria-hidden /> Torna alla bozza
         {count ? <span id="bozza-parole"><span aria-hidden>· </span>{count} {count === 1 ? 'parola' : 'parole'}</span> : null}
@@ -308,33 +309,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     );
     const exemptionCodes = Array.isArray(patient?.exemptions) ? patient.exemptions : [];
     const exemptionDetails = useLiveQuery(
-        async () => {
-            const uniqueCodes = [...new Set(
-                exemptionCodes
-                    .map((code) => code.trim().toUpperCase())
-                    .filter(Boolean),
-            )];
-
-            if (!uniqueCodes.length) return [];
-
-            const response = await fetch(`/api/exemptions?codes=${encodeURIComponent(uniqueCodes.join(','))}`, {
-                cache: 'no-store',
-            });
-
-            if (!response.ok) {
-                return uniqueCodes.map((code) => ({ code, description: '' }));
-            }
-
-            const payload = await response.json() as ExemptionCode[];
-            const detailByCode = new Map(
-                payload.map((item) => [item.code.trim().toUpperCase(), item]),
-            );
-
-            return uniqueCodes.map((code) => ({
-                code,
-                description: detailByCode.get(code)?.description || '',
-            }));
-        },
+        async () => [...(await readExemptionDescriptions(exemptionCodes))].map(([code, description]) => ({ code, description })),
         [exemptionCodes.join('|')], undefined, ['exemptions'],
     );
 
@@ -732,7 +707,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                 identifierAbsent: !patient.taxCode,
             }}
             recordVisit={{ id, reference: visitReference?.latest ?? undefined, today: comparisonReadAt, proposals: Number(hasInsightProposal) }}
-            prescriptionAction={!writing ? <><PatientSheetMenu label="Prescrivi" trigger={props => <button {...props} className="mf-button-secondary"><ClipboardPenLine size={15} aria-hidden />Prescrivi</button>}>
+            prescriptionAction={!writing ? <><PatientSheetMenu label="Prescrivi" trigger={props => <button {...tooltipProps('Apre i servizi SISS e i moduli di prescrizione')} {...props} className="mf-button-secondary"><ClipboardPenLine size={15} aria-hidden />Prescrivi</button>}>
                 {territorialPacks.lombardy && <>
                     <div className="type-meta px-3 py-1">Apri sul SISS · CF copiato</div>
                     {SISS_ACTION_LIST.filter(item => item.inPrescribeMenu).map(item => (
@@ -742,17 +717,17 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                             {item.shortLabel}<ExternalLink size={15} aria-hidden />
                         </button>
                     ))}
-                    <a href="#siss" role="menuitem" tabIndex={-1} className="mf-popover-row">Tutti i servizi SISS e dati da copiare</a>
+                    <a {...tooltipProps('Porta alla sezione SISS con i dati da copiare')} href="#siss" role="menuitem" tabIndex={-1} className="mf-popover-row">Tutti i servizi SISS e dati da copiare</a>
                     <hr className="my-1" />
                     <div className="type-meta px-3 py-1">Registra in cartella</div>
                 </>}
-                <a href="#prestazioni" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione di una prestazione</a>
-                {workspaceNavGroups.some(group => group.items.some(item => item.href === '#protesica')) ? <a href="#protesica" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione protesica</a> : null}
+                <a {...tooltipProps('Apre il modulo delle prestazioni prescritte')} href="#prestazioni" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione di una prestazione</a>
+                {workspaceNavGroups.some(group => group.items.some(item => item.href === '#protesica')) ? <a {...tooltipProps('Apre il diario degli ausili e delle prescrizioni protesiche')} href="#protesica" role="menuitem" tabIndex={-1} className="mf-popover-row">Prescrizione protesica</a> : null}
             </PatientSheetMenu><RecordVisitCommand patientId={id} /></> : undefined}
             navGroups={workspaceNavGroups}
             headerActions={(
                 <>
-                {writing ? <Link href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }} aria-label="Chiudi la voce"><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
+                {writing ? <Link {...tooltipProps('Chiude la bozza e torna alla scheda; la bozza resta salvata sul dispositivo')} href={`/patients/${id}/modules`} data-closes-form className="mf-button-secondary" aria-label="Chiudi la voce" onClick={() => { setDraftOnOpen(false); setSurfaceOpening(null); setOpenSource(null); setFullDiary(false); }}><ArrowLeft size={16} aria-hidden="true" /><span>Chiudi la voce</span></Link> : null}
                 {!writing ? <PatientHeaderActions key={`${patient.id}:${patient.ambulatoryId ?? ''}`}
                     patientId={patient.id} ambulatoryId={patient.ambulatoryId ?? null} checkups={checkups ?? []}
                     patientLabel={patientDisplayName(patient, 'given-first')}
@@ -807,7 +782,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                                     ? `ultima ${loop.status.sinceDate.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })} · tipica ~${Math.round(loop.status.typicalIntervalDays)} gg`
                                     : `atteso da ${loop.status.elapsedDays} gg`;
                                 return (
-                                    <button
+                                    <button {...tooltipProps('Apre il modulo per inserire il dato atteso')}
                                         key={`${loop.kind}:${loop.sourceRef.id ?? `${loop.sourceRef.codeSystem}:${loop.sourceRef.code}`}`}
                                         type="button"
                                         className={`${workspaceStyles.attentionRow} ${workspaceStyles.attentionRowButton}`}
@@ -1003,14 +978,14 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                         <div className={scaleStyles.quickStart}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h4 className="type-section-heading text-[color:var(--lume-ink)]">Nuova valutazione</h4>
-                                <Link href={`/patients/${id}/scales`} className="mf-button-text">Apri libreria scale</Link>
+                                <Link {...tooltipProps('Apre tutte le scale di valutazione disponibili')} href={`/patients/${id}/scales`} className="mf-button-text">Apri libreria scale</Link>
                             </div>
                             <div className={scaleStyles.catalog}>
                                 {[
                                     ['tinetti-poma28-v1', 'Tinetti POMA-28'],
                                     ['mmse', 'MMSE'], ['adl', 'ADL (Katz)'], ['gds', 'GDS'],
                                 ].map(([scaleId, label]) => (
-                                    <Link key={scaleId} href={`/patients/${id}/scales/${scaleId}`} className={scaleStyles.catalogLink}>
+                                    <Link {...tooltipProps('Avvia questa scala per il paziente')} key={scaleId} href={`/patients/${id}/scales/${scaleId}`} className={scaleStyles.catalogLink}>
                                         <span>{label}</span><Plus size={18} aria-hidden="true" />
                                     </Link>
                                 ))}
@@ -1026,7 +1001,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                     count={followupRead.count}
                     summary={followupRead.summary}
                     surfaceClassName={workspaceStyles.clinicalSection}
-                    headerAction={<Link href={`/patients/${id}/edit#pianificazione`} className="mf-button-text">
+                    headerAction={<Link {...tooltipProps('Apre la pianificazione dei controlli nella modifica dati')} href={`/patients/${id}/edit#pianificazione`} className="mf-button-text">
                         Aggiungi follow-up
                     </Link>}
                 >

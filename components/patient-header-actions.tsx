@@ -5,6 +5,7 @@ import {PatientSheetActionsMenu} from './patient-sheet-actions-menu';
 import dynamic from 'next/dynamic';
 import {Button} from './ui/button';
 import styles from './patient-header.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 const PatientProfileAccessAction=dynamic(()=>import('./patient-profile-access-action').then(module=>module.PatientProfileAccessAction), { loading: () => null });
 const IntelligentHostCheckupAction=dynamic(()=>import('./intelligent-host-checkup-action').then(module=>module.IntelligentHostCheckupAction), { loading: () => null });
@@ -74,16 +75,16 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
         <div style={position} role="dialog" aria-label="Accesso assistente" tabIndex={-1} hidden={panel!=='assistant'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Accesso assistente</h2>
             {mountedPanels.includes('assistant') ? <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} patientLabel={patientLabel} embedded/> : null}
-            <Button variant="text" onClick={close}>Chiudi</Button>
+            <Button {...tooltipProps('Chiude il pannello', 'Esc')} variant="text" onClick={close}>Chiudi</Button>
         </div>
         {panel === 'desktop' && <div style={position} role="dialog" aria-label="Collega questa chat" tabIndex={-1} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Collega questa chat</h2>{desktopChat}
-            <Button variant="text" onClick={close}>Chiudi il collegamento</Button>
+            <Button {...tooltipProps('Chiude il pannello senza collegare', 'Esc')} variant="text" onClick={close}>Chiudi il collegamento</Button>
         </div>}
         <div style={position} role="dialog" aria-label="Gestisci checkup" tabIndex={-1} hidden={panel!=='checkup'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Gestisci checkup</h2>
             {mountedPanels.includes('checkup') ? <IntelligentHostCheckupAction patientId={patientId} ambulatoryId={ambulatoryId} checkups={checkups} embedded/> : null}
-            <Button variant="text" onClick={close}>Chiudi</Button>
+            <Button {...tooltipProps('Chiude il pannello', 'Esc')} variant="text" onClick={close}>Chiudi</Button>
         </div>
     </div>;
 }

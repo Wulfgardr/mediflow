@@ -16,6 +16,7 @@ import { createPatientSchema, PatientFormValues } from '@/lib/schemas';
 
 import { patientFormDefaults, type PatientFormSeed } from '@/lib/patient-edit-session';
 import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 interface PatientFormProps {
     defaultValues?: PatientFormSeed;
@@ -103,7 +104,7 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
             {errors.diagnoses?.[index]?.description && <span className="mf-field-error block">Campo obbligatorio</span>}
             {system === 'ICD-11' && Boolean(code) && <WhoCodeCheck key={`${code}-${release}`} code={code || ''} release={release} />}
         </div>
-        <button type="button" onClick={onRemove} className="mf-button-icon" aria-label="Rimuovi diagnosi">
+        <button {...tooltipProps('Toglie questa diagnosi dalla scheda')} type="button" onClick={onRemove} className="mf-button-icon" aria-label="Rimuovi diagnosi">
             <Trash2 className="h-4 w-4" aria-hidden="true" />
         </button>
         <input type="hidden" {...register(`diagnoses.${index}.date`)} />
@@ -114,7 +115,7 @@ function DiagnosesSection({ control, register, errors, setValue }: { control: Co
     const { fields, append, remove } = useFieldArray({ control, name: 'diagnoses' });
     return <section aria-labelledby="patient-section-diagnoses" className={styles.patientSection}>
         <SectionHeading id="patient-section-diagnoses" title="Diagnosi" action={
-            <button type="button" onClick={() => append({ code: '', description: '', system: 'ICD-11', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
+            <button {...tooltipProps('Aggiunge una riga per una nuova diagnosi')} type="button" onClick={() => append({ code: '', description: '', system: 'ICD-11', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
         } />
         {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna diagnosi registrata.</p> : <div className={styles.patientRows}>
             {fields.map((field, index) => <DiagnosisRow key={field.id} index={index} fieldId={field.id} control={control} register={register} errors={errors} setValue={setValue} onRemove={() => remove(index)} />)}
@@ -126,7 +127,7 @@ function AllergiesSection({ control, register, errors }: { control: Control<Pati
     const { fields, append, remove } = useFieldArray({ control, name: 'allergies' });
     return <section aria-labelledby="patient-allergies-title" className={styles.patientSection}>
         <SectionHeading id="patient-allergies-title" title="Allergie" action={
-            <button type="button" onClick={() => append({ substance: '' })} disabled={fields.length >= 100} className="mf-button-text">Aggiungi allergia</button>
+            <button {...tooltipProps('Aggiunge una riga per una nuova allergia')} type="button" onClick={() => append({ substance: '' })} disabled={fields.length >= 100} className="mf-button-text">Aggiungi allergia</button>
         } />
         {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna allergia registrata.</p> : <div className={styles.patientRows}>
             {fields.map((field, index) => <div key={field.id} className={styles.patientRow} data-row="allergy">
@@ -149,7 +150,7 @@ function AllergiesSection({ control, register, errors }: { control: Control<Pati
                         </select>
                     </div>
                 </div>
-                <button type="button" onClick={() => remove(index)} className="mf-button-icon" aria-label={`Rimuovi allergia ${index + 1}`}>
+                <button {...tooltipProps('Toglie questa allergia dalla scheda')} type="button" onClick={() => remove(index)} className="mf-button-icon" aria-label={`Rimuovi allergia ${index + 1}`}>
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
             </div>)}
@@ -162,7 +163,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
     const { fields, append, remove } = useFieldArray({ control, name: 'checkups', keyName: 'formKey' });
     return <section id="pianificazione" aria-labelledby="patient-section-checkups" className={styles.patientSection}>
         <SectionHeading id="patient-section-checkups" title="Prossimi passaggi" action={
-            <button type="button" onClick={() => append({ date: new Date(), title: '', notes: '', status: 'pending', source: 'manual' })} className="mf-button-text">Aggiungi passaggio</button>
+            <button {...tooltipProps('Aggiunge un controllo da pianificare')} type="button" onClick={() => append({ date: new Date(), title: '', notes: '', status: 'pending', source: 'manual' })} className="mf-button-text">Aggiungi passaggio</button>
         } />
         {fields.length === 0 ? <p className={styles.emptyLine}>Nessun passaggio programmato.</p> : <div className={styles.patientRows}>
             {fields.map((field, index) => <div key={field.formKey} className={styles.patientRow} data-row="checkup">
@@ -180,7 +181,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
                         <textarea id={`checkup-${field.id}-notes`} {...register(`checkups.${index}.notes`)} placeholder="Materiali, scale da somministrare, contesto utile per il prossimo passaggio..." rows={2} className={`${FORM_INPUT_CLASS} resize-y`} />
                     </div>
                 </div>
-                <button type="button" onClick={() => remove(index)} className="mf-button-icon" aria-label="Rimuovi pianificazione">
+                <button {...tooltipProps('Toglie questo controllo dalla pianificazione')} type="button" onClick={() => remove(index)} className="mf-button-icon" aria-label="Rimuovi pianificazione">
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <input type="hidden" {...register(`checkups.${index}.id`)} />

@@ -2,6 +2,8 @@ import 'server-only';
 
 import { types } from 'node:util';
 
+import { hasClinicalContent, stripDocumentProvenance } from '../../clinical-statement-text';
+
 export const DOCUMENT_SYNTHESIS_OUTPUT_SCHEMA_VERSION = 'mediflow.ai.extract.v1' as const;
 
 type Confidence = 'high' | 'medium' | 'low';
@@ -93,7 +95,9 @@ function record(value: unknown, required: readonly string[], optional: readonly 
     } catch { return null; }
 }
 
-function list<T>(value: unknown, maximum: number, parse: (value: unknown) => T | null): readonly T[] | null {
+const SKIPPED_ITEM = Symbol('skipped-clinical-item');
+
+function list<T>(value: unknown, maximum: number, parse: (value: unknown) => T | typeof SKIPPED_ITEM | null): readonly T[] | null {
     try {
         if (IS_PROXY(value) || !IS_ARRAY(value) || GET_PROTOTYPE(value) !== ARRAY) return null;
         const length = GET_DESCRIPTOR(value, 'length');
@@ -106,7 +110,7 @@ function list<T>(value: unknown, maximum: number, parse: (value: unknown) => T |
             if (!descriptor || !descriptor.enumerable || !HAS_OWN(descriptor, 'value')) return null;
             const item = parse(descriptor.value);
             if (item === null) return null;
-            result[index] = item;
+            if (item !== SKIPPED_ITEM) result[result.length] = item;
         }
         return sealedList(result);
     } catch { return null; }
@@ -116,6 +120,11 @@ function text(value: unknown, maximum = 700): string | null {
     if (typeof value !== 'string' || value.length === 0 || value.length > maximum || APPLY(TEST, CONTROL, [value])) return null;
     const normalized = APPLY(TRIM, APPLY(REPLACE, APPLY(NORMALIZE, value, ['NFC']), [WHITESPACE, ' ']), []);
     return normalized.length > 0 && normalized.length <= maximum ? normalized : null;
+}
+function clinicalStatement(value: unknown, maximum: number): string | null {
+    const normalized = text(value, maximum);
+    const statement = normalized === null ? null : stripDocumentProvenance(normalized);
+    return statement !== null && hasClinicalContent(statement) ? statement : null;
 }
 function confidence(value: unknown): Confidence | null { return typeof value === 'string' && allowed(value, ['high', 'medium', 'low']) ? value as Confidence : null; }
 function optionalText(input: Record<string, unknown>, key: string, maximum = 700): string | undefined | null { return HAS_OWN(input, key) ? text(input[key], maximum) : undefined; }
@@ -129,18 +138,22 @@ function optionalEntries(input: Record<string, unknown>, keys: readonly string[]
     }
     return result;
 }
-function diagnosis(value: unknown): Diagnosis | null {
+function diagnosis(value: unknown): Diagnosis | typeof SKIPPED_ITEM | null {
     const item = record(value, ['code', 'description', 'system'], ['evidence', 'confidence']);
-    const code = item && text(item.code, 120); const description = item && text(item.description, 300); const evidence = item && optionalText(item, 'evidence', 400); const level = item && (HAS_OWN(item, 'confidence') ? confidence(item.confidence) : undefined);
-    if (!item || !code || !description || typeof item.system !== 'string' || !allowed(item.system, ['ICD-9', 'ICD-10', 'ICD-11']) || evidence === null || level === null) return null;
+    const code = item && text(item.code, 120); const rawDescription = item && text(item.description, 300); const evidence = item && optionalText(item, 'evidence', 400); const level = item && (HAS_OWN(item, 'confidence') ? confidence(item.confidence) : undefined);
+    if (!item || !code || !rawDescription || typeof item.system !== 'string' || !allowed(item.system, ['ICD-9', 'ICD-10', 'ICD-11']) || evidence === null || level === null) return null;
+    const description = clinicalStatement(rawDescription, 300);
+    if (!description) return SKIPPED_ITEM;
     const entries: Array<readonly [string, unknown]> = [['code', code], ['description', description], ['system', item.system]];
     if (evidence !== undefined) entries[entries.length] = ['evidence', evidence]; if (level !== undefined) entries[entries.length] = ['confidence', level];
     return sealedRecord<Diagnosis>(entries);
 }
-function problem(value: unknown): Problem | null {
+function problem(value: unknown): Problem | typeof SKIPPED_ITEM | null {
     const item = record(value, ['label', 'icdQuery', 'confidence', 'evidence'], ['sourceId', 'explicitCode']);
-    const label = item && text(item.label, 180); const query = item && text(item.icdQuery, 160); const level = item && confidence(item.confidence); const evidence = item && text(item.evidence, 400); const sourceId = item && optionalText(item, 'sourceId', 160); const explicitCode = item && optionalText(item, 'explicitCode', 120);
-    if (!item || !label || !query || !level || !evidence || sourceId === null || explicitCode === null) return null;
+    const rawLabel = item && text(item.label, 180); const query = item && text(item.icdQuery, 160); const level = item && confidence(item.confidence); const evidence = item && text(item.evidence, 400); const sourceId = item && optionalText(item, 'sourceId', 160); const explicitCode = item && optionalText(item, 'explicitCode', 120);
+    if (!item || !rawLabel || !query || !level || !evidence || sourceId === null || explicitCode === null) return null;
+    const label = clinicalStatement(rawLabel, 180);
+    if (!label) return SKIPPED_ITEM;
     const entries: Array<readonly [string, unknown]> = [['label', label], ['icdQuery', query], ['confidence', level], ['evidence', evidence]];
     if (sourceId !== undefined) entries[entries.length] = ['sourceId', sourceId]; if (explicitCode !== undefined) entries[entries.length] = ['explicitCode', explicitCode];
     return sealedRecord<Problem>(entries);

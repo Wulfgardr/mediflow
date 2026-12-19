@@ -65,6 +65,30 @@
   overflow-wrap: anywhere;
 }
 
+.mf-tooltip::after {
+  content: "";
+  position: absolute;
+  left: var(--mf-tooltip-arrow, 50%);
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border: inherit;
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.mf-tooltip[data-placement="top"]::after {
+  bottom: -5px;
+  border-top-color: transparent;
+  border-left-color: transparent;
+}
+
+.mf-tooltip[data-placement="bottom"]::after {
+  top: -5px;
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+
 .mf-tooltip-kbd {
   display: inline-flex;
   align-items: center;
