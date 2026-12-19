@@ -23,7 +23,6 @@ import {
   type AgendaFilter,
   type SemanticSignal,
 } from '@/lib/ui-semantic-signal';
-/* WUL-UIUX Fase 7: pipeline dati del Quadro condivisa con la Scheda. */
 import {
   clinicalEntryTypeLabel,
   formatWorkspaceDate,
@@ -33,9 +32,9 @@ import {
   type Kree8PatientSource,
   type PillVariant,
 } from '@/lib/patient-workspace';
-/* WUL-362 C1: il candidato AI passa dal view-model canonico condiviso. */
 import { coerceInsightToReadable } from '@/lib/patient-insight-view-model';
 import { stripMarkdownMarks } from '@/lib/clinical-rich-text';
+import { selectPrincipalProblem, splitDiagnosisLabel } from '@/lib/principal-problem';
 import { PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryWorkflowState, patientDiaryRegistration, type PatientDiaryWorkflowState } from '@/lib/patient-diary-metadata';
 import styles from './kree8-clinical-cockpit-foundation.module.css';
 import shellStyles from './kree8-clinical-cockpit-shell.module.css';
@@ -50,7 +49,6 @@ export type AreaId =
   | 'handoff'
   | 'governance';
 
-/* WUL-UIUX: id validi per il deep-link ?area= letto da app/page.tsx. */
 export const AREA_ID_VALUES: AreaId[] = ['turno', 'incarico', 'scheda', 'diario', 'revisione', 'repertori', 'handoff', 'governance'];
 type StatusFilter = AgendaFilter;
 type InboxScope = 'ambulatorio' | 'network' | 'tutti';
@@ -376,10 +374,6 @@ function compactPatientPreviewText(value: string): string | null {
   return plain.length > 230 ? `${plain.slice(0, 227).trim()}…` : plain;
 }
 
-/* WUL-362 C1: aiSummary non viene piu scavato con l'estrazione ricorsiva
-   generica: il candidato AI passa dal view-model canonico del Patient Insight.
-   Wrong-task, envelope invalidi e risultati unknown/unreadable non producono
-   testo e lasciano il posto ai fallback non-AI. */
 function buildInsightPreviewText(aiSummary: unknown): string | null {
   if (typeof aiSummary !== 'string' || !aiSummary.trim()) return null;
   const readable = coerceInsightToReadable(aiSummary);
@@ -434,6 +428,7 @@ function patientSearchText(patient: Kree8Patient): string {
 function mapPatientForKree8(patient: Kree8PatientSource, dateFormatter: Intl.DateTimeFormat): Kree8Patient {
   const name = patientDisplayName(patient) || 'Paziente senza nome';
   const diagnoses = parseDiagnosisLabels(patient.diagnoses);
+  const principalProblem = selectPrincipalProblem(patient.diagnoses);
   const isArchived = Boolean(patient.isArchived);
   const isAdi = Boolean(patient.isAdi);
   const lastTouch = formatPatientDate(patient.updatedAt ?? patient.createdAt, dateFormatter);
@@ -450,6 +445,7 @@ function mapPatientForKree8(patient: Kree8PatientSource, dateFormatter: Intl.Dat
     diagnoses: diagnoses.length > 0
       ? diagnoses
       : [isArchived ? 'Storico clinico' : isAdi ? 'ADI territoriale' : 'Profilo da completare'],
+    principalProblem,
     lastTouch,
     pathway: 'Ambulatorio locale',
     href: `/patients/${encodeURIComponent(patient.id)}`,
@@ -539,7 +535,6 @@ const PILL_VARIANT_CLASS: Record<SemanticSignal, string> = {
   plum: styles.pillPlum,
 };
 
-/* shared status geometry also applies to cockpit labels. */
 function PillBadge({
   variant,
   children,
@@ -565,9 +560,7 @@ function PillBadge({
 }
 
 function DiagnosisPill({ diagnosis }: { diagnosis: string }) {
-  const separatorIndex = diagnosis.indexOf(' · ');
-  const code = separatorIndex >= 0 ? diagnosis.slice(0, separatorIndex) : '';
-  const description = separatorIndex >= 0 ? diagnosis.slice(separatorIndex + 3) : diagnosis;
+  const { code, description } = splitDiagnosisLabel(diagnosis);
 
   return (
     <span
@@ -609,7 +602,6 @@ function Toolbar({
         <Search size={14} />
         <span>Cerca nella lista pazienti</span>
       </button>}
-      {/* scorciatoia esplicita per la palette read-only di navigazione e aiuto. */}
       <button
         type="button"
         className={`${shellStyles.toolChip} ${shellStyles.commandToolChip}`}
@@ -638,7 +630,6 @@ function buildOperatorInitials(value: string): string {
   return initials || 'MF';
 }
 
-/* ───────────────────────── Oggi ───────────────────────── */
 
 function formatCandidateTime(startIso: string): string {
   const date = new Date(startIso);
@@ -705,8 +696,6 @@ function ClinicalAgendaBridgePanel({
     );
   }
 
-  /* Integrazione facoltativa non configurata: nessun pannello. Un riquadro che
-     descrive una funzione spenta è testo che il medico deve leggere senza ricavarne nulla. */
   if (!bridge.data?.enabled) return null;
 
   return (

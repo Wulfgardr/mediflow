@@ -204,7 +204,7 @@ export class LocalVoiceRecorder {
 
     private async apply(reply: Reply, file?: { samples: number; mode: LocalVoiceMode }) {
         if (this.disposed || !this.session) return;
-        if (reply.status === 401 || reply.status === 403) { this.dispose(); return; }
+        if ([401, 403].includes(reply.status)) { this.dispose(); return; }
         if (reply.status === 409 && reply.body?.error === 'subject-mismatch') {
             await this.forget();
             this.set({ phase: 'unavailable', snapshot: null, review: null, notice: 'subject-mismatch' });
@@ -216,7 +216,7 @@ export class LocalVoiceRecorder {
             await this.refresh();
             return;
         }
-        if (reply.status !== 200 && reply.status !== 202) { this.set({ notice: noticeOf(reply) }); this.schedule(1_500); return; }
+        if (![200, 202].includes(reply.status)) { this.set({ notice: noticeOf(reply) }); this.schedule(1_500); return; }
         const snapshot = reply.body as unknown as LocalVoicePageSnapshot;
         if (snapshot.id !== this.session || snapshot.subject !== this.subject) {
             await this.forget();
@@ -250,7 +250,7 @@ export class LocalVoiceRecorder {
             this.sending = true;
             void this.pump();
         }
-        if (ACTIVE.has(snapshot.state) || (snapshot.state === 'error' && (fault === 'audio-lost' || fault === 'permission-denied'))) this.schedule();
+        if (ACTIVE.has(snapshot.state) || (snapshot.state === 'error' && (['audio-lost', 'permission-denied'].includes(String(fault))))) this.schedule();
     }
 
     private async poll() {
@@ -481,7 +481,7 @@ export class LocalVoiceRecorder {
         this.stopTimer();
         this.set({ pending: 'discard' });
         const reply = await this.call('DELETE', `${this.path()}?${this.query()}`);
-        if (reply.status !== 204 && reply.status !== 404) {
+        if (![204, 404].includes(reply.status)) {
             this.set({ pending: null, notice: this.reading ? 'file-discard' : noticeOf(reply) });
             if (!this.reading) this.schedule();
             return false;
@@ -497,7 +497,7 @@ export class LocalVoiceRecorder {
         this.set({ pending: 'discard' });
         const reply = await this.call('DELETE', `/api/local-voice/${foreign.session}?subject=${encodeURIComponent(foreign.owner.subject)}&foreignFirstVisit=1`);
         this.set({ pending: null });
-        if (reply.status !== 204 && reply.status !== 404) { this.set({ notice: noticeOf(reply) }); return; }
+        if (![204, 404].includes(reply.status)) { this.set({ notice: noticeOf(reply) }); return; }
         await this.refresh();
     }
 

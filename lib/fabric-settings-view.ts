@@ -36,22 +36,10 @@ export type FabricVenueCopy = Readonly<{
 }>;
 
 export const FABRIC_VENUE_COPY: Readonly<Record<FabricVenue, FabricVenueCopy>> = Object.freeze({
-    local_process: Object.freeze({
-        title: 'Questo Mac',
-        description: 'Le funzioni locali usano questo Mac. Ollama gestisce i modelli installati.',
-    }),
-    home_base: Object.freeze({
-        title: 'Postazione principale',
-        description: 'La postazione principale esegue il calcolo per un dispositivo abbinato.',
-    }),
-    on_device: Object.freeze({
-        title: 'Sul dispositivo',
-        description: 'Nessuna funzione del registro esegue il calcolo sul dispositivo abbinato.',
-    }),
-    cloud: Object.freeze({
-        title: 'Fuori dalla postazione',
-        description: 'Il registro locale non assegna funzioni a servizi esterni.',
-    }),
+    local_process: Object.freeze({ title: 'Questo Mac', description: 'Le funzioni locali usano questo Mac. Ollama gestisce i modelli installati.' }),
+    home_base: Object.freeze({ title: 'Postazione principale', description: 'La postazione principale esegue il calcolo per un dispositivo abbinato.' }),
+    on_device: Object.freeze({ title: 'Sul dispositivo', description: 'Nessuna funzione del registro esegue il calcolo sul dispositivo abbinato.' }),
+    cloud: Object.freeze({ title: 'Fuori dalla postazione', description: 'Il registro locale non assegna funzioni a servizi esterni.' }),
 });
 
 export const VENUE_OBSERVATION_REASON_LABELS: Readonly<Record<VenueObservationReason, string>> = Object.freeze({
@@ -144,36 +132,18 @@ export type FabricAvailabilityCopy = Readonly<{
 export const FABRIC_AVAILABILITY_COPY: Readonly<
     Record<FabricAvailabilityDisposition, FabricAvailabilityCopy>
 > = Object.freeze({
-    available: Object.freeze({
-        title: 'Disponibile nell’app',
-        description: 'Puoi usare la funzione. Il servizio e il modello dipendono dalla configurazione.',
-    }),
-    proposal_only: Object.freeze({
-        title: 'Solo proposta',
-        description: 'Rivedi la proposta prima di inserirla nella scheda.',
-    }),
-    manual_only: Object.freeze({
-        title: 'Solo manuale',
-        description: 'Il registro non espone un’esecuzione automatica.',
-    }),
-    unavailable: Object.freeze({
-        title: 'Non disponibile',
-        description: 'Il registro non può eseguire questa funzione.',
-    }),
+    available: Object.freeze({ title: 'Disponibile nell’app', description: 'Puoi usare la funzione. Il servizio e il modello dipendono dalla configurazione.' }),
+    proposal_only: Object.freeze({ title: 'Solo proposta', description: 'Rivedi la proposta prima di inserirla nella scheda.' }),
+    manual_only: Object.freeze({ title: 'Solo manuale', description: 'Il registro non espone un’esecuzione automatica.' }),
+    unavailable: Object.freeze({ title: 'Non disponibile', description: 'Il registro non può eseguire questa funzione.' }),
 });
 
 export const EGRESS_PROFILE_LABELS: Readonly<Record<EgressProfileId, Readonly<{
     title: string;
     description: string;
 }>>> = Object.freeze({
-    local_only: Object.freeze({
-        title: 'Solo locale',
-        description: 'Non produce uscita dalla postazione.',
-    }),
-    cloud_authorized_redacted: Object.freeze({
-        title: 'Uscita esterna autorizzata e ridotta',
-        description: 'Il registro non consente invii con questo profilo.',
-    }),
+    local_only: Object.freeze({ title: 'Solo locale', description: 'I dati restano sul Mac.' }),
+    cloud_authorized_redacted: Object.freeze({ title: 'Servizio esterno · solo dati ridotti e autorizzati', description: 'Il registro non consente invii con questo profilo.' }),
 });
 
 export type FabricCapabilityAvailabilityPresentation = Readonly<{
@@ -256,18 +226,8 @@ export type EgressProfileSummary = Readonly<{
 export function summarizeEgressProfiles(
     capabilities: readonly FabricStatusCapability[],
 ): readonly EgressProfileSummary[] {
-    const counts: Record<EgressProfileId, number> = {
-        local_only: 0,
-        cloud_authorized_redacted: 0,
-    };
-
-    for (const capability of capabilities) {
-        counts[capability.egressProfile.id] += 1;
-    }
-
-    return Object.freeze((Object.keys(EGRESS_PROFILES) as EgressProfileId[]).map((id) => Object.freeze({
-        id,
-        capabilityCount: counts[id],
+    return Object.freeze((Object.keys(EGRESS_PROFILES) as EgressProfileId[]).map(id => Object.freeze({
+        id, capabilityCount: capabilities.filter(item => item.egressProfile.id === id).length,
     })));
 }
 

@@ -1,5 +1,6 @@
 'use client';
 /* source/job identity gates all publications, including successful late jobs. */
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { clearPreviewCanvas, PreviewError, previewFailure, type PreviewFailure } from './document-viewer-policy.ts';
@@ -96,25 +97,25 @@ function OwnedDocumentPreviewCanvas({ source, signal, fitWidth, selected, passag
         <section data-testid={isPdf ? 'document-preview-pdf' : 'document-preview-image'} data-state={status}
             className="absolute inset-0 flex min-h-0 flex-col" aria-busy={status === 'loading'}>
             {isPdf && <nav aria-label="Pagine PDF" className={wide ? styles.draftPdfTools : 'flex flex-wrap items-center justify-center gap-3 p-3'}>
-                <button type="button" className={wide ? styles.control : 'mf-btn-secondary'} disabled={!navigable || page <= 1}
-                    aria-label={wide ? 'Pagina precedente' : undefined} title={wide ? 'Pagina precedente' : undefined}
+                <button {...tooltipProps("Mostra la pagina precedente")} type="button" className={wide ? styles.control : 'mf-btn-secondary'} disabled={!navigable || page <= 1}
+                    aria-label={wide ? 'Pagina precedente' : undefined}
                     onClick={() => movePage(-1)}>{wide ? <ChevronLeft size={16} aria-hidden /> : 'Pagina precedente'}</button>
                 <span aria-live="polite" data-testid="document-preview-page-number">Pagina {page} di {count ?? '…'}</span>
-                <button type="button" className={wide ? styles.control : 'mf-btn-secondary'} disabled={!navigable || !count || page >= count}
-                    aria-label={wide ? 'Pagina successiva' : undefined} title={wide ? 'Pagina successiva' : undefined}
+                <button {...tooltipProps("Mostra la pagina successiva")} type="button" className={wide ? styles.control : 'mf-btn-secondary'} disabled={!navigable || !count || page >= count}
+                    aria-label={wide ? 'Pagina successiva' : undefined}
                     onClick={() => movePage(1)}>{wide ? <ChevronRight size={16} aria-hidden /> : 'Pagina successiva'}</button>
-                {wide ? <select className={styles.control} aria-label="Zoom PDF" value={zoom} onChange={event => setZoom(Number(event.target.value))}>
+                {wide ? <select {...tooltipProps("Adatta la pagina o scegli lo zoom")} className={styles.control} aria-label="Zoom PDF" value={zoom} onChange={event => setZoom(Number(event.target.value))}>
                     <option value={100}>Adatta</option>
                     {[125, 150, 200, 250, 300].map(value => <option key={value} value={value}>{value}%</option>)}
                 </select> : null}
             </nav>}
             {status === 'loading' && <div className="p-3 text-center">
                 <p role="status" data-testid="document-preview-loading">{isPdf ? 'Caricamento pagina PDF…' : 'Caricamento immagine…'}</p>
-                <button type="button" className="mf-btn-secondary mt-2" onClick={cancel}>Interrompi anteprima</button>
+                <button {...tooltipProps("Ferma il caricamento dell’anteprima")} type="button" className="mf-btn-secondary mt-2" onClick={cancel}>Interrompi anteprima</button>
             </div>}
             {current?.state === 'error' && <div className="p-4 text-center">
                 <p role="alert" data-testid="document-preview-error" data-error-code={current.error.code}>{current.error.message}</p>
-                <button type="button" className="mf-btn-secondary mt-3" onClick={() => setAttempt((value) => value + 1)}>Riprova anteprima</button>
+                <button {...tooltipProps("Ricarica l’anteprima del documento")} type="button" className="mf-btn-secondary mt-3" onClick={() => setAttempt((value) => value + 1)}>Riprova anteprima</button>
             </div>}
             <div ref={scrollport} className="min-h-0 flex-1 overflow-auto p-2" tabIndex={0} aria-label={isPdf ? 'Pagina PDF' : 'Immagine locale'}>
                 <div className="relative mx-auto" style={{ width: wide ? `${zoom}%` : 'max-content', maxWidth: wide ? undefined : '100%' }}>

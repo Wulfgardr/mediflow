@@ -26,6 +26,9 @@ import { scaleDisplayTitle } from '@/lib/scale-history';
 import surface from '@/components/record-surface.module.css';
 import styles from './scales.module.css';
 import scaleStyles from '@/components/scales/scale-workspace.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacy } from '@/components/privacy-provider';
 
 type ScaleCatalogItem = {
     id: string;
@@ -53,6 +56,7 @@ const GROUPED_SCALE_CATALOG = Array.from(
 
 export default function ScalesLibraryPage() {
     const router = useRouter();
+    const { isPrivacyMode } = usePrivacy();
     const [selectedScale, setSelectedScale] = useState<string | null>(null);
     const [searchTerm, setSearchTerm] = useState('');
     const catalogSectionRef = useRef<HTMLElement | null>(null);
@@ -145,7 +149,7 @@ export default function ScalesLibraryPage() {
                                 const isSelected = selectedScale === item.id;
 
                                 return (
-                                    <button
+                                    <button {...tooltipProps('Sceglie questa scala, poi indichi il paziente')}
                                         key={item.id}
                                         type="button"
                                         onClick={() => handleScaleChoice(item.id)}
@@ -172,7 +176,7 @@ export default function ScalesLibraryPage() {
                         <div className={surface.islandHeader}>
                             <span className={surface.islandIcon} aria-hidden="true"><Search size={16} /></span>
                             <h2>Scegli il paziente</h2>
-                            <button type="button" onClick={handleClearScale} className={`${surface.islandAction} ${styles.changeScale}`}>
+                            <button {...tooltipProps('Torna all’elenco delle scale')} type="button" onClick={handleClearScale} className={`${surface.islandAction} ${styles.changeScale}`}>
                                 <ArrowLeft size={16} aria-hidden="true" />
                                 Cambia scala
                             </button>
@@ -194,21 +198,19 @@ export default function ScalesLibraryPage() {
                         <div className={scaleStyles.catalog} aria-busy={patientRead.loading}>
                             {patientRead.loading && <p role="status">Lettura delle schede in corso…</p>}
                             {readFailed && <div><p role="alert">Impossibile leggere le schede. Riprova.</p>
-                                <button type="button" onClick={refresh} className={scaleStyles.control}>Riprova</button></div>}
+                                <button {...tooltipProps('Rilegge l’elenco delle schede')} type="button" onClick={refresh} className={scaleStyles.control}>Riprova</button></div>}
                             {patients?.map((patient) => (
-                                <button
+                                <button {...tooltipProps('Avvia la scala scelta per questa scheda')}
                                     key={patient.id}
                                     type="button"
                                     onClick={() => handleSelectPatient(patient.id)}
-                                    aria-label={`Avvia ${scaleDisplayTitle(selectedScaleDefinition)} per ${patientDisplayName(patient)}`}
+                                    aria-label={isPrivacyMode ? undefined : `Avvia ${scaleDisplayTitle(selectedScaleDefinition)} per ${patientDisplayName(patient)}`}
                                     className={scaleStyles.catalogLink}
                                 >
-                                    <span className="min-w-0">
-                                        <strong className={styles.patientName} style={{ color: 'var(--lume-ink)' }}>
-                                            {patientDisplayName(patient)}
-                                        </strong>
+                                    <PrivacyBlur className="min-w-0">
+                                        <strong className={styles.patientName} style={{ color: 'var(--lume-ink)' }}>{patientDisplayName(patient)}</strong>
                                         <span className={`lume-code ${styles.patientIdentity}`} style={{ color: 'var(--lume-ink-muted)' }}>{patient.taxCode}</span>
-                                    </span>
+                                    </PrivacyBlur>
                                     <span className="inline-flex shrink-0 items-center gap-2 text-xs font-semibold" style={{ color: 'var(--lume-ink-muted)' }}>
                                         Avvia
                                         <ArrowRight className="h-4 w-4" />
@@ -230,7 +232,7 @@ export default function ScalesLibraryPage() {
                         </div>
 
                         <div className="flex justify-end border-t pt-5" style={{ borderColor: 'color-mix(in srgb, var(--lume-ink) 10%, transparent)' }}>
-                            <button
+                            <button {...tooltipProps('Apre una nuova scheda paziente')}
                                 type="button"
                                 onClick={() => router.push('/patients/new')}
                                 className={scaleStyles.control}

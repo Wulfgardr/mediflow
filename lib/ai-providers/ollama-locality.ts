@@ -13,7 +13,7 @@ export type OllamaLocalityFailure =
 
 export const OLLAMA_LOCAL_KEEP_ALIVE = '30m';
 export const OLLAMA_METADATA_TIMEOUT_MS = 5_000;
-// Preserve the Web host's existing 60 s cold-load budget; ADR 0136, WUL-840.
+/** Budget di caricamento a freddo dell'host web: 60 s (ADR 0136, WUL-840). */
 export const OLLAMA_PRELOAD_TIMEOUT_MS = 60_000;
 export const OLLAMA_LOCAL_MODEL_REFERENCE_MAX_UTF8_BYTES = 674;
 const STABLE_OLLAMA_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?![\s\S])/;

@@ -362,3 +362,15 @@ test('rifiuta response Messages/content non stretta, oversized o con envelope ac
         (error: unknown) => error instanceof AnthropicMessagesV2Error && error.code === 'response_invalid');
     assert.equal(getterReads, 0);
 });
+
+test('nega input con identificativi in chiaro prima di leggere il secret e senza transport', async () => {
+    let envReads = 0; let transportCalls = 0;
+    const run = (input: string) => executeAnthropicMessagesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
+        broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } }),
+        input, now: () => 1_000, transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } });
+    for (const input of ['Paziente RSSMRA85T10A562S con febbre.', 'Email sintetica@example.org per contatti.', 'Tessera 80380000012345678901.',
+        'Allegato lettera-dimissione.pdf.']) {
+        await assert.rejects(run(input), (error: unknown) => error instanceof AnthropicMessagesV2Error && error.code === 'identifiers_in_clear', input);
+    }
+    assert.deepEqual([envReads, transportCalls], [0, 0]);
+});

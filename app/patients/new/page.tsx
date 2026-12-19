@@ -17,14 +17,15 @@ import { focusPatientCreationTarget } from '@/lib/patient-creation-focus';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type Mode = 'compila' | 'documenti' | 'voce';
 type FlowMode = Exclude<Mode, 'compila'>;
 
-const MODES: readonly { mode: Mode; label: string }[] = [
-    { mode: 'compila', label: 'Compila' },
-    { mode: 'documenti', label: 'Da documenti' },
-    { mode: 'voce', label: 'A voce' },
+const MODES: readonly { mode: Mode; label: string; hint: string }[] = [
+    { mode: 'compila', label: 'Compila', hint: 'Scrivi tu anagrafica e dati clinici nel modulo' },
+    { mode: 'documenti', label: 'Da documenti', hint: 'Parti da referti o lettere: i dati letti restano da verificare' },
+    { mode: 'voce', label: 'A voce', hint: 'Detta i dati: la trascrizione resta da verificare' },
 ];
 
 type ModeState = { chosen: { hash: string; mode: Mode } | null; flow: FlowMode | null };
@@ -132,7 +133,7 @@ function NewPatientContent() {
         <Kree8WorkspaceShell title="Nuova scheda">
             <div className={styles.content}>
                 <div className={`${surface.segmented} ${styles.modes}`} role="group" aria-label="Da che cosa parti">
-                    {MODES.map((item) => <button key={item.mode} type="button" aria-pressed={mode === item.mode}
+                    {MODES.map((item) => <button {...tooltipProps(item.hint)} key={item.mode} type="button" aria-pressed={mode === item.mode}
                         disabled={(pendingVoice || modeState.flow !== null) && item.mode !== mode}
                         onClick={() => dispatchMode({ kind: 'choose', hash: window.location.hash, mode: item.mode })}>{item.label}</button>)}
                 </div>
@@ -147,8 +148,8 @@ function NewPatientContent() {
 
                 <p className={styles.bulkImport}>
                     Più pazienti insieme:
-                    <Link href="/patients/import" className="mf-button-text">Importa elenco CSV</Link>
-                    <Link href="/patients/import/dossier" className="mf-button-text">Importa documenti da cartella</Link>
+                    <Link {...tooltipProps('Crea più schede insieme da un file CSV')} href="/patients/import" className="mf-button-text">Importa elenco CSV</Link>
+                    <Link {...tooltipProps('Legge i documenti di una cartella e prepara le schede da verificare')} href="/patients/import/dossier" className="mf-button-text">Importa documenti da cartella</Link>
                 </p>
             </div>
         </Kree8WorkspaceShell>

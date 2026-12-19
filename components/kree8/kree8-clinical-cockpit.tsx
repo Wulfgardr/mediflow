@@ -46,7 +46,10 @@ import type {
   StatusFilter,
 } from './cockpit-shared';
 import styles from './kree8-clinical-cockpit-shell.module.css';
+
+const AREA_HINTS: Record<AreaId, string> = { turno: 'Appuntamenti e controlli in scadenza', incarico: 'Elenco dei pazienti in carico e ricerca', scheda: 'Quadro clinico del paziente aperto', diario: 'Ultime voci cliniche di tutti i pazienti', revisione: 'Documenti del paziente da rivedere', repertori: 'Cataloghi locali di farmaci, esenzioni, diagnosi e ausili', handoff: 'Servizi SISS e passaggi verso i portali regionali', governance: 'Impostazioni della postazione' };
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 function AreaLoading() {
   return <p role="status" data-area-loading>Caricamento…</p>;
@@ -534,7 +537,7 @@ export function Kree8ClinicalCockpit({
                 ? diaryNavMeta
                 : a.meta;
           return (
-            <button
+            <button {...tooltipProps(AREA_HINTS[a.id])}
               key={a.id}
               type="button"
               onClick={() => openArea(a.id)}
@@ -603,7 +606,7 @@ export function Kree8ClinicalCockpit({
                   { id: 'revisione' as AreaId, label: 'Documenti' },
                   { id: 'handoff' as AreaId, label: 'SISS' },
                 ]).filter((tab) => tab.id !== 'handoff' || territorialHandoff).map((tab) => (
-                  <button
+                  <button {...tooltipProps(AREA_HINTS[tab.id])}
                     key={tab.id}
                     type="button"
                     onClick={() => openArea(tab.id)}

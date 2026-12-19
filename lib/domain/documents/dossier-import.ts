@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod';
+import { cleanClinicalStatement } from '../../clinical-statement-text';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from '../../locked-field-guard';
 import { firstExplicitDossierDate, isoDate } from './dossier-explicit-date';
 import type { DossierOriginEvidence, DossierSeparationReceipt } from './dossier-admission';
@@ -39,9 +40,7 @@ import { isRecord } from '../../is-record';
 export const DOSSIER_SCHEMA_VERSION = 'mediflow.document_dossier.v1' as const;
 export const DOSSIER_RECEIPT_SCHEMA_VERSION = 'mediflow.document_dossier_receipt.v1' as const;
 
-// ---------------------------------------------------------------------------
 // Inventario delle fonti
-// ---------------------------------------------------------------------------
 
 export type DossierSourceKind =
     | 'pdf' | 'image' | 'office' | 'text' | 'signed_p7m' | 'archive' | 'email' | 'empty' | 'unknown';
@@ -113,9 +112,7 @@ export function classifyDossierSource(input: { name: string; size: number; decla
     return { kind: 'unknown', mediaType, extractable: false, reason: 'Formato non riconosciuto: si conserva l’originale senza estrazione.' };
 }
 
-// ---------------------------------------------------------------------------
 // Estrazione: unità di testo senza troncamenti nascosti
-// ---------------------------------------------------------------------------
 
 export type DossierExtractionFailureDetail =
     | 'unsupported_format' | 'image_or_scan' | 'malformed_document' | 'encrypted_document'
@@ -167,9 +164,7 @@ export function splitDossierUnits(text: string, pageCount: number | null): { uni
 
 export function unitText(text: string, unit: DossierUnit): string { return text.slice(unit.start, unit.end); }
 
-// ---------------------------------------------------------------------------
 // Identità: un codice fiscale valido non prova l'identità
-// ---------------------------------------------------------------------------
 
 export type DossierProfessionalLabelScope =
     | 'same_line'
@@ -229,6 +224,10 @@ const FOOTER_ROLE_ONLY_LINE = new RegExp(String.raw`^${SPECIALIST_ROLE_PREFIX}$`
 const FACILITY_HEADER_PREFIX = /^(?:regione[ \t\u00a0]+[\p{L}'’-]+|sistema[ \t\u00a0]+socio[ \t\u00a0]*sanitario|asst|ats|asl|irccs|azienda[ \t\u00a0]+(?:socio[ \t\u00a0]*sanitaria|ospedaliera|sanitaria)|ospedale|presidio(?:[ \t\u00a0]+ospedaliero)?|policlinico|fondazione|ambulatorio|u\.?[ \t\u00a0]*o\.?(?:c|s|sd)?\.?|reparto|servizio[ \t\u00a0]+di|struttura)\b/iu;
 const FACILITY_SUBLINE = /^(?:u\.?[ \t\u00a0]*o\.?(?:c|s|sd)?\.?|presidio|dipartimento|ambulatorio|reparto|servizio|sede|via\b|viale\b|piazza\b|corso\b|tel\.?\b)/iu;
 const PATIENT_GUARD_WORDS = /\b(?:paziente|assistit[oa]|cittadin[oa]|intestatari[oa]|dichiarante|interessat[oa]|delegante|genitore|tutore|nat[oa][ \t\u00a0]+(?:il|a))\b/iu;
+export function diagnosisName(description = '') {
+    return cleanClinicalStatement(description);
+}
+
 const STOP_BLOCK_WORDS = /\b(?:paziente|assistit[oa]|cittadin[oa]|intestatari[oa]|referto|clinico|clinica|diagnosi|terapia|anamnesi|esame|visita|scheda|documento|lettera|richiesta|ricetta|promemoria|prescrizione|nat[oa])\b/iu;
 const GENERIC_CODE_LABEL = /^(?:(?:codice[ \t\u00a0]+fiscale|c\.?[ \t\u00a0]*f\.?)[ \t\u00a0]*[:=]?(?:[ \t\u00a0]*tinit-)?|serialnumber[ \t\u00a0]*=[ \t\u00a0]*tinit-|tinit-)$/iu;
 const PRESCRIBER_HEADING = /^(?:medico\s+prescrittore|cognome\s+e\s+nome\s+del\s+medico)(?:\s*:\s*[\p{L} .’'-]+)?\s*:?$/iu;
@@ -610,9 +609,7 @@ export function evaluateDossierGroupIdentity(
         message: 'Una scheda ha lo stesso codice fiscale. Il codice non prova l’identità: conferma il collegamento.' };
 }
 
-// ---------------------------------------------------------------------------
 // Fatti candidati
-// ---------------------------------------------------------------------------
 
 export type DossierFactKind =
     | 'diagnosis' | 'anamnesis' | 'exemption' | 'therapy' | 'observation' | 'service_prescription'
@@ -830,8 +827,9 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
             }
             const values: DossierFactValues = {
                 code: match[2].toUpperCase(), system: match[1] === '9' ? 'ICD-9' : 'ICD-10',
-                description: match[3].trim(), date, certainty: qualifiers.certainty, temporality: qualifiers.temporality,
+                description: diagnosisName(match[3]), date, certainty: qualifiers.certainty, temporality: qualifiers.temporality,
             };
+            if (!values.description) continue;
             facts.push({ factId: dossierFactId('diagnosis', unit.index, start, values), kind: 'diagnosis', origin: 'parser:icd',
                 evidence: { unit: unit.index, start, end: start + match[0].length, excerpt: lineAround(text, start, start + match[0].length).line.trim() },
                 negated: negatedBefore(text, start, boundary), values, decision: 'pending' });
@@ -975,7 +973,8 @@ function sectionCandidates(text: string, unit: number, date: string, classificat
             const q = qualifiersOf(item.text, section.kind, section.label, context);
             if (section.kind === 'diagnosis') {
                 if (/\bICD[-\s]?\d/iu.test(item.text) || legacyFamilyStarts.has(item.start)) continue;
-                add('diagnosis', 'parser:section', item, { description: item.text, code: '', system: '', date, certainty: q.certainty, temporality: q.temporality, sectionLabel: section.label }, q.negated);
+                const description = diagnosisName(item.text);
+                if (description) add('diagnosis', 'parser:section', item, { description, code: '', system: '', date, certainty: q.certainty, temporality: q.temporality, sectionLabel: section.label }, q.negated);
             } else {
                 const parsed = parseMedicationItem(item.text);
                 const status = suspensionHeadings.some((heading) => heading.toLowerCase() === section.label.toLowerCase()) ? 'suspended' : 'completed';
@@ -1027,9 +1026,7 @@ export function createManualDossierFact(kind: DossierFactKind, values: DossierFa
     return { factId: `m-${kind}-${nonce}`, kind, origin: 'manual', evidence: null, negated: false, values, decision: 'pending' };
 }
 
-// ---------------------------------------------------------------------------
 // Validazione per l'applicazione: nessuna data o codice inventato
-// ---------------------------------------------------------------------------
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 export function validIsoDate(value: string | undefined): value is string {
@@ -1074,11 +1071,19 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
         if (value && !validIsoDate(value)) blockers.push(context.phrase?.invalidDate(field) ?? `Data non valida: ${field}.`);
         if (field === 'startDate' && new Date(value).getTime() > new Date().setHours(23, 59, 59, 999)) blockers.push('La data di inizio non può essere futura.');
     }
-    if (fact.kind === 'diagnosis' && fact.values.code) {
-        const { code, system, codeSelection, documentCode, documentSystem, proposedCode } = fact.values;
-        if (!['ICD-9', 'ICD-10', 'ICD-11'].includes(system ?? '')) blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
-        const validSelection = codeSelection === 'document' ? code === documentCode && system === documentSystem : system === 'ICD-11';
-        if (proposedCode && (!validSelection || fact.decidedBy === 'accept_verified')) blockers.push('Scegli il codice nel singolo fatto.');
+    if (fact.kind === 'diagnosis') {
+        const cleaned = diagnosisName(fact.values.description);
+        if (!sameClinicalText(cleaned, fact.values.description)) {
+            blockers.push(cleaned
+                ? `Indica solo la diagnosi («${cleaned}»). Inserisci la data nel campo dedicato.`
+                : 'Indica solo la diagnosi. Inserisci la data nel campo dedicato.');
+        }
+        if (fact.values.code) {
+            const { code, system, codeSelection, documentCode, documentSystem, proposedCode } = fact.values;
+            if (!new Set<string | undefined>(['ICD-9', 'ICD-10', 'ICD-11']).has(system)) blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
+            const validSelection = codeSelection === 'document' ? code === documentCode && system === documentSystem : system === 'ICD-11';
+            if (proposedCode && (!validSelection || fact.decidedBy === 'accept_verified')) blockers.push('Scegli il codice nel singolo fatto.');
+        }
     }
     if (fact.kind === 'exemption' && context.exemptionCodes && !context.exemptionCodes.has((fact.values.code ?? '').toUpperCase())) {
         blockers.push('Codice di esenzione assente dal catalogo locale.');
@@ -1092,9 +1097,7 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
     return [...new Set(blockers)];
 }
 
-// ---------------------------------------------------------------------------
 // Confronto con la scheda e con le altre fonti
-// ---------------------------------------------------------------------------
 
 export interface DossierCurrentRecords {
     diagnoses: ReadonlyArray<{ code?: string; system?: string; description?: string; date?: string }>;
@@ -1122,6 +1125,8 @@ type Index = Map<string, Indexed[]>;
 const narrativeKinds = ['anamnesis', 'assessment', 'imaging_report', 'invalidity', 'care_context', 'document_entry'] as const satisfies readonly DossierFactKind[];
 const narrative = (kind: DossierFactKind): kind is typeof narrativeKinds[number] => narrativeKinds.some(item => item === kind);
 
+const diagnosisLabel = (text?: string | null) => diagnosisName(text ?? '') || text;
+
 function keys(kind: DossierFactKind, v: Values, chart: boolean) {
     const labels = new Set<string>();
     if (narrative(kind)) return labels;
@@ -1131,7 +1136,7 @@ function keys(kind: DossierFactKind, v: Values, chart: boolean) {
     switch (kind) {
         case 'diagnosis':
             identifier('code:' + v.system?.toUpperCase(), code);
-            add(identityName(v.description));
+            add(identityName(diagnosisLabel(v.description)));
             break;
         case 'exemption': add(code); break;
         case 'therapy': {
@@ -1185,7 +1190,7 @@ function differences(a: Values, { kind, values: b }: DossierFact, chart: boolean
             break;
         case 'diagnosis':
             if (b.code || !chart) check('codice', sameClinicalText(a.code, b.code) && sameClinicalText(a.system, b.system));
-            check('descrizione', sameClinicalText(a.description, b.description));
+            check('descrizione', sameClinicalText(diagnosisLabel(a.description), diagnosisLabel(b.description)));
             break;
         case 'service_prescription':
             check('riferimento', sameOptional(a.requestReference, b.requestReference));
@@ -1278,9 +1283,7 @@ export function reconcileDossierFacts(
     return result;
 }
 
-// ---------------------------------------------------------------------------
 // Record dossier nell'artefatto cifrato
-// ---------------------------------------------------------------------------
 
 export type DossierAppliedOutcome = 'applied' | 'already_present' | 'conflict' | 'failed' | 'uncertain';
 
@@ -1429,9 +1432,7 @@ export class DossierArtifactConflictError extends Error {
     constructor() { super('Existing parse evidence artifact is not v1 and is left untouched.'); }
 }
 
-// ---------------------------------------------------------------------------
 // Copertura: nessun claim su ciò che non è stato letto o deciso
-// ---------------------------------------------------------------------------
 
 export type DossierGap =
     | 'not_preserved' | 'readback_mismatch' | 'not_extracted' | 'extraction_failed' | 'text_unverified'
@@ -1479,9 +1480,7 @@ export function latestAppliedOutcome(record: DossierRecord, factId: string): Dos
     return record.applied.findLast(entry => entry.factId === factId);
 }
 
-// ---------------------------------------------------------------------------
 // Ricevuta aggregata: conteggi, nessun nome, testo, codice o identificativo
-// ---------------------------------------------------------------------------
 
 export interface DossierReceipt {
     schemaVersion: typeof DOSSIER_RECEIPT_SCHEMA_VERSION;

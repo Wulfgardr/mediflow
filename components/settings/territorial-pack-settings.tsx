@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState } from 'react';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { changeTerritorialPreset, refreshTerritorialPacks, useTerritorialPacks } from '@/lib/territorial-pack-client';
@@ -48,20 +49,20 @@ export function TerritorialPackSettings() {
     if (!capability || capability.status !== 'ready') {
         return <div className="space-y-2 text-sm">
             <p role="alert">Assetto territoriale non leggibile: restano attive solo le funzioni del nucleo.</p>
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => void refreshTerritorialPacks()}>Rileggi</button>
+            <button {...tooltipProps("Rileggi la configurazione territoriale")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => void refreshTerritorialPacks()}>Rileggi</button>
         </div>;
     }
     return <div className="space-y-3 text-sm">
         <fieldset className="space-y-2" disabled={busy}>
             <legend className="sr-only">Assetto territoriale</legend>
             {TERRITORIAL_PACK_PRESETS.map(preset => <label key={preset} className="flex items-start gap-2">
-                <input type="radio" name="territorial-preset" value={preset} checked={selected === preset}
+                <input {...tooltipProps("Seleziona la configurazione territoriale")} type="radio" name="territorial-preset" value={preset} checked={selected === preset}
                     onChange={() => { setChoice(preset); setMessage(''); }} />
                 <span><span className="font-semibold">{PRESET_LABELS[preset].label}</span>
                     {preset === capability.preset ? ' (attivo)' : ''}<br />{PRESET_LABELS[preset].detail}</span>
             </label>)}
         </fieldset>
-        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || selected === capability.preset} onClick={() => void apply()}>
+        <button {...tooltipProps("Conferma il cambio di configurazione")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || selected === capability.preset} onClick={() => void apply()}>
             {busy ? 'Cambio in corso…' : 'Applica assetto'}
         </button>
         <p role="status" aria-live="polite">{message}</p>

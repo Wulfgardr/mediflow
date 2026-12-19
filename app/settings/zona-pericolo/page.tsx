@@ -2,6 +2,7 @@
 
 // WUL-297 Zona pericolo: isolated surface with explicit typed confirmation.
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
@@ -45,7 +46,7 @@ function ReceiptState({ receipt, onDiscard, discarding, needsVerification }: { r
         <p className="type-strong">Ripristino completato</p>
         <p className="mt-2 type-meta text-muted">{detail}</p>
         {verification}
-        {discard && <button type="button" className="mf-button-text" onClick={discard.onClick} disabled={discarding}>{discard.label}</button>}
+        {discard && <button {...tooltipProps("Abbandona la richiesta di ripristino")} type="button" className="mf-button-text" onClick={discard.onClick} disabled={discarding}>{discard.label}</button>}
     </div>;
     if (receipt.outcome === 'aborted') return <div data-reset-outcome="aborted"><ViewState state="unavailable" title="Ripristino annullato, archivio precedente intatto" detail={detail} action={discarding ? undefined : discard} />{verification}</div>;
     if (receipt.outcome === 'in_progress') return <div data-reset-outcome="in_progress"><ViewState state="loading" title="Ripristino in corso" detail={detail} /></div>;
@@ -139,9 +140,9 @@ export default function SettingsDangerZonePage() {
                 {shownReceipts.map(receipt => <ReceiptState key={receipt.id} receipt={receipt} onDiscard={discardPrevious} discarding={discarding === receipt.id} needsVerification={verificationId === receipt.id} />)}
                 {resetOutcome && <div>
                     <ViewState state="error" title={resetOutcome === 'sessions_unconfirmed' ? 'Reset eseguito, ma la chiusura delle sessioni non è stata confermata.' : 'Esito del reset non confermato. Verifica l’accesso prima di procedere.'} />
-                    <Link href="/settings/accesso" className={SETTINGS_SECONDARY_BUTTON_CLASS}>Accesso</Link>
+                    <Link {...tooltipProps("Gestisci il blocco e il PIN")} href="/settings/accesso" className={SETTINGS_SECONDARY_BUTTON_CLASS}>Accesso</Link>
                 </div>}
-                <div className={styles.actions}><button onClick={resetOnboarding} disabled={!confirmed || isResetting || resetOutcome !== null} data-testid="danger-zone-reset-button" className="mf-button-destructive">{isResetting ? 'Reset in corso...' : 'Ripristina configurazione'}</button></div>
+                <div className={styles.actions}><button {...tooltipProps("Avvia il ripristino dell’archivio")} onClick={resetOnboarding} disabled={!confirmed || isResetting || resetOutcome !== null} data-testid="danger-zone-reset-button" className="mf-button-destructive">{isResetting ? 'Reset in corso...' : 'Ripristina configurazione'}</button></div>
             </section>
         </section>
     );

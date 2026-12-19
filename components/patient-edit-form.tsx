@@ -36,7 +36,7 @@ function initialize(record: PatientEditRecord): PatientEditorState {
     try {
         return { session: new PatientEditSession(record), error: null };
     } catch {
-        return { session: null, error: 'Snapshot non valido o versione assente. Rileggi i dati prima di modificare.' };
+        return { session: null, error: 'I dati della scheda non sono leggibili o sono incompleti. Ricarica la scheda prima di modificarla.' };
     }
 }
 
@@ -93,7 +93,7 @@ export default function PatientEditForm({ initialRecord, onSaved, onReloaded }: 
             const checkups = await db.checkups.query({ patientId }).toArray();
             const record = { ...patient, checkups };
             const refreshed = initialize(record);
-            if (!refreshed.session) throw new Error(refreshed.error ?? 'Snapshot non valido.');
+            if (!refreshed.session) throw new Error(refreshed.error ?? 'Dati della scheda non leggibili.');
             setEditor(refreshed);
             setResult(null);
             setGeneration(previous => previous + 1);

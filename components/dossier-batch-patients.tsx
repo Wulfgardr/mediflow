@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
@@ -162,8 +163,8 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
 
     const recoveryActions = (commandId: string, row?: Row) => (
         <div className={styles.actions}>
-            <button type="button" className="mf-button-secondary" disabled={Boolean(reading) || busy} onClick={() => void recover(commandId, 'receipt', row)}>Rileggi esito</button>
-            <button type="button" className="mf-button-secondary" disabled={Boolean(reading) || busy} onClick={() => void recover(commandId, 'batch-revoke', row)}>Ritira</button>
+            <button {...tooltipProps("Verifica le schede già create")} type="button" className="mf-button-secondary" disabled={Boolean(reading) || busy} onClick={() => void recover(commandId, 'receipt', row)}>Rileggi esito</button>
+            <button {...tooltipProps("Ritira la richiesta in sospeso")} type="button" className="mf-button-secondary" disabled={Boolean(reading) || busy} onClick={() => void recover(commandId, 'batch-revoke', row)}>Ritira</button>
         </div>
     );
     const recoveredIds = [...new Set([...pending, ...Object.keys(recoveries)])].filter(commandId => !shownCommands.has(commandId));
@@ -177,7 +178,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
     return <section className={styles.section} aria-labelledby={id} data-testid="dossier-batch">
         <h2 id={id}>Nuove schede</h2>
         {notice && <p role="alert">{notice}</p>}
-        {!editing && rows.length > 0 && <button type="button" className="mf-button-secondary" disabled={busy}
+        {!editing && rows.length > 0 && <button {...tooltipProps("Controlla i dati prima della creazione")} type="button" className="mf-button-secondary" disabled={busy}
             onClick={() => { setNotice(''); setEditing(true); }}>Rivedi le nuove schede ({rows.length})</button>}
         {editing && <>
             {reviewed && !currentReview && <p role="alert">L’elenco è cambiato. Prepara una nuova conferma.</p>}
@@ -193,7 +194,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
                     </td>)}
                     {!currentReview && <td role="cell" data-label="Selezione">{row.proposal.blocked || (
                         <label className={styles.consent}>
-                            <input type="checkbox" checked={row.excluded} disabled={busy} onChange={event => edit(row, { excluded: event.currentTarget.checked })} />
+                            <input {...tooltipProps("Escludi la scheda dalla creazione")} type="checkbox" checked={row.excluded} disabled={busy} onChange={event => edit(row, { excluded: event.currentTarget.checked })} />
                             Escludi
                         </label>
                     )}</td>}
@@ -206,13 +207,13 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
                 </label>
                 {pinEntry.legacyControl}
                 {pinError && <p role="alert">{pinError}</p>}
-                <button type="submit" className="mf-button-primary" disabled={busy || !pinEntry.valid}>Conferma con PIN ({currentReview.rows.length})</button>
-                <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => closeReview(currentReview)}>Torna alla revisione</button>
+                <button {...tooltipProps("Autorizza la creazione delle schede selezionate")} type="submit" className="mf-button-primary" disabled={busy || !pinEntry.valid}>Conferma con PIN ({currentReview.rows.length})</button>
+                <button {...tooltipProps("Correggi i dati prima di confermare")} type="button" className="mf-button-secondary" disabled={busy} onClick={() => closeReview(currentReview)}>Torna alla revisione</button>
             </form> : <div className={styles.actions}>
                 {included.length > DOSSIER_BATCH_LIMIT && <p role="alert">Seleziona al massimo {DOSSIER_BATCH_LIMIT} schede per conferma.</p>}
-                <button type="button" className="mf-button-primary" disabled={busy || !included.length || included.length > DOSSIER_BATCH_LIMIT}
+                <button {...tooltipProps("Riepiloga le schede da creare")} type="button" className="mf-button-primary" disabled={busy || !included.length || included.length > DOSSIER_BATCH_LIMIT}
                     onClick={() => { if (reviewed) closeReview(reviewed); void prepare(); }}>Prosegui alla conferma ({included.length})</button>
-                <button type="button" className="mf-button-secondary" disabled={busy} onClick={() => { if (reviewed) closeReview(reviewed); setEditing(false); }}>Chiudi la revisione</button>
+                <button {...tooltipProps("Esci dalla revisione")} type="button" className="mf-button-secondary" disabled={busy} onClick={() => { if (reviewed) closeReview(reviewed); setEditing(false); }}>Chiudi la revisione</button>
             </div>}
         </>}
         {outcomes && <div className={styles.section} data-testid="dossier-batch-results">
@@ -220,7 +221,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
             <p role="status">Create {created}, non create {rejected}{uncertain > 0 ? `, da verificare ${uncertain}` : ''}.</p>
             <ul>{outcomes.map(({ row, result }) => <li key={row.proposal.groupKey}>
                 <PrivacyBlur>{label(row)}</PrivacyBlur>{' · '}{result.kind === 'created'
-                    ? <><Link href={`/patients/${result.patientId}`}>Apri la scheda</Link>{result.warning && ` · ${result.warning}`}</>
+                    ? <><Link {...tooltipProps("Apri la cartella selezionata")} href={`/patients/${result.patientId}`}>Apri la scheda</Link>{result.warning && ` · ${result.warning}`}</>
                     : result.kind === 'rejected' ? result.reason : <>Esito da verificare{recoveryActions(result.commandId, row)}</>}
             </li>)}</ul>
         </div>}
@@ -228,7 +229,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
             {recoveredIds.map(commandId => {
                 const result = recoveries[commandId];
                 return <li key={commandId}>{result?.kind === 'created'
-                    ? <Link href={`/patients/${result.patientId}`}>Apri la scheda creata</Link>
+                    ? <Link {...tooltipProps("Mostra la nuova cartella")} href={`/patients/${result.patientId}`}>Apri la scheda creata</Link>
                     : result?.kind === 'rejected' ? result.reason : <>Esito da verificare{recoveryActions(commandId)}</>}</li>;
             })}
         </ul>}

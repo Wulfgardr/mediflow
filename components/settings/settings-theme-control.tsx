@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import surface from '@/components/record-surface.module.css';
@@ -22,7 +23,7 @@ export function SettingsThemeControl() {
     return (
         <div role="group" aria-label="Tema interfaccia" className={surface.segmented} data-lume-control="theme">
             {THEMES.map(({ id, label, Icon }) => (
-                <button key={id} type="button" aria-label={`Tema ${label}`}
+                <button key={id} {...tooltipProps("Applica il tema scelto")} type="button" aria-label={`Tema ${label}`}
                     aria-pressed={hydrated && theme === id} onClick={() => setTheme(id)} data-lume-control="theme">
                     <Icon size={14} aria-hidden="true" />
                     {label}

@@ -296,3 +296,35 @@ test('nega reentrancy e thenable transport ostili senza invocarli', async () => 
         (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'response_invalid');
     assert.equal(thenCalls, 0);
 });
+
+test('nega input con identificativi in chiaro prima di leggere il secret e senza transport', async () => {
+    let envReads = 0; let transportCalls = 0;
+    const run = (input: string) => executeOpenAIResponsesV2({ lifecycle: enabled(), evidence: EVIDENCE, secretRef: SECRET_REF,
+        broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => { envReads += 1; return SECRET; } }),
+        input, now: () => 1_000, transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } });
+    for (const input of ['Paziente RSSMRA85T10A562S con febbre.', 'Paziente RSSMRA 85T10 A562S con febbre.', 'Nato il 17/03/1948.',
+        'Vedi referto_cardiologia.pdf allegato.', 'Recapito 333 1234567.', 'Firmato Dott. Mario Rossi.', 'Residente a Milano, via Roma 12.']) {
+        await assert.rejects(run(input), (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'identifiers_in_clear', input);
+    }
+    assert.deepEqual([envReads, transportCalls], [0, 0]);
+    const clean = await run('Synthetic fixture about a fictional library.');
+    assert.equal(clean.outputText, 'Synthetic response.');
+});
+
+test('un payload redacted_clinical parte solo se la ricevuta di redazione firma esattamente i byte inviati', async () => {
+    const { createHash } = await import('node:crypto');
+    const input = 'Il paziente [[MF_PAZ1_abcdefgh]] riferisce dispnea da [[MF_GG+3_abcdefgh]].';
+    const binding = { ...BINDING, dataClass: 'redacted_clinical', egressProfileRef: 'egress.redacted.v1', consentRef: 'consent.synthetic.v1' };
+    const evidence = (receipt: string) => Object.freeze({ schemaVersion: 'mediflow.ai.provider-policy-evidence.v2',
+        egressProfileRef: binding.egressProfileRef, retentionProfileRef: binding.retentionProfileRef, consentRef: binding.consentRef,
+        egressPromoted: true, retentionEligible: true, consentCurrent: true, redactionReceiptSha256: receipt });
+    let transportCalls = 0;
+    const run = (receipt: string) => executeOpenAIResponsesV2({ lifecycle: enabled(binding), evidence: evidence(receipt), secretRef: SECRET_REF,
+        broker: createProviderSecretBrokerV2({ now: () => 1_000, readEnv: () => SECRET }), input, now: () => 1_000,
+        transport: async () => { transportCalls += 1; return { status: 200, body: JSON.stringify(RESPONSE) }; } });
+    await assert.rejects(run('f'.repeat(64)), (error: unknown) => error instanceof OpenAIResponsesV2Error && error.code === 'redaction_receipt_mismatch');
+    assert.equal(transportCalls, 0);
+    const result = await run(createHash('sha256').update(input).digest('hex'));
+    assert.equal(result.receipt.dataClass, 'redacted_clinical');
+    assert.equal(transportCalls, 1);
+});

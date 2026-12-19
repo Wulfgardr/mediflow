@@ -133,3 +133,57 @@ test('an ISO date is redacted like a day/month/year date, also when a time follo
     assert.equal(prepared.redactedText, 'Visita {{DATA_NASCITA_1}} alle 10, esame {{DATA_NASCITA_2}}T08:00, referto {{DATA_NASCITA_3}}, codice 12026-02-0899, misto 2026/02-11.');
     assert.equal(rehydrate(prepared.redactedText!, prepared.rehydrationMap!), text);
 });
+
+test('a tax code written with spaces, dashes, line wraps or OCR letters never crosses the layer one gate', () => {
+    const valid = 'RSSMRA85T10A562S';
+    const variants = ['RSSMRA 85T10 A562S', 'RSSMRA-85T10-A562S', 'RSSMRA85T10\nA562S', 'RSSMRA85TI0A562S', 'rssmra85t10a562s'];
+    for (const variant of variants) {
+        const result = evaluateEgress({ text: `Paziente ${variant} in carico.`, lane: 'clinical' });
+        assert.equal(result.redactedText!.replace(/\{\{CF(?:_CANDIDATO)?_1\}\}/u, 'CF'), 'Paziente CF in carico.', variant);
+        assert.equal((result.entityCounts.codice_fiscale ?? 0) + (result.entityCounts.codice_fiscale_candidate ?? 0), 1, variant);
+        assert.equal(rehydrate(result.redactedText!, result.rehydrationMap!), `Paziente ${variant} in carico.`);
+    }
+    assert.equal(evaluateEgress({ text: valid, lane: 'clinical' }).entityCounts.codice_fiscale, 1);
+    assert.deepEqual(evaluateEgress({ text: 'PAZIENTE RICOVERATO IN REPARTO', lane: 'clinical' }).entityCounts, {});
+});
+
+test('STP with a space, international phones and document file names are identifiers for the gate', () => {
+    const result = evaluateEgress({
+        text: 'Codice STP 1234567890123, recapito +44 20 7946 0958, allegato referto_cardiologia_2025.pdf e scan.jpeg.',
+        lane: 'clinical',
+    });
+    assert.equal(result.redactedText, 'Codice {{PATIENT_IDENTIFIER_1}}, recapito {{TELEFONO_1}}, allegato {{DOCUMENTO_1}} e {{DOCUMENTO_2}}.');
+    assert.deepEqual(result.entityCounts, { patient_identifier: 1, phone: 1, document_name: 2 });
+    assert.deepEqual(evaluateEgress({ text: 'Pressione 120/80, peso 72.5 kg, glicemia 110 mg/dl.', lane: 'clinical' }).entityCounts, {});
+});
+
+test('known names match with apostrophes, accents, missing accents and inverted order', () => {
+    const known = { names: ["Nicolò D'Angelo"] };
+    for (const text of ["Nicolò D'Angelo riferisce benessere.", 'Nicolo D’Angelo riferisce benessere.', "D'Angelo Nicolò riferisce benessere.",
+        'NICOLO D ANGELO riferisce benessere.']) {
+        const result = evaluateEgress({ text, lane: 'clinical', knownIdentifiers: known });
+        assert.equal(result.redactedText, '{{PERSONA_1}} riferisce benessere.', text);
+        assert.equal(rehydrate(result.redactedText!, result.rehydrationMap!), text);
+    }
+    const partial = evaluateEgress({ text: 'Angelo custode e Nicola non sono il paziente.', lane: 'clinical', knownIdentifiers: known });
+    assert.deepEqual(partial.entityCounts, {});
+});
+
+test('unicode format chars, homoglyphs and spaced dates cannot bypass layer one, while AIC and generic domestic phrases stay clinical', () => {
+    const cfZwsp = evaluateEgress({ text: 'Paziente RSSMRA\u200B\u200B\u200B85T10A562S.', lane: 'clinical' });
+    assert.equal(cfZwsp.entityCounts.codice_fiscale, 1);
+    assert.equal(rehydrate(cfZwsp.redactedText!, cfZwsp.rehydrationMap!), 'Paziente RSSMRA\u200B\u200B\u200B85T10A562S.');
+
+    const cfCyrillic = evaluateEgress({ text: 'Paziente RSSMR\u041085T10A562S.', lane: 'clinical' });
+    assert.equal(cfCyrillic.entityCounts.codice_fiscale, 1);
+
+    const spacedDates = evaluateEgress({ text: 'Nato 17\u200B/03/1948 e 17 / 03 / 1948.', lane: 'clinical' });
+    assert.equal(spacedDates.entityCounts.birth_date, 2);
+
+    const obfuscatedNames = evaluateEgress({ text: 'Mar\u200Bio Rossi e Ｍａｒｉｏ Rossi.', lane: 'clinical', knownIdentifiers: { names: ['Mario Rossi'] } });
+    assert.equal(obfuscatedNames.entityCounts.known_name, 2);
+
+    const clinicalSafe = evaluateEgress({ text: 'AIC 034437016, Codice referto 00123456789. Vive a casa.', lane: 'clinical' });
+    assert.deepEqual(clinicalSafe.entityCounts, {});
+    assert.equal(clinicalSafe.redactedText, 'AIC 034437016, Codice referto 00123456789. Vive a casa.');
+});

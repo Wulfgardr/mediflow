@@ -69,7 +69,7 @@ test('il selettore pazienti tiene etichetta, ricerca ed elenco accessibili', () 
     const html = renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientPicker,
         { id: 'scelta', label: 'Scheda di destinazione', patients, value: 'p2', disabled: false, onChange: () => undefined })));
     assert.match(html, /<label for="scelta-search">Cerca per cognome, nome o codice fiscale<\/label><input id="scelta-search" type="search"/u);
-    assert.match(html, /<label for="scelta">Scheda di destinazione<\/label><select id="scelta">/u);
+    assert.match(html, /<label for="scelta">Scheda di destinazione<\/label><select[^>]*id="scelta"[^>]*>/u);
     assert.match(html, /<option value="">Scegli una scheda<\/option><option value="p1">/u);
     assert.match(html, /<option value="p2" selected="">/u);
 });

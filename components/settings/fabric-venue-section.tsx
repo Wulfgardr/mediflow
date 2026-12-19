@@ -18,17 +18,13 @@ export function FabricVenueSection({
     return (
         <section className={SETTINGS_CARD_CLASS} data-testid="fabric-venue-section">
             <header className={styles.fabricBlockHeader}>
-                <h2>Dove il registro elabora i dati</h2>
+                <h2>Dove vengono elaborati i dati</h2>
                 <p>La verifica riguarda i collegamenti disponibili in questo momento.</p>
             </header>
 
             <div className={styles.fabricGuarantee}>
                 <span className={styles.fabricGuaranteeMarker} aria-hidden="true" />
-                <p>
-                    <strong>La sede resta quella scelta.</strong>{' '}
-                    Se una sede non è disponibile, la richiesta viene rifiutata e non passa a un&apos;altra sede.
-                </p>
-                <code className="type-code">{snapshot.fallback}</code>
+                <p>Se il servizio scelto non è disponibile, la richiesta viene rifiutata. I dati non vengono inviati altrove.</p>
             </div>
 
             <dl className={styles.fabricVenueList}>

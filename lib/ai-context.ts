@@ -6,6 +6,7 @@ import {
 } from '@/lib/ai-insight-settings';
 import { renderDocumentEvidencePackContext } from '@/lib/domain/documents/document-evidence-pack';
 import { compareClinicalDatesDesc as compareDatesDesc, parseClinicalDate } from './clinical-date';
+import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
 import { readPatientDatedRecords } from '@/lib/patient-structured-fields';
 import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import { dedupeDocumentInsightsForContext } from '@/lib/domain/documents/document-insight-context';
@@ -44,13 +45,9 @@ export interface PatientInsightContextSnapshot {
         firstName: string;
         lastName: string;
     };
-    // Firma deterministica del contenuto clinico del contesto: se non cambia,
-    // l'insight non e stantio e la rigenerazione automatica puo essere saltata.
     contextHash: string;
 }
 
-// Hash FNV-1a a 32 bit: deterministico e sincrono, per change-detection (non
-// crittografico). Restituisce una stringa esadecimale stabile.
 function computeContextHash(sourceRefs: PatientInsightSourceRef[]): string {
     const signature = sourceRefs
         .map((ref) => `${ref.id}|${ref.promptLine}|${ref.evidenceSourceId ?? ''}|${ref.versionSignature ?? ''}`)
@@ -202,6 +199,21 @@ function buildDocumentSourceLabel(fileName: string, date: unknown): string {
     const formattedDate = formatDate(date);
     if (fileName && formattedDate) return `${fileName} (${formattedDate})`;
     return fileName || formattedDate;
+}
+
+/** Diagnosi lette per il modello: solo l'enunciato clinico, una volta sola, prima le attive e poi le pregresse. */
+function prioritizeDiagnoses(records: readonly Diagnosis[]): Diagnosis[] {
+    const ranked = records
+        .map((diagnosis) => {
+            const description = stripDocumentProvenance(compactText(diagnosis.description, 140));
+            const code = compactText(diagnosis.code, 32).toUpperCase();
+            const statement = hasClinicalContent(description) ? description : '';
+            return { diagnosis: { ...diagnosis, code, description: statement }, rank: clinicalRelevanceRank(statement), key: code || statement.toLowerCase() };
+        })
+        .filter(({ key }) => Boolean(key))
+        .sort((left, right) => left.rank - right.rank || compareDatesDesc(left.diagnosis.date, right.diagnosis.date));
+    const seen = new Set<string>();
+    return ranked.filter(({ key }) => !seen.has(key) && Boolean(seen.add(key))).map(({ diagnosis }) => diagnosis);
 }
 
 function isNarrativeNoteContaminated(value: string | null | undefined): boolean {
@@ -475,8 +487,6 @@ function renderRecoveredAttachmentContext(
 }
 
 async function defaultRecoverAttachmentText(_attachment: Attachment): Promise<string> {
-    // Persisted parse/evidence artifacts are the only automatic context source.
-    // Raw attachment bytes are never re-extracted invisibly from this caller.
     return '';
 }
 
@@ -588,8 +598,7 @@ export async function buildPatientInsightContext(
 
     const age = patientAgeLabel(patient) ?? 'N/A';
     const readableDiagnoses = readPatientDatedRecords<Diagnosis>(patient.diagnoses);
-    const allDiagnoses = (readableDiagnoses ?? [])
-        .sort((left, right) => compareDatesDesc(left.date, right.date));
+    const allDiagnoses = prioritizeDiagnoses(readableDiagnoses ?? []);
     const diagnoses = allDiagnoses.slice(0, MAX_DIAGNOSES);
 
     const scope = { patientId: patient.id };
@@ -757,7 +766,7 @@ export async function buildPatientInsightContext(
     }
 
     const profileLines = [
-        `- Anagrafica clinica: ${patient.lastName} ${patient.firstName}, eta ${age}, Identificativo ${patient.taxCode || 'N/A'}.`,
+        `- Anagrafica clinica: eta ${age}.`,
         `- ADI: ${patient.isAdi ? 'si' : 'no'}.`,
         patient.monitoringProfile ? `- Profilo monitoraggio: ${patient.monitoringProfile}.` : '',
         allowNarrativeNotes ? `- Note scheda: ${compactText(patientNotes, 220)}` : '',
@@ -766,7 +775,8 @@ export async function buildPatientInsightContext(
     const diagnosisLines = readableDiagnoses ? diagnoses
         .map((diagnosis) => {
             const when = formatDate(diagnosis.date);
-            const detail = `${diagnosis.system || 'ICD'} ${diagnosis.code}: ${compactText(diagnosis.description, 140)}`;
+            const coded = diagnosis.code ? `${diagnosis.system || 'ICD'} ${diagnosis.code}` : '';
+            const detail = [coded, diagnosis.description].filter(Boolean).join(': ');
             return `- ${when ? `${detail} (registrata il ${when})` : detail}`;
         }) : [`- ${UNREADABLE_LIST_SUMMARY.diagnoses} [DATI-INCOMPLETI]`];
 
@@ -787,8 +797,6 @@ export async function buildPatientInsightContext(
         .slice(0, MAX_OBSERVATIONS)
         .map((observation) => {
             const note = observation.notes ? `; note ${compactText(observation.notes, 90)}` : '';
-            // Marcatore deterministico "fuori range" solo quando il range e presente
-            // sul dato e il valore e numerico (mai inventato).
             const flag = classifyObservationRange(observation.value, observation.refLow, observation.refHigh);
             const outOfRange = flag
                 ? ` (${flag === 'alto' ? 'sopra' : 'sotto'} range rif ${formatReferenceRange(observation.refLow, observation.refHigh, observation.refText)})`
@@ -826,11 +834,8 @@ export async function buildPatientInsightContext(
                 : compactText(clinicalRichTextToPlainText(entry?.content ?? ''), 220);
             const interpretationVersion = entry?.type === 'scale'
                 ? scaleInterpretationVersionLabel(entry.metadata) : null;
-            // Retain the existing per-entry snippet/fallback budget. Metadata is
-            // a bounded identifier, never an arbitrary prompt or a clinical claim.
             const renderBudget = snippets.length > 0 ? snippets.length * 160 + (snippets.length - 1) * 3 : 220;
             const versionedRendered = interpretationVersion
-                // compactText's three-dot suffix can add two extra characters.
                 ? compactText(`${interpretationVersion}. ${rendered}`, renderBudget - 2) : rendered;
 
             return {
@@ -868,7 +873,7 @@ export async function buildPatientInsightContext(
 
     const prompt = [
         `--- CONTESTO PAZIENTE (ID: ${patient.id}) ---`,
-        `DATI BASE: ${patient.lastName} ${patient.firstName} | Eta: ${age} | Identificativo: ${patient.taxCode || 'N/A'}`,
+        `DATI BASE: Eta: ${age}`,
         '',
         'REGOLE HARD:',
         '- Ogni claim principale deve terminare con uno o piu riferimenti [Sx] presenti nel contesto oppure [DATI-INCOMPLETI].',

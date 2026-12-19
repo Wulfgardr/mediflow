@@ -82,8 +82,6 @@ function splitsSurrogate(text: string, offset: number): boolean {
     return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
-// Inspect descriptors only after rejecting proxies. Never read caller-owned
-// properties or iterators; validation and Layer 1 consume this local snapshot.
 function dataProperties(value: unknown, array = false): Record<string, PropertyDescriptor> {
     if (!value || typeof value !== 'object' || types.isProxy(value)
         || Array.isArray(value) !== array) throw new Error('Invalid redaction data object');
@@ -135,7 +133,6 @@ function snapshot(value: RedactionSessionInput): RedactionSessionInput {
         };
         knownIdentifiers = { names: strings('names'), birthDates: strings('birthDates'), identifiers: strings('identifiers') };
     }
-    // Primitive field types and span semantics are checked by validate below.
     return { text: dataValue(properties, 'text'), entities, knownIdentifiers } as RedactionSessionInput;
 }
 
@@ -168,10 +165,10 @@ function validate(input: RedactionSessionInput): Span[] {
     return spans;
 }
 
-
 const layerOneTypes: Readonly<Record<string, RedactionEntityType>> = {
     codice_fiscale: 'tax_id', codice_fiscale_candidate: 'tax_id', birth_date: 'date',
     known_name: 'person', phone: 'phone', email: 'email',
+    address: 'address', organization: 'organization', document_name: 'identifier',
 };
 
 function mergeSpans(text: string, spans: Span[]): Span[] {

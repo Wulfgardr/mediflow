@@ -33,6 +33,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import dynamic from 'next/dynamic';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type PatientDiagnosis = NonNullable<Patient['diagnoses']>[number];
 
@@ -478,9 +479,9 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                         ))}
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        <button type="button" disabled={deleteBusy} onClick={() => deletion.reread()} className={recoveryButtonClassName}>Rileggi terapia</button>
+                        <button {...tooltipProps('Rilegge la terapia salvata prima di decidere')} type="button" disabled={deleteBusy} onClick={() => deletion.reread()} className={recoveryButtonClassName}>Rileggi terapia</button>
                         {deleteRecovery.phase === 'ready' && (
-                            <button type="button" onClick={() => deletion.retry(() => confirm({
+                            <button {...tooltipProps('Sposta nel cestino la terapia riletta')} type="button" onClick={() => deletion.retry(() => confirm({
                                 title: `Eliminare la terapia riletta «${deleteRecovery.current?.drugName ?? deleteRecovery.original.drugName}»?`,
                                 message: deleteRecovery.reason
                                     ? 'La terapia riletta verrà spostata nel cestino con la motivazione conservata.'
@@ -493,7 +494,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                 ? 'Ho confrontato i dati: elimina con questa motivazione'
                                 : 'Ho confrontato i dati: indica una nuova motivazione'}</button>
                         )}
-                        <button type="button" disabled={deleteBusy} onClick={() => deletion.cancel()} className={recoveryButtonClassName}>Annulla recupero e scarta la motivazione</button>
+                        <button {...tooltipProps('Chiude il recupero senza eliminare nulla')} type="button" disabled={deleteBusy} onClick={() => deletion.cancel()} className={recoveryButtonClassName}>Annulla recupero e scarta la motivazione</button>
                     </div>
                     <p className="mt-2">Annullare il recupero elimina solo la motivazione conservata in questa vista; non annulla un’eventuale eliminazione già registrata.</p>
                 </div>
@@ -627,7 +628,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                 {patient && (
                                     <div role="group" aria-labelledby={`therapy-diagnosis-label-${patientId}`} className="flex flex-wrap gap-3 mb-2">
                                         {readEncryptedList<PatientDiagnosis>(patient.diagnoses)?.map(d => (
-                                            <button
+                                            <button {...tooltipProps('Collega la terapia a questa diagnosi')}
                                                 key={d.code}
                                                 type="button"
                                                 onClick={() => setSelectedDiagnosis({ code: d.code, title: d.description })}
@@ -638,7 +639,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                             </button>
                                         ))}
                                         {readEncryptedList(patient.diagnoses) ? null : <ProtectedValue />}
-                                        <button
+                                        <button {...tooltipProps('Registra la terapia come preventiva')}
                                             type="button"
                                             onClick={() => setSelectedDiagnosis({ code: 'PREV', title: 'Prevenzione' })}
                                             aria-pressed={selectedDiagnosis?.code === 'PREV'}
@@ -646,7 +647,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                         >
                                             <Shield className="w-3 h-3" /> Prevenzione
                                         </button>
-                                        <button
+                                        <button {...tooltipProps('Registra la terapia senza indicazione')}
                                             type="button"
                                             onClick={() => setSelectedDiagnosis(null)}
                                             aria-pressed={!selectedDiagnosis}
@@ -684,11 +685,11 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                     </div>
                                 )}
                                 <div className="mt-3 flex flex-wrap gap-2">
-                                    <button type="button" onClick={rereadTherapy} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
+                                    <button {...tooltipProps('Rilegge la terapia salvata e la confronta con la bozza')} type="button" onClick={rereadTherapy} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
                                         {isReading ? 'Rilettura...' : 'Rileggi terapia'}
                                     </button>
                                     {recovery.readComplete && (draft?.editing ? !!recovery.current : !recovery.current) && (
-                                        <button type="button" onClick={keepReviewedDraft} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
+                                        <button {...tooltipProps('Continua a lavorare sulla bozza dopo il confronto')} type="button" onClick={keepReviewedDraft} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
                                             {draft?.editing ? 'Ho confrontato i dati: mantieni la bozza' : 'Ho verificato: continua con la bozza'}
                                         </button>
                                     )}
@@ -696,7 +697,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                             </div>
                         )}
                         <div className="flex justify-end pt-2 gap-3">
-                            <button type="button" onClick={cancelEditing} disabled={isSaving || isReading} className={quietButtonClassName}>Annulla</button>
+                            <button {...tooltipProps('Chiude il modulo senza registrare')} type="button" onClick={cancelEditing} disabled={isSaving || isReading} className={quietButtonClassName}>Annulla</button>
                             <Button type="submit" disabled={isSaving || !!recovery || draft?.patientId !== patientId}
                                 data-tooltip="Registra questa terapia in cartella" data-tooltip-shortcut="⌘↵">
                                 {isSaving ? 'Salvataggio...' : editingId ? 'Aggiorna terapia' : 'Salva terapia'}
@@ -732,14 +733,14 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                 {t.reportedOn && t.reportSource && <small>{reportLabels[t.reportSource]} · Riscontro del {t.reportedOn.split('-').reverse().join('/')}</small>}
                             </td>
                             <td><div className={styles.therapyActions}>
-                                {group.status === 'active' ? <Button variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>
-                                    : <Button variant="text" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'active')}>{group.status === 'unverified' ? 'Conferma assunzione' : 'Riattiva'}</Button>}
-                                {group.status === 'unverified' && <Button variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>}
+                                {group.status === 'active' ? <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>
+                                    : <Button {...tooltipProps('Riporta la terapia tra quelle attive')} variant="text" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'active')}>{group.status === 'unverified' ? 'Conferma assunzione' : 'Riattiva'}</Button>}
+                                {group.status === 'unverified' && <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>}
                                 {group.status !== 'completed' && <PatientSheetMenu label={`Azioni terapia ${t.drugName}`}
-                                    trigger={props => <Button {...props} variant="icon" aria-label={`Altre azioni per ${t.drugName}`}>⋯</Button>}>
-                                    {(group.status === 'active' || group.status === 'unverified') && <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'suspended')}>{group.status === 'unverified' ? 'Conferma sospensione' : 'Sospendi'}</button>}
-                                    <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
-                                    {['active', 'unverified'].includes(group.status) && <button type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
+                                    trigger={props => <Button {...tooltipProps('Sospendi, concludi o elimina')} {...props} variant="icon" aria-label={`Altre azioni per ${t.drugName}`}>⋯</Button>}>
+                                    {(group.status === 'active' || group.status === 'unverified') && <button {...tooltipProps('Sospende la terapia; resta nello storico')} type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'suspended')}>{group.status === 'unverified' ? 'Conferma sospensione' : 'Sospendi'}</button>}
+                                    <button {...tooltipProps('Segna la terapia come conclusa; resta nello storico')} type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
+                                    {['active', 'unverified'].includes(group.status) && <button {...tooltipProps('Sposta nel cestino una terapia registrata per errore')} type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
                                 </PatientSheetMenu>}
                             </div></td>
                         </tr>)}
@@ -762,7 +763,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                             <p className="type-body">Ricontrolla dopo il ripristino della disponibilità. Il controllo non invia richieste di modifica e non cancella tentativi precedenti. Se il registro resta illeggibile, serve assistenza per ripristinarlo: non cancellare i dati del browser.</p>
                         </div>
                         <div className={styles.statusActions}>
-                            <button type="button" className={primaryAction} disabled={statusConfirmation.checking} onClick={() => statusChange.recheck()}>{statusConfirmation.checking ? 'Controllo in corso' : 'Ricontrolla disponibilità'}</button>
+                            <button {...tooltipProps('Controlla di nuovo se la terapia si può aggiornare')} type="button" className={primaryAction} disabled={statusConfirmation.checking} onClick={() => statusChange.recheck()}>{statusConfirmation.checking ? 'Controllo in corso' : 'Ricontrolla disponibilità'}</button>
                         </div>
                     </> : <>
                     <div className={styles.statusSummary}>
@@ -799,10 +800,10 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                         {statusConfirmation.phase === 'reviewed' && <p className="type-body">Controlla i dati riletti. Per cambiare lo stato, scegli di nuovo l’azione nella scheda e confermala.</p>}
                     </div>
                     <div className={styles.statusActions}>
-                        {['confirm', 'registered', 'reviewed'].includes(statusConfirmation.phase) && <button type="button" className="mf-button-secondary" onClick={() => statusChange.cancel()}>Torna alla scheda</button>}
-                        {statusConfirmation.phase === 'confirm' && <button type="button" className={primaryAction} onClick={() => statusChange.confirm()}>{statusConfirmation.target === 'completed' ? 'Concludi' : statusConfirmation.target === 'suspended' ? 'Sospendi' : statusConfirmation.original?.status === 'unverified' ? 'Conferma assunzione di' : 'Riattiva'} {statusConfirmation.original?.drugName ?? 'terapia'}</button>}
-                        {statusConfirmation.phase === 'uncertain' && !statusConfirmation.legacy && <button type="button" className="mf-button-secondary" disabled={statusConfirmation.writePending} onClick={() => statusChange.close()}>Ritira richiesta e verifica</button>}
-                        {['conflict', 'rejected', 'uncertain'].includes(statusConfirmation.phase) && <button type="button" className={primaryAction} disabled={statusConfirmation.writePending} onClick={() => statusChange.reread()}>{statusConfirmation.conflict ? 'Rileggi la terapia' : 'Rileggi e verifica'}</button>}
+                        {['confirm', 'registered', 'reviewed'].includes(statusConfirmation.phase) && <button {...tooltipProps('Torna alla scheda senza cambiare lo stato')} type="button" className="mf-button-secondary" onClick={() => statusChange.cancel()}>Torna alla scheda</button>}
+                        {statusConfirmation.phase === 'confirm' && <button {...tooltipProps('Registra il nuovo stato della terapia')} type="button" className={primaryAction} onClick={() => statusChange.confirm()}>{statusConfirmation.target === 'completed' ? 'Concludi' : statusConfirmation.target === 'suspended' ? 'Sospendi' : statusConfirmation.original?.status === 'unverified' ? 'Conferma assunzione di' : 'Riattiva'} {statusConfirmation.original?.drugName ?? 'terapia'}</button>}
+                        {statusConfirmation.phase === 'uncertain' && !statusConfirmation.legacy && <button {...tooltipProps('Ritira la richiesta e rilegge la terapia')} type="button" className="mf-button-secondary" disabled={statusConfirmation.writePending} onClick={() => statusChange.close()}>Ritira richiesta e verifica</button>}
+                        {['conflict', 'rejected', 'uncertain'].includes(statusConfirmation.phase) && <button {...tooltipProps('Rilegge la terapia per vedere lo stato registrato')} type="button" className={primaryAction} disabled={statusConfirmation.writePending} onClick={() => statusChange.reread()}>{statusConfirmation.conflict ? 'Rileggi la terapia' : 'Rileggi e verifica'}</button>}
                     </div>
                     </>}
                 </div>

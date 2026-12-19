@@ -1,6 +1,7 @@
 'use client';
 
 /* WUL-674 / WUL-684: presentation only; status/actions remain server-owned. */
+import { tooltipProps } from '@/lib/ui/tooltip';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { FUNCTION_META, FUNCTION_STATE_LABELS, parseFunctionStatus, type FunctionId, type FunctionStatusRow, type FunctionStatusSnapshot } from '@/lib/function-status';
@@ -29,7 +30,7 @@ function FunctionCard({ row }: { row: FunctionStatusRow }) {
             </div>
             <p>{row.reason}</p>
             <div className={styles.footer}>
-                <Link className={SETTINGS_SECONDARY_BUTTON_CLASS} href={action.href}>{action.action}</Link>
+                <Link {...tooltipProps("Apri la configurazione indicata")} className={SETTINGS_SECONDARY_BUTTON_CLASS} href={action.href}>{action.action}</Link>
             </div>
         </li>
     );
@@ -59,7 +60,7 @@ export function FunctionStatusPanel() {
                     <h2 id="function-status-title">Funzioni sul Mac</h2>
                     <p>«Da provare» indica che puoi fare una prova nella scheda. Confronta sempre il risultato con la fonte.</p>
                 </div>
-                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={state.kind === 'loading'} onClick={() => setRevision(value => value + 1)}>Rileggi stato</button>
+                <button {...tooltipProps("Verifica il modello sul Mac")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={state.kind === 'loading'} onClick={() => setRevision(value => value + 1)}>Rileggi stato</button>
             </header>
             {state.kind === 'loading' && <p className="py-5 text-sm" role="status">Lettura dello stato…</p>}
             {state.kind === 'error' && <p className="py-5 text-sm" role="alert">Stato non disponibile. Un errore di lettura non significa che le funzioni siano spente. Premi «Rileggi stato».</p>}
