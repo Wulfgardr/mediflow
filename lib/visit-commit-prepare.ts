@@ -1,3 +1,4 @@
+import { assessment, type VisitAssessment } from './visit-assessment';
 import type { Patient } from './db';
 import { WHO_EMBEDDED_BINDING } from './reference-data/icd11-embedded-contract';
 import { isLockedDataPlaceholder } from './locked-field-guard';
@@ -7,7 +8,7 @@ import { visitCommitSchema, type VisitCommit, type VisitItem } from './visit-com
 type DraftItem = Exclude<VisitItem, { kind: 'prosthetic' | 'scale' }>
     | Omit<Extract<VisitItem, { kind: 'prosthetic' }>, 'description'>
     | Pick<Extract<VisitItem, { kind: 'scale' }>, 'id' | 'kind' | 'scaleId' | 'answers'>;
-export type VisitDraft = Omit<VisitCommit, 'profile' | 'items' | 'entry'> & { items: DraftItem[]; entry: Omit<VisitCommit['entry'], 'metadata' | 'attachments'> };
+export type VisitDraft = Omit<VisitCommit, 'profile' | 'items' | 'entry'> & { assessment?: VisitAssessment; items: DraftItem[]; entry: Omit<VisitCommit['entry'], 'metadata' | 'attachments'> };
 type Profile = Pick<Patient, 'id' | 'version' | 'diagnoses' | 'exemptions' | 'exemptionDetails'>;
 
 function previous<T>(list: T[] | null | undefined): T[] {
@@ -58,8 +59,11 @@ export async function prepareVisitCommit(draft: VisitDraft, patient: Profile, se
         profile.exemptions = await seal([...new Set([...previous(patient.exemptions), ...grants.map(grant => grant.code)])]);
         profile.exemptionDetails = await seal([...previous(patient.exemptionDetails), ...grants]);
     }
-    return visitCommitSchema.parse({ ...draft, items, profile,
+    const { assessment: input, ...command } = draft;
+    const evaluation = assessment.optional().parse(input);
+    if (evaluation?.portals.some(portal => !items.some(item => item.id === portal.itemId))) throw new Error('Voce della visita assente');
+    return visitCommitSchema.parse({ ...command, items, profile,
         entry: { ...draft.entry, title: await sealText(draft.entry.title), content: await sealText(draft.entry.content),
             ...(draft.attachmentIds?.length ? { attachments: await seal(draft.attachmentIds) } : {}),
-            metadata: await seal({ visitItems: draft.items.map(item => ({ ...item, sourceEntryId })) }) } });
+            metadata: await seal({ assessment: evaluation, visitItems: draft.items.map(item => ({ ...item, sourceEntryId })) }) } });
 }

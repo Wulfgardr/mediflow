@@ -362,7 +362,7 @@ for (const [field, value] of Object.entries({ code: 'TEST-B', description: 'Chan
         const draft = session.getDefaultValues();
         draft.diagnoses[0] = { ...draft.diagnoses[0], [field]: value };
         assert.deepEqual(await session.submit(draft, memory.port, newId), { status: 'complete', confirmed: 1, total: 1 });
-        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map(row => ({ ...row, date: row.date ? new Date(row.date) : null })) });
+        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map(row => ({ ...row, id: newId(), date: row.date ? new Date(row.date) : null })) });
         assert.equal(memory.calls.length, 1);
     });
 }
@@ -377,14 +377,15 @@ for (const action of ['reorder', 'add duplicate', 'remove'] as const) {
         else if (action === 'add duplicate') draft.diagnoses.push({ ...draft.diagnoses[0] });
         else draft.diagnoses.splice(0, 1);
         assert.equal((await session.submit(draft, memory.port, newId)).confirmed, 1);
-        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map(row => ({ ...row, date: row.date ? new Date(row.date) : null })) });
+        assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: draft.diagnoses.map((row, i) => ({
+            ...row, ...(action === 'add duplicate' && i === 2 ? { id: newId() } : {}), date: row.date ? new Date(row.date) : null })) });
         assert.equal(memory.calls.length, 1);
     });
 }
 
 function recordWithOpaqueDiagnosis() {
     const record = fixture();
-    const opaque = { ...record.diagnoses![0], provenance: { source: 'synthetic-source', tags: ['b', 'a'] } };
+    const opaque = { ...record.diagnoses![0], id: 'diagnosis-a', sourceEntryId: 'visit-a', provenance: { source: 'synthetic-source', tags: ['b', 'a'] } };
     return { ...record, diagnoses: [opaque, { ...record.diagnoses![0], code: 'TEST-B', description: 'Other diagnosis' }] };
 }
 
@@ -406,7 +407,7 @@ test('retained opaque metadata comes from the snapshot, not a draft or the row i
     const draft = { ...values, diagnoses: [edited, untrusted] };
     await session.submit(draft, memory.port, newId);
     assert.deepEqual(memory.calls[0].changes, { version: 3, diagnoses: [
-        { ...edited, date: edited.date ? new Date(edited.date) : null }, record.diagnoses[0],
+        { ...edited, id: newId(), date: edited.date ? new Date(edited.date) : null }, record.diagnoses[0],
     ] });
     assert.equal(memory.calls.length, 1);
     assert.deepEqual(session.getDefaultValues(), values);
