@@ -244,6 +244,10 @@ test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna a
     const portal = { itemId: 'd', portale: 'FSE', consultazione: '2026-01-01', riferimento: 'riferimento-privato' };
     const metadata = { assessment: { mode: 'per_atti', portals: [portal] }, visitItems: [{ id: 'd', kind: 'diagnosis', sourceEntryId: 'v' }] };
     const visit = entry('v', 'visit', 2, { metadata });
+    const legacy = documentProvenance(P, [], [{ ...visit, metadata: { visitItems: metadata.visitItems } }]);
+    assert.deepEqual(legacy.sources('diagnosis', 'd'), [{ kind: 'valutazione', entryId: 'v' }]);
+    assert.equal(legacy.acts.has('v'), false);
+    assert.deepEqual(legacy.sources('therapy', 'd'), [{ kind: 'sconosciuta' }]);
     const index = documentProvenance(P, [file, { ...file, id: 'b' }, { ...file, patientId: 'altro', id: 'c' }], [visit]);
     assert.deepEqual(index.sources('diagnosis', 'd').map(s => s.kind), ['documento', 'documento', 'valutazione', 'consultazione_portale']);
     assert.deepEqual(index.sources('invalidity', 'i')[0], { kind: 'documento', attachmentId: 'a', sha256: SHA, factId: 'h', page: 2, step: null });
