@@ -13,7 +13,7 @@ final class DiagnosesCodecProvenanceTests: XCTestCase {
 
     func testWHOCodeTitleURIAndReferenceSurviveNativeEditCodecRoundTrip() throws {
         let raw = """
-        [{"code":"AA00","description":"Synthetic WHO selection","system":"ICD-11","date":"\(date)",
+        [{"id":"synthetic-id","sourceEntryId":"synthetic-visit","code":"AA00","description":"Synthetic WHO selection","system":"ICD-11","date":"\(date)",
           "canonicalUri":"\(uri)","reference":{"releaseId":"2026-01","language":"en",
           "bindingId":"who.icd11.v2.2026-01.mms.en.local.v1",
           "imageDigest":"sha256:\(String(repeating: "a", count: 64))",
