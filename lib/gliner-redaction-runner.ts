@@ -156,12 +156,12 @@ export function createGlinerRedactionRunner(config: Readonly<{ pythonExecutable:
                         if (createHash('sha256').update(readFileSync(workerPath)).digest('hex') === REDACTION_WORKER_SHA256) installed = installedFingerprint();
                     } catch { installed = undefined; }
                     const greeting = await exchange(startWorker, signal) as Record<string, unknown>;
-                    if (!greeting || greeting.ready !== GLINER_REDACTION_REVISION || ![1, 2].includes(Object.keys(greeting).length)) throw failure();
+                    if (!greeting || greeting.ready !== GLINER_REDACTION_REVISION || Object.keys(greeting).length !== 1 + Number(Object.hasOwn(greeting, 'runtimeIdentity'))) throw failure();
                     if (Object.hasOwn(greeting, 'runtimeIdentity')) {
                         const identity = parseRedactionRuntimeIdentity(greeting.runtimeIdentity);
                         if (!identity || !installed || createHash('sha256').update(readFileSync(pythonExecutable)).digest('hex') !== identity.pythonSha256) throw failure();
                         checkInstalled(); runtimeObservations.set(api, identity);
-                    } else if (Object.keys(greeting).length !== 1) throw failure();
+                    }
                 }
                 checkInstalled();
                 const id = ++sequence;
