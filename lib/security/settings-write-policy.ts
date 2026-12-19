@@ -104,7 +104,7 @@ export const SETTINGS_WRITE_REGISTRY: Record<string, SettingsKeyPolicy> = {
     'agent.localKitPatientReferenceKey': { write: [], note: 'ADR 0197 local kit patient reference derivation parameters (app/api/agent-mandates/local-kit route only)' },
 };
 
-const SERVER_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set([PAIRING_OFFERS_KEY, 'agent.localKitPatientReferenceKey']);
+const SERVER_ONLY_SETTING_KEYS: ReadonlySet<string> = new Set(['retention.holds', 'backupScheduler', PAIRING_OFFERS_KEY, 'agent.localKitPatientReferenceKey']);
 
 export function isServerOnlySetting(key: string): boolean {
     return key.startsWith('accountProfile.doctorTaxCode:') || SERVER_ONLY_SETTING_KEYS.has(key);

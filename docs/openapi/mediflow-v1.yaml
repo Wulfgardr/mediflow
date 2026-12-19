@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 3.1.0
+  version: 4.0.0
   summary: Executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -714,10 +714,21 @@ paths:
       description: |
         Confirms a pending pairing intent on the local node, emits the one-time
         paired-client token, and persists a device-specific trust record
-        distinct from the generic local API token.
+        distinct from the generic local API token. Requires an attested loopback
+        Web administrator session, same-origin headers, application/json content
+        type and the current archive generation. A local API token is rejected
+        even when an administrator session is present.
       security:
-        - bearerAuth: []
+        - webSessionLocator: []
+          webControlLocator: []
+          webInstanceProof: []
+        - sessionCookieAuth: []
+          webControlCookie: []
+          localClientInstanceProof: []
       parameters:
+        - $ref: '#/components/parameters/PairingAdminOrigin'
+        - $ref: '#/components/parameters/PairingAdminFetchSite'
+        - $ref: '#/components/parameters/PairingAdminGeneration'
         - name: intentId
           in: path
           required: true
@@ -732,7 +743,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/NetworkPairingConfirmationResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/PairingAdminRequired'
+        '403':
+          $ref: '#/components/responses/PairingLocalOnly'
         '404':
           $ref: '#/components/responses/PairingIntentNotFound'
         '409':
@@ -844,12 +857,21 @@ paths:
         revocation the client token no longer authenticates on discovery or
         data-plane routes; other paired clients are unaffected. The write uses
         a compare-and-swap on the persisted pairing state, so concurrent
-        revocations cannot overwrite each other. The host Web interface may
-        also revoke through an attested loopback administrator session with
-        the same-origin mutation and archive generation headers.
+        revocations cannot overwrite each other. Requires an attested loopback
+        Web administrator session, same-origin headers, application/json content
+        type and the current archive generation. A local API token is rejected
+        even when an administrator session is present.
       security:
-        - bearerAuth: []
+        - webSessionLocator: []
+          webControlLocator: []
+          webInstanceProof: []
+        - sessionCookieAuth: []
+          webControlCookie: []
+          localClientInstanceProof: []
       parameters:
+        - $ref: '#/components/parameters/PairingAdminOrigin'
+        - $ref: '#/components/parameters/PairingAdminFetchSite'
+        - $ref: '#/components/parameters/PairingAdminGeneration'
         - name: clientId
           in: path
           required: true
@@ -869,7 +891,9 @@ paths:
                   removedClientId:
                     type: string
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/PairingAdminRequired'
+        '403':
+          $ref: '#/components/responses/PairingLocalOnly'
         '404':
           description: Paired client not found.
           content:
@@ -4358,8 +4382,45 @@ components:
       type: apiKey
       in: cookie
       name: mediflow_session
-      description: Operator session cookie required for the remote network data plane.
+      description: Operator session cookie for paired reads and writes or the local client's Web session.
+    webControlCookie:
+      type: apiKey
+      in: cookie
+      name: mediflow_auth_control
+    webSessionLocator:
+      type: apiKey
+      in: header
+      name: x-mediflow-web-session
+    webControlLocator:
+      type: apiKey
+      in: header
+      name: x-mediflow-web-control
+    webInstanceProof:
+      type: apiKey
+      in: header
+      name: x-mediflow-web-instance
+    localClientInstanceProof:
+      type: apiKey
+      in: header
+      name: x-mediflow-local-client-instance
   parameters:
+    PairingAdminOrigin:
+      name: Origin
+      in: header
+      required: true
+      description: Must match the origin serving the request.
+      schema: {type: string, format: uri}
+    PairingAdminFetchSite:
+      name: Sec-Fetch-Site
+      in: header
+      required: true
+      schema: {type: string, enum: [same-origin]}
+    PairingAdminGeneration:
+      name: x-mediflow-archive-generation
+      in: header
+      required: true
+      description: Current archive generation of the administrator session.
+      schema: {type: string, format: uuid}
     ExpectedAmbulatoryScope:
       name: x-mediflow-expected-ambulatory-id
       in: header
@@ -4408,6 +4469,18 @@ components:
                 error: Bad Request
                 code: PAIRING_REQUEST_INVALID
                 message: deviceName is required.
+    PairingAdminRequired:
+      description: Local Web administrator session, client proof or mutation context missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PairingLocalOnly:
+      description: The TLS proxy only admits this operation from the local computer.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
       description: Missing or invalid local API token.
       content:

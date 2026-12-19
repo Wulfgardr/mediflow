@@ -142,7 +142,7 @@ export default function BackupSchedulerUI({ primary = true }: { primary?: boolea
     return (
         <div className={composition.scheduler}>
             <div className="flex items-start justify-between gap-4">
-                <p>Imposta orario, cartella e numero di copie da conservare.</p>
+                <p>Le copie restano nella cartella finché non scegli «Elimina copie vecchie».</p>
                 {status && (
                     <span className={`shrink-0 whitespace-nowrap text-xs font-medium px-2.5 py-1 rounded-full border ${status.installed ? 'graphite-chip-tone-success' : 'graphite-chip-tone-muted'}`}>
                         {status.installed === null ? 'Stato non confermato' : status.installed ? 'Installato' : 'Non installato'}
@@ -213,7 +213,7 @@ export default function BackupSchedulerUI({ primary = true }: { primary?: boolea
                 </label>
 
                 <label className={styles.backupField}>
-                    Mantieni ultimi backup
+                    Copie da tenere dopo la pulizia manuale
                     <input
                         type="number"
                         min={1}

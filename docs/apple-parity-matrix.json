@@ -575,8 +575,8 @@
     },
     {
       "area": "settings-host",
-      "feature": "Zona pericolo: reset onboarding + sviluppo (seeder, apri app nativa, DB repair/purge)",
-      "web": "reset onboarding, DataSeeder, POST /api/system/native, repair-db/purge/migrate (app/settings/zona-pericolo, sviluppo)",
+      "feature": "Zona pericolo: reset onboarding + sviluppo (seeder, DB repair/purge)",
+      "web": "reset onboarding, DataSeeder, repair-db/purge/migrate (app/settings/zona-pericolo, sviluppo)",
       "native": "host-only: reset chiavi/onboarding + tool sviluppo agiscono sul nodo host, non replicati sul client paired (che avrebbe semmai 'scollega/pairing reset', già presente via Dissocia)",
       "boundary": "host-only: nessuna operazione di sistema raggiungibile dal client paired",
       "gap": "host-only",
