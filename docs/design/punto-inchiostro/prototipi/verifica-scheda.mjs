@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { secureLaunch } from '../../../../e2e/fixtures/secure-browser.ts';
 
 const target = join(dirname(fileURLToPath(import.meta.url)), 'scheda-stabile-e-cambiato.html');
 const outDir = process.argv[2] ?? null;
 if (outDir) mkdirSync(outDir, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'verifica-scheda-')), {
+const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'verifica-scheda-')), secureLaunch({
   channel: 'chrome', chromiumSandbox: true, headless: true, viewport: { width: 1440, height: 900 },
-});
+}));
 const page = await context.newPage();
 const external = [];
 page.on('request', (r) => { if (!r.url().startsWith('file:')) external.push(r.url()); });

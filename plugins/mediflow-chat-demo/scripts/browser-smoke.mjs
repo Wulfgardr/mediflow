@@ -1,4 +1,5 @@
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../../../e2e/fixtures/secure-browser.ts';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -21,7 +22,7 @@ await new Promise(resolve => host.listen(0, '127.0.0.1', () => resolve(undefined
 const address = host.address();
 if (!address || typeof address === 'string') throw new Error('Host unavailable');
 const url = `http://127.0.0.1:${address.port}`;
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(secureLaunch({ headless: true }));
 const page = await browser.newPage({ viewport: { width: 960, height: 1000 } });
 const diagnostics = [];
 const errors = [];
