@@ -501,7 +501,7 @@ export interface PreparedFieldCheck { check: 'ok' | 'value_missing' | 'status_co
 const SCORE_NUMBER = String.raw`(?:\+(?=\d))?(${BOUND})(?![\p{L}\p{N}]|[.,]\d)`;
 const SCALE_SCORE = new RegExp(String.raw`^[ \t:=|*]*(?:,?[ \t]*(?:punteggio(?:[ \t]+totale)?|totale|score)(?:[ \t]+di)?[ \t:=|*]*)?`
     + String.raw`${SCORE_NUMBER}(?:(?:[ \t]+punti)?[ \t]*(?:/|su)[ \t]*${SCORE_NUMBER})?`, 'iu');
-const NARRATIVE_DOUBT = new RegExp(SOURCE_DOUBT.source + String.raw`|\b(?:incert[oa]|ipotesi|ipotetic[oa]|da\s+valutare|non\s+confermat[oa])\b`, 'iu');
+const NARRATIVE_DOUBT = new RegExp(SOURCE_DOUBT.source + String.raw`|\b(?:incert[oa]|ipotetic[oa]|da\s+valutare|non\s+confermat[oa])\b`, 'iu');
 const scaleText = (text = '') => text.replace(/−/gu, '-').replace(/([+-])[ \t]+(?=\d)/gu, '$1');
 const scaleTerms = (text: string) => scaleText(text).toLowerCase().match(/[+-]?\d+(?:[.,]\d+)?|[\p{L}\p{M}]+|[/<>≤≥]/gu) ?? [];
 
