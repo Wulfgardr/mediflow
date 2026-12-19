@@ -151,9 +151,31 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     return { patch, campi, prova, terapia, snapshot };
 }
 
+async function scheda(p: Patient, signal: AbortSignal) {
+    const { db } = await import('@/lib/db');
+    const { unreadableClinicalRow } = await import('@/lib/domain/documents/dossier-import');
+    const patientId = p.id;
+    const options = { signal, rejectAuthUnavailable: true };
+    const [terapie, prescrizioni, prestazioni, ausili, diario] = await Promise.all([
+        db.therapies.query({ patientId }).toArray(options), db.servicePrescriptions.query({ patientId }).toArray(options),
+        db.servicePrescriptionItems.query({ patientId }).toArray(options), db.prostheticPrescriptions.query({ patientId }).toArray(options),
+        db.entries.query({ patientId }).toArray(options),
+    ]);
+    function proprie<T extends { patientId: string; deletedAt?: Date | null }>(righe: T[]) {
+        return righe.filter(r => r.patientId === patientId && !r.deletedAt);
+    }
+    const invalidita = proprie(diario).filter(r => z.object({ dossier: z.object({ kind: z.literal('invalidity') }) }).safeParse(r.metadata).success)
+        .map(({ date, title, content, attachments }) => ({ date, title, content, attachments }));
+    const profilo = { diagnosi: p.diagnoses ?? [], esenzioni: p.exemptions ?? [], dettagliEsenzioni: p.exemptionDetails ?? [], allergie: p.allergies ?? [] };
+    if (Object.values(profilo).some(v => !Array.isArray(v)) || [...terapie, ...prescrizioni, ...prestazioni, ...ausili, ...proprie(diario)].some(unreadableClinicalRow)) {
+        throw new Error('Scheda non leggibile.');
+    }
+    return { ...profilo, terapie: proprie(terapie), prescrizioni: proprie(prescrizioni), prestazioni: proprie(prestazioni), ausili: proprie(ausili), invalidita };
+}
+
 function richiestaDocumenti(p: Richiesta | z.output<typeof documentiRichiesti>): p is z.output<typeof documentiRichiesti> { return Array.isArray(p.sha256); }
 
-export async function riconcilia(p: Richiesta | z.output<typeof documentiRichiesti>, fissaSede: (id: string) => void) {
+export async function riconcilia(p: Richiesta | z.output<typeof documentiRichiesti> | z.output<typeof identita>, fissaSede: (id: string) => void) {
     const { db, ApiConflictError, ApiWriteRejectedError } = await import('@/lib/db');
     const signal = db.getSessionReadSignal();
     const sede = (await contesto(signal)).ambulatoryId;
@@ -167,12 +189,13 @@ export async function riconcilia(p: Richiesta | z.output<typeof documentiRichies
     const r = await leggi();
     const blocco = { esito: 'da verificare' };
     if (!r || !r.version || r.birthDatePrecision !== 'exact') return blocco;
-    if (richiestaDocumenti(p)) {
-        const { createDossierPorts } = await import('@/lib/document-dossier-ports');
-        const documenti = await (await import('./documenti')).documenti(createDossierPorts(), r.id, p.sha256, signal);
+    if (!('sha256' in p) || richiestaDocumenti(p)) {
+        const risultato = 'sha256' in p ? { esito: 'documenti', documenti: await (await import('./documenti')).documenti(
+            (await import('@/lib/document-dossier-ports')).createDossierPorts(), r.id, p.sha256, signal) }
+            : { esito: 'scheda', ...await scheda(r, signal) };
         const dopo = await leggi();
         if (!dopo || dopo.id !== r.id || dopo.version !== r.version || (await contesto(signal)).ambulatoryId !== sede) return blocco;
-        return { esito: 'documenti', documenti };
+        return risultato;
     }
     const previsto = await piano(p, r, signal);
     if (!previsto || (await contesto(signal)).ambulatoryId !== sede) return blocco;
