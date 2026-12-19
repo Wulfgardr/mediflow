@@ -1,4 +1,5 @@
-import { inferServicePrescriptionCategory } from './prescription-domain';
+import { isRecord } from './is-record';
+import { inferServicePrescriptionCategory, SERVICE_PRESCRIPTION_CATEGORIES } from './prescription-domain';
 import { filterServicePrescriptionTherapyCandidates, isServicePrescriptionLikeTherapy } from './prescription-boundary';
 import { stripModelArtifacts } from './model-artifacts';
 import { hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
@@ -720,9 +721,11 @@ export function resolveInsightEnvelope(content: string): InsightEnvelopeResoluti
     return { status: 'legacy-text' };
 }
 
-export type SmartImportConfidence = 'high' | 'medium' | 'low';
+const SMART_IMPORT_CONFIDENCES = ['high', 'medium', 'low'] as const;
+const THERAPY_STATES = ['active', 'transition', 'uncertain', 'inactive'] as const;
 
-export type TherapySuggestionState = 'active' | 'transition' | 'uncertain' | 'inactive';
+export type SmartImportConfidence = typeof SMART_IMPORT_CONFIDENCES[number];
+export type TherapySuggestionState = typeof THERAPY_STATES[number];
 
 export type DocumentQualityLevel = 'green' | 'yellow' | 'red';
 
@@ -750,16 +753,19 @@ export interface PatientInsightRenderContract {
     gaps: string[];
 }
 
-export interface SmartImportDiagnosisExtraction {
-    label: string;
-    icdQuery: string;
+interface SmartImportSource {
     confidence: SmartImportConfidence;
     evidence: string;
     sourceId?: string;
+}
+
+export interface SmartImportDiagnosisExtraction extends SmartImportSource {
+    label: string;
+    icdQuery: string;
     explicitCode?: string;
 }
 
-export interface SmartImportTherapyExtraction {
+export interface SmartImportTherapyExtraction extends SmartImportSource {
     drugMention: string;
     drugQuery: string;
     activePrinciple?: string;
@@ -767,36 +773,23 @@ export interface SmartImportTherapyExtraction {
     motivation?: string;
     therapyState?: TherapySuggestionState;
     reviewNote?: string;
-    confidence: SmartImportConfidence;
-    evidence: string;
-    sourceId?: string;
 }
 
-export type SmartImportServicePrescriptionCategory = 'lab' | 'imaging' | 'visit' | 'rehab' | 'screening' | 'procedure' | 'other';
+export type SmartImportServicePrescriptionCategory = typeof SERVICE_PRESCRIPTION_CATEGORIES[number];
 
-export interface SmartImportServicePrescriptionItemExtraction {
+export interface SmartImportServicePrescriptionItemExtraction extends SmartImportSource {
     serviceName: string;
     category?: SmartImportServicePrescriptionCategory;
     codeSystem?: string;
     serviceCode?: string;
-    confidence: SmartImportConfidence;
-    evidence: string;
-    sourceId?: string;
 }
 
-export interface SmartImportServicePrescriptionExtraction {
-    serviceName: string;
-    category?: SmartImportServicePrescriptionCategory;
+export interface SmartImportServicePrescriptionExtraction extends SmartImportServicePrescriptionItemExtraction {
     priority?: string;
-    codeSystem?: string;
-    serviceCode?: string;
     clinicalQuestion?: string;
     provider?: string;
     prescribedAt?: string;
     requestReference?: string;
-    confidence: SmartImportConfidence;
-    evidence: string;
-    sourceId?: string;
     items?: SmartImportServicePrescriptionItemExtraction[];
 }
 
@@ -823,9 +816,6 @@ export type DocumentSynthesisExtraction = AITaskEnvelope<'document_synthesis', D
 const MAX_SHARED_SUMMARY_CHARS = 220;
 const MAX_INSIGHT_CLAIM_CHARS = 220;
 const MAX_SMART_IMPORT_TEXT_CHARS = SMART_IMPORT_PROPOSAL_WIRE_LIMITS.text;
-const MAX_SMART_IMPORT_REFERENCE_CHARS = SMART_IMPORT_PROPOSAL_WIRE_LIMITS.reference;
-const MAX_SMART_IMPORT_EXPLICIT_CODE_CHARS = SMART_IMPORT_PROPOSAL_WIRE_LIMITS.explicitCode;
-const MAX_SMART_IMPORT_PRIORITY_CHARS = SMART_IMPORT_PROPOSAL_WIRE_LIMITS.priority;
 const MAX_DOCUMENT_SUMMARY_CHARS = 700;
 const MAX_DOCUMENT_MEDICATION_CHARS = 180;
 
@@ -859,12 +849,13 @@ function normalizeStringArray(value: unknown, maxItems: number, maxChars: number
     return items;
 }
 
+function normalizeToken(value: unknown): string {
+    return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
 function normalizeConfidence(value: unknown): SmartImportConfidence {
-    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (normalized === 'high' || normalized === 'medium' || normalized === 'low') {
-        return normalized;
-    }
-    return 'low';
+    const token = normalizeToken(value);
+    return SMART_IMPORT_CONFIDENCES.find(confidence => confidence === token) ?? 'low';
 }
 
 function normalizeDiagnosisSystem(value: unknown): DocumentDiagnosisSuggestionContract['system'] | null {
@@ -884,13 +875,8 @@ function normalizeQualityLevel(value: unknown): DocumentQualityLevel {
     return 'yellow';
 }
 
-function normalizeTaskData(
-    value: unknown
-): Record<string, unknown> {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        return {};
-    }
-    return value as Record<string, unknown>;
+function normalizeTaskData(value: unknown): Record<string, unknown> {
+    return isRecord(value) ? value : {};
 }
 
 function parseLegacyDocumentSynthesisPayload(response: string): {
@@ -1068,10 +1054,8 @@ function normalizeClinicalStatement(value: unknown, maxChars: number): string {
     return hasClinicalContent(statement) ? statement : '';
 }
 
-function normalizeDocumentDiagnosis(value: unknown): DocumentDiagnosisSuggestionContract | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-
-    const record = value as Record<string, unknown>;
+function normalizeDocumentDiagnosis(record: unknown): DocumentDiagnosisSuggestionContract | null {
+    if (!isRecord(record)) return null;
     const code = normalizeCompactText(record.code, 32).toUpperCase();
     const description = normalizeClinicalStatement(record.description, 160);
     const system = normalizeDiagnosisSystem(record.system);
@@ -1082,126 +1066,108 @@ function normalizeDocumentDiagnosis(value: unknown): DocumentDiagnosisSuggestion
         code,
         description,
         system,
-        evidence: normalizeCompactText(record.evidence, 220) || undefined,
+        evidence: optionalText(record.evidence, 220),
         confidence: normalizeConfidence(record.confidence),
     };
 }
 
-function normalizeSmartImportDiagnosis(value: unknown): SmartImportDiagnosisExtraction | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+function proposalText(value: unknown): string {
+    return normalizeCompactText(value, MAX_SMART_IMPORT_TEXT_CHARS);
+}
 
-    const record = value as Record<string, unknown>;
+function optionalText(value: unknown, limit: number = MAX_SMART_IMPORT_TEXT_CHARS): string | undefined {
+    return normalizeCompactText(value, limit) || undefined;
+}
+
+function proposalReference(value: unknown): string | undefined {
+    return optionalText(value, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.reference);
+}
+
+function proposalSource(
+    record: Record<string, unknown>,
+    fallback: Pick<SmartImportSource, 'evidence' | 'sourceId'> = { evidence: '' },
+): SmartImportSource {
+    return {
+        confidence: normalizeConfidence(record.confidence),
+        evidence: proposalText(record.evidence) || fallback.evidence,
+        sourceId: proposalReference(record.sourceId) ?? fallback.sourceId,
+    };
+}
+
+function normalizeSmartImportDiagnosis(record: unknown): SmartImportDiagnosisExtraction | null {
+    if (!isRecord(record)) return null;
     const label = normalizeClinicalStatement(record.label, MAX_SMART_IMPORT_TEXT_CHARS);
-    const evidence = normalizeCompactText(record.evidence, MAX_SMART_IMPORT_TEXT_CHARS);
-
-    if (!label || !evidence) return null;
+    const source = proposalSource(record);
+    if (!label || !source.evidence) return null;
 
     return {
         label,
-        icdQuery: normalizeCompactText(record.icdQuery, MAX_SMART_IMPORT_TEXT_CHARS) || label,
-        confidence: normalizeConfidence(record.confidence),
-        evidence,
-        sourceId: normalizeCompactText(record.sourceId, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
-        explicitCode: normalizeCompactText(record.explicitCode, MAX_SMART_IMPORT_EXPLICIT_CODE_CHARS).toUpperCase() || undefined,
+        icdQuery: proposalText(record.icdQuery) || label,
+        ...source,
+        explicitCode: optionalText(record.explicitCode, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.explicitCode)?.toUpperCase(),
     };
 }
 
-function normalizeServicePrescriptionCategory(value: unknown): SmartImportServicePrescriptionCategory | undefined {
-    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (normalized === 'lab' || normalized === 'laboratorio') return 'lab';
-    if (normalized === 'imaging' || normalized === 'radiologia' || normalized === 'diagnostica') return 'imaging';
-    if (normalized === 'visit' || normalized === 'visita') return 'visit';
-    if (normalized === 'rehab' || normalized === 'riabilitazione' || normalized === 'fisioterapia') return 'rehab';
-    if (normalized === 'screening') return 'screening';
-    if (normalized === 'procedure' || normalized === 'procedura') return 'procedure';
-    if (normalized === 'other' || normalized === 'altro') return 'other';
-    return undefined;
+const SERVICE_CATEGORIES = new Map<string, SmartImportServicePrescriptionCategory>([
+    ...SERVICE_PRESCRIPTION_CATEGORIES.map(category => [category, category] as const),
+    ['laboratorio', 'lab'],
+    ['radiologia', 'imaging'],
+    ['diagnostica', 'imaging'],
+    ['visita', 'visit'],
+    ['riabilitazione', 'rehab'],
+    ['fisioterapia', 'rehab'],
+    ['procedura', 'procedure'],
+    ['altro', 'other'],
+]);
+
+function serviceIdentity(record: Record<string, unknown>, fallbackName: unknown) {
+    const serviceName = proposalText(record.serviceName ?? record.name ?? record.display ?? fallbackName);
+    if (!serviceName) return null;
+    const category = SERVICE_CATEGORIES.get(normalizeToken(record.category)) ?? inferServicePrescriptionCategory(serviceName);
+    return { serviceName, category };
 }
 
-function normalizeServicePrescriptionItem(value: unknown, parent: { evidence: string; sourceId?: string }): SmartImportServicePrescriptionItemExtraction | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-
-    const record = value as Record<string, unknown>;
-    const serviceName = normalizeCompactText(
-        record.serviceName ?? record.name ?? record.display ?? record.label,
-        MAX_SMART_IMPORT_TEXT_CHARS,
-    );
-    const evidence = normalizeCompactText(record.evidence, MAX_SMART_IMPORT_TEXT_CHARS) || parent.evidence;
-    if (!serviceName || !evidence) return null;
-
+function serviceCodes(record: Record<string, unknown>) {
     return {
-        serviceName,
-        category: normalizeServicePrescriptionCategory(record.category) ?? inferServicePrescriptionCategory(serviceName),
-        codeSystem: normalizeCompactText(record.codeSystem, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
-        serviceCode: normalizeCompactText(record.serviceCode ?? record.code, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
-        confidence: normalizeConfidence(record.confidence),
-        evidence,
-        sourceId: normalizeCompactText(record.sourceId, MAX_SMART_IMPORT_REFERENCE_CHARS) || parent.sourceId,
+        codeSystem: proposalReference(record.codeSystem),
+        serviceCode: proposalReference(record.serviceCode ?? record.code),
     };
 }
 
-function normalizeServicePrescription(value: unknown): SmartImportServicePrescriptionExtraction | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+function normalizeServicePrescriptionItem(record: unknown, parent: SmartImportSource): SmartImportServicePrescriptionItemExtraction | null {
+    if (!isRecord(record)) return null;
+    const identity = serviceIdentity(record, record.label);
+    if (!identity) return null;
+    return { ...identity, ...serviceCodes(record), ...proposalSource(record, parent) };
+}
 
-    const record = value as Record<string, unknown>;
-    const serviceName = normalizeCompactText(
-        record.serviceName ?? record.name ?? record.display ?? record.drugMention,
-        MAX_SMART_IMPORT_TEXT_CHARS,
-    );
-    const evidence = normalizeCompactText(record.evidence, MAX_SMART_IMPORT_TEXT_CHARS)
-        || normalizeCompactText(record.clinicalQuestion ?? record.motivation, MAX_SMART_IMPORT_TEXT_CHARS);
-
-    if (!serviceName || !evidence) return null;
+function normalizeServicePrescription(record: unknown): SmartImportServicePrescriptionExtraction | null {
+    if (!isRecord(record)) return null;
+    const identity = serviceIdentity(record, record.drugMention);
+    const clinicalQuestion = proposalText(record.clinicalQuestion ?? record.motivation);
+    const source = proposalSource(record, { evidence: clinicalQuestion });
+    if (!identity || !source.evidence) return null;
 
     const normalized: SmartImportServicePrescriptionExtraction = {
-        serviceName,
-        category: normalizeServicePrescriptionCategory(record.category) ?? inferServicePrescriptionCategory(serviceName),
-        priority: normalizeCompactText(record.priority, MAX_SMART_IMPORT_PRIORITY_CHARS).toUpperCase() || undefined,
-        codeSystem: normalizeCompactText(record.codeSystem, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
-        serviceCode: normalizeCompactText(record.serviceCode ?? record.code, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
-        clinicalQuestion: normalizeCompactText(record.clinicalQuestion ?? record.motivation, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        provider: normalizeCompactText(record.provider, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        prescribedAt: normalizeCompactText(record.prescribedAt, 32) || undefined,
-        requestReference: normalizeCompactText(record.requestReference, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
-        confidence: normalizeConfidence(record.confidence),
-        evidence,
-        sourceId: normalizeCompactText(record.sourceId, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
+        ...identity,
+        priority: optionalText(record.priority, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.priority)?.toUpperCase(),
+        ...serviceCodes(record),
+        clinicalQuestion: clinicalQuestion || undefined,
+        provider: optionalText(record.provider),
+        prescribedAt: optionalText(record.prescribedAt, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.explicitCode),
+        requestReference: proposalReference(record.requestReference),
+        ...source,
     };
-    const rawItems = Array.isArray(record.items) ? record.items : [];
-    const items = rawItems
-        .map((item) => normalizeServicePrescriptionItem(item, normalized))
-        .filter((item): item is SmartImportServicePrescriptionItemExtraction => Boolean(item));
-    if (items.length > 0) normalized.items = items.slice(0, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.items);
+    const items = normalizeProposals(record.items, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.items,
+        item => normalizeServicePrescriptionItem(item, normalized));
+    if (items.length) normalized.items = items;
     return normalized;
 }
 
-function normalizeServicePrescriptionFromTherapyLike(value: unknown): SmartImportServicePrescriptionExtraction | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const record = value as Record<string, unknown>;
-    const candidate = {
-        drugMention: normalizeCompactText(record.drugMention, MAX_SMART_IMPORT_TEXT_CHARS),
-        drugQuery: normalizeCompactText(record.drugQuery, MAX_SMART_IMPORT_TEXT_CHARS),
-        activePrinciple: normalizeCompactText(record.activePrinciple, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        dosage: normalizeCompactText(record.dosage, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        motivation: normalizeCompactText(record.motivation, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        reviewNote: normalizeCompactText(record.reviewNote, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        evidence: normalizeCompactText(record.evidence, MAX_SMART_IMPORT_TEXT_CHARS),
-    };
-    if (!isServicePrescriptionLikeTherapy(candidate)) return null;
-
-    return normalizeServicePrescription({
-        serviceName: candidate.drugMention || candidate.drugQuery,
-        clinicalQuestion: candidate.motivation || candidate.reviewNote,
-        confidence: record.confidence,
-        evidence: candidate.evidence || candidate.motivation || candidate.reviewNote,
-        sourceId: record.sourceId,
-    });
-}
-
 function servicePrescriptionDedupeKey(item: Pick<SmartImportServicePrescriptionExtraction, 'serviceName' | 'serviceCode'>): string {
-    const code = normalizeCompactText(item.serviceCode, MAX_SMART_IMPORT_REFERENCE_CHARS).toLowerCase();
+    const code = proposalReference(item.serviceCode)?.toLowerCase();
     if (code) return `code:${code}`;
-    return normalizeCompactText(item.serviceName, MAX_SMART_IMPORT_TEXT_CHARS)
+    return proposalText(item.serviceName)
         .normalize('NFKD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
@@ -1211,46 +1177,81 @@ function servicePrescriptionDedupeKey(item: Pick<SmartImportServicePrescriptionE
         .trim();
 }
 
-function normalizeTherapyKey(therapy: Pick<SmartImportTherapyExtraction, 'drugMention' | 'activePrinciple' | 'dosage' | 'therapyState'>): string {
+function therapyDedupeKey(therapy: Pick<SmartImportTherapyExtraction, 'drugMention' | 'activePrinciple' | 'dosage' | 'therapyState'>): string {
     return [
-        normalizeCompactText(therapy.drugMention, MAX_SMART_IMPORT_TEXT_CHARS).toLowerCase(),
-        normalizeCompactText(therapy.activePrinciple, MAX_SMART_IMPORT_TEXT_CHARS).toLowerCase(),
-        normalizeCompactText(therapy.dosage, MAX_SMART_IMPORT_TEXT_CHARS).toLowerCase(),
+        proposalText(therapy.drugMention).toLowerCase(),
+        proposalText(therapy.activePrinciple).toLowerCase(),
+        proposalText(therapy.dosage).toLowerCase(),
         therapy.therapyState || 'active',
     ].join('|');
 }
 
 export function normalizeTherapyState(value: unknown): TherapySuggestionState | undefined {
-    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (normalized === 'active' || normalized === 'transition' || normalized === 'uncertain' || normalized === 'inactive') {
-        return normalized;
+    const token = normalizeToken(value);
+    return THERAPY_STATES.find(state => state === token);
+}
+
+function normalizeTherapyProposal(record: unknown): SmartImportTherapyExtraction | SmartImportServicePrescriptionExtraction | null {
+    if (!isRecord(record)) return null;
+    const candidate: SmartImportTherapyExtraction = {
+        drugMention: proposalText(record.drugMention),
+        drugQuery: proposalText(record.drugQuery),
+        activePrinciple: optionalText(record.activePrinciple),
+        dosage: optionalText(record.dosage),
+        motivation: optionalText(record.motivation),
+        therapyState: normalizeTherapyState(record.therapyState),
+        reviewNote: optionalText(record.reviewNote),
+        ...proposalSource(record),
+    };
+    if (isServicePrescriptionLikeTherapy(candidate)) {
+        return normalizeServicePrescription({
+            serviceName: candidate.drugMention || candidate.drugQuery,
+            clinicalQuestion: candidate.motivation || candidate.reviewNote,
+            confidence: record.confidence,
+            evidence: candidate.evidence,
+            sourceId: record.sourceId,
+        });
     }
-    return undefined;
+    if (!candidate.drugMention || !candidate.evidence) return null;
+    if (!candidate.drugQuery) {
+        candidate.drugQuery = candidate.drugMention;
+        if (isServicePrescriptionLikeTherapy(candidate)) return null;
+    }
+    return candidate;
 }
 
 function normalizeSmartImportTherapy(value: unknown): SmartImportTherapyExtraction | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const proposal = normalizeTherapyProposal(value);
+    return proposal && 'drugMention' in proposal ? proposal : null;
+}
 
-    const record = value as Record<string, unknown>;
-    const drugMention = normalizeCompactText(record.drugMention, MAX_SMART_IMPORT_TEXT_CHARS);
-    const evidence = normalizeCompactText(record.evidence, MAX_SMART_IMPORT_TEXT_CHARS);
+function normalizeServicePrescriptionFromTherapyLike(value: unknown): SmartImportServicePrescriptionExtraction | null {
+    const proposal = normalizeTherapyProposal(value);
+    return proposal && 'serviceName' in proposal ? proposal : null;
+}
 
-    if (!drugMention || !evidence) return null;
-
-    const therapy = {
-        drugMention,
-        drugQuery: normalizeCompactText(record.drugQuery, MAX_SMART_IMPORT_TEXT_CHARS) || drugMention,
-        activePrinciple: normalizeCompactText(record.activePrinciple, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        dosage: normalizeCompactText(record.dosage, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        motivation: normalizeCompactText(record.motivation, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        therapyState: normalizeTherapyState(record.therapyState),
-        reviewNote: normalizeCompactText(record.reviewNote, MAX_SMART_IMPORT_TEXT_CHARS) || undefined,
-        confidence: normalizeConfidence(record.confidence),
-        evidence,
-        sourceId: normalizeCompactText(record.sourceId, 80) || undefined,
-    };
-
-    return isServicePrescriptionLikeTherapy(therapy) ? null : therapy;
+function normalizeProposals<T extends object>(
+    values: unknown,
+    limit: number,
+    normalize: (value: unknown) => T | null,
+    dedupeKey?: (proposal: T) => string,
+    initial: readonly T[] = [],
+): T[] {
+    const proposals = initial.slice(0, limit);
+    if (!Array.isArray(values)) return proposals;
+    const seen = new Set(dedupeKey && proposals.map(dedupeKey));
+    for (const value of values) {
+        if (proposals.length >= limit) break;
+        const proposal = normalize(value);
+        if (!proposal) continue;
+        if (dedupeKey) {
+            const id = dedupeKey(proposal);
+            if (seen.has(id)) continue;
+            seen.add(id);
+        }
+        proposals.push(proposal);
+    }
+    return proposals;
 }
 
 export interface ExtractedJsonObject {
@@ -1564,47 +1565,17 @@ export function renderPatientInsightMarkdown(render: PatientInsightRenderContrac
 export function parseSmartImportExtractionResponse(response: string): AITaskParseResult<SmartImportExtraction> {
     const envelope = parseEnvelope(response, 'smart_import');
 
-    const diagnoses: SmartImportDiagnosisExtraction[] = [];
-    if (Array.isArray(envelope.data.diagnoses)) {
-        for (const value of envelope.data.diagnoses) {
-            const normalized = normalizeSmartImportDiagnosis(value);
-            if (!normalized) continue;
-            diagnoses.push(normalized);
-            if (diagnoses.length >= SMART_IMPORT_PROPOSAL_WIRE_LIMITS.diagnoses) break;
-        }
-    }
-
-    const seenTherapies = new Set<string>();
-    const therapies: SmartImportTherapyExtraction[] = [];
-    const servicePrescriptions: SmartImportServicePrescriptionExtraction[] = [];
-    if (Array.isArray(envelope.data.therapies)) {
-        for (const value of envelope.data.therapies) {
-            const servicePrescription = normalizeServicePrescriptionFromTherapyLike(value);
-            if (servicePrescription) {
-                servicePrescriptions.push(servicePrescription);
-                continue;
-            }
-
-            const normalized = normalizeSmartImportTherapy(value);
-            if (!normalized) continue;
-
-            const key = normalizeTherapyKey(normalized);
-            if (seenTherapies.has(key)) continue;
-            seenTherapies.add(key);
-            therapies.push(normalized);
-
-            if (therapies.length >= SMART_IMPORT_PROPOSAL_WIRE_LIMITS.therapies) break;
-        }
-    }
-    if (Array.isArray(envelope.data.servicePrescriptions)) {
-        for (const value of envelope.data.servicePrescriptions) {
-            const normalized = normalizeServicePrescription(value);
-            if (!normalized) continue;
-            if (servicePrescriptions.findIndex((item) => servicePrescriptionDedupeKey(item) === servicePrescriptionDedupeKey(normalized)) >= 0) continue;
-            servicePrescriptions.push(normalized);
-            if (servicePrescriptions.length >= SMART_IMPORT_PROPOSAL_WIRE_LIMITS.services) break;
-        }
-    }
+    const diagnoses = normalizeProposals(envelope.data.diagnoses, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.diagnoses,
+        normalizeSmartImportDiagnosis);
+    const converted: SmartImportServicePrescriptionExtraction[] = [];
+    const therapies = normalizeProposals(envelope.data.therapies, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.therapies, value => {
+        const proposal = normalizeTherapyProposal(value);
+        if (!proposal || 'drugMention' in proposal) return proposal;
+        converted.push(proposal);
+        return null;
+    }, therapyDedupeKey);
+    const servicePrescriptions = normalizeProposals(envelope.data.servicePrescriptions, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.services,
+        normalizeServicePrescription, servicePrescriptionDedupeKey, converted);
 
     return {
         rawJson: envelope.rawJson,
@@ -1616,11 +1587,7 @@ export function parseSmartImportExtractionResponse(response: string): AITaskPars
             schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION,
             task: 'smart_import',
             summary: envelope.summary,
-            data: {
-                diagnoses,
-                therapies,
-                servicePrescriptions: servicePrescriptions.slice(0, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.services),
-            },
+            data: { diagnoses, therapies, servicePrescriptions },
         },
     };
 }
