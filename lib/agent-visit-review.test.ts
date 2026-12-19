@@ -44,7 +44,9 @@ async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service'
             envelope: value.envelope, byteLength: value.bytes.length, documentHash: null }));
     }
     f.run(() => f.store.close(f.principal, visitId, receipt.revision));
-    return { row: { ...f.rows()[0], appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
+    const [row] = f.rows();
+    assert.ok(row);
+    return { row: { ...row, appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
 }
 
 test('a PDF with another patient tax code blocks the whole cassette and produces no automatic application', async () => {

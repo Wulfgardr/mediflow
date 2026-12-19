@@ -37,7 +37,8 @@ function documentDate(text: string): string | undefined {
 export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string) {
     const source = comparable(pdfText), quote = comparable(literal);
     const matches = literalQuote(source, quote);
-    if (!matches.length) return null;
+    const [match] = matches;
+    if (!match) return null;
     const values = { ...input };
     const written = (value: string | undefined) => Boolean(value && normalized(quote).includes(normalized(value)));
     const context = matches.map(match => clinicalFactContext(kind, values, source, match.index, match.index + match[0].length));
@@ -84,7 +85,6 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
             blockers.push('Codice di esenzione da verificare sulla fonte.');
         }
     }
-    const [match] = matches;
     const verified = kind === 'service_prescription'
         ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [],
             { body: source, start: match.index, end: match.index + match[0].length, date: date ?? null })

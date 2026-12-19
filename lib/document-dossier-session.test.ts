@@ -823,6 +823,11 @@ test('a mixed inbox folder groups by the prepared patient, and identity is still
     assert.equal(evaluateDraftGroupIdentity(wrong[0], patientsFixture(), 'pb').status, 'discordant');
 });
 
+function defined<T>(value: T | undefined): T {
+    assert.ok(value !== undefined);
+    return value;
+}
+
 async function inventoryOfNamesakes() {
     const a = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData di nascita: 01/01/1980';
     const b = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase, nato il 10 dicembre 1985\nData referto: 01/01/1980';
@@ -837,11 +842,12 @@ test('omonimi senza CF: la stessa nascita proposta non riunisce due nascite docu
     assert.deepEqual(groups.map(group => [group.key, group.sources.map(source => source.fileName)]), [
         ['nome:zcase|xdemo|1980-01-01', ['a.pdf']], ['nome:zcase|xdemo|1985-12-10', ['b.pdf']],
     ]);
-    const second = groups[1].sources[0];
+    const group = defined(groups[1]);
+    const second = defined(group.sources[0]);
     assert.equal(second.prepared?.patient?.birthDate, '1980-01-01');
-    assert.deepEqual(groups.map(group => group.sources[0].prepared?.groupLabel), ['Zcase Xdemo · 1980-01-01', 'Zcase Xdemo · 1985-12-10']);
+    assert.deepEqual(groups.map(group => group.sources[0]?.prepared?.groupLabel), ['Zcase Xdemo · 1980-01-01', 'Zcase Xdemo · 1985-12-10']);
     assert.equal(second.prepared?.patientLabel, 'Zcase Xdemo · 1980-01-01');
-    const birth = groupIdentityProposals(groups[1], second.key).find(proposal => proposal.field === 'birthDate');
+    const birth = groupIdentityProposals(group, second.key).find(proposal => proposal.field === 'birthDate');
     assert.equal(birth?.excerpt, 'nato il 10 dicembre 1985');
     const batch = dossierBatchProposals(groups, patients, {});
     assert.deepEqual(batch.map(row => row.identity.birthDate), ['1980-01-01', '1985-12-10']);
@@ -854,9 +860,10 @@ test('omonimi senza CF: una conferma del medico acquisisce soltanto il gruppo sc
         assert.equal(dossierGroupDestination(group, patients, undefined), '');
         assert.equal(evaluateDraftGroupIdentity(group, patients, null).status, 'no_document_cf');
     }
-    await assert.rejects(acquireDossierGroup(ports, { group: groups[0], patientId: 'pa', confirmed: false, ...live }), /non confermato/u);
+    const chosen = defined(groups[0]);
+    await assert.rejects(acquireDossierGroup(ports, { group: chosen, patientId: 'pa', confirmed: false, ...live }), /non confermato/u);
     assert.equal(attachments.size, 0);
-    await acquireDossierGroup(ports, { group: groups[0], patientId: 'pa', confirmed: true, ...live });
+    await acquireDossierGroup(ports, { group: chosen, patientId: 'pa', confirmed: true, ...live });
     assert.deepEqual([...attachments.values()].map(({ meta }) => [meta.name, meta.patientId]), [['a.pdf', 'pa']]);
 });
 
@@ -877,8 +884,9 @@ test('omonimi senza CF: se la nascita è solo proposta, ogni originale resta da 
     const groups = await buildDossierInventory(ports, files, { ...live, prepared });
     assert.deepEqual(groups.map(group => group.sources.map(source => source.fileName)), [['a.pdf'], ['b.pdf']]);
     for (const group of groups) {
-        assert.equal(group.sources[0].prepared?.groupLabel, 'Zcase Xdemo');
-        const birth = groupIdentityProposals(group, group.sources[0].key).find(proposal => proposal.field === 'birthDate');
+        const source = defined(group.sources[0]);
+        assert.equal(source.prepared?.groupLabel, 'Zcase Xdemo');
+        const birth = groupIdentityProposals(group, source.key).find(proposal => proposal.field === 'birthDate');
         assert.equal(birth?.excerpt, 'Dall’estrazione preparata: 1980-01-01');
     }
 });
@@ -888,14 +896,18 @@ test('il CF scritto prevale sulla nascita proposta e il CF del solo JSON non con
     const b = '%PDF-1.4 sintetico\nPaziente: Xdemo Zcase\nData di nascita: 01/01/1980';
     const { ports, files, patients } = setup([['lotto/a.pdf', a], ['lotto/b.pdf', b]]);
     const prepared = preparedFor([a, b].map(text => ({ text, cf: CF_A, birthDate: '1985-12-10', facts: [] })));
-    const [coded, named] = await buildDossierInventory(ports, files, { ...live, prepared });
+    const groups = await buildDossierInventory(ports, files, { ...live, prepared });
+    const coded = defined(groups[0]);
+    const named = defined(groups[1]);
     assert.equal(coded.key, `cf:${CF_A}`);
     assert.equal(dossierGroupDestination(coded, patients, undefined), 'pa');
     assert.equal(evaluateDraftGroupIdentity(coded, patients, 'pb').status, 'discordant');
     assert.equal(named.key, 'nome:zcase|xdemo|1980-01-01');
-    assert.equal(named.sources[0].prepared?.groupLabel, 'Zcase Xdemo · 1980-01-01');
+    assert.equal(named.sources[0]?.prepared?.groupLabel, 'Zcase Xdemo · 1980-01-01');
     assert.equal(dossierGroupDestination(named, patients, undefined), '');
-    const [documented, proposed] = dossierBatchProposals([coded, named], [], {});
+    const batch = dossierBatchProposals([coded, named], [], {});
+    const documented = defined(batch[0]);
+    const proposed = defined(batch[1]);
     assert.deepEqual(documented.identity, { taxCode: CF_A, lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' });
     assert.deepEqual(proposed.identity, documented.identity);
     assert.equal(sourceConfirmsBatchIdentity(documented.source, documented.identity), true);
@@ -1919,7 +1931,7 @@ test('WUL-1039: alla ripresa riconcilia solo la voce già scritta con la categor
         const [, child] = x.rows();
         assert.ok(child);
         Object.assign(child, { category: 'procedure' }, changed);
-        x.knobs.failArtifactUpdatesAfter = undefined;
+        delete x.knobs.failArtifactUpdatesAfter;
         assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), [outcome]);
         assert.equal(x.rows().length, 2);
     }
@@ -1929,12 +1941,13 @@ test('WUL-1039: alla ripresa di un ECG storico chiude la prenotazione già esegu
     const x = await preparedOrder('Si richiedono ECG a riposo ed ECG da sforzo', { ...ecgOrder, items: 'ECG a riposo\nECG da sforzo' }, true);
     x.knobs.failArtifactUpdatesAfter = x.counts().artifactUpdates + 1;
     assert.equal((await x.apply()).partial, true);
-    x.knobs.failArtifactUpdatesAfter = undefined;
-    const snapshot = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!) as { dossier: DossierRecord };
-    const fact = snapshot.dossier.facts.find(f => f.factId === x.fact.factId)!;
+    delete x.knobs.failArtifactUpdatesAfter;
+    const read = readDossierRecord(x.item.meta.parseEvidenceArtifactSnapshot);
+    assert.ok(read.status === 'present');
+    const fact = defined(read.record.facts.find(f => f.factId === x.fact.factId));
     fact.values.category = 'imaging';
-    snapshot.dossier.pendingWrites![0].factFingerprint = dossierFactFingerprint(fact);
-    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    defined(read.record.pendingWrites?.[0]).factFingerprint = dossierFactFingerprint(fact);
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify({ ...JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot ?? ''), dossier: read.record });
     for (const row of x.rows()) row.category = 'imaging';
     assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), ['applied']);
     assert.deepEqual((await x.apply()).outcomes, []);
@@ -2256,7 +2269,7 @@ test('WUL-1039: il catalogo non basta se il codice di esenzione accettato non è
         if (edit === 'missing-line') fact.evidence = null;
         meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
         await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: meta.currentness!, ...live });
-        assert.deepEqual(patients[0].exemptions, edit === 'unchanged' ? ['031'] : [], edit);
+        assert.deepEqual(patients[0]?.exemptions, edit === 'unchanged' ? ['031'] : [], edit);
     }
 });
 
