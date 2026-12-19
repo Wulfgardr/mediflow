@@ -1466,6 +1466,41 @@ public actor HomeBasePatientsClient {
         return try decode(NetworkRevisionSummary.self, from: data)
     }
 
+    public func fetchPatientDataRevision(
+        patientId: String?,
+        credentials: HomeBasePairedCredentials,
+        sessionCookie: String,
+        ambulatoryId: String?
+    ) async throws -> String? {
+        var query = [URLQueryItem(name: "view", value: "revision")]
+        if let patientId {
+            guard !patientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw HomeBaseClientError.contract
+            }
+            query.append(URLQueryItem(name: "patientId", value: patientId))
+        }
+        let url = try configuration.apiBaseURL()
+            .appendingPathComponent("network")
+            .appendingPathComponent("patients")
+            .appending(queryItems: query)
+        let (data, _) = try await send(
+            to: url,
+            headers: pairedHeaders(credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: ambulatoryId)
+                .merging(["Cache-Control": "no-store"]) { _, new in new }
+        )
+        let body = try? JSONSerialization.jsonObject(with: data)
+        if body is [Any] {
+            _ = try decode([HomeBasePatientSummary].self, from: data)
+            return nil
+        }
+        guard let fields = body as? [String: Any], fields.count == 1,
+              let revision = fields["dataRevision"] as? String,
+              NativeOrdinaryDisclosure.matches(revision, #"\A[a-f0-9]{64}\z"#) else {
+            throw HomeBaseClientError.contract
+        }
+        return revision
+    }
+
     public func fetchFseValidatePatient(
         patientId: String,
         credentials: HomeBasePairedCredentials,
