@@ -167,7 +167,7 @@ async function scheda(p: Patient, signal: AbortSignal) {
     const invalidita = proprie(diario).filter(r => z.object({ dossier: z.object({ kind: z.literal('invalidity') }) }).safeParse(r.metadata).success)
         .map(({ date, title, content, attachments }) => ({ date, title, content, attachments }));
     const profilo = { diagnosi: p.diagnoses ?? [], esenzioni: p.exemptions ?? [], dettagliEsenzioni: p.exemptionDetails ?? [], allergie: p.allergies ?? [] };
-    if (Object.values(profilo).some(v => !Array.isArray(v)) || [...terapie, ...prescrizioni, ...prestazioni, ...ausili, ...invalidita].some(unreadableClinicalRow)) {
+    if (Object.values(profilo).some(v => !Array.isArray(v)) || [...terapie, ...prescrizioni, ...prestazioni, ...ausili, ...proprie(diario)].some(unreadableClinicalRow)) {
         throw new Error('Scheda non leggibile.');
     }
     return { ...profilo, terapie: proprie(terapie), prescrizioni: proprie(prescrizioni), prestazioni: proprie(prestazioni), ausili: proprie(ausili), invalidita };
