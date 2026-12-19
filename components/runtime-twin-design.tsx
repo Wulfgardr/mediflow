@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 export type TwinComposition = 'workbench' | 'stream';
-type PendingForm = boolean | 'voice';
-const DesignContext = createContext({ enabled: false, composition: 'stream' as TwinComposition, setComposition: (_value: TwinComposition) => {}, pendingForms: false, pendingVoice: false, registerPending: (_id: string, _pending: PendingForm) => {}, registerDiscard: (_id: string, _discard: (() => Promise<void>) | null) => {}, discardPendingForms: async () => {} });
+type PendingForm = { pending: true | 'voice'; discard: () => Promise<void> };
+const DesignContext = createContext({ enabled: false, composition: 'stream' as TwinComposition, setComposition: (_value: TwinComposition) => {}, pendingForms: false, pendingVoice: false, register: (_id: string, _form: PendingForm | null) => {}, discardPendingForms: async () => {} });
 // browser-local presentation preference only; no record identifiers.
 const COMPOSITION_KEY = 'mediflow.runtime-twin.composition';
 const COMPOSITION_EVENT = 'mediflow:twin-composition';
@@ -34,20 +34,16 @@ export const RuntimeTwinFolderContext = createContext<string | null>(null);
 export const useRuntimeTwinDesign = () => useContext(DesignContext);
 export const useRuntimeTwinFolder = () => useContext(RuntimeTwinFolderContext);
 
-export function useRuntimeTwinPendingForm(pending: PendingForm, discard?: () => Promise<void>) {
-    const { enabled, registerPending, registerDiscard } = useRuntimeTwinDesign();
+export function useRuntimeTwinPendingForm(pending: boolean | 'voice', discard?: () => Promise<void>) {
+    const { register } = useRuntimeTwinDesign();
     const id = useId();
     const discardRef = useRef(discard);
     useEffect(() => { discardRef.current = discard; }, [discard]);
     useEffect(() => {
-        if (!enabled || !pending) return;
-        registerPending(id, pending);
-        registerDiscard(id, async () => { await discardRef.current?.(); });
-        return () => {
-            registerPending(id, false);
-            registerDiscard(id, null);
-        };
-    }, [enabled, id, pending, registerDiscard, registerPending]);
+        if (!pending) return;
+        register(id, { pending, discard: async () => { await discardRef.current?.(); } });
+        return () => register(id, null);
+    }, [id, pending, register]);
 }
 
 export function RuntimeTwinDesignProvider({ children }: { children: ReactNode }) {
@@ -59,24 +55,19 @@ export function RuntimeTwinDesignProvider({ children }: { children: ReactNode })
         } catch { transientComposition = value; }
         window.dispatchEvent(new Event(COMPOSITION_EVENT));
     }, []);
-    const discarders = useRef(new Map<string, () => Promise<void>>());
-    const registerDiscard = useCallback((id: string, discard: (() => Promise<void>) | null) => {
-        if (discard) discarders.current.set(id, discard); else discarders.current.delete(id);
-    }, []);
-    const discardPendingForms = useCallback(async () => {
-        for (const discard of discarders.current.values()) await discard();
-    }, []);
-    const [pendingIds, setPendingIds] = useState(() => new Map<string, PendingForm>());
-    const registerPending = useCallback((id: string, pending: PendingForm) => {
-        setPendingIds(current => {
-            const next = new Map(current); if (pending) next.set(id, pending); else next.delete(id);
+    const [forms, setForms] = useState(() => new Map<string, PendingForm>());
+    const register = useCallback((id: string, form: PendingForm | null) => {
+        setForms(current => {
+            const next = new Map(current); if (form) next.set(id, form); else next.delete(id);
             return next;
         });
     }, []);
+    const discardPendingForms = useCallback(async () => {
+        for (const form of [...forms.values()].sort((a, b) => Number(b.pending === 'voice') - Number(a.pending === 'voice'))) await form.discard();
+    }, [forms]);
     useEffect(() => {
         document.documentElement.dataset.twinComposition = composition;
     }, [composition]);
     // enabled denotes the shared presentation/unsaved-form boundary, never a capability.
-    const pendingVoice = Array.from(pendingIds.values()).includes('voice');
-    return <DesignContext.Provider value={{ enabled: true, composition, setComposition, pendingForms: pendingIds.size > 0, pendingVoice, registerPending, registerDiscard, discardPendingForms }}>{children}</DesignContext.Provider>;
+    return <DesignContext.Provider value={{ enabled: true, composition, setComposition, pendingForms: forms.size > 0, pendingVoice: [...forms.values()].some(form => form.pending === 'voice'), register, discardPendingForms }}>{children}</DesignContext.Provider>;
 }
