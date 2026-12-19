@@ -184,6 +184,12 @@
       ]
     },
     {
+      "reason": "Registra un evento dell’operatore: comando, riferimento, esito, conteggi e impronte validati da schema chiuso, senza testo libero.",
+      "methods": [
+        "POST system/audit"
+      ]
+    },
+    {
       "reason": "Consultazione, selezione o revisione senza commit dei campi clinici.",
       "methods": [
         "POST patient-profile/chat-aliases",
