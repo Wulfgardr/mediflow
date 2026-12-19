@@ -135,12 +135,12 @@ export function documentProvenance(patientId: string, attachments: readonly Atta
         const visit = assessedVisit.safeParse(entry.metadata);
         if (!visit.success) continue;
         const { assessment, visitItems } = visit.data;
-        acts.set(entry.id, assessment);
+        if (assessment) acts.set(entry.id, assessment);
         for (const item of visitItems) {
             if (item.sourceEntryId !== entry.id) continue;
             const key = item.kind + ':' + item.id;
             add(key, { kind: 'valutazione', entryId: entry.id });
-            for (const { itemId, ...portal } of assessment.portals) {
+            for (const { itemId, ...portal } of assessment?.portals ?? []) {
                 if (itemId === item.id) add(key, { kind: 'consultazione_portale', ...portal });
             }
         }
