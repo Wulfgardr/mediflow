@@ -132,7 +132,7 @@ export function ReviewElements({ items, dispatch, assessment }: { assessment: bo
                 </label>
                 {assessment && item.included && <div className={styles.consultation}>
                     <label>Portale<select value={portal?.portale ?? ''} onChange={({ target }) => dispatch({ type: 'portal', id: item.id,
-                        portal: target.value ? { portale: target.value as 'FSE' | 'SGDT', consultazione: '', riferimento: '' } : undefined })}>
+                        portal: target.value === 'FSE' || target.value === 'SGDT' ? { portale: target.value, consultazione: '', riferimento: '' } : undefined })}>
                         <option value="">Nessuno</option><option>FSE</option><option>SGDT</option>
                     </select></label>
                     {portal && <>
