@@ -542,6 +542,12 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     /* WUL-676: reuse each field/editor/tool and its handlers. The
        comparison changes wrappers/order, never creates another form state. */
+    const sessionButton = (action: () => void, Icon: typeof Play, label: string, hint: string, tone = 'text-[color:var(--lume-ink)]') => (
+        <button {...tooltipProps(hint)} type="button" onClick={action}
+            className={`inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold ${tone}`}>
+            <Icon className="h-4 w-4" /><span>{label}</span>
+        </button>
+    );
     const metadataFields = (
         <div id="dati" className={composerStyles.metadata}>
             <label className={composerStyles.metadataField}>
@@ -602,56 +608,11 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
                 <div className="space-y-4">
                     <div className={composerStyles.sessionControls}>
-                        {visitSessionState === 'idle' || visitSessionState === 'processed' ? (
-                            <button {...tooltipProps('Inizia a raccogliere la visita in una bozza locale')}
-                                type="button"
-                                onClick={startVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold text-[color:var(--lume-accent)]"
-                            >
-                                <Play className="h-4 w-4" />
-                                <span>Avvia sessione</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'recording' ? (
-                            <button {...tooltipProps('Mette in pausa la raccolta; la bozza resta')}
-                                type="button"
-                                onClick={pauseVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]"
-                            >
-                                <Pause className="h-4 w-4" />
-                                <span>Pausa</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'paused' ? (
-                            <button {...tooltipProps('Riprende la raccolta nella stessa bozza')}
-                                type="button"
-                                onClick={resumeVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold text-[color:var(--lume-accent)]"
-                            >
-                                <Play className="h-4 w-4" />
-                                <span>Riprendi</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'recording' || visitSessionState === 'paused' ? (
-                            <button {...tooltipProps('Chiude la raccolta; poi puoi elaborare la bozza')}
-                                type="button"
-                                onClick={stopVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]"
-                            >
-                                <Square className="h-4 w-4" />
-                                <span>Chiudi sessione</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'stopped' || visitSessionState === 'processed' ? (
-                            <button {...tooltipProps('Svuota la sessione e ricomincia da capo')}
-                                type="button"
-                                onClick={resetVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink-muted)]"
-                            >
-                                <RotateCcw className="h-4 w-4" />
-                                <span>Reimposta sessione</span>
-                            </button>
-                        ) : null}
+                        {(visitSessionState === 'idle' || visitSessionState === 'processed') && sessionButton(startVisitSession, Play, 'Avvia sessione', 'Inizia a raccogliere la visita in una bozza locale', 'text-[color:var(--lume-accent)]')}
+                        {(visitSessionState === 'recording') && sessionButton(pauseVisitSession, Pause, 'Pausa', 'Mette in pausa la raccolta; la bozza resta')}
+                        {(visitSessionState === 'paused') && sessionButton(resumeVisitSession, Play, 'Riprendi', 'Riprende la raccolta nella stessa bozza', 'text-[color:var(--lume-accent)]')}
+                        {(visitSessionState === 'recording' || visitSessionState === 'paused') && sessionButton(stopVisitSession, Square, 'Chiudi sessione', 'Chiude la raccolta; poi puoi elaborare la bozza')}
+                        {(visitSessionState === 'stopped' || visitSessionState === 'processed') && sessionButton(resetVisitSession, RotateCcw, 'Reimposta sessione', 'Svuota la sessione e ricomincia da capo', 'text-[color:var(--lume-ink-muted)]')}
                         <button {...tooltipProps('Prepara dalla bozza una proposta da rivedere')}
                             type="button"
                             disabled={!canProcessVisitDraft}
