@@ -54,17 +54,17 @@ export function isAllowedPrescriptionValue<T extends string>(
     return typeof value === 'string' && values.has(value as T);
 }
 
+const SERVICE_CATEGORY_PATTERNS = [
+    ['procedure', /^(?:elettrocardiogramma|ecg)\b/u],
+    ['lab', /\b(?:emocromo|creatinina|glicemia|hba1c|urine|colesterolo|pcr|proteina c reattiva|prelievo|laboratorio)\b/],
+    ['imaging', /\b(?:ecografia|ecocolordoppler|eco|rx|radiografia|tac|tc|rm|risonanza|spirometria)\b/],
+    ['rehab', /\b(?:fisioterapia|riabilitazione|riabilitativa|fkt)\b/],
+    ['screening', /\b(?:screening)\b/],
+    ['visit', /\b(?:visita|consulto|consulenza|controllo specialistico)\b/],
+    ['procedure', /\b(?:procedura|prestazione|ecg|elettrocardiogramma)\b/],
+] as const;
+
 export function inferServicePrescriptionCategory(text: string): typeof SERVICE_PRESCRIPTION_CATEGORIES[number] {
-    const normalized = text
-        .normalize('NFKD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase();
-    if (/^(?:elettrocardiogramma|ecg)\b/u.test(normalized)) return 'procedure';
-    if (/\b(?:emocromo|creatinina|glicemia|hba1c|urine|colesterolo|pcr|proteina c reattiva|prelievo|laboratorio)\b/.test(normalized)) return 'lab';
-    if (/\b(?:ecografia|ecocolordoppler|eco|rx|radiografia|tac|tc|rm|risonanza|spirometria)\b/.test(normalized)) return 'imaging';
-    if (/\b(?:fisioterapia|riabilitazione|riabilitativa|fkt)\b/.test(normalized)) return 'rehab';
-    if (/\b(?:screening)\b/.test(normalized)) return 'screening';
-    if (/\b(?:visita|consulto|consulenza|controllo specialistico)\b/.test(normalized)) return 'visit';
-    if (/\b(?:procedura|prestazione|ecg|elettrocardiogramma)\b/.test(normalized)) return 'procedure';
-    return 'other';
+    const normalized = text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return SERVICE_CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(normalized))?.[0] ?? 'other';
 }

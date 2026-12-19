@@ -1725,3 +1725,31 @@ test('WUL-1039: una vecchia accettazione automatica non scrive la categoria di u
             category === 'lab' ? [] : ['imaging']);
     }
 });
+
+test('WUL-1039: al rientro la diagnosi incerta o negata resta fuori dalle conferme automatiche', async () => {
+    const description = 'neuropatia periferica';
+    for (const [prefix, certainty, admitted] of [
+        ['Resta il sospetto di', 'confermata', false], ['Possibile', 'incerta', false],
+        ['Si esclude', 'confermata', false], ['Diagnosi confermata di', 'confermata', true],
+    ] as const) {
+        const quote = `${prefix} ${description}`;
+        const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${quote}`;
+        const { ports, patients, files } = setup([['lettera-sintetica.pdf', text]]);
+        const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'diagnosis', quote, values: { description } }] }]);
+        const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+        assert.ok(group);
+        const source = group.sources[0];
+        assert.ok(source);
+        source.facts = source.facts.map(fact => fact.kind === 'diagnosis' && fact.origin === 'prepared'
+            ? { ...fact, decision: 'accepted', decidedBy: 'accept_verified', negated: false,
+                values: { description, date: '2026-11-03', certainty, preparedCheck: 'verified' } } : fact);
+        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+        assert.equal(stored?.status, 'stored');
+        const doc = (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0];
+        const fact = doc?.record.facts.find(f => f.kind === 'diagnosis' && f.origin === 'prepared');
+        assert.ok(doc && fact);
+        await applyDossierDocument(ports, { patientId: 'pa', attachmentId: doc.attachment.id, expected: doc.attachment.currentness!, ...live });
+        assert.deepEqual([fact.decision, patients[0]?.diagnoses?.some(d => d.description === description)],
+            [admitted ? 'accepted' : 'pending', admitted], quote);
+    }
+});
