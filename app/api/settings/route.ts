@@ -1,4 +1,4 @@
-import { logServerError, logServerWarning } from '@/lib/server-error-log';
+import { logServerError } from '@/lib/server-error-log';
 import { writeSettingWithFunctionModelGeneration } from '@/lib/ai-providers/fabric/function-model-settings-write';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { networkModeWriteDenial } from '@/lib/security/network-mode-write';
@@ -32,9 +32,6 @@ export async function POST(request: Request) {
         }
         const archiveDenial = archiveWriteRequestDenial(request, session);
         if (archiveDenial) return archiveDenial;
-        if (decision.unregistered) {
-            logServerWarning('Settings: unregistered key in batch write');
-        }
 
         const persistedValue = normalizeSettingValue(value);
         const networkModeDenial = networkModeWriteDenial(request, session, key, persistedValue);

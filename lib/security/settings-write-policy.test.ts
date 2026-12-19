@@ -50,14 +50,15 @@ test('local token can write only the enumerated bootstrap keys', () => {
     }
 });
 
-test('local token cannot write an unknown key (400) but web session can (allowed, unregistered)', () => {
-    const localDecision = evaluateSettingsWrite('brandNewFlag', localTokenSession);
-    assert.equal(localDecision.allowed, false);
-    assert.equal(localDecision.allowed === false && localDecision.status, 400);
-
-    const webDecision = evaluateSettingsWrite('brandNewFlag', webSession);
-    assert.equal(webDecision.allowed, true);
-    assert.equal(webDecision.allowed === true && webDecision.unregistered, true);
+test('an unregistered key is rejected on every HTTP channel', () => {
+    const keys: unknown[] = ['brandNewFlag', 'doctorName', 'aiModel_clinical ', '__proto__', 'constructor', ['aiUrl']];
+    for (const actor of [webSession, webAdminSession, nativeSession, localTokenSession]) {
+        for (const key of keys) {
+            const decision = evaluateSettingsWrite(key, actor);
+            assert.equal(decision.allowed, false, `${String(key)} denied for ${actor.authChannel}/${actor.role}`);
+            assert.equal(decision.allowed === false && decision.status, 400);
+        }
+    }
 });
 
 test('server-managed and retired OCR keys are denied on every HTTP channel', () => {
@@ -98,6 +99,7 @@ test('active UI writers remain allowed; the shared AI save excludes the retired 
         'aiDocumentSynthesisKillSwitch', 'aiSmartImportKillSwitch',
         'uiReduceMotion',
         'uiReduceTransparency', 'uiStyleMode', 'terminologyRegistry', 'clinicName', 'network.mode',
+        'aifaNetworkAccess', 'servicePackageCandidates.personalReview.v1',
     ];
     for (const key of webWritten) {
         assert.equal(evaluateSettingsWrite(key, webSession).allowed, true, `${key} allowed for web session`);

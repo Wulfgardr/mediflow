@@ -77,7 +77,7 @@
     "components/siss-handoff-diary.tsx": 1,
     "components/theme-provider.tsx": 2,
     "components/theme-toggle.tsx": 1,
-    "components/therapy-manager.tsx": 10,
+    "components/therapy-manager.tsx": 9,
     "components/timeline.tsx": 1,
     "components/ui-accessibility-provider.tsx": 3,
     "components/ui/lume-filo.tsx": 3,
