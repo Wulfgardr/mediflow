@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -10,7 +10,6 @@ import { AgentMandateDenied } from '../../../lib/agent-mandate-store';
 import { AgentCassetteDenied } from '../../../lib/agent-cassette-store';
 import { MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
 import { agentCassetteFixture } from '../../../lib/test-fixtures/agent-cassette';
-import { configureAmbulatorio } from './ambulatorio.ts';
 import { saveAgentCredential, saveAgentRegistration } from './credentials';
 
 export const cf = 'CF_TEST_00000001', sentinel = 'SYNTHETIC_CLI_VISIT_ONLY_6742';
@@ -129,20 +128,22 @@ export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv>
     const home = path.join(f.root, 'ambulatorio');
     const files = path.join(f.root, 'downloads');
     fs.mkdirSync(files);
-    configureAmbulatorio(home, path.join(home, 'config.json'), {
-        repository: process.cwd(), origin: f.origin, downloads: files, physicianCodes: [],
-    });
+    const env = { ...process.env, ...environment, HOME: f.root, MEDIFLOW_AMBULATORIO_HOME: home };
+    const setup = spawnSync(process.execPath, ['plugins/mediflow-ambulatorio/start.mjs', 'configura', f.origin, files], { env, encoding: 'utf8' });
+    if (setup.status !== 0) throw new Error('Ambulatorio configura failed: ' + setup.stderr);
+    const configFile = path.join(home, 'config.json');
+    const moved = path.join(f.root, 'checkout-cambiato');
+    fs.mkdirSync(moved);
+    fs.writeFileSync(configFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(configFile, 'utf8')), repository: moved }));
     const credentials = path.join(home, 'credenziali');
     saveAgentCredential(credentials, {
         agentRef: f.principal.agentRef, mandateRef: f.mandate.id, token: f.token, expiresAt: f.mandate.expiresAt, origin: f.origin,
     });
-    const start = path.resolve('plugins/mediflow-ambulatorio/start.mjs');
+    const { args: serverArgs } = JSON.parse(fs.readFileSync('plugins/mediflow-ambulatorio/.mcp.json', 'utf8')).mcpServers['mediflow-visit-agent'];
     let lastStep: { state: string; next: string; channel: string; hint: string } | undefined;
     let lastHint: string | undefined;
     const launch = () => {
-        const child = spawn(process.execPath, [start], {
-            env: { ...process.env, ...environment, MEDIFLOW_AMBULATORIO_HOME: home },
-        });
+        const child = spawn(process.execPath, serverArgs, { cwd: moved, env });
         const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
         const replies = createInterface(child.stdout)[Symbol.asyncIterator]();
         let sequence = 0;

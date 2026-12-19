@@ -1,11 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { parsePreparedExtraction, preparedDossierFacts, preparedPatientKey } from '../../lib/domain/documents/dossier-prepared.ts';
+import { clinicalFactContext, contextReview, isHistoricalTherapy } from '../../lib/domain/documents/clinical-context-lexicon.ts';
+import { collectDossierTaxCodes, splitDossierUnits } from '../../lib/domain/documents/dossier-import.ts';
 
-const [repo] = process.argv.slice(2);
-const { parsePreparedExtraction, preparedDossierFacts, preparedPatientKey } = await import(pathToFileURL(path.join(repo, 'lib/domain/documents/dossier-prepared.ts')).href);
-const { clinicalFactContext, contextReview, isHistoricalTherapy } = await import(pathToFileURL(path.join(repo, 'lib/domain/documents/clinical-context-lexicon.ts')).href);
-const { collectDossierTaxCodes, splitDossierUnits } = await import(pathToFileURL(path.join(repo, 'lib/domain/documents/dossier-import.ts')).href);
 const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
 const parsed = parsePreparedExtraction(JSON.stringify(payload.extraction));
 if (!parsed.ok) throw Error(parsed.error);

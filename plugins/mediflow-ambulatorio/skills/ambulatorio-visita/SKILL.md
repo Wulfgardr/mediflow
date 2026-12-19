@@ -48,7 +48,7 @@ A «Fine visita» verifica il CF e prepara il Dossier sulla stessa visita, se se
 - Se il trasporto si interrompe, `mediflow_riprendi_visita` ritenta le stesse buste. Se manca un mandato attivo, segui «Collega MediFlow». Dopo il rinnovo usa `mediflow_deposita_visita` per ritentare con gli stessi contenuti.
 - Con `VISITA_APERTA_COL_MANDATO_PRECEDENTE` o `AGENT_STATE_INVALID` fermati e riporta il visitId. Chiedi al medico di verificare la visita in MediFlow. Evita un nuovo deposito ed una nuova acquisizione.
 
-Comunica il deposito soltanto se la ricevuta dice `closed`. Elenca gli elementi riportati in `proposteInArrivo.elementi`, nota compresa, e rimanda a «In arrivo» o alla conferma della visita per leggerli e confermarli. La ricevuta riguarda la cassetta. Nota, trascrizione e PDF entrano in cartella solo con la conferma del medico, insieme alle proposte: non dire che qualcosa è già in cartella. Segnala i dubbi clinici.
+Comunica il deposito soltanto se la ricevuta dice `closed`. Elenca gli elementi riportati in `proposteInArrivo.elementi`, nota compresa, e rimanda a «In arrivo» o alla conferma della visita per leggerli e confermarli. Se la ricevuta contiene `copieLocali` con stato `senza_scadenza`, il deposito è chiuso ma il kit non ha registrato la scadenza delle copie locali della visita (PDF, trascrizione e Dossier): non le rimuoverà da solo dopo 24 ore. Riferiscilo al medico in una riga con il motivo indicato. La ricevuta riguarda la cassetta. Nota, trascrizione e PDF entrano in cartella solo con la conferma del medico, insieme alle proposte: non dire che qualcosa è già in cartella. Segnala i dubbi clinici.
 
 
 ## Conferma della visita
