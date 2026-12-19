@@ -6,16 +6,17 @@ import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { PrivacyProvider } from './privacy-provider';
-import type { DossierPatient } from '../lib/document-dossier-session';
+import type { DossierDraftSource, DossierPatient } from '../lib/document-dossier-session';
 
 type PickerProps = { id: string; label: string; patients: readonly DossierPatient[]; value: string; disabled: boolean; onChange: (value: string) => void };
 type Panel = {
+    groupTitle: (key: string, sources: Pick<DossierDraftSource, 'prepared'>[]) => string;
     pickablePatients: (patients: readonly DossierPatient[], query: string, value: string) => readonly DossierPatient[];
     PatientPicker: (props: PickerProps) => ReactElement;
 };
 
 function isPanel(value: unknown): value is Panel {
-    return typeof value === 'object' && value !== null && 'pickablePatients' in value && 'PatientPicker' in value;
+    return typeof value === 'object' && value !== null && 'groupTitle' in value && 'pickablePatients' in value && 'PatientPicker' in value;
 }
 
 function loadPanel(): Panel {
@@ -32,7 +33,7 @@ function loadPanel(): Panel {
         load(url, context, next) {
             if (url === stub) return { format: 'commonjs', source: 'module.exports = {};', shortCircuit: true };
             const loaded = next(url, context);
-            if (url.endsWith(panelPath)) return { ...loaded, source: `${String(loaded.source)}\nexports.pickablePatients = pickablePatients;\nexports.PatientPicker = PatientPicker;` };
+            if (url.endsWith(panelPath)) return { ...loaded, source: `${String(loaded.source)}\nObject.assign(exports, { groupTitle, pickablePatients, PatientPicker });` };
             return loaded;
         },
     });
@@ -52,6 +53,14 @@ const patients = [
     patient('p2', 'Esempio', 'Ada', 'SMPADA80A41F205Y'),
     patient('p3', 'Esempio', 'Bruno', 'SMPBRN80A01F205Z'),
 ];
+
+test('il titolo del gruppo distingue gli omonimi anche se il JSON mostra la stessa data', () => {
+    const { groupTitle } = loadPanel();
+    const prepared = { patient: null, patientLabel: 'Rossi Mario · 1980-01-01', notes: [], facts: 0 };
+    const titles = ['1980-01-01', '1985-12-10'].map(date => groupTitle(`nome:rossi|mario|${date}`,
+        [{ prepared: { ...prepared, groupLabel: `Rossi Mario · ${date}` } }]));
+    assert.deepEqual(titles, ['Rossi Mario · 1980-01-01', 'Rossi Mario · 1985-12-10']);
+});
 
 test('il selettore pazienti filtra per cognome, nome e codice fiscale senza perdere la scheda scelta', () => {
     const { pickablePatients } = loadPanel();

@@ -19,7 +19,7 @@ function birthReader(article: string) {
     };
 }
 const spokenBirth = birthReader("(?:il|l['’])");
-const documentBirth = birthReader('il');
+export const documentBirth = birthReader('il');
 
 const SPOKEN_CUE = String.raw`(?:\s*[:,]\s*|\s+(?:è|fa)\s+|\s+)`;
 const SPOKEN_SURNAME = new RegExp(String.raw`\b[Cc]ognome${SPOKEN_CUE}(${NAME_TOKEN})`, 'u');

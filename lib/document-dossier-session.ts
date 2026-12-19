@@ -16,7 +16,7 @@ import { cdaFactEvidenceSchema, cdaForDossier, cdaSupersedes, type DossierCda } 
 import { DOSSIER_ADMISSION_LABEL, dossierIdentityText, dossierSeparatedPageMatches, evaluateDossierAdmission, type DossierAdmission, type DossierSeparationReceipt } from './domain/documents/dossier-admission';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
-import { dossierServiceItemCategory, stableFactId, preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, dossierFieldRecheck, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
+import { dossierServiceItemCategory, stableFactId, preparedBulkDecisions, preparedDossierFacts, preparedPatientGroup, preparedPatientLabel, dossierFieldRecheck, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
 import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
 import { UNREADABLE_LIST } from './encrypted-list';
 import { dossierReview, type DossierAcquisitionReceipt } from './domain/documents/dossier-acquisition';
@@ -160,7 +160,7 @@ export interface DossierDraftSource {
     separation?: DossierSeparationReceipt;
     file: DossierInputFile;
     /** Corrispondenza nell'estrazione preparata, per sha256 (ADR 0176). */
-    prepared?: { patient: PreparedPatient | null; patientLabel: string; notes: string[]; facts: number };
+    prepared?: { patient: PreparedPatient | null; patientLabel: string; groupLabel?: string; notes: string[]; facts: number };
 }
 
 /** `declaredTaxCode`: codice fiscale dichiarato dalla provenienza della selezione; una scheda con un altro codice blocca il gruppo. */
@@ -363,6 +363,7 @@ export async function buildDossierInventory(
                 classification: declaredClass })
             : { facts: [], classification: declaredClass ?? 'unknown' };
         const match = duplicateOf || cdaBlocked || hasPrescriptionRows ? undefined : preparedSources.get(sha256);
+        let patientGroup: ReturnType<typeof preparedPatientGroup> = null;
         let facts = candidates.facts;
         let prepared: DossierDraftSource['prepared'];
         let preparedDate: string | null = null;
@@ -380,12 +381,11 @@ export async function buildDossierInventory(
             facts = cda ? [...merged.facts, ...candidates.facts.filter(({ factId }) => !mergedIds.has(factId))] : merged.facts;
             if (!cda) {
                 preparedDate = merged.documentDate;
+                patientGroup = preparedPatientGroup(match.patient, text);
                 const label = preparedPatientLabel(match.patient);
-                const unread = Boolean(label) && !preparedPatientKey(match.patient, text);
-                prepared = { patient: match.patient, patientLabel: label, facts: merged.facts.filter((fact) => fact.origin === 'prepared').length,
-                    notes: unread ? [...merged.notes, 'Il paziente proposto dall’estrazione non è scritto nel documento: la fonte non viene raggruppata sotto di lui.'] : merged.notes };
+                prepared = { patient: match.patient, patientLabel: label, ...(patientGroup?.label ? { groupLabel: patientGroup.label } : {}), facts: merged.facts.filter((fact) => fact.origin === 'prepared').length,
+                    notes: label && !patientGroup ? [...merged.notes, 'Il paziente proposto dall’estrazione non è scritto nel documento: la fonte non viene raggruppata sotto di lui.'] : merged.notes };
             }
-            // Il CF dell'estrazione raggruppa soltanto: il controllo d'identità resta sui codici letti da MediFlow.
         }
         if (cda) {
             facts = cdaBlocked ? [] : cdaDossierFacts(cda, extraction.stepMap, text, units, facts);
@@ -395,7 +395,7 @@ export async function buildDossierInventory(
         if (prescription?.status === 'excluded') facts = facts.filter((fact) => fact.kind !== 'service_prescription');
         const documentDate = date ? { value: date.date, source: date.source } : preparedDate ? { value: preparedDate, source: 'text' as const } : null;
         const separated = separatedFiles.get(file);
-        const group = separated ? `separato:${sha256}` : (!cda && match && preparedPatientKey(match.patient, text)) || groupKeyOf(file.relativePath);
+        const group = separated ? `separato:${sha256}` : patientGroup ? patientGroup.key ?? `nome:${key}` : groupKeyOf(file.relativePath);
         sources.push({ key, group, relativePath: file.relativePath, fileName: file.name, size: file.size, sha256,
             classification, extraction, ...(cda ? { cda } : {}), ...(prescription ? { prescription } : {}), text, taxCodes, patientNames, documentDate,
             facts, classificationResult: candidates.classification, ...hinted,
