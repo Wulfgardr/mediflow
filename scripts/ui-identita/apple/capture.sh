@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-export DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer
 scratch=${MEDIFLOW_UI_APPLE_SCRATCH:-/Volumes/Vision/mf-ui-identita-20261107-scratch/apple}
 mkdir -p "$scratch"
 finish() {
