@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { anagrafica, leggiAnagrafica } from './anagrafica';
+import { anagrafica, schema, leggiRichiesta, documentiRichiesti, identita, contesto } from './anagrafica';
 import { leggiConfronto, riconcilia } from './recapiti';
 import { installaAmbienteOperatore } from './ambiente';
 import { avviaSeServe, revisioneInEsecuzione } from './avvio';
@@ -21,7 +21,7 @@ function avviso(messaggio: string) { process.stderr.write(`${messaggio}\n`); }
 
 async function main(argv: string[]): Promise<number> {
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
-        crea: { type: 'boolean' }, url: { type: 'string' }, 'credenziali-stdin': { type: 'boolean' }, avvia: { type: 'boolean' },
+        lotto: { type: 'boolean' }, 'applica-verificate': { type: 'boolean' }, crea: { type: 'boolean' }, url: { type: 'string' }, 'credenziali-stdin': { type: 'boolean' }, avvia: { type: 'boolean' },
         cartella: { type: 'string' }, estrazione: { type: 'string' }, ricevuta: { type: 'string' },
         'senza-creare': { type: 'boolean' }, 'senza-applicare': { type: 'boolean' }, aiuto: { type: 'boolean', short: 'h' },
     } });
@@ -54,18 +54,21 @@ async function main(argv: string[]): Promise<number> {
         return 3;
     }
     const daStdin = configurazione || Boolean(values['credenziali-stdin']);
-    const confronto = comando === 'recapiti' || comando === 'riconcilia';
+    const confronto = ['recapiti', 'riconcilia', 'documenti'].includes(comando);
     if (confronto && (positionals.length !== 1 || Object.keys(values).some(k => !['avvia', 'url', 'credenziali-stdin'].includes(k)))) return 2;
-    const dati = daStdin || confronto || comando === 'anagrafica' ? await leggiIngresso() : null;
-    const ingresso = comando === 'anagrafica' ? leggiAnagrafica(dati, daStdin) : null;
-    const richiesta = confronto ? leggiConfronto(dati, daStdin, comando) : null;
-    const accesso = ingresso ?? richiesta;
+    const singolo = comando === 'dossier' && !values.lotto;
+    const dati = singolo || daStdin || confronto || comando === 'anagrafica' ? await leggiIngresso() : null;
+    const ingresso = comando === 'anagrafica' ? leggiRichiesta(schema, dati, daStdin) : null;
+    const atteso = singolo ? leggiRichiesta(identita, dati, daStdin, true) : null;
+    const richiesta = comando === 'documenti' ? leggiRichiesta(documentiRichiesti, dati, daStdin) : confronto ? leggiConfronto(dati, daStdin, comando) : null;
+    if (values.lotto && dati && typeof dati === 'object' && 'paziente' in dati) return 2;
+    const accesso = ingresso ?? richiesta ?? atteso;
     const credenziali = accesso?.segreto ? accesso : daStdin ? validaCredenziali(dati) : await leggiCredenzialiDalPortachiavi();
     const ambiente = installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
     const { accedi, chiudiSessione, AccessoRifiutato } = await import('./sessione');
 
     let sessione;
-    try { sessione = await accedi(credenziali.segreto); }
+    try { sessione = await accedi(credenziali.segreto, ['accedi', 'configura'].includes(comando)); }
     catch (error) {
         if (error instanceof AccessoRifiutato && [400, 401, 403, 423, 429].includes(error.stato)) {
             if (!configurazione) fermo.imposta(error.message);
@@ -82,10 +85,11 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (comando === 'accedi') { stampa({ accesso: 'riuscito', ruolo: sessione.utente.role, agentiRinnovati: sessione.agentiRinnovati }); return 0; }
+        const versione = { revisione: await revisioneInEsecuzione(origin), generazione: sessione.archivio };
         if (richiesta) {
             const risultato = await riconcilia(richiesta.paziente, ambiente.fissaSede).catch(() => ({ esito: 'da verificare' }));
-            stampa(risultato);
-            return ['anteprima', 'invariato', 'verificato', 'riepilogo'].includes(risultato.esito) ? 0 : 4;
+            stampa(comando === 'documenti' ? { ...versione, ...risultato } : risultato);
+            return ['anteprima', 'invariato', 'verificato', 'riepilogo', 'documenti'].includes(risultato.esito) ? 0 : 4;
         }
         if (ingresso) {
             const scheda = await anagrafica(ingresso.paziente, Boolean(values.crea), ambiente.fissaSede).catch(() => 'da verificare');
@@ -95,14 +99,17 @@ async function main(argv: string[]): Promise<number> {
         if (comando === 'dossier') {
             if (!values.cartella) { avviso('Serve --cartella.'); return 2; }
             const { importaDossier } = await import('./dossier');
+            ambiente.fissaSede((await contesto(new AbortController().signal)).ambulatoryId);
             const riepilogo = await importaDossier({
+                atteso: atteso?.paziente, verificate: Boolean(values['applica-verificate']),
                 cartella: values.cartella, estrazione: values.estrazione ?? null, pin: validaCredenziali(credenziali).pin,
                 creaSchede: !values['senza-creare'] && !values['senza-applicare'], applica: !values['senza-applicare'], avanzamento: avviso,
             });
             const { esiti, ...aggregati } = riepilogo;
-            if (values.ricevuta) writeFileSync(values.ricevuta, `${JSON.stringify({ ...aggregati, esiti }, null, 2)}\n`, { mode: 0o600 });
-            stampa(aggregati);
-            return 0;
+            if (values.ricevuta) writeFileSync(values.ricevuta, `${JSON.stringify({ ...versione, ...aggregati, esiti }, null, 2)}\n`, { mode: 0o600 });
+            stampa({ ...versione, ...aggregati });
+            return esiti.some(r => r.scheda === 'incerta' || r.originaliFalliti || r.incerto) ? 5
+                : esiti.some(r => !['creata', 'esistente'].includes(r.scheda) || r.originaliSaltati) ? 4 : 0;
         }
         avviso(`Comando sconosciuto: ${comando}`);
         process.stdout.write(USO);

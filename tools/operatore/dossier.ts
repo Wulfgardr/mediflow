@@ -1,6 +1,9 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { z } from 'zod';
+import type { identita } from './anagrafica';
+import { documenti, nonVerificato, type Documento } from './documenti';
 import { db } from '@/lib/db';
 import { createDossierPorts } from '@/lib/document-dossier-ports';
 import {
@@ -15,14 +18,11 @@ import { createDossierBatchPatient, readDossierBatchScope } from '@/lib/dossier-
 import { DOSSIER_BATCH_LIMIT, dossierBatchDigest, dossierBatchRowDigest, type DossierBatchRow } from '@/lib/patient-document-batch-contract';
 import { requestPatientDocument } from '@/lib/patient-document-create-client';
 
-const TIPI: Record<string, string> = {
-    '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-    '.heic': 'image/heic', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.doc': 'application/msword', '.rtf': 'application/rtf',
-    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.odt': 'application/vnd.oasis.opendocument.text',
-    '.xml': 'application/xml', '.p7m': 'application/pkcs7-mime', '.eml': 'message/rfc822', '.zip': 'application/zip',
-};
+import { MEDIA_TYPES } from '@/lib/domain/documents/dossier-import';
 
 export type EsitoScheda = Readonly<{
+    fonti: Documento[];
+    incerto?: boolean;
     gruppo: string;
     cf4: string;
     scheda: 'esistente' | 'creata' | 'non creata' | 'da confermare' | 'bloccata' | 'incerta';
@@ -36,6 +36,8 @@ export type EsitoScheda = Readonly<{
 }>;
 
 export type OpzioniDossier = Readonly<{
+    atteso: z.output<typeof identita> | undefined;
+    verificate: boolean;
     cartella: string;
     estrazione: string | null;
     pin: string;
@@ -55,7 +57,7 @@ async function fileDellaCartella(cartella: string): Promise<DossierInputFile[]> 
         const relativo = [nomeRadice, ...path.relative(radice, assoluto).split(path.sep)].join('/');
         const info = await stat(assoluto);
         files.push({
-            name: voce.name, size: info.size, type: TIPI[path.extname(voce.name).toLowerCase()] ?? '', lastModified: info.mtimeMs,
+            name: voce.name, size: info.size, type: MEDIA_TYPES[path.extname(voce.name).slice(1).toLowerCase()] ?? '', lastModified: info.mtimeMs,
             relativePath: relativo, read: async () => new Uint8Array(await readFile(assoluto)),
         });
     }
@@ -140,14 +142,18 @@ export async function importaDossier(opzioni: OpzioniDossier) {
     const estrazione = await leggiEstrazione(opzioni.estrazione);
     const files = await fileDellaCartella(opzioni.cartella);
     avanzamento(`Lettura locale di ${files.length} file`);
-    const gruppi = await buildDossierInventory(ports, files, { signal, isCurrent, prepared: estrazione,
+    const gruppi = await buildDossierInventory(ports, files, { signal, isCurrent, prepared: estrazione, ...(opzioni.atteso ? { declaredTaxCode: opzioni.atteso.cf } : {}),
         onProgress: (fatti, totale) => avanzamento(`Lettura locale: ${fatti} di ${totale}`) });
     let pazienti = await ports.listPatients(signal);
     const collegamenti: Record<string, string> = {};
     const codici = new Map(gruppi.map(gruppo => [gruppo.key, codiceDocumentato(gruppo)]));
+    const atteso = opzioni.atteso;
+    const coincide = (p: Pick<DossierPatient, 'taxCode' | 'firstName' | 'lastName' | 'birthDate'>) => !atteso ||
+        p.taxCode === atteso.cf && p.firstName.toUpperCase() === atteso.nome.toUpperCase()
+        && p.lastName.toUpperCase() === atteso.cognome.toUpperCase() && p.birthDate === atteso.nascita;
     const daConfermare = new Set<string>();
     const proposte = opzioni.creaSchede ? dossierBatchProposals(gruppi, pazienti, collegamenti).filter(proposta => {
-        if (codici.get(proposta.groupKey) === proposta.identity.taxCode && sourceConfirmsBatchIdentity(proposta.source, proposta.identity)) return true;
+        if (coincide(proposta.identity) && codici.get(proposta.groupKey) === proposta.identity.taxCode && sourceConfirmsBatchIdentity(proposta.source, proposta.identity)) return true;
         daConfermare.add(proposta.groupKey);
         return false;
     }) : [];
@@ -161,8 +167,13 @@ export async function importaDossier(opzioni: OpzioniDossier) {
     for (const gruppo of gruppi) {
         const creazione = creazioni.get(gruppo.key);
         const patientId = dossierGroupDestination(gruppo, pazienti, collegamenti[gruppo.key]) || null;
-        const base = { gruppo: gruppoAnonimo(gruppo.key), cf4: cf4(gruppo, pazienti, patientId), originaliSalvati: 0, originaliGiaPresenti: 0,
+        const impronte = [...new Set(gruppo.sources.map(fonte => fonte.sha256).filter(Boolean))];
+        const base = { fonti: impronte.map(sha => nonVerificato(sha, 'not_processed')), gruppo: gruppoAnonimo(gruppo.key), cf4: cf4(gruppo, pazienti, patientId), originaliSalvati: 0, originaliGiaPresenti: 0,
             originaliSaltati: 0, originaliFalliti: 0, fattiScritti: 0, vociDaDecidere: 0 };
+        if (atteso && (codici.get(gruppo.key) !== atteso.cf || patientId && !pazienti.some(p => p.id === patientId && coincide(p)))) {
+            esiti.push({ ...base, scheda: 'bloccata', fonti: impronte.map(sha => nonVerificato(sha, 'identity_mismatch')) });
+            continue;
+        }
         if (!codici.get(gruppo.key) || daConfermare.has(gruppo.key)) {
             const ammissione = gruppo.sources.find(fonte => fonte.admission)?.admission;
             if (ammissione) {
@@ -185,10 +196,11 @@ export async function importaDossier(opzioni: OpzioniDossier) {
         if (identita.status !== 'matched') { esiti.push({ ...base, scheda: 'da confermare', motivo: identita.message }); continue; }
         if (!opzioni.applica) { esiti.push({ ...base, scheda }); continue; }
         avanzamento(`Originali della scheda …${base.cf4}`);
+        const prima = await documenti(ports, patientId, impronte, signal);
         let acquisiti;
         try { acquisiti = await acquireDossierGroup(ports, { group: gruppo, patientId, confirmed: true, signal, isCurrent }); }
         catch (error) {
-            esiti.push({ ...base, scheda: 'bloccata', motivo: error instanceof DossierIdentityBlocked ? error.message : 'Acquisizione interrotta.' });
+            esiti.push({ ...base, scheda: error instanceof DossierIdentityBlocked ? 'bloccata' : 'incerta', motivo: error instanceof DossierIdentityBlocked ? error.message : 'Acquisizione interrotta.' });
             continue;
         }
         const digests = new Map(gruppo.sources.map(fonte => [fonte.key, fonte.sha256]));
@@ -197,16 +209,26 @@ export async function importaDossier(opzioni: OpzioniDossier) {
             const digest = digests.get(esito.key);
             if (digest && (esito.status === 'stored' || esito.status === 'reused') && esito.verified) attachmentSources.set(esito.attachmentId, digest);
         }
-        const applicati = await acceptVerifiedAndApply(ports, { patientId, signal, isCurrent, attachmentSources });
+        const applicati = opzioni.verificate ? await acceptVerifiedAndApply(ports, { patientId, signal, isCurrent, attachmentSources }) : null;
+        const fonti = await documenti(ports, patientId, impronte, signal);
+        let incerto = Boolean(applicati?.skipped || applicati?.applied.some(r => r.partial || r.stopped));
+        for (const [i, fonte] of fonti.entries()) {
+            const scritti = applicati?.applied.filter(r => attachmentSources.get(r.attachmentId) === fonte.sha256)
+                .reduce((n, r) => n + r.outcomes.filter(v => v.outcome === 'applied').length, 0) ?? 0;
+            fonte.fattiScritti = scritti + Math.max(0, (fonte.esiti.acquired ?? 0) - (prima[i]?.esiti.acquired ?? 0));
+            if (!fonte.originale_verificato || fonte.motivi.some(m => ['apply_uncertain', 'write_failed', 'comparison_changed',
+                'comparison_unreadable', 'session_changed', 'source_changed'].includes(m))) incerto = true;
+        }
+        if (acquisiti.some(r => 'acquisition' in r && r.acquisition?.revision === 0)) incerto = true;
         esiti.push({
-            ...base, scheda,
+            ...base, scheda, fonti, incerto,
             originaliSalvati: acquisiti.filter(item => item.status === 'stored').length,
             originaliGiaPresenti: acquisiti.filter(item => item.status === 'reused'
                 || item.status === 'skipped' && item.reason === 'already_imported').length,
             originaliSaltati: acquisiti.filter(item => item.status === 'skipped' && item.reason !== 'already_imported').length,
             originaliFalliti: acquisiti.filter(item => item.status === 'failed').length,
-            fattiScritti: applicati.applied.reduce((somma, item) => somma + item.outcomes.filter(voce => voce.outcome === 'applied').length, 0),
-            vociDaDecidere: applicati.leftPending,
+            fattiScritti: fonti.reduce((n, fonte) => n + fonte.fattiScritti, 0),
+            vociDaDecidere: fonti.reduce((n, fonte) => n + (fonte.esiti.pending ?? 0), 0),
         });
     }
     const conta = (filtro: (esito: EsitoScheda) => boolean) => esiti.filter(filtro).length;

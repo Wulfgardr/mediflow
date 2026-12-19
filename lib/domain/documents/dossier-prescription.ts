@@ -850,14 +850,21 @@ function sameAdditionalCodes(expected: DossierPrescriptionRow['additionalCodes']
         code.role === actual[index].role && sameCitedValue(code, actual[index]));
 }
 
+type VerifiedRow = DossierPrescriptionRow & { role: NonNullable<DossierPrescriptionRow['role']>;
+    fields: { [K in DossierPrescriptionField]: NonNullable<DossierPrescriptionRow['fields'][K]> } };
+
+function complete(row: DossierPrescriptionRow): row is VerifiedRow {
+    return row.role !== null && DOSSIER_PRESCRIPTION_FIELDS.every(field => row.fields[field] !== null);
+}
+
 /** Resolve the complete occurrence against a fresh map bound to the current original. */
-export function verifyDossierPrescriptionRow(current: DossierPrescriptionRead, candidate: DossierPrescriptionRow): DossierPrescriptionRow | null {
+export function verifyDossierPrescriptionRow(current: DossierPrescriptionRead, candidate: DossierPrescriptionRow): VerifiedRow | null {
     if (current.status !== 'recognized' || current.issues.length || candidate.issues.length) return null;
     const row = current.rows.find(({ id }) => id === candidate.id);
     if (!row || row.issues.length || row.sourceSha256 !== candidate.sourceSha256 || row.page !== candidate.page
-        || row.role === null || row.role !== candidate.role || row.profile !== candidate.profile
+        || !complete(row) || row.role !== candidate.role || row.profile !== candidate.profile
         || !sameCitedValue(row.prescriber, candidate.prescriber)
         || !sameAdditionalCodes(row.additionalCodes, candidate.additionalCodes)
-        || !DOSSIER_PRESCRIPTION_FIELDS.every((field) => row.fields[field] !== null && sameCitedValue(row.fields[field], candidate.fields[field]))) return null;
+        || !DOSSIER_PRESCRIPTION_FIELDS.every((field) => sameCitedValue(row.fields[field], candidate.fields[field]))) return null;
     return row;
 }

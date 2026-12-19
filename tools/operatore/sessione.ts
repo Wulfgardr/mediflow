@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { db } from '@/lib/db';
 import {
     checkAuthHealthRequest, installArchiveGenerationTransport, loginWithPinRequest, loginWithVerifierRequest, readUnlockParameters,
@@ -22,7 +23,7 @@ async function chiaveResidente(transitoria: CryptoKey): Promise<CryptoKey> {
     finally { bytes.fill(0); }
 }
 
-export async function accedi(segreto: string) {
+export async function accedi(segreto: string, rinnova: boolean) {
     installArchiveGenerationTransport();
     let controllo;
     try { controllo = await checkAuthHealthRequest({ fresh: true }); }
@@ -34,17 +35,18 @@ export async function accedi(segreto: string) {
 
     const materiale = unlock.credential === 'passphrase' ? await deriveUnlockMaterial(segreto, base64(unlock.salt)) : null;
     const risposta = materiale ? await loginWithVerifierRequest(materiale.verifier) : await loginWithPinRequest(segreto);
-    const dati = risposta.payload as Record<string, unknown> | null;
     if (!risposta.response.ok || risposta.controlState !== 'accepted') {
-        throw new AccessoRifiutato(typeof dati?.code === 'string' ? dati.code : '', risposta.response.status);
+        const codice = z.object({ code: z.string() }).safeParse(risposta.payload).data?.code;
+        throw new AccessoRifiutato(codice ?? '', risposta.response.status);
     }
-    if (!dati || typeof dati.id !== 'string' || typeof dati.role !== 'string' || typeof dati.encryptedMasterKey !== 'string'
-        || typeof dati.archiveGeneration !== 'string') throw new AccessoRifiutato('RISPOSTA_NON_VALIDA', 502);
-    const sale = typeof dati.salt === 'string' ? base64(dati.salt) : Uint8Array.from(Array.isArray(dati.salt) ? dati.salt as number[] : []);
+    const dati = z.object({ id: z.string(), role: z.string(), encryptedMasterKey: z.string(), archiveGeneration: z.string(),
+        salt: z.union([z.string().transform(base64), z.array(z.number()).transform(values => Uint8Array.from(values))]).optional(),
+        agentUnlockTicket: z.string().optional() }).safeParse(risposta.payload).data;
+    if (!dati) throw new AccessoRifiutato('RISPOSTA_NON_VALIDA', 502);
     const chiave = materiale
         ? await chiaveResidente(await openUnlockWrapping(dati.encryptedMasterKey, materiale.kek))
-        : await unwrapMasterKeyVersioned(dati.encryptedMasterKey, segreto, sale);
-    const agentiRinnovati = typeof dati.agentUnlockTicket === 'string' ? await confirmAgentUnlock({ ticket: dati.agentUnlockTicket }) : null;
+        : await unwrapMasterKeyVersioned(dati.encryptedMasterKey, segreto, dati.salt ?? new Uint8Array());
+    const agentiRinnovati = rinnova && dati.agentUnlockTicket ? await confirmAgentUnlock({ ticket: dati.agentUnlockTicket }) : null;
     db.setKey(chiave);
     return { utente: { id: dati.id, role: dati.role }, archivio: dati.archiveGeneration, agentiRinnovati };
 }
