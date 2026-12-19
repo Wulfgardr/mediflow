@@ -379,6 +379,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published private(set) var attachmentsLoadState: ClinicalWorkspaceLoadState = .idle
     private var activeAttachmentsLoadID: UUID?
     private var attachmentsLoadingPatientID: String?
+    private var attachmentPreviewRequest = UUID()
     @Published private(set) var selectedAttachmentDetail: HomeBaseAttachmentDetail?
     @Published private(set) var attachmentShareURL: URL?
     @Published private(set) var fseDocumentValidationResult: HomeBaseFseDocumentValidationResponse?
@@ -1311,8 +1312,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             patientReportURL = nil
             patientFHIRExportURL = nil
             attachments = []
-            selectedAttachmentDetail = nil
-            attachmentShareURL = nil
+            dismissAttachmentDetail()
             fseDocumentValidationResult = nil
             fseDocumentValidationTargetLabel = nil
             return
@@ -4091,8 +4091,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             attachments = AppleFoundationDemoMode.isDemoDataset ? [AppleFoundationDemoMode.documentSummary(patientId: patientId)] : []
             attachmentsPatientId = patientId
             attachmentsLoadState = .loaded
-            selectedAttachmentDetail = nil
-            attachmentShareURL = nil
+            dismissAttachmentDetail()
             errorMessage = nil
             if reportStatus { statusMessage = attachments.isEmpty ? "Nessun documento caricato per questo paziente." : "Documento sintetico di esempio caricato." }
             return
@@ -4145,8 +4144,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 self.attachments = fetchedAttachments
                 self.attachmentsPatientId = patientId
                 self.attachmentsLoadState = .loaded
-                self.selectedAttachmentDetail = nil
-                self.attachmentShareURL = nil
+                self.dismissAttachmentDetail()
                 if reportStatus {
                     self.statusMessage = self.attachments.isEmpty
                         ? "Nessun documento caricato per questo paziente."
@@ -4163,18 +4161,18 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     /// stays in memory: the decrypted data URL is decoded straight into PDFKit /
     /// UIImage-NSImage without ever writing the bytes to disk (D12).
     func openAttachmentDetail(_ summary: HomeBaseAttachmentSummary) async {
+        guard let patientId = selectedPatient?.id, summary.patientId == patientId else { return }
+        dismissAttachmentDetail()
         #if DEBUG
-        if AppleFoundationDemoMode.isDemoDataset, summary.id == "demo-document", summary.patientId == selectedPatient?.id {
-            attachmentShareURL = nil
+        if AppleFoundationDemoMode.isDemoDataset, summary.id == "demo-document" {
             selectedAttachmentDetail = AppleFoundationDemoMode.document(patientId: summary.patientId)
             return
         }
         #endif
-        guard let patientId = selectedPatient?.id, let sessionCookie, let credentials = pairedCredentials else { return }
-        guard summary.patientId == patientId else { return }
-        attachmentShareURL = nil
+        guard let sessionCookie, let credentials = pairedCredentials else { return }
+        let request = attachmentPreviewRequest
         let scope = ambulatoryId.trimmedOrNil
-        await runTask {
+        await runTask({
             let validate = self.patientReadValidator(patientId: patientId, credentials: credentials,
                 sessionCookie: sessionCookie, ambulatoryId: scope)
             try validate()
@@ -4186,12 +4184,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 ambulatoryId: scope
             )
             try validate()
-            guard self.selectedPatient?.id == patientId else { return }
+            guard self.attachmentPreviewRequest == request else { return }
+            guard detail.patientId == patientId, detail.id == summary.id else { throw HomeBaseClientError.contract }
             self.selectedAttachmentDetail = ClinicalFieldCrypto.decryptAttachmentDetail(detail, masterKey: self.masterKey)
-        }
+        }, canApplyFailure: { self.attachmentPreviewRequest == request })
     }
 
     func dismissAttachmentDetail() {
+        attachmentPreviewRequest = UUID()
         selectedAttachmentDetail = nil
         attachmentShareURL = nil
     }
@@ -4350,8 +4350,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         newEntryAttachmentIds = []
         editEntryAttachmentIds = []
         editingEntryOriginalAttachmentIds = nil
-        selectedAttachmentDetail = nil
-        attachmentShareURL = nil
+        dismissAttachmentDetail()
         fseDocumentValidationResult = nil
         fseDocumentValidationTargetLabel = nil
     }
@@ -4513,8 +4512,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             observations = []
             patientReportURL = nil
             attachments = []
-            selectedAttachmentDetail = nil
-            attachmentShareURL = nil
+            dismissAttachmentDetail()
             fseDocumentValidationResult = nil
             fseDocumentValidationTargetLabel = nil
             newEntryTitle = ""
