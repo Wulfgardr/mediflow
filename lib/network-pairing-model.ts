@@ -5,7 +5,7 @@ import type {
     NetworkPairingConfirmationResponse,
     NetworkPairingIntentResponse,
 } from './api/v1/types';
-import { createConfirmedPairingResponse, type PairingIntentDraftResult } from './network-contract';
+import { createConfirmedPairingResponse, isNetworkCapabilityKey, type PairingIntentDraftResult } from './network-contract';
 
 export const NETWORK_PAIRING_STATE_KEY = 'network.pairing.state';
 export const NETWORK_PAIRING_INTENTS_KEY = 'network.pairing.intents';
@@ -297,7 +297,7 @@ export function confirmPendingPairingIntent(input: {
     const { client, pairedClientToken } = createNetworkPairedClient({
         ...originalIntent.requestedBy,
         sourceIntentId: originalIntent.intentId,
-        grantedCapabilities: originalIntent.requestedCapabilities,
+        grantedCapabilities: originalIntent.requestedCapabilities.filter(isNetworkCapabilityKey),
         now: requestedAt,
     });
 
@@ -311,6 +311,7 @@ export function confirmPendingPairingIntent(input: {
         status: 201,
         value: createConfirmedPairingResponse({
             intent: originalIntent,
+            grantedCapabilities: client.grantedCapabilities,
             clientId: client.clientId,
             pairedAt: client.pairedAt,
             pairedClientToken,

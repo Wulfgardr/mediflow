@@ -1,4 +1,4 @@
-import { logServerError, logServerWarning } from '@/lib/server-error-log';
+import { logServerError } from '@/lib/server-error-log';
 import { RESTORE_RECEIPT_PREFIX } from '@/lib/backup-restore-receipt-contract';
 import { writeSettingWithFunctionModelGeneration } from '@/lib/ai-providers/fabric/function-model-settings-write';
 import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
@@ -60,9 +60,6 @@ export async function PUT(
         }
         const archiveDenial = archiveWriteRequestDenial(request, session);
         if (archiveDenial) return archiveDenial;
-        if (decision.unregistered) {
-            logServerWarning('Settings: unregistered key in single write');
-        }
 
         if (!isValidInsightSetting(key, value)) {
             return NextResponse.json({ error: 'Invalid Insight parameter value' }, { status: 400 });

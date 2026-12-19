@@ -128,39 +128,26 @@ function channelSatisfies(
 }
 
 export type SettingsWriteDecision =
-    | { allowed: true; unregistered: boolean }
+    | { allowed: true }
     | { allowed: false; status: 400 | 403; reason: string };
 
 export function evaluateSettingsWrite(
-    key: string,
+    key: unknown,
     session: ServerSession,
 ): SettingsWriteDecision {
-    if (typeof key === 'string' && key.startsWith(RESTORE_RECEIPT_PREFIX)) {
+    const unknownKey: SettingsWriteDecision = { allowed: false, status: 400, reason: 'Chiave impostazione non riconosciuta.' };
+    if (typeof key !== 'string') return unknownKey;
+    if (key.startsWith(RESTORE_RECEIPT_PREFIX)) {
         return { allowed: false, status: 403, reason: 'Le ricevute di ripristino appartengono al servizio di recupero.' };
     }
-    if (typeof key === 'string' && key.startsWith('accountProfile.doctorTaxCode:')) {
+    if (key.startsWith('accountProfile.doctorTaxCode:')) {
         return { allowed: false, status: 403, reason: 'Modifica il codice fiscale dalla pagina Profilo.' };
     }
+    const policy = Object.hasOwn(SETTINGS_WRITE_REGISTRY, key) ? SETTINGS_WRITE_REGISTRY[key] : undefined;
+    if (!policy) return unknownKey;
     const channel = settingsWriteChannelForSession(session);
-    const policy = SETTINGS_WRITE_REGISTRY[key];
-
-    if (!policy) {
-        // Unknown key. Reject local-token writers outright (they must only touch
-        // the explicitly enumerated bootstrap keys), but allow web sessions so we
-        // never brick a legitimate UI flow that predates this registry. The
-        // unregistered flag lets the caller log a TODO for follow-up.
-        if (channel === 'local-token') {
-            return {
-                allowed: false,
-                status: 400,
-                reason: `Chiave impostazione non riconosciuta: ${key}`,
-            };
-        }
-        return { allowed: true, unregistered: true };
-    }
-
     if (channelSatisfies(channel, policy.write)) {
-        return { allowed: true, unregistered: false };
+        return { allowed: true };
     }
 
     return {
