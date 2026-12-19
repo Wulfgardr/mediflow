@@ -226,7 +226,10 @@
 
 .reviewItems li { padding: 6px 0; border-top: 1px solid var(--lume-rule); font: var(--type-body); }
 .reviewItems label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
-.reviewItems input { width: 16px; height: 16px; margin-top: 3px; }
+.consultation { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0 24px; }
+.reviewItems .consultation label { grid-template-columns: minmax(0, 1fr); gap: 2px; font: var(--type-meta); }
+.consultation input, .consultation select { min-width: 0; padding: 6px; border: 1px solid var(--lume-rule); border-radius: var(--lume-radius-control); background: var(--lume-surface-field); }
+.reviewItems input[type='checkbox'] { width: 16px; height: 16px; margin-top: 3px; }
 .reviewItems li[data-included='false'] label > span { color: var(--lume-ink-muted); text-decoration: line-through; }
 
 .reviewGroup { margin-top: 12px; }

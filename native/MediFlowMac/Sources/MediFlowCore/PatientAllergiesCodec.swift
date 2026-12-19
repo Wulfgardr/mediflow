@@ -1,6 +1,7 @@
 import Foundation
 
 public struct PatientAllergy: Codable, Equatable, Sendable {
+    public let id: String?
     public let substance: String
     public let reaction: String?
     public let severity: String?
