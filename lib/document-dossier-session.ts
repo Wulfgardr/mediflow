@@ -1439,9 +1439,13 @@ export async function applyDossierDocument(
                     const itemId = `${activeClaim.recordId}-item-${index + 1}`;
                     const record = { id: itemId, patientId, prescriptionId: activeClaim.recordId, ordinal: index + 1, status: 'prescribed',
                         category: dossierServiceItemCategory(name), serviceName: name, matchStatus: 'unmatched', version: 1, createdAt: ports.now() };
+                    const fields = { patientId: 'exact', prescriptionId: 'exact', ordinal: 'exact', status: 'exact', category: 'exact', serviceName: 'text' } as const;
+                    const matches = payloadMatcher(fields, record);
+                    const matchesLegacy = payloadMatcher(fields, { ...record, category: fact.values.category });
+                    let reconciling = resuming;
                     const item = await writeIdempotent(ports, { table: 'service_prescription_items', record,
-                        matches: payloadMatcher({ prescriptionId: 'exact', ordinal: 'exact', status: 'exact', category: 'exact', serviceName: 'text' }, record) },
-                    itemId, patientId, signal, guard, authorize);
+                        matches: stored => matches(stored) || reconciling && matchesLegacy(stored) },
+                    itemId, patientId, signal, guard, () => { reconciling = false; return authorize(); });
                     if (item === 'unauthorized') { write = inspectOnly ? item : { outcome: 'uncertain', detail: `Prescrizione scritta; voce ${index + 1} non autorizzata: il fatto è cambiato.` }; break; }
                     if (item.outcome !== 'applied') { write = { outcome: item.outcome === 'conflict' ? 'conflict' : 'uncertain', detail: `Voce ${index + 1}: ${item.detail ?? item.outcome}` }; break; }
                 }

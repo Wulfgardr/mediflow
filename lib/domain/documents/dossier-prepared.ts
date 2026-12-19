@@ -241,7 +241,7 @@ const REFERENCE_RANGE = new RegExp(
 const RANGE_LABEL = /^[ \t|]*(?:con\s+)?(?:intervallo|range|valori?)\s+di\s+riferimento\b/iu;
 const PRIORITY = /\bpriorit[àa]\s*[:.=]?\s*\(?([UBDP])\)?(?![\p{L}\p{N}])/giu;
 const ALTERNATIVE_PRIORITY = /^\s*(?:[/|,]|\b(?:o|oppure|e)\b)\s*\(?[UBDP]\b/iu;
-const ORDER_BREAK = /\n(?![ \t]*quesito\b)|,(?=\s*(?:(?:non )?si |prestazione ))|(?:;|(?<!priorit[àa]|nre)\.(?!\d))(?!\s*(?:(?:altra |classe di )?priorit[àa]|quesito\b|riferimento\b|nre\b))/iu;
+const ORDER_BREAK = /\n(?![ \t]*quesito\b)|[ \t](?=prescrizione\s+\d+[:.)]|\d{1,2}\)\s)|,(?=\s*(?:(?:non )?si |prestazione ))|(?:;|(?<!priorit[àa]|nre)\.(?!\d))(?!\s*(?:(?:altra |classe di )?priorit[àa]|quesito\b|riferimento\b|nre\b))/iu;
 const ORDER_EXCLUSION = new Set([...legacyPreparedNegation, 'o', 'oppure']);
 
 function therapyDosageWritten(values: Readonly<Record<string, string>>, quoted: string): boolean {
@@ -299,14 +299,21 @@ function servicePassage(body: string, start: number, end: number, service = '') 
     const tail = body.slice(end);
     const adjacent = /^[. ;\t]*(?:\r?\n)?[ \t]*quesito(?: diagnostico| clinico)?\s*[:=-][^\n;]*/iu.exec(tail) ?? ALTERNATIVE_PRIORITY.exec(tail);
     const wanted = words(service);
-    const [row = '', duplicate] = (body.slice(start, end) + (adjacent?.[0] ?? '')).split(ORDER_BREAK).filter(line => contiguous(words(line), wanted) >= 0);
+    const rows = (body.slice(start, end) + (adjacent?.[0] ?? '')).split(ORDER_BREAK)
+        .filter(line => contiguous(words(line.split(/\bquesito\b/iu, 1)[0]), wanted) > 0);
+    if (rows.length === 1) return rows[0];
+    const [row = '', duplicate] = rows.filter(line => {
+        const tokens = preparedTokens(line);
+        const end = contiguous(tokens.map(token => token.text), wanted);
+        return /^\s*(?:$|[.,;|:]|-\s|(?:il\s+\d+|in data|quesito|priorit[àa]|riferimento|nre)\b)/iu.test(line.slice(tokens[end - 1].end));
+    });
     return duplicate ? '' : row;
 }
 
 function servicePrescriptionWritten(values: Readonly<Record<string, string>>, quoted: string, body: string, start: number): boolean {
     const { category, priority, requestReference, serviceName = '' } = values;
     if (![undefined, '', 'other', dossierServiceItemCategory(serviceName)].includes(category)) return false;
-    const order = quoted.replace(/\bquesito\b[^;\n]*/giu, '');
+    const order = quoted.replace(/\bquesito\b[^;\n.]*/giu, '');
     const priorities = [...order.matchAll(PRIORITY)];
     if (Boolean(priority) !== Boolean(priorities.length) || priorities.some(match => match[1].toUpperCase() !== priority
         || ALTERNATIVE_PRIORITY.test(order.slice(match.index + match[0].length)))) return false;
@@ -565,7 +572,7 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
     if (kind !== 'invalidity' && QUALIFIERS_WRITTEN.has(kind) && NARRATIVE_DOUBT.test(clinicalSentencesAround(body, quoteStart, quoteEnd))
         && !NARRATIVE_DOUBT.test(values.certainty || retainedText)) return fail('value_missing');
     if (source?.date !== undefined) {
-        const dates = writtenIsoDates(datePassage ?? clinicalSentencesAround(body, quoteStart, quoteEnd));
+        const dates = writtenIsoDates(datePassage ?? (kind === 'service_prescription' ? quote : clinicalSentencesAround(body, quoteStart, quoteEnd)));
         const missing = ['date', 'observedAt', 'prescribedAt', 'endDate'].map(field => values[field]).filter(value => value && value !== source.date && !dates.has(value));
         if (missing.length) { out.notes.push(`Data proposta, non scritta nel passo: ${missing.join(', ')}.`); return fail('value_missing'); }
     }

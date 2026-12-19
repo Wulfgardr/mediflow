@@ -269,6 +269,24 @@ test('a deposited note normalizes rich text and preserves the original provenanc
     } finally { get.mock.restore(); f.close(); }
 });
 
+for (const [serviceName, category] of [
+    ['colonscopia', 'procedure'], ['mammografia bilaterale', 'imaging'], ['RX polso-mano', 'imaging'], ['ecografia dell’addome', 'imaging'],
+] as const) {
+    test('WUL-1039: la cassetta conserva la prescrizione letterale di ' + serviceName, async () => {
+        const quote = 'Si prescrive ' + serviceName;
+        const f = await fixture(cfA, false, { kind: 'service', quote, values: { serviceName, prescribedAt: '2026-10-20' } });
+        const query = mock.method(db.servicePrescriptions, 'query', () => ({ toArray: async () => [] }));
+        const get = mock.method(db.patients, 'get', async () => patient(cfA));
+        try {
+            const signal = new AbortController().signal;
+            const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA + '\nData referto: 20/10/2026\n' + quote));
+            assert.deepEqual(review.proposalBlockers, []);
+            const service = (await prepareAgentApplication(review, signal))?.items.find(item => item.kind === 'service');
+            assert.equal(service?.values.category, category);
+        } finally { get.mock.restore(); query.mock.restore(); f.close(); }
+    });
+}
+
 test('service line items absent from the cited PDF cannot enter the no-doubts batch', async () => {
     const quote = 'Prestazione Sintetica prescritta il 2026-11-17';
     const f = await fixture(cfA, false, { kind: 'service', values: { serviceName: 'Prestazione Sintetica', prescribedAt: '2026-11-17', category: 'other', items: 'Esame aggiunto senza fonte' }, quote });

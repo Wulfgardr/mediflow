@@ -56,12 +56,12 @@ export function isAllowedPrescriptionValue<T extends string>(
 
 const SERVICE_CATEGORY_PATTERNS = [
     ['procedure', /^(?:elettrocardiogramma|ecg)\b/u],
-    ['lab', /\b(?:emocromo|creatinina|glicemia|hba1c|urine|colesterolo|pcr|proteina c reattiva|prelievo|laboratorio)\b/],
-    ['imaging', /\b(?:ecografia|ecocolordoppler|eco|rx|radiografia|tac|tc|rm|risonanza|spirometria)\b/],
-    ['rehab', /\b(?:fisioterapia|riabilitazione|riabilitativa|fkt)\b/],
-    ['screening', /\b(?:screening)\b/],
-    ['visit', /\b(?:visita|consulto|consulenza|controllo specialistico)\b/],
-    ['procedure', /\b(?:procedura|prestazione|ecg|elettrocardiogramma)\b/],
+    ['lab', /\b(?:esam[ei]\s+(?:ematici|del\s+sangue)|emocromo|emoglobina|creatinin\w*|glicemia|hba1c|urine|urino?coltura|colesterolo|pcr|proteina c reattiva|prelievo|laboratorio)\b/],
+    ['imaging', /\b(?:ecografi\w*|ecocolordoppler|eco|rx|radiografi\w*|tac|tc|rmn?|risonanza|spirometria|tomografi\w*|mammografi\w*)\b/],
+    ['rehab', /\b(?:fisioterapia|fisiokinesiterapia|riabilitazione|riabilitativa|fkt)\b/],
+    ['screening', /\bscreening\b/],
+    ['visit', /\b(?:visit[ae]|consulto|consulenza|controllo specialistico)\b/],
+    ['procedure', /\b(?:procedura|prestazione|ecg|elettrocardiogramma|endoscopia|colonscopia|gastroscopia|biopsia|infiltrazione)\b/],
 ] as const;
 
 export function inferServicePrescriptionCategory(text: string): typeof SERVICE_PRESCRIPTION_CATEGORIES[number] {
