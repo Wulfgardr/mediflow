@@ -54,3 +54,20 @@ test('dichiara i confini fissi delle capability deterministiche', () => {
         assert.deepEqual(descriptor.venues, EXPECTED_VENUES);
     }
 });
+
+test('mantiene ordine dei campi, catalogo congelato e venue condivise e congelate', () => {
+    const descriptors = Object.values(DETERMINISTIC_CAPABILITY_DESCRIPTORS);
+    const [first] = descriptors;
+    assert.ok(first);
+    assert.equal(Object.isFrozen(DETERMINISTIC_CAPABILITY_DESCRIPTORS), true);
+    assert.equal(Object.isFrozen(first.venues), true);
+    for (const descriptor of descriptors) {
+        assert.deepEqual(Object.keys(descriptor), [
+            'id', 'class', 'operation', 'authorityPlane', 'dataClass', 'venues', 'egressProfileId',
+            'review', 'availabilityDisposition', 'killSwitch', 'contractSchema', 'entryPoint',
+        ]);
+        assert.equal(descriptor.authorityPlane, 'clinical_application');
+        assert.equal(descriptor.dataClass, 'clinical');
+        assert.equal(descriptor.venues, first.venues);
+    }
+});

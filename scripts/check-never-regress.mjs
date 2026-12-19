@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
 import { validateHtmlSinkSource } from './html-sink-guard.mjs';
+import { repositoryBrowserLaunchFindings } from './browser-launch-guard.mjs';
 import { NEVER_REGRESS_ALLOWLIST } from './never-regress-allowlist.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -77,6 +78,7 @@ function main() {
     runLegacyPdfRetirementCheck();
     runAgentRouteChannelCheck();
     runHtmlSinkChecks();
+    runBrowserLaunchChecks();
     reportAndExit();
 }
 
@@ -497,6 +499,12 @@ function runHtmlSinkChecks() {
     }
 }
 
+function runBrowserLaunchChecks() {
+    for (const { file, line, message } of repositoryBrowserLaunchFindings(ROOT_DIR)) {
+        addFinding({ code: 'NR-BROWSER', file, line, message, snippet: '' });
+    }
+}
+
 function walkRuntimeTree(currentPath, files, extensions) {
     if (!fs.existsSync(currentPath)) return;
     const stat = fs.statSync(currentPath);
@@ -800,6 +808,7 @@ function reportAndExit() {
         console.log('check:never-regress passed');
         console.log(`Scanned ${RUNTIME_ROOTS.join(', ')} for default creds, egress drift, telemetry, and zero-knowledge invariants.`);
         console.log(`Checked HTML assignments in ${HTML_SINK_ROOTS.join(', ')}.`);
+        console.log('Checked test browser launches in tracked and untracked sources.');
         process.exit(0);
     }
 
