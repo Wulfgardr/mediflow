@@ -1760,6 +1760,29 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         XCTAssertTrue(shown); XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, ["nuovo"]); XCTAssertEqual(state.2, "a")
     }
 
+    func testDataRefreshInvalidatesPreparedReportAndFHIRExportOnlyWhenTheChartChanges() async {
+        let a = detail(id: "a", archived: false, version: 1)
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)],
+            details: ["a": detail(id: "a", archived: false, version: 2)],
+            dataRevisions: ["a": ["r1", "r1", "r2"], "list": ["l1", "l1", "l2"]])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a)
+        let first = await model.checkNetworkRevisionOnForeground()
+        await MainActor.run { model.generatePatientReportPDF() }
+        await model.prepareFHIRExport()
+        let prepared = await MainActor.run { (model.patientReportURL, model.patientFHIRExportURL) }
+        XCTAssertTrue(first); XCTAssertNotNil(prepared.0); XCTAssertNotNil(prepared.1)
+        let unchanged = await model.checkNetworkRevisionOnForeground()
+        var state = await MainActor.run { (model.patientReportURL, model.patientFHIRExportURL, model.pendingFHIRWarningValidation) }
+        XCTAssertTrue(unchanged); XCTAssertEqual(state.0, prepared.0); XCTAssertEqual(state.1, prepared.1)
+        let refreshed = await model.checkNetworkRevisionOnForeground()
+        state = await MainActor.run { (model.patientReportURL, model.patientFHIRExportURL, model.pendingFHIRWarningValidation) }
+        let status = await MainActor.run { model.statusMessage }
+        XCTAssertTrue(refreshed); XCTAssertEqual(status, "Dati aggiornati dal computer.")
+        XCTAssertNil(state.0); XCTAssertNil(state.1); XCTAssertNil(state.2)
+    }
+
     func testReloadSupersededBySelectionCannotOverwriteNewerConflictState() async {
         let conflict = await PairedPatientsWorkspaceModel.uiTestSeededConflict()
         let a = detail(id: "a", archived: false, version: 1)

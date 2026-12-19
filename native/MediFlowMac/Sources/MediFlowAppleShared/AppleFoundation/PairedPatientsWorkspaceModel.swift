@@ -5409,11 +5409,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 if !includesDeleted { saveRefreshedPatientList(refreshedList.raw) }
             }
             if let workspace {
-                let reportURL = patientReportURL
-                let fhirURL = patientFHIRExportURL
                 publishPatientWorkspace(workspace, context: context)
-                patientReportURL = reportURL
-                patientFHIRExportURL = fhirURL
                 if let refreshedAttachments, attachmentsPatientId == cardID {
                     attachments = refreshedAttachments
                     if let detail = selectedAttachmentDetail, !refreshedAttachments.contains(where: { $0.id == detail.id }) {
