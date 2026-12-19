@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {chromium,expect} from '@playwright/test';
+import { secureLaunch } from '../e2e/fixtures/secure-browser';
 import {build} from 'esbuild';
 
 const origin='http://127.0.0.1:48976';
@@ -25,7 +26,7 @@ createRoot(document.getElementById('root')).render(<><PatientSheetActionsMenu ed
 test('header actions are an accessible ordered menu with unchanged links and callbacks', {timeout:30000},async t=>{
  assert.ok(process.env.MEDIFLOW_DATA_DIR?.trim());
  const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,outfile:'fixture/bundle.js',platform:'browser',format:'iife',jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"'}});
- const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const browser=await chromium.launch(secureLaunch({headless:true}));t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:320,height:720}});
  await page.route('**/*',async route=>{
   const path=new URL(route.request().url()).pathname;

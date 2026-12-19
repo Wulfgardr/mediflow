@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../e2e/fixtures/secure-browser.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT_DIR = path.join(ROOT_DIR, 'screenshots');
@@ -222,7 +223,7 @@ async function main() {
   let browser;
   try {
     if (!REUSE_SERVER) { server = startServer(); await waitForServer(server); }
-    browser = await chromium.launch();
+    browser = await chromium.launch(secureLaunch({ headless: true }));
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
     const seedPage = await context.newPage();
     await seedPage.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });

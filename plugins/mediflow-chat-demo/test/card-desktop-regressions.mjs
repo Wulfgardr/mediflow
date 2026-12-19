@@ -1,9 +1,10 @@
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../../../e2e/fixtures/secure-browser.ts';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
-const browser = await chromium.launch({ headless: true, channel: 'chromium' });
+const browser = await chromium.launch(secureLaunch({ headless: true, channel: 'chromium' }));
 const outcomes = [];
 const only = process.argv.find(arg => arg.startsWith('--case='))?.slice(7);
 async function check(name, query, run) {

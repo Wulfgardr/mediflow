@@ -1,4 +1,5 @@
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../../../e2e/fixtures/secure-browser.ts';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { examples, viewModel } from '../src/fixture.mjs';
@@ -6,7 +7,7 @@ import { examples, viewModel } from '../src/fixture.mjs';
 // A simulated host exercises the released App/Extensions postMessage bridge.
 // This is browser evidence, not installation or actual Codex host qualification.
 const html = await readFile(new URL('../dist/app.html', import.meta.url), 'utf8');
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(secureLaunch({ headless: true }));
 try {
   for (const supported of [true, false]) {
     const page = await browser.newPage({ viewport: { width: 840, height: 820 } });

@@ -2,7 +2,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 
 import { expect, test } from './fixtures/isolated-runtime';
-import { secureBrowserUse } from './fixtures/secure-browser';
+import { secureLaunch } from './fixtures/secure-browser';
 import { bootstrapUnlockedSession, openUnlockedDocument } from './utils';
 import { syntheticPatient } from './local-voice-utils';
 import { startFakeLocalVoice } from '../lib/local-voice/fake-service.test-support';
@@ -11,11 +11,10 @@ test.describe.configure({ mode: 'serial', retries: 0 });
 const pin = '314159';
 const secret = randomBytes(32).toString('hex');
 process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
-const hardening = secureBrowserUse.launchOptions ?? {};
 test.use({
     channel: 'chromium',
     permissions: [],
-    launchOptions: { ...hardening, args: [...(hardening.args ?? []), '--use-fake-device-for-media-stream'] },
+    launchOptions: secureLaunch({ args: ['--use-fake-device-for-media-stream'] }),
 });
 
 let fake: Awaited<ReturnType<typeof startFakeLocalVoice>> | null = null;
