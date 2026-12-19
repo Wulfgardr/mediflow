@@ -3408,7 +3408,7 @@
   },
   "lib/domain/documents/dossier-import.ts": {
     "catch-discards-error": 2,
-    "no-unchecked-indexed-access": 35,
+    "no-unchecked-indexed-access": 27,
     "switch-default-over-union": 1,
     "type-assertion": 3
   },
@@ -3462,10 +3462,6 @@
   },
   "lib/domain/documents/dossier-step-entries-verifier.ts": {
     "no-unchecked-indexed-access": 14
-  },
-  "lib/domain/documents/dossier-step-map.ts": {
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 1
   },
   "lib/domain/documents/dossier-tabular-quote-pdf.test.ts": {
     "no-unchecked-indexed-access": 18
@@ -6818,8 +6814,7 @@
     "type-assertion": 3
   },
   "tools/operatore/sessione.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 2
+    "catch-discards-error": 1
   },
   "visual-qualification/flows.spec.ts": {
     "no-unchecked-indexed-access": 6,
