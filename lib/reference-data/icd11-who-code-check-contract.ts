@@ -1,13 +1,14 @@
-import { isWhoEmbeddedTitle, parseWhoEmbeddedReference, type WhoEmbeddedReference } from './icd11-embedded-contract';
-import { parseWhoLocalReference, whoExactRecord, type WhoLocalReference } from './icd11-who-local-contract';
+import { z } from 'zod';
+import { isWhoEmbeddedTitle, embedded } from './icd11-embedded-contract';
+import { local, whoExactRecord, exactWho, whoTiming, validLocalTitle } from './icd11-who-local-contract';
 
 const MMS_PREFIX = 'http://id.who.int/icd/release/11/2026-01/mms/';
 export const WHO_CODE_CHECK_SCHEMA = 'mediflow.reference-data.icd11-code-check.v1' as const;
-export type WhoCodeCheckReceipt = Readonly<((WhoLocalReference & { source: 'live' }) | (WhoEmbeddedReference & { source: 'embedded' })) & {
-    schemaVersion: 'mediflow.reference-data.icd11-code-check-receipt.v1';
-    operation: 'mediflow.reference_data.icd11.code_check.v1';
-    found: boolean; checkedAt: string; latencyMs: number;
-}>;
+const checked = { schemaVersion: z.literal('mediflow.reference-data.icd11-code-check-receipt.v1'),
+    operation: z.literal('mediflow.reference_data.icd11.code_check.v1'), found: z.boolean(), checkedAt: whoTiming.completedAt, latencyMs: whoTiming.latencyMs };
+const bundled = embedded.extend({ ...checked, source: z.literal('embedded') });
+const live = local.extend({ ...checked, source: z.literal('live') });
+export type WhoCodeCheckReceipt = Readonly<z.infer<typeof bundled> | z.infer<typeof live>>;
 export type WhoCheckedCode = Readonly<{ canonicalUri: string; stemUri: string; stemCode: string; stemTitle: string }>;
 export type WhoCodeCheckResult = Readonly<{
     schemaVersion: typeof WHO_CODE_CHECK_SCHEMA; code: string;
@@ -42,23 +43,10 @@ export function parseWhoStemTitle(value: unknown, expected: Omit<WhoCheckedCode,
     const title = whoExactRecord(raw.title, ['@language', '@value']);
     if (!title || title['@language'] !== 'en' || typeof title['@value'] !== 'string') return null;
     const text = title['@value'];
-    return text.length > 0 && text.length <= 4096 && text === text.trim().replace(/\s+/gu, ' ')
-        && !/[\u0000-\u001f\u007f<>\u061c\u200e\u200f\ud800-\udfff\u202a-\u202e\u2066-\u2069]/u.test(text) ? text : null;
+    return validLocalTitle(text) ? text : null;
 }
 export function parseWhoCodeCheckReceipt(value: unknown): WhoCodeCheckReceipt | null {
-    const keys = ['schemaVersion', 'operation', 'releaseId', 'language', 'bindingId',
-        'datasetSnapshotId', 'source', 'found', 'checkedAt', 'latencyMs'];
-    const embeddedCandidate = whoExactRecord(value, keys);
-    const r = embeddedCandidate ?? whoExactRecord(value, [...keys, 'imageDigest']);
-    const embedded = embeddedCandidate?.source === 'embedded';
-    if (!r || r.schemaVersion !== 'mediflow.reference-data.icd11-code-check-receipt.v1'
-        || r.operation !== 'mediflow.reference_data.icd11.code_check.v1' || r.source !== (embedded ? 'embedded' : 'live')
-        || typeof r.found !== 'boolean' || !Number.isSafeInteger(r.latencyMs) || (r.latencyMs as number) < 0
-        || typeof r.checkedAt !== 'string') return null;
-    try { if (new Date(r.checkedAt).toISOString() !== r.checkedAt) return null; } catch { return null; }
-    const reference = embedded ? parseWhoEmbeddedReference({ releaseId: r.releaseId, language: r.language, bindingId: r.bindingId, datasetSnapshotId: r.datasetSnapshotId })
-        : parseWhoLocalReference({ releaseId: r.releaseId, language: r.language, bindingId: r.bindingId, imageDigest: r.imageDigest, datasetSnapshotId: r.datasetSnapshotId });
-    return reference ? Object.freeze(r) as WhoCodeCheckReceipt : null;
+    return exactWho(bundled, value) ?? exactWho(live, value);
 }
 export function parseWhoCodeCheckResult(value: unknown, requestedCode: string): WhoCodeCheckResult | null {
     const root = whoExactRecord(value, ['schemaVersion', 'code', 'status', 'entry', 'receipt']);

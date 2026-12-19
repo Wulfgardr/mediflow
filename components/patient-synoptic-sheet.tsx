@@ -102,7 +102,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Descrizione</th><th role="columnheader" scope="col">Codice</th><th role="columnheader" scope="col" className={secondary}>Registrata il</th></tr></thead>
                 <tbody role="rowgroup">{problems.data?.map((problem, index) => <tr role="row" key={`${problem.system}-${problem.code}-${index}`}>
                     <td role="cell"><PrivacyBlur>{problem.description}</PrivacyBlur>{overview ? <small><DateCell date={problem.date} prefix="Registrata il " missing="Data sconosciuta" /></small> : null}{sourceButtons(problemSummaryKey(problem))}</td>
-                    <td role="cell" className={`lume-code ${reading.codeColumn}`}>{problem.code}</td>
+                    <td role="cell" className={`lume-code ${reading.codeColumn}`}>{known.find(row => row.key === problemSummaryKey(problem))?.detail ?? problem.code}</td>
                     <td role="cell" className={secondary}><DateCell date={problem.date} missing="Data sconosciuta" /></td>
                 </tr>)}</tbody>
             </table>
