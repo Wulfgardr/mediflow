@@ -1,7 +1,8 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { Activity, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { usePrivacy } from '@/components/privacy-provider';
 import { useSecurity } from '@/components/security-provider';
 import { DossierFolderReview } from '@/components/dossier-import-panel';
 import { agentIncomingSnapshot, agentIncomingServerSnapshot, subscribeAgentIncoming, refreshAgentIncoming, applyAllReadyAgentVisits } from '@/lib/agent-incoming';
@@ -25,6 +26,7 @@ function Filters({ view, visits }: { view: DaDecidereView; visits: number }) {
 }
 
 function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView; patientId: string | null; userId: string }) {
+    const { isPrivacyMode } = usePrivacy();
     const snapshot = useSyncExternalStore(subscribeAgentIncoming, agentIncomingSnapshot, agentIncomingServerSnapshot);
     const { visits, unreadableVisits, busy, refreshing, error, batch } = snapshot;
     const applicable = visits.filter(visit => agentVisitAwaitsReview(visit));
@@ -35,7 +37,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
         <PageHeader
             title={view === 'seduta' ? 'Seduta del giorno' : 'Da decidere'}
             meta={meta}
-            actions={view === 'visite' ? <>
+            actions={view === 'visite' && !isPrivacyMode ? <>
                 <button {...tooltipProps('Controlla se sono arrivate nuove visite')} type="button" className="mf-button-secondary" disabled={busy || refreshing} onClick={() => { void refreshAgentIncoming(); }}>Aggiorna</button>
                 {applicable.length > 0 ? <button {...tooltipProps('Scrive in cartella tutte le visite già pronte')} type="button" className="mf-button-secondary" disabled={busy} onClick={() => { void applyAllReadyAgentVisits(); }}>
                     {applicable.length === 1 ? 'Applica la visita pronta' : `Applica le ${applicable.length} visite pronte`}
@@ -43,7 +45,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
             </> : null}
         />
         <Filters view={view} visits={total} />
-        {view === 'visite' ? <>
+        {view === 'visite' ? <>{isPrivacyMode && <p role="status">Visite nascoste. Disattiva la modalità privacy per mostrarle.</p>}<Activity mode={isPrivacyMode ? 'hidden' : 'visible'}>
             <div role="status" aria-atomic="true">
                 {batch?.result ? <div className={surface.island}>
                     <p>{batch.result.applied} {batch.result.applied === 1 ? 'applicata' : 'applicate'}, {batch.result.remaining} {batch.result.remaining === 1 ? 'resta' : 'restano'}</p>
@@ -57,7 +59,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
             </div>
             {error && <p role="alert" className={css.alert}>{error}</p>}
             <VisitQueue {...snapshot} />
-        </> : view === 'seduta' ? <DaySession key={JSON.stringify([archive, userId])} scope={{ archive, user: userId }} />
+        </Activity></> : view === 'seduta' ? <DaySession key={JSON.stringify([archive, userId])} scope={{ archive, user: userId }} />
             : <DossierFolderReview initialPatientId={patientId} />}
     </main>;
 }
