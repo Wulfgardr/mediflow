@@ -480,15 +480,19 @@ test('allergies: form preserves the structured list and records changes and remo
 
 test('La diagnosi manuale mantiene il proprio ID alle modifiche successive e rifiuta ID estranei o ripetuti', async () => {
     const record = fixture();
-    const manual = { ...record.diagnoses![0], id: 'manual' };
+    const original = record.diagnoses?.at(0);
+    assert.ok(original);
+    const manual = { ...original, id: 'manual' };
     const linked = { ...manual, id: 'linked', sourceEntryId: 'source', description: 'Da visita' };
-    const seed = { ...record, diagnoses: [manual, linked] };
+    const seed = { ...record, checkups: [], diagnoses: [manual, linked] };
     const memory = store(seed);
     const session = new PatientEditSession(seed);
-    const draft = session.getDefaultValues();
-    draft.diagnoses[0].description = 'Modifica sintetica';
+    const draft = { ...session.getDefaultValues(), checkups: [] };
+    const [first, second] = draft.diagnoses;
+    assert.ok(first && second);
+    first.description = 'Modifica sintetica';
     for (const id of ['linked', 'estraneo']) {
-        const invalid = { ...draft, diagnoses: [{ ...draft.diagnoses[0], id }, draft.diagnoses[1]] };
+        const invalid = { ...draft, diagnoses: [{ ...first, id }, second] };
         await assert.rejects(new PatientEditSession(seed).submit(invalid, memory.port, newId));
     }
     assert.equal(memory.calls.length, 0);
