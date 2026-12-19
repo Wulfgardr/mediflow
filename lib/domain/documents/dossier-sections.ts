@@ -89,7 +89,7 @@ export function splitSectionItems(text: string, start: number, end: number): Dos
     return items;
 }
 
-export const SOURCE_DOUBT = /\b(?:sospett[oaie]?|probabil[ei]|possibil[ei]|verosimil[ei]|da\s+escludere|in\s+corso\s+di\s+accertamento|da\s+confermare|dubbi[oa])\b|\?/iu;
+export const SOURCE_DOUBT = /\b(?:sospett[oaie]?|(?:im)?probabil[ei]|possibil[ei]|verosimil[ei]|da\s+escludere|in\s+corso\s+di\s+accertamento|da\s+(?:confermare|definire)|dubbi[oa]|ipotes[ie]|ipotizzat[oaie]|diagnosi\s+differenziale|compatibil[ei]\s+con)\b|\?/iu;
 
 export interface DossierQualifiers { negated: boolean; subject: 'paziente' | 'familiare'; certainty: '' | 'incerta'; temporality: string }
 

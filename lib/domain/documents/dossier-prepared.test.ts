@@ -1189,6 +1189,19 @@ test('WUL-1039: ECG e radiografia conservano la categoria nella verifica della p
     }
 });
 
+for (const phrase of ['ipotesi di ipertensione arteriosa', 'ipertensione arteriosa in diagnosi differenziale', 'ipertensione arteriosa improbabile',
+    'compatibile con ipertensione arteriosa', 'ipertensione arteriosa (da definire)', 'ipertensione arteriosa, ipotizzata']) {
+    test('WUL-1039: la diagnosi scritta come ipotesi non diventa certa · ' + phrase, () => {
+        const body = 'Data visita: 20/10/2026\nDiagnosi: ' + phrase;
+        const fact = only(preparedOn(body, [{ kind: 'diagnosis', quote: phrase, values: { description: 'ipertensione arteriosa' } }]));
+        assert.equal(preparedFactEligible(fact, new Set()), false);
+        const saved: DossierFact = { ...fact, decision: 'accepted', decidedBy: 'accept_verified', values: { ...fact.values, preparedCheck: 'verified' } };
+        assert.notEqual(recheckPreparedWrittenFields(saved, body, splitDossierUnits(body, null).units, '2026-10-20'), saved);
+        const declared = only(preparedOn(body, [{ kind: 'diagnosis', quote: phrase, values: { description: 'ipertensione arteriosa', certainty: 'incerta' } }]));
+        assert.equal(declared.values.preparedCheck, 'verified');
+    });
+}
+
 test('WUL-1039: una prestazione attaccata al quesito resta non verificata senza interrompere la verifica', () => {
     const body = 'Si richiede ecografia tiroide\u00e0quesito: nodulo palpabile\nSi richiede ecografia tiroidea.';
     const fact = only(preparedOn(body, [{ kind: 'service_prescription', quote: body, values: { serviceName: 'ecografia tiroidea', category: 'imaging' } }]));
