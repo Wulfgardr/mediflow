@@ -79,9 +79,11 @@ async function assertReadable(page: Page, expected: string) {
     await expect(page.getByText(expected, { exact: true })).toBeVisible();
 }
 
+const SERVER_ERROR: [string, Failure] = ['500 con JSON tecnico', { status: 500, body: { error: SERVER_DETAIL, code: 'internal_error' } }];
+const VALIDATION_ERROR: [string, Failure] = ['400 di validazione', { status: 400, body: { error: 'Payload non valido' } }];
 const SERVER_FAILURES: Array<[string, Failure]> = [
-    ['500 con JSON tecnico', { status: 500, body: { error: SERVER_DETAIL, code: 'internal_error' } }],
-    ['400 di validazione', { status: 400, body: { error: 'Payload non valido' } }],
+    SERVER_ERROR,
+    VALIDATION_ERROR,
     ['409 per ID duplicato', { status: 409, body: { error: 'Prescription ID already exists' } }],
 ];
 
@@ -126,22 +128,25 @@ async function addService(page: Page, items = '') {
     await page.locator('form button[type=submit]').click();
 }
 
-for (const [label, failure] of SERVER_FAILURES.slice(0, 2)) {
-    test(`prestazioni: ${label} sulla prestazione diventa un messaggio in italiano`, { timeout: 30_000 }, async t => {
-        const page = await browser.newPage();
-        t.after(() => page.close());
-        await open(page, 'service', writeTo('POST', '/api/service-prescriptions'), failure);
-        await addService(page);
-        await assertReadable(page, 'Prestazione non salvata. Controlla i dati e riprova.');
-    });
+const SERVICE_FAILURES: Array<[string, Failure, string]> = [
+    [...SERVER_ERROR, 'Esito del salvataggio non confermato.'],
+    [...VALIDATION_ERROR, 'Prestazione non salvata: dati della prescrizione non validi.'],
+    ['400 per campo illeggibile', { status: 400, body: { code: 'LOCKED_FIELD_PLACEHOLDER_REJECTED', error: LOCKED_FIELD_WRITE_MESSAGE, field: 'serviceName' } }, LOCKED_FIELD_WRITE_MESSAGE],
+];
 
-    test(`prestazioni: ${label} su una voce dice che la prestazione è registrata a metà`, { timeout: 30_000 }, async t => {
-        const page = await browser.newPage();
-        t.after(() => page.close());
-        await open(page, 'service', writeTo('POST', '/api/service-prescription-items'), failure);
-        await addService(page, 'Emocromo sintetico\nGlicemia sintetica');
-        await assertReadable(page, 'Prestazione registrata senza tutte le voci richieste. Controllala nell’elenco prima di riprovare.');
-    });
+for (const [label, failure, expected] of SERVICE_FAILURES) {
+    for (const items of ['', 'Emocromo sintetico\nGlicemia sintetica']) {
+        test(`prestazioni: ${label} ${items ? 'con più voci' : 'senza voci'} diventa un messaggio in italiano`, { timeout: 30_000 }, async t => {
+            const page = await browser.newPage();
+            t.after(() => page.close());
+            const writes: string[] = [];
+            page.on('request', request => { if (request.method() !== 'GET') writes.push(new URL(request.url()).pathname); });
+            await open(page, 'service', writeTo('POST', '/api/service-prescription-sets'), failure);
+            await addService(page, items);
+            await assertReadable(page, expected);
+            assert.deepEqual(writes, ['/api/service-prescription-sets']);
+        });
+    }
 }
 
 for (const [label, failure] of [['404', { status: 404, body: { error: 'Patient not found' } }], ...SERVER_FAILURES] as Array<[string, Failure]>) {
@@ -156,7 +161,7 @@ for (const [label, failure] of [['404', { status: 404, body: { error: 'Patient n
 }
 
 const EDIT_FAILURES: Array<[string, Failure]> = [
-    ['500 con JSON tecnico', SERVER_FAILURES[0][1]],
+    SERVER_ERROR,
     ['400 di validazione', { status: 400, body: { error: 'Invalid patient payload' } }],
 ];
 
