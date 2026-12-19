@@ -7,21 +7,23 @@ import { openDesktopChatTab } from '../desktop-chat/release-owner';
 import { depositDesktopDraft } from '../desktop-chat/deposit';
 import type { CatalogLabel } from '../desktop-chat/proposal-intake';
 import { readDesktopSection, type WebSource } from '../desktop-chat/read-sections';
-import { readVoiceSource } from '../desktop-chat/voice-release';
+import { desktopToday, readVoiceSource } from '../desktop-chat/voice-release';
 import { type CatalogContains, type DesktopRecipient, type DesktopSelection, type ReleaseRequest, type VisitSegment } from '../desktop-chat/release-contract';
-import type { DesktopCommand } from '../../packages/aip/src/desktop-chat-channel';
+import { DESKTOP_CHANNELS, type DesktopCommand } from '../../packages/aip/src/desktop-chat-channel';
 import type { WebSessionProjection } from './web-auth-lifecycle-owner-adapter';
 import { desktopDenied } from './desktop-chat-agent-http';
 
 const denied = (): never => { throw new Error('desktop_chat_unavailable'); };
 const opaque = () => randomBytes(16).toString('hex');
 type Binding = ReturnType<ReturnType<typeof openDesktopChatTab>['bind']>;
+type WebEvent = 'read' | 'deposited' | 'closed';
 type View = { referenceDay: number; binding: Binding; current(): boolean; close(): void; webId: string; tabKey: string; read: () => ReturnType<typeof readDesktopSection>;
+    notify: ((event: WebEvent) => void) | undefined;
     recording: string | null; label: CatalogLabel };
 type Entry = {
     host: DesktopRecipient; principal: AgentPrincipal; channel: string; operation: ReleaseRequest['operation'];
     expires: number; closeChannel(): void; view?: View; claiming: boolean; permitted(): boolean;
-    segments?: VisitSegment[]; delivery?: string;
+    segments?: VisitSegment[]; inspectedVoice?: string; delivery?: string;
     finished?: { visitId: string; digest: string; draftRevision: number; items: number };
 };
 const runtime = globalThis as typeof globalThis & { mediflowDesktopRequests?: Map<string, Entry> };
@@ -31,6 +33,13 @@ function forget(id: string) {
     entries.delete(id);
     entry?.view?.close();
     entry?.closeChannel();
+    entry?.view?.notify?.('closed');
+}
+export function desktopNotice(command: DesktopCommand, result: ReturnType<typeof desktopAgentCall>) {
+    if (command.tool === 'start' || result instanceof Response) return;
+    const notify = entries.get(command.args.request)?.view?.notify;
+    if ('projection' in result) return () => notify?.('read');
+    return result.status === 'deposited' ? () => notify?.('deposited') : undefined;
 }
 function live(id: string) {
     const entry = entries.get(id);
@@ -46,14 +55,11 @@ function releaseReceipt(database: Database.Database, principal: AgentPrincipal, 
             entry.host.provider, JSON.stringify({ flags: ['desktop_chat_release', 'host:' + entry.host.host, 'operation:' + entry.operation] }),
             Math.floor(time / 1000));
 }
-function desktopAgentOperation(host: DesktopRecipient) {
-    return host.host === 'claude_desktop' ? 'chat.claude' as const : 'chat.codex' as const;
-}
 
 export function desktopAgentCall(database: Database.Database, principal: AgentPrincipal, host: DesktopRecipient,
     channel: string, command: DesktopCommand, permitted: () => boolean, disconnected: AbortSignal) {
     if (!database.inTransaction || !principal.allowsClinicalEgress || principal.modelProvider !== host.provider
-        || !principal.operations.includes(desktopAgentOperation(host))) return denied();
+        || !principal.operations.includes(DESKTOP_CHANNELS[host.host].scope)) return denied();
     if (command.tool === 'start') {
         for (const [id, entry] of entries) if (performance.now() >= entry.expires) forget(id);
         if (entries.size >= 64) return denied();
@@ -111,15 +117,19 @@ export function desktopAgentCall(database: Database.Database, principal: AgentPr
 export function inspectDesktopRequest(id: string, session: WebSessionProjection, generation: string, patientId: string) {
     const e = live(id);
     if (e.claiming || e.view || e.principal.actorRef !== session.userId || e.principal.archiveGeneration !== generation) return denied();
-    if (e.operation !== 'recorded_visit') return { operation: e.operation, segments: e.segments ?? [] };
+    const info = { operation: e.operation, recipient: e.host };
+    if (e.operation !== 'recorded_visit') return { ...info, segments: e.segments ?? [] };
     const recording = readVoiceSource(session.id);
-    if (recording?.patientId !== patientId || !recording.candidates.length) { forget(id); return denied(); }
-    return { operation: e.operation, segments: recording.candidates };
+    if (recording?.patientId !== patientId || !recording.candidates.length || e.inspectedVoice && recording.ref !== e.inspectedVoice) {
+        forget(id); return denied();
+    }
+    e.inspectedVoice = recording.ref;
+    return { ...info, segments: recording.candidates };
 }
 
 export async function previewDesktopRequest(id: string, session: WebSessionProjection, generation: string,
     tabKey: string, lifetime: AbortSignal, input: WebSource, database: Database.Database,
-    currentSelection: () => DesktopSelection | null, catalog: CatalogContains, label: CatalogLabel) {
+    currentSelection: () => DesktopSelection | null, catalog: CatalogContains, label: CatalogLabel, notify?: View['notify']) {
     const e = live(id);
     if (e.claiming || e.view || lifetime.aborted || e.principal.actorRef !== session.userId
         || e.principal.archiveGeneration !== generation) return denied();
@@ -127,13 +137,15 @@ export async function previewDesktopRequest(id: string, session: WebSessionProje
     try {
         const selection = currentSelection();
         if (!selection || selection.patientId !== input.patientId || selection.archiveGeneration !== generation) { forget(id); return denied(); }
-        const today = Math.floor(Date.now() / 86_400_000);
+        const today = desktopToday();
         const recorded = e.operation === 'recorded_visit' ? readVoiceSource(session.id) : null;
-        if (e.operation === 'recorded_visit' && recorded?.patientId !== selection.patientId) { forget(id); return denied(); }
+        if (e.operation === 'recorded_visit' && (recorded?.patientId !== selection.patientId || recorded.ref !== e.inspectedVoice)) {
+            forget(id); return denied();
+        }
         const visit = () => {
             if (!recorded) return e.segments ? { sourceId: id, segments: e.segments } : undefined;
             const current = readVoiceSource(session.id);
-            if (current?.patientId !== selection.patientId) throw new Error('recording_withdrawn');
+            if (current?.patientId !== selection.patientId || current.ref !== recorded.ref) throw new Error('recording_withdrawn');
             return { sourceId: id, segments: current.candidates, recording: { ref: current.ref, unrepresented: current.unrepresented } };
         };
         const read = () => readDesktopSection(database, selection, input, e.operation, catalog, today, visit());
@@ -148,7 +160,7 @@ export async function previewDesktopRequest(id: string, session: WebSessionProje
             const expire = () => forget(id);
             const timer = setTimeout(expire, 300_000);
             timer.unref();
-            e.view = { referenceDay: today, binding, webId: session.id, tabKey, read, current: tab.isCurrent, recording: recorded?.ref ?? null, label,
+            e.view = { referenceDay: today, binding, webId: session.id, tabKey, read, current: tab.isCurrent, recording: recorded?.ref ?? null, label, notify,
                 close() { lifetime.removeEventListener('abort', expire); clearTimeout(timer); tab.close(); } };
             e.expires = performance.now() + 300_000;
             lifetime.addEventListener('abort', expire, { once: true });

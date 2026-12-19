@@ -1,5 +1,4 @@
 import type { DocumentInsight, DocumentQualityLevel } from '../../db';
-import type { DocumentIntelligenceCasePack } from './document-intelligence-case-pack';
 import {
     DOCUMENT_EVIDENCE_PACK_SCHEMA_VERSION,
     buildDocumentEvidencePack,
@@ -9,6 +8,7 @@ import {
     type DocumentEvidenceSourceGovernance,
 } from './document-evidence-pack';
 import { normalizeDocumentInput } from './document-input-normalization';
+import { isRecord } from '../../is-record';
 
 export const DOCUMENT_PARSE_EVIDENCE_ARTIFACT_SCHEMA_VERSION = 'mediflow.document_parse_evidence_artifact.v1';
 
@@ -84,12 +84,6 @@ export interface DocumentParseEvidenceSectionMap {
 type DocumentParseEvidenceSection = DocumentParseEvidenceSectionMap['sections'][number];
 type DocumentParseEvidenceFactAnchor = DocumentParseEvidenceSectionMap['factAnchors'][number];
 
-export interface DocumentParseEvidenceArtifactEvaluation {
-    presentKinds: DocumentEvidenceFact['kind'][];
-    missingKinds: DocumentEvidenceFact['kind'][];
-    leakedNegativeAssertions: string[];
-}
-
 function normalizeComparableText(value: string): string {
     return value
         .toLowerCase()
@@ -105,10 +99,6 @@ function countNonEmptyLines(value: string): number {
         .map((line) => line.trim())
         .filter(Boolean)
         .length;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 const MAX_SECTION_SNIPPET_CHARS = 260;
@@ -426,36 +416,4 @@ export function parseDocumentParseEvidenceArtifactSnapshot(
         return undefined;
     }
     return parsed as unknown as DocumentParseEvidenceArtifact;
-}
-
-export function evaluateDocumentParseEvidenceArtifact(
-    casePack: DocumentIntelligenceCasePack,
-    artifact: DocumentParseEvidenceArtifact,
-): DocumentParseEvidenceArtifactEvaluation {
-    const presentKinds = Array.from(new Set(artifact.evidenceMemory.facts.map((fact) => fact.kind)));
-    const requiredKinds = casePack.expectedEvidencePack?.requiredKinds || [];
-    const missingKinds = requiredKinds.filter((kind) => !presentKinds.includes(kind));
-
-    const factSearchSpace = artifact.evidenceMemory.facts
-        .flatMap((fact) => [fact.label, fact.excerpt])
-        .map((value) => normalizeComparableText(value))
-        .filter(Boolean);
-
-    const leakedNegativeAssertions = casePack.negativeAssertions
-        .filter((assertion) => {
-            const normalized = normalizeComparableText(assertion.label);
-            if (!normalized) return false;
-
-            return factSearchSpace.some((candidate) => (
-                candidate.includes(normalized)
-                || normalized.includes(candidate)
-            ));
-        })
-        .map((assertion) => assertion.label);
-
-    return {
-        presentKinds,
-        missingKinds,
-        leakedNegativeAssertions,
-    };
 }

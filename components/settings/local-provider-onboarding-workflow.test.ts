@@ -19,7 +19,7 @@ async function until(condition: () => boolean) {
 }
 function functionSnapshot() {
     return buildFunctionStatus({ platform: 'synthetic', enabled: { patient_insight: true, smart_import: false,
-        document_synthesis: false, treatment_reasoning: false }, ollamaLifecycle: 'available_unqualified',
+        document_synthesis: false }, ollamaLifecycle: 'available_unqualified',
     clinicalBinding: { state: 'configured', model: 'synthetic-local' },
     who: 'disabled' }, '2026-09-08T00:00:00.000Z');
 }
@@ -197,6 +197,7 @@ for (const state of ['revoked', 'missing'] as const) {
                 f.status = { ...f.status, state, revision: 'c'.repeat(64) };
                 return Response.json(functionSnapshot());
             }
+            return undefined;
         });
         await f.controller.activate();
         assert.equal(f.view().messageCode, state === 'revoked' ? 'revoked' : 'configuration_changed');

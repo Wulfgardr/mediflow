@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Activity, BookOpen, CalendarDays, CircleDashed, ChevronDown, CircleHelp, ClipboardList, FolderOpen, Inbox, LockKeyhole, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, Search, Sun, Users, X } from 'lucide-react';
-import { db } from '@/lib/db';
+import { db, type Patient } from '@/lib/db';
 import { currentWorkspaceDestination, openPatientRecordId } from '@/lib/workspace-destination';
 import { useLiveQuery } from '@/lib/live-query';
 import { agentIncomingCountServerSnapshot, agentIncomingCountSnapshot, subscribeAgentIncomingCount } from '@/lib/agent-incoming-count';
@@ -19,6 +19,9 @@ import { PrivacyModeToggle } from '@/components/privacy-mode-toggle';
 import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { TooltipLayer } from '@/components/ui/tooltip-layer';
+import { tooltipProps } from '@/lib/ui/tooltip';
+import { Kree8CommandCenter, type CommandCenterMode } from '@/components/kree8/kree8-command-center';
 import styles from './runtime-twin-workspace.module.css';
 import { PatientSheetMenu } from './patient-sheet-menu';
 import { WorkspaceIntentLink } from './workspace-intent-link';
@@ -61,7 +64,7 @@ export function useRuntimeWorkspaceCommand(handler: CommandHandler) {
   return publish !== null && handler !== null;
 }
 
-type RecordCrumb = { id: string; proposals?: number };
+type RecordCrumb = { id: string; proposals: number | undefined };
 const RecordCrumbContext = createContext<((value: RecordCrumb | null) => void) | null>(null);
 export function useRecordCrumb(id: string | undefined, proposals?: number) {
   const crumb = useMemo(() => id ? { id, proposals } : null, [id, proposals]);
@@ -92,16 +95,17 @@ function keepActiveRecordInView(tab: HTMLSpanElement) {
 }
 
 export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
-  const { enabled, proposal, composition, pendingForms, discardPendingForms } = useRuntimeTwinDesign();
+  const { enabled, composition, pendingForms, pendingVoice, discardPendingForms } = useRuntimeTwinDesign();
   const confirm = useConfirm();
   const { showToast } = useToast();
   const { lock, user } = useSecurity();
-  const { setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
+  const isDark = theme === 'dark';
   const desktop = useSyncExternalStore(watchRecordWidth, desktopRecord, serverRecordWidth);
   const incomingCount = useSyncExternalStore(subscribeAgentIncomingCount, agentIncomingCountSnapshot, agentIncomingCountServerSnapshot);
   const pathname = usePathname();
   const patientId = openPatientRecordId(pathname);
-  const unifiedShell = proposal && desktop;
+  const unifiedShell = desktop;
   const wideRecord = !!patientId && unifiedShell;
   const [opened, setOpened] = useState<string[]>([]);
   const [closed, setClosed] = useState<{ id: string; index: number; href: string | null } | null>(null);
@@ -121,42 +125,74 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   }
   const [area, setArea] = useState<string | null>(null);
   const [openCommands, setOpenCommands] = useState<CommandHandler>(null);
+  const [shellPalette, setShellPalette] = useState<CommandCenterMode>(null);
   const registerCommand = useCallback((handler: CommandHandler) => setOpenCommands(() => handler), []);
   const currentDestinationHref = currentWorkspaceDestination(pathname, area);
   const activeDestination = destinations.find(({ href }) => href === currentDestinationHref)
     ?? (currentDestinationHref === '/settings'
       ? { href: '/settings', label: 'Impostazioni' }
       : destinations[0]);
-  const recordSearch = useRef<HTMLAnchorElement>(null);
   const [recordLabel, setRecordLabel] = useState<RecordCrumb | null>(null);
   const [pageCrumb, setPageCrumb] = useState<WorkspaceCrumb | null>(null);
   const [scrolledRecord, setScrolledRecord] = useState<string | null>(null);
   const currentRecord = recordLabel?.id === patientId ? recordLabel : null;
   const operator = user?.displayName?.trim() || user?.username || '';
+  const triggerCommandPalette = () => {
+    if (openCommands) openCommands();
+    else setShellPalette('commands');
+  };
   useEffect(() => {
-    if (!proposal || !patientId) return;
-    const search = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
-      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select, [role="dialog"]'))) return;
-      event.preventDefault();
-      recordSearch.current?.click();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      const inEditable = event.target instanceof HTMLElement && (event.target.isContentEditable || Boolean(event.target.closest('input, textarea, select, [role="dialog"]')));
+      if (inEditable) return;
+      if (!pathname.startsWith('/settings') && !openCommands && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setShellPalette('commands');
+        return;
+      }
+      if (!openCommands && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === '?') {
+        event.preventDefault();
+        setShellPalette('help');
+        return;
+      }
+      if (!patientId || event.metaKey || event.ctrlKey || event.altKey) return;
+      const lower = event.key.toLowerCase();
+      if (lower === 'n') {
+        const surface = document.querySelector<HTMLElement>('textarea[aria-label="Scrivi la visita"], [data-testid="lume-editor-workflow"] [contenteditable="true"]');
+        if (surface) {
+          event.preventDefault();
+          surface.focus();
+          surface.click();
+        }
+      } else if (lower === 't') {
+        event.preventDefault();
+        if (window.location.hash === '#nuova-terapia') {
+          document.getElementById('nuova-terapia')?.focus();
+        } else {
+          window.location.hash = 'nuova-terapia';
+        }
+      }
     };
-    window.addEventListener('keydown', search);
-    return () => window.removeEventListener('keydown', search);
-  }, [patientId, proposal]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openCommands, pathname, patientId]);
   const directoryReturn = useRef<DirectoryReturn | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const currentInMore = currentDestinationHref !== null && !destinations.slice(0, 3).some(({ href }) => href === currentDestinationHref);
-  /* one confirmation boundary for the new route shortcuts. Replay the
-     actual link once, so its close-tab action and Next navigation stay atomic.
-     Browser history and security lock keep their existing owners. */
   useEffect(() => {
     if (!enabled || !pendingForms) return;
     let approved: HTMLAnchorElement | null = null;
     let asking = false;
     let live = true;
     const leave = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    const history = pendingVoice && 'navigation' in window && window.navigation instanceof EventTarget ? window.navigation : null;
+    const traverse = (event: Event) => {
+      if (!event.cancelable || !('navigationType' in event) || event.navigationType !== 'traverse') return;
+      event.preventDefault();
+      showToast({ tone: 'warning', title: 'Completa o scarta la registrazione prima di cambiare pagina.' });
+    };
     const navigate = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (!anchor || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
@@ -167,7 +203,9 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
       event.preventDefault(); event.stopImmediatePropagation();
       if (asking) return;
       asking = true;
-      void confirm({ title: 'Lasciare la compilazione?', message: 'È aperta una compilazione. Le modifiche non salvate andranno perse.', confirmLabel: 'Esci senza salvare', cancelLabel: 'Continua la compilazione', tone: 'danger' }).then(async result => {
+      void confirm(pendingVoice
+        ? { title: 'Scartare la registrazione?', message: 'Se esci, perderai la trascrizione e le modifiche non salvate.', confirmLabel: 'Scarta ed esci', cancelLabel: 'Resta', tone: 'danger' }
+        : { title: 'Lasciare la compilazione?', message: 'È aperta una compilazione. Le modifiche non salvate andranno perse.', confirmLabel: 'Esci senza salvare', cancelLabel: 'Continua la compilazione', tone: 'danger' }).then(async result => {
         try {
           if (live && result.confirmed && anchor.isConnected) {
             await discardPendingForms();
@@ -180,19 +218,36 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     };
     document.addEventListener('click', navigate, true);
     window.addEventListener('beforeunload', leave);
-    return () => { live = false; document.removeEventListener('click', navigate, true); window.removeEventListener('beforeunload', leave); };
-  }, [enabled, pendingForms, confirm, discardPendingForms, showToast]);
+    history?.addEventListener('navigate', traverse);
+    return () => {
+      live = false;
+      document.removeEventListener('click', navigate, true);
+      window.removeEventListener('beforeunload', leave);
+      history?.removeEventListener('navigate', traverse);
+    };
+  }, [enabled, pendingForms, pendingVoice, confirm, discardPendingForms, showToast]);
   useEffect(() => {
-    if (proposal && patientId) setOpened(current => current.includes(patientId) ? current : [...current, patientId]);
-  }, [patientId, proposal]);
+    if (patientId) setOpened(current => current.includes(patientId) ? current : [...current, patientId]);
+  }, [patientId]);
   const key = opened.join('|');
+  const openedCacheRef = useRef<{ key: string; map: Map<string, Patient> }>({ key: '', map: new Map() });
   const records = useLiveQuery(async () => {
-    if (!proposal) return [];
-    return (await Promise.all(key.split('|').filter(Boolean).map(id => db.patients.get(id)))).filter(p => !!p);
-  }, [key, proposal], [], ['patients']) ?? [];
+    const ids = key.split('|').filter(Boolean);
+    if (ids.length === 0) return [];
+    const cache = openedCacheRef.current;
+    const isInvalidation = cache.key === key;
+    if (isInvalidation) cache.map.clear();
+    const missing = ids.filter(id => !cache.map.has(id));
+    if (missing.length > 0) {
+      const loaded = await Promise.all(missing.map(id => db.patients.get(id)));
+      for (const patient of loaded) if (patient) cache.map.set(patient.id, patient);
+    }
+    cache.key = key;
+    return ids.map(id => cache.map.get(id)).filter((patient): patient is Patient => Boolean(patient));
+  }, [key], [], ['patients']) ?? [];
 
   const railToggle = (
-    <button type="button" className={styles.iconButton} aria-label={railOpen ? 'Riduci navigazione' : 'Espandi navigazione'} aria-expanded={railOpen} onClick={() => setRailOpen(value => !value)}>
+    <button type="button" className={styles.iconButton} aria-label={railOpen ? 'Riduci navigazione' : 'Espandi navigazione'} aria-expanded={railOpen} {...tooltipProps(railOpen ? 'Riduci la barra laterale' : 'Espandi la barra laterale')} onClick={() => setRailOpen(value => !value)}>
             {railOpen ? <PanelLeftClose size={18} aria-hidden /> : <PanelLeftOpen size={18} aria-hidden />}
           </button>
   );
@@ -205,8 +260,8 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
             {records.filter(patient => opened.includes(patient.id)).map((patient, index) => <span className={styles.recordTab} key={patient.id} data-active={patient.id === patientId} ref={patient.id === patientId ? keepActiveRecordInView : undefined}>
               <WorkspaceIntentLink href={`/patients/${patient.id}/modules`} aria-current={patient.id === patientId ? 'page' : undefined}><span><PrivacyBlur>{patientDisplayName(patient)}</PrivacyBlur></span><DraftMarker patientId={patient.id} /></WorkspaceIntentLink>
               {patient.id === patientId ? pageCrumbLink : null}
-              {patient.id === patientId ? <Link prefetch={false} href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} onNavigate={() => closeRecord(patient.id)}><X size={13} aria-hidden /></Link>
-                : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} onClick={() => closeRecord(patient.id)}><X size={13} aria-hidden /></button>}
+              {patient.id === patientId ? <WorkspaceIntentLink href="/?area=incarico" aria-label={`Chiudi cartella ${index + 1}`} {...tooltipProps('Chiudi questa scheda dalla barra in alto')} onNavigate={() => closeRecord(patient.id)}><X size={13} aria-hidden /></WorkspaceIntentLink>
+                : <button type="button" aria-label={`Chiudi cartella ${index + 1}`} {...tooltipProps('Chiudi questa scheda dalla barra in alto')} onClick={() => closeRecord(patient.id)}><X size={13} aria-hidden /></button>}
             </span>)}
             {records.some(patient => patient.id === patientId) ? null : pageCrumbLink}
           </nav>
@@ -223,21 +278,21 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     <RecordCrumbContext.Provider value={setRecordLabel}>
     <WorkspaceCrumbContext.Provider value={setPageCrumb}>
     <WorkspaceAreaContext.Provider value={setArea}>
-    <WorkspaceCommandContext.Provider value={proposal ? registerCommand : null}>
+    <WorkspaceCommandContext.Provider value={registerCommand}>
     <DirectoryReturnContext.Provider value={directoryReturn}>
-    <div className={styles.workspace} data-twin-workspace data-active={proposal} data-unified-shell={proposal} data-patient-record={proposal && !!patientId} data-composition={composition} data-rail-open={railOpen}>
+    <div className={styles.workspace} data-twin-workspace data-active="true" data-unified-shell="true" data-patient-record={!!patientId} data-composition={composition} data-rail-open={railOpen}>
       <aside className={styles.rail} aria-label="MediFlow">
-        <Link prefetch={false} href="/?area=incarico" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></Link>
-        {proposal ? <Link prefetch={false} ref={recordSearch} href="/?area=incarico#ricerca-pazienti" className={styles.recordSearch} aria-label="Cerca pazienti">
-          <Search size={15} aria-hidden /><span>Cerca</span>{patientId ? <kbd>⌘K</kbd> : null}
-        </Link> : null}
+        <WorkspaceIntentLink href="/?area=incarico" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></WorkspaceIntentLink>
+        <button type="button" onClick={triggerCommandPalette} className={styles.recordSearch} aria-label="Cerca pazienti e comandi" {...tooltipProps('Cerca pazienti, sezioni o comandi', '⌘K')}>
+          <Search size={15} aria-hidden /><span>Cerca</span><kbd>⌘K</kbd>
+        </button>
         <nav aria-label="Navigazione principale" className={styles.navigation}>
           {destinations.map(({ href, label, icon: Icon }, index) => <Fragment key={href}>
-            {proposal && (index === 0 || index === 4) ? <span className={styles.railGroup}>{index === 0 ? 'Lavoro' : 'Archivio'}</span> : null}
-            <Link prefetch={false} key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} title={label} aria-label={label} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</Link></Fragment>)}
-          {patientId && proposal ? <div className={styles.proposalNav}>
+            {(index === 0 || index === 4) ? <span className={styles.railGroup}>{index === 0 ? 'Lavoro' : 'Archivio'}</span> : null}
+            <WorkspaceIntentLink key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} aria-label={label} {...(railOpen ? {} : tooltipProps(label))} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</WorkspaceIntentLink></Fragment>)}
+          {patientId ? <div className={styles.proposalNav}>
             <span className={styles.railGroup}>Proposte del modello</span>
-            <Link prefetch={false} href={`/patients/${patientId}/modules#patient-insight`} title="Proposte del Quadro paziente">
+            <Link prefetch={false} href={`/patients/${patientId}/modules#patient-insight`} {...tooltipProps('Apri il Quadro paziente proposto dal modello')}>
               <CircleDashed size={15} aria-hidden /><span>Quadro paziente</span>
               {currentRecord?.proposals ? <small>{currentRecord.proposals}</small> : null}
             </Link>
@@ -245,28 +300,31 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           <details className={styles.mobileMore} onToggle={event => setMobileMoreOpen(event.currentTarget.open)} onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
             <summary aria-current={currentInMore && !mobileMoreOpen ? 'page' : undefined} aria-label={['Altro', ...(incomingCount > 0 ? [`${incomingCount} in Da decidere`] : []), ...(currentDestinationHref === '/settings' ? ['Impostazioni'] : [])].join(' · ')}><MoreHorizontal size={20} aria-hidden /><span>Altro{incomingCount > 0 && <small className={styles.moreCount}>{incomingCount}</small>}</span></summary>
             <div className={styles.mobileMenu} onClick={event => { if (event.target instanceof Element && event.target.closest('a, button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
-              {destinations.slice(3).map(({ href, label, icon: Icon }) => <Link prefetch={false} href={href} key={href} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 && <small>{incomingCount}</small>}</Link>)}
-              {openCommands && <button type="button" onClick={event => {
+              {destinations.slice(3).map(({ href, label, icon: Icon }) => <WorkspaceIntentLink href={href} key={href} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 && <small>{incomingCount}</small>}</WorkspaceIntentLink>)}
+              <button type="button" onClick={event => {
                 event.currentTarget.closest('details')?.querySelector('summary')?.focus();
-                openCommands();
-              }}><CircleHelp size={18} aria-hidden /><span>Comandi e aiuto</span></button>}
-              <Link prefetch={false} href="/settings" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={18} aria-hidden /><span>Impostazioni</span></Link>
+                if (openCommands) openCommands();
+                else setShellPalette('help');
+              }}><CircleHelp size={18} aria-hidden /><span>Comandi e aiuto</span></button>
+              <WorkspaceIntentLink href="/settings" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={18} aria-hidden /><span>Impostazioni</span></WorkspaceIntentLink>
               <button type="button" onClick={lock}><LockKeyhole size={18} aria-hidden /><span>Blocca</span></button>
             </div>
           </details>
         </nav>
         <div className={styles.railBottom}>
           <div className={styles.railTools}>
-            <Link prefetch={false} href="/settings" aria-label="Impostazioni" title="Impostazioni" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={17} aria-hidden /><span>Impostazioni</span></Link>
-            {unifiedShell ? <>{railToggle}<PrivacyModeToggle className={styles.privacy} />
-              <button type="button" className={styles.iconButton} onClick={lock} aria-label="Blocca" title="Blocca"><LockKeyhole size={15} aria-hidden /></button>
+            <WorkspaceIntentLink href="/settings" aria-label="Impostazioni" {...(railOpen ? {} : tooltipProps('Impostazioni'))} aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={17} aria-hidden /><span>Impostazioni</span></WorkspaceIntentLink>
+            {unifiedShell ? <>{railToggle}
+              <button type="button" className={styles.iconButton} onClick={() => setShellPalette('help')} aria-label="Aiuto e scorciatoie" {...tooltipProps('Mostra le scorciatoie da tastiera', '?')}><CircleHelp size={15} aria-hidden /></button>
+              <PrivacyModeToggle className={styles.privacy} />
+              <button type="button" className={styles.iconButton} onClick={lock} aria-label="Blocca" {...tooltipProps('Blocca la sessione con il PIN')}><LockKeyhole size={15} aria-hidden /></button>
             </> : null}
           </div>
           <div className={styles.account} data-identified={unifiedShell && !!operator}>
-            {proposal && operator ? <><span className={styles.initials} aria-hidden="true">{operator.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join('').toLocaleUpperCase('it-IT')}</span>
+            {operator ? <><span className={styles.initials} aria-hidden="true">{operator.split(/\s+/).filter(Boolean).slice(-2).map(part => part[0]).join('').toLocaleUpperCase('it-IT')}</span>
               <div className={styles.operator}><span>{operator}</span>{user?.ambulatoryName ? <small>{user.ambulatoryName}</small> : null}</div></> : null}
-            {unifiedShell ? <button type="button" className={styles.themeButton} aria-label="Cambia tema" title="Cambia tema" onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className={styles.toDark} size={15} aria-hidden /><Sun className={styles.toLight} size={15} aria-hidden /></button>
-              : <button type="button" onClick={lock} aria-label="Blocca" title="Blocca"><LockKeyhole size={17} aria-hidden /><span>Blocca</span></button>}
+            {unifiedShell ? <button type="button" className={styles.themeButton} aria-label="Cambia tema" {...tooltipProps(isDark ? 'Passa al tema chiaro Giorno' : 'Passa al tema scuro Grafite')} onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className={styles.toDark} size={15} aria-hidden /><Sun className={styles.toLight} size={15} aria-hidden /></button>
+              : <button type="button" onClick={lock} aria-label="Blocca" {...tooltipProps('Blocca la sessione con il PIN')}><LockKeyhole size={17} aria-hidden /><span>Blocca</span></button>}
           </div>
         </div>
       </aside>
@@ -280,6 +338,13 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           setScrolledRecord(pastHeading ? patientId : null);
         } : undefined}>{children}</div>
       </div>
+      <TooltipLayer />
+      <Kree8CommandCenter
+        mode={shellPalette}
+        onClose={() => setShellPalette(null)}
+        onShowHelp={() => setShellPalette('help')}
+        patientId={patientId ?? undefined}
+      />
     </div>
     </DirectoryReturnContext.Provider>
     </WorkspaceCommandContext.Provider>
@@ -290,11 +355,11 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
 }
 
 function DraftMarker({ patientId }: { patientId: string }) {
-  return useEntryDraftMarker(patientId) ? <span className={styles.draftMarker} aria-label="Bozza conservata" title="Bozza conservata">●</span> : null;
+  return useEntryDraftMarker(patientId) ? <span className={styles.draftMarker} aria-label="Bozza conservata" {...tooltipProps('Voce in bozza non ancora registrata in cartella')}>●</span> : null;
 }
 
 const widePatientDestinations = ['#quadro', '#diario', '#terapie', '#documenti', '#parametri', '#follow-up'];
-const compactPatientDestinations = ['#quadro', '#terapie', '#parametri', '#documenti'];
+const compactPatientDestinations = ['#quadro', '#diario', '#terapie', '#documenti'];
 const desktopRecordWidth = '(min-width: 1001px)';
 const desktopRecord = () => window.matchMedia(desktopRecordWidth).matches;
 function watchRecordWidth(notify: () => void) {
@@ -321,14 +386,18 @@ export function RuntimeTwinPatientNavigation({ items, active, lastVisit, today }
   const patientPrimaryDestinations = wide ? widePatientDestinations : compactPatientDestinations;
   const primary = patientPrimaryDestinations.flatMap(href => items.filter(item => item.href === href));
   const secondary = items.filter(item => !patientPrimaryDestinations.includes(item.href));
+  const activeSecondary = secondary.find(item => item.href === `#${active}`);
+  const attentionCount = secondary.find(item => item.href === '#attenzione')?.meta?.match(/^\d+/)?.[0];
   return <nav className={styles.patientNavigation} aria-label="Sezioni della vista">
     <div className={styles.segment}>
       {primary.map(item => {
         const count = item.meta?.match(/^\d+/)?.[0];
-        return <a key={item.href} href={item.href} title={item.meta} aria-current={active === item.href.slice(1) ? 'location' : undefined}>{patientTabLabels[item.href] ?? item.label}{count && count !== '0' ? <span>{count}</span> : null}</a>;
+        const label = patientTabLabels[item.href] ?? item.label;
+        const metaTip = item.meta && item.meta.toLocaleLowerCase('it-IT') !== label.toLocaleLowerCase('it-IT') ? item.meta : undefined;
+        return <a key={item.href} href={item.href} {...tooltipProps(metaTip)} aria-description={metaTip} aria-current={active === item.href.slice(1) ? 'location' : undefined}>{label}{count && count !== '0' ? <span>{count}</span> : null}</a>;
       })}
       <PatientSheetMenu label="Altre sezioni della cartella" className={styles.moreSections} navigationGrace
-        trigger={props => <button {...props} aria-label="Altro" title="Altre sezioni" aria-current={!props['aria-expanded'] && secondary.some(item => item.href === `#${active}`) ? 'location' : undefined}><span>Altro</span><ChevronDown size={14} aria-hidden /></button>}>
+        trigger={props => <button {...props} aria-label="Altro" {...tooltipProps('Apri le altre sezioni della cartella')} aria-current={!props['aria-expanded'] && Boolean(activeSecondary) ? 'location' : undefined}><span>{activeSecondary ? `Altro · ${activeSecondary.label}` : 'Altro'}</span>{attentionCount && attentionCount !== '0' ? <small className={styles.attentionBadge}>{attentionCount}</small> : null}<ChevronDown size={14} aria-hidden /></button>}>
         {secondary.map(item => <a key={item.href} href={item.href} role="menuitem" tabIndex={-1} className="mf-popover-row"
           aria-current={active === item.href.slice(1) ? 'location' : undefined}><span>{item.label}</span>{item.meta !== undefined ? <small>{item.meta}</small> : null}</a>)}
       </PatientSheetMenu>

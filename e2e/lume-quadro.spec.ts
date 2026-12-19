@@ -183,12 +183,24 @@ test('la navigazione Quadro del paziente selezionato converge sulla Scheda', asy
   await expect(row).toBeVisible();
   await row.focus();
   await expect(row).toBeFocused();
+  const collections = ['therapies', 'observations', 'service-prescriptions', 'service-prescription-items', 'prosthetic-prescriptions'];
+  const reads: string[] = [];
+  const preferences: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/settings/aiPatientInsightKillSwitch') preferences.push(url.pathname);
+    if (request.method() === 'GET' && collections.some(name => url.pathname === '/api/' + name)) {
+      reads.push(url.pathname + '?' + url.searchParams.get('patientId'));
+    }
+  });
   await row.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
   await page.getByRole('navigation', { name: 'Sezioni della vista' }).getByRole('link', { name: 'Riepilogo', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Riepilogo clinico', exact: true })).toBeVisible();
   await expect(page.getByTestId('lume-scheda-header')).toHaveCount(1);
   await expect(page.getByTestId('lume-quadro')).toHaveCount(0);
+  await expect.poll(() => preferences.length).toBe(1);
+  await expect.poll(() => [...reads].sort()).toEqual(collections.map(name => '/api/' + name + '?' + patient.id).sort());
 });
 
 for (const quadroCase of QUADRO_CASES) {

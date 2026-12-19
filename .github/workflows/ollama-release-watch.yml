@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      OLLAMA_LAST_OBSERVED: v0.40.18
+      OLLAMA_LAST_OBSERVED: v0.40.22
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Segnala le release stabili nuove

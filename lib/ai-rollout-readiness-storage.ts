@@ -13,37 +13,29 @@ import {
     AI_SMART_IMPORT_KILL_SWITCH_KEY,
     isAiSmartImportEnabledValue,
 } from './ai-smart-import-kill-switch';
-import {
-    AI_TREATMENT_REASONING_KILL_SWITCH_KEY,
-    isAiTreatmentReasoningEnabledValue,
-} from './ai-treatment-reasoning-kill-switch';
 
 export type RolloutReadinessArtifactLane =
     | 'patient_insight'
     | 'smart_import'
     | 'redaction'
-    | 'clinical_entities'
-    | 'generative_challenger';
+    | 'clinical_entities';
 
 export const AI_ROLLOUT_READINESS_LANES: RolloutReadinessArtifactLane[] = [
     'patient_insight',
     'smart_import',
     'redaction',
     'clinical_entities',
-    'generative_challenger',
 ];
 
 export type RolloutReadinessLocalControlLane =
     | 'patient_insight'
     | 'smart_import'
-    | 'document_synthesis'
-    | 'treatment_reasoning';
+    | 'document_synthesis';
 
 export const AI_ROLLOUT_LOCAL_CONTROL_LANES: RolloutReadinessLocalControlLane[] = [
     'patient_insight',
     'smart_import',
     'document_synthesis',
-    'treatment_reasoning',
 ];
 
 const AI_ROLLOUT_LOCAL_CONTROL_META: Record<RolloutReadinessLocalControlLane, {
@@ -65,11 +57,6 @@ const AI_ROLLOUT_LOCAL_CONTROL_META: Record<RolloutReadinessLocalControlLane, {
         label: 'Document Synthesis',
         key: AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY,
         resolveEnabled: isAiDocumentSynthesisEnabledValue,
-    },
-    treatment_reasoning: {
-        label: 'Treatment Reasoning',
-        key: AI_TREATMENT_REASONING_KILL_SWITCH_KEY,
-        resolveEnabled: isAiTreatmentReasoningEnabledValue,
     },
 };
 

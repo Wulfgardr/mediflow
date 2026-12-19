@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import fc from 'fast-check';
 
@@ -176,6 +177,8 @@ class UpdateCmd implements fc.Command<Model, RealSystem> {
             entryId,
             expectedVersion,
             mode: 'web',
+            request: new Request('http://localhost/', { headers: { 'x-mediflow-read-proofs': [existing?.title, existing?.content]
+                .map(value => createHash('sha256').update(value ?? '').digest('hex')).join(' ') } }),
             changedFields: ['title', 'content'],
             audit: makeAudit(real.seq),
             authorizeCommit: this.denied ? () => ({ status: 403, value: { error: 'Denied' } }) : undefined,

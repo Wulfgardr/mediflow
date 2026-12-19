@@ -14,6 +14,7 @@ import textwrap
 
 ODD = dict(zip('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', [1,0,5,7,9,13,15,17,19,21,1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23]))
 CF_RE = re.compile(r'(?<![A-Z0-9])[A-Z]{6}[0-9LMNPQRSTUV]{2}[ABCDEHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z](?![A-Z0-9])')
+CF_FOUND_RE = re.compile(CF_RE.pattern, re.IGNORECASE)
 
 
 def checksum(s):
@@ -120,11 +121,34 @@ def roles(text, configured):
     labels = {match.span(1) for match in PHYSICIAN.finditer(normalized)}
     occurrences = [match for match in CF_RE.finditer(normalized) if valid_cf(match[0])]
     patients = {match[0] for match in occurrences if match.span() not in labels and match[0] not in configured}
-    return patients, {match[0] for match in occurrences} - patients
+    doctors = {match[0] for match in occurrences if match.span() in labels or match[0] in configured}
+    return patients, doctors
 
 
-def collect(folder, manifest, scans, claimed, config):
+def known_doctors(manifest, config):
+    return set(config['physicianCodes']).union(*(set(item['doctors']) for item in manifest['pdf'].values()))
+
+
+def reconcile(folder, manifest, config):
+    claimed = claimed_by_other_visits(folder.parent, folder, manifest['date'])
     candidates = manifest['pdf']
+    doctors = known_doctors(manifest, config)
+    cf = manifest['cf']
+    if cf in doctors:
+        manifest.update(cf=None, cf_origine=None, dossier=None)
+        cf = None
+        manifest['avvisi'] = sorted(set(manifest['avvisi']) | {'Il CF indicato compare come CF del medico. Verifica il CF del paziente.'})
+    possible = set().union(*(set(item['patients']) for digest, item in candidates.items() if digest not in claimed)) - doctors
+    manifest['cf_proposto'] = next(iter(possible)) if cf is None and len(possible) == 1 else None
+    manifest['pdf_accettati'] = [digest for digest, item in candidates.items() if cf and item['patients'] == [cf] and digest not in claimed]
+    manifest['pdf_esclusi'] = sum(1 for digest in candidates if digest not in claimed and digest not in manifest['pdf_accettati'])
+
+
+def collect(folder, manifest, config):
+    scans = Path(config['downloads'])
+    candidates = manifest['pdf']
+    if manifest['from'] > manifest['closed']:
+        manifest['from'] = dt.datetime.fromisoformat(manifest['date']).timestamp()
     for source in sorted(scans.iterdir()):
         if source.suffix.lower() != '.pdf' or source.is_symlink():
             continue
@@ -154,20 +178,20 @@ def collect(folder, manifest, scans, claimed, config):
         patients, doctors = roles(text, config['physicianCodes'])
         candidates[digest] = {'patients': sorted(patients), 'doctors': sorted(doctors)}
 
-    doctors = set(config['physicianCodes']).union(*(set(item['doctors']) for item in candidates.values()))
-    cf = manifest['cf']
-    if cf in doctors:
-        manifest.update(cf=None, cf_origine=None)
-        cf = None
-        manifest['avvisi'] = sorted(set(manifest['avvisi']) | {'Il CF indicato compare come CF del medico. Verifica il CF del paziente.'})
-    possible = set().union(*(set(item['patients']) for item in candidates.values())) - doctors
-    manifest['cf_proposto'] = next(iter(possible)) if cf is None and len(possible) == 1 else None
-    manifest['pdf_accettati'] = [digest for digest, item in candidates.items() if cf and item['patients'] == [cf] and digest not in claimed]
-    save(folder / 'manifest.json', manifest)
+    reconcile(folder, manifest, config)
+
+
+def presented(result):
+    composed = json.dumps({key: value for key, value in result.items() if key != 'pdf_accettati'}, ensure_ascii=False)
+    if CF_FOUND_RE.search(composed) or '\u2014' in composed:
+        raise VisitError('RISPOSTA_NON_PRESENTABILE')
+    return result
 
 
 def view(folder, manifest):
-    result = {key: manifest[key] for key in ('cf_origine', 'cf_proposto', 'avvisi')}
+    proposed = manifest['cf_proposto']
+    result = {'cf_origine': manifest['cf_origine'], 'cf_proposto_suffisso': proposed[-4:] if proposed else None,
+              'avvisi': manifest['avvisi']}
     cf = manifest['cf']
     accepted = manifest['pdf_accettati']
     documents = []
@@ -180,9 +204,9 @@ def view(folder, manifest):
         documents.append({'file': file, 'testo': text[:25000], 'testo_troncato': len(text) > 25000})
     result.update(visitId=folder.name, stato='CF da confermare' if cf is None else 'CF stabilito',
                   ultime_4=cf[-4:] if cf else None,
-                  pdf_esclusi=len(manifest['pdf']) - len(accepted) if cf else 0,
+                  pdf_esclusi=manifest.get('pdf_esclusi', len(manifest['pdf']) - len(accepted)) if cf else 0,
                   pdf_accettati=documents)
-    return result
+    return presented(result)
 
 
 def verify(folder, cf, extraction, config, transcript):
@@ -227,10 +251,26 @@ def append_correction(folder, manifest, correction):
     return {'visitId': folder.name, 'stato': 'correzione_salvata', 'revisione': len(previous)}
 
 
-def build(folder, manifest, config, args):
-    cf = manifest['cf']
-    if not cf:
+def check_visit_documents(folder, manifest, config):
+    manifest.setdefault('pdf_letti', list(manifest['pdf_accettati']))
+    shown = set(manifest['pdf_letti'])
+    manifest['until'] = dt.datetime.now().astimezone().timestamp()
+    collect(folder, manifest, config)
+    if not manifest['cf']:
+        save(folder / 'manifest.json', manifest)
         raise VisitError('CF_DA_CONFERMARE')
+    if set(manifest['pdf_accettati']) != shown:
+        manifest['dossier'] = None
+        save(folder / 'manifest.json', manifest)
+        raise VisitError('PDF_NUOVI_DA_LEGGERE')
+    save(folder / 'manifest.json', manifest)
+
+
+def build(folder, manifest, config, args):
+    if not manifest['cf']:
+        raise VisitError('CF_DA_CONFERMARE')
+    check_visit_documents(folder, manifest, config)
+    cf = manifest['cf']
     sheet = args['scheda']
     match = re.search(r'^## Nota clinica\s*\n(.*?)(?=^## |\Z)', sheet, re.M | re.S)
     note = match.group(1).strip() if match else ''
@@ -247,7 +287,8 @@ def build(folder, manifest, config, args):
             original = regular(folder / filename)
             data = original.read_bytes()
             text = pdf_text(original)
-            if hashlib.sha256(data).hexdigest() != digest or roles(text, config['physicianCodes'])[0] != {cf}:
+            pdf_patients, pdf_doctors = roles(text, config['physicianCodes'])
+            if hashlib.sha256(data).hexdigest() != digest or pdf_patients != {cf} or cf in pdf_doctors:
                 raise VisitError('PDF_IDENTITA_O_HASH')
             (stage / filename).write_bytes(data)
             documents[filename] = source(stage / filename, cf, None, [])
@@ -290,6 +331,8 @@ def build(folder, manifest, config, args):
 def prepare_deposit(folder, manifest, config):
     if not manifest['cf'] or not manifest['dossier']:
         raise VisitError('DOSSIER_NON_VERIFICATO')
+    if not manifest['frozen']:
+        check_visit_documents(folder, manifest, config)
     stage = regular(folder / ('dossier-' + manifest['dossier']), directory=True)
     file = regular(stage / 'estrazione-preparata.json')
     if hashlib.sha256(file.read_bytes()).hexdigest() != manifest['dossier']:
@@ -305,12 +348,27 @@ def prepare_deposit(folder, manifest, config):
     if regular(snapshot).read_bytes() != transcript.encode('utf-8'):
         raise VisitError('TRASCRIZIONE_MODIFICATA')
     verify(stage, manifest['cf'], extraction, config, transcript)
-    manifest['frozen'] = True
-    save(folder / 'manifest.json', manifest)
+    if not manifest['frozen']:
+        manifest['frozen'] = True
+        save(folder / 'manifest.json', manifest)
     proposals = [{'tipo': PROPOSALS[fact['kind']], 'fonte': source['fileName']}
                  for source in extraction['sources'] for fact in source['facts'] if fact['kind'] in PROPOSALS]
     return dict(extraction=str(file), fiscalCode=manifest['cf'],
                 transcription=str(snapshot), proposals=proposals)
+
+
+def day_manifests(root, date):
+    manifests = []
+    for path in root.glob('*/manifest.json'):
+        parent = regular(path.parent, directory=True)
+        row = read(path)
+        if row['date'] == date:
+            manifests.append((parent, row))
+    return manifests
+
+
+def claimed_by_other_visits(root, folder, date):
+    return {digest for parent, row in day_manifests(root, date) if parent != folder for digest in row['pdf_accettati']}
 
 
 def run(root, config, action, args):
@@ -323,18 +381,20 @@ def run(root, config, action, args):
         start = dt.datetime.fromisoformat(opened).timestamp() if opened else None
         if start is not None and start > timestamp:
             raise VisitError('FINESTRA_PDF_NON_VALIDA')
-        rows = []
-        for path in root.glob('*/manifest.json'):
-            regular(path.parent, directory=True)
-            row = read(path)
-            if row['date'] == today:
-                rows.append(row)
+        rows = [row for _, row in day_manifests(root, today)]
         identity = hashlib.sha256(transcript.encode()).hexdigest()
         existing = next((row for row in rows if row['dettatoSha256'] == identity), None)
         if existing:
             folder = regular(root / existing['id'], directory=True)
-            if existing.get('raccolta_completa') or existing['frozen']:
+            if existing['frozen']:
                 return view(folder, existing)
+            if existing.get('raccolta_completa'):
+                before = json.dumps(existing, sort_keys=True)
+                reconcile(folder, existing, config)
+                result = view(folder, existing)
+                if json.dumps(existing, sort_keys=True) != before:
+                    save(folder / 'manifest.json', existing)
+                return result
             manifest = existing
         else:
             folder = root / args['visitId']
@@ -349,9 +409,9 @@ def run(root, config, action, args):
                 warnings.append('CF dettato non valido. Verifica l’identità del paziente.')
             if len(codes) > 1:
                 warnings.append('Più CF nel dettato. Conferma il CF del paziente.')
-            default = max((row['closed'] for row in rows), default=now.replace(hour=7, minute=0, second=0, microsecond=0).timestamp())
+            default = max((row['closed'] for row in rows), default=now.replace(hour=7 if now.hour >= 7 else 0, minute=0, second=0, microsecond=0).timestamp())
             manifest = {'id': folder.name, 'date': today, 'from': default if start is None else start, 'closed': timestamp, 'until': timestamp,
-                        'cf': cf, 'cf_origine': 'dettato valido' if cf else None, 'cf_proposto': None, 'pdf': {}, 'pdf_accettati': [],
+                        'cf': cf, 'cf_origine': 'dettato valido' if cf else None, 'cf_proposto': None, 'pdf': {}, 'pdf_accettati': [], 'pdf_letti': [],
                         'frozen': False, 'dossier': None, 'dettatoSha256': identity,
                         'avvisi': warnings}
             with (folder / 'trascrizione.txt').open('x') as output:
@@ -372,21 +432,16 @@ def run(root, config, action, args):
             return append_correction(folder, manifest, args['correzione'])
         if args.get('conferma'):
             cf = normalize_cf(args['conferma'])
-            if not valid_cf(cf) or manifest['cf'] not in (None, cf) or cf in config['physicianCodes'] or any(cf in item['doctors'] for item in manifest['pdf'].values()):
+            if not valid_cf(cf) or manifest['cf'] not in (None, cf) or cf in known_doctors(manifest, config):
                 raise VisitError('CF_CONFERMATO_NON_VALIDO_O_DISCORDANTE')
             manifest.update(cf=cf, cf_origine='confermato dal medico')
         manifest.update(until=timestamp, dossier=None)
-    claimed = set()
-    for path in root.glob('*/manifest.json'):
-        regular(path.parent, directory=True)
-        if path.parent != folder:
-            row = read(path)
-            if row['date'] == manifest['date']:
-                claimed.update(row['pdf_accettati'])
-    collect(folder, manifest, Path(config['downloads']), claimed, config)
+    collect(folder, manifest, config)
+    result = view(folder, manifest)
     manifest['raccolta_completa'] = True
+    manifest['pdf_letti'] = list(manifest['pdf_accettati'])
     save(folder / 'manifest.json', manifest)
-    return view(folder, manifest)
+    return result
 
 
 os.umask(0o077)

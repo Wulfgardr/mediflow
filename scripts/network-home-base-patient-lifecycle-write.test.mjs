@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-write-smoke-local-token';
@@ -16,6 +17,7 @@ const REPORT_PATH = resolveReportPath();
 const READ_CAPABILITY = 'network.replica.readonly-patients';
 const LIFECYCLE_CAPABILITY = 'network.replica.write-patient-lifecycle';
 const PIN_ITERATIONS = 100000;
+const web = createWebPatientFixture({ baseUrl: BASE_URL, username: USERNAME, password: PIN });
 
 const scenarioResults = [];
 
@@ -421,10 +423,10 @@ test('concurrent HTTP deletes and restores have one winner and no replay audit',
 });
 
 async function assertServerReady() {
-    const response = await request('GET', '/api/v1/ambulatories', {
+    const response = await request('GET', LOCAL_TOKEN_READY_PATH, {
         headers: localApiHeaders(),
     });
-    assert.equal(response.response.status, 200, `Expected ${BASE_URL}/api/v1/ambulatories to be reachable`);
+    assert.equal(response.response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 async function enableHomeBaseMode() {
@@ -466,16 +468,7 @@ async function pairClient(requestedCapabilities, deviceName) {
 }
 
 async function cleanupPatient(patientId) {
-    const detail = await request('GET', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-    });
-    if (detail.response.status !== 200) return;
-
-    const deletion = await request('DELETE', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-        body: { version: detail.json?.version },
-    });
-    assert.equal(deletion.response.status, 200);
+    await web.deletePatient(patientId);
 }
 
 function patientMutationSnapshot(patientId) {

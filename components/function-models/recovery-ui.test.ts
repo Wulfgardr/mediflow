@@ -1,3 +1,4 @@
+import * as quota from '../../lib/chatgpt-execution/quota-view.ts';
 import * as availability from '../../lib/ai-function-availability.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -29,14 +30,13 @@ for (const scenario of [
             props: { picker: { functionId: 'patient_insight', active: true,
                 client: { read: () => calls.push('read'), choose: (value: string) => calls.push(`choose:${value}`) },
                 view: { ...scenario, choice: null, loading: false } } },
-            imports: { '@/lib/ai-function-availability': availability,
+            imports: { '@/lib/ai-function-availability': availability, '@/lib/chatgpt-execution/quota-view': quota,
                 '@/components/choice-field': { ChoiceField: (props: Record<string, unknown>) => ({ type: 'select', props }) },
                 '@/lib/ai-lane-kill-switch': {},
                 '@/components/security-provider': {},
                 '@/lib/function-models/preview-client': {},
                 '@/lib/function-models/browser': { providerName: () => 'Locale' },
                 '@/components/settings/settings-ui': { SETTINGS_SECONDARY_BUTTON_CLASS: '' },
-                '../treatment-reasoning-portable-setup': {},
             },
         });
         const tree = component.render();

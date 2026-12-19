@@ -275,12 +275,6 @@ function verifyDurableCommands(jar, outputDir, dataDir) {
         [['RetryAbsent = FALSE', 'RetryAbsent = TRUE', 'NoSecondSend']], ['NoLateCommitWitness']);
     checkTest('patient-import-code-current', 'lib/patient-bulk-import-session.test.ts', 'absent import row can commit late');
 
-    checkModel(jar, outputDir, 'local-operation', 'LocalOperation', [
-        ['UnsafePreparation = FALSE', 'UnsafePreparation = TRUE', 'NoUnreconciledPreparation'],
-        ['UnsafeDispatch = FALSE', 'UnsafeDispatch = TRUE', 'NoDispatchBeforeMarker'],
-    ], ['NoAutomaticWitness'], { coveragePath: 'local-operation/reconciliation-coverage.json' });
-    checkTest('local-operation-marker-code-current', 'lib/local-operation/review-regressions.test.ts', 'dispatch unico vincolato a marker');
-    checkTest('local-operation-reconcile-code-current', 'lib/local-operation/service.test.ts', 'risposta persa, riavvio, riconciliazione senza duplicato');
 }
 
 function checkRuntimePair(outputDir, dataDir, { name, file, title, source, anchor, replacement, assertion }) {
@@ -408,6 +402,23 @@ function verifyArchiveLifecycle(jar, outputDir, dataDir) {
             (status, log) => status === 0 && log.includes(title) && /^# pass 1$/m.test(log) && /^# fail 0$/m.test(log),
             { MEDIFLOW_DATA_DIR: dataDir });
     }
+}
+
+function verifyItemDecision(jar, outputDir, dataDir) {
+    const name = 'agent-item-decision';
+    checkModel(jar, outputDir, name, 'ItemDecision', [
+        ['CheckPending = TRUE', 'CheckPending = FALSE', 'OnceWritten'],
+        ['CheckAdmission = TRUE', 'CheckAdmission = FALSE', 'DeniedChangesNothing'],
+        ['CheckRecipient = TRUE', 'CheckRecipient = FALSE', 'OneRecipient'],
+        ['CheckComplete = TRUE', 'CheckComplete = FALSE', 'AppliedMeansAllKept'],
+    ], ['ReachPartial']);
+    checkRuntimePair(outputDir, dataDir, {
+        name, file: 'lib/agent-visit-item-decision.test.ts', title: 'the proposals of one visit never reach a second chart',
+        source: 'lib/agent-visit-application.ts',
+        anchor: "        } else {\n            if (visitRecipients(cassette.id).some(recipient => recipient !== input.patientId)) throw new AgentApplicationDenied(409);",
+        replacement: '        } else {',
+        assertion: 'a kept proposal must never reach a second chart',
+    });
 }
 
 function passedSuiteWith(title) {
@@ -550,6 +561,7 @@ async function main() {
     verifyDurableCommands(jar, outputDir, dataDir);
     verifyCredentialGeneration(jar, outputDir, dataDir);
     verifyDocumentCreateTuple(jar, outputDir, dataDir);
+    verifyItemDecision(jar, outputDir, dataDir);
 
     console.log('All formal models, bug-replay mutants, witnesses, and runtime proofs passed.');
 }

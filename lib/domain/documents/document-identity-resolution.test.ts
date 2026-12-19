@@ -7,7 +7,6 @@ import {
     type DocumentDecisionAction,
 } from './document-decision';
 import {
-    buildDocumentDecisionIdentityFromTaxCodes,
     isValidItalianTaxCodeChecksum,
     resolveDocumentTaxCodeRoles,
 } from './document-identity-resolution';
@@ -169,55 +168,37 @@ test('tax code resolver requires high-confidence patient label before clearing r
     const result = resolveDocumentTaxCodeRoles({
         text: `Il paziente sintetico ha portato un documento amministrativo. Codice fiscale ${SYNTHETIC_PATIENT_CF}.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(result, 'link_existing_patient');
 
     assert.equal(result.taxCodes[0].role, 'patient_cf');
     assert.equal(result.taxCodes[0].confidence, 'medium');
     assert.equal(result.humanRequired, true);
-    assert.equal(identity.action, 'review_identity');
 });
 
-test('tax code resolver marks unlabeled CF as unknown_cf and keeps identity in review', () => {
+test('tax code resolver marks unlabeled CF as unknown_cf', () => {
     const result = resolveDocumentTaxCodeRoles({
         text: `Documento sintetico con codice ${SYNTHETIC_PATIENT_CF} senza ruolo esplicito.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(result, 'create_patient_candidate');
 
     assert.equal(result.taxCodes[0].role, 'unknown_cf');
-    assert.equal(identity.action, 'review_identity');
-    assert.equal(identity.humanRequired, true);
 });
 
 test('tax code resolver treats same CF with multiple roles as ambiguous', () => {
     const result = resolveDocumentTaxCodeRoles({
         text: `Paziente CF ${SYNTHETIC_PATIENT_CF}. Medico prescrittore CF ${SYNTHETIC_PATIENT_CF}.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(result, 'create_patient_candidate');
 
     assert.deepEqual(
         result.taxCodes.map((taxCode) => taxCode.role),
         ['patient_cf', 'prescriber_cf'],
     );
     assert.equal(result.humanRequired, true);
-    assert.equal(identity.action, 'review_identity');
     assert.match(result.rationale, /Conflitto di ruolo/i);
-});
-
-test('identity builder coerces non-patient-only CF roles to review', () => {
-    const result = resolveDocumentTaxCodeRoles({
-        text: `Medico prescrittore codice fiscale ${SYNTHETIC_PRESCRIBER_CF}.`,
-    });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(result, 'create_patient_candidate');
-
-    assert.equal(identity.action, 'review_identity');
-    assert.equal(identity.humanRequired, true);
 });
 
 test('guardrails block create patient when only a physician CF is present', () => {
     const resolved = resolveDocumentTaxCodeRoles({
         text: `Medico prescrittore codice fiscale ${SYNTHETIC_PRESCRIBER_CF}. Terapia proposta da non importare automaticamente.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(resolved, 'create_patient_candidate');
     const decision = buildDocumentDecision({
         source: baseSource,
         classification: {
@@ -229,8 +210,10 @@ test('guardrails block create patient when only a physician CF is present', () =
         },
         evidenceRefs: resolved.evidenceRefs,
         identity: {
-            ...identity,
             action: 'create_patient_candidate',
+            taxCodes: resolved.taxCodes,
+            rationale: resolved.rationale,
+            humanRequired: resolved.humanRequired,
         },
         proposedActions: [action('create_patient_candidate')],
     });
@@ -244,7 +227,6 @@ test('guardrails block create patient when only an operator CF is present', () =
     const resolved = resolveDocumentTaxCodeRoles({
         text: `Operatore codice fiscale ${SYNTHETIC_OPERATOR_CF}. Documento compilato in accettazione.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(resolved, 'create_patient_candidate');
     const decision = buildDocumentDecision({
         source: baseSource,
         classification: {
@@ -256,8 +238,10 @@ test('guardrails block create patient when only an operator CF is present', () =
         },
         evidenceRefs: resolved.evidenceRefs,
         identity: {
-            ...identity,
             action: 'create_patient_candidate',
+            taxCodes: resolved.taxCodes,
+            rationale: resolved.rationale,
+            humanRequired: resolved.humanRequired,
         },
         proposedActions: [action('create_patient_candidate')],
     });
@@ -271,7 +255,6 @@ test('guardrails block patient link when only a facility tax code is present', (
     const resolved = resolveDocumentTaxCodeRoles({
         text: `Struttura codice fiscale ${SYNTHETIC_FACILITY_CF}. Documento amministrativo sintetico.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(resolved, 'link_existing_patient');
     const decision = buildDocumentDecision({
         source: baseSource,
         classification: {
@@ -283,8 +266,10 @@ test('guardrails block patient link when only a facility tax code is present', (
         },
         evidenceRefs: resolved.evidenceRefs,
         identity: {
-            ...identity,
             action: 'link_existing_patient',
+            taxCodes: resolved.taxCodes,
+            rationale: resolved.rationale,
+            humanRequired: resolved.humanRequired,
         },
         proposedActions: [action('link_patient')],
     });
@@ -298,7 +283,6 @@ test('guardrails allow patient link proposal only with a single role-aware patie
     const resolved = resolveDocumentTaxCodeRoles({
         text: `Paziente codice fiscale ${SYNTHETIC_PATIENT_CF}.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(resolved, 'link_existing_patient', 'synthetic-patient-1');
     const decision = buildDocumentDecision({
         source: baseSource,
         classification: {
@@ -312,12 +296,18 @@ test('guardrails allow patient link proposal only with a single role-aware patie
             ...resolved.evidenceRefs,
             createDocumentDecisionEvidenceRef('identity:review', 'Link paziente da confermare in review.'),
         ],
-        identity,
+        identity: {
+            action: 'link_existing_patient',
+            patientId: 'synthetic-patient-1',
+            taxCodes: resolved.taxCodes,
+            rationale: resolved.rationale,
+            humanRequired: resolved.humanRequired,
+        },
         proposedActions: [action('link_patient')],
     });
 
-    assert.equal(identity.action, 'link_existing_patient');
-    assert.equal(identity.patientId, 'synthetic-patient-1');
+    assert.equal(decision.identity.action, 'link_existing_patient');
+    assert.equal(decision.identity.patientId, 'synthetic-patient-1');
 
     const guarded = applyDocumentDecisionGuardrails(decision);
     assert.deepEqual(guarded.writePlan.forbiddenActions, []);
@@ -328,10 +318,6 @@ test('guardrails coerce link_existing_patient identity without patientId into re
     const resolved = resolveDocumentTaxCodeRoles({
         text: `Paziente codice fiscale ${SYNTHETIC_PATIENT_CF}.`,
     });
-    const identity = buildDocumentDecisionIdentityFromTaxCodes(resolved, 'link_existing_patient');
-    assert.equal(identity.action, 'review_identity');
-    assert.equal(identity.patientId, undefined);
-
     const decision = buildDocumentDecision({
         source: baseSource,
         classification: {
@@ -345,9 +331,16 @@ test('guardrails coerce link_existing_patient identity without patientId into re
             ...resolved.evidenceRefs,
             createDocumentDecisionEvidenceRef('identity:review', 'Link paziente da confermare in review.'),
         ],
-        identity,
+        identity: {
+            action: 'link_existing_patient',
+            taxCodes: resolved.taxCodes,
+            rationale: resolved.rationale,
+            humanRequired: resolved.humanRequired,
+        },
         proposedActions: [action('link_patient')],
     });
+    assert.equal(decision.identity.action, 'review_identity');
+    assert.equal(decision.identity.patientId, undefined);
 
     const guarded = applyDocumentDecisionGuardrails(decision);
     assert.equal(guarded.identity.action, 'review_identity');
@@ -407,7 +400,6 @@ test('WUL-925: two explicit patient CFs stay in review and unlabeled CF stays un
     });
     assert.deepEqual(twoPatients.taxCodes.map((entry) => entry.role), ['patient_cf', 'patient_cf']);
     assert.equal(twoPatients.humanRequired, true);
-    assert.equal(buildDocumentDecisionIdentityFromTaxCodes(twoPatients, 'link_existing_patient', 'p1').action, 'review_identity');
 
     const unlabeled = resolveDocumentTaxCodeRoles({
         text: `RefertoSpecialistico\nAssistito codice fiscale ${SYNTHETIC_PATIENT_CF}\n${SYNTHETIC_OPERATOR_CF}`,

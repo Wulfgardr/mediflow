@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Link from 'next/link';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
+import { effectiveBirthDatePrecision } from '@/lib/patient-identity';
+import { beginPatientOpening } from '@/lib/patient-opening';
 import { useRouter } from 'next/navigation';
-import { createPortal } from 'react-dom';
 import {
   CalendarClock,
   Ellipsis,
   FileSearch,
   FileText,
+  Import,
   Plus,
   Search,
   Stethoscope,
@@ -20,13 +24,9 @@ import {
   DiagnosisPill,
   classNames,
   normalizeClinicalSearch,
-  patientMatchesSearch,
+  patientSearchText,
 } from '../cockpit-shared';
-import type {
-  AreaId,
-  InboxScope,
-  Kree8PatientStatus,
-} from '../cockpit-shared';
+import type { AreaId, InboxScope, Kree8PatientStatus } from '../cockpit-shared';
 import type { InboxList, Kree8Patient } from '@/lib/patient-workspace';
 import type { WorklistTodos } from '@/lib/worklist-todo';
 import { formatWorkspaceDate, parseDiagnosisLabels } from '@/lib/patient-workspace';
@@ -34,9 +34,9 @@ import { nextVirtualRowIndex, type VirtualListNavigationKey } from '@/lib/kree8-
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 import patientStyles from '../kree8-clinical-cockpit-patient-inbox.module.css';
 import { useDirectoryReturn } from '@/components/runtime-twin-workspace';
-import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import surface from '@/components/record-surface.module.css';
 import { PageHeader } from '@/components/ui/page-header';
+import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import type { SemanticSignal } from '@/lib/ui-semantic-signal';
 
 const STATUS_PILL: Record<SemanticSignal, string> = {
@@ -47,15 +47,13 @@ const STATUS_PILL: Record<SemanticSignal, string> = {
   plum: surface.pillProposal,
 };
 
-
 /* ───────────────────────── Pazienti in carico ───────────────────────── */
-
 
 function WorklistTodo({ todos, patientId }: { todos: WorklistTodos; patientId: string }) {
   const item = todos.status === 'ready' ? todos.byPatient.get(patientId) : undefined;
-  return <span className={`${patientStyles.patientTodo} ${todos.status === 'ready' && !item ? patientStyles.todoEmpty : ''}`} data-worklist-todo={todos.status} title={item ? `${item.next.title || 'Controllo pianificato'} · ${formatWorkspaceDate(item.next.date)}${item.count > 1 ? ` · Altri ${item.count - 1} controlli` : ''}` : undefined}>
+  return <span className={`${patientStyles.patientTodo} ${todos.status === 'ready' && !item ? patientStyles.todoEmpty : ''}`} data-worklist-todo={todos.status}>
     {todos.status !== 'ready' ? todos.status === 'loading' ? 'Lettura controlli…' : 'Controlli non disponibili'
-      : item ? <><span>{item.next.title || 'Controllo pianificato'}</span><span className={patientStyles.todoDetail}>{formatWorkspaceDate(item.next.date)}</span>{item.count > 1 ? <span className={patientStyles.todoDetail}><span aria-label={item.count === 2 ? 'Un altro controllo' : `Altri ${item.count - 1} controlli`}>+{item.count - 1}</span></span> : null}</>
+      : item ? <><PrivacyBlur>{item.next.title || 'Controllo pianificato'}</PrivacyBlur><span className={patientStyles.todoDetail}>{formatWorkspaceDate(item.next.date)}</span>{item.count > 1 ? <span className={patientStyles.todoDetail}><span aria-label={item.count === 2 ? 'Un altro controllo' : `Altri ${item.count - 1} controlli`}>+{item.count - 1}</span></span> : null}</>
         : 'Nessun controllo aperto'}
   </span>;
 }
@@ -72,7 +70,6 @@ function IncaricoArea({
   onOpenArea,
   territorialHandoff = true,
   onRetryPatients,
-  isReview,
   commandTrigger,
 }: {
   patients: Kree8Patient[];
@@ -87,25 +84,21 @@ function IncaricoArea({
   /** SISS e portali: solo col pacchetto Lombardia attivo. */
   territorialHandoff?: boolean;
   onRetryPatients?: () => void;
-  isReview: boolean;
   commandTrigger?: ReactNode;
 }) {
   const router = useRouter();
-  const { proposal } = useRuntimeTwinDesign();
+  const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode ?? false;
+  const createRef = useRef<HTMLAnchorElement>(null);
+  const withoutIdRef = useRef<HTMLAnchorElement>(null);
   const directoryReturn = useDirectoryReturn();
-  const [scope, setScope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
+  const [scope] = useState<InboxScope>(directoryReturn?.current?.scope ?? 'ambulatorio');
   const [list, setList] = useState<InboxList>(directoryReturn?.current?.list ?? 'attivi');
   const [query, setQuery] = useState(directoryReturn?.current?.query ?? '');
   const rememberRow = (patientId: string) => {
     if (directoryReturn) directoryReturn.current = { patientId, query, scope, list, restore: true };
   };
-  const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); router.push(patient.modulesHref); };
-  const [isActionsOpen, setIsActionsOpen] = useState(false);
-  const [actionsMenuPosition, setActionsMenuPosition] = useState<{ left: number; top: number } | null>(null);
+  const openRecord = (patient: Kree8Patient) => { rememberRow(patient.id); beginPatientOpening(patient.id); router.push(patient.modulesHref); };
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
-  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const attachSearchInput = useCallback((input: HTMLInputElement | null) => {
     searchInputRef.current = input;
     if (input && window.location.hash === '#ricerca-pazienti') input.focus();
@@ -118,22 +111,28 @@ function IncaricoArea({
     searchInputRef.current?.select();
   }, [searchFocusSignal]);
 
-
-  const scopedPatients = useMemo(
-    () =>
-      patients.filter((p) => {
-        if (list === 'attivi' && p.list !== 'attivi') return false;
-        if (list === 'archivio' && p.list !== 'archivio') return false;
-        if (scope === 'tutti') return true;
-        if (scope === 'ambulatorio') return p.scope === 'ambulatorio';
-        return p.scope === 'network';
-      }),
-    [patients, scope, list],
-  );
-  const visible = useMemo(
-    () => scopedPatients.filter((patient) => patientMatchesSearch(patient, normalizedQuery)),
-    [normalizedQuery, scopedPatients],
-  );
+  const searchIndex = useMemo(() => patients.filter(p => scope === 'tutti' || p.scope === scope).map(p => ({
+    p, text: patientSearchText(p), name: normalizeClinicalSearch(p.name),
+    codes: [p.code, p.raw.taxCode ?? ''].map(normalizeClinicalSearch),
+  })), [patients, scope]);
+  const names = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { p } of searchIndex) counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+    return counts;
+  }, [searchIndex]);
+  const { visible, otherCount } = useMemo(() => {
+    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+    const matches = (value: string, name: string) => tokens.every(token => tokens.length < 2 || token.length > 2 ? value.includes(token) : ` ${name}`.includes(` ${token}`));
+    const buckets: [Kree8Patient[], Kree8Patient[], Kree8Patient[]] = [[], [], []];
+    let otherCount = 0;
+    for (const { p, text, name, codes } of searchIndex) {
+      if (!matches(text, name)) continue;
+      if (p.list !== list) { otherCount++; continue; }
+      buckets[normalizedQuery && codes.includes(normalizedQuery) ? 0 : matches(name, name) ? 1 : 2].push(p);
+    }
+    return { visible: buckets.flat(), otherCount };
+  }, [searchIndex, normalizedQuery, list]);
+  const other = list === 'attivi' ? 'archivio' : 'attivi';
 
   const selected = visible.find((p) => p.id === selectedPatientId) ?? visible[0] ?? null;
 
@@ -141,77 +140,8 @@ function IncaricoArea({
      the cockpit still retains an archived/nonmatching patient. Keep actions
      and the visible record aligned in the proposal. This changes view state. */
   useEffect(() => {
-    if (proposal && selected && selected.id !== selectedPatientId) onAlignPatient(selected.id);
-  }, [proposal, selected, selectedPatientId, onAlignPatient]);
-
-  /* WUL-560 L6A: the disclosure owns focus and closes when its patient
-     context changes. The four existing actions keep their original handlers. */
-  useEffect(() => {
-    setIsActionsOpen(false);
-  }, [selected?.id]);
-
-  useLayoutEffect(() => {
-    if (!isActionsOpen) return;
-    const positionMenu = () => {
-      const trigger = actionsTriggerRef.current?.getBoundingClientRect();
-      const menu = actionsMenuRef.current;
-      if (!trigger || !menu) return;
-      const margin = 8;
-      const gap = 8;
-      const below = trigger.bottom + gap;
-      const above = trigger.top - gap - menu.offsetHeight;
-      const top = below + menu.offsetHeight <= innerHeight - margin
-        ? below
-        : above >= margin && above + menu.offsetHeight <= innerHeight - margin ? above : Math.max(margin, innerHeight - margin - menu.offsetHeight);
-      const left = Math.min(Math.max(margin, trigger.right - menu.offsetWidth), innerWidth - margin - menu.offsetWidth);
-      setActionsMenuPosition({ left, top });
-    };
-    positionMenu();
-    window.addEventListener('resize', positionMenu);
-    window.addEventListener('scroll', positionMenu, true);
-    return () => {
-      window.removeEventListener('resize', positionMenu);
-      window.removeEventListener('scroll', positionMenu, true);
-    };
-  }, [isActionsOpen]);
-
-  useEffect(() => {
-    if (!isActionsOpen) return;
-    const firstItem = actionsMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
-    window.requestAnimationFrame(() => firstItem?.focus());
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !actionsRef.current?.contains(event.target) && !actionsMenuRef.current?.contains(event.target)) {
-        setIsActionsOpen(false);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setIsActionsOpen(false);
-      window.requestAnimationFrame(() => actionsTriggerRef.current?.focus());
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isActionsOpen]);
-
-  const handleActionMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    const currentIndex = items.findIndex((item) => item === document.activeElement);
-    const lastIndex = items.length - 1;
-    let nextIndex: number | null = null;
-    if (event.key === 'ArrowDown') nextIndex = currentIndex >= lastIndex ? 0 : currentIndex + 1;
-    else if (event.key === 'ArrowUp') nextIndex = currentIndex <= 0 ? lastIndex : currentIndex - 1;
-    else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = lastIndex;
-    if (nextIndex === null) return;
-    event.preventDefault();
-    items[nextIndex]?.focus();
-  };
+    if (selected && selected.id !== selectedPatientId) onAlignPatient(selected.id);
+  }, [selected, selectedPatientId, onAlignPatient]);
 
   const overflowActions: Array<{ href?: string; icon: ReactNode; label: string; run?: () => void }> = selected ? [
     { label: 'Quadro', icon: <FileSearch size={14} aria-hidden="true" />, run: () => onOpenArea('scheda') },
@@ -235,7 +165,7 @@ function IncaricoArea({
     estimateSize: () => 40,
     overscan: 8,
   });
-  useEffect(() => { patientRowVirtualizer.measure(); }, [proposal, patientRowVirtualizer]);
+  useEffect(() => { patientRowVirtualizer.measure(); }, [patientRowVirtualizer]);
 
   /* il focus segue l'indice completo, non il sottoinsieme DOM prodotto
      dalla virtualizzazione. Dopo lo scroll attende il nuovo render e porta il
@@ -285,6 +215,20 @@ function IncaricoArea({
     if (index >= 0) focusRowAtIndex(index);
   }, [directoryReturn, patientStatus, visible, focusRowAtIndex]);
 
+  const searchKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+    event.preventDefault();
+    if (!visible.length && normalizedQuery && (event.key === 'ArrowUp' || (event.key === 'Enter' && event.shiftKey))) {
+      withoutIdRef.current?.click();
+      return;
+    }
+    if (event.key === 'Enter' && visible.length === 1) openRecord(visible[0]);
+    else if (event.key === 'Enter' && !visible.length) createRef.current?.focus();
+    else focusRowAtIndex(event.key === 'ArrowUp' ? visible.length - 1 : 0);
+  };
+
   const currentRowIndex = useCallback((target: EventTarget | null) => {
     const focusedRow = target instanceof HTMLElement
       ? target.closest<HTMLElement>('[data-patient-index]')
@@ -305,7 +249,7 @@ function IncaricoArea({
       pageSize: Math.max(1, Math.floor(viewportHeight / 40)),
     });
     if (index !== null) focusRowAtIndex(index);
-  }, [currentRowIndex, focusRowAtIndex, proposal, visible.length]);
+  }, [currentRowIndex, focusRowAtIndex, visible.length]);
 
   const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const navigationKeys: VirtualListNavigationKey[] = [
@@ -322,8 +266,7 @@ function IncaricoArea({
     if (!patient) return;
     event.preventDefault();
     onSelectPatient(patient.id);
-    if (isReview) onOpenArea('scheda');
-    else openRecord(patient);
+    openRecord(patient);
   };
 
   /* scorciatoie contestuali, disattivate nei campi editabili. */
@@ -357,26 +300,27 @@ function IncaricoArea({
     <div className={classNames(surface.page, patientStyles.directory)} data-record-page onClickCapture={event => {
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (selected && anchor?.getAttribute('href')?.startsWith(`/patients/${selected.id}/`)) rememberRow(selected.id);
-    }} data-patient-directory={proposal ? 'proposal' : undefined}>
-      <PageHeader title="Pazienti" actions={<Link prefetch={false} href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link>} />
+    }} data-patient-directory="proposal">
+      <PageHeader title="Pazienti" actions={<><PatientSheetMenu label="Importa" trigger={props => <button {...props} className="mf-button-secondary"><Import size={16} aria-hidden />Importa</button>}>
+        <Link prefetch={false} href="/patients/import" role="menuitem" tabIndex={-1} className="mf-popover-row">Elenco CSV</Link><Link prefetch={false} href="/patients/import/dossier" role="menuitem" tabIndex={-1} className="mf-popover-row">Documenti da cartella</Link>
+      </PatientSheetMenu><Link prefetch={false} href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link></>} />
       <div className={patientStyles.directoryToolbar} data-patient-directory-tools>
         <label className={classNames('mf-composite-field', patientStyles.patientSearchField)}>
           <Search size={16} aria-hidden="true" />
-          <input id="ricerca-pazienti" ref={attachSearchInput} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome, codice o diagnosi" aria-label="Cerca nella lista pazienti" />
-          <button type="button" className={classNames('mf-button-icon h-[44px]! min-h-[44px]! min-w-[44px]!', !query && 'invisible')} aria-label="Cancella la ricerca" title="Cancella la ricerca" aria-hidden={!query || undefined} tabIndex={query ? 0 : -1} onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}><X size={16} aria-hidden="true" /></button>
+          <input id="ricerca-pazienti" ref={attachSearchInput} onKeyDown={searchKey} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome, codice o diagnosi" aria-label="Cerca nella lista pazienti" />
+          <button type="button" className={classNames('mf-button-icon h-[44px]! min-h-[44px]! min-w-[44px]!', !query && 'invisible')} aria-label="Cancella la ricerca" data-tooltip="Cancella la ricerca" aria-hidden={!query || undefined} tabIndex={query ? 0 : -1} onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}><X size={16} aria-hidden="true" /></button>
         </label>
         <div className={classNames(surface.segmented, patientStyles.inboxScope)} role="group" aria-label="Stato elenco">
           <button type="button" aria-pressed={list === 'attivi'} onClick={() => setList('attivi')}>Attivi</button>
           <button type="button" aria-pressed={list === 'archivio'} onClick={() => setList('archivio')}>Archivio</button>
         </div>
-        {isReview ? <select className={patientStyles.scopeSelect} aria-label="Ambito pazienti" value={scope} onChange={event => setScope(event.target.value as InboxScope)}><option value="ambulatorio">Ambulatorio locale</option><option value="network">Rete locale</option><option value="tutti">Tutti gli ambulatori</option></select> : null}
       </div>
       <div className={patientStyles.inboxLayout}>
         <section className={classNames(surface.tray, patientStyles.worklistPanel)} data-record-tray="elenco" aria-label={list === 'attivi' ? 'Pazienti in carico' : 'Archivio pazienti'} data-testid="lume-worklist">
           <header className={patientStyles.worklistPanelHeader}>
             {patientStatus === 'ready' ? <span className={patientStyles.resultCount}>{visible.length} {visible.length === 1 ? 'risultato' : 'risultati'}</span> : null}
             <span className={patientStyles.listTools}>
-              <span className={patientStyles.keyboardHint}>↑ ↓ per scorrere · Invio per aprire</span>
+              <span className={patientStyles.keyboardHint}>↑ ↓ scorri · Invio apri · / cerca</span>
               {commandTrigger}
             </span>
           </header>
@@ -405,11 +349,14 @@ function IncaricoArea({
                 ) : null}
               </div>
             ) : visible.length === 0 ? (
-              <p className={patientStyles.listState} role="status">
-                {normalizedQuery
-                  ? `Nessun risultato per “${query.trim()}”. Modifica la ricerca o cambia ambito.`
-                  : 'Nessun paziente nell’ambito selezionato.'}
-              </p>
+              <div className={patientStyles.listState}>
+                {normalizedQuery ? <>
+                  <p role="status">Nessun paziente per “<PrivacyBlur>{query.trim()}</PrivacyBlur>”.</p>
+                  {otherCount > 0 && <button type="button" className="mf-button-secondary" onClick={() => setList(other)}>Mostra {otherCount} in {other === 'archivio' ? 'Archivio' : 'Attivi'}</button>}
+                  <Link ref={createRef} className="mf-button-primary" href="/patients/new?da=ricerca">Crea scheda</Link>
+                  <Link ref={withoutIdRef} className="mf-button-text" href="/patients/new?da=ricerca&senzaId=1">Senza identificativo</Link>
+                </> : <p role="status">Nessun paziente nell’elenco selezionato.</p>}
+              </div>
             ) : (
               <div
                 ref={patientListParentRef}
@@ -428,6 +375,9 @@ function IncaricoArea({
                 >
                   {patientRowVirtualizer.getVirtualItems().map((virtualRow) => {
                     const p = visible[virtualRow.index];
+                    if (!p) return null;
+                    const birth = effectiveBirthDatePrecision(p.raw) === 'exact' && p.raw.birthDate
+                      ? new Date(p.raw.birthDate).toLocaleDateString('it-IT') : p.raw.birthYear;
                     const isSelected = p.id === selected?.id;
                     const recordedDiagnoses = parseDiagnosisLabels(p.raw.diagnoses);
                     const diagnosisParts = recordedDiagnoses[0]?.split(' · ') ?? [];
@@ -453,8 +403,11 @@ function IncaricoArea({
                             patientStyles.patientRow,
                             isSelected && patientStyles.patientRowSelected,
                           )}
-                          onClick={() => { onSelectPatient(p.id); if (proposal && window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
-                          onDoubleClick={() => { if (!isReview) openRecord(p); }}
+                          onClick={event => {
+                            onSelectPatient(p.id);
+                            if (event.detail < 2 && ((event.target instanceof Element && event.target.closest('[data-open-record]')) || window.matchMedia('(max-width: 850px)').matches)) openRecord(p);
+                          }}
+                          onDoubleClick={event => { if (!(event.target instanceof Element && event.target.closest('[data-open-record]')) && !window.matchMedia('(max-width: 850px)').matches) openRecord(p); }}
                           role="option"
                           aria-selected={isSelected}
                           tabIndex={isSelected ? 0 : -1}
@@ -462,9 +415,13 @@ function IncaricoArea({
                           data-patient-id={p.id}
                           data-testid="lume-patient-row"
                         >
-                          <span className={patientStyles.recordIdentity} title={p.name}><strong>{p.name}</strong><span className="sr-only">{diagnosisDescription || 'Diagnosi non registrata'}</span></span>
-                          <span className={patientStyles.recordAge}>{p.ageLabel}</span>
-                          <span aria-hidden="true" className={patientStyles.recordDiagnosis} title={diagnosisDescription}>{diagnosisDescription || 'Diagnosi non registrata'}</span>
+                          <span className={patientStyles.recordIdentity}>
+                            <strong data-open-record="true"><PrivacyBlur>{p.name}</PrivacyBlur></strong>
+                            {(names.get(p.name) ?? 0) > 1 && birth && <PrivacyBlur className={patientStyles.homonymBirth}>{birth}</PrivacyBlur>}
+                            <PrivacyBlur className="sr-only">{diagnosisDescription || 'Diagnosi non registrata'}</PrivacyBlur>
+                          </span>
+                          <PrivacyBlur className={patientStyles.recordAge}>{p.ageLabel}</PrivacyBlur>
+                          <span aria-hidden="true" className={patientStyles.recordDiagnosis}>{diagnosisDescription ? <PrivacyBlur>{diagnosisDescription}</PrivacyBlur> : <span className={patientStyles.todoEmpty}>Diagnosi non registrata</span>}</span>
                           <span className={patientStyles.patientWhen} data-testid="lume-patient-when">{p.lastTouch}</span>
                           <WorklistTodo todos={todos} patientId={p.id} />
                         </button>
@@ -482,65 +439,35 @@ function IncaricoArea({
             className={classNames(surface.tray, patientStyles.caseLens)}
             key={selected.id}
             data-record-tray="anteprima"
-            aria-label={`Lente paziente: ${selected.name}`}
+            aria-label={isPrivacyMode ? 'Anteprima paziente' : `Anteprima paziente: ${selected.name}`}
             data-testid="lume-patient-lens"
           >
-            <h2 className={classNames(surface.zoneTitle, patientStyles.caseLensName)}>{selected.name}</h2>
+            <h2 className={classNames(surface.zoneTitle, patientStyles.caseLensName)}><PrivacyBlur>{selected.name}</PrivacyBlur></h2>
             <p className={patientStyles.caseLensAtoms} data-testid="lume-patient-atoms">
-              <span>{selected.ageLabel}</span>
+              <span><PrivacyBlur>{selected.ageLabel}</PrivacyBlur></span>
               <span aria-hidden="true">·</span>
               <span>aggiornato {selected.lastTouch}</span>
-              <span aria-hidden="true">·</span>
-              <span>{selected.pathway}</span>
             </p>
             <div className={classNames(patientStyles.caseLensActions, patientStyles.worklistLensActions)}>
-              <Link prefetch={false} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
+              <Link prefetch onNavigate={() => beginPatientOpening(selected.id)} href={selected.modulesHref} className={classNames(styles.ghostBtn, patientStyles.directoryAction)} data-lume-action="secondary">
                 <UserSquare2 size={14} aria-hidden="true" />
                 Apri scheda paziente
               </Link>
-              <div ref={actionsRef} className={patientStyles.caseLensActionOverflow}>
-                <button
-                  ref={actionsTriggerRef}
-                  type="button"
-                  className={patientStyles.caseLensOverflowTrigger}
-                  aria-label="Altre azioni paziente"
-                  aria-haspopup="menu"
-                  aria-expanded={isActionsOpen}
-                  aria-controls={isActionsOpen ? 'lume-patient-actions-menu' : undefined}
-                  data-lume-action="overflow"
-                  onClick={() => setIsActionsOpen((open) => !open)}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'ArrowDown') return;
-                    event.preventDefault();
-                    setIsActionsOpen(true);
-                  }}
-                >
+              <PatientSheetMenu key={selected.id} label="Azioni paziente" className={patientStyles.caseLensActionOverflow}
+                trigger={props => <button {...props} className={patientStyles.caseLensOverflowTrigger}
+                  aria-label="Altre azioni paziente" data-tooltip="Altre azioni paziente" data-lume-action="overflow">
                   <Ellipsis size={18} aria-hidden="true" />
-                </button>
-                {isActionsOpen ? createPortal(
-                  <div
-                    ref={actionsMenuRef}
-                    id="lume-patient-actions-menu"
-                    className={patientStyles.caseLensActionMenu}
-                    role="menu"
-                    aria-label="Azioni paziente"
-                    data-positioned={actionsMenuPosition ? 'true' : 'false'}
-                    style={actionsMenuPosition ?? undefined}
-                    onKeyDown={handleActionMenuKeyDown}
-                  >
-                    {overflowActions.map(({ href, icon, label, run }) => href ? (
-                      <Link prefetch={false} key={label} href={href} className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={() => setIsActionsOpen(false)}>
-                        {icon}{label}
-                      </Link>
-                    ) : (
-                      <button key={label} type="button" className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={() => { setIsActionsOpen(false); run?.(); }}>
-                        {icon}{label}
-                      </button>
-                    ))}
-                  </div>,
-                  document.body,
-                ) : null}
-              </div>
+                </button>}>
+                {overflowActions.map(({ href, icon, label, run }) => href ? (
+                  <Link prefetch={false} key={label} href={href} className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1}>
+                    {icon}{label}
+                  </Link>
+                ) : (
+                  <button key={label} type="button" className={patientStyles.caseLensMenuItem} role="menuitem" tabIndex={-1} onClick={run}>
+                    {icon}{label}
+                  </button>
+                ))}
+              </PatientSheetMenu>
             </div>
             <section className={surface.island} aria-labelledby="lente-quadro">
               <div className={surface.islandHeader}>
@@ -550,17 +477,17 @@ function IncaricoArea({
               </div>
               <ul
                 className={patientStyles.caseLensDiagnoses}
-                aria-label={`Diagnosi codificate di ${selected.name}`}
+                aria-label={isPrivacyMode ? 'Diagnosi codificate' : `Diagnosi codificate di ${selected.name}`}
                 data-lume-diagnosis-list="true"
               >
                 {selected.diagnoses.map((d) => (
                   <li key={d} className={patientStyles.patientDiagnosisPill}>
-                    <DiagnosisPill diagnosis={d} />
+                    <PrivacyBlur><DiagnosisPill diagnosis={d} /></PrivacyBlur>
                   </li>
                 ))}
               </ul>
-              {selected.summary ? <p className={patientStyles.caseLensSummary}>{selected.summary}</p> : null}
-              <p className={classNames('lume-code', patientStyles.caseLensCode)} data-testid="lume-patient-code">{selected.code}</p>
+              {selected.summary ? <p className={patientStyles.caseLensSummary}><PrivacyBlur>{selected.summary}</PrivacyBlur></p> : null}
+              <p className={classNames('lume-code', patientStyles.caseLensCode)} data-testid="lume-patient-code"><PrivacyBlur>{selected.code}</PrivacyBlur></p>
             </section>
             <section className={surface.island} aria-labelledby="lente-da-fare">
               <div className={surface.islandHeader}>

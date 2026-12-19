@@ -46,7 +46,8 @@ test('header actions are an accessible ordered menu with unchanged links and cal
  await page.keyboard.press('ArrowUp');await expect(menu.getByRole('menuitem').last()).toBeFocused();
  await page.keyboard.press('Home');await page.keyboard.press('ArrowDown');await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
  await page.keyboard.press('End');await expect(menu.getByRole('menuitem').last()).toBeFocused();
- for(const label of ['Modifica','Archivia'])await expect(menu.getByRole('menuitem',{name:label,exact:true})).toHaveAttribute('href','/patients/synthetic/edit');
+ await expect(menu.getByRole('menuitem',{name:'Modifica',exact:true})).toHaveAttribute('href','/patients/synthetic/edit');
+ await expect(menu.getByRole('menuitem',{name:'Archivia',exact:true})).toHaveAttribute('href','/patients/synthetic/edit#azioni');
  await page.keyboard.press('Escape');await expect(menu).toBeHidden();await expect(trigger).toBeFocused();
  for(const [label,call] of [['Report PDF','pdf'],['Esporta FHIR','export'],['Condividi FHIR','share'],['Accesso assistente','assistant'],['Gestisci checkup','checkup']]){
   await trigger.click();await menu.getByRole('menuitem',{name:label,exact:true}).click();await expect(menu).toBeHidden();

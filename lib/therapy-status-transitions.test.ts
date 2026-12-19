@@ -20,7 +20,7 @@ test.after(() => { sql.close(); dbServer.$client.close(); });
 
 const decision = JSON.parse(readFileSync(new URL('../docs/domain/clinical-status-transitions.json', import.meta.url), 'utf8')) as
     { therapy: Record<string, string[]> };
-const STATUSES = ['active', 'suspended', 'completed'] as const;
+const STATUSES = ['active', 'unverified', 'suspended', 'completed'] as const;
 const syntheticOperator = ['synthetic', 'therapy', 'operator', String(process.pid)].join('-');
 const session = { id: 'synthetic-session', userId: 'synthetic-user', username: syntheticOperator, role: 'admin' as const,
     authChannel: 'web' as const, createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
@@ -177,4 +177,35 @@ test('saved aliases follow their canonical status and existing rows are not rewr
     const legacy = seed('completed', null);
     assert.equal(update(legacy, { dosage: 'ENC:synthetic:changed', endDate: null }).status, 200);
     assert.deepEqual(row(legacy), { status: 'completed', version: 3, endDate: null });
+});
+
+test('una sospensione incerta torna in verifica senza attestare assunzione o fine', () => {
+    const id = seed('suspended');
+    assert.equal(update(id, { status: 'unverified' }).status, 200);
+    assert.deepEqual(row(id), { status: 'unverified', version: 3, endDate: null });
+    assert.equal(update(id, { status: 'active' }).status, 409);
+    assert.equal(auditCount(id), 1);
+    assert.equal(update(id, { status: 'active' }, 3).status, 200);
+    assert.equal(auditCount(id), 2);
+});
+
+test('solo la rettifica esplicita di una sospensione può rimuovere una data impropria', () => {
+    const id = seed('suspended');
+    const erase = { status: 'unverified', startDate: null };
+    assert.equal(update(id, erase).status, 400);
+    assert.equal(update(seed('active'), { ...erase, dosage: 'ENC:synthetic:note' }).status, 400);
+    assert.equal(update(id, { ...erase, dosage: 'ENC:synthetic:note' }).status, 200);
+    assert.deepEqual(sql.prepare('SELECT start_date, reported_on, report_source FROM therapies WHERE id=?').get(id),
+        { start_date: null, reported_on: null, report_source: null });
+    assert.equal(update(id, { status: 'active' }, 3).status, 400);
+    assert.equal(auditCount(id), 1);
+});
+
+test('né una modifica parziale né un passaggio intermedio eludono la verifica', () => {
+    const id = seed('suspended');
+    assert.equal(update(id, { status: 'unverified', startDate: null, dosage: 'ENC:synthetic:note' }).status, 200);
+    assert.equal(update(id, { endDate: moment }, 3).status, 400);
+    assert.equal(update(id, { status: 'suspended' }, 3).status, 200);
+    assert.equal(update(id, { status: 'active' }, 4).status, 400);
+    assert.equal(auditCount(id), 2);
 });

@@ -180,7 +180,7 @@ test('[E2E fixture] Smart Import exposes only the Fabric review preview and neve
   await expect(page.locator('#quadro [data-testid="fabric-preview-card"]')).toHaveCount(0);
   await expect(page.getByTestId('patient-proposals-summary')).toContainText('Nessuna proposta da rivedere');
   await openPatientSection(page, 'documenti');
-  await page.locator('#smart-import').getByRole('button', { name: 'Proposte', exact: true }).click();
+  await page.locator('#smart-import').getByRole('button', { name: /^Smart Import/ }).click();
 
   const card = page.getByTestId('fabric-preview-card');
   await expect(page.getByTestId('patient-proposals-summary')).toHaveCount(1);
@@ -202,13 +202,15 @@ test('[E2E fixture] Smart Import exposes only the Fabric review preview and neve
   await card.getByRole('checkbox').check();
   await card.getByRole('button', { name: 'Conferma e genera proposta' }).click();
 
-  await expect(card).toContainText('0 scritture · applicazione non consentita');
+  await expect(card).toContainText('La proposta non è stata inserita in scheda.');
   await expect(card).toContainText('Proposta sintetica da rivedere.');
   await expect(card).toContainText('1 diagnosi · 0 terapie · 0 prestazioni');
-  await expect(card).toContainText(`Modello usato: ${FIXTURE_MODEL.provider} · ${FIXTURE_MODEL.model}`);
+  await expect(card).toContainText(`Ollama · sul Mac · ${FIXTURE_MODEL.model}`);
   await card.getByText('Dettagli di verifica', { exact: true }).click();
   await expect(card.getByTestId('smart-import-fabric-disclosure'))
-    .toContainText(`${FIXTURE_MODEL.provider} · ${FIXTURE_MODEL.model} · local_process`);
+    .toContainText('Nessun dato inviato all’esterno');
+  await expect(card).toContainText('Riduzione del contesto → Verifica del formato');
+  await expect(card).not.toContainText(/local_process|context_minimization|Egress|fallback/u);
   expect(catalogReads()).toBeGreaterThanOrEqual(2); // Selection read plus pre-generation reread.
   expect(calls).toEqual({ context: 0, selectionGet: 1, selectionPost: 1, ingest: 1, preview: 1, legacyApply: 0 });
 });
@@ -362,7 +364,7 @@ test('Proposte combinate: un solo conteggio effettivo e due destinazioni senza r
     await expect(summary.getByRole('link', { name: 'Smart Import', exact: true })).toHaveCount(0);
     await openPatientSection(page, 'documenti');
     const smart = page.locator('#smart-import');
-    const smartToggle = smart.getByRole('button', { name: 'Proposte', exact: true });
+    const smartToggle = smart.getByRole('button', { name: /^Smart Import/ });
     await smartToggle.click();
     await expect(smartToggle).toHaveAttribute('aria-expanded', 'true');
     await smart.getByRole('button', { name: 'Cambia', exact: true }).click();

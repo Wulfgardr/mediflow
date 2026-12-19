@@ -1,4 +1,5 @@
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
+import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
 import { normalizeTherapyCreateInput, normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
 import { and, eq } from 'drizzle-orm';
@@ -52,7 +53,7 @@ export function agentConfirmationFiscalCode(patientId: string): string {
 }
 
 export class AgentApplicationDenied extends Error {
-    constructor(readonly status: 403 | 404 | 409) { super('AGENT_APPLICATION_DENIED'); }
+    constructor(readonly status: 403 | 404 | 409, readonly refusal?: Readonly<{ code: string; error: string; field: string }>) { super('AGENT_APPLICATION_DENIED'); }
 }
 function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', visitId: string): string[] {
     return [...new Set(dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.eventType, eventType),
@@ -106,6 +107,12 @@ function admitAgentItemFields(item: AgentApplication['items'][number]): void {
         : item.kind === 'service' ? rejectLockedFieldWrite('service_prescriptions', item.values)
         : item.kind === 'checkup' ? rejectLockedFieldWrite('checkups', item.values) : null;
     if (refused) throw new AgentApplicationDenied(409);
+}
+function admitAgentProfileItems(request: Request, patientId: string, items: readonly AgentApplication['items'][number][]): void {
+    for (const item of items) {
+        const refused = item.kind === 'diagnosis' || item.kind === 'exemption' ? rejectUnreadFieldWrite('patients', item.values, request, patientId) : null;
+        if (refused) throw new AgentApplicationDenied(409, refused.value);
+    }
 }
 function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number): number {
     const { request, session, audit, provenance } = write;
@@ -237,6 +244,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const patient = tx.select().from(patients).where(and(eq(patients.id, input.patientId), activePatients())).get();
         if (!patient || patient.isArchived) throw new AgentApplicationDenied(404);
         if (patient.version !== input.expectedVersion) throw new AgentApplicationDenied(409);
+        admitAgentProfileItems(request, input.patientId, input.items);
         let version = input.expectedVersion;
         const write = { request, session, patientId: input.patientId, audit, provenance };
         for (const item of input.items) {
@@ -317,6 +325,7 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
             const patient = tx.select().from(patients).where(and(eq(patients.id, input.patientId), activePatients())).get();
             if (!patient || patient.isArchived) throw new AgentApplicationDenied(404);
             if (patient.version !== input.expectedVersion) throw new AgentApplicationDenied(409);
+            admitAgentProfileItems(request, input.patientId, [input.item]);
             const audit: RequiredAuditContext = { actorType: 'user', actorRef: session.userId, sourceSurface: 'agent', archiveGeneration: generation,
                 agentProvenance: provenance, requestId: cassette.id, flags };
             let version = writeAgentItem(tx, { request, session, patientId: input.patientId, audit, provenance }, input.item, input.expectedVersion);

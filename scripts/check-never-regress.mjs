@@ -730,7 +730,7 @@ function runZeroKnowledgeChecks(runtimeFiles) {
     const localValidationChecks = [
         {
             file: 'app/api/proxy/ollama/chat/route.ts',
-            token: 'attestLocalOllamaModel(baseUrl, body?.model, req.signal)',
+            token: 'attestLocalOllamaModel(baseUrl, body?.model, req.signal, body?.options?.num_ctx)',
             message: 'Ollama chat proxy must attest the selected local model before forwarding',
         },
         {
@@ -740,7 +740,7 @@ function runZeroKnowledgeChecks(runtimeFiles) {
         },
         {
             file: 'app/api/proxy/ollama/generate/route.ts',
-            token: 'attestLocalOllamaModel(baseUrl, body?.model, req.signal)',
+            token: 'attestLocalOllamaModel(baseUrl, body?.model, req.signal, body?.options?.num_ctx)',
             message: 'Ollama generate proxy must attest the selected local model before forwarding',
         },
         {

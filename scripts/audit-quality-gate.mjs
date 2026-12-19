@@ -90,28 +90,10 @@ const REQUIRED_ROUTE_AUDIT = [
             ownerFile: 'lib/patient-delete-operation.ts', ownerName: 'deletePatientOperation',
             target: 'patient-delete.web', eventType: 'patient.deleted', deletionReason: 'web-delete', transactionalPatientDelete: true }],
     },
-    { route: 'app/api/v1/patients/route.ts', events: ['patient.created'], reason: 'native/shared patient creation must stay auditable' },
-    {
-        route: 'app/api/v1/patients/[id]/route.ts', events: ['patient.updated'], reason: 'native patient update requires one transactional audit owner',
-        writerContracts: [{ handler: 'PUT', serviceModule: '@/lib/patient-profile-service', serviceExport: 'updatePatientProfile',
-            profileFile: 'lib/patient-profile-service.ts', dispatchFile: 'lib/patient-profile-update-dispatch.ts', auditContextExport: 'auditContextFromRequest',
-            ownerFile: 'lib/patient-update-operation.ts', ownerName: 'updatePatientOperation',
-            target: 'patient-update.native', eventType: 'patient.updated', transactionalPatientUpdate: true }],
-    },
-    {
-        route: 'app/api/v1/patients/[id]/route.ts', events: ['patient.deleted'], reason: 'native patient delete requires one transactional audit owner',
-        writerContracts: [{ handler: 'DELETE', serviceModule: '@/lib/patient-delete-operation', serviceExport: 'deletePatientOperation',
-            ownerFile: 'lib/patient-delete-operation.ts', ownerName: 'deletePatientOperation',
-            target: 'patient-delete.native', eventType: 'patient.deleted', deletionReason: 'api-v1-delete', transactionalPatientDelete: true }],
-    },
     { route: 'app/api/entries/route.ts', events: ['entry.created'],
         writerContracts: [diaryAuditContract('POST', 'web', 'create')] },
     { route: 'app/api/entries/[id]/route.ts', events: ['entry.updated', 'entry.deleted'],
         writerContracts: [diaryAuditContract('PUT', 'web', 'update'), diaryAuditContract('DELETE', 'web', 'update')] },
-    { route: 'app/api/v1/patients/[id]/entries/route.ts', events: ['entry.created'],
-        writerContracts: [diaryAuditContract('POST', 'v1', 'create')] },
-    { route: 'app/api/v1/patients/[id]/entries/[entryId]/route.ts', events: ['entry.updated', 'entry.deleted'],
-        writerContracts: [diaryAuditContract('PUT', 'v1', 'update'), diaryAuditContract('DELETE', 'v1', 'update')] },
     { route: 'app/api/v1/network/patients/[id]/entries/route.ts', events: ['entry.created'],
         writerContracts: [diaryAuditContract('POST', 'network', 'create')] },
     { route: 'app/api/v1/network/patients/[id]/entries/[entryId]/route.ts', events: ['entry.updated', 'entry.deleted'],
@@ -120,10 +102,6 @@ const REQUIRED_ROUTE_AUDIT = [
         writerContracts: [therapyAuditContract('POST', 'web', 'create')] },
     { route: 'app/api/therapies/[id]/route.ts', events: ['therapy.updated', 'therapy.deleted'], reason: 'therapy update/delete require transactional audit',
         writerContracts: [therapyAuditContract('PUT', 'web', 'update'), therapyAuditContract('DELETE', 'web', 'update')] },
-    { route: 'app/api/v1/patients/[id]/therapies/route.ts', events: ['therapy.created'], reason: 'local therapy creation requires transactional audit',
-        writerContracts: [therapyAuditContract('POST', 'v1', 'create')] },
-    { route: 'app/api/v1/patients/[id]/therapies/[therapyId]/route.ts', events: ['therapy.updated', 'therapy.deleted'], reason: 'local therapy update/delete require transactional audit',
-        writerContracts: [therapyAuditContract('PUT', 'v1', 'update'), therapyAuditContract('DELETE', 'v1', 'update')] },
     { route: 'app/api/v1/network/patients/[id]/therapies/route.ts', events: ['therapy.created'], reason: 'paired therapy creation requires transactional audit',
         writerContracts: [therapyAuditContract('POST', 'network', 'create')] },
     { route: 'app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts', events: ['therapy.updated', 'therapy.deleted'], reason: 'paired therapy update requires transactional audit',
@@ -132,10 +110,6 @@ const REQUIRED_ROUTE_AUDIT = [
         writerContracts: [checkupAuditContract('POST', 'web', 'create')] },
     { route: 'app/api/checkups/[id]/route.ts', events: ['checkup.updated', 'checkup.deleted'],
         writerContracts: [checkupAuditContract('PUT', 'web', 'update'), checkupAuditContract('DELETE', 'web', 'update')] },
-    { route: 'app/api/v1/patients/[id]/checkups/route.ts', events: ['checkup.created'],
-        writerContracts: [checkupAuditContract('POST', 'v1', 'create')] },
-    { route: 'app/api/v1/patients/[id]/checkups/[checkupId]/route.ts', events: ['checkup.updated', 'checkup.deleted'],
-        writerContracts: [checkupAuditContract('PUT', 'v1', 'update'), checkupAuditContract('DELETE', 'v1', 'update')] },
     { route: 'app/api/v1/network/patients/[id]/checkups/route.ts', events: ['checkup.created'],
         writerContracts: [checkupAuditContract('POST', 'network', 'create')] },
     { route: 'app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts', events: ['checkup.updated', 'checkup.deleted'],
@@ -144,10 +118,6 @@ const REQUIRED_ROUTE_AUDIT = [
         writerContracts: [observationAuditContract('POST', 'web', 'create')] },
     { route: 'app/api/observations/[id]/route.ts', events: ['observation.updated', 'observation.deleted'],
         writerContracts: [observationAuditContract('PUT', 'web', 'update'), observationAuditContract('DELETE', 'web', 'update')] },
-    { route: 'app/api/v1/patients/[id]/observations/route.ts', events: ['observation.created'],
-        writerContracts: [observationAuditContract('POST', 'v1', 'create')] },
-    { route: 'app/api/v1/patients/[id]/observations/[observationId]/route.ts', events: ['observation.updated', 'observation.deleted'],
-        writerContracts: [observationAuditContract('PUT', 'v1', 'update'), observationAuditContract('DELETE', 'v1', 'update')] },
     { route: 'app/api/v1/network/patients/[id]/observations/route.ts', events: ['observation.created'],
         writerContracts: [observationAuditContract('POST', 'network', 'create')] },
     { route: 'app/api/v1/network/patients/[id]/observations/[observationId]/route.ts', events: ['observation.updated', 'observation.deleted'],
@@ -194,7 +164,6 @@ const REQUIRED_ROUTE_AUDIT = [
 
 const REQUIRED_EVENT_TYPES = new Set(REQUIRED_ROUTE_AUDIT.flatMap((entry) => entry.events));
 
-/* explicit eight-handler roster; no exemption for delegated diary writes. */
 function diaryAuditContract(handler, mode, operation) {
     return {
         handler, mode, operation, transactionalDiary: true,
@@ -215,7 +184,6 @@ function therapyAuditContract(handler, mode, operation) {
         bridgeFile: 'lib/network-therapy-write.ts', bridgeExport: `${operation}NetworkScopedTherapy`,
     };
 }
-/* eight ordinary observation handlers, without extending link or input authority. */
 function observationAuditContract(handler, mode, operation) {
     return {
         handler, mode, operation, transactionalObservation: true,
@@ -225,7 +193,6 @@ function observationAuditContract(handler, mode, operation) {
         bridgeFile: 'lib/network-observation-write.ts', bridgeExport: `${operation}NetworkScopedObservation`,
     };
 }
-/* eight ordinary checkup handlers, without transferring input or status policies. */
 function checkupAuditContract(handler, mode, operation) {
     return {
         handler, mode, operation, transactionalCheckup: true,
@@ -1478,7 +1445,7 @@ function validatePatientProfileDispatch(source) {
         author: 'Object.freeze({ kind: input.audit.actorType, ref: input.audit.actorRef, surface: input.audit.sourceSurface })',
         authorization: "Object.freeze({ kind: 'existing-host-admission', commitGuard: input.authorizeCommit ? 'paired-transaction' : 'archive-audit' })",
         scope: "Object.freeze(input.scopeAmbulatoryId === undefined ? { kind: 'local' } : { kind: 'ambulatory', ambulatoryId: input.scopeAmbulatoryId })",
-        confirmation: "'legacy-not-attested'", target: 'Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion })',
+        confirmation: "'legacy-not-attested'", target: 'Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion, ...(input.reconciliation === undefined ? {} : { reconciliation: JSON.stringify(input.reconciliation) }) })',
         payload: 'Object.freeze(payload)', normalizedAt: 'input.values.updatedAt!.toISOString()', setPrimaryAmbulatory: 'input.setPrimaryAmbulatory',
     };
     const props = object && exactPropertyAssignments(object, Object.keys(expected));
@@ -1504,7 +1471,7 @@ function validatePatientProfileDispatch(source) {
         operationId: 'command.operationId', contractVersion: 'command.contractVersion', patientId: 'command.target.patientId',
         expectedVersion: 'command.target.expectedVersion', values: 'values', setPrimaryAmbulatory: 'command.setPrimaryAmbulatory',
         scopeAmbulatoryId: "command.scope.kind === 'ambulatory' ? command.scope.ambulatoryId : undefined", authorizeCommit: 'authorizeCommit',
-        reviewedNotes: 'notesPermit ? { command, permit: notesPermit } : undefined', audit: 'audit',
+        reconciliation: 'command.target.reconciliation', reviewedNotes: 'notesPermit ? { command, permit: notesPermit } : undefined', audit: 'audit',
     };
     const writerProps = input && ts.isObjectLiteralExpression(input) ? exactPropertyAssignments(input, Object.keys(writerExpected)) : null;
     if (executor.parameters.length !== 4 || !call || call.questionDotToken || call.arguments.length !== 1
@@ -1561,7 +1528,7 @@ function validatePatientProfileAuditPort({ spec, routeSource, profileSource, dis
         problems.push('profile port must create one admitted execution then consume its one canonical dispatch outcome');
     } else {
         const input = unwrap(call.arguments[0]);
-        const names = ['patientId', 'expectedVersion', 'values', 'setPrimaryAmbulatory', 'scopeAmbulatoryId', 'authorizeCommit', 'audit'];
+        const names = ['patientId', 'reconciliation', 'expectedVersion', 'values', 'setPrimaryAmbulatory', 'scopeAmbulatoryId', 'authorizeCommit', 'audit'];
         const properties = ts.isObjectLiteralExpression(input) && input.properties.every((property) =>
             (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))
             && !ts.isComputedPropertyName(property.name)
@@ -1583,6 +1550,7 @@ function validatePatientProfileAuditPort({ spec, routeSource, profileSource, dis
         const guard = entry.body.statements.at(-5);
         const guardDeclaration = ts.isVariableStatement(guard) && guard.declarationList.declarations.length === 1 ? guard.declarationList.declarations[0] : null;
         if (!guardDeclaration || compact(guardDeclaration) !== 'authorizeCommit=context.prepareCommitGuard?awaitcontext.prepareCommitGuard():undefined'
+            || compact(properties?.get('reconciliation')?.initializer) !== 'context.scopeAmbulatoryId===undefined?body.reconciliation:undefined'
             || compact(properties?.get('authorizeCommit')) !== 'authorizeCommit'
             || compact(properties?.get('values')?.initializer) !== 'normalized.values'
             || compact(properties?.get('setPrimaryAmbulatory')?.initializer) !== "Object.prototype.hasOwnProperty.call(body,'ambulatoryId')"

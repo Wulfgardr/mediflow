@@ -159,7 +159,9 @@ export function useLiveQueryState<T, TDefault = undefined>(
             }
         };
 
-        void runQuery();
+        queueMicrotask(() => {
+            if (isCurrent()) void runQuery();
+        });
 
         return () => {
             cancelled = true;

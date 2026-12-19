@@ -1,15 +1,14 @@
 'use client';
 
 import { formatCountLabel } from '@/lib/format-count';
-import { differenceInYears } from 'date-fns';
+import { ageInYears } from '@/lib/calendar-format';
 import { Activity, AlertTriangle, BarChart3, Filter, ListChecks, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
 import { Disclosure } from '@/components/disclosure';
-import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { RangeInput } from '@/components/range-input';
-import { db } from '@/lib/db';
+import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
 import { buildAnalyticsStats, isAnalyticsPatient, normalizeAgeRange } from '@/lib/patient-analytics';
 import { useLiveQueryState } from '@/lib/live-query';
 import { subscribeClientAccountAuthority } from '@/lib/security/client-auth-api';
@@ -67,10 +66,7 @@ function SectionHeading({ icon: Icon, title }: { icon: LucideIcon; title: string
 }
 
 export default function AnalyticsPage() {
-    const { proposal } = useRuntimeTwinDesign();
-    const navItems = proposal
-        ? ANALYTICS_NAV_ITEMS.map(({ href, label }) => ({ href, label: href === '#domanda' ? 'Popolazione' : label }))
-        : ANALYTICS_NAV_ITEMS;
+    const navItems = ANALYTICS_NAV_ITEMS.map(({ href, label }) => ({ href, label: href === '#domanda' ? 'Popolazione' : label }));
     const snapshotVisibility = useRef({ valid: true });
     const [, invalidateVisibleSnapshot] = useState(0);
     useEffect(() => {
@@ -91,7 +87,7 @@ export default function AnalyticsPage() {
         };
     }, []);
     const patientRead = useLiveQueryState(
-        () => readCockpitRows(options => db.patients.filter(isAnalyticsPatient).toArray(options), snapshotVisibility.current),
+        () => readCockpitRows(async ({ signal }) => (await readWorkspacePatientDirectory(signal)).filter(isAnalyticsPatient), snapshotVisibility.current),
         [], undefined, ['patients', 'patients_to_ambulatories'],
     );
     const { refresh: refreshPatients } = patientRead;
@@ -144,7 +140,7 @@ export default function AnalyticsPage() {
 
     const normalizedAgeRange = normalizeAgeRange(ageRange);
     const stats = useMemo(
-        () => patients ? buildAnalyticsStats(patients, ageRange, differenceInYears) : null,
+        () => patients ? buildAnalyticsStats(patients, ageRange, ageInYears) : null,
         [patients, ageRange],
     );
 
@@ -236,6 +232,10 @@ export default function AnalyticsPage() {
                                 <dt>Con almeno una diagnosi registrata</dt>
                                 <dd><span className="lume-registro" data-lume-register-value="true">{stats.withDiagnoses}</span> {stats.withDiagnoses === 1 ? 'scheda' : 'schede'}</dd>
                             </div>
+                            {stats.withUnreadableDiagnoses > 0 ? <div className={styles.factRow}>
+                                <dt>Con diagnosi non leggibili in questa sessione</dt>
+                                <dd><span className="lume-registro" data-lume-register-value="true">{stats.withUnreadableDiagnoses}</span> {stats.withUnreadableDiagnoses === 1 ? 'scheda' : 'schede'}</dd>
+                            </div> : null}
                             <div className={styles.factRow}>
                                 <dt>Senza data di nascita, escluse dal filtro</dt>
                                 <dd><span className="lume-registro" data-lume-register-value="true">{stats.withoutBirthDate}</span> {stats.withoutBirthDate === 1 ? 'scheda' : 'schede'}</dd>
@@ -304,8 +304,8 @@ export default function AnalyticsPage() {
                                 <p className={styles.mutedNote}>Gli eventi importati e quelli di origine non attestata sono contati a parte.</p>
                             </div>
                             <label className={styles.compactField}>
-                                <span>{proposal ? 'Periodo' : 'Finestra audit'}</span>
-                                <select className={surface.field} aria-label={proposal ? 'Periodo audit' : 'Finestra audit'} value={auditDays} onChange={(event) => setAuditDays(Number(event.target.value))}>
+                                <span>{'Periodo'}</span>
+                                <select className={surface.field} aria-label={'Periodo audit'} value={auditDays} onChange={(event) => setAuditDays(Number(event.target.value))}>
                                     <option value={7}>Ultimi 7 giorni</option>
                                     <option value={30}>Ultimi 30 giorni</option>
                                     <option value={90}>Ultimi 90 giorni</option>

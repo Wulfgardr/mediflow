@@ -11,6 +11,7 @@ import {
     type DocumentSourceProvenanceAuditReport,
     type DocumentSourceProvenanceCategory,
 } from '../lib/domain/documents/document-source-provenance-audit';
+import { isRecord } from '../lib/is-record';
 
 type CliArgs = {
     input: string | null;
@@ -97,10 +98,6 @@ function parseArgs(argv: string[]): CliArgs {
     }
 
     return args;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function optionalBoolean(value: unknown, field: string): boolean | null | undefined {

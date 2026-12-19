@@ -10,7 +10,7 @@ import { eq } from 'drizzle-orm';
 import { dbServer } from '@/lib/db-server';
 import { users } from '@/lib/schema';
 import { requireLocalApiToken } from '@/lib/security/local-api-auth';
-import { archiveGenerationForSession, currentArchiveGeneration, sessionMatchesArchive } from './archive-session-generation';
+import { currentArchiveGeneration, sessionMatchesArchive } from './archive-session-generation';
 import type { ServerSessionProjectionOwner } from '@/lib/security/server-session-projection-owner';
 import { serverSessionProjectionOwnerRegistry } from '@/lib/security/server-session-projection-owner-production';
 import {
@@ -92,7 +92,7 @@ function isNativePromise(value: unknown): value is Promise<unknown> {
 
 function discardNativePromise(value: Promise<unknown>): void {
     try {
-        ReflectApply(PromiseThen, value, [() => undefined, () => undefined]);
+        void ReflectApply(PromiseThen, value, [() => undefined, () => undefined]);
     } catch {
         // The already-validated native Promise remains fail-closed if observation fails.
     }
@@ -317,12 +317,12 @@ export async function acquireAuthenticatedWebSessionProjectionOwner() {
     return (await acquireAuthenticatedWebSessionProjectionOwnerContext())?.owner ?? null;
 }
 
-function buildLocalApiSystemSession(generation = currentArchiveGeneration()): ServerSession {
+function buildLocalApiSystemSession(): ServerSession {
     const now = Date.now();
     return {
         id: 'local-api', userId: 'local-api', username: 'local-api', role: 'admin', authChannel: 'system',
         createdAt: now, expiresAt: now + 1000 * 60 * 60,
-        archiveGeneration: generation,
+        archiveGeneration: currentArchiveGeneration(),
     };
 }
 
@@ -331,15 +331,6 @@ export async function requireSessionOrLocalToken(request: Request): Promise<Serv
     if (session) return session;
     if (requireLocalApiToken(request)) return null;
     return buildLocalApiSystemSession();
-}
-
-export async function requireLocalApiActorSession(request: Request): Promise<ServerSession | null> {
-    if (requireLocalApiToken(request)) return null;
-    const generation = currentArchiveGeneration();
-    const session = await requireSession();
-    if (session) return { ...session, id: `native:${session.userId}`, authChannel: 'native',
-        archiveGeneration: archiveGenerationForSession(session) };
-    return buildLocalApiSystemSession(generation);
 }
 
 export function unauthorizedResponse() {

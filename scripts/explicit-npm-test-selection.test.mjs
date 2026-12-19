@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { load, JSON_SCHEMA } from 'js-yaml';
-import { collectShardedPlaywrightBinding, collectSyntheticPluginSelections, collectExplicitNpmNodeTests, collectExplicitNpmSelections, collectNpmScriptBinding, collectClaimsSelfTestSelection, collectGuardSelfTestSelections, GUARD_SELF_TEST_SUITES, EXPLICIT_NPM_SUITES } from './explicit-npm-test-selection.mjs';
+import { collectShardedPlaywrightBinding, collectWebCoreAggregate, WEB_CORE_JOBS, collectSyntheticPluginSelections, collectExplicitNpmNodeTests, collectExplicitNpmSelections, collectNpmScriptBinding, collectClaimsSelfTestSelection, collectGuardSelfTestSelections, GUARD_SELF_TEST_SUITES, EXPLICIT_NPM_SUITES } from './explicit-npm-test-selection.mjs';
 import { collectUnitTestFiles } from './unit-test-selection.mjs';
 import { checkTestSelection } from './check-test-selection.mjs';
 import { guardCall, guardManifest, guardScript, guardScriptBody } from './repository-guards.mjs';
@@ -36,7 +36,10 @@ test('Playwright CI requires complete shards and a fail-closed aggregate', t => 
     w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1]; },
     w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1, 2]; },
     w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1, 2, 3]; },
-    w => { w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').run = 'npm run test:e2e -- --shard=${{ matrix.shard }}/2'; },
+    w => { w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').env.MEDIFLOW_E2E_SHARD = '${{ matrix.shard }}/2'; },
+    w => { delete w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').env.MEDIFLOW_E2E_SHARD; },
+    w => { w.jobs['e2e-shard'].env.MEDIFLOW_E2E_SHARD = '1/4'; },
+    w => { w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').run = 'npm run test:e2e -- --shard=${{ matrix.shard }}/4'; },
     w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1, 2, 3, 3]; },
     w => { w.jobs['e2e-shard'].strategy['fail-fast'] = true; },
     w => { w.jobs['e2e-shard'].if = false; },
@@ -52,6 +55,36 @@ test('Playwright CI requires complete shards and a fail-closed aggregate', t => 
     const changed = structuredClone(original);
     mutate(changed); write(root, workflowPath, changed);
     assert.throws(() => collectShardedPlaywrightBinding(root));
+  }
+});
+
+test('Web Core aggregate fails unless every parallel job succeeds', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-web-core-aggregate-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const workflowPath = '.github/workflows/web-core.yml';
+  const original = load(fs.readFileSync(path.join(sourceRoot, workflowPath), 'utf8'));
+  write(root, workflowPath, original);
+  assert.deepEqual(collectWebCoreAggregate(root).jobs['web-core'].needs, [...WEB_CORE_JOBS]);
+  const gate = original.jobs['web-core'].steps[0];
+  const results = ['success', 'failure', 'cancelled', 'skipped', ''];
+  for (const staticResult of results) for (const unitResult of results) for (const runtimeResult of results) {
+    const run = spawnSync('bash', ['-e', '-c', gate.run], {
+      env: { ...process.env, STATIC_RESULT: staticResult, UNIT_RESULT: unitResult, RUNTIME_RESULT: runtimeResult } });
+    assert.equal(run.status === 0, [staticResult, unitResult, runtimeResult].every(result => result === 'success'));
+  }
+  for (const mutate of [
+    w => { delete w.jobs['web-core'].if; },
+    w => { w.jobs['web-core'].needs = ['web-core-static', 'web-core-unit']; },
+    w => { w.jobs['web-core'].steps[0].run = 'true'; },
+    w => { w.jobs['web-core'].steps[0].env.UNIT_RESULT = 'success'; },
+    w => { w.jobs['web-core']['continue-on-error'] = true; },
+    w => { delete w.jobs['web-core-runtime']; },
+    w => { w.jobs['web-core-unit'].if = false; },
+    w => { w.jobs['web-core-static']['continue-on-error'] = true; },
+  ]) {
+    const changed = structuredClone(original);
+    mutate(changed); write(root, workflowPath, changed);
+    assert.throws(() => collectWebCoreAggregate(root));
   }
 });
 
@@ -259,7 +292,10 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:lume-tokens': ['scripts/check-lume-tokens.test.mjs'],
     'npm:test:new-comments': ['scripts/check-new-comments.test.mjs'],
     'npm:test:use-effect-ratchet': ['scripts/use-effect-ratchet.test.mjs'],
+    'npm:test:size-ratchet': ['scripts/check-size-ratchet.test.mjs'],
     'npm:test:raw-error-message': ['scripts/check-raw-error-message.test.mjs'],
+    'npm:test:defect-registry': ['scripts/check-defect-registry.test.mjs'],
+    'npm:test:strict-ai-ratchet': ['scripts/check-strict-ai-ratchet.test.mjs'],
     'npm:test:button-system': ['scripts/check-button-system.test.mjs'],
     'npm:test:pairing-state-writers': ['scripts/check-pairing-state-writers.test.mjs'],
     'npm:test:test-fake-schema-ratchet': ['scripts/check-test-fake-schema-ratchet.test.mjs'],
@@ -279,7 +315,10 @@ test('required npm script bodies and CI bindings select the actual independent e
   assert.deepEqual(actual['npm:test:usage-dashboard'].binding.commands, ['test:usage-dashboard', 'check:usage-dashboard']);
   assert.deepEqual(actual['npm:test:new-comments'].binding.commands, ['test:new-comments', 'check:new-comments']);
   assert.deepEqual(actual['npm:test:use-effect-ratchet'].binding.commands, ['test:use-effect-ratchet', 'check:use-effect-ratchet']);
+  assert.deepEqual(actual['npm:test:size-ratchet'].binding.commands, ['test:size-ratchet', 'check:size-ratchet']);
   assert.deepEqual(actual['npm:test:raw-error-message'].binding.commands, ['test:raw-error-message', 'check:raw-error-message']);
+  assert.deepEqual(actual['npm:test:defect-registry'].binding.commands, ['test:defect-registry', 'check:defect-registry -- --base-ref origin/main']);
+  assert.deepEqual(actual['npm:test:strict-ai-ratchet'].binding.commands, ['test:strict-ai-ratchet', 'check:strict-ai-ratchet']);
   assert.deepEqual(actual['npm:test:button-system'].binding.commands, ['test:button-system', 'check:button-system']);
   assert.deepEqual(actual['npm:test:pairing-state-writers'].binding.commands, ['test:pairing-state-writers', 'check:pairing-state-writers']);
   assert.deepEqual(actual['npm:test:test-fake-schema-ratchet'].binding.commands, ['test:test-fake-schema-ratchet', 'check:test-fake-schema-ratchet']);

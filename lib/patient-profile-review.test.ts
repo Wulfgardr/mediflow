@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,10 +44,10 @@ let session: ReturnType<typeof issueSyntheticWebSessionContext>;
 let epoch = 0;
 let sequence = 0;
 
-function request(body: unknown, path = '/api/patient-profile/review', method = 'POST') {
+function request(body: unknown, path = '/api/patient-profile/review', method = 'POST', headers: Record<string, string> = {}) {
     return syntheticLoopbackRequest(new URL(path, 'http://127.0.0.1'), { method, headers: {
         'content-type': 'application/json', origin: 'http://127.0.0.1', 'sec-fetch-site': 'same-origin',
-        'x-mediflow-archive-generation': currentArchiveGeneration(),
+        'x-mediflow-archive-generation': currentArchiveGeneration(), ...headers,
     }, body: JSON.stringify(body) });
 }
 async function select(id = 'synthetic-patient-a') {
@@ -239,7 +240,8 @@ test('reviewed notes use the real writer once, return the same audit receipt and
     assert.equal((await commit({ ...confirmation(view), digest: '0'.repeat(64) })).status, 409);
     assert.equal(dbServer.select().from(auditEvents).all().length, count + 1);
 
-    const legacy = await ordinaryRoute.PUT(request({ version: 5, notes: null }), { params: Promise.resolve({ id: view.recipient.id }) });
+    const legacy = await ordinaryRoute.PUT(request({ version: 5, notes: null }, undefined, undefined,
+        { 'x-mediflow-read-proofs': createHash('sha256').update(notes).digest('hex') }), { params: Promise.resolve({ id: view.recipient.id }) });
     assert.equal(legacy.status, 200, await legacy.clone().text());
     assert.equal(dbServer.select().from(patients).where(eq(patients.id, view.recipient.id)).get()?.version, 6);
     assert.deepEqual(await (await commit({ kind: 'receipt', reference: view.reference, digest: view.digest })).json(), receipt);

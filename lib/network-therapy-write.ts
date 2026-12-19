@@ -113,7 +113,7 @@ export async function updateNetworkScopedTherapy(
     if (shape) return { status: 400, value: { error: shape.error } };
     const normalized = normalizeTherapyUpdateInput(body);
     if (!normalized.ok) return { status: 400, value: { error: normalized.error } };
-    return updateTherapyOperation({
+    return updateTherapyOperation({ request: context.request,
         authorizeCommit: await prepareNetworkPatientCommitGuard(context, NETWORK_THERAPY_WRITE_CAPABILITY),
         patientId: context.patientId, therapyId: context.therapyId,
         expectedVersion, values: normalized.values,

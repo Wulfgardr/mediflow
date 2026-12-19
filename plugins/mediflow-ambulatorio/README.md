@@ -16,9 +16,15 @@ codex plugin marketplace add .
 codex plugin add mediflow-ambulatorio@mediflow
 ```
 
-Il comando di configurazione accetta dopo l'origine una cartella PDF assoluta in sola lettura. Se omessa usa `~/Downloads`. Dopo la cartella puoi elencare i CF dei prescrittori, se noti da una fonte autorizzata. I CF configurati valgono per il filtro locale. In MediFlow imposta il CF del medico nel profilo per il controllo del browser. Il token viene scritto dal collegamento MCP dopo l'approvazione in MediFlow.
+Il comando di configurazione accetta dopo l'origine una cartella PDF assoluta in sola lettura. Se omessa usa `~/Downloads`. Dopo la cartella puoi elencare i CF dei prescrittori, se noti da una fonte autorizzata. I CF configurati valgono per il filtro locale. In MediFlow imposta il CF del medico nel profilo per il controllo del browser.
 
-Apri una nuova chat Codex da una cartella qualsiasi. Al primo uso abilita la skill Ambulatorio dalla lista delle skill o richiamala esplicitamente. Se necessario, autorizza il server del plugin secondo le impostazioni di Codex per la cartella. Con MediFlow aperto e sbloccato, crea in **Impostazioni → Agenti** un mandato per OpenAI che autorizzi il passaggio dei dati clinici al fornitore. Scrivi «Collega MediFlow» in Codex, confronta il codice, scegli «Rinnova allo sblocco» e approva con il PIN in MediFlow. Scrivi «Fatto» per completare la registrazione.
+## Collegamento a MediFlow
+
+In **Impostazioni → Agenti → Codex · Ambulatorio** apri **Cartella del kit**. Inserisci il percorso stampato da `configura` e scegli **Salva percorso**. Premi **Collega**, verifica a quale fornitore autorizzi il passaggio dei dati ed inserisci il PIN in MediFlow. Quando il kit è collegato puoi cambiare la cartella dei PDF ripetendo `configura` con lo stesso indirizzo di MediFlow. Per passare ad un’altra istanza usa prima **Scollega**.
+
+Apri una chat Codex ed abilita la skill Ambulatorio. Se Codex lo richiede, autorizza il server del plugin per la cartella in uso.
+
+Puoi anche registrare il plugin con un codice. In **Impostazioni → Agenti** crea un mandato per OpenAI che autorizzi il passaggio dei dati clinici al fornitore. Scrivi «Collega MediFlow» in Codex, confronta il codice, scegli «Rinnova allo sblocco» ed approva con il PIN in MediFlow. Scrivi «Fatto» nella chat per completare la registrazione.
 
 Dal successivo sblocco con PIN o passphrase, o con «Rinnova accesso» quando MediFlow recupera la chiave da un’altra scheda, il plugin ritira da solo il mandato di 24 ore quando gli serve. Per revocare la registrazione o vedere l’ultimo rinnovo apri **Impostazioni → Agenti**.
 
@@ -28,7 +34,7 @@ Per ogni visita apri una chat e detta «Visita…». Il plugin chiede conferma s
 
 La configurazione, le credenziali e l'archivio delle visite del plugin risiedono in `~/.mediflow-ambulatorio`, con directory 0700 e file clinici e credenziali 0600. L'archivio locale del plugin conserva dettati, PDF e versioni del Dossier in chiaro con quei permessi. La cassetta MediFlow riceve buste cifrate. I testi clinici della chat e dei PDF accettati possono passare al servizio Codex autorizzato dal mandato.
 
-La finestra temporale seleziona i candidati. Il filtro ammette un solo CF paziente, esclude i CF dei prescrittori riconosciuti e gli hash già assegnati nella giornata. Un candidato ricavato dai PDF richiede conferma. Il Dossier verifica hash, identità e citazioni sui PDF originali. Per i fatti dettati conserva il contesto nella trascrizione integrale e in un PDF separato dalla nota SOAP. Le nuove citazioni devono essere rintracciabili anche in quel PDF. Il deposito blocca la versione verificata. Un retry riusa l'identificativo e le buste salvate.
+La finestra temporale seleziona i candidati. Il filtro ammette un solo CF paziente, esclude i CF dei prescrittori riconosciuti e gli hash già assegnati nella giornata. Un candidato ricavato dai PDF richiede conferma. Il Dossier verifica hash, identità e citazioni sui PDF originali. Per i fatti dettati conserva il contesto nella trascrizione integrale e in un PDF separato dalla nota SOAP. Le nuove citazioni devono essere rintracciabili anche in quel PDF. Il deposito blocca la versione verificata. Se cambiano i referti prima del primo deposito, il plugin chiede di rileggerli e di preparare di nuovo il Dossier. Dopo un’interruzione si riparte dalla stessa visita e dalle buste salvate. Se nel frattempo è cambiato il mandato, il plugin può cifrare di nuovo gli stessi contenuti solo per una visita non ancora aperta in MediFlow. Per una visita già aperta con il mandato precedente, verifica lo stato in MediFlow prima di procedere.
 
 Il plugin porta dal kit Python solo il riconoscimento del dettato, la selezione dei PDF e la generazione della nota. Questa scelta conserva i controlli già esercitati nel kit e rende installabile la visita da una chat qualsiasi. Il server TypeScript chiama il client agenti condiviso per il collegamento e il deposito. La verifica usa il parser MediFlow della checkout configurata. Il kit originale, il suo progetto Codex e il suo file di deposito restano fuori da questo percorso.
 

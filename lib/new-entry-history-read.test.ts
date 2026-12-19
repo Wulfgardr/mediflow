@@ -25,7 +25,9 @@ function entryListReads(path: string) {
 }
 
 test('the sheet diary under the entry surface explicitly rejects unavailable authenticated lists', () => {
-    const diary = entryListReads('../app/patients/[id]/modules/page.tsx');
+    const sheet = readFileSync(new URL('../app/patients/[id]/modules/page.tsx', import.meta.url), 'utf8');
+    assert.ok(sheet.includes("readPatientSection(id, 'diary')"));
+    const diary = entryListReads('./patient-opening.ts');
     assert.deepEqual(diary, [{ query: 'db.entries.query({ patientId: id, includeDeleted: true })', rejects: true }]);
 });
 

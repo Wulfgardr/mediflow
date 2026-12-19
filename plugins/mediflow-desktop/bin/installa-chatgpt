@@ -1,0 +1,22 @@
+#!/bin/sh
+set -u
+finish_installer() {
+    printf '%s\n' "$2"
+    if [ -t 0 ]; then
+        printf '%s\n' 'Premi Invio per chiudere.'
+        IFS= read -r answer || :
+    fi
+    exit "$1"
+}
+cd -P "${0%/*}" || exit 1
+cli=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
+[ -x "$cli" ] || finish_installer 1 'Non trovo Codex in ChatGPT. Verifica che ChatGPT sia in Applicazioni e che includa Codex.'
+[ -f ./codex/.agents/plugins/marketplace.json ] || finish_installer 1 'Manca la cartella codex. Apri questa guida dal pacchetto completo di MediFlow.'
+printf '%s\n' 'Aggiungi il plugin MediFlow a Codex in ChatGPT su questo Mac.' 'Il collegamento alla cartella clinica richiede un passaggio separato.' 'Per installare digita 1 e premi Invio. Per annullare premi solo Invio.'
+IFS= read -r answer && [ "$answer" = 1 ] || finish_installer 0 'Installazione annullata.'
+printf '%s\n' 'Installazione in corso…'
+"$cli" plugin marketplace add "$PWD/codex" >/dev/null 2>&1 ||
+    finish_installer 1 'Non riesco ad aggiungere la cartella del plugin. Se hai già installato MediFlow, verifica quale pacchetto usi in Codex.'
+"$cli" plugin add mediflow-desktop@mediflow-desktop-local >/dev/null 2>&1 ||
+    finish_installer 1 'Cartella aggiunta. Installazione del plugin non completata. Riprova aprendo questa guida.'
+finish_installer 0 'Plugin installato. In MediFlow apri Impostazioni → Assistenti collegati, scegli Codex in ChatGPT e segui le istruzioni.'

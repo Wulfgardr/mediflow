@@ -15,7 +15,7 @@ const exemption = z.object({
     id, kind: z.literal('exemption'), code, description: label, catalogUpdatedAt: date.nullable(), startDate: z.string().date(),
 }).strict();
 const therapy = z.object({
-    id, kind: z.literal('therapy'), aic: code, drugName: label, catalogVersion: label, catalogSha256: z.string().regex(/^[a-f0-9]{64}$/u), dosage: label, motivation: sealed.optional(),
+    id, kind: z.literal('therapy'), reported: z.boolean().optional(), aic: code, drugName: label, catalogVersion: label, catalogSha256: z.string().regex(/^[a-f0-9]{64}$/u), dosage: label, motivation: sealed.optional(),
 }).strict();
 const prosthetic = z.object({
     id, kind: z.literal('prosthetic'), selection: catalogSelectionSchema, catalogDescription: label,

@@ -2,11 +2,11 @@ import { getLockedFields, isEncryptedFieldValue, isLockedDataPlaceholder } from 
 
 export type Status = 'active' | 'suspended' | 'completed';
 export type StatusTherapy = {
-    id: string; patientId: string; version?: number; drugName: string; dosage: string; status: Status;
+    id: string; patientId: string; version?: number; drugName: string; dosage: string; status: Status | 'unverified';
 };
 export type StatusConfirmation<T> = {
     original: T;
-    target: Status;
+    target?: Status;
     patientLabel: string;
     phase: 'confirm' | 'writing' | 'reading' | 'conflict' | 'rejected' | 'uncertain' | 'reviewed' | 'registered';
     current?: T;
@@ -170,7 +170,7 @@ export function createTherapyStatusConfirmation<T extends StatusTherapy>(ports: 
             publish({ phase: 'unavailable', reason: 'therapy', patientLabel, newAttemptNotSent: false });
             return;
         }
-        publish({ original: { ...item, version: command.version }, target: item.status, patientLabel,
+        publish({ original: { ...item, version: command.version }, patientLabel,
             phase: command.outcome === 'rejected' ? 'rejected' : 'uncertain', conflict: false, recovered: true, command });
     }
     return {
@@ -233,6 +233,8 @@ export function createTherapyStatusConfirmation<T extends StatusTherapy>(ports: 
         async confirm() {
             if (!state || state.phase !== 'confirm' || !live || !ports.isCurrent()) return;
             const context = state;
+            const target = context.target;
+            if (!target) return;
             const signal = reviewedSignal;
             if (!signal || signal.aborted) { publish(null); return; }
             const command: PendingStatusWrite = { id: crypto.randomUUID(), therapyId: context.original.id,
@@ -267,7 +269,7 @@ export function createTherapyStatusConfirmation<T extends StatusTherapy>(ports: 
                 await Promise.race([
                     (async () => {
                         try {
-                            const result = await ports.write(context.original, context.target, request.signal);
+                            const result = await ports.write(context.original, target, request.signal);
                             await ports.journal.settle({ ...command, outcome: 'accepted' });
                             return result;
                         } catch (error) {

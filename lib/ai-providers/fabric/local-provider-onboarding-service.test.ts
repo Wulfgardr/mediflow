@@ -66,7 +66,7 @@ test('ordinary authenticated operator explicitly admits once with receipt/versio
     assert.equal(admitted.inference, 'not_run'); assert.equal(admitted.qualification, 'not_assessed');
     assert.deepEqual(fs.readFileSync(path.join(f.root, 'medical.db')), before);
     assert.deepEqual(await f.service.activate(admitted.revision), admitted); assert.equal(f.calls(), 2);
-    const functions = buildFunctionStatus({ platform: 'darwin', enabled: { patient_insight: true, smart_import: false, document_synthesis: false, treatment_reasoning: false },
+    const functions = buildFunctionStatus({ platform: 'darwin', enabled: { patient_insight: true, smart_import: false, document_synthesis: false },
         ollamaLifecycle: admitted.state, clinicalBinding: { state: 'configured', model: admitted.model }, who: 'disabled' }, new Date().toISOString());
     assert.equal(functions.functions.find(row => row.id === 'patient_insight')?.state, 'unverified');
     assert.equal(functions.functions.find(row => row.id === 'smart_import')?.state, 'off');

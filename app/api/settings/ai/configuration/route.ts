@@ -11,11 +11,11 @@ import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request'
 import { auditContextFromRequest, requestIdFromRequest, withAuditContextMetadata, writeAuditEventInTransaction } from '@/lib/security/audit';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
 import { evaluateSettingsWrite } from '@/lib/security/settings-write-policy';
+import { isRecord } from '@/lib/is-record';
 
 export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'no-store' };
-const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-const exactSettings = (value: unknown): value is Record<string, unknown> => record(value)
+const exactSettings = (value: unknown): value is Record<string, unknown> => isRecord(value)
     && Object.keys(value).length === AI_CONFIGURATION_KEYS.length && AI_CONFIGURATION_KEYS.every(key => Object.hasOwn(value, key));
 
 export async function PUT(request: Request) {
@@ -31,7 +31,7 @@ export async function PUT(request: Request) {
         const parsed = await readBoundedJsonBody(request, 65_536, 'request-json', { signal: request.signal, deadline: Infinity });
         if (!parsed.ok) return NextResponse.json({ code: 'input_invalid' }, { status: parsed.status, headers: NO_STORE });
         const body = parsed.value;
-        if (!record(body) || Object.keys(body).length !== 2 || !exactSettings(body.expectedValues) || !exactSettings(body.values)) {
+        if (!isRecord(body) || Object.keys(body).length !== 2 || !exactSettings(body.expectedValues) || !exactSettings(body.values)) {
             return NextResponse.json({ code: 'input_invalid' }, { status: 400, headers: NO_STORE });
         }
         const { expectedValues, values } = body;

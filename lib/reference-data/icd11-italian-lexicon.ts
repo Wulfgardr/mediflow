@@ -1,4 +1,3 @@
-export const ICD11_ITALIAN_LEXICON_VERSION = '2026-12-02.1';
 export const ICD11_ITALIAN_LEXICON_RELEASE = '2026-01';
 
 type ItalianLexiconEntry = readonly [code: string, mmsEntity: string, label: string, ...aliases: string[]];

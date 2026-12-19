@@ -49,9 +49,9 @@ function mountPage(view: View, voiceState: unknown = null) {
             '@/lib/function-models/browser': { createPreferencesClient: () => client },
             '@/lib/hooks/effects/use-intelligence-readings': {
                 usePreferencesRead: () => {},
-                useIntelligenceReadings: () => ({ kind: 'ready', readAt: NOW,
-                    fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: {} } },
-                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: 'disconnected' } }),
+                useIntelligenceReadings: () => ({ loading: false, fabricPending: false, readAt: NOW,
+                    fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: { observations: [] } } },
+                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: [] } }),
             },
             '@/lib/hooks/effects/use-local-voice-model-install': { useLocalVoiceModelInstall: () => ({ state: voiceState, busy: false, command: () => Promise.resolve() }) },
             '@/lib/hooks/use-hash-target': { useHashTarget: () => false },
@@ -107,4 +107,12 @@ test('l’ancora della dettatura aspetta lo stato del modello e scorre quando la
     const readyTree = ready.render();
     assert.deepEqual(ready.arrivals, [{ id: settingsNavigation.DICTATION_ANCHOR, ready: true }]);
     assert.equal(flatten(readyTree).some(node => node.props.id === settingsNavigation.DICTATION_ANCHOR), true);
+});
+
+test('la ricerca della voce raggiunge anche la postazione senza installatore', () => {
+    const unavailable = mountPage(read, { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' });
+    const tree = flatten(unavailable.render());
+    assert.ok(tree.some(node => node.props.id === settingsNavigation.DICTATION_ANCHOR));
+    assert.deepEqual(unavailable.arrivals, [{ id: settingsNavigation.DICTATION_ANCHOR, ready: true }]);
+    assert.ok(tree.some(node => node.props.href === '/patients/new#registrazione'));
 });

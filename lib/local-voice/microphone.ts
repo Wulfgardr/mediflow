@@ -12,7 +12,7 @@ export type OpenMicrophone = {
 };
 
 /** Opens the page microphone and hands 16 kHz mono PCM s16le blocks to `onBlock`; nothing is kept after the hand-off. */
-export async function openMicrophone(onBlock: (pcm: Uint8Array) => void): Promise<OpenMicrophone> {
+export async function openMicrophone(onBlock: (pcm: Uint8Array) => void, onEnded?: () => void): Promise<OpenMicrophone> {
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') throw new MicrophoneUnavailable('unsupported');
     const context = new AudioContext();
     const running = context.resume();
@@ -41,6 +41,12 @@ export async function openMicrophone(onBlock: (pcm: Uint8Array) => void): Promis
     source.connect(capture);
     await running;
     let closed = false;
+    const tracks = stream.getAudioTracks();
+    const listening = new AbortController();
+    const ended = () => { listening.abort(); onEnded?.(); };
+    tracks.forEach((track) => track.addEventListener('ended', ended, { signal: listening.signal }));
+    navigator.mediaDevices.addEventListener('devicechange', () => void navigator.mediaDevices.enumerateDevices()
+        .then((devices) => tracks.every((track) => devices.some((device) => device.groupId === track.getSettings().groupId)) || ended()), { signal: listening.signal });
     return {
         flush: () => closed ? Promise.resolve() : new Promise<void>((resolve) => {
             flushed = resolve;
@@ -49,6 +55,7 @@ export async function openMicrophone(onBlock: (pcm: Uint8Array) => void): Promis
         async close() {
             if (closed) return;
             closed = true;
+            listening.abort();
             flushed?.();
             flushed = null;
             stream.getTracks().forEach((track) => track.stop());

@@ -44,6 +44,7 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
     }
     if (review.birthDate && !birthDateMatchesTaxCode(taxCode, review.birthDate)) return 'Controlla la data di nascita nei PDF.';
     if (!identity.firstName.trim() || !identity.lastName.trim()) return 'Inserisci nome e cognome per creare la scheda.';
+    return undefined;
 }
 
 export const AGENT_THERAPY_STATUSES = ['active', 'suspended', 'completed'] as const;
@@ -254,6 +255,7 @@ export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgen
             || suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}) === null;
     })) return 'Decidi prima le voci segnate.';
     if (retained.some(item => !pendingDrafts[item.id] && desktopProposalOrigin(review, item)?.basis === 'model')) return MODEL_HYPOTHESIS_NEEDS_DECISION;
+    return undefined;
 }
 
 export function agentVisitAwaitsReview(review: AgentVisitReview, identity?: AgentPatientIdentity, drafts: DraftAgentVisitDecisions = {},

@@ -97,9 +97,6 @@ struct PairedPatientTherapiesSection: View {
                     onCancel: nil,
                     onSubmit: { Task { await model.createTherapyForSelectedPatient() } }
                 )
-                Text("Solo campi non-IA. Nessuna prescrizione SISS nativa o coda offline.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -370,8 +367,12 @@ struct PairedPatientTherapiesSection: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("\(primaryIdentifier)-status")
-                    DatePicker("Inizio", selection: startDate, displayedComponents: .date)
-                        .accessibilityIdentifier("\(primaryIdentifier)-start-date")
+                    if model.isEditingTherapy && !model.editTherapyHasStart {
+                        Button("Indica la data di inizio") { model.editTherapyHasStart = true }
+                    } else {
+                        DatePicker("Inizio", selection: startDate, displayedComponents: .date)
+                            .accessibilityIdentifier("\(primaryIdentifier)-start-date")
+                    }
                     Toggle("Fine terapia", isOn: hasEndDate)
                         .accessibilityIdentifier("\(primaryIdentifier)-has-end-date")
                     if hasEndDate.wrappedValue {

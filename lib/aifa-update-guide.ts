@@ -2,6 +2,7 @@ import { AifaCatalogChangedBeforeClear, AifaReductionConfirmationRequired } from
 /* UI-only operation lifetime; no authority, writer or HTTP contract is minted here. */
 import type { AifaCatalogClientStatus, AifaClearClientResult, AifaImportClientResult } from './aifa-importer';
 import type { AifaCatalogManifestInput } from './aifa-catalog';
+import { isRecord } from './is-record';
 
 export type AifaGuidePhase = 'idle' | 'updating' | 'cancelling' | 'verifying'
     | 'confirming-import' | 'importing' | 'confirming-clear' | 'clearing';
@@ -23,8 +24,6 @@ type Ports = {
     clear: (expectedSnapshot: string) => Promise<AifaClearClientResult>;
 };
 type Confirm = () => Promise<boolean>;
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value);
 const nonnegativeInteger = (value: unknown): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 

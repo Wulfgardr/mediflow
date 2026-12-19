@@ -18,7 +18,7 @@ struct PairedDiaryDeleteSheet: View {
                         .accessibilityIdentifier("entry-delete-reason-field")
                 }
                 Section {
-                    Text("La voce resta nello storico come eliminata. Nessun hard delete viene eseguito dal client paired.")
+                    Text("La voce resta nello storico come eliminata.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

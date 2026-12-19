@@ -32,7 +32,7 @@ struct PairedPatientCSVImportSheet: View {
                             Text(PatientCSV.headers.joined(separator: ";"))
                                 .font(.caption.monospaced()).textSelection(.enabled)
                             Text("Nome, cognome e codice fiscale sono obbligatori. Data di nascita facoltativa nel formato YYYY-MM-DD; indirizzo e telefono facoltativi. I campi tra virgolette possono contenere il separatore; solo l’indirizzo può contenere righe a capo.")
-                            Text("Le righe vengono salvate una alla volta. Le schede confermate rimangono presenti anche dopo un’interruzione. Il file viene letto sul dispositivo; i campi protetti vengono cifrati prima dell’invio all’home-base.")
+                            Text("Le righe vengono salvate una alla volta. Le schede confermate rimangono presenti anche dopo un’interruzione. Il file viene letto sul dispositivo; i campi protetti vengono cifrati prima dell’invio al computer.")
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }

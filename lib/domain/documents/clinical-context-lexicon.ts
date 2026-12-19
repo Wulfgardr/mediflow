@@ -15,6 +15,7 @@ export function clinicalTokens(text: string): Array<{ text: string; start: numbe
 function expandedAbbreviation(word: string, text: string, end: number): string | undefined {
     if (word === 'sosp' && /^\.[ \t]*dal\b/iu.test(text.slice(end))) return 'sospesa';
     if (word === 'neg' && /^\.[ \t]*per\b/iu.test(text.slice(end))) return 'negativa';
+    return undefined;
 }
 
 function cueTokens(text: string) {

@@ -322,7 +322,7 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         });
         const rejected = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates/incoming')
             && response.request().method() === 'POST' && response.request().postDataJSON().visitId === concurrentId);
-        await page.getByRole('button', { name: 'Applica tutte le visite senza dubbi', exact: true }).click();
+        await page.getByRole('button', { name: 'Applica le 3 visite pronte', exact: true }).click();
         expect((await rejected).status()).toBe(409);
         const rejection = 'La visita non è stata applicata. Rileggi la cassetta.';
         const applicationError = concurrentVisit.getByRole('alert').filter({ hasText: rejection });

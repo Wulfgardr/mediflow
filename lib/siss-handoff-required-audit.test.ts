@@ -1,3 +1,4 @@
+import { storedReadProofs } from './test-fixtures/read-proofs';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 // Real SISS handlers, synthetic SQLite and an authenticated session seam.
 import assert from 'node:assert/strict';
@@ -75,7 +76,8 @@ function snapshot() {
 function invoke(method: 'POST' | 'PUT' | 'DELETE', raw?: string, id = 'synthetic-handoff') {
     const request = new Request('http://localhost/api/siss-handoffs', { method,
         headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', 'authorization': 'Bearer c05-siss-synthetic-token',
-            'x-request-id': 'synthetic-siss-request' }, ...(raw === undefined ? {} : { body: raw }) });
+            'x-request-id': 'synthetic-siss-request', 'x-mediflow-read-proofs': storedReadProofs(join(dataDir, 'medical.db'), 'siss_handoff_events') },
+        ...(raw === undefined ? {} : { body: raw }) });
     return method === 'POST' ? createRoute.POST(request) : itemRoute[method](request, { params: Promise.resolve({ id }) });
 }
 const precondition = { patientId: 'synthetic-patient', version: 1 };
@@ -132,6 +134,19 @@ test('POST duplicate ID and absent/deleted patients have no effects', async () =
         assert.equal(response.status, 404);
         assert.deepEqual(snapshot(), before);
     }
+});
+
+test('POST labels known actions from the catalog and audits unknown ones as action:other', async () => {
+    const lastAuditMetadata = () => String(sql.prepare('SELECT redacted_metadata FROM audit_events ORDER BY rowid DESC LIMIT 1').pluck().get());
+    const moduleLabel = (id: string) => sql.prepare('SELECT module_label FROM siss_handoff_events WHERE id=?').pluck().get(id);
+    reset();
+    assert.equal((await invoke('POST', JSON.stringify({ id: 'known-action', patientId: 'synthetic-patient', action: 'sgdt.lookup' }))).status, 201);
+    assert.equal(moduleLabel('known-action'), 'SGDT Territorio');
+    assert.match(lastAuditMetadata(), /"action:sgdt\.lookup"/);
+    assert.equal((await invoke('POST', JSON.stringify({ id: 'legacy-action', patientId: 'synthetic-patient', action: 'gaia.legacy' }))).status, 201);
+    assert.equal(moduleLabel('legacy-action'), 'gaia.legacy');
+    assert.match(lastAuditMetadata(), /"action:other"/);
+    assert.doesNotMatch(lastAuditMetadata(), /gaia\.legacy/);
 });
 
 test('PUT/DELETE missing handoff have no effects', async () => {

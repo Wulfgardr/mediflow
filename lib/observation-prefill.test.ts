@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     applyObservationPrefill,
-    removeServicePrescriptionItemLink,
     type ObservationPrefill,
 } from './observation-prefill.ts';
 
@@ -38,11 +37,4 @@ test('applies an unmapped service result prefill by clearing parameter fields wh
     assert.equal(result.unitCode, '');
     assert.equal(result.servicePrescriptionItemId, 'item-1');
     assert.deepEqual(result.servicePrescriptionItem, linkedPrefill.servicePrescriptionItem);
-});
-
-test('removes a service result link before save', () => {
-    const result = removeServicePrescriptionItemLink(linkedPrefill);
-
-    assert.equal(result.servicePrescriptionItemId, undefined);
-    assert.equal(result.servicePrescriptionItem, undefined);
 });

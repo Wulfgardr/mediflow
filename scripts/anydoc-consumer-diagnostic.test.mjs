@@ -31,7 +31,8 @@ function fixture({ correlated = false, archiveTransport = false } = {}) {
   });
   if (archiveTransport) {
     const transport = fs.readFileSync(new URL('../lib/security/client-auth-api.ts', import.meta.url), 'utf8')
-      .replace("'./web-session-proof-header'", "'../lib/security/web-session-proof-header.ts'");
+      .replace("'./web-session-proof-header'", "'../lib/security/web-session-proof-header.ts'")
+      .replace("'../read-proof-ledger'", "'../lib/read-proof-ledger.ts'");
     vm.runInContext('window = globalThis', context);
     vm.runInContext(ts.transpileModule(transport, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, context);
     context.exports.observeArchiveGeneration('11111111-1111-4111-8111-111111111111');

@@ -1,4 +1,5 @@
 import { formatCountLabel } from '@/lib/format-count';
+import PrivacyBlur from '@/components/privacy-blur';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import {
@@ -14,6 +15,7 @@ import type { AreaId } from '../cockpit-shared';
 import { db } from '@/lib/db';
 import { useLiveQuery } from '@/lib/live-query';
 import { buildPatientWorkspace, type Kree8Patient, type Kree8PatientWorkspace } from '@/lib/patient-workspace';
+import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import styles from '../kree8-clinical-cockpit-document-review.module.css';
 
 /* Issue 109, riferimento 68 */
@@ -54,12 +56,14 @@ function LiveDocumentReviewArea({
   const isWorkspaceLoading = workspace === undefined;
   const codingHints = workspace?.codingHints ?? [];
   const documentNames = workspace?.recentAttachmentNames ?? [];
+  const insightsUnreadable = workspace?.documentInsightCount === null;
   const documentInsightCount = workspace?.documentInsightCount ?? 0;
-  const hasEvidence = documentNames.length > 0 || codingHints.length > 0 || documentInsightCount > 0;
+  const insightsLabel = insightsUnreadable ? 'sintesi non leggibili' : formatCountLabel(documentInsightCount, 'sintesi locale', 'sintesi locali');
+  const hasEvidence = documentNames.length > 0 || codingHints.length > 0 || documentInsightCount > 0 || insightsUnreadable;
   const reason = isWorkspaceLoading
     ? 'Il contesto locale è ancora in caricamento.'
     : hasEvidence
-      ? `${formatCountLabel(documentNames.length, 'documento recente', 'documenti recenti')} · ${formatCountLabel(documentInsightCount, 'sintesi locale', 'sintesi locali')} · ${formatCountLabel(codingHints.length, 'richiamo da verificare', 'richiami da verificare')}.`
+      ? `${formatCountLabel(documentNames.length, 'documento recente', 'documenti recenti')} · ${insightsLabel} · ${formatCountLabel(codingHints.length, 'richiamo da verificare', 'richiami da verificare')}.`
       : 'Non risultano evidenze recenti o codifiche aperte per questo caso.';
 
   return (
@@ -70,7 +74,7 @@ function LiveDocumentReviewArea({
           <h1 className={styles.title}>Evidenza, decisione e prossimo passo</h1>
           <p className={styles.subtitle}>
             {patient
-              ? `Un solo flusso di revisione per ${patient.name}, con provenienza e responsabilità leggibili.`
+              ? <>Un solo flusso di revisione per <PrivacyBlur>{patient.name}</PrivacyBlur>, con provenienza e responsabilità leggibili.</>
               : 'Seleziona un paziente per aprire il suo flusso di revisione documentale.'}
           </p>
         </div>
@@ -86,10 +90,10 @@ function LiveDocumentReviewArea({
         <div className={styles.section}>
           <p className={styles.sectionLabel}>Evidenza</p>
           <h2 id="lume-review-case-title" className={styles.sectionHeading}>
-            {patient?.name ?? 'Caso non selezionato'}
+            {patient ? <PrivacyBlur>{patient.name}</PrivacyBlur> : 'Caso non selezionato'}
           </h2>
           <p className={styles.register} data-lume-register="true">
-            Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {documentInsightCount}
+            Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {insightsUnreadable ? 'non leggibili' : documentInsightCount}
           </p>
           <div className={styles.rows} aria-label="Evidenze documentali">
             {isWorkspaceLoading ? (
@@ -100,7 +104,7 @@ function LiveDocumentReviewArea({
                   <div key={name} className={styles.row}>
                     <div className={styles.rowMain}>
                       <FileText size={14} aria-hidden="true" />
-                      <span className={styles.rowTitle}>{name}</span>
+                      <span className={styles.rowTitle}><PrivacyBlur>{name}</PrivacyBlur></span>
                     </div>
                     <span className={styles.status}>Da leggere</span>
                   </div>
@@ -116,7 +120,16 @@ function LiveDocumentReviewArea({
                     <span className={styles.status}>Da verificare</span>
                   </div>
                 ) : null}
-                {documentNames.length === 0 && documentInsightCount === 0 ? (
+                {insightsUnreadable ? (
+                  <div className={styles.row}>
+                    <div className={styles.rowMain}>
+                      <Sparkles size={14} aria-hidden="true" />
+                      <span className={styles.rowTitle}>{UNREADABLE_LIST_SUMMARY.documentInsights}</span>
+                    </div>
+                    <span className={styles.status}>Dato protetto</span>
+                  </div>
+                ) : null}
+                {documentNames.length === 0 && documentInsightCount === 0 && !insightsUnreadable ? (
                   <p className={styles.empty}>Nessuna evidenza documentale agganciata al caso.</p>
                 ) : null}
               </>

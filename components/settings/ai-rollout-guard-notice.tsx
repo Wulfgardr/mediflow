@@ -15,11 +15,10 @@ const ACTIVITY_LABELS: Readonly<Record<string, string>> = {
     'Patient Insight': 'Quadro paziente', 'Smart Import': 'Importazione assistita',
     Redaction: 'Protezione dei dati identificativi',
     'Clinical Entities': 'Riconoscimento delle informazioni cliniche',
-    'Generative Challenger': 'Confronto tra modelli alternativi',
 };
 const LOCAL_ACTIVITY_LABELS = {
     patient_insight: 'Quadro paziente', smart_import: 'Importazione assistita',
-    document_synthesis: 'Sintesi dei documenti', treatment_reasoning: 'Revisione del trattamento',
+    document_synthesis: 'Sintesi dei documenti',
 } as const;
 const DIAGNOSTIC_SUMMARY_CLASS = 'min-h-11 cursor-pointer content-center text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 

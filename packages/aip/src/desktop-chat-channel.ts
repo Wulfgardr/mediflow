@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+export const CONFIRMATION_MS = 30_000;
 export const MAX_FACTS = 100;
 export const MAX_REPORTERS = 4;
 export const MAX_REFINEMENTS = 32;
@@ -12,7 +13,28 @@ export const recipient = z.discriminatedUnion('host', [
 ]);
 export type DesktopRecipient = z.infer<typeof recipient>;
 
+export const DESKTOP_CHANNELS = Object.freeze({
+    claude_desktop: Object.freeze({
+        recipient: Object.freeze({ host: 'claude_desktop', provider: 'anthropic' } as const),
+        scope: 'chat.claude', label: 'Claude Desktop',
+    }),
+    chatgpt_codex_local: Object.freeze({
+        recipient: Object.freeze({ host: 'chatgpt_codex_local', provider: 'openai' } as const),
+        scope: 'chat.codex', label: 'Codex in ChatGPT',
+    }),
+} satisfies { [Host in DesktopRecipient['host']]: { recipient: Extract<DesktopRecipient, { host: Host }>; scope: `chat.${string}`; label: string } });
+export const desktopChannels = Object.freeze(Object.values(DESKTOP_CHANNELS));
+export const PROPOSAL_OPERATIONS = ['visita.proponi.terapia', 'visita.proponi.controllo', 'visita.proponi.diagnosi'] as const;
+export function desktopOperations(channel: typeof desktopChannels[number]) {
+    return [channel.scope, 'visita.apri', 'visita.nota', 'visita.chiudi', ...PROPOSAL_OPERATIONS] as const;
+}
+export const desktopChannelFor = (operations: readonly string[]) => desktopChannels.find(channel => operations.includes(channel.scope));
+
 export const operation = z.enum(['history', 'diagnoses', 'therapies', 'measurements', 'checkups', 'document', 'reviewed_visit', 'recorded_visit']);
+export const DESKTOP_SECTIONS = Object.freeze({
+    history: 'Storia clinica', diagnoses: 'Diagnosi', therapies: 'Terapie', measurements: 'Misure ed esami', checkups: 'Controlli',
+    document: 'Documento', reviewed_visit: 'Visita rivista', recorded_visit: 'Visita registrata',
+} satisfies Record<z.infer<typeof operation>, string>);
 export const proposalType = z.enum(['visit_note', 'therapy', 'checkup', 'diagnosis']);
 export const reporterRole = z.enum(['caregiver', 'clinician']);
 export const excludedSegment = z.enum(['tangent', 'third_party', 'interruption', 'phone_call', 'unrepresented']);
@@ -34,6 +56,21 @@ export const fact = z.discriminatedUnion('kind', [
 
 export const relativeDay = z.int().min(-3650).max(365);
 
+const measurementLimits = {
+    '8480-6': ['mm[Hg]', 400], '8462-4': ['mm[Hg]', 300], '8867-4': ['/min', 400],
+    '59408-5': ['%', 100], '8310-5': ['Cel', 50], '29463-7': ['kg', 700],
+} as const;
+const sectionKind = { diagnoses: 'diagnosis', therapies: 'therapy', measurements: 'measurement', checkups: 'checkup' } as const;
+
+export function factFitsSection(value: z.infer<typeof fact>, section: z.infer<typeof operation>) {
+    if (section !== 'document' && section !== 'history' && section !== 'reviewed_visit' && section !== 'recorded_visit'
+        && value.kind !== sectionKind[section]) return false;
+    if (value.kind === 'therapy') return (value.dose === null) === (value.unit === null);
+    if (value.kind !== 'measurement') return true;
+    const [unit, maximum] = measurementLimits[value.loinc];
+    return value.unit === unit && value.value <= maximum;
+}
+
 const releasedFact = z.strictObject({
     fact: alias, reporters: z.array(z.strictObject({ role: reporterRole, alias })).max(MAX_REPORTERS),
     dayOffset: relativeDay, value: fact,
@@ -42,7 +79,8 @@ const releasedFact = z.strictObject({
 export const clinicalProjection = z.strictObject({
     version: z.literal(1), operation, returnType: proposalType, patient: alias, source: alias, revision: alias,
     coverage: z.enum(['complete', 'partial']), facts: z.array(releasedFact).max(MAX_FACTS),
-});
+}).refine(({ operation, facts }) => new Set(facts.map(item => item.fact)).size === facts.length
+    && facts.every(item => factFitsSection(item.value, operation)));
 
 export type ReleasedFact = z.infer<typeof releasedFact>;
 export type ClinicalProjection = z.infer<typeof clinicalProjection>;

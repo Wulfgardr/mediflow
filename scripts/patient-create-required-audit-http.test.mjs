@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const baseUrl = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3501';
 const dataDir = process.env.MEDIFLOW_DATA_DIR;
@@ -72,8 +73,8 @@ function checkEvent(id, expectedActorRef, expectedActorType, expectedSurface) {
     return state;
 }
 
-test('real Web legacy, fixed-preview, and v1 create have one host-attributed event; denied requests do not write', async () => {
-    const ready = await request('GET', '/api/v1/ambulatories', { headers: { authorization: `Bearer ${token}` } });
+test('real Web legacy and fixed-preview create have one host-attributed event; denied requests do not write', async () => {
+    const ready = await request('GET', LOCAL_TOKEN_READY_PATH, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(ready.response.status, 200);
     const login = await loginWithWebAuthControl(baseUrl, { username, password: pin });
     assert.equal(login.response.status, 200);
@@ -83,16 +84,11 @@ test('real Web legacy, fixed-preview, and v1 create have one host-attributed eve
     const target = writer.prepare('SELECT id FROM ambulatories WHERE is_default=1 LIMIT 1').get();
     assert.ok(target);
     const webHeaders = { ...login.webHeaders, 'x-mediflow-source-surface': 'job', 'x-actor-ref': 'spoofed-actor' };
-    const v1Headers = { authorization: `Bearer ${token}`, 'x-mediflow-source-surface': 'job', 'x-actor-ref': 'spoofed-actor' };
 
     const deniedWebId = randomUUID();
     const deniedWeb = await request('POST', '/api/patients', { body: bodyFor(deniedWebId, target.id) });
     assert.equal(deniedWeb.response.status, 401);
     assert.deepEqual(snapshot(deniedWebId), { patient: null, memberships: [], audit: [] });
-    const deniedV1Id = randomUUID();
-    const deniedV1 = await request('POST', '/api/v1/patients', { body: bodyFor(deniedV1Id, target.id) });
-    assert.equal(deniedV1.response.status, 401);
-    assert.deepEqual(snapshot(deniedV1Id), { patient: null, memberships: [], audit: [] });
 
     const legacyId = randomUUID();
     const legacy = await request('POST', '/api/patients', { headers: webHeaders, body: bodyFor(legacyId, target.id) });
@@ -120,23 +116,14 @@ test('real Web legacy, fixed-preview, and v1 create have one host-attributed eve
     const afterFixed = checkEvent(fixedId, user.id, 'user', 'web');
     assert.equal(afterFixed.memberships[0].ambulatory_id, target.id);
 
-    const v1Id = randomUUID();
-    const v1 = await request('POST', '/api/v1/patients', { headers: v1Headers,
-        body: { ...bodyFor(v1Id, target.id), isArchived: true } });
-    assert.equal(v1.response.status, 201);
-    assert.deepEqual(v1.json, { id: v1Id });
-    const afterV1 = checkEvent(v1Id, 'local-api', 'system', 'api');
-    assert.equal(afterV1.patient.is_archived, 1);
-    assert.equal(afterV1.memberships[0].ambulatory_id, target.id);
-
-    const duplicate = await request('POST', '/api/v1/patients', { headers: v1Headers, body: bodyFor(v1Id, target.id) });
+    const duplicate = await request('POST', '/api/patients', { headers: webHeaders, body: bodyFor(legacyId, target.id) });
     assert.equal(duplicate.response.status, 409);
-    assert.deepEqual(snapshot(v1Id), afterV1);
+    assert.deepEqual(snapshot(legacyId), afterLegacy);
     const concurrent = [];
-    for (const surface of ['web-legacy', 'web-fixed-preview-v1', 'v1']) {
+    for (const surface of ['web-legacy', 'web-fixed-preview-v1']) {
         const id = randomUUID();
-        let pathname = surface === 'v1' ? '/api/v1/patients' : '/api/patients';
-        let headers = surface === 'v1' ? v1Headers : webHeaders;
+        const pathname = '/api/patients';
+        let headers = webHeaders;
         if (surface === 'web-fixed-preview-v1') {
             const preview = await request('GET', '/api/patients/create-context', { headers: webHeaders });
             assert.equal(preview.response.status, 200);
@@ -148,15 +135,14 @@ test('real Web legacy, fixed-preview, and v1 create have one host-attributed eve
         const body = bodyFor(id, target.id);
         const responses = await Promise.all([0, 1].map(() => request('POST', pathname, { headers, body })));
         assert.deepEqual(responses.map(item => item.response.status).sort(), [201, 409]);
-        const state = checkEvent(id, surface === 'v1' ? 'local-api' : user.id,
-            surface === 'v1' ? 'system' : 'user', surface === 'v1' ? 'api' : 'web');
+        const state = checkEvent(id, user.id, 'user', 'web');
         const retry = await request('POST', pathname, { headers, body });
         assert.equal(retry.response.status, 409);
         assert.deepEqual(snapshot(id), state);
         concurrent.push({ surface, statuses: [201, 409], retryStatus: retry.response.status, auditCount: 1 });
     }
-    observations.push({ names: ['Web legacy', 'Web fixed-preview-v1', 'API-v1'],
-        successStatuses: [legacy.response.status, fixed.response.status, v1.response.status],
-        deniedStatuses: [deniedWeb.response.status, deniedV1.response.status, invalid.response.status],
+    observations.push({ names: ['Web legacy', 'Web fixed-preview-v1'],
+        successStatuses: [legacy.response.status, fixed.response.status],
+        deniedStatuses: [deniedWeb.response.status, invalid.response.status],
         duplicateStatus: duplicate.response.status, auditPerSuccessfulCreate: 1, concurrent });
 });

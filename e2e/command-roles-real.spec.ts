@@ -116,7 +116,7 @@ for (const theme of ['giorno', 'grafite']) for (const width of [1440, 768]) {
     await expect(page.getByRole('button', { name: 'Altre azioni per Ramipril', exact: true })).toBeVisible();
   });
 
-  test(`rimozioni ancorate alla scheda ${theme} ${width}`, async ({ page }) => {
+  test(`rimozioni visibili nella riga ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1800 });
     await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme === 'giorno' ? 'light' : 'dark' });
     const id = await seedPatient(page);
@@ -125,16 +125,18 @@ for (const theme of ['giorno', 'grafite']) for (const width of [1440, 768]) {
     await page.getByRole('button', { name: 'Aggiungi passaggio', exact: true }).click();
     for (const [label, state] of [['Rimuovi diagnosi', 'diagnosi'], ['Rimuovi pianificazione', 'pianificazione']]) {
       const remove = page.getByRole('button', { name: label, exact: true }).first();
-      await remove.focus();
       const position = await remove.evaluate(element => {
-        const style = getComputedStyle(element), box = element.getBoundingClientRect(), card = element.parentElement!.getBoundingClientRect();
+        const style = getComputedStyle(element), box = element.getBoundingClientRect(), row = element.parentElement!.getBoundingClientRect();
         const parent = getComputedStyle(element.parentElement!);
-        return { position: style.position, top: box.top - card.top, right: card.right - box.right, cardBorderTop: parseFloat(parent.borderTopWidth), cardBorderRight: parseFloat(parent.borderRightWidth), width: box.width, height: box.height };
+        return { position: style.position, opacity: Number(style.opacity), inside: box.top >= row.top && box.bottom <= row.bottom && box.left >= row.left && box.right <= row.right, rowBorderBottom: parseFloat(parent.borderBottomWidth), rowBorderTop: parseFloat(parent.borderTopWidth), rowBorderRight: parseFloat(parent.borderRightWidth), width: box.width, height: box.height };
       });
       await evidence(page, `real-after-rimozione-${state}-${theme}-${width}`, position);
-      expect.soft(position.position, label).toBe('absolute');
-      expect.soft(position.top, label).toBeCloseTo(-8 + position.cardBorderTop, 1);
-      expect.soft(position.right, label).toBeCloseTo(-8 + position.cardBorderRight, 1);
+      await expect.soft(remove, label).toBeVisible();
+      expect.soft(position.position, label).toBe('static');
+      expect.soft(position.opacity, label).toBe(1);
+      expect.soft(position.inside, label).toBe(true);
+      expect.soft(position.rowBorderBottom, label).toBe(1);
+      expect.soft(position.rowBorderTop + position.rowBorderRight, label).toBe(0);
     }
   });
 }

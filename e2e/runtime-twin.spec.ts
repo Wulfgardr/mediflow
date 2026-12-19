@@ -62,7 +62,7 @@ test.describe('Copertura estesa del gemello', () => {
             await page.waitForTimeout(350);
             await expect(page.getByText('This page could not be found.', { exact: true })).toHaveCount(0);
             await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toHaveCount(0);
-            if (route.includes(patient) && !/\/(?:notes-review|review-pilot)$/.test(route)) {
+            if (route.includes(patient) && !/\/notes-review$/.test(route)) {
                 await expect(page.getByText(patientLabel).filter({ visible: true })
                     .and(page.locator(':not(nav[aria-label="Cartelle aperte"] *)')).first()).toBeVisible();
             }
@@ -176,19 +176,19 @@ test.describe('Qualifica Q-8', () => {
       await waitForShell(page);
     }
 
-    async function selectVariant(page: Page, label: string, design: string, composition?: string) {
+    async function selectVariant(page: Page, label: string, composition: string) {
       const control = variant(page, label);
       await control.click();
       await expect(control).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('html')).toHaveAttribute('data-runtime-twin-design', design);
-      if (composition) await expect(page.locator('html')).toHaveAttribute('data-twin-composition', composition);
+      await expect(page.locator('html')).toHaveAttribute('data-runtime-twin-design', 'proposal');
+      await expect(page.locator('html')).toHaveAttribute('data-twin-composition', composition);
     }
 
     async function savedProfile(page: Page, value: string) {
       const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/auth/profile' && res.request().method() === 'PUT');
       await page.getByRole('button', { name: 'Salva profilo', exact: true }).click();
       expect((await response).status()).toBe(200);
-      await expect(page.getByRole('status').filter({ hasText: 'Profilo aggiornato.' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Profilo salvato.' })).toBeVisible();
       const result = await page.evaluate(async () => {
         const res = await fetch('/api/auth/profile');
         return { status: res.status, displayName: (await res.json()).displayName };
@@ -207,10 +207,11 @@ test.describe('Qualifica Q-8', () => {
             const original = await name.inputValue();
             const draft = 'Medico sintetico WUL-865';
             await name.fill(draft);
-            await test.step('Originale e A conservano il campo compilato', async () => {
-              await selectVariant(page, 'Originale', 'original');
+            await test.step('B e A conservano il campo compilato', async () => {
+              await expect(variant(page, 'Originale')).toHaveCount(0);
+              await selectVariant(page, 'B · Diario', 'stream');
               await expect(name).toHaveValue(draft);
-              await selectVariant(page, 'A · Postazione', 'proposal', 'workbench');
+              await selectVariant(page, 'A · Postazione', 'workbench');
               await expect(name).toHaveValue(draft);
             });
             await test.step('Salva, rileggi dal server, ricarica e ripristina il valore sintetico', async () => {

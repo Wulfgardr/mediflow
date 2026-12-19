@@ -1,17 +1,21 @@
-// Applies the zero-knowledge field crypto to a fetched patient. The home-base
-// serves ENCRYPTED_FIELDS (lib/db.ts) as ENC:iv:data; this decrypts them with the
-// operator master key. It also tolerates plaintext (API-direct data / test seeds):
-// a non-ENC value passes through unchanged. Structured fields (exemptions,
-// diagnoses) keep their decrypted array JSON for the codecs; plain string fields
-// are JSON-unwrapped (the web stores JSON.stringify(value)).
 import Foundation
 import Crypto  // swift-crypto: re-exports CryptoKit on Apple, BoringSSL on Linux/Windows (ADR 0071)
 
 public enum PatientFieldCrypto {
+    private static let lockedPlaceholders: Set<String> = [
+        "[LOCKED DATA]",
+        "Contenuto cifrato non leggibile con la chiave di questa sessione."
+    ]
+
     public enum EditableField: Equatable, Sendable {
         case absent
         case plaintext(String)
         case locked(ciphertext: String)
+
+        fileprivate var readable: String? {
+            if case .plaintext(let text) = self { return text }
+            return nil
+        }
 
         public var isLocked: Bool {
             if case .locked = self { return true }
@@ -27,43 +31,23 @@ public enum PatientFieldCrypto {
         resolveField(value, masterKey: masterKey) { $0 }
     }
 
-    /// Whether a stored value is an ENC envelope this client cannot open.
-    ///
-    /// Hiding ciphertext is right; hiding the *fact* that there is ciphertext is
-    /// not. `decryptStringField` answers "what do I show" and deliberately
-    /// returns nil here; this answers "is something being withheld", so a caller
-    /// can tell an empty field apart from an unreadable one. It never returns the
-    /// ciphertext itself.
     public static func isLocked(_ value: String?, masterKey: SymmetricKey?) -> Bool {
-        guard let value, CryptoService.isCiphertext(value) else { return false }
-        guard let masterKey else { return true }
-        return CryptoService.decryptField(value, masterKey: masterKey) == nil
+        resolveStringField(value, masterKey: masterKey).isLocked
     }
 
-    /// A plain string field: ENC -> decrypt -> JSON-unwrap; plaintext -> as-is;
-    /// undecryptable ENC (no/wrong key) -> nil so ciphertext is never shown.
     public static func decryptStringField(_ value: String?, masterKey: SymmetricKey?) -> String? {
-        guard let value else { return nil }
-        guard CryptoService.isCiphertext(value) else { return value }
-        guard let masterKey, let decrypted = CryptoService.decryptField(value, masterKey: masterKey) else {
-            return nil
-        }
-        return CryptoService.jsonDecodeString(decrypted) ?? decrypted
+        resolveStringField(value, masterKey: masterKey).readable
     }
 
-    /// A structured field (exemptions, diagnoses): ENC -> decrypt to the array
-    /// JSON the codecs expect; plaintext -> as-is; undecryptable -> nil.
     public static func decryptStructuredField(_ value: String?, masterKey: SymmetricKey?) -> String? {
-        guard let value else { return nil }
-        guard CryptoService.isCiphertext(value) else { return value }
-        guard let masterKey else { return nil }
-        return CryptoService.decryptField(value, masterKey: masterKey)
+        resolveStructuredField(value, masterKey: masterKey).readable
     }
 
     /// Return a copy of the summary with its ENCRYPTED_FIELDS decrypted. With no
     /// master key, ENC values become nil (hidden) and plaintext stays visible.
     public static func decryptSummary(_ summary: HomeBasePatientSummary, masterKey: SymmetricKey?) -> HomeBasePatientSummary {
-        HomeBasePatientSummary(
+        ReadProofLedger.note(summary.id, ["deletionReason": summary.deletionReason, "diagnoses": summary.diagnoses], masterKey: masterKey)
+        return HomeBasePatientSummary(
             id: summary.id,
             firstName: summary.firstName,
             lastName: summary.lastName,
@@ -83,7 +67,8 @@ public enum PatientFieldCrypto {
     /// Return a copy of the detail with its ENCRYPTED_FIELDS decrypted. With no
     /// master key, ENC values become nil (hidden) and plaintext stays visible.
     public static func decryptDetail(_ detail: HomeBasePatientDetail, masterKey: SymmetricKey?) -> HomeBasePatientDetail {
-        HomeBasePatientDetail(
+        ReadProofLedger.note(detail.id, ["address": detail.address, "phone": detail.phone, "caregiver": detail.caregiver, "exemptions": detail.exemptions, "diagnoses": detail.diagnoses, "statusReason": detail.statusReason, "notes": detail.notes, "aiSummary": detail.aiSummary, "documentInsights": detail.documentInsights, "deletionReason": detail.deletionReason, "archiveReason": detail.archiveReason, "archiveNote": detail.archiveNote, "allergies": detail.allergies], masterKey: masterKey)
+        return HomeBasePatientDetail(
             id: detail.id,
             firstName: detail.firstName,
             lastName: detail.lastName,
@@ -131,10 +116,16 @@ public enum PatientFieldCrypto {
         _ value: String?, masterKey: SymmetricKey?, transform: (String) -> String
     ) -> EditableField {
         guard let value else { return .absent }
-        guard CryptoService.isCiphertext(value) else { return .plaintext(value) }
-        guard let masterKey, let decrypted = CryptoService.decryptField(value, masterKey: masterKey) else {
-            return .locked(ciphertext: value)
+        let text: String
+        if CryptoService.isCiphertext(value) {
+            guard let masterKey, let decrypted = CryptoService.decryptField(value, masterKey: masterKey) else {
+                return .locked(ciphertext: value)
+            }
+            text = transform(decrypted)
+        } else {
+            text = value
         }
-        return .plaintext(transform(decrypted))
+        return lockedPlaceholders.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            ? .locked(ciphertext: value) : .plaintext(text)
     }
 }

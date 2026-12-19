@@ -16,8 +16,6 @@ import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { ToastProvider } from '@/components/ui/toast-provider';
 import { useAnchorEntryTraversal } from '@/lib/hooks/effects/use-anchor-entry-traversal';
 
-const MOCKUP_ROUTE_ALLOWLIST = new Set(['/mockups/kree8', '/mockups/scheda']);
-
 const AgentIncomingRunner = dynamic(() => import('@/components/agent-incoming-runner').then(module => module.AgentIncomingRunner), { ssr: false, loading: () => null });
 
 function SessionAgentIncoming() {
@@ -34,11 +32,6 @@ export function RootRuntimeShell({
 }) {
   const pathname = usePathname();
   useAnchorEntryTraversal(pathname);
-
-  /* WUL-UIUX: i mockup non autenticati renderizzano nudi. */
-  if (MOCKUP_ROUTE_ALLOWLIST.has(pathname)) {
-    return <>{children}</>;
-  }
 
   /* WUL-UIUX: layout fullscreen unico per tutte le route reali. La vecchia
      shell con Sidebar + MobileShellChrome era di fatto codice morto (nessuna route

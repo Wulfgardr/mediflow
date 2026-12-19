@@ -1416,6 +1416,26 @@ final class HomeBasePatientsClientTests: XCTestCase {
                 "updatedAt": "2026-05-02T12:05:00Z",
                 "deletedAt": null,
                 "deletionReason": null
+              },
+              {
+                "id": "therapy-unknown",
+                "patientId": "patient-1",
+                "drugName": "Metformina",
+                "aic": null,
+                "atc": "A10BA02",
+                "activePrinciple": "metformina",
+                "dosage": "500 mg x 2",
+                "motivation": "diabete",
+                "diagnosisCode": null,
+                "diagnosisName": null,
+                "status": "active",
+                "startDate": null,
+                "endDate": null,
+                "version": 4,
+                "createdAt": "2026-05-02T12:00:00Z",
+                "updatedAt": "2026-05-02T12:05:00Z",
+                "deletedAt": null,
+                "deletionReason": null
               }
             ]
             """.data(using: .utf8)!
@@ -1430,7 +1450,9 @@ final class HomeBasePatientsClientTests: XCTestCase {
             limit: 12
         )
 
-        XCTAssertEqual(therapies.count, 1)
+        XCTAssertEqual(therapies.count, 2)
+        XCTAssertNotNil(therapies.first?.startDate)
+        XCTAssertNil(therapies.last?.startDate)
         XCTAssertEqual(therapies.first?.id, "therapy-1")
         XCTAssertEqual(therapies.first?.version, 4)
         XCTAssertEqual(therapies.first?.status, "active")

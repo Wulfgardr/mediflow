@@ -176,7 +176,7 @@ function ActivePatientBulkImport({ operatorId, initialAmbulatoryCookie }: {
             <div className={styles.panel} data-testid="patient-bulk-import" data-phase={snapshot.phase}>
                 <section className={styles.section} aria-labelledby="bulk-file-title">
                     <h2 id="bulk-file-title">1. Scegli l’elenco</h2>
-                    <p>Compila nome, cognome e tipo di identificativo. Se non hai un identificativo, indica none e una data di nascita o un anno stimato. Indirizzo e telefono sono facoltativi.</p>
+                    <p>Servono nome, cognome e tipo di identificativo. Senza identificativo scrivi none come tipo e indica data di nascita o anno stimato.</p>
                     <p className={styles.muted}>CSV UTF-8, separatore punto e virgola (;), massimo 2 MiB e 500 righe. Per le date usa YYYY-MM-DD.</p>
                     <div className={`${styles.actions} ${styles.fileActions}`}>
                         <div className={styles.fileLabel}>
@@ -203,20 +203,18 @@ function ActivePatientBulkImport({ operatorId, initialAmbulatoryCookie }: {
                     <details className={styles.disclosure}>
                         <summary>Formato e limiti della verifica</summary>
                         <p>Mantieni le intestazioni del modello, nello stesso ordine. Le ultime tre colonne indicano tipo di identificativo, precisione della nascita e anno stimato. Il formato precedente a sei colonne resta accettato. Nome e cognome: 2–100 caratteri; indirizzo: massimo 500; telefono: massimo 80. Le celle vuote restano assenti.</p>
-                        <p>Nome e cognome non sono modificati. CF, STP ed ENI vengono verificati e convertiti in maiuscolo; gli altri identificativi conservano il testo dichiarato. Il controllo del CF non verifica a chi è stato attribuito.</p>
-                        <p>I duplicati nel file e nelle schede accessibili dell’ambulatorio sono esclusi. Non è una verifica globale: importazioni contemporanee possono creare duplicati.</p>
-                        <p>La destinazione è fissata nell’anteprima: ogni scheda viene salvata solo nell’ambulatorio indicato oppure l’invio è negato. Un cambio osservato qui interrompe le righe successive; non annulla salvataggi già conclusi, neppure da altre schede.</p>
-                        <p>Il salvataggio usa la cifratura già prevista per indirizzo e telefono; non cambia la protezione degli altri campi. Il file non viene caricato su servizi esterni.</p>
+                        <p>CF, STP ed ENI vengono verificati e convertiti in maiuscolo; gli altri identificativi restano come scritti.</p>
+                        <p>I duplicati nel file e nelle schede dell’ambulatorio sono esclusi.</p>
                     </details>
                 </section>
                 {snapshot.notice ? <p className={styles.notice} role="status" aria-live="polite">{snapshot.notice}</p> : null}
-                {snapshot.phase === 'reading' ? <p role="status">Lettura e validazione locale. Nessuna scheda viene salvata.</p> : null}
+                {snapshot.phase === 'reading' ? <p role="status">Lettura del file…</p> : null}
                 {snapshot.preview ? (
                     <section className={styles.section} aria-labelledby="bulk-preview-title">
                         <div className={styles.previewLayout}><div>
                         <h2 id="bulk-preview-title" tabIndex={-1} ref={previewTitle}>2. Controlla l’anteprima</h2>
                         <table className={`${styles.table} ${styles.preview}`} role="table">
-                            <caption>Anteprima delle righe del file: nessun salvataggio prima della conferma.</caption>
+                            <caption>Anteprima delle righe del file</caption>
                             <thead><tr><th scope="col">Riga</th><th scope="col">Anagrafica</th><th scope="col">Identificativo</th><th scope="col">Controllo</th></tr></thead>
                             <tbody>{snapshot.preview.rows.map(row => (
                                 <tr key={row.row} role="row" data-testid={`patient-bulk-preview-row-${row.row}`}>
@@ -272,7 +270,7 @@ function ActivePatientBulkImport({ operatorId, initialAmbulatoryCookie }: {
                         <p data-testid="patient-bulk-result-count">{counts.confirmed} confermate · {counts.unknown} sconosciute · {counts['not-sent']} non inviate · {counts.excluded} escluse</p>
                         {receipt.active ? <progress aria-label="Avanzamento importazione" max={Math.max(1, receipt.rows.length - counts.excluded)}
                             value={counts.confirmed + counts.unknown} /> : null}
-                        <p>Non è un ripristino né un’operazione unica: le schede confermate rimangono salvate anche dopo un’interruzione.</p>
+                        <p>Le schede confermate restano salvate anche dopo un’interruzione.</p>
                         <table className={styles.table} role="table">
                             <caption>Esiti osservati e identificativi delle righe tentate</caption>
                             <thead><tr><th scope="col">Riga</th><th scope="col">Esito</th><th scope="col">Identificativo</th></tr></thead>
@@ -288,7 +286,7 @@ function ActivePatientBulkImport({ operatorId, initialAmbulatoryCookie }: {
                             <button type="button" className="mf-button-secondary" disabled={busy || receipt.active || !session}
                                 onClick={() => { void session?.reconcile(); }}>Verifica esiti sconosciuti</button>
                         </> : null}
-                        <p className={styles.muted}>Questo promemoria resta solo in memoria nella finestra corrente. Ricaricare o chiudere completamente la pagina lo perde; prima annota gli identificativi ancora da verificare. Un identificativo non trovato non dimostra un annullamento.</p>
+                        <p className={styles.muted}>Questo elenco si perde ricaricando o chiudendo la pagina: annota prima gli identificativi da verificare.</p>
                     </section>
                 ) : null}
             </div>

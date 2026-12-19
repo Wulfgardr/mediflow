@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { openUnlockedDocument, openDocumentActions, bootstrapUnlockedSession, openPatientSection, setAiLaneKillSwitch } from './utils';
 import { finishOrdinaryChatGpt, installOrdinaryChatGptTransport, remoteMetadata, selectOrdinaryChatGpt } from './ordinary-chatgpt-ui-fixture';
-import { openTreatmentReasoningDenial } from './fixtures/treatment-reasoning-denial';
 
 const HEX = { session: '1'.repeat(32), patient: '2'.repeat(32), ambulatory: '3'.repeat(32), lease: '4'.repeat(32), projection: '5'.repeat(32) };
 const AMBULATORY = { id: 'ambulatory.synthetic', name: 'Ambulatorio di prova', address: '', version: 1 };
@@ -50,14 +49,16 @@ test('Quadro paziente ordinary ChatGPT: consent, catalog, review-only source pro
   const disclosure = page.locator('#patient-insight'); await disclosure.locator(':scope > div > [data-disclosure-control]').click();
   const controls = await selectOrdinaryChatGpt(disclosure);
   remote.arm(); await disclosure.getByRole('button', { name: 'Genera proposta' }).click();
-  await expect(controls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(controls).toContainText('Testo preparato con dati oscurati · 100 byte');
   request = remote.previews[0] as typeof request;
   await finishOrdinaryChatGpt(controls);
   const proposal = page.getByTestId('patient-insight-review-proposal');
   await expect(proposal).toContainText('Sintesi remota sintetica da rivedere. [S1]');
   await expect(proposal).toContainText('Fonte clinica sintetica. [S1]');
-  await expect(proposal).toContainText('0 scritture');
-  await expect(proposal).toContainText('chatgpt_subscription · synthetic-current-model · Servizio esterno · Contenuti oscurati inviati con consenso');
+  await expect(proposal).not.toContainText('0 scritture');
+  await expect(proposal).toContainText('inviati a OpenAI con il tuo consenso');
+  await expect(proposal).not.toContainText('chatgpt_subscription');
+  await expect(proposal).toContainText('OpenAI · abbonamento ChatGPT · synthetic-current-model');
   await expect(disclosure.getByRole('button', { name: 'Nuova proposta', exact: true })).toBeDisabled();
   await controls.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(proposal).toHaveCount(0);
@@ -65,7 +66,7 @@ test('Quadro paziente ordinary ChatGPT: consent, catalog, review-only source pro
   expect(remote.previews).toHaveLength(1); expect(remote.operations.filter(value => value === 'generate')).toHaveLength(1);
   await expect(disclosure.getByRole('button', { name: 'Genera proposta', exact: true })).toBeEnabled();
   await disclosure.getByRole('button', { name: 'Genera proposta', exact: true }).click();
-  await expect(controls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(controls).toContainText('Testo preparato con dati oscurati · 100 byte');
   request = remote.previews[1] as typeof request;
   await finishOrdinaryChatGpt(controls, remote.option());
   await expect(proposal).toContainText('Sintesi remota sintetica da rivedere. [S1]');
@@ -90,7 +91,7 @@ test('Smart Import ordinary ChatGPT: selected context returns a source-linked pr
   await setAiLaneKillSwitch(page, 'aiSmartImportKillSwitch', 'enabled');
   const patientId = await createPatient(page, 'Smart', 'Diagnosi sintetica in revisione.');
   await openUnlockedDocument(page, `/patients/${patientId}/modules#quadro`); await openPatientSection(page, 'documenti');
-  await page.locator('#smart-import').getByRole('button', { name: 'Proposte', exact: true }).click();
+  await page.locator('#smart-import').getByRole('button', { name: /^Smart Import/ }).click();
   const card = page.getByTestId('fabric-preview-card');
   await card.getByRole('button', { name: 'Prepara proposta' }).click();
   await card.getByRole('combobox', { name: 'Ambulatorio per questa proposta' }).selectOption(AMBULATORY.id);
@@ -99,10 +100,10 @@ test('Smart Import ordinary ChatGPT: selected context returns a source-linked pr
   remote.arm(); await card.getByRole('button', { name: 'Conferma e genera proposta' }).click();
   await finishOrdinaryChatGpt(controls);
   await expect(card).toContainText('Proposta remota sintetica da rivedere.');
-  await expect(card).toContainText('0 scritture · applicazione non consentita');
-  await expect(card).toContainText('chatgpt_subscription · synthetic-current-model');
+  await expect(card).toContainText('La proposta non è stata inserita in scheda.');
+  await expect(card).toContainText('OpenAI · abbonamento ChatGPT · synthetic-current-model');
   await card.getByText('Dettagli di verifica').click();
-  await expect(card).toContainText('Testo redatto inviato a OpenAI con consenso · nessun provider alternativo');
+  await expect(card).toContainText('inviati a OpenAI con il tuo consenso');
   await controls.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(card.getByTestId('smart-import-review-proposal')).toHaveCount(0);
   expect(remote.previews).toHaveLength(1); expect(remote.operations.filter(value => value === 'generate')).toHaveLength(1);
@@ -111,7 +112,7 @@ test('Smart Import ordinary ChatGPT: selected context returns a source-linked pr
   await expect(card.getByRole('checkbox', { name: /Confermo paziente e ambulatorio/u })).not.toBeChecked();
   await card.getByRole('checkbox', { name: /Confermo paziente e ambulatorio/u }).check();
   await card.getByRole('button', { name: 'Conferma e genera proposta' }).click();
-  await expect(controls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(controls).toContainText('Testo preparato con dati oscurati · 100 byte');
   await finishOrdinaryChatGpt(controls, remote.option());
   await expect(card).toContainText('Proposta remota sintetica da rivedere.');
   expect(legacyApply).toBe(0); remote.assertCompleted(2);
@@ -167,7 +168,10 @@ test('Document Synthesis ordinary ChatGPT: encrypted fixture, source citation an
   await card.getByText(/Citazioni dal documento/u).click();
   await expect(card).toContainText(quote);
   await card.getByText('Dettagli di verifica').click();
-  await expect(card).toContainText('0 scritture · applicazione non consentita');
+  await expect(card).toContainText('La proposta non è stata inserita in scheda.');
+  await expect(card).toContainText('OpenAI · abbonamento ChatGPT · synthetic-current-model');
+  await expect(card).toContainText('inviati a OpenAI con il tuo consenso');
+  await expect(card).not.toContainText('chatgpt_subscription');
   const controlsAfterResult = card.getByRole('group', { name: 'OpenAI per questa proposta' });
   await controlsAfterResult.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(card).not.toContainText('Sintesi remota sintetica con fonte [S1].');
@@ -178,24 +182,10 @@ test('Document Synthesis ordinary ChatGPT: encrypted fixture, source citation an
   await card.getByRole('checkbox', { name: /Confermo paziente, documento/u }).check();
   const nextControls = await selectOrdinaryChatGpt(card, true);
   await card.getByRole('button', { name: 'Conferma e genera proposta' }).click();
-  await expect(nextControls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(nextControls).toContainText('Testo preparato con dati oscurati · 100 byte');
   await finishOrdinaryChatGpt(nextControls, remote.option());
   await expect(card).toContainText('Sintesi remota sintetica con fonte [S1].');
   remote.assertCompleted(2);
-});
-
-test('Treatment Reasoning ordinary ChatGPT: diniego senza preparazione, consenso o provider', async ({ page }) => {
-  const remote = await installOrdinaryChatGptTransport(page, 'treatment_reasoning', () => { throw new Error('Generazione vietata'); });
-  const run = await openTreatmentReasoningDenial(page);
-  try {
-    remote.arm();
-    await expect(run.proposals).toHaveCount(0);
-    await openPatientSection(page, 'quadro');
-    await openPatientSection(page, 'terapie');
-    await run.assertDenied();
-    expect(remote.previews).toEqual([]);
-    expect(remote.operations).toEqual([]);
-  } finally { run.restore(); }
 });
 
 test('ordinary ChatGPT preparation closes on patient-context navigation before consent', async ({ page }) => {
@@ -209,7 +199,7 @@ test('ordinary ChatGPT preparation closes on patient-context navigation before c
   const disclosure = page.locator('#patient-insight'); await disclosure.locator(':scope > div > [data-disclosure-control]').click();
   const controls = await selectOrdinaryChatGpt(disclosure);
   remote.arm(); await disclosure.getByRole('button', { name: 'Genera proposta' }).click();
-  await expect(controls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(controls).toContainText('Testo preparato con dati oscurati · 100 byte');
   await page.getByRole('link', { name: 'Pazienti', exact: true }).first().click();
   await expect(page).toHaveURL(/\?area=incarico/u);
   await expect.poll(() => remote.operations.filter(value => value === 'cancel').length).toBe(1);
@@ -235,14 +225,14 @@ test('ordinary ChatGPT expiry requires explicit new preparation before fresh con
   const disclosure = page.locator('#patient-insight'); await disclosure.locator(':scope > div > [data-disclosure-control]').click();
   const controls = await selectOrdinaryChatGpt(disclosure);
   remote.arm(); await disclosure.getByRole('button', { name: 'Genera proposta' }).click();
-  await expect(controls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(controls).toContainText('Testo preparato con dati oscurati · 100 byte');
   await expect(controls.getByRole('button', { name: 'Nuova preparazione', exact: true })).toBeEnabled();
   expect(remote.previews).toHaveLength(1); expect(remote.operations).not.toContain('consent');
   await controls.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(disclosure.getByRole('button', { name: 'Genera proposta' })).toBeEnabled();
   expect(remote.previews).toHaveLength(1); expect(remote.operations).not.toContain('login/start');
   await disclosure.getByRole('button', { name: 'Genera proposta' }).click();
-  await expect(controls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(controls).toContainText('Testo preparato con dati oscurati · 100 byte');
   await finishOrdinaryChatGpt(controls, remote.option());
   await expect(page.getByTestId('patient-insight-review-proposal')).toContainText('Proposta sintetica dopo nuova preparazione.');
   remote.assertCompleted(1, 2);
@@ -284,7 +274,7 @@ for (const operation of ['status', 'settings'] as const) test(`ordinary ChatGPT 
   await controls.getByRole('button', { name: 'Nuova preparazione', exact: true }).click();
   await expect(disclosure.getByRole('button', { name: 'Genera proposta', exact: true })).toBeEnabled();
   await disclosure.getByRole('button', { name: 'Genera proposta', exact: true }).click();
-  await expect(controls).toContainText('Contesto preparato ed oscurato: 100 byte.');
+  await expect(controls).toContainText('Testo preparato con dati oscurati · 100 byte');
   await finishOrdinaryChatGpt(controls, remote.option());
   await expect(proposal).toContainText('Proposta sintetica dopo recupero annullato.');
   remote.assertCompleted(2);
@@ -305,7 +295,7 @@ test('ordinary ChatGPT CA refusal exposes only the closed reason in Dettagli bef
   await controls.getByRole('button', { name: 'Dettagli', exact: true }).click();
   await expect(controls.locator('code')).toHaveText('public_ca_mismatch');
   await expect(controls).not.toContainText('never-display');
-  await expect(controls.getByRole('button', { name: 'Consenti invio a OpenAI per questo contesto' })).toHaveCount(0);
+  await expect(controls.getByRole('button', { name: 'Consenti l’invio di questo testo a OpenAI' })).toHaveCount(0);
   expect(remote.operations.filter(value => ['consent', 'login/start', 'models', 'generate'].includes(value))).toEqual([]);
   expect(remote.clinicalWrites).toEqual([]);
 });

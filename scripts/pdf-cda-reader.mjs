@@ -224,6 +224,27 @@ function headerDocumentDate(root) {
     return { day, value, path: `${time.path}/@value` };
 }
 
+function instanceIdentifier(node) {
+    const root = attr(node, 'root');
+    const extension = attr(node, 'extension');
+    return root && !attr(node, 'nullFlavor') ? { root, ...(extension ? { extension } : {}) } : undefined;
+}
+
+function documentLifecycle(root) {
+    const authenticators = children(root, 'legalAuthenticator');
+    const codes = authenticators.length === 1 ? children(authenticators[0], 'signatureCode') : [];
+    const signature = codes.length === 1 && attr(codes[0], 'code') === 'S' && !attr(codes[0], 'nullFlavor')
+        ? { path: `${codes[0].path}/@code`, code: 'S' } : undefined;
+    const id = instanceIdentifier(single(root, 'id'));
+    const setId = instanceIdentifier(single(root, 'setId'));
+    const version = attr(single(root, 'versionNumber'), 'value');
+    const versionNumber = /^[1-9]\d{0,8}$/u.test(version ?? '') ? Number(version) : undefined;
+    const relatedDocuments = children(root, 'relatedDocument').map((node) => attr(node, 'typeCode') ?? 'missing');
+    if (relatedDocuments.length > 8) throw new InvalidCda();
+    return { ...(signature ? { signature } : {}), ...(id ? { id } : {}), ...(setId ? { setId } : {}),
+        ...(versionNumber ? { versionNumber } : {}), relatedDocuments };
+}
+
 function parseCda(root, bytes) {
     const typeId = single(root, 'typeId');
     if (attr(typeId, 'root') !== '2.16.840.1.113883.1.3' || !DOCUMENT_MODELS.has(attr(typeId, 'extension'))) throw new InvalidCda();
@@ -231,8 +252,7 @@ function parseCda(root, bytes) {
     const statuses = [...children(root, 'statusCode'), ...children(root, 'statusCode', SDTC)];
     if (statuses.some((status) => attr(status, 'code') !== 'completed')
         || statuses.length > 1 || /\b(?:bozza|draft|preliminar[ey])\b/iu.test(title)) throw new Draft();
-    const completion = statuses.length === 1 && !attr(statuses[0], 'nullFlavor')
-        ? { path: '/ClinicalDocument[1]/statusCode[1]/@code', value: 'completed' } : undefined;
+    const lifecycle = documentLifecycle(root);
     const patient = subject(root);
     const documentDate = headerDocumentDate(root);
     const body = single(single(root, 'component'), 'structuredBody');
@@ -290,7 +310,7 @@ function parseCda(root, bytes) {
     }
     if (!sections.some((section) => section.narrative) && !hasCodedEntry) throw new InvalidCda();
     const coverage = sections.some((section) => section.codesOmitted) ? { coverage: 'partial' } : {};
-    return { attachmentSha256: sha256(bytes), title, patient, sections, ...coverage, ...(completion ? { completion } : {}), ...(documentDate ? { documentDate } : {}) };
+    return { attachmentSha256: sha256(bytes), title, patient, sections, ...coverage, lifecycle, ...(documentDate ? { documentDate } : {}) };
 }
 
 export async function inspectPdfCda(source) {

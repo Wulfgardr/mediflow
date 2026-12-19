@@ -54,6 +54,6 @@ struct SystemActions: SystemActionsPerforming {
 // (SISS_URLS.PRESCRITTIVO_REGIONALE). Se cambia la', aggiornare anche qui.
 enum SissPortalURLs {
     static let prescrittivoRegionale = URL(
-        string: "https://operatorisiss.servizirl.it/prescrittivoRegionale/pages/dashboard"
+        string: "https://operatorisiss.servizirl.it/prescrittivoRegionale/"
     )!
 }

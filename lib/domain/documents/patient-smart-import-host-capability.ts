@@ -5,18 +5,10 @@ import { createSmartImportOrdinaryTaskProfile } from '../../chatgpt-execution/or
 import type { OrdinaryRemoteReceipt, OrdinaryRemoteProvenance } from '../../chatgpt-product/ordinary-wire';
 import { randomBytes } from 'node:crypto';
 import type { SmartImportProjection } from '../../smart-import-projection';
-import type { LocalProviderResolution } from '../../ai-providers/registry';
-import type { HostLocalProviderBindingResult } from '../../ai-providers/host-local-provider-binding';
-import type { HostLocalProviderReadinessResult } from '../../ai-providers/host-local-provider-readiness';
-import type { ProviderLifecycleRead } from '../../ai-providers/fabric/provider-lifecycle-service';
-import { GENERATIVE_CAPABILITY_DESCRIPTORS } from '../../ai-providers/fabric/generative-catalog';
+import { readHostKillSwitchDenial, resolveHostLocalClinicalRoute, type HostLocalClinicalRouteDependencies } from '../../ai-providers/fabric/host-local-clinical-route';
 import { runLocalGenerationAttempts } from '../../ai-providers/fabric/local-generation-attempts';
-import type {
-    routeHostResolvedCandidateCapability,
-    HostResolvedCandidateRoutingInput,
-} from '../../ai-providers/fabric/candidate-router';
 import { buildProvenanceRecord } from '../../ai-providers/fabric/resolver';
-import type { FabricExecutionPolicy, FabricProvenanceRecord, FabricResolutionReceipt } from '../../ai-providers/fabric/contract';
+import type { FabricProvenanceRecord, FabricResolutionReceipt } from '../../ai-providers/fabric/contract';
 import type { PatientSmartImportHostKillSwitchResult } from './patient-smart-import-host-kill-switch';
 import {
     buildPatientSmartImportCapabilityPrompt,
@@ -38,16 +30,11 @@ export type PatientSmartImportHostCapabilityResult =
     | (Common & Readonly<{ status: 'failed'; code: PatientSmartImportHostFailureCode; proposal: null;
         receipt: FabricResolutionReceipt | OrdinaryRemoteReceipt; provenance: FabricProvenanceRecord | OrdinaryRemoteProvenance; reviewRef: null }>);
 type Sources = Readonly<{ clock: () => unknown; entropy: () => unknown }>;
-type Dependencies = Readonly<{
+type Dependencies = HostLocalClinicalRouteDependencies & Readonly<{
     killSwitch: Readonly<{ read(): Promise<PatientSmartImportHostKillSwitchResult> }>;
     broker: Readonly<{ consume(input: Readonly<{ handle: string; capability: 'smart_import'; requestId: string }>): SmartImportProjection }>;
-    lifecycle: Readonly<{ read(): ProviderLifecycleRead }>;
-    binding: Readonly<{ readClinical(): Promise<HostLocalProviderBindingResult> }>;
-    readiness: Readonly<{ observeClinical(resolution: LocalProviderResolution): Promise<HostLocalProviderReadinessResult> }>;
-    route: typeof routeHostResolvedCandidateCapability;
     sources?: Sources;
 }>;
-const descriptor = GENERATIVE_CAPABILITY_DESCRIPTORS.smart_import;
 const productionSources: Sources = Object.freeze({
     clock: () => new Date().toISOString(),
     entropy: () => randomBytes(16),
@@ -71,13 +58,6 @@ function input(value: unknown): Readonly<{ handle: string; requestId: string }> 
         || !/^[A-Za-z][A-Za-z0-9._:-]{15,159}$/u.test(requestId.value)) return null;
     return Object.freeze({ handle: handle.value, requestId: requestId.value });
 }
-function policy(requestId: string): FabricExecutionPolicy {
-    return Object.freeze({ schemaVersion: 'mediflow.ai.execution-policy.v1', requestId, capability: 'smart_import',
-        authorityPlane: 'clinical_application', operation: descriptor.operation, dataClass: descriptor.dataClass,
-        allowedVenues: Object.freeze(['local_process'] as const), egressProfileId: descriptor.egressProfileId,
-        consentRef: null, retention: 'not_persisted', review: descriptor.review,
-        provenanceRequired: true, fallback: 'none' });
-}
 function reviewRef(sources: Sources): string {
     const bytes = sources.entropy();
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 16) throw new Error('invalid');
@@ -91,22 +71,14 @@ function timestamp(sources: Sources): string {
 export function createPatientSmartImportHostCapability(dependencies: Dependencies) {
     const sources = dependencies.sources ?? productionSources;
     async function permissionDenial() {
-        try {
-            const state = await dependencies.killSwitch.read();
-            if (state.status !== 'enabled') return deny(state.code === 'disabled' ? 'kill_switch_disabled' : 'kill_switch_unavailable');
-        } catch { return deny('kill_switch_unavailable'); }
-        return null;
+        const denial = await readHostKillSwitchDenial(() => dependencies.killSwitch.read());
+        return denial ? deny(denial.code) : null;
     }
     return Object.freeze({
         async preview(value: unknown): Promise<PatientSmartImportHostCapabilityResult> {
             const request = input(value);
             if (!request) return deny('input_invalid');
-            try {
-                const killSwitch = await dependencies.killSwitch.read();
-                if (killSwitch.status !== 'enabled') return deny(
-                    killSwitch.status === 'denied' && killSwitch.code === 'disabled'
-                        ? 'kill_switch_disabled' : 'kill_switch_unavailable');
-            } catch { return deny('kill_switch_unavailable'); }
+            const killSwitchDenied = await permissionDenial(); if (killSwitchDenied) return killSwitchDenied;
             let projection: SmartImportProjection;
             try { projection = dependencies.broker.consume({ ...request, capability: 'smart_import' }); }
             catch { return deny('projection_unavailable'); }
@@ -117,41 +89,9 @@ export function createPatientSmartImportHostCapability(dependencies: Dependencie
                 return Object.freeze({ ...common, status: 'available', code: null,
                     proposal: result.output as PatientSmartImportCapabilityProposal, ...ordinaryResultMetadata(result), reviewRef: reviewRef(sources) });
             }
-            let lifecycleState: Extract<ProviderLifecycleRead, { status: 'available' }>;
-            try {
-                const lifecycle = dependencies.lifecycle.read();
-                if (lifecycle.status !== 'available') return deny(lifecycle.status === 'denied' && lifecycle.reason === 'missing'
-                    ? 'lifecycle_missing' : lifecycle.status === 'denied' && lifecycle.reason === 'corrupt'
-                        ? 'lifecycle_corrupt' : 'lifecycle_unavailable');
-                lifecycleState = lifecycle;
-            } catch { return deny('lifecycle_unavailable'); }
-            let binding: LocalProviderResolution;
-            try {
-                const result = await dependencies.binding.readClinical();
-                if (result.status !== 'available') return deny('provider_binding_denied');
-                binding = result.resolution;
-            } catch { return deny('provider_binding_denied'); }
-            let observation: HostLocalProviderReadinessResult['observation'];
-            try {
-                const readiness = await dependencies.readiness.observeClinical(binding);
-                if (readiness.status !== 'available') return deny(
-                    readiness.status === 'denied' && readiness.code === 'model_unavailable'
-                        ? 'model_unavailable' : 'provider_unready');
-                observation = readiness.observation;
-            } catch { return deny('provider_unready'); }
-            let routed: ReturnType<typeof routeHostResolvedCandidateCapability>;
-            try {
-                const routeInput: HostResolvedCandidateRoutingInput = Object.freeze({
-                    policy: policy(request.requestId),
-                    request: Object.freeze({ descriptor, venue: 'local_process', generative: binding }),
-                    observations: Object.freeze([observation]),
-                });
-                routed = dependencies.route(routeInput, lifecycleState.record.lifecycle);
-            } catch { return deny('fabric_denied'); }
-            const routedResolution = routed.resolution;
-            const routedBinding = routedResolution?.generative;
-            if (routed.decision.outcome !== 'resolved' || !routed.decision.receipt || !routedResolution
-                || routed.decision.receipt !== routedResolution.receipt || routedBinding !== binding) return deny('fabric_denied');
+            const route = await resolveHostLocalClinicalRoute(dependencies, 'smart_import', request.requestId);
+            if (route.status !== 'resolved') return deny(route.code);
+            const { resolution: routedResolution, binding: routedBinding } = route;
             const receipt = routedResolution.receipt;
             let generatedAt: string;
             let correlation: string;

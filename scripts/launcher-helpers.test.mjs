@@ -41,6 +41,22 @@ test('the launcher build receives the standalone PDF smoke inputs without passin
     assert.deepEqual(JSON.parse(result.stdout), { output, timings: '1', leaksToWeb: false });
 });
 
+test('the Web runtime receives the local promemoria profiles and their qualification, the build does not', () => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import { launcherBuildEnvironment, launcherRuntimeEnvironment } from './scripts/launcher-child-env.mjs';
+        const names = ['MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES', 'MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES'];
+        process.stdout.write(JSON.stringify({
+            web: names.map(name => launcherRuntimeEnvironment()[name]),
+            build: names.filter(name => name in launcherBuildEnvironment()),
+        }));
+    `], {
+        cwd: repoRoot, encoding: 'utf8',
+        env: { ...process.env, MEDIFLOW_DOSSIER_PRESCRIPTION_PROFILES: '[]', MEDIFLOW_DOSSIER_QUALIFIED_PRESCRIPTION_PROFILES: 'synthetic:v1@0' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { web: ['[]', 'synthetic:v1@0'], build: [] });
+});
+
 function fixtureImportArguments(loader, options) {
     return ['--import', pathToFileURL(loader, options).href];
 }
@@ -797,7 +813,16 @@ test('choice page serves locally, rejects cross-origin actions and redirects onl
     assert.deepEqual(chosen, [['web', true]]);
     const ready = await waitForInstanceAndOpen(target, cleanIdentity.sourceFingerprint, { open: () => 0 });
     assert.equal(ready.ok, true);
+    const initial = await fetch(new URL('state', page.url));
+    const revision = initial.headers.get('X-Launcher-Revision');
+    assert.equal((await initial.json()).ready, false);
+    assert.ok(revision);
+    const change = fetch(new URL('state?after=' + revision, page.url));
     Object.assign(state, { ready: true, url: target });
+    page.notify();
+    const next = await change;
+    assert.notEqual(next.headers.get('X-Launcher-Revision'), revision);
+    assert.equal((await next.json()).ready, true);
     const redirect = await fetch(new URL('go', page.url), { redirect: 'manual' });
     assert.equal(redirect.status, 303);
     assert.equal(redirect.headers.get('location'), target);
@@ -3375,18 +3400,20 @@ test('real MCP first search expires in the ordinary chooser and a new search suc
     await import('./register-strip-types-loader.mjs');
     const { fixture } = await import('../lib/security/local-ui-mcp-test-fixture.ts');
     const { waitForLocalUiNavigation } = await import('./local-ui-runtime.mjs');
-    for (let session = 0; session < 5; session++) await t.test(`chooser session ${session + 1}`, async t => {
+    for (const [session, navigationDeadlineMs] of [750, 750, 750, 750, 8000].entries()) await t.test(`chooser session ${session + 1}`, async t => {
         const f = await ordinaryLauncherFixture(t, 'web', ['--scegli'], true, true, { DISPLAY: ':synthetic' });
         await f.until(() => f.output().includes('Avvio:'));
         const receipt = { choiceUrl: f.output().match(/Avvio: (http[^\s]+)/u)[1] };
         const stateUrl = new URL('state', receipt.choiceUrl);
         assert.equal((await (await fetch(stateUrl)).json()).ready, false);
         const mcp = fixture(false, (intent, signal) => waitForLocalUiNavigation(f.child, intent,
-            AbortSignal.any([signal, AbortSignal.timeout(8000)]), Date.now() + 8000, f.expected));
+            AbortSignal.any([signal, AbortSignal.timeout(navigationDeadlineMs)]), Date.now() + navigationDeadlineMs, f.expected));
         const exited = once(mcp.child, 'exit');
         try {
             await mcp.request('tools/list', {});
+            const started = performance.now();
             const first = await mcp.request('tools/call', {name:'mediflow.local_ui.navigate.v1',arguments:{intent:'search'}},11000);
+            assert.ok(performance.now() - started >= navigationDeadlineMs - 50);
             assert.deepEqual(first.result,{isError:true,content:[{type:'text',text:'MediFlow navigation unavailable. Complete startup or pairing in MediFlow, then retry. This request is no longer pending.'}]});
             assert.doesNotMatch(f.output(),/FIXTURE_NAVIGATION/u);
             const endpoint = new URL('choose',receipt.choiceUrl);
@@ -3751,6 +3778,7 @@ async function voiceSettles(f, predicate, timeoutMs = 10_000) {
     }
 }
 
+const PROCESS_TABLE_MAX_BUFFER = 256 * 1024 * 1024;
 const voiceSkip = process.platform === 'darwin' ? false : 'il servizio della voce parte solo su macOS';
 
 test('launcher starts the voice service, the Web receives its address and secret, and a fallen service is never reused', { skip: voiceSkip, timeout: 60_000 }, async t => {
@@ -3766,7 +3794,7 @@ test('launcher starts the voice service, the Web receives its address and secret
     assert.match(environment.MEDIFLOW_LOCAL_VOICE_SECRET, /^[a-f0-9]{64}$/u);
     const secret = environment.MEDIFLOW_LOCAL_VOICE_SECRET;
     assert.ok(!f.output().includes(secret), 'secret in the launcher log');
-    assert.ok(!execFileSync('/bin/ps', ['-A', '-o', 'args='], { encoding: 'utf8' }).includes(secret), 'secret in a process argument');
+    assert.ok(!execFileSync('/bin/ps', ['-A', '-o', 'args='], { encoding: 'utf8', maxBuffer: PROCESS_TABLE_MAX_BUFFER }).includes(secret), 'secret in a process argument');
 
     const seen = new Set([first.web.url]);
     for (let fall = 1; fall <= 3; fall++) {
@@ -3796,7 +3824,7 @@ test('another process of the same user finds the voice secret neither in the env
     assert.match(secret, /^[a-f0-9]{64}$/u, 'the Web runtime did not receive the secret through the launcher channel');
     const [voicePid] = liveVoicePids(f);
     const webPids = f.observations().filter(event => event.type === 'child-runtime').map(event => event.pid);
-    const table = execFileSync('/bin/ps', ['-E', '-ww', '-A', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n');
+    const table = execFileSync('/bin/ps', ['-E', '-ww', '-A', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: PROCESS_TABLE_MAX_BUFFER }).split('\n');
     const row = pid => table.find(line => line.trim().startsWith(`${pid} `));
     assert.ok(row(voicePid), 'voice service missing from the process table');
     assert.ok(webPids.some(pid => row(pid)), 'Web runtime missing from the process table');
@@ -4320,3 +4348,43 @@ function observeBonjourService(t, pin) {
         },
     };
 }
+
+test('la cartella per le chat richiede lo stesso archivio e la versione Web attiva, senza aprire una seconda istanza', async t => {
+    const { requireChatLauncher } = await import('./mediflow.mjs');
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mediflow-chat ')));
+    const directory = path.join(root, 'lock');
+    const identity = { checkoutPath: root, sourceFingerprint: 'main@abc123:clean' };
+    const dataDir = path.join(root, 'data');
+    const check = () => requireChatLauncher(directory, identity, dataDir);
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    assert.throws(() => parseArguments(['--prepara-chat', '--scelta', 'web']));
+    if (process.platform === 'darwin') assert.equal(parseArguments(['--prepara-chat']).prepareChat, true);
+    await assert.rejects(check(), /Apri MediFlow/u);
+    assert.equal(existsSync(directory), false);
+    const owner = claimLauncher(directory, identity);
+    const web = createHttpServer((request, response) => {
+        assert.equal(request.url, '/api/system/revision');
+        response.end(JSON.stringify({ revision: 'abc123', sourceFingerprint: identity.sourceFingerprint, fingerprint: 'runtime' }));
+    });
+    web.listen(0, '127.0.0.1');
+    await once(web, 'listening');
+    let ready = false;
+    const url = 'http://127.0.0.1:' + web.address().port;
+    const chooser = await createChoiceServer({ root, state: () => ({ ready, url }), choose() {}, install() {}, stop() {} });
+    try {
+        const receipt = { ...owner.receipt, dataDir, choiceUrl: chooser.url };
+        atomicJson(owner.receiptFile, receipt);
+        await assert.rejects(check(), /pagina dei pazienti/u);
+        ready = true;
+        await assert.rejects(requireChatLauncher(directory, identity, root), /altro archivio/u);
+        await assert.rejects(requireChatLauncher(directory, { ...identity, sourceFingerprint: 'differente' }, dataDir), /sorgenti/u);
+        await assert.rejects(requireChatLauncher(directory, { ...identity, checkoutPath: dataDir }, dataDir));
+        await check();
+        assert.deepEqual(JSON.parse(readFileSync(owner.receiptFile, 'utf8')), receipt);
+        assert.equal(existsSync(dataDir), false);
+    } finally {
+        chooser.close();
+        web.close();
+        releaseLauncher(owner);
+    }
+});

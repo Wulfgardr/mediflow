@@ -3,7 +3,6 @@ import { formatPatientNamePart, patientDisplayName, inferIdentifierType, isValid
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { patientSchema } from './schemas';
-import { estimateBirthYearFromTaxCode } from './utils';
 import { normalizePatientCreateInput } from './patient-write-normalization';
 import { toFhirPatient } from './fhir/patient-adapter';
 
@@ -18,9 +17,6 @@ test('a: registra none con solo anno stimato', () => {
     assert.equal(Reflect.get(normalized.values, 'birthYear'), 1982);
     assert.equal(normalized.values.birthDate, null);
     assert.equal(patientSchema.safeParse({ ...input, birthYear: undefined }).success, false);
-});
-test('b: STP senza nascita non produce un anno o una eta', () => {
-    assert.equal(estimateBirthYearFromTaxCode('STP_TEST_0000169'), null);
 });
 test('c: rifiuta controllo CF errato e accetta omocodia valida', () => {
     assert.equal(patientSchema.safeParse({ ...person, identifierType: 'cf', taxCode: 'CF_TEST_00000005' }).success, false);

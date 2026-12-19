@@ -75,7 +75,7 @@ function matches(pattern: RegExp, value: unknown): value is string {
 }
 function discardPromise(value: unknown): boolean {
   if (!isPromise(value)) return false;
-  try { reflectApply(promiseThen, value, [() => undefined, () => undefined]); } catch { /* native promise is still denied */ }
+  try { void reflectApply(promiseThen, value, [() => undefined, () => undefined]); } catch {}
   return true;
 }
 function spend(budget: CopyBudget, bytes: number, keys = 0): void {

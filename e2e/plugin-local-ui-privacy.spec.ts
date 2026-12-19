@@ -29,7 +29,7 @@ test.describe('IPC-connected plugin runtime', () => {
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await expect(page.getByTestId('patient-profile-notes')).not.toContainText('Lettura delle note in corso…');
     await expect.poll(() => page.evaluate(() => (window as any).localUiTestEvents?.some((event: any) => !event.closed))).toBe(true);
-    const off = page.getByRole('button', { name: 'Disattiva Privacy Mode', exact: true });
+    const off = page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true });
     if (await off.isVisible()) await off.click();
     await page.evaluate(() => {
       for (const event of (window as any).localUiTestEvents) if (!event.closed) event.onmessage?.({ data: 'identity' });
@@ -42,13 +42,13 @@ test.describe('IPC-connected plugin runtime', () => {
     }, `${firstName} ${lastName}`);
     expect(await nameFilter()).toBe('none');
     await page.screenshot({ path: testInfo.outputPath('privacy-off.png') });
-    await page.getByRole('button', { name: 'Attiva Privacy Mode', exact: true }).click();
+    await page.getByRole('button', { name: 'Attiva modalità riservata', exact: true }).click();
     await page.mouse.move(0, 0);
     await expect.poll(() => page.locator('h1 span').first().evaluate(element => getComputedStyle(element).filter)).toBe('blur(5px)');
     await expect.poll(nameFilter).toBe('blur(5px)');
     await page.screenshot({ path: testInfo.outputPath('privacy-on.png') });
     await expect(confirmation).toContainText('conferma sulla cartella aperta di');
-    await page.getByRole('button', { name: 'Disattiva Privacy Mode', exact: true }).click();
+    await page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true }).click();
     await expect.poll(nameFilter).toBe('none');
     await expect(confirmation).toContainText(`${firstName} ${lastName}`);
     await page.screenshot({ path: testInfo.outputPath('privacy-off-again.png') });

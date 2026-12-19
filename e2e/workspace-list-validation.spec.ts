@@ -114,9 +114,19 @@ test('each committed clinical change invalidates all three lists, including iden
         } finally {
             if (sql.inTransaction) sql.exec('ROLLBACK');
         }
-        await verify([1, 1, 0]);
+        const full = await verify([1, 1, 0]);
+        expect(full[1][0]).toHaveProperty('notes');
+        const agenda = await request.get('/api/checkups?metadata=true', { headers: { ...transport, 'If-None-Match': tags[1] ?? '' } });
+        expect(agenda.status()).toBe(200);
+        expect(agenda.headers().etag).not.toBe(tags[1]);
+        expect(await agenda.json()).toEqual([{ id, patientId: id, date: full[1][0].date, title: 'Controllo', status: 'pending', deletedAt: null }]);
         sql.prepare("INSERT INTO entries(id,patient_id,type,date,title,content) VALUES (?, ?, 'note', 1, 'Nota', 'Sintetica')").run(id, id);
-        await verify([1, 1, 1]);
+        const saved = await verify([1, 1, 1]);
+        for (const [patientId, entryId, expected] of [[id, id, saved[2]], [id, 'other', []], ['other', id, []]] as const) {
+            const receipt = await request.get(`/api/entries?patientId=${patientId}&entryId=${entryId}`, { headers: transport });
+            expect(receipt.status()).toBe(200);
+            expect(await receipt.json()).toEqual(expected);
+        }
         for (const [index, table] of ['patients', 'checkups', 'entries'].entries()) {
             const field = table === 'patients' ? 'first_name' : 'title';
             sql.prepare(`UPDATE ${table} SET ${field} = 'Correzione' WHERE id=?`).run(id);

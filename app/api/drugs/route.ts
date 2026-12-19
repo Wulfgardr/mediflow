@@ -8,6 +8,7 @@ import {
     recordAifaCatalogRejection,
     AifaClearDeniedError,
     clearAifaCatalogWithAuthority,
+    getAifaCatalogStatus,
     getAifaCatalogVersionedStatus,
     replaceAifaCatalog,
     searchAifaCatalog,
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
 
     try {
         if (countOnly) {
-            const status = getAifaCatalogVersionedStatus();
+            const status = searchParams.get('summary') === '1' ? await getAifaCatalogStatus() : getAifaCatalogVersionedStatus();
             return NextResponse.json(
                 status,
                 { headers: { [CATALOG_STATUS_HEADER]: status.state } },

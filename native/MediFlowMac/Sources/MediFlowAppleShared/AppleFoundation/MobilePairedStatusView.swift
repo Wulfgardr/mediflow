@@ -33,7 +33,7 @@ struct MobilePairedStatusPresentation: Equatable {
         }
         switch connectionState {
         case .pairedOnline:
-            return Self(phase: .online, title: "Home-base collegato", detail: reconciliationLine, symbolName: "checkmark.circle.fill", actionTitle: "Aggiorna")
+            return Self(phase: .online, title: "Computer collegato", detail: reconciliationLine, symbolName: "checkmark.circle.fill", actionTitle: "Aggiorna")
         case .cached:
             return Self(phase: .cached, title: "Cache locale", detail: reconciliationLine, symbolName: "clock.arrow.circlepath", actionTitle: "Aggiorna")
         case .pairedOfflineDegraded:
@@ -41,7 +41,7 @@ struct MobilePairedStatusPresentation: Equatable {
         case .sessionExpired:
             return Self(phase: .sessionExpired, title: "Sessione scaduta", detail: "Accedi di nuovo per leggere o modificare dati.", symbolName: "person.crop.circle.badge.exclamationmark", actionTitle: "Accedi")
         case .notLoaded:
-            return Self(phase: .notLoaded, title: "Home-base non configurato", detail: "Collega al computer MediFlow per aprire le cartelle autorizzate.", symbolName: "link.badge.plus", actionTitle: "Configura")
+            return Self(phase: .notLoaded, title: "Computer non configurato", detail: "Collega al computer MediFlow per aprire le cartelle autorizzate.", symbolName: "link.badge.plus", actionTitle: "Configura")
         }
     }
 }
@@ -161,7 +161,7 @@ struct MobilePairedStatusView: View {
             .hoverEffect(.highlight)
             .keyboardShortcut("r", modifiers: .command)
             .accessibilityLabel(actionTitle)
-            .accessibilityHint("Aggiorna lo stato del collegamento con l'home-base.")
+            .accessibilityHint("Aggiorna lo stato del collegamento con il computer.")
         }
     }
 

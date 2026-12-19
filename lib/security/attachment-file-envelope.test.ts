@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { isFileEnvelope, openPatientDocumentFile, sealPatientDocumentFile } from './attachment-file-envelope';
+import { openPatientDocumentFile, parseFileEnvelope, sealPatientDocumentFile } from './attachment-file-envelope';
 import { verifyPatientDocumentFile } from '../patient-document-file-verification';
 import { assertBackupReadableWithKey } from '../backup-restore-key-check';
 import { isSealedAttachmentData, isSealedAttachmentValue } from '../attachment-payload';
@@ -18,7 +18,7 @@ test('independent shared Node vector opens in Web and authenticates every compon
         const values = golden.data.split(':'); const bytes = Buffer.from(values[part], 'base64'); bytes[0] ^= 1; values[part] = bytes.toString('base64');
         await assert.rejects(openPatientDocumentFile(values.join(':'), key));
     }
-    assert(!isFileEnvelope(golden.data + ':extra'));
+    assert.throws(() => parseFileEnvelope(golden.data + ':extra'));
     assert(isSealedAttachmentData(golden.data));
     assert(!isSealedAttachmentValue(golden.data), 'metadata validation stays ENC only');
     assert(parseAttachmentContentCurrentnessPut({ expected: { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 }, replacement: golden.data }));

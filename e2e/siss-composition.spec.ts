@@ -58,7 +58,7 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         if (!baseline) await expect(exportDialog).toContainText('locale');
         await capture('export-modal', exportDialog.getByRole('button', { name: 'Annulla', exact: true }));
         await exportDialog.getByRole('button', { name: 'Annulla', exact: true }).click();
-        const requirements = pane.getByRole('button', { name: 'Requisiti e controllo locale dei dati', exact: true });
+        const requirements = pane.getByRole('button', { name: baseline ? 'Requisiti e controllo locale dei dati' : 'Controllo FSE locale', exact: true });
         if (await requirements.getAttribute('aria-expanded') !== 'true') await requirements.click();
         for (const mode of ['warning', 'blocked', 'error']) {
             validationMode = mode;
@@ -93,13 +93,13 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         if (!baseline) await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
         await capture('form', form.getByLabel('Perché ho aperto il portale', { exact: true }));
         const save = form.getByRole('button', { name: 'Salva voce', exact: true }); await capture('invio', save); await save.click();
-        const row = baseline ? pane.locator('div.rounded-\\[18px\\]').filter({ has: page.getByText('Verifica sintetica W14c', { exact: true }) }) : pane.locator('[data-siss-handoff-id]').filter({ hasText: 'Anagrafe' });
+        const row = baseline ? pane.locator('div.rounded-\\[18px\\]').filter({ has: page.getByText('Verifica sintetica W14c', { exact: true }) }) : pane.locator('[data-siss-handoff-id]').filter({ hasText: 'Prescrittivo Regionale (PRREG)' });
         await expect(row).toBeVisible();
         if (!baseline) await row.getByRole('button', { name: 'Dettagli del passaggio', exact: true }).click();
         await expect(row).toContainText('Nota locale da conservare'); await expect(row).toContainText('Prossimo passo sintetico'); await capture('dettagli', row);
         if (!baseline) {
-            const trigger = row.getByRole('button', { name: 'Azioni passaggio Anagrafe', exact: true }); await trigger.focus(); await page.keyboard.press('ArrowDown');
-            const menu = page.getByRole('menu', { name: 'Azioni passaggio Anagrafe', exact: true }); await expect(menu.getByRole('menuitem')).toHaveText(['Elimina passaggio SISS']); await capture('azioni', menu);
+            const trigger = row.getByRole('button', { name: 'Azioni passaggio Prescrittivo Regionale (PRREG)', exact: true }); await trigger.focus(); await page.keyboard.press('ArrowDown');
+            const menu = page.getByRole('menu', { name: 'Azioni passaggio Prescrittivo Regionale (PRREG)', exact: true }); await expect(menu.getByRole('menuitem')).toHaveText(['Elimina passaggio SISS']); await capture('azioni', menu);
             await page.keyboard.press('Escape'); await expect(trigger).toBeFocused(); await trigger.click(); await page.getByRole('menuitem', { name: 'Elimina passaggio SISS', exact: true }).click();
         } else await row.getByRole('button', { name: 'Elimina passaggio SISS', exact: true }).click();
         const confirm = page.getByRole('dialog'); await capture('conferma', confirm.getByRole('button', { name: 'Annulla', exact: true })); await confirm.getByRole('button', { name: 'Annulla', exact: true }).click(); await expect(row).toBeVisible();
@@ -124,7 +124,7 @@ test('SISS: diario locale, pre-controllo ed esportazione senza servizi regionali
         expect(await page.evaluate(() => (window as Window & { __sissSyntheticOpened?: string[] }).__sissSyntheticOpened)).toEqual([SISS_URLS.MENU]);
         if (!baseline) {
             await expect(page.getByTestId('lume-scheda-header').locator('.mf-button-primary')).toHaveCount(0);
-            await row.getByRole('button', { name: 'Azioni passaggio Anagrafe', exact: true }).click();
+            await row.getByRole('button', { name: 'Azioni passaggio Prescrittivo Regionale (PRREG)', exact: true }).click();
             await page.getByRole('menuitem', { name: 'Elimina passaggio SISS', exact: true }).click();
             await page.getByRole('dialog').getByRole('button', { name: 'Elimina', exact: true }).click();
             await expect(row).toHaveCount(0);

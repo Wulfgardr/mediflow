@@ -18,18 +18,17 @@ import {
     type FabricVenue,
 } from './contract';
 import {
-    buildObservabilitySnapshot,
-    observeAndResolve,
-    observeVenue,
+    observeRequestedVenue,
     type VenueObservation,
 } from './routing-observability';
 import {
-    resolveFabricCapabilityWithHostResolution,
+    resolveFabricCapability, resolveFabricCapabilityWithHostResolution,
     type FabricResolution,
     type HostResolvedFabricRequest,
 } from './resolver';
+import { isRecord } from '../../is-record';
 
-type FabricResolutionRequest = Parameters<typeof observeAndResolve>[1];
+type FabricResolutionRequest = Parameters<typeof resolveFabricCapability>[1];
 
 export type CandidateRoutingDenialCode =
     | 'venue_offline'
@@ -96,10 +95,6 @@ type CandidateRoutingGateInput = Readonly<{
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const VENUE_VALUES: ReadonlySet<string> = new Set(FABRIC_VENUES);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 function snapshotCandidateRoutingInput(input: CandidateRoutingInput): CandidateRoutingInput {
     if (!isRecord(input)) {
         throw new FabricPolicyError('policy_invalid');
@@ -158,42 +153,19 @@ function snapshotCandidateDecisionContext(input: CandidateRoutingGateInput): Can
         throw new FabricPolicyError('policy_invalid');
     }
 
-    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability as FabricCapabilityId];
+    const descriptor = FABRIC_CAPABILITY_DESCRIPTORS[capability];
     if (!descriptor || requestedDescriptor !== descriptor) {
         throw new FabricPolicyError('policy_invalid');
     }
 
     return Object.freeze({
-        policy: Object.freeze({
-            ...policySnapshot,
-            requestId,
-            capability,
-        }) as FabricExecutionPolicy,
-        request: Object.freeze({
-            ...requestSnapshot,
-            descriptor,
-            venue: requestedVenue,
-        }) as FabricResolutionRequest,
+        policy: Object.freeze(policySnapshot),
+        request: Object.freeze(requestSnapshot),
         requestId,
         capability,
-        requestedVenue: requestedVenue as FabricVenue,
+        requestedVenue,
         descriptor,
     });
-}
-
-function observationsFor(
-    requestedVenue: FabricVenue,
-    observations: readonly VenueObservation[],
-): readonly VenueObservation[] {
-    const snapshot = buildObservabilitySnapshot(observations).observations;
-    if (snapshot.some((observation) => observation.venue === requestedVenue)) {
-        return snapshot;
-    }
-
-    return buildObservabilitySnapshot([
-        ...snapshot,
-        observeVenue(requestedVenue, 'unknown', 'not_probed'),
-    ]).observations;
 }
 
 function freezeDecision(
@@ -251,46 +223,15 @@ function snapshotPersistedGenerativeAdmission(value: unknown): ProviderLifecycle
         : null;
 }
 
-function resolveObservedCandidate(
-    context: CandidateDecisionContext,
-    observations: readonly VenueObservation[],
-): FabricResolution | null {
-    const routed = observeAndResolve(
-        context.policy,
-        context.request as FabricResolutionRequest,
-        observations,
-    );
-    return routed.resolution && routed.decision.receipt ? routed.resolution : null;
-}
-
 function routeCandidateCapabilityWithAdmission(
     inputSnapshot: CandidateRoutingGateInput,
     snapshotAdmission: () => ProviderLifecycleState | null,
     mapsOnboardingErrors: boolean,
-    resolve: (
-        context: CandidateDecisionContext,
-        observations: readonly VenueObservation[],
-    ) => FabricResolution | null,
+    resolve: (context: CandidateDecisionContext) => FabricResolution,
 ): CandidateRoutingResult {
     const context = snapshotCandidateDecisionContext(inputSnapshot);
-    const observations = observationsFor(context.requestedVenue, inputSnapshot.observations);
-    const requestedObservation = observations.find(
-        (observation) => observation.venue === context.requestedVenue,
-    );
-    if (!requestedObservation) {
-        return denied(context, observations, 'venue_unknown');
-    }
-
-    switch (requestedObservation.state) {
-        case 'offline':
-            return denied(context, observations, 'venue_offline');
-        case 'unknown':
-            return denied(context, observations, 'venue_unknown');
-        case 'degraded':
-            return denied(context, observations, 'venue_degraded');
-        case 'available':
-            break;
-    }
+    const { observations, denialCode } = observeRequestedVenue(context.requestedVenue, inputSnapshot.observations);
+    if (denialCode) return denied(context, observations, denialCode);
 
     if (context.requestedVenue === 'home_base' && inputSnapshot.reconnection !== 'trusted') {
         return denied(context, observations, 'paired_trust_denied');
@@ -319,9 +260,12 @@ function routeCandidateCapabilityWithAdmission(
         }
     }
 
-    const resolution = resolve(context, observations);
-    if (!resolution) {
-        return denied(context, observations, 'fabric_resolution_denied');
+    let resolution: FabricResolution;
+    try {
+        resolution = resolve(context);
+    } catch (error) {
+        if (error instanceof FabricPolicyError || error instanceof ProviderRegistryError) return denied(context, observations, 'fabric_resolution_denied');
+        throw error;
     }
 
     if (context.descriptor.class === 'generative') {
@@ -362,7 +306,7 @@ export function routeCandidateCapability(
         inputSnapshot,
         () => snapshotGenerativeAdmission(inputSnapshot),
         true,
-        resolveObservedCandidate,
+        context => resolveFabricCapability(context.policy, context.request as FabricResolutionRequest),
     );
 }
 
@@ -375,7 +319,7 @@ export function routeHostCandidateCapability(
         inputSnapshot,
         () => snapshotPersistedGenerativeAdmission(lifecycle),
         false,
-        resolveObservedCandidate,
+        context => resolveFabricCapability(context.policy, context.request as FabricResolutionRequest),
     );
 }
 
@@ -388,18 +332,6 @@ export function routeHostResolvedCandidateCapability(
         inputSnapshot,
         () => snapshotPersistedGenerativeAdmission(lifecycle),
         false,
-        (context) => {
-            try {
-                return resolveFabricCapabilityWithHostResolution(
-                    context.policy,
-                    context.request as HostResolvedFabricRequest,
-                );
-            } catch (error) {
-                if (error instanceof FabricPolicyError || error instanceof ProviderRegistryError) {
-                    return null;
-                }
-                throw error;
-            }
-        },
+        context => resolveFabricCapabilityWithHostResolution(context.policy, context.request as HostResolvedFabricRequest),
     );
 }

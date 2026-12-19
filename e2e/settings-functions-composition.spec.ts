@@ -98,14 +98,16 @@ for (const scenario of functionScenarios) test(`Funzioni baseline: ${scenario}`,
         }
         const directory = process.env.FUNCTIONS_COMPOSITION_SCREENSHOTS;
         if (targeted && scenario === 'configured') {
-            const card = region(page).locator('article').filter({ has: page.getByRole('heading', { name: 'Quadro paziente', exact: true }) });
-            await region(page).getByRole('button', { name: 'Regola contesto e lunghezza delle sintesi', exact: true }).click();
+            const section = region(page);
+            const card = section.locator('article').filter({ has: page.getByRole('heading', { name: 'Quadro paziente', exact: true }) });
+            await section.getByRole('button', { name: 'Regola contesto e lunghezza delle sintesi', exact: true }).click();
+            await section.getByRole('button', { name: 'Parametri avanzati', exact: true }).click();
             const targets: { id: string; locator: Locator; role?: 'primary' | 'secondary' }[] = [
                 { id: 'row', locator: card.getByRole('heading', { name: 'Quadro paziente', exact: true }).locator('..') },
                 { id: 'model', locator: card.getByRole('combobox', { name: 'Modello predefinito · Quadro paziente', exact: true }) },
                 { id: 'actions', locator: card.getByRole('switch', { name: 'Quadro paziente nella proposta', exact: true }).locator('..') },
-                { id: 'advanced-output', locator: region(page).getByRole('spinbutton', { name: 'Output max token', exact: true }) },
-                { id: 'advanced-save', locator: region(page).getByRole('button', { name: 'Salva parametri avanzati', exact: true }), role: 'primary' },
+                { id: 'advanced-output', locator: section.getByRole('spinbutton', { name: 'Lunghezza massima della sintesi (token)', exact: true }) },
+                { id: 'advanced-save', locator: section.getByRole('button', { name: 'Salva parametri avanzati', exact: true }), role: 'primary' },
             ];
             for (const theme of ['giorno', 'grafite']) for (const size of [320, 'zoom-400'] as const) {
                 await page.setViewportSize({ width: 1440, height: 1000 });
@@ -166,7 +168,8 @@ test('Funzioni: anteprima, applicazione e salvataggio avanzato restano distinti;
         const commonDisclosure = region(page).getByRole('button', { name: 'Regola contesto e lunghezza delle sintesi', exact: true });
         const advancedToggle = await commonDisclosure.count() ? commonDisclosure : region(page).locator('summary', { hasText: 'Regola contesto e lunghezza delle sintesi' });
         await advancedToggle.click();
-        const draft = region(page).getByRole('spinbutton', { name: 'Documenti massimi', exact: true, includeHidden: true });
+        await region(page).getByRole('button', { name: 'Parametri avanzati', exact: true }).click();
+        const draft = region(page).getByRole('spinbutton', { name: 'Documenti da leggere al massimo', exact: true, includeHidden: true });
         await draft.fill('9');
         await advancedToggle.click();
         await expect(draft).toBeHidden();
@@ -234,7 +237,8 @@ test('D06 Funzioni: conflitto conserva la bozza, rilettura e nuova conferma salv
         const save = region(page).getByRole('button', { name: 'Salva parametri avanzati', exact: true });
         await expect(save).toBeEnabled();
         await region(page).getByRole('button', { name: 'Regola contesto e lunghezza delle sintesi', exact: true }).click();
-        const draft = region(page).getByRole('spinbutton', { name: 'Documenti massimi', exact: true });
+        await region(page).getByRole('button', { name: 'Parametri avanzati', exact: true }).click();
+        const draft = region(page).getByRole('spinbutton', { name: 'Documenti da leggere al massimo', exact: true });
         await draft.fill('9');
         mock.config.aiInsightMode = 'full_auto';
         const concurrent = structuredClone(mock.config);

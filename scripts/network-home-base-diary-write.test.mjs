@@ -8,11 +8,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
+import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
 const LOCAL_API_TOKEN = process.env.MEDIFLOW_LOCAL_API_TOKEN || 'mediflow-network-write-smoke-local-token';
 const USERNAME = process.env.E2E_USERNAME || 'admin';
 const PIN = process.env.E2E_PIN || '1234';
+const web = createWebPatientFixture({ baseUrl: BASE_URL, username: USERNAME, password: PIN });
 const REPORT_PATH = resolveReportPath();
 const READ_PATIENTS_CAPABILITY = 'network.replica.readonly-patients';
 const READ_DIARY_CAPABILITY = 'network.replica.readonly-clinical-diary';
@@ -83,7 +86,7 @@ test('paired diary write requires capability, session, scope, version, and PHI-s
         for (const key of ['patientInsight', 'documentSynthesis', 'smartImport', 'treatmentReasoning']) {
             assert.ok(['enabled', 'disabled'].includes(pairedAiRuntime.json?.killSwitches?.[key]), `AI runtime kill switch ${key} must be enabled or disabled`);
         }
-        assert.ok(pairedAiRuntime.json?.surfaces?.includes('treatment-reasoning'), 'AI runtime must advertise treatment-reasoning');
+        assert.equal(pairedAiRuntime.json?.surfaces?.includes('treatment-reasoning'), false, 'AI runtime must not advertise the retired treatment-reasoning surface');
 
         const auditBeforeVisitDraft = await listAuditEvents(sessionHeaders);
         const patientScopedVisitDraft = await request('POST', '/api/v1/network/visit-draft', {
@@ -505,21 +508,14 @@ async function listAuditEvents(sessionHeaders, query = 'limit=500') {
 }
 
 async function assertServerReady() {
-    const response = await request('GET', '/api/v1/ambulatories', {
+    const response = await request('GET', LOCAL_TOKEN_READY_PATH, {
         headers: localApiHeaders(),
     });
-    assert.equal(response.response.status, 200, `Expected ${BASE_URL}/api/v1/ambulatories to be reachable`);
+    assert.equal(response.response.status, 200, `Expected ${BASE_URL}${LOCAL_TOKEN_READY_PATH} to be reachable`);
 }
 
 async function resolveDefaultAmbulatoryId() {
-    const response = await request('GET', '/api/v1/ambulatories', {
-        headers: localApiHeaders(),
-    });
-    assert.equal(response.response.status, 200);
-    assert.ok(Array.isArray(response.json));
-    const defaultAmbulatory = response.json.find((item) => item.isDefault) ?? response.json[0];
-    assert.ok(defaultAmbulatory?.id, 'Expected at least one ambulatory in the smoke database');
-    return defaultAmbulatory.id;
+    return web.defaultAmbulatoryId();
 }
 
 async function enableHomeBaseMode() {
@@ -567,18 +563,14 @@ async function pairClient(requestedCapabilities, deviceName) {
 async function createSeedPatient(ambulatoryId) {
     const patientId = crypto.randomUUID();
     const suffix = patientId.replace(/-/g, '').slice(0, 13).toUpperCase();
-    const response = await request('POST', '/api/v1/patients', {
-        headers: localApiHeaders(),
-        body: {
-            id: patientId,
-            firstName: 'Network',
-            lastName: 'Diary',
-            taxCode: syntheticTaxCode(suffix),
-            ambulatoryId,
-            notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtZGlhcnktd3JpdGUtc21va2U=',
-            isAdi: false,
-            isArchived: false,
-        },
+    const response = await web.createPatient(ambulatoryId, {
+        id: patientId,
+        firstName: 'Network',
+        lastName: 'Diary',
+        taxCode: syntheticTaxCode(suffix),
+        notes: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtZGlhcnktd3JpdGUtc21va2U=',
+        isAdi: false,
+        isArchived: false,
     });
 
     assert.equal(response.response.status, 201);
@@ -587,31 +579,9 @@ async function createSeedPatient(ambulatoryId) {
 }
 
 async function cleanupPatient(patientId) {
-    const entries = await request('GET', `/api/v1/patients/${patientId}/entries?includeDeleted=true`, {
-        headers: localApiHeaders(),
-    });
-    if (entries.response.status === 200 && Array.isArray(entries.json)) {
-        for (const entry of entries.json) {
-            if (!entry?.id || entry.deletedAt) continue;
-            const deletion = await request('DELETE', `/api/v1/patients/${patientId}/entries/${entry.id}`, {
-                headers: localApiHeaders(),
-                body: { version: entry.version, deletionReason: 'ENC:c3ludGhldGlj:bmV0d29yay1ob21lLWJhc2UtZGlhcnktd3JpdGUtY2xlYW51cA==' },
-            });
-            assert.equal(deletion.response.status, 200);
-        }
-    }
+    await web.deleteActiveRecords('entries', patientId);
     purgePatientEntriesFromTestDb(patientId);
-
-    const detail = await request('GET', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-    });
-    if (detail.response.status !== 200) return;
-
-    const deletion = await request('DELETE', `/api/v1/patients/${patientId}`, {
-        headers: localApiHeaders(),
-        body: { version: detail.json?.version },
-    });
-    assert.equal(deletion.response.status, 200);
+    await web.deletePatient(patientId);
 }
 
 function purgePatientEntriesFromTestDb(patientId) {
@@ -642,9 +612,14 @@ function pairedHeaders(client) {
     };
 }
 
+function readProofs() {
+    const dataDir = process.env.MEDIFLOW_DATA_DIR;
+    return dataDir ? { 'x-mediflow-read-proofs': storedReadProofs(path.join(dataDir, 'medical.db')) } : {};
+}
+
 async function request(method, pathname, { headers = {}, body } = {}) {
     const url = new URL(pathname, BASE_URL);
-    const finalHeaders = { ...headers };
+    const finalHeaders = { ...readProofs(), ...headers };
     let payload;
 
     if (body !== undefined) {

@@ -24,11 +24,11 @@ export function PluginLocalUiPairing() {
         if (!response.ok) { setStatus(empty); clearInterval(timer); return; }
         const value = await response.json() as Status;
         if (value.available === false) clearInterval(timer);
-        if (!controller.signal.aborted) setStatus(value);
+        if (!controller.signal.aborted) setStatus(current => JSON.stringify(current) === JSON.stringify(value) ? current : value);
       } catch { if (!controller.signal.aborted) setStatus(empty); }
       finally { running = false; }
     };
-    const timer = setInterval(() => { void poll(); }, 500);
+    const timer = setInterval(() => { void poll(); }, 1000);
     void poll();
     return () => { clearInterval(timer); controller.abort(); };
   }, [isAuthenticated, isLocked, user?.id]);

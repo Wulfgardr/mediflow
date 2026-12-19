@@ -1,6 +1,8 @@
 
 'use client';
 
+import { proposalData, proposalModel, proposalSteps, qualityLabel } from '@/lib/ai-labels';
+
 import { patientDisplayName } from '@/lib/patient-identity';
 import { usePluginLocalUiWork } from './use-plugin-local-ui-work';
 import { Disclosure } from '@/components/disclosure';
@@ -242,12 +244,8 @@ function DocumentSynthesisFabricReviewCardSession({
                     </div>
 
                     <div className={styles.proposalRow}>
-                        <p className="font-semibold text-[color:var(--lume-ink)]">{providerBindingReceipt.provider === 'chatgpt_subscription' ? 'Elaborato con OpenAI' : 'Elaborato sul computer'}</p>
-                        <dl className="mt-2 grid min-w-0 gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-                            <dt className="text-[color:var(--lume-ink-muted)]">Servizio</dt><dd className="text-[color:var(--lume-ink)]">{providerBindingReceipt.provider === 'chatgpt_subscription' ? 'OpenAI · abbonamento ChatGPT · contesto redatto' : 'Ollama · locale'}</dd>
-                            <dt className="text-[color:var(--lume-ink-muted)]">Modello usato</dt><dd className="break-words text-[color:var(--lume-ink)]">{providerBindingReceipt.model}</dd>
-                        </dl>
-                        <p className="mt-3 text-[color:var(--lume-ink-muted)]">{providerBindingReceipt.provider === 'chatgpt_subscription' ? 'Contenuto redatto inviato con consenso esplicito. Condizioni e conservazione del servizio ChatGPT applicabili. Nessun fallback.' : 'Nessun invio a provider esterni e nessun passaggio a un altro modello.'}</p>
+                        <p className="break-words font-semibold text-[color:var(--lume-ink)]">{proposalModel(providerBindingReceipt)}</p>
+                        <p className="mt-2 text-[color:var(--lume-ink-muted)]">{proposalData(providerBindingReceipt.provider)}</p>
                     </div>
 
                     <Disclosure className={disclosure.disclosure} title={<>Citazioni dal documento <span className={disclosure.count}>{publication.citations.length}</span></>}>
@@ -267,15 +265,13 @@ function DocumentSynthesisFabricReviewCardSession({
 
                     <Disclosure className={disclosure.disclosure} title="Dettagli di verifica">
                         <div className="grid min-w-0 gap-3 pb-4 text-sm leading-relaxed text-[color:var(--lume-ink-muted)]">
-                            <p>0 scritture · applicazione non consentita</p>
-                            <p>Qualità dichiarata dal modello: {publication.output.qualityLevel}. È una sua valutazione, non una verifica clinica indipendente.</p>
-                            <p>Le citazioni documentano i riferimenti restituiti; non ricostruiscono il ragionamento interno del modello.</p>
+                            <p>La proposta non è stata inserita in scheda.</p>
                             <dl className="grid min-w-0 gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-                                <dt>Binding</dt><dd className="break-words">{providerBindingReceipt.provider} · {providerBindingReceipt.model}</dd>
-                                <dt>Esecuzione</dt><dd className="break-words">{providerBindingReceipt.venue} · egress {providerBindingReceipt.egress} · fallback {providerBindingReceipt.fallback}</dd>
-                                <dt>Output SHA-256</dt><dd className="break-all type-code">{publication.receipt.outputSha256}</dd>
-                                <dt>Provenienza</dt><dd className="break-all">{publication.provenance.sourceSetAuthority} · {publication.provenance.citationSupport}</dd>
-                                <dt>Causalità del modello</dt><dd>{modelCausality}</dd>
+                                <dt>Qualità secondo il modello</dt><dd>{qualityLabel(publication.output.qualityLevel)}. Serve una verifica clinica.</dd>
+                                <dt>Preparazione</dt><dd>{proposalSteps(publication.provenance.fabricProvenance.preprocessing)}</dd>
+                                <dt>Provenienza</dt><dd>MediFlow ha verificato che le citazioni corrispondano a passaggi del documento.</dd>
+                                {modelCausality === 'not_established' && <><dt>Limite della verifica</dt><dd>Le citazioni da sole non dimostrano come il modello sia arrivato alla sintesi.</dd></>}
+                                <dt>Impronta del risultato</dt><dd className="break-all type-code">SHA-256 · {publication.receipt.outputSha256}</dd>
                             </dl>
                         </div>
                     </Disclosure>

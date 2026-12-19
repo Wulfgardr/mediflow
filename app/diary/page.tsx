@@ -8,7 +8,6 @@ export default function GlobalDiaryPage() {
 
   return (
     <Kree8ClinicalCockpit
-      surface="live"
       initialArea="diario"
       operatorName={user?.displayName}
     />

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type DragEvent } from 'react';
 import { FileUp } from 'lucide-react';
 import { db } from '@/lib/db';
 import { useToast } from '@/components/ui/toast-provider';
@@ -28,14 +28,15 @@ import { useConfirmationPin } from '@/components/use-confirmation-pin';
 export type PatientDocumentDossierSource = Readonly<{
     file: File;
     proposals: readonly SourcedIdentityProposal[];
-    onCreated: (created: { patientId: string; attachmentId: string }) => void;
-}>;
+} & ({ returnToVoice: () => void; onCreated?: never } | {
+    returnToVoice?: never; onCreated: (created: { patientId: string; attachmentId: string }) => void;
+})>;
 
 type Fields = { firstName: string; lastName: string; identifierType: PatientIdentifierType; taxCode: string; birthDate: string; estimatedBirth: boolean; birthYear: string };
 type Duplicate = 'possible' | 'identifier' | null;
 type Source = { fileName: string; size: number; converted: boolean; reduction: number };
 type Phase =
-    | { kind: 'idle'; notice?: { tone: 'info' | 'critical'; text: string } }
+    | { kind: 'idle'; notice?: { tone: 'info' | 'critical'; text: string; previous?: string } }
     | { kind: 'reading'; fileName: string }
     | { kind: 'review'; view: PatientDocumentView; source: Source; markerKept: boolean; duplicate: Duplicate }
     | { kind: 'confirm'; view: PatientDocumentView; source: Source; markerKept: boolean; duplicate: Duplicate }
@@ -127,20 +128,17 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
     const work = useRef<{ epoch: number; controller: AbortController; original: Uint8Array | null }>({ epoch: 0, controller: new AbortController(), original: null });
     const heading = useRef<HTMLHeadingElement>(null);
     const fileInput = useRef<HTMLInputElement>(null);
-    const dossierCreated = useRef(dossier?.onCreated);
-    dossierCreated.current = dossier?.onCreated;
-
-    const restart = useCallback(() => {
+    function restart() {
         work.current.controller.abort();
         work.current.original?.fill(0);
         work.current = { epoch: work.current.epoch + 1, controller: new AbortController(), original: null };
         setFields(EMPTY); setSeparate(false); setUndecided([]); setLeftOut([]); setPin(''); setPinSubmitError(null);
         return work.current;
-    }, []);
+    }
     const current = (token: { epoch: number }) => work.current.epoch === token.epoch && !work.current.controller.signal.aborted;
 
-    const settle = useCallback(async (receipt: PatientDocumentReceipt | null, commandId: string, token: { epoch: number }, reason = '') => {
-        if (work.current.epoch !== token.epoch) return;
+    async function settle(receipt: PatientDocumentReceipt | null, commandId: string, token: { epoch: number }, reason = '') {
+        if (!current(token)) return;
         if (!receipt || receipt.outcome === 'unknown') { setPhase({ kind: 'uncertain', commandId, text: UNCERTAIN }); return; }
         if (receipt.outcome === 'retired') {
             patientDocumentMarker.clear(scope.current, commandId);
@@ -151,33 +149,42 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
         let verified: 'matched' | 'opened' | 'failed' = 'failed';
         try { verified = await db.verifyPatientDocumentAttachment(receipt.attachmentId, receipt.patientId, work.current.original, work.current.controller.signal); }
         catch { verified = 'failed'; }
-        if (work.current.epoch !== token.epoch) return;
+        if (!current(token)) return;
         // A failed comparison keeps the original: «Rileggi esito e allegato» must compare again, not
         // settle for a PDF that merely opens. It is erased after success, abandonment or a new document.
         if (verified !== 'failed') {
             patientDocumentMarker.clear(scope.current, commandId);
             work.current.original?.fill(0); work.current.original = null;
-            // Il lotto dossier riprende con la scheda creata; l'allegato del comando viene riusato, non duplicato.
-            dossierCreated.current?.({ patientId: receipt.patientId, attachmentId: receipt.attachmentId });
+            if (verified === 'opened' && dossier) {
+                restart();
+                setPhase({ kind: 'idle', notice: { tone: 'info', previous: receipt.patientId, text: dossier.returnToVoice
+                    ? 'La ricevuta riguarda la scheda precedente. La nuova visita è ancora da rivedere.'
+                    : 'La ricevuta riguarda la scheda precedente. Il documento selezionato è ancora da rivedere.' } });
+                return;
+            }
+            dossier?.onCreated?.({ patientId: receipt.patientId, attachmentId: receipt.attachmentId });
         }
         setPin('');
         setPhase({ kind: 'applied', patientId: receipt.patientId, verified, commandId });
-    }, [restart]);
+    }
 
-    const readReceipt = useCallback(async (commandId: string, token: { epoch: number }, reason = '') => {
+    async function readReceipt(commandId: string, token: { epoch: number }, reason = '') {
         try {
             const response = await requestPatientDocument({ operation: 'receipt', commandId }, work.current.controller.signal);
             await settle(response.status === 200 ? parsePatientDocumentReceipt(response.body) : null, commandId, token, reason);
         } catch { await settle(null, commandId, token, reason); }
-    }, [settle]);
-
+    }
+    function pending(resolved: string) {
+        const commandId = patientDocumentMarker.read(resolved);
+        if (commandId) setPhase({ kind: 'uncertain', commandId, text: 'Una lavorazione da documento richiede verifica. Rileggi l’esito oppure ritira la lavorazione prima di iniziarne un’altra.' });
+        return commandId !== null;
+    }
+    const resume = useEffectEvent((resolved: string) => {
+        if (phase.kind === 'idle' && !phase.notice && !pending(resolved) && dossier?.returnToVoice) void choose(dossier.file);
+    });
     useEffect(() => {
-        // The marker lives in browser storage, read after hydration so server and client render the same first frame.
         let live = true;
-        void resolveScope().then((resolved) => {
-            const commandId = patientDocumentMarker.read(resolved);
-            if (live && commandId) setPhase({ kind: 'uncertain', commandId, text: 'Una lavorazione da documento richiede verifica. Rileggi l’esito oppure ritira la lavorazione prima di iniziarne un’altra.' });
-        });
+        void resolveScope().then(resolved => { if (live) resume(resolved); });
         const owned = work;
         return () => { live = false; owned.current.controller.abort(); owned.current.original?.fill(0); };
     }, [resolveScope]);
@@ -194,6 +201,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
         setPhase({ kind: 'reading', fileName: file.name });
         try {
             const stageScope = await resolveScope();
+            if (!current(token) || pending(stageScope)) return;
             const prepared = await preparePatientDocumentFile(file);
             // A document cancelled while it was being read is erased, never kept as the next work's original.
             if (!current(token)) { prepared.bytes.fill(0); return; }
@@ -213,7 +221,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             restart();
             setPhase({ kind: 'idle', notice: { tone: 'critical', text: `${stageRefusal(response.status, response.body?.status, response.body?.detail, prepared.converted)} Nessuna scheda creata.` } });
         } catch (error) {
-            if (work.current.epoch !== token.epoch) return;
+            if (!current(token)) return;
             restart();
             const text = error instanceof PatientDocumentFileRejected
                 ? error.reason === 'size' ? 'Il file supera il limite di 10 MiB. Nessuna scheda creata.'
@@ -238,7 +246,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             const response = await requestPatientDocument({ operation: 'revoke', commandId }, token.controller.signal);
             const receipt = response.status === 200 ? parsePatientDocumentReceipt(response.body) : null;
             if (receipt?.outcome === 'unknown') {
-                if (work.current.epoch !== token.epoch) return;
+                if (!current(token)) return;
                 setPhase({ kind: 'uncertain', commandId, forgettable: true, text: 'Questa sessione non può leggere né ritirare la lavorazione. Per verificare se la scheda è stata creata, cerca nome e cognome nell’elenco pazienti dell’ambulatorio in cui hai avviato la lavorazione.' });
                 return;
             }
@@ -285,13 +293,14 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                 return;
             }
             if (previewed.status !== 200) { setPin(''); await readReceipt(commandId, token, EXPIRED); return; }
+            if (patientDocumentMarker.read(scope.current) !== commandId) { setPin(''); setPhase({ ...back, markerKept: false }); return; }
             const executed = await requestPatientDocument({ operation: 'execute', commandId, pin }, token.controller.signal, pinEntry.headers);
             setPin('');
             if (executed.status === 200) await settle(parsePatientDocumentReceipt(executed.body), commandId, token);
             else await readReceipt(commandId, token, 'PIN non confermato o lavorazione scaduta.');
         } catch {
             setPin('');
-            if (work.current.epoch === token.epoch) await readReceipt(commandId, token);
+            if (current(token)) await readReceipt(commandId, token);
         }
     }
 
@@ -301,7 +310,8 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             message: 'Da questa sessione l’esito non è leggibile: se la scheda è stata creata resta nell’archivio. Chiudendo l’avviso MediFlow non potrà più mostrarti l’esito di questa lavorazione.',
             confirmLabel: 'Ho verificato, chiudi', cancelLabel: 'Non ancora' });
         if (!confirmed) return;
-        patientDocumentMarker.clear(scope.current, commandId); restart(); setPhase({ kind: 'idle' });
+        patientDocumentMarker.clear(scope.current, commandId); restart();
+        setPhase({ kind: 'idle', notice: { text: 'Avviso chiuso.', tone: 'info' } });
     }
 
     function select(files: File[]) {
@@ -354,7 +364,13 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             {phase.kind === 'idle' && (
                 <>
                     {phase.notice && <div className={`mf-alert ${phase.notice.tone === 'critical' ? 'mf-alert-critical' : 'mf-alert-info'}`} role="alert">{phase.notice.text}</div>}
-                    {dossier ? (
+                    {phase.notice?.previous && <Link className="mf-button-text" href={`/patients/${phase.notice.previous}`}>Apri la scheda precedente</Link>}
+                    {dossier?.returnToVoice ? phase.notice ? (
+                        <div className="flex flex-wrap gap-3">
+                            <button type="button" className="mf-button-primary" onClick={() => void choose(dossier.file)}>Rivedi i dati della visita</button>
+                            <button type="button" className="mf-button-secondary" onClick={dossier.returnToVoice}>Torna alla registrazione</button>
+                        </div>
+                    ) : <p role="status">Preparo la revisione della prima visita…</p> : dossier ? (
                         <div className="mf-alert mf-alert-info">
                             <p className="text-sm">Documento del lotto: {dossier.file.name}. La lettura locale avvia una lavorazione revisionabile; nessuna scheda viene creata senza PIN.</p>
                             <button type="button" className="mf-button-primary mt-3" onClick={() => { void choose(dossier.file); }}>Avvia la revisione del documento</button>
@@ -394,16 +410,18 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     if (phase.kind === 'confirm') { void submit(phase); return; }
                     setPhase({ ...phase, kind: 'confirm' });
                 }}>
-                    <div className="mf-alert mf-alert-warning">
+                    <div className={dossier?.returnToVoice && phase.kind === 'review' ? 'space-y-1' : 'mf-alert mf-alert-warning'}>
                         <h3 ref={heading} tabIndex={-1} className="font-semibold">{phase.kind === 'review' ? 'Revisione dei dati' : 'Conferma della creazione'}</h3>
-                        <p className="text-sm">{dossier
+                        <p className="text-sm">{dossier?.returnToVoice
+                            ? 'Confronta i dati con la trascrizione e scegli quali usare. Il PIN crea la scheda e allega il testo rivisto.'
+                            : dossier
                             ? 'Le proposte entrano nei campi solo con un tuo gesto: confronta ogni campo con la sua fonte.'
                             : 'MediFlow non compila i dati dal documento: leggi il testo estratto e scrivi tu ogni campo.'}</p>
-                        <p className="mt-1 text-xs">Fonte: {sourceLine(phase.source)}</p>
+                        <p className="mf-field-helper" data-testid={dossier?.returnToVoice ? 'dossier-source' : undefined}>Fonte: {sourceLine(phase.source)}</p>
                     </div>
                     {!phase.markerKept && (
                         <div className="mf-alert mf-alert-critical" role="alert">
-                            Il browser non ha conservato il riferimento della lavorazione: senza riferimento una risposta persa non sarebbe recuperabile. Conferma bloccata; puoi solo annullare.
+                            Il riferimento della lavorazione non è più disponibile in questa scheda. Annulla e verifica l’esito precedente prima di riprovare.
                         </div>
                     )}
                     {phase.duplicate === 'possible' && (
@@ -414,9 +432,9 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     {phase.duplicate === 'identifier' && <div className="mf-alert mf-alert-warning" role="alert">{PATIENT_IDENTIFIER_DUPLICATE.error}</div>}
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                         <section aria-labelledby="patient-document-create-text" className="space-y-2 min-w-0">
-                            <h4 id="patient-document-create-text" className="mf-eyebrow">Testo estratto</h4>
+                            <h4 id="patient-document-create-text" className="mf-eyebrow">{dossier?.returnToVoice ? 'Trascrizione della visita' : 'Testo estratto'}</h4>
                             <pre className="mf-input max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed" tabIndex={0}>
-                                {phase.view.text.trim() || 'Il documento non contiene testo leggibile.'}
+                                {(dossier?.returnToVoice ? phase.view.text.replace(/\s+(?=(?:Medico|Paziente):\s)/gu, '\n\n') : phase.view.text).trim() || 'Il documento non contiene testo leggibile.'}
                             </pre>
                         </section>
                         <fieldset className="space-y-4 min-w-0" disabled={phase.kind === 'confirm'}>
@@ -424,12 +442,15 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                             {dossier?.proposals.length ? (
                                 <div className="space-y-2" data-testid="patient-document-dossier-proposals">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <p className="mf-field-helper">Proposte dai documenti, con il passaggio letto:</p>
+                                        <p className="mf-field-helper">{dossier.returnToVoice ? 'Dati proposti dalla visita' : 'Proposte dai documenti, con il passaggio letto:'}</p>
                                         {dossier.proposals.length > 1 && <button type="button" className="mf-button-secondary" onClick={() => applyAllProposals(dossier.proposals)}>Usa tutte le proposte</button>}
                                     </div>
                                     <ul className="space-y-2">{dossier.proposals.map((proposal) => (
-                                        <li key={`${proposal.field}-${proposal.sourceName}-${proposal.value}`} className="flex flex-wrap items-center gap-2 text-sm">
-                                            <span>{proposal.excerpt} <span className="text-[color:var(--lume-ink-muted)]">({proposal.sourceName})</span></span>
+                                        <li key={`${proposal.field}-${proposal.sourceName}-${proposal.value}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                                            <span className="min-w-0 flex-1 break-words">
+                                                <strong className="block">{proposal.field === 'birthDate' ? proposal.value.split('-').reverse().join('/') : proposal.value}</strong>
+                                                <span className="mf-field-helper">{proposal.excerpt}{!dossier.returnToVoice && ` (${proposal.sourceName})`}</span>
+                                            </span>
                                             <button type="button" className="mf-button-secondary" onClick={() => changeFields(proposalChanges(proposal.field, proposal.value))}>
                                                 Usa per {FIELD_NAMES[proposal.field]}
                                             </button>
@@ -530,7 +551,9 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     <div className="mt-3 flex flex-wrap gap-3">
                         <Link href={`/patients/${phase.patientId}`} className="mf-button-secondary">Apri la scheda</Link>
                         {phase.verified === 'failed' && <button type="button" className="mf-button-secondary" onClick={() => void readReceipt(phase.commandId, work.current)}>Rileggi esito e allegato</button>}
-                        {phase.verified !== 'failed' && <button type="button" className="mf-button-secondary" onClick={() => { restart(); setPhase({ kind: 'idle' }); }}>Nuova scheda da documento</button>}
+                        {phase.verified !== 'failed' && <button type="button" className="mf-button-secondary" onClick={dossier?.returnToVoice ?? (() => { restart(); setPhase({ kind: 'idle' }); })}>
+                            {dossier?.returnToVoice ? 'Nuova prima visita' : 'Nuova scheda da documento'}
+                        </button>}
                     </div>
                 </div>
             )}

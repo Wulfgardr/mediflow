@@ -5,6 +5,8 @@ import { FhirScaleScoreError } from './clinical-adapter';
 import { buildFhirBundleFromRecords } from './bundle-mapper';
 import { FhirExportPrecheckError, buildFhirDiagnosisWarningMessage, prepareFhirBundleFromRecords, type FhirDiagnosisCodingWarning } from './export-precheck';
 import type { FhirBundleInput } from './types';
+import { buildFhirExportBlockingToast } from './export-error-message';
+import { LEGACY_LOCKED_DATA_PLACEHOLDER, LOCKED_DATA_PLACEHOLDER } from '../locked-field-guard';
 
 function fixture(): FhirBundleInput {
     return JSON.parse(readFileSync(new URL('../../native/contracts/fhir-golden-input.v1.json', import.meta.url), 'utf8'));
@@ -172,10 +174,33 @@ test('precheck blocks unrepresentable encounters and ignores a deleted one', asy
     }
 });
 
+test('a missing therapy start cannot be replaced by another date in the export', async () => {
+    const input = fixture();
+    const [therapy] = input.therapies;
+    assert.ok(therapy);
+    therapy.startDate = '';
+    therapy.endDate = '2026-10-20';
+    await assert.rejects(prepareFhirBundleFromRecords(input), {
+        code: 'INVALID_DATE', category: 'therapy', recordId: therapy.id,
+    });
+});
+
 test('precheck blocks an inverted historical therapy period', async () => {
     const input = fixture();
     input.therapies[0].endDate = '2000-01-01';
     await assert.rejects(prepareFhirBundleFromRecords(input), {
         code: 'INVALID_DATE', category: 'therapy', recordId: input.therapies[0].id,
     });
+});
+
+test('an unreadable diagnosis list blocks the export and says so instead of failing or exporting without diagnoses', async () => {
+    for (const unreadable of [LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER, { code: 'SYN' }]) {
+        const input = fixture();
+        Object.assign(input.patient, { diagnoses: unreadable });
+        const expected = { name: 'FhirExportPrecheckError', code: 'UNREADABLE_DIAGNOSES', category: 'diagnosis', recordId: input.patient.id };
+        assert.throws(() => buildFhirBundleFromRecords(input), expected);
+        await assert.rejects(prepareFhirBundleFromRecords(input, () => assert.fail('Unexpected warning confirmation')), expected);
+    }
+    const toast = buildFhirExportBlockingToast(new FhirExportPrecheckError('UNREADABLE_DIAGNOSES', 'p', 'diagnosis'), undefined);
+    assert.equal(toast.description, 'Le diagnosi della scheda non sono leggibili con la chiave di questa sessione.');
 });

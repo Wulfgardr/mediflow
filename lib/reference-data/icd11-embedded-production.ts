@@ -27,12 +27,11 @@ export function bootstrapWhoCatalogBundle(store: WhoCatalogStore, root: string, 
     try {
         if (fs.statSync(zip).size > WHO_CATALOG_MAX_BYTES || fs.statSync(manifestPath).size > 4096) throw new WhoCatalogError('Asset WHO oltre il limite');
         const bytes = fs.readFileSync(zip), manifest: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-        parseWhoTabulation(bytes, manifest);
         const current = store.status();
         if (current.state === 'absent' && enabled) {
             const preview = store.stage(bytes, current.revision, () => undefined, 'bundle', manifest);
             store.activate(preview.previewId, current.revision, () => undefined, 'bundle');
-        }
+        } else parseWhoTabulation(bytes, manifest);
         return 'verified';
     } catch { return 'unverified'; }
 }

@@ -12,8 +12,7 @@ import { validateAuditWriterControlFlow, validateDelegatedRouteAudit, validateLo
 
 const EVENT = 'record.changed';
 
-/* real eight-handler roster plus parse-valid negative wiring/order mutations. */
-test('diary required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('diary required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/entry-write-operation.ts');
     const bridgeSource = read('lib/network-entry-write.ts');
@@ -21,9 +20,6 @@ test('diary required-audit guard follows all eight handlers and rejects detached
         ['app/api/entries/route.ts', 'POST', 'web', 'create'],
         ['app/api/entries/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/entries/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/entries/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/entries/[entryId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/entries/[entryId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/entries/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/entries/[entryId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -92,7 +88,7 @@ test('diary required-audit guard follows all eight handlers and rejects detached
 });
 
 /* each therapy operation has independent wiring and negative assertions. */
-test('therapy required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('therapy required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/therapy-write-operation.ts');
     const bridgeSource = read('lib/network-therapy-write.ts');
@@ -100,9 +96,6 @@ test('therapy required-audit guard follows all eight handlers and rejects detach
         ['app/api/therapies/route.ts', 'POST', 'web', 'create'],
         ['app/api/therapies/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/therapies/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/therapies/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/therapies/[therapyId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/therapies/[therapyId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/therapies/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -158,8 +151,8 @@ test('therapy required-audit guard follows all eight handlers and rejects detach
         const sourceKey = mode === 'network' ? 'bridgeSource' : 'routeSource';
         if (operation === 'create') {
             assert.notDeepEqual(validate({ coreSource: change(coreSource,
-                'const inserted = tx.insert(therapies).values(values).run();',
-                'const inserted = ({ run: () => ({ changes: 1 }), pending: () => tx.insert(therapies).values(values).run() }).run();') }), []);
+                'const inserted = tx.insert(therapies).values({ ...values, ...source }).run();',
+                'const inserted = ({ run: () => ({ changes: 1 }), pending: () => tx.insert(therapies).values({ ...values, ...source }).run() }).run();') }), []);
         }
         const source = original[sourceKey];
         assert.notDeepEqual(validate({ [sourceKey]: change(source, `mode: '${mode}'`, "mode: 'unadmitted'") }), []);
@@ -172,7 +165,7 @@ test('therapy required-audit guard follows all eight handlers and rejects detach
 });
 
 /* each observation operation has independent wiring and negative assertions. */
-test('observation required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('observation required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/observation-write-operation.ts');
     const bridgeSource = read('lib/network-observation-write.ts');
@@ -180,9 +173,6 @@ test('observation required-audit guard follows all eight handlers and rejects de
         ['app/api/observations/route.ts', 'POST', 'web', 'create'],
         ['app/api/observations/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/observations/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/observations/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/observations/[observationId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/observations/[observationId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/observations/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/observations/[observationId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -233,7 +223,7 @@ test('observation required-audit guard follows all eight handlers and rejects de
             `${spec.ownerName}(`, 'unapprovedObservationWrite(') }), []);
     }
 });
-test('checkup required-audit guard follows all eight handlers and rejects detached or bypassed audit', () => {
+test('checkup required-audit guard follows all six handlers and rejects detached or bypassed audit', () => {
     const read = (file) => fs.readFileSync(file, 'utf8');
     const coreSource = read('lib/checkup-write-operation.ts');
     const bridgeSource = read('lib/network-checkup-write.ts');
@@ -241,9 +231,6 @@ test('checkup required-audit guard follows all eight handlers and rejects detach
         ['app/api/checkups/route.ts', 'POST', 'web', 'create'],
         ['app/api/checkups/[id]/route.ts', 'PUT', 'web', 'update'],
         ['app/api/checkups/[id]/route.ts', 'DELETE', 'web', 'update'],
-        ['app/api/v1/patients/[id]/checkups/route.ts', 'POST', 'v1', 'create'],
-        ['app/api/v1/patients/[id]/checkups/[checkupId]/route.ts', 'PUT', 'v1', 'update'],
-        ['app/api/v1/patients/[id]/checkups/[checkupId]/route.ts', 'DELETE', 'v1', 'update'],
         ['app/api/v1/network/patients/[id]/checkups/route.ts', 'POST', 'network', 'create'],
         ['app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts', 'PUT', 'network', 'update'],
     ];
@@ -404,7 +391,21 @@ test('main checks the real direct and transactional writer contracts and rejects
         assert.notEqual(mutated, original);
         fs.writeFileSync(pinService, mutated);
         const config = ts.parseJsonConfigFileContent(ts.readConfigFile(path.join(root, 'tsconfig.typecheck.json'), ts.sys.readFile).config, ts.sys, root);
-        const compileMutation = (auditSource = fs.readFileSync(path.join(root, 'lib/security/audit.ts'), 'utf8')) => { const host = ts.createCompilerHost(config.options); const readFile = host.readFile; host.readFile = (file) => path.resolve(file) === path.join(root, 'lib/security/pin-change-service.ts') ? mutated : path.resolve(file) === path.join(root, 'lib/security/audit.ts') ? auditSource : readFile(file); return ts.getPreEmitDiagnostics(ts.createProgram(config.fileNames, config.options, host)).filter((diagnostic) => diagnostic.file && path.resolve(diagnostic.file.fileName) === path.join(root, 'lib/security/pin-change-service.ts')); };
+        const pinPath = path.join(root, 'lib/security/pin-change-service.ts'), auditPath = path.join(root, 'lib/security/audit.ts');
+        const rootNames = [pinPath, ...config.fileNames.filter((file) => file.endsWith('.d.ts'))];
+        const unchanged = new Map(); let previousProgram;
+        const compileMutation = (auditSource = fs.readFileSync(auditPath, 'utf8')) => {
+            const host = ts.createCompilerHost(config.options); const readFile = host.readFile, getSourceFile = host.getSourceFile;
+            host.readFile = (file) => path.resolve(file) === pinPath ? mutated : path.resolve(file) === auditPath ? auditSource : readFile(file);
+            host.getSourceFile = (file, language, onError, fresh) => {
+                if ([pinPath, auditPath].includes(path.resolve(file))) return getSourceFile.call(host, file, language, onError, fresh);
+                const key = `${path.resolve(file)}\0${JSON.stringify(language)}`;
+                if (!unchanged.has(key)) unchanged.set(key, getSourceFile.call(host, file, language, onError, fresh));
+                return unchanged.get(key);
+            };
+            previousProgram = ts.createProgram(rootNames, config.options, host, previousProgram);
+            return ts.getPreEmitDiagnostics(previousProgram).filter((diagnostic) => diagnostic.file && path.resolve(diagnostic.file.fileName) === pinPath);
+        };
         assert.deepEqual(compileMutation(), []);
         assert.notDeepEqual(compileMutation(fs.readFileSync(path.join(root, 'lib/security/audit.ts'), 'utf8').replace("    'auth.logout',", "    // 'auth.logout',")), []);
 
@@ -447,6 +448,8 @@ const delegatedSpec = (overrides = {}) => ({
     ...overrides,
 });
 
+const fixtureLibraries = new Map();
+let previousFixtureProgram;
 function assertSemanticClean(route, service) {
     const sources = new Map([
         ['/fixture/route.ts', route],
@@ -466,10 +469,14 @@ function assertSemanticClean(route, service) {
     host.fileExists = (file) => sources.has(file) || fileExists(file);
     host.directoryExists = (directory) => directory === '/fixture' || ts.sys.directoryExists(directory);
     host.readFile = (file) => sources.get(file) ?? readFile(file);
-    host.getSourceFile = (file, language, onError, fresh) => sources.has(file)
-        ? ts.createSourceFile(file, sources.get(file), language, true, ts.ScriptKind.TS)
-        : getSourceFile(file, language, onError, fresh);
-    const program = ts.createProgram([...sources.keys()], options, host);
+    host.getSourceFile = (file, language, onError, fresh) => {
+        if (sources.has(file)) return ts.createSourceFile(file, sources.get(file), language, true, ts.ScriptKind.TS);
+        const key = `${file}\0${JSON.stringify(language)}`;
+        if (!fixtureLibraries.has(key)) fixtureLibraries.set(key, getSourceFile(file, language, onError, fresh));
+        return fixtureLibraries.get(key);
+    };
+    const program = ts.createProgram([...sources.keys()], options, host, previousFixtureProgram);
+    previousFixtureProgram = program;
     assert.deepEqual(ts.getPreEmitDiagnostics(program).map((diagnostic) =>
         ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')), []);
 }
@@ -1148,10 +1155,8 @@ test('patient-update audit guard binds the PUT delegate, patient subject and req
     }
 });
 
-/* Both profile routes must retain the complete route -> port -> transaction -> audit chain. */
 for (const [routePath, auditContextExport] of [
     ['app/api/patients/[id]/route.ts', 'auditContextFromSession'],
-    ['app/api/v1/patients/[id]/route.ts', 'auditContextFromRequest'],
 ]) {
     test(`patient-profile audit guard follows ${routePath} and rejects a broken intermediate hop`, () => {
         const spec = {
@@ -1215,6 +1220,9 @@ for (const [routePath, auditContextExport] of [
                 'async function createPatientProfileUpdateCommand(')],
             ['profile swaps descriptor property', change('dispatchSource', 'operationId: PATIENT_PROFILE_UPDATE_OPERATION.id,', 'operationId: PATIENT_PROFILE_UPDATE_OPERATION.version,')],
             ['profile changes the patient subject', change('profileSource', 'patientId: context.patientId,', 'patientId: body.patientId as string,')],
+            ['profile accepts evidence from a remote scope', change('profileSource', 'context.scopeAmbulatoryId === undefined ? body.reconciliation : undefined', 'body.reconciliation')],
+            ['profile retains mutable evidence', change('dispatchSource', 'JSON.stringify(input.reconciliation)', 'input.reconciliation')],
+            ['profile loses the source precondition', change('dispatchSource', 'reconciliation: command.target.reconciliation,', 'reconciliation: undefined,')],
             ['profile changes the admitted version', change('profileSource', 'expectedVersion: context.expectedVersion,', 'expectedVersion: 0,')],
             ['profile omits mandatory audit', change('profileSource', 'audit: context.audit(),', 'audit: undefined,')],
             ['profile reads audit from decoded body', change('profileSource', 'audit: context.audit(),', 'audit: body.audit(),')],
@@ -1290,12 +1298,11 @@ test('reviewed notes audit guard keeps the named host permit and durable receipt
 });
 
 /* C05 DELETE mutations use the frozen real source shape, without modifying runtime files. */
-test('patient-delete audit guard binds both DELETE routes to one tombstone and required tx writer', () => {
+test('patient-delete audit guard binds the DELETE route to one tombstone and required tx writer', () => {
     const core = fs.readFileSync(path.join(process.cwd(), 'lib/patient-delete-operation.ts'), 'utf8');
     const audit = fs.readFileSync(path.join(process.cwd(), 'lib/security/audit.ts'), 'utf8');
     const routes = [
         'app/api/patients/[id]/route.ts',
-        'app/api/v1/patients/[id]/route.ts',
     ];
     const spec = {
         handler: 'DELETE', serviceModule: '@/lib/patient-delete-operation', serviceExport: 'deletePatientOperation',
@@ -1309,7 +1316,7 @@ test('patient-delete audit guard binds both DELETE routes to one tombstone and r
     };
     for (const routePath of routes) {
         const route = fs.readFileSync(path.join(process.cwd(), routePath), 'utf8');
-        const contract = { ...spec, deletionReason: routePath.includes('/v1/') ? 'api-v1-delete' : 'web-delete' };
+        const contract = spec;
         const deleteOffset = route.indexOf('export async function DELETE');
         assert.notEqual(deleteOffset, -1);
         const mutateDelete = (before, after) => route.slice(0, deleteOffset)

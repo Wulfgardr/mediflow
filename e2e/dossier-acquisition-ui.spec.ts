@@ -4,7 +4,7 @@ import { degrees, PDFDocument } from 'pdf-lib';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures/isolated-runtime';
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
-import { CDA_CF, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture';
+import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture';
 import { prescriptionSheet, syntheticPrescriptionPdf } from '../lib/domain/documents/fixtures/dossier-prescription-fixture';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
@@ -72,7 +72,7 @@ test('Dossier e diario mostrano la fonte, i dubbi con il motivo e conservano la 
     await bootstrapUnlockedSession(page, PIN);
     const patientId = await createSyntheticPatient(page, CDA_CF);
     const [primary, secondary] = ['Conclusione sintetica da conservare.', 'Passo interno sintetico.'];
-    const xml = CDA_XML.replace('  <title>', '  <statusCode code="completed"/><effectiveTime value="20240229"/><title>')
+    const xml = CDA_XML.replace('  <title>', `  ${CDA_SIGNED_FIRST_VERSION}<effectiveTime value="20240229"/><title>`)
         .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', primary)
         .replace('Passo interno &amp; prova.', secondary);
     const report = await syntheticCdaPdf([xml], ['Sezione principale', primary, 'Data del referto: 29/02/2024', 'Sezione interna', secondary]);
@@ -158,7 +158,7 @@ test('Il diario apre il passo del CDA2 sulla pagina ruotata e la data sulla prim
     const narrative = 'Riscontro sintetico su pagina ruotata.';
     const xml = CDA_XML.replace(' Data referto: 10/01/2025.', '')
         .replace('Passo <content>sintetico</content>. Valore XQ-17.', narrative)
-        .replace('</title>', '</title><statusCode code="completed"/><effectiveTime value="20250110"/>');
+        .replace('</title>', `</title>${CDA_SIGNED_FIRST_VERSION}<effectiveTime value="20250110"/>`);
     const pdf = await PDFDocument.create({ updateMetadata: false });
     pdf.addPage([595, 842]).drawText('Data del referto: 10/01/2025', { x: 30, y: 760, size: 12 });
     const rotated = pdf.addPage([595, 842]);

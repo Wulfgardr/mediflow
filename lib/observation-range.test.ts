@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
     classifyObservationRange,
     formatReferenceRange,
-    isObservationOutOfRange,
     toNumericValue,
 } from './observation-range';
 
@@ -47,12 +46,6 @@ test('classifyObservationRange supports unilateral bounds (e.g. < 200)', () => {
     // solo refLow: flag solo basso
     assert.equal(classifyObservationRange(3, '5', null), 'basso');
     assert.equal(classifyObservationRange(9, '5', null), null);
-});
-
-test('isObservationOutOfRange mirrors classify', () => {
-    assert.equal(isObservationOutOfRange(25, '10', '20'), true);
-    assert.equal(isObservationOutOfRange(15, '10', '20'), false);
-    assert.equal(isObservationOutOfRange(15, null, null), false);
 });
 
 test('formatReferenceRange is null-safe and never prints null', () => {

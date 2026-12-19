@@ -6,7 +6,7 @@ import { evaluateEgress } from './ai-egress-gate';
 import { createRedactionSession } from './ai-redaction-session';
 import { parsePatientCsv, PATIENT_CSV_IDENTITY_HEADERS } from './patient-bulk-import';
 import { buildSissPatientContextSummary } from './siss-patient-context-shared';
-import { decidePatientImportTarget } from './domain/documents/patient-import-decision';
+import { SISS_ACTION_LIST } from './siss-catalog';
 import { resolveDocumentTaxCodeRoles } from './domain/documents/document-identity-resolution';
 
 test('nascita esatta considera compleanno, stime restano esplicite', () => {
@@ -50,12 +50,12 @@ test('redazione copre STP ENI e documenti noti, con gate ancora chiuso', () => {
 test('SISS rifiuta documento e altro anche se sembrano CF', () => {
     for (const identifierType of ['passport', 'other', 'none'] as const) assert.equal(buildSissPatientContextSummary({ identifierType, patientTaxCode: 'CF_TEST_00000001' }).patientFiscalCodeReady, false);
     for (const [identifierType, patientTaxCode] of [['cf', 'CF_TEST_00000001'], ['stp', 'STP_TEST_0000169'], ['eni', 'ENI_TEST_0000170']] as const) assert.equal(buildSissPatientContextSummary({ identifierType, patientTaxCode }).patientFiscalCodeReady, true);
+    const blocked = buildSissPatientContextSummary({ identifierType: 'passport', patientTaxCode: 'CF_TEST_00000001' }).actionStates.filter(state => !state.available);
+    assert.deepEqual(blocked.map(state => state.action).sort(), SISS_ACTION_LIST.filter(item => item.requiresFiscalCode).map(item => item.action).sort());
 });
-test('documenti mantengono il tipo e non uniscono tipi diversi', () => {
+test('documenti mantengono il tipo', () => {
     const roles = resolveDocumentTaxCodeRoles({ text: 'Assistito codice STP STP_TEST_0000169' });
     assert.equal(roles.taxCodes[0]?.identifierType, 'stp');
-    const decision = decidePatientImportTarget({ identifierType: 'passport', taxCode: 'ABC123', candidates: [{ id: 'other', identifierType: 'other', taxCode: 'ABC123' }] });
-    assert.notEqual(decision.action, 'merge_existing_patient');
 });
 
 test('CF con prefisso STP o ENI resta CF in CSV, scritture, SISS e documenti', () => {

@@ -185,7 +185,7 @@ export function finalizeNativeOrdinaryChartProjection(capture: NativeOrdinaryHos
         const rows = read(state); if (!rows || digest(rows) !== state.digest) return fail();
         const projected = projectNativeSourceRows(rows, body);
         const built = buildNativeOrdinaryHostValue(state.request.functionId, state.request.ambulatoryId,
-            projected, state.capturedAt, `source_${state.digest}`);
+            projected, state.capturedAt);
         if (!nativeOrdinaryHostSourcesAreCurrent(capture)) return fail();
         state.value = built;
     } catch (error) { close(state); throw error; }

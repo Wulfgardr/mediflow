@@ -2,8 +2,7 @@ export type AiRolloutGuardLane =
     | 'patient_insight'
     | 'smart_import'
     | 'redaction'
-    | 'clinical_entities'
-    | 'generative_challenger';
+    | 'clinical_entities';
 
 export type AiRolloutGuardPayload = {
     lanes: Array<{
@@ -16,7 +15,7 @@ export type AiRolloutGuardPayload = {
         } | null;
     }>;
     localControls?: Array<{
-        lane: 'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning';
+        lane: 'patient_insight' | 'smart_import' | 'document_synthesis';
         label: string;
         state: 'enabled' | 'disabled';
     }>;
@@ -37,7 +36,7 @@ export type AiRolloutModelGuard = {
 };
 
 export type AiRolloutLocalControlGuard = {
-    lane: 'patient_insight' | 'smart_import' | 'document_synthesis' | 'treatment_reasoning';
+    lane: 'patient_insight' | 'smart_import' | 'document_synthesis';
     label: string;
     roles: string[];
     state: 'disabled';
@@ -48,7 +47,6 @@ const LANE_LABELS: Record<AiRolloutGuardLane, string> = {
     smart_import: 'Smart Import',
     redaction: 'Redaction',
     clinical_entities: 'Clinical Entities',
-    generative_challenger: 'Generative Challenger',
 };
 
 function normalizeModelName(value?: string | null) {

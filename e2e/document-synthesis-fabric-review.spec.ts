@@ -1,14 +1,12 @@
-import { openDocumentActions } from './utils';
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
-  isVisible,
+  bootstrapUnlockedSession,
+  openDocumentActions,
+  openUnlockedDocument,
   openPatientSection,
   setAiLaneKillSwitch,
-  setupPinLegacyIfNeeded,
-  unlockIfNeeded,
-  waitForUnlockedInteractiveShell,
 } from './utils';
 
 const MARKDOWN = '# Documento sintetico\n\nFonte clinica sintetica di sola prova.';
@@ -167,34 +165,15 @@ async function createFixture(page: Page): Promise<{ patientId: string; attachmen
 }
 
 async function openDocumentArchive(page: Page, patientId: string): Promise<void> {
-  await page.goto(`/patients/${patientId}/modules`);
+  await openUnlockedDocument(page, `/patients/${patientId}/modules`);
   await openPatientSection(page, 'documenti');
   await expect(page.locator('#documenti').getByRole('heading', { name: /Archivio documenti ed evidenze/ })).toBeVisible();
-}
-
-async function bootstrapFabricSession(page: Page, pin: string): Promise<void> {
-  await page.goto('/');
-  const profile = page.getByRole('heading', { name: 'Chi sei?' });
-  if (await isVisible(profile)) {
-    await page.getByPlaceholder('es. Dott. Nome Medico').fill('Dr. E2E Fabric');
-    await page.getByPlaceholder('es. Studio Medico Centrale').fill('Ambulatorio E2E');
-    await page.getByRole('button', { name: 'Avanti' }).click();
-    // the security wizard collects identity and PIN only.
-    await expect(page.getByRole('heading', { name: 'Proteggi l’accesso', exact: true })).toBeVisible();
-    const pinInputs = page.locator('input[placeholder="••••••"]');
-    await pinInputs.nth(0).fill(pin);
-    await pinInputs.nth(1).fill(pin);
-    await page.getByRole('button', { name: 'Prepara il kit di recupero' }).click();
-  }
-  await setupPinLegacyIfNeeded(page, pin);
-  await unlockIfNeeded(page, pin);
-  await waitForUnlockedInteractiveShell(page);
 }
 
 test.describe.configure({ retries: 0 });
 
 test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e citazioni', async ({ page }) => {
-  const calls = { capture: 0, extraction: 0, ingest: 0, preview: 0, legacy: 0 };
+  const calls = { capture: 0, extraction: 0, ingest: 0, preview: 0 };
   const bodies: { capture?: unknown; ingest?: unknown; preview?: unknown } = {};
   let attachmentId = '';
   let previewStarted = false;
@@ -232,12 +211,8 @@ test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e 
     bodies.preview = route.request().postDataJSON();
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(previewResponse()) });
   });
-  await page.route('**/api/ai/document-router-audit', async (route) => {
-    calls.legacy += 1;
-    await route.abort();
-  });
 
-  await bootstrapFabricSession(page, process.env.E2E_PIN || '1234');
+  await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await setAiLaneKillSwitch(page, 'aiDocumentSynthesisKillSwitch', 'enabled');
   const fixture = await createFixture(page);
   attachmentId = fixture.attachmentId;
@@ -255,11 +230,14 @@ test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e 
 
   await expect(card).toContainText('Sintesi Fabric sintetica, proposta per sola revisione.');
   await card.getByText('Dettagli di verifica').click();
-  await expect(card).toContainText('0 scritture · applicazione non consentita');
+  await expect(card).toContainText('La proposta non è stata inserita in scheda.');
   await expect(card).toContainText('Provenienza');
+  await expect(card).toContainText('Ollama · sul Mac');
+  await expect(card).toContainText('Nessun dato inviato all’esterno');
+  await expect(card).not.toContainText(/application_host|local_process|not_established|Binding|fallback/u);
   await card.getByText(/Citazioni dal documento/u).click();
   await expect(card).toContainText(QUOTE);
-  expect(calls).toEqual({ capture: 1, extraction: 0, ingest: 1, preview: 1, legacy: 0 });
+  expect(calls).toEqual({ capture: 1, extraction: 0, ingest: 1, preview: 1 });
   expect(bodies).toEqual({
     capture: { attachmentId },
     ingest: { captureHandle: CAPTURE_HANDLE, contentType: 'application/octet-stream', byteLength: fixture.attachmentBytes.byteLength,
@@ -298,6 +276,6 @@ test('Document Synthesis Fabric mostra una proposta con verifica, provenienza e 
   await expect(page.getByTestId('document-synthesis-fabric-result')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Documento da sintetizzare', exact: true }).locator('option:checked')).toHaveText(nextName);
   await expect(page.getByTestId('document-preview-text')).toHaveText('Seconda fonte sintetica, senza dati reali.');
-  expect(calls).toEqual({ capture: 2, extraction: 0, ingest: 2, preview: 2, legacy: 0 });
+  expect(calls).toEqual({ capture: 2, extraction: 0, ingest: 2, preview: 2 });
   expect(forbiddenWrites).toEqual([]);
 });

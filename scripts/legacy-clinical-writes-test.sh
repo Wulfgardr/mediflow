@@ -40,7 +40,7 @@ echo "Starting Next.js dev server for legacy clinical write tests..."
 npx next dev --turbopack --hostname "$HOST" --port "$PORT" >"$DEV_LOG" 2>&1 &
 DEV_PID=$!
 
-echo "Waiting for $BASE_URL/api/v1/patients ..."
+echo "Waiting for $BASE_URL/api/system/network-overview ..."
 for _ in {1..90}; do
   if ! kill -0 "$DEV_PID" >/dev/null 2>&1; then
     echo "Dev server exited before readiness."
@@ -49,14 +49,14 @@ for _ in {1..90}; do
     exit 1
   fi
 
-  if curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/v1/patients" >/dev/null 2>&1; then
+  if curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/system/network-overview" >/dev/null 2>&1; then
     echo "Server is ready."
     break
   fi
   sleep 1
 done
 
-if ! curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/v1/patients" >/dev/null 2>&1; then
+if ! curl -fsS -H "Authorization: Bearer $MEDIFLOW_LOCAL_API_TOKEN" "$BASE_URL/api/system/network-overview" >/dev/null 2>&1; then
   echo "Server did not become ready in time."
   echo "Check log: $DEV_LOG"
   exit 1

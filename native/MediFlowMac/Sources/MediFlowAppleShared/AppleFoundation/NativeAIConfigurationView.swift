@@ -5,7 +5,7 @@ import MediFlowCore
 final class NativeAIConfigurationModel: ObservableObject {
     @Published private(set) var snapshot: NativeAIFunctionPreferences?
     @Published private(set) var preview: NativeAIFunctionPreview?
-    @Published private(set) var message = "Collega l’home-base e accedi con il PIN operatore."
+    @Published private(set) var message = "Collega il computer e accedi con il PIN operatore."
     @Published private(set) var isWorking = false
     private var task: Task<Void, Never>?
     private var generation: UInt = 0
@@ -42,7 +42,7 @@ final class NativeAIConfigurationModel: ObservableObject {
         run { connection in
             let value = try await self.services.read(connection)
             try value.validate()
-            return (value, nil, "Configurazione letta dall’home-base.")
+            return (value, nil, "Configurazione letta dal computer.")
         }
     }
     func prepare(_ command: NativeAIFunctionCommand) {
@@ -70,12 +70,12 @@ final class NativeAIConfigurationModel: ObservableObject {
             let observed = try await self.services.read(connection)
             try observed.validate()
             return (observed, nil, observed.revision == applied.revision && observed.catalogRevision == applied.catalogRevision
-                ? "Preferenze salvate e rilette dall’home-base." : "L’home-base è cambiato dopo il salvataggio. Mostro la configurazione riletta.")
+                ? "Preferenze salvate e rilette dal computer." : "La configurazione sul computer è cambiata dopo il salvataggio. Mostro la configurazione riletta.")
         }
     }
     private func run(_ operation: @escaping (ClinicalWorkspaceConnection) async throws -> (NativeAIFunctionPreferences, NativeAIFunctionPreview?, String)) {
         guard let connection = connectionProvider() else {
-            snapshot = nil; preview = nil; message = "Collega l’home-base e accedi con il PIN operatore."; return
+            snapshot = nil; preview = nil; message = "Collega il computer e accedi con il PIN operatore."; return
         }
         generation &+= 1; let expected = generation
         task?.cancel(); isWorking = true
@@ -93,9 +93,9 @@ final class NativeAIConfigurationModel: ObservableObject {
                 else if case HomeBaseClientError.httpStatus(let status, _) = error {
                     switch status {
                     case 401: self.message = "Sessione o abbinamento non più validi. Accedi nuovamente."
-                    case 403: self.message = "L’amministratore deve autorizzare questo operatore e questo Mac sull’home-base."
+                    case 403: self.message = "L’amministratore deve autorizzare questo operatore e questo Mac sul computer MediFlow."
                     case 409: self.message = "La configurazione è cambiata. Rileggi e prepara una nuova anteprima."
-                    case 404: self.message = "Questo home-base non espone ancora la configurazione IA nativa."
+                    case 404: self.message = "Questo computer non espone ancora la configurazione IA nativa."
                     default: self.message = "Esito non verificato. Rileggi prima di riprovare; nessun invio automatico."
                     }
                 } else { self.message = "Esito non verificato. Rileggi prima di riprovare; nessun invio automatico." }

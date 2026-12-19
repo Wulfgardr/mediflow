@@ -1,5 +1,6 @@
 // Codex: created 2026-04-17
 import CryptoKit
+import MediFlowCore
 import Foundation
 
 
@@ -1556,6 +1557,9 @@ public actor HomeBasePatientsClient {
         request.httpBody = body
         if includesSourceSurface {
             request.setValue("native", forHTTPHeaderField: "X-MediFlow-Source-Surface")
+        }
+        if method != "GET" {
+            request.setValue(ReadProofLedger.proofs(for: url), forHTTPHeaderField: ReadProofLedger.header)
         }
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)

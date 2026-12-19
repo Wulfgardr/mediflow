@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { CDA_CF, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
+import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture.ts';
 import { prescriptionSheet, SYNTHETIC_SUBJECT, syntheticPrescriptionPdf } from '../lib/domain/documents/fixtures/dossier-prescription-fixture.ts';
 
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
@@ -31,7 +31,8 @@ legacyArchive('Dossier senza CF: crea dalla fonte con PIN storico e richiede la 
         await expect(group).toHaveAttribute('data-identity', 'no_document_cf', { timeout: 60_000 });
         const destination = group.getByLabel('Scheda di destinazione');
         await expect(destination).toHaveValue('');
-        await group.getByRole('button', { name: 'Crea la scheda da questo documento' }).click();
+        await expect(group.getByTestId('dossier-new-patient')).toContainText('Nessuna scheda trovata per questo paziente.');
+        await group.getByRole('button', { name: 'Crea nuova scheda' }).click();
         const create = group.getByTestId('patient-document-create');
         await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
         await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
@@ -359,6 +360,7 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const nuovo = panel.locator('[data-testid="dossier-group"][data-group="Nuovo"]');
         await expect(zcase.getByTestId('dossier-source')).toHaveCount(6);
         await expect(zcase.locator('[data-source-status="duplicate_in_selection"]')).toHaveCount(1);
+        await expect(zcase.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. 1 già presente (saltato automaticamente) · 5 nuovi selezionati per l’importazione.');
         await expect(zcase.getByTestId('dossier-source').filter({ hasText: 'lettera.pdf' })).toContainText('attribuzione da verificare');
         await expect(zcase.getByTestId('dossier-source').filter({ hasText: 'lettera.pdf' })).not.toContainText('Nessun CF');
 
@@ -366,18 +368,23 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const destination = zcase.getByLabel('Scheda di destinazione');
         await expect(destination).toHaveValue(patientB);
         await expect(zcase).toHaveAttribute('data-identity', 'matched');
+        await expect(zcase.getByTestId('dossier-patient-match')).toContainText(`Scheda già presente trovata: Zcase Xdemo · ${CF_B}`);
+        await zcase.getByLabel('Cerca per cognome, nome o codice fiscale').fill(CF_A);
+        await expect(destination.locator('option')).toHaveCount(3);
         await destination.selectOption(patientA);
         await expect(zcase).toHaveAttribute('data-identity', 'discordant');
-        await expect(zcase.getByRole('button', { name: /^Salva .* nella scheda$/u })).toBeDisabled();
+        await expect(zcase.getByTestId('dossier-patient-match')).toHaveCount(0);
+        await expect(zcase.getByRole('button', { name: /^Importa solo i \d+ nuovi documenti$/u })).toBeDisabled();
+        await zcase.getByLabel('Cerca per cognome, nome o codice fiscale').fill('');
         await destination.selectOption(patientB);
         const unreadable = zcase.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' });
         await expect(unreadable).toHaveAttribute('data-source-status', 'ready');
         await expect(unreadable.getByTestId('dossier-source-unverified')).toHaveText('Identità dell’assistito non leggibile.');
         await zcase.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await expect(zcase.getByRole('button', { name: /^Salva 4 originali nella scheda$/u })).toBeEnabled();
+        await expect(zcase.getByRole('button', { name: 'Importa solo i 4 nuovi documenti', exact: true })).toBeEnabled();
         await unreadable.getByLabel('Appartiene alla scheda scelta').check();
         await zcase.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await zcase.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
+        await zcase.getByRole('button', { name: 'Importa solo i 5 nuovi documenti', exact: true }).click();
         await expect(zcase.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Originale salvato e riletto identico' })).toHaveCount(5, { timeout: 60_000 });
         expect(await attachmentCount(page, patientA)).toBe(0);
         expect(await attachmentCount(page, patientB)).toBe(5);
@@ -410,7 +417,8 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         const ramipril = letter.locator('[data-testid="dossier-fact"][data-kind="therapy"]').filter({ has: page.locator('input[value="Ramipril"]') });
         await expect(ramipril.getByLabel('Posologia')).toHaveValue('5 mg 1 cp al mattino');
         await expect(ramipril.getByLabel('Stato')).toHaveValue('completed');
-        await expect(ramipril.getByLabel('Inizio')).toHaveValue('');
+        await expect(ramipril.getByLabel('Inizio', { exact: true })).toHaveValue('');
+        await expect(ramipril.getByText('Inizio non indicato · Riscontro del 02/02/2025')).toBeVisible();
         const aid = letter.locator('[data-testid="dossier-fact"][data-kind="prosthetic"]');
         await expect(aid.getByLabel('Codice ISO (solo se scritto)')).toHaveValue('12.06.06');
 
@@ -437,7 +445,8 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
 
         // Nuova scheda da documento: proposta d'identità, revisione, PIN, poi lo stesso lotto riprende sulla scheda creata.
         await expect(nuovo).toHaveAttribute('data-identity', 'unmatched_cf');
-        await nuovo.getByRole('button', { name: 'Crea la scheda da questo documento' }).click();
+        await expect(nuovo.getByTestId('dossier-new-patient')).toContainText('Nessuna scheda trovata per questo paziente.');
+        await nuovo.getByRole('button', { name: 'Crea nuova scheda' }).click();
         const create = nuovo.getByTestId('patient-document-create');
         await create.getByRole('button', { name: 'Avvia la revisione del documento' }).click();
         await expect(create.getByRole('heading', { name: 'Revisione dei dati' })).toBeVisible({ timeout: 60_000 });
@@ -471,10 +480,8 @@ test('Dossier: cartella sintetica, aggiornamento di una scheda, nuova scheda da 
         await expect(panel.getByTestId('dossier-summary')).toContainText('1 di 5 documenti completi');
         await panel.getByTestId('dossier-folder').setInputFiles(path.join(root, 'Dossier'));
         await expect(zcase.getByTestId('dossier-source')).toHaveCount(6, { timeout: 180_000 });
-        await zcase.getByTestId('dossier-source').filter({ hasText: 'scansione.pdf' }).getByLabel('Appartiene alla scheda scelta').check();
-        await zcase.getByLabel('Ho controllato le fonti e confermo che appartengono alla scheda scelta.').check();
-        await zcase.getByRole('button', { name: /^Salva 5 originali nella scheda$/u }).click();
-        await expect(zcase.getByTestId('dossier-acquire-outcome').filter({ hasText: 'Già in MediFlow: riusato, non duplicato' })).toHaveCount(5, { timeout: 60_000 });
+        await expect(zcase.getByTestId('dossier-known')).toHaveText('ATTENZIONE: stai importando documenti già noti. Tutti i 6 documenti sono già presenti in cartella: nulla da importare.');
+        await expect(zcase.getByRole('button', { name: 'Nulla da importare', exact: true })).toBeDisabled();
         expect(await attachmentCount(page, patientB)).toBe(5);
         expect((await observations(page, patientB)).filter((item) => item.patientId === patientB)).toHaveLength(1);
 
@@ -492,7 +499,11 @@ async function countOf(page: Page, resource: 'therapies' | 'entries', patientId:
     }, [resource, patientId] as const);
 }
 
-test('Dossier: estrazione preparata su una cartella mista di più pazienti, citazioni verificate e accettazione in blocco', async ({ page, baseURL }) => {
+for (const [scenario, lines] of [
+    ['due farmaci', ['Ramipril 5 mg al mattino, Bisoprololo 2 mg dal 01/09/2026']],
+    ['riduzione', ['Ridotta dose di', 'Ramipril 5 mg al mattino inizio: 01/09/2026']],
+    ['sospensione', ['Sospendere', 'Ramipril 5 mg al mattino iniziato il 01/09/2026']],
+] as const) test(`Dossier: estrazione preparata su una cartella mista, inizio manuale con ${scenario}`, async ({ page, baseURL }) => {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     test.setTimeout(300_000);
     expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
@@ -509,10 +520,10 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         const today = new Date();
         const day = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
         const iso = today.toISOString().slice(0, 10);
-        const letter = (code: string, drug: string) => textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day}`,
-            'Diagnosi: Ipertensione arteriosa essenziale', `Terapia: ${drug}`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
-        const a = await letter(CF_P, 'Ramipril 5 mg 1 cp al mattino');
-        const b = await letter(CF_Q, 'Bisoprololo 2,5 mg 1 cp');
+        const letter = (code: string, drug: readonly string[]) => textPdf(['Lettera di dimissione sintetica', `Codice fiscale paziente: ${code}`, `Data referto: ${day}`,
+            'Diagnosi: Ipertensione arteriosa essenziale', ...drug.map((line, i) => i ? line : 'Terapia: ' + line), 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
+        const a = await letter(CF_P, lines);
+        const b = await letter(CF_Q, ['Bisoprololo 2,5 mg 1 cp inizio 01/09/2026']);
         writeFileSync(path.join(inbox, 'lettera-a.pdf'), a);
         writeFileSync(path.join(inbox, 'lettera-b.pdf'), b);
         writeFileSync(path.join(inbox, 'appunto.pdf'), await textPdf(['Appunto sintetico senza estrazione preparata.']));
@@ -524,13 +535,13 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
             coverage: { pages: 1, unreadablePages: [], complete: true },
             facts: [
                 { kind: 'diagnosis', values: { description: 'Ipertensione arteriosa essenziale' }, quote: 'Diagnosi: Ipertensione arteriosa essenziale' },
-                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active' }, quote },
+                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: scenario === 'sospensione' && drug === 'Ramipril' ? 'suspended' : 'active', startDate: '2026-09-01' }, quote },
                 { kind: 'therapy', values: { drugName: 'Metformina', dosage: '500 mg' }, quote: 'Metformina 500 mg due volte al giorno' },
             ],
         });
         const preparedPath = path.join(root, 'estrazione.json');
         writeFileSync(preparedPath, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', preparedAt: today.toISOString(), preparedBy: 'e2e', sources: [
-            entry(a, CF_P, 'Ramipril', '5 mg 1 cp al mattino', 'Terapia: Ramipril 5 mg 1 cp al mattino'),
+            entry(a, CF_P, 'Ramipril', '5 mg al mattino', 'Ramipril 5 mg al mattino'),
             entry(b, CF_Q, 'Bisoprololo', '2,5 mg 1 cp', 'Terapia: Bisoprololo 2,5 mg 1 cp'),
         ] }));
         const patientA = await createPatient(page, CF_P);
@@ -567,7 +578,7 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         const ramipril = document.locator('[data-testid="dossier-fact"][data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Ramipril"]') });
         await expect(ramipril).toContainText('Citazione e valori trovati nel testo del documento');
         await expect(ramipril.getByLabel('Principio attivo')).toHaveValue('ramipril');
-        await expect(ramipril.getByLabel('Stato')).toHaveValue('active');
+        await expect(ramipril.getByLabel('Stato')).toHaveValue(scenario === 'sospensione' ? 'suspended' : 'active');
         const diagnosis = document.locator('[data-testid="dossier-fact"][data-kind="diagnosis"][data-origin="prepared"]');
         await expect(diagnosis).toHaveCount(1);
         const fullText = document.locator('details').filter({ has: page.getByText('Testo completo', { exact: true }) });
@@ -576,25 +587,65 @@ test('Dossier: estrazione preparata su una cartella mista di più pazienti, cita
         await expect(fullText).not.toHaveAttribute('open');
         await ramipril.getByRole('button', { name: 'Mostra nel testo' }).press('Enter');
         await expect(fullText).toHaveAttribute('open', '');
-        await expect(mark).toHaveText('Terapia: Ramipril 5 mg 1 cp al mattino');
+        await expect(mark).toHaveText('Ramipril 5 mg al mattino');
         await expect(mark).toBeInViewport();
         await expect(mark).toBeFocused();
         await diagnosis.getByRole('button', { name: 'Mostra nel testo' }).click();
         await expect(mark).toHaveText('Diagnosi: Ipertensione arteriosa essenziale');
         await expect(mark).toBeInViewport();
-        // Le sintesi si accettano solo con la scelta esplicita di averle lette.
-        await panel.getByTestId('dossier-bulk-summaries').check();
-        await panel.getByTestId('dossier-bulk').click();
-        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('3 proposte accettate', { timeout: 60_000 });
-        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('1 resta da decidere');
-        await expect(panel.getByTestId('dossier-bulk-result')).toContainText('3 scritture confermate');
-        await expect(panel.getByTestId('dossier-gaps')).toHaveText(/Fatti da decidere/u);
-        // Le proposte del parser dello stesso tipo restano visibili come sostituite, la voce col testo intero idem.
-        await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:section"][data-decision="pending"]')).toHaveCount(0);
-        await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:document"]')).toHaveAttribute('data-decision', 'rejected');
+        if (scenario === 'sospensione') {
+            await expect(ramipril.getByLabel('Decisione')).toHaveValue('pending');
+            await ramipril.getByLabel('Inizio', { exact: true }).fill('2026-08-14');
+            await document.getByRole('button', { name: 'Salva revisione' }).click();
+            await expect(ramipril.getByLabel('Inizio', { exact: true })).toHaveValue('');
+            await ramipril.getByLabel('Decisione').selectOption('accepted');
+        } else {
+            await panel.getByTestId('dossier-bulk-summaries').check();
+            await panel.getByTestId('dossier-bulk').click();
+            await expect(panel.getByTestId('dossier-bulk-result')).toContainText('3 proposte accettate', { timeout: 60_000 });
+            await expect(panel.getByTestId('dossier-bulk-result')).toContainText('1 resta da decidere');
+            await expect(panel.getByTestId('dossier-bulk-result')).toContainText('2 scritture confermate');
+            await expect(panel.getByTestId('dossier-gaps')).toHaveText(/Fatti da decidere/u);
+            await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:section"][data-decision="pending"]')).toHaveCount(0);
+            await expect(document.locator('[data-testid="dossier-fact"][data-origin="parser:document"]')).toHaveAttribute('data-decision', 'rejected');
+        }
+        expect(await countOf(page, 'therapies', patientA)).toBe(0);
+        await expect(ramipril.getByLabel('Inizio', { exact: true })).toHaveValue('');
+        await expect(ramipril).toContainText('Data estratta: 01/09/2026');
+        await expect(ramipril.getByRole('button', { name: /Usa .*inizio/ })).toHaveCount(0);
+        await ramipril.getByLabel('Inizio', { exact: true }).fill('2026-08-15');
+        await document.getByRole('button', { name: 'Salva revisione' }).click();
+        if (scenario === 'sospensione') {
+            const apply = document.getByRole('button', { name: 'Applica 1 fatto accettato' });
+            await expect(apply).toBeEnabled();
+            await ramipril.getByLabel('Farmaco', { exact: true }).fill('Bisoprololo');
+            const edited = document.locator('[data-kind="therapy"][data-origin="prepared"]').filter({ has: page.locator('input[value="Bisoprololo"]') });
+            await expect(edited.getByLabel('Decisione')).toHaveValue('pending');
+            await expect(edited.getByLabel('Inizio', { exact: true })).toHaveValue('');
+            await document.getByRole('button', { name: 'Salva revisione' }).click();
+            await expect(edited.getByLabel('Farmaco', { exact: true })).toBeEnabled();
+            expect(await countOf(page, 'therapies', patientA)).toBe(0);
+            await edited.getByLabel('Farmaco', { exact: true }).fill('Ramipril');
+            await ramipril.getByLabel('Decisione').selectOption('accepted');
+            await ramipril.getByLabel('Inizio', { exact: true }).fill('2026-08-15');
+            await document.getByRole('button', { name: 'Salva revisione' }).click();
+        }
+        const commits: unknown[] = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/therapies') commits.push(request.postDataJSON());
+        });
+        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
+        await expect(ramipril.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientA)).toBe(1);
-        expect(await countOf(page, 'entries', patientA)).toBe(1);
+        const rows = await page.evaluate(async id => (await fetch('/api/therapies?patientId=' + id)).json(), patientA);
+        expect(commits).toContainEqual(expect.objectContaining({ id: rows[0].id, dossierReview: 'commit' }));
+        expect(new Date(rows[0].startDate).toISOString().slice(0, 10)).toBe('2026-08-15');
         expect(await countOf(page, 'therapies', patientB)).toBe(0);
+        if (scenario === 'sospensione') {
+            expect(rows[0].status).toBe('suspended');
+            return;
+        }
+        expect(await countOf(page, 'entries', patientA)).toBe(1);
 
         // Il medico rifiuta la proposta inventata: il documento è completo. Ripetere non duplica.
         await invented.getByLabel('Decisione').selectOption('rejected');
@@ -621,7 +672,7 @@ async function attachmentIds(page: Page, patientId: string): Promise<string[]> {
     }, patientId);
 }
 
-test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, mette da parte doppione e lettura errata, e il medico le recupera', async ({ page, baseURL }, testInfo) => {
+for (const unknown of [false, true]) test((unknown ? 'Inizio ignoto · ' : '') + 'WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, mette da parte doppione e lettura errata, e il medico le recupera', async ({ page, baseURL }, testInfo) => {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     test.setTimeout(240_000);
     expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
@@ -643,7 +694,7 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         writeFileSync(path.join(inbox, 'lettera.pdf'), letter);
         writeFileSync(path.join(inbox, 'promemoria.pdf'), reminder);
         const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-        const ramipril = { kind: 'therapy', values: { drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active' }, quote: 'Terapia: Ramipril 5 mg 1 cp al mattino' };
+        const ramipril = { kind: 'therapy', values: { startDate: '2026-09-01', drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg 1 cp al mattino', status: 'active' }, quote: 'Terapia: Ramipril 5 mg 1 cp al mattino' };
         const source = (bytes: Uint8Array, fileName: string, documentDate: string, facts: unknown[]) => ({ sha256: sha(bytes), fileName, documentDate,
             patient: { taxCode: code, lastName: 'Zcase', firstName: 'Xdemo' }, summary: { title: `Sintesi ${fileName}`, text: 'Sintesi sintetica del documento.' },
             coverage: { pages: 1, unreadablePages: [], complete: true }, facts });
@@ -694,8 +745,22 @@ test('WUL-927 Dossier: «Accetta il verificato» lascia aperte solo le sintesi, 
         await page.screenshot({ path: testInfo.outputPath('wul-927-dopo-il-gesto.png') });
         await page.setViewportSize({ width: 1280, height: 720 });
 
+        expect(await countOf(page, 'therapies', patientId)).toBe(0);
+        const accepted = preparedRamipril.and(panel.locator('[data-decision="accepted"]'));
+        const owner = panel.getByTestId('dossier-document').filter({ has: page.locator('[data-kind="therapy"][data-origin="prepared"][data-decision="accepted"]') });
+        await expect(accepted).toContainText('Data estratta: 01/09/2026');
+        await expect(accepted.getByRole('button', { name: /Usa il .* come inizio/ })).toHaveCount(0);
+        if (unknown) await accepted.getByRole('checkbox', { name: 'Confermo l’assunzione con inizio non noto' }).check();
+        else await accepted.getByLabel('Inizio', { exact: true }).fill('2026-08-15');
+        await owner.getByRole('button', { name: 'Salva revisione' }).click();
+        await owner.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await expect(accepted.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(await countOf(page, 'therapies', patientId)).toBe(1);
         expect(await countOf(page, 'entries', patientId)).toBe(2);
+        if (unknown) {
+            const rows = await page.evaluate(async id => (await fetch('/api/therapies?patientId=' + id)).json(), patientId);
+            expect(rows).toMatchObject([{ startDate: null, reportedOn: day.iso, reportSource: 'document', status: 'active' }]);
+        }
         const updatedAfter = await auditSubjects(page, 'attachment.updated');
         for (const id of attachments) {
             expect(updatedAfter.filter((ref) => ref === id).length, 'decisioni salvate come la revisione ordinaria').toBeGreaterThan(updatedBefore.filter((ref) => ref === id).length);
@@ -770,6 +835,9 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         const proposed = fact(candidates[0].description);
         const decision = (description: string) => fact(description).getByLabel('Decisione', { exact: true });
         const field = (description: string) => fact(description).getByLabel('Codice ICD-11 da registrare');
+        const codeChoice = (description: string) => fact(description).getByRole('group', { name: 'Codice da registrare' });
+        const proposedChoice = proposed.getByRole('group', { name: 'Codice da registrare' });
+        const proposedField = proposed.getByLabel('Codice ICD-11 da registrare');
         const save = document.getByRole('button', { name: 'Salva revisione' });
         const clinicalAudit = () => {
             const database = new Database(auditDbPath, { readonly: true, fileMustExist: true });
@@ -789,28 +857,41 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         const modelSource = page.getByRole('dialog', { name: 'nota-b.pdf' });
         await expect(modelSource.getByTestId('document-preview-pdf')).toHaveAttribute('data-state', 'ready');
         await modelSource.getByRole('button', { name: 'Chiudi', exact: true }).click();
-        await expect(proposed).toContainText('Codice nel documento: I10 · ICD-10');
-        await expect(proposed).toContainText('Proposta ICD-11: BA00 · Essential hypertension');
-        await expect(field(candidates[0].description)).toHaveValue('');
-        await proposed.getByRole('button', { name: 'Usa il codice del documento' }).click();
+        await expect(proposedChoice.getByRole('button')).toHaveCount(0);
+        await expect(proposedChoice.getByRole('radio', { name: 'Nessun codice' })).toBeChecked();
+        await expect(proposedField).toHaveValue('');
+        await expect(proposedField).toBeDisabled();
+        await proposedChoice.getByRole('radio', { name: 'Proposta ICD-11 · BA00 · Essential hypertension' }).check();
+        await expect(proposedField).toHaveValue('BA00');
+        await proposedField.fill('');
+        await expect(proposedField).toBeEnabled();
+        await expect(proposedField).toBeFocused();
+        await proposedChoice.getByRole('radio', { name: 'Proposta ICD-11 · BA00 · Essential hypertension' }).press('ArrowDown');
+        await expect(proposedChoice.getByRole('radio', { name: 'Nessun codice' })).toBeChecked();
+        await expect(proposedField).toBeDisabled();
+        await page.keyboard.press('ArrowUp');
+        await expect(proposedField).toHaveValue('BA00');
+        await proposedChoice.getByRole('radio', { name: 'Codice del documento · I10 · ICD-10' }).check();
+        await expect(proposedField).toHaveValue('');
+        await expect(proposedField).toBeDisabled();
         await decision(candidates[0].description).selectOption({ label: 'Accetta con il codice del documento' });
         await save.click();
         await expect(save).toBeDisabled();
         await panel.getByTestId('dossier-bulk').click();
         await expect(panel.getByTestId('dossier-bulk-result')).toBeVisible();
         expect(clinicalAudit()).toEqual([]);
-        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
         await expect(proposed.getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(clinicalAudit()).toEqual([patientB]);
 
         await selectPatient.selectOption(patientA);
         await expect(document).toContainText('nota-a.pdf');
         await expect(proposed).toHaveAttribute('data-decision', 'pending');
-        await expect(proposed).toContainText('Codice nel documento: I10 · ICD-10');
-        await expect(field(candidates[0].description)).toHaveValue('');
+        await expect(proposedChoice.getByRole('radio', { name: 'Codice del documento · I10 · ICD-10' })).not.toBeChecked();
+        await expect(proposedField).toHaveValue('');
         await expect(proposed).not.toContainText('Titolo del depositante');
         for (const { description } of candidates.slice(3)) {
-            await expect(fact(description)).not.toContainText('Proposta ICD-11:');
+            await expect(codeChoice(description)).toHaveCount(0);
             await expect(fact(description).getByLabel('Codice (solo se scritto nel documento)')).toHaveValue('');
         }
         await panel.getByTestId('dossier-bulk').click();
@@ -819,8 +900,9 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         expect(clinicalAudit().filter(id => id === patientA)).toHaveLength(3);
 
         const [accept, correct, refuse] = candidates.map(({ description }) => description);
-        await proposed.getByRole('button', { name: 'Usa il codice proposto' }).click();
+        await codeChoice(accept).getByRole('radio', { name: /^Proposta ICD-11 · / }).check();
         await decision(accept).selectOption({ label: 'Accetta con codice ICD-11' });
+        await codeChoice(correct).getByRole('radio', { name: /^Proposta ICD-11 · / }).check();
         await field(correct).fill('E11.9');
         await decision(correct).selectOption({ label: 'Accetta con codice ICD-11' });
         await decision(refuse).selectOption({ label: 'Accetta diagnosi senza codice' });
@@ -832,7 +914,7 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         await field(correct).fill('CA23');
         await decision(correct).selectOption({ label: 'Accetta con codice ICD-11' });
         await save.click();
-        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click();
+        await document.getByRole('button', { name: 'Applica 1 fatto accettato' }).click({ timeout: 15_000 });
         await expect(fact(correct).getByTestId('dossier-applied-outcome')).toHaveText('Ultima scrittura: applied');
         expect(clinicalAudit()).toEqual([patientB, patientA, patientA, patientA, patientA, patientA, patientA]);
         const database = new Database(auditDbPath, { readonly: true, fileMustExist: true });
@@ -876,10 +958,11 @@ type PreparedWriteScenario = {
     values: Record<string, string>;
     expected: Record<string, unknown>[];
     items?: string[];
+    awaitingStart?: boolean;
 };
 
-const therapyDose = { drugName: 'Farmaco Sintetico', status: 'active' };
-const therapySource = 'In terapia Farmaco Sintetico 5 mg al mattino.';
+const therapyDose = { startDate: '2026-09-01', drugName: 'Farmaco Sintetico', status: 'active' };
+const therapySource = 'Farmaco Sintetico 5 mg al mattino inizio 01/09/2026.';
 const potassium = { display: 'Potassio', value: '6,5', unit: 'mmol/L' };
 const withRange = 'Il testo riporta Potassio 6,5 mmol/L con intervallo di riferimento 3,5–5,0.';
 const threshold = 'Il documento riporta Creatinina <0,9 mg/dL al controllo.';
@@ -902,7 +985,9 @@ const preparedWriteCases: {
         readSql: 'SELECT dosage, status FROM therapies WHERE patient_id = ? AND deleted_at IS NULL',
         cases: [
             { name: 'unità e orario documentati', source: therapySource, values: { ...therapyDose, dosage: '5 mg al mattino' },
-                expected: [{ dosage: '5 mg al mattino', status: 'active' }] },
+                awaitingStart: true, expected: [] },
+            { name: 'inizio ignoto', source: 'In terapia Farmaco Sintetico 5 mg al mattino.',
+                values: { drugName: 'Farmaco Sintetico', dosage: '5 mg al mattino', status: 'active' }, awaitingStart: true, expected: [] },
             { name: 'unità diversa', source: therapySource, values: { ...therapyDose, dosage: '5 g al mattino' }, expected: [] },
             { name: 'orario diverso', source: therapySource, values: { ...therapyDose, dosage: '5 mg alla sera' }, expected: [] },
             { name: 'numero diverso', source: therapySource, values: { ...therapyDose, dosage: '7 mg al mattino' }, expected: [] },
@@ -982,7 +1067,7 @@ for (const { title, kind, readSql, cases } of preparedWriteCases) {
                     await panel.getByRole('button', { name: 'Accetta il verificato e applica', exact: true }).click();
                     await expect(panel.getByTestId('dossier-bulk-result')).toBeVisible({ timeout: 60_000 });
                     await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
-                    await expect.soft(fact, scenario.name).toHaveAttribute('data-decision', scenario.expected.length ? 'accepted' : 'pending');
+                    await expect.soft(fact, scenario.name).toHaveAttribute('data-decision', scenario.awaitingStart || scenario.expected.length ? 'accepted' : 'pending');
                     expect.soft(database.prepare(readSql).all(patientId), scenario.name).toEqual(scenario.expected);
                     if (scenario.items) {
                         const items = database.prepare('SELECT ordinal FROM service_prescription_items WHERE patient_id = ? ORDER BY ordinal')
@@ -1100,7 +1185,7 @@ isolatedTest('Dossier acquisizione verificata registra il CDA2 e lascia in revis
         const narrative = 'Riscontro documentale sintetico.';
         const xml = CDA_XML.replace(' Data referto: 10/01/2025.', '')
             .replace('Passo <content>sintetico</content>. Valore XQ-17.', narrative)
-            .replace('</title>', '</title><statusCode code="completed"/><effectiveTime value="20250110"/>');
+            .replace('</title>', `</title>${CDA_SIGNED_FIRST_VERSION}<effectiveTime value="20250110"/>`);
         const cda = await syntheticCdaPdf([xml], ['Data del referto: 10/01/2025', 'Sezione principale', narrative]);
         const prescription = await syntheticPrescriptionPdf([prescriptionSheet('medication')]);
         const cases = [

@@ -4,6 +4,7 @@ import { clientArchiveGeneration } from './security/client-auth-api';
 import { db } from './db';
 import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
+import { READ_PROOF_HEADER, readProofsFor } from './read-proof-ledger';
 import { openAgentVisit } from './agent-cassette-client';
 import { agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
 import { agentVisitPresentation, sealVisitConfirmationPresentation } from './agent-visit-confirmation-browser';
@@ -34,6 +35,8 @@ const empty = {
 let snapshot = empty;
 const listeners = new Set<() => void>();
 let inFlight: Promise<void> | null = null;
+let reading = new AbortController();
+const inspected = new WeakMap<AgentVisitReview, string>();
 export const agentIncomingSnapshot = () => snapshot;
 export const agentIncomingServerSnapshot = () => empty;
 export function subscribeAgentIncoming(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
@@ -51,11 +54,14 @@ function publishApplicationError(visitId: string, error: ApplicationError) {
 
 const inbox = '/api/agent-mandates/incoming';
 
-async function fetchIncoming<T>(query: string, signal: AbortSignal): Promise<T> {
-    const response = await fetch(inbox + query, { cache: 'no-store', signal });
+const validatedVisits = new Map<string, { tag: string | null; row: IncomingAgentCassette }>();
+
+async function readIncoming<T>(response: Response): Promise<T> {
     if (!response.ok) throw new Error('Cassetta non disponibile. Riprova.');
     return response.json();
 }
+const fetchIncoming = async <T>(query: string, signal: AbortSignal): Promise<T> =>
+    readIncoming(await fetch(inbox + query, { cache: 'no-store', signal }).catch(() => Response.error()));
 
 export async function readIncomingAgentPdf(visitId: string, revision: number, itemId: string) {
     const signal = db.getSessionReadSignal();
@@ -104,8 +110,8 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     const input = await prepareAgentApplication(review, signal, identity, drafts, choices);
     if (!input) throw new Error(notApplied);
     signal.throwIfAborted();
-    const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input), signal });
+    const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
+        body: JSON.stringify(input), signal }).catch(() => Response.error());
     if (!response.ok) throw new Error(notApplied);
     const receipt: AgentApplicationReceipt = await response.json();
     signal.throwIfAborted();
@@ -126,7 +132,8 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
     const existing = snapshot.visits.find(review => review.visit.cassette.id === ticket.visitId && review.visit.cassette.revision === ticket.revision);
     if (!existing?.patient?.version || existing.blockers.length || existing.proposalBlockers.length || existing.itemNeeds.size
         || existing.visit.items.some(item => agentItemDecided(existing, item.id))) return;
-    const send = (input: unknown) => fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const proofs = readProofsFor(encodeURIComponent(existing.patient.id));
+    const send = (input: unknown) => fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: proofs },
         signal, body: JSON.stringify(input) });
     const reference = ticket.reference;
     const prepare = await send({ action: 'prepare', reference, patientId: existing.patient.id, patientVersion: existing.patient.version });
@@ -189,12 +196,19 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
             ?? (await db.ambulatories.toArray({ signal, rejectAuthUnavailable: true })).find(value => value.isDefault)?.id : undefined;
         const visits: AgentVisitReview[] = [];
         const unreadableVisits: AgentCassetteIndexEntry[] = [];
+        const chart = (review: AgentVisitReview) => JSON.stringify([patients.filter(patient => patient.taxCode.trim().toUpperCase() === review.visit.anchor.fiscalCode).map(patient => [patient.id, patient.version, patient.identifierType, patient.deletedAt, patient.isArchived]), profile.doctorTaxCode, ambulatoryId, clientArchiveGeneration()]);
         for (;;) {
             for (const summary of page.visits) {
                 signal.throwIfAborted();
-                let review: AgentVisitReview;
+                let review: AgentVisitReview, cassette: string;
                 try {
-                    const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + summary.id, signal);
+                    const validated = validatedVisits.get(summary.id);
+                    const response = await fetch(inbox + '?visit=' + summary.id, { cache: 'no-store', signal, headers: { 'If-None-Match': validated?.tag ?? '' } });
+                    const row: IncomingAgentCassette = response.status === 304 ? validated!.row : await readIncoming(response);
+                    validatedVisits.set(summary.id, { tag: response.headers.get('ETag'), row });
+                    cassette = JSON.stringify({ ...row, anchorCiphertext: undefined, itemsCiphertext: undefined });
+                    const known = snapshot.visits.find(value => value.visit.cassette.id === row.id && inspected.get(value) === cassette + chart(value));
+                    if (known) { visits.push(known); continue; }
                     review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId);
                 } catch (error) {
                     if (signal.aborted) throw error;
@@ -204,8 +218,10 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                 const { id, archiveGeneration, status, revision, depositedAt } = review.visit.cassette;
                 if (archiveGeneration !== clientArchiveGeneration()) review = { ...review, blockers: [...review.blockers, 'Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.'] };
                 if (status === 'closed' && review.visit.items.length && review.visit.items.every(item => agentItemDecided(review, item.id))) continue;
-                visits.push({ ...review, documents: [], visit: { ...review.visit, cassette: { id, archiveGeneration, status, revision, depositedAt },
-                    items: review.visit.items.map(item => item.kind === 'pdf' ? { ...item, value: { name: item.value.name } } : item) } });
+                const shown = { ...review, documents: [], visit: { ...review.visit, cassette: { id, archiveGeneration, status, revision, depositedAt },
+                    items: review.visit.items.map(item => item.kind === 'pdf' ? { ...item, value: { name: item.value.name } } : item) } };
+                inspected.set(shown, cassette + chart(shown));
+                visits.push(shown);
             }
             if (!page.next) break;
             page = await fetchIncoming<AgentCassetteIndexPage>('?after=' + page.next, signal);
@@ -219,7 +235,8 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
 
 export async function refreshAgentIncoming(signal = db.getSessionReadSignal(), readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
     if (inFlight) return inFlight;
-    const task = Promise.resolve().then(() => readAgentIncoming(signal, readPdf));
+    reading = new AbortController();
+    const task = Promise.resolve().then(() => readAgentIncoming(AbortSignal.any([signal, reading.signal]), readPdf));
     inFlight = task;
     try { await task; } finally { if (inFlight === task) inFlight = null; }
 }
@@ -227,40 +244,45 @@ export async function refreshAgentIncoming(signal = db.getSessionReadSignal(), r
 async function writeAgentIncoming(write: (signal: AbortSignal) => Promise<void>): Promise<void> {
     const signal = db.getSessionReadSignal();
     if (signal.aborted) return;
-    const task = Promise.resolve(inFlight).then(async () => {
-        if (!signal.aborted) await write(signal);
-    });
+    reading.abort();
+    const task = Promise.resolve(inFlight).then(async () => { if (!signal.aborted) await write(signal); });
     inFlight = task;
-    if (!snapshot.busy) publish({ ...snapshot, busy: true });
+    publish({ ...snapshot, busy: true });
     try { await task; } finally {
-        if (inFlight === task) {
-            inFlight = null;
-            if (!signal.aborted) publish({ ...snapshot, busy: false });
-        }
+        if (inFlight === task) { inFlight = null; if (!signal.aborted) publish({ ...snapshot, busy: false, refreshing: false }); }
     }
 }
 
+export const agentIncomingPollDelay = (pathname: string) => pathname.startsWith('/da-decidere') ? 5000 : 15000;
+
 export function startAgentIncoming(): () => void {
     const controller = new AbortController(), signal = AbortSignal.any([controller.signal, db.getSessionReadSignal()]);
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined, running = false;
     const run = async () => {
-        if (signal.aborted) return;
-        await refreshAgentIncoming(signal);
-        if (!signal.aborted) await attemptNativeConfirmation(signal).catch(() => undefined);
-        if (!signal.aborted) timer = setTimeout(() => { void run(); }, 5000);
+        clearTimeout(timer);
+        if (running || document.visibilityState !== 'visible') return;
+        running = true;
+        try {
+            await refreshAgentIncoming(signal);
+            await attemptNativeConfirmation(signal).catch(() => undefined);
+        } finally { running = false; }
+        if (!signal.aborted) timer = setTimeout(() => { void run(); }, agentIncomingPollDelay(location.pathname));
     };
+    const resume = () => { void run(); };
+    document.addEventListener('visibilitychange', resume);
+    signal.addEventListener('abort', () => validatedVisits.clear(), { once: true });
     void run();
-    return () => { controller.abort(); clearTimeout(timer); publish(empty); };
+    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); publish(empty); };
 }
 type ConfirmedAgentPatient = { visitId: string; revision: number; identity: AgentPatientIdentity };
-export function applyReviewedAgentVisitAndCreatePatient(confirmation: ConfirmedAgentPatient, choices?: AgentPhysicianChoices): Promise<void> {
+export function applyReviewedAgentVisitAndCreatePatient(confirmation: ConfirmedAgentPatient, choices?: AgentPhysicianChoices): Promise<number> {
     return applyReviews([confirmation.visitId], { confirmation, choices });
 }
-export function applyReviewedAgentVisits(ids: string[], choices?: AgentPhysicianChoices): Promise<void> {
+export function applyReviewedAgentVisits(ids: string[], choices?: AgentPhysicianChoices): Promise<number> {
     return applyReviews(ids, { choices });
 }
 
-export function applyAllReadyAgentVisits(): Promise<void> {
+export function applyAllReadyAgentVisits(): Promise<number> {
     return applyReviews(snapshot.visits.filter(visit => agentVisitAwaitsReview(visit)).map(visit => visit.visit.cassette.id), { batch: true });
 }
 
@@ -282,11 +304,11 @@ function summarizeAgentBatch(applied: number, failures: Map<string, string>): Ba
 
 async function applyReviews(ids: string[], { confirmation, batch = false, choices }: {
     confirmation?: ConfirmedAgentPatient; batch?: boolean; choices?: AgentPhysicianChoices;
-}): Promise<void> {
+}): Promise<number> {
     const reviewed = new Map(snapshot.visits.map(review => [review.visit.cassette.id, review]));
+    let appliedCount = 0;
     await writeAgentIncoming(async signal => {
         const failures = new Map<string, string>();
-        let appliedCount = 0;
         publish({ ...snapshot, applicationErrors: applicationErrorsWithout(ids),
             batch: batch ? { processed: 0, total: ids.length } : snapshot.batch });
         const versions = new Map<string, { reviewed: number; committed: number }>();
@@ -326,6 +348,7 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
         await readAgentIncoming(signal);
         if (batch && !signal.aborted) publish({ ...snapshot, batch: { result: summarizeAgentBatch(appliedCount, failures) } });
     });
+    return appliedCount;
 }
 
 export function canDiscardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): boolean {
@@ -366,7 +389,6 @@ export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Pr
         } catch {
             if (!signal.aborted) publishApplicationError(visitId, { message });
         }
-        await readAgentIncoming(signal);
     });
 }
 
@@ -382,7 +404,8 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             const reopened = decision === 'discard' ? review : await reopenForApplication(review, signal);
             const input = await prepareAgentItemDecision(reopened, itemId, decision, signal, correction);
             if (!input) throw new Error(notDecided);
-            const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
+            const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json',
+                [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(reopened.patient?.id ?? '')) }, body: JSON.stringify(input), signal }).catch(() => Response.error());
             if (!response.ok) throw new Error(notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();
@@ -390,17 +413,16 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
                 || typeof receipt.eventId !== 'string' || !receipt.eventId) throw new Error('Ricevuta non verificabile. Rileggi la visita.');
             if (decision !== 'discard') notifyDbChange();
             const patient = reopened.patient && receipt.patientVersion ? { ...reopened.patient, version: receipt.patientVersion } : reopened.patient;
-            const updated: AgentVisitReview = { ...review, patient,
-                appliedItemIds: decision === 'discard' ? reopened.appliedItemIds : [...new Set([...reopened.appliedItemIds, itemId])],
-                discardedItemIds: decision === 'discard' ? [...new Set([...reopened.discardedItemIds, itemId])] : reopened.discardedItemIds,
-                correctedItemIds: decision === 'correct' ? [...new Set([...reopened.correctedItemIds, itemId])] : reopened.correctedItemIds };
-            publish({ ...snapshot, visits: snapshot.visits.map(value => value === review ? updated : value) });
+            const marked = (ids: string[], add: boolean) => add ? [...new Set([...ids, itemId])] : ids;
+            const updated: AgentVisitReview = { ...review, patient, appliedItemIds: marked(reopened.appliedItemIds, decision !== 'discard'),
+                discardedItemIds: marked(reopened.discardedItemIds, decision === 'discard'), correctedItemIds: marked(reopened.correctedItemIds, decision === 'correct') };
+            publish({ ...snapshot, visits: snapshot.visits.map(value => value === review ? updated : value)
+                .filter(value => value !== updated || value.visit.items.some(item => !agentItemDecided(value, item.id))) });
             committed = receipt;
         } catch (error) {
             if (!signal.aborted) publishApplicationError(visitId, { itemId, message: error instanceof Error ? error.message : notDecided });
         }
         if (committed && !signal.aborted) onCommitted?.(committed);
-        await readAgentIncoming(signal);
     });
     return committed !== undefined;
 }

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { closedObjectParser, parseJsonContent } from './closed-object-schema';
 import type { SummaryContext, SummaryContextLine } from './patient-summary-context';
 import {
     PATIENT_SUMMARY_SYNTHESIS_ABSTENTIONS, PATIENT_SUMMARY_SYNTHESIS_MAX_CITATIONS as MAX_CITATIONS, PATIENT_SUMMARY_SYNTHESIS_MAX_SENTENCE_CHARS,
@@ -110,54 +112,35 @@ export type PatientSummarySynthesisParseResult =
     | Readonly<{ ok: true; response: PatientSummarySynthesisResponse }>
     | Readonly<{ ok: false; error: PatientSummarySynthesisParseError }>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
+const lineNumbers = z.array(z.int().min(1)).max(MAX_CITATIONS).transform(lines => Object.freeze([...new Set(lines)]));
 
-const exactKeys = (value: Record<string, unknown>, keys: readonly string[]) => {
-    const actual = Object.keys(value).sort();
-    return actual.length === keys.length && [...keys].sort().every((key, index) => key === actual[index]);
-};
+const sentences = z.array(z.strictObject({
+    text: z.string().max(PATIENT_SUMMARY_SYNTHESIS_MAX_SENTENCE_CHARS * 2).transform(text => text.replace(/\s+/gu, ' ').trim()),
+    lines: lineNumbers,
+}).transform(sentence => Object.freeze(sentence)));
 
-const readLineNumbers = (value: unknown): number[] | null =>
-    Array.isArray(value) && value.length <= MAX_CITATIONS && value.every(item => Number.isSafeInteger(item) && (item as number) >= 1)
-        ? [...new Set(value as number[])] : null;
-
-function readSentence(value: unknown): PatientSummarySynthesisSentence | null {
-    if (!isRecord(value) || !exactKeys(value, ['text', 'lines'])) return null;
-    if (typeof value.text !== 'string' || value.text.length > PATIENT_SUMMARY_SYNTHESIS_MAX_SENTENCE_CHARS * 2) return null;
-    const lines = readLineNumbers(value.lines);
-    if (!lines) return null;
-    return Object.freeze({ text: value.text.replace(/\s+/gu, ' ').trim(), lines: Object.freeze(lines) });
-}
+const parseResponseFields = closedObjectParser({
+    abstention: z.enum(PATIENT_SUMMARY_SYNTHESIS_ABSTENTIONS),
+    sentences: z.array(z.unknown()).max(PATIENT_SUMMARY_SYNTHESIS_MAX_SENTENCES),
+    declaredMissing: lineNumbers,
+}, { abstention: 'abstention_invalid', sentences: 'sentences_invalid', declaredMissing: 'declared_missing_invalid' });
 
 export function parsePatientSummarySynthesisResponse(content: unknown): PatientSummarySynthesisParseResult {
-    let value: unknown = content;
-    if (typeof content === 'string') {
-        try { value = JSON.parse(content); } catch { return { ok: false, error: 'not_json' }; }
-    }
-    if (!isRecord(value)) return { ok: false, error: 'not_object' };
-    if (!exactKeys(value, ['abstention', 'sentences', 'declaredMissing'])) return { ok: false, error: 'unexpected_fields' };
-    const abstention = value.abstention;
-    if (typeof abstention !== 'string' || !(PATIENT_SUMMARY_SYNTHESIS_ABSTENTIONS as readonly string[]).includes(abstention)) {
-        return { ok: false, error: 'abstention_invalid' };
-    }
-    if (!Array.isArray(value.sentences) || value.sentences.length > PATIENT_SUMMARY_SYNTHESIS_MAX_SENTENCES) return { ok: false, error: 'sentences_invalid' };
-    const declaredMissing = readLineNumbers(value.declaredMissing);
-    if (!declaredMissing) return { ok: false, error: 'declared_missing_invalid' };
-    if (abstention !== 'none' && value.sentences.length) return { ok: false, error: 'abstention_with_sentences' };
-    const sentences: PatientSummarySynthesisSentence[] = [];
-    for (const raw of value.sentences) {
-        const sentence = readSentence(raw);
-        if (!sentence) return { ok: false, error: 'sentence_invalid' };
-        sentences.push(sentence);
-    }
+    const json = parseJsonContent(content);
+    if (!json.ok) return { ok: false, error: json.error };
+    const fields = parseResponseFields(json.value);
+    if (!fields.ok) return fields;
+    const { abstention, declaredMissing } = fields.data;
+    if (abstention !== 'none' && fields.data.sentences.length) return { ok: false, error: 'abstention_with_sentences' };
+    const parsed = sentences.safeParse(fields.data.sentences);
+    if (!parsed.success) return { ok: false, error: 'sentence_invalid' };
     return {
         ok: true,
         response: Object.freeze({
             schemaVersion: PATIENT_SUMMARY_SYNTHESIS_RESPONSE_SCHEMA,
-            abstention: abstention as PatientSummarySynthesisAbstention,
-            sentences: Object.freeze(sentences),
-            declaredMissing: Object.freeze(declaredMissing),
+            abstention,
+            sentences: Object.freeze(parsed.data),
+            declaredMissing,
         }),
     };
 }

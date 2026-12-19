@@ -1,5 +1,6 @@
 /* @Codex */
 import {
+    EGRESS_PROFILES,
     FabricPolicyError,
     type FabricCapabilityDescriptor,
     type FabricCapabilityId,
@@ -20,3 +21,14 @@ export function getFabricCapabilityDescriptor(id: string): FabricCapabilityDescr
     }
     return FABRIC_CAPABILITY_DESCRIPTORS[id as FabricCapabilityId];
 }
+
+export const FABRIC_STATUS_CAPABILITIES = Object.freeze(Object.values(FABRIC_CAPABILITY_DESCRIPTORS)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(({ id, class: kind, operation, review, availabilityDisposition, venues, egressProfileId, killSwitch, contractSchema }) => {
+        const profile = EGRESS_PROFILES[egressProfileId];
+        return Object.freeze({
+            id, class: kind, operation, review, availabilityDisposition, venues: Object.freeze([...venues]),
+            egressProfile: Object.freeze({ id: profile.id, version: profile.version, egress: profile.egress }),
+            killSwitch, contractSchema,
+        });
+    }));

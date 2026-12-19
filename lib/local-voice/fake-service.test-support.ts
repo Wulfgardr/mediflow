@@ -39,7 +39,10 @@ export async function startFakeLocalVoice({ secret, port = 0, model = 'ready', l
             } : null,
         };
     };
+    let pending = 0;
     const handle = (request: http.IncomingMessage, response: http.ServerResponse) => {
+        pending += 1;
+        response.once('close', () => { pending -= 1; });
         const chunks: Buffer[] = [];
         request.on('data', (chunk) => chunks.push(chunk));
         request.on('end', () => {
@@ -108,6 +111,7 @@ export async function startFakeLocalVoice({ secret, port = 0, model = 'ready', l
     return {
         url: `http://127.0.0.1:${address.port}`,
         state,
+        pending: () => pending,
         samples() {
             const all = Buffer.concat(state.blocks.map((block) => Buffer.from(block)));
             return new Int16Array(all.buffer, all.byteOffset, all.byteLength / 2);

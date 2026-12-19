@@ -41,7 +41,11 @@ export async function decideAgentVisitItem(current: AgentVisitReview, itemId: st
     correction?: Record<string, string>, onCommitted?: (receipt: AgentItemDecisionReceipt) => void) {
     snapshot = { ...snapshot, busy: true, applicationErrors: new Map() };
     publish();
-    const response = await fetch('/decision', { method: 'POST', body: JSON.stringify({ itemId, decision, correction }) });
+    const response = await fetch('/decision', { method: 'POST', body: JSON.stringify({ itemId, decision, correction }) }).catch((error: unknown) => {
+        snapshot = { ...snapshot, busy: false };
+        publish();
+        throw error;
+    });
     if (!response.ok) {
         snapshot = { ...snapshot, busy: false, applicationErrors: new Map([[id, { itemId, message: 'Decisione non confermata.' }]]) };
         publish();

@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, agentItemDecided, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import type { AgentCassetteIndexEntry, AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
@@ -18,7 +18,9 @@ import { acknowledgeClinicalWrite, clinicalInkMs } from '@/lib/ui/clinical-tacti
 import { db } from '@/lib/db';
 import { captureClientAccountAuthority } from '@/lib/security/client-auth-api';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
+import { decisionBusy } from './decision-busy';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 
 type VisitItem = AgentVisitReview['visit']['items'][number];
@@ -163,12 +165,20 @@ function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onC
     const unreadable = agentItemListUnreadable(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
     const cannotKeep = Boolean(review.itemBlockers.get(item.id)?.length) || review.inRecordItemIds.includes(item.id) || missing;
-    return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label}>
+    const reasonId = `correggi-${review.visit.cassette.id}-${item.id}`;
+    return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label} data-decision-group>
+        {unreadable ? <span id={reasonId} className={css.correctionNote}>{UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions']}</span> : null}
         <Button variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
-        {agentItemCorrectable(item.kind) ? <Button variant="secondary" disabled={busy || !canWrite || unreadable} title={unreadable ? UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions'] : undefined}
+        {agentItemCorrectable(item.kind) ? <Button variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
-        <Button variant={!canWrite || cannotKeep ? 'secondary' : 'primary'} disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
+        <Button variant="secondary" disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
     </div>;
+}
+
+function focusNextDecision(section: Element | null | undefined) {
+    if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
+    const next = section?.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)') ?? document.querySelector<HTMLElement>('[data-decision-group] button:not(:disabled)');
+    next?.focus();
 }
 
 function NewPatientFields({ identity, onChange, disabled }: {
@@ -190,15 +200,16 @@ function NewPatientFields({ identity, onChange, disabled }: {
 
 export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshing, applicationErrors, drafts }: Snapshot) {
     const confirm = useConfirm();
+    const { showToast } = useToast();
+    const [applying, setApplying] = useState<string | null>(null);
     const [pdf, setPdf] = useState<{ base64: string; name: string } | null>(null);
     const [openingPdf, setOpeningPdf] = useState(false);
     const [pdfError, setPdfError] = useState<string | null>(null);
     const [correcting, setCorrecting] = useState<{ key: string; values: Record<string, string> } | null>(null);
     const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
-    const [announcement, setAnnouncement] = useState('');
     const liveStatus = useRef<HTMLSpanElement>(null);
     useExpiry(feedback?.phase === 'committed' ? feedback : null, setFeedback, clinicalInkMs, acknowledgeClinicalWrite);
-    const busy = storeBusy || feedback !== null;
+    const busy = decisionBusy(storeBusy, feedback);
     const [chosenStatus, setChosenStatus] = useState<Record<string, string>>({});
     const showPdf = async (visitId: string, revision: number, itemId: string) => {
         setOpeningPdf(true);
@@ -220,18 +231,25 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
         const authorized = captureClientAccountAuthority();
         const saving: DecisionFeedback = { review, itemId, decision, current: () => !signal.aborted && authorized(),
             index: visits.indexOf(review), phase: 'saving', complete: false };
+        const section = document.activeElement?.closest('[data-record-tray]');
         setFeedback(saving);
-        setAnnouncement('In salvataggio…');
+        const left = review.visit.items.filter(value => value.id !== itemId && !agentItemDecided(review, value.id)).length;
         const decided = await decideAgentVisitItem(review, itemId, decision, correction, receipt => {
             if (!liveStatus.current || !saving.current()) return;
             setFeedback({ ...saving, correction, phase: 'committed', complete: receipt.visitState === 'applied' || receipt.visitState === 'decided' });
             setCorrecting(null);
-            setAnnouncement(agentReviewItemLabels[item.kind] + '. ' + committedLabels[decision]);
-        });
-        if (!decided || !saving.current()) {
-            setFeedback(current => current === saving ? null : current);
-            setAnnouncement('');
-        }
+            showToast({ tone: 'success', title: `${agentReviewItemLabels[item.kind]}: ${committedLabels[decision].toLowerCase()}`, description: left ? `Voci ancora da decidere in questa visita: ${left}.` : 'Visita completata.' });
+        }).catch(() => null);
+        if (!decided || !saving.current()) setFeedback(current => current === saving ? null : current);
+        if (decided === null) showToast('La voce non è stata salvata. Riprova.', 'error');
+        else if (decided && saving.current()) requestAnimationFrame(() => focusNextDecision(section));
+    };
+    const applyVisit = async (review: AgentVisitReview, title: string, identity: AgentPatientIdentity | null | undefined, choices: AgentPhysicianChoices) => {
+        const { id: visitId, revision } = review.visit.cassette;
+        setApplying(visitId);
+        const applied = await (identity ? applyReviewedAgentVisitAndCreatePatient({ visitId, revision, identity }, choices) : applyReviewedAgentVisits([visitId], choices)).catch(() => 0);
+        setApplying(null);
+        showToast(applied ? { tone: 'success', title: 'Visita applicata', description: title } : { tone: 'error', title: 'La visita non è stata applicata', description: title });
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
         const { confirmed } = await confirm({
@@ -252,7 +270,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
     }
 
     return <>
-        <span className="sr-only" role="status" aria-atomic="true" ref={liveStatus}>{announcement}</span>
+        <span hidden ref={liveStatus} />
         {Array.from(applicationErrors, ([id, { message }]) => listedIds.has(id) ? null :
             <p key={id} role="alert" className={css.alert}>{message}</p>)}
         {pdfError && <p role="alert" className={css.alert}>{pdfError}</p>}
@@ -342,10 +360,9 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                 </>;
             };
 
+            const title = hasPatientName && review.patient ? patientDisplayName(review.patient) : fiscalCode ?? 'Identità da confermare';
             return <section key={visit.cassette.id} className={surface.tray} data-record-tray="in-arrivo" aria-label={'Visita ' + visit.cassette.id}>
-                <h2 className={surface.zoneTitle}>
-                    {hasPatientName && review.patient ? patientDisplayName(review.patient) : fiscalCode ?? 'Identità da confermare'}
-                </h2>
+                <h2 className={surface.zoneTitle}>{title}</h2>
                 <div className={css.visitMeta}>
                     <span className={status.pill}>{status.label}</span>
                     {hasPatientName && fiscalCode ? <span className="lume-code">{fiscalCode}</span> : null}
@@ -468,7 +485,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                         <aside className={css.proposalSource} aria-label="Fonte">
                                             {source ? (
                                                 sourcePdfId ? (
-                                                    <button type="button" aria-label={`Apri ${sourceLabel}`} className={`${surface.islandAction} ${css.sourceLink}`} disabled={openingPdf}
+                                                    <button type="button" aria-label={`Apri ${sourceLabel}`} className={css.sourceLink} disabled={openingPdf}
                                                         onClick={() => { void showPdf(visit.cassette.id, visit.cassette.revision, sourcePdfId); }}>
                                                         {sourceLabel}
                                                     </button>
@@ -540,14 +557,8 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
                         {visit.cassette.status === 'closed' && <button type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
-                            onClick={() => {
-                                if (identity) {
-                                    void applyReviewedAgentVisitAndCreatePatient({ visitId: visit.cassette.id, revision: visit.cassette.revision, identity }, physicianChoices);
-                                } else {
-                                    void applyReviewedAgentVisits([visit.cassette.id], physicianChoices);
-                                }
-                            }}>
-                            {identity ? 'Crea scheda e applica la visita' : 'Applica la visita'}
+                            onClick={() => { void applyVisit(review, title, identity, physicianChoices); }}>
+                            {applying === visit.cassette.id ? 'Applicazione in corso…' : identity ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}
                         </button>}
                     </div>
                 </footer>

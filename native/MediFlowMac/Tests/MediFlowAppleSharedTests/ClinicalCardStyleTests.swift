@@ -8,13 +8,39 @@ import XCTest
 /* @Codex */
 @MainActor
 final class ClinicalCardStyleTests: XCTestCase {
-    private func appleSource(_ path: String) throws -> String {
+    private var appleSourceRoot: URL {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let sourceRoot = ProcessInfo.processInfo.environment["MEDIFLOW_IDENTITY_SOURCE_ROOT"].map { URL(fileURLWithPath: $0) }
+        return ProcessInfo.processInfo.environment["MEDIFLOW_IDENTITY_SOURCE_ROOT"].map { URL(fileURLWithPath: $0) }
             ?? root.appendingPathComponent("Sources/MediFlowAppleShared")
-        let file = sourceRoot.appendingPathComponent(path)
+    }
+
+    private func appleSource(_ path: String) throws -> String {
+        let file = appleSourceRoot.appendingPathComponent(path)
         return FileManager.default.fileExists(atPath: file.path) ? try String(contentsOf: file, encoding: .utf8) : ""
+    }
+
+    func testAppleFoundationCopyHasNoInternalJargon() throws {
+        let forbidden = ["hard delete", "client paired", "client nativo", "client mobile", "ia plane", "edit post-create", "home-base", "non-ia"]
+        let folder = appleSourceRoot.appendingPathComponent("AppleFoundation")
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty, "AppleFoundation sources not found at \(folder.path)")
+        let literal = try NSRegularExpression(pattern: #""(?:[^"\\\n]|\\.)*""#)
+        var offenders: [String] = []
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                let range = NSRange(line.startIndex..., in: line)
+                for match in literal.matches(in: line, range: range) {
+                    let text = String(line[Range(match.range, in: line)!]).lowercased()
+                    if let term = forbidden.first(where: text.contains) {
+                        offenders.append("\(file.lastPathComponent):\(index + 1) «\(term)»")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(offenders, [], "Testo utente con gergo interno: scrivi in italiano semplice (es. «computer» invece di «home-base»).")
     }
 
     func testPINErrorUsesCriticalInkWithoutSecondaryAttenuation() throws {

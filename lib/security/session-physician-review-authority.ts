@@ -17,6 +17,7 @@ import {
     type WebResourceRegistration,
     type WebResourceUse,
 } from './web-auth-lifecycle-owner-adapter';
+import { isRecord } from '../is-record';
 
 const SCHEMA_VERSION = 'mediflow.session-physician-review-authority.v1' as const;
 const ATTESTATION_SCHEMA_VERSION = 'mediflow.physician-review-attestation.v1' as const;
@@ -85,16 +86,12 @@ function fail(code: SessionPhysicianReviewAuthorityErrorCode): never {
 const promiseThen = Promise.prototype.then;
 function synchronous<T>(value: T): T {
     if (types.isPromise(value)) {
-        Reflect.apply(promiseThen, value, [undefined, () => undefined]);
+        void Reflect.apply(promiseThen, value, [undefined, () => undefined]);
         return fail('storage_unavailable');
     }
     if (value !== null && (typeof value === 'object' || typeof value === 'function')
         && typeof (value as { then?: unknown }).then === 'function') return fail('storage_unavailable');
     return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function validDate(value: unknown): value is Date {

@@ -31,7 +31,7 @@ function writeArtifact(lane: RolloutReadinessArtifactLane, artifact: Record<stri
 test.beforeEach(() => {
   resetRolloutArtifacts();
 
-  writeArtifact('generative_challenger', {
+  writeArtifact('clinical_entities', {
     status: 'hold',
     currentState: 'hold',
     selectedModel: 'gemma4:e4b',
@@ -42,7 +42,7 @@ test.beforeEach(() => {
       owner: 'operatore-e2e',
       reportGeneratedAt: '2026-04-03T09:05:00.000Z',
     },
-  }, '# Generative Challenger\n\nStatus: `hold`');
+  }, '# Clinical Entities\n\nStatus: `hold`');
 });
 
 test.afterEach(() => {
@@ -86,7 +86,7 @@ test('settings warns when selected AI model is still on hold in rollout readines
   await expect(guardNotice).toBeVisible();
   await expect(guardNotice).toContainText('gemma4:e4b');
   await expect(guardNotice).toContainText('In attesa di verifica');
-  await expect(guardNotice).toContainText('Generative Challenger');
+  await expect(guardNotice).toContainText('Clinical Entities');
   await expect(guardNotice).toContainText('therapyStateRecall 0.7 < 0.95');
   await expect(guardNotice).toContainText('Quadro paziente');
   await expect(guardNotice).toContainText('Spenta nelle impostazioni');

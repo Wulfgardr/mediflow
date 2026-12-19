@@ -1,4 +1,4 @@
-import { clinicalWords, createDiagnosisLexiconIndex, type CatalogTerm, type ClinicalCategory, type ClinicalEntryIndex, type IndexedTerm } from './clinical-entry-index';
+import { clinicalWords, createDiagnosisLexiconIndex, type CatalogTerm, type ClinicalEntryIndex, type IndexedTerm } from './clinical-entry-index';
 
 export { createClinicalEntryIndex } from './clinical-entry-index';
 export type { ClinicalCatalogs, ClinicalCategory, ClinicalEntryIndex } from './clinical-entry-index';
@@ -37,7 +37,7 @@ const negatedCue = /\b(?:no|non|nega|negat[oa]|esclus[oa]|senza|assenza di)\b/u;
 const contextBoundary = /[.,;:!?\n]|\b(?:ma|per[oò]|tuttavia)(?![\p{L}\p{M}\p{N}])/u;
 
 function mentionContext(text: string, words: Words, start: number, span: TextSpan): Mention['context'] {
-    if (/^\s*\?/u.test(text.slice(span.end)) || /(?:^|[;:.!\n])\s*\?\s*$/u.test(text.slice(0, span.start))) return 'suspected';
+    if (/^\s*\?/u.test(text.slice(span.end)) || /(?:^|[;:.!\n])\s*\?\s*$/u.test(text.slice(words[start - 1]?.start ?? 0, span.start))) return 'suspected';
     let nextStart = span.start;
     const context: string[] = [];
     for (let i = start - 1; i >= Math.max(0, start - 3); i--) {
@@ -50,16 +50,6 @@ function mentionContext(text: string, words: Words, start: number, span: TextSpa
     if (suspectedCue.test(prefix)) return 'suspected';
     if (negatedCue.test(prefix)) return 'negated';
     return 'mentioned';
-}
-
-function evidenceContext(text: string, words: Words, quote: string, span: TextSpan): Mention['context'] {
-    const evidence = quote.trim().toLowerCase();
-    const phrase = evidence.replace(/[.!?;:]+$/u, '');
-    if (!contextBoundary.test(phrase)) {
-        if (evidence.endsWith('?') || phrase.search(suspectedCue) === 0) return 'suspected';
-        if (phrase.search(negatedCue) === 0) return 'negated';
-    }
-    return mentionContext(text, words, words.findIndex(word => word.end > span.start), span);
 }
 
 function collector() {
@@ -75,9 +65,7 @@ function collector() {
         const key = JSON.stringify([term.category, term.catalogId]);
         const found = candidates.get(key);
         if (!found) candidates.set(key, { ...term, source: 'local-catalog', span: mention.span, mentions: [mention] });
-        else if (!found.mentions.some(({ span }) => span.start === mention.span.start && span.end === mention.span.end)) {
-            found.mentions.push(mention);
-        }
+        else found.mentions.push(mention);
     }
     return { record, result: (): ClinicalMatches => ({ candidates: [...candidates.values()], unavailableScales: [...missing.values()] }) };
 }
@@ -102,40 +90,7 @@ export function matchClinicalEntry(text: string, index: ClinicalEntryIndex): Cli
 let diagnosisLexicon: ClinicalEntryIndex | undefined;
 
 export function mentionsLexiconDiagnosis(text: string): boolean {
-    diagnosisLexicon ??= createDiagnosisLexiconIndex();
-    return matchClinicalEntry(text, diagnosisLexicon).candidates.length > 0;
-}
-
-export type ClinicalTermProposal = {
-    category: ClinicalCategory;
-    term: string;
-    quote: string;
-    span: TextSpan;
-    code?: unknown;
-};
-
-export function resolveClinicalEntryProposals(text: string, proposals: readonly ClinicalTermProposal[], index: ClinicalEntryIndex): ClinicalMatches {
-    const matches = collector();
+    const index = diagnosisLexicon ??= createDiagnosisLexiconIndex();
     const words = clinicalWords(text);
-    let observed: ClinicalCandidate[] | undefined;
-    for (const { category, term, quote, span } of proposals) {
-        if (!Number.isSafeInteger(span.start) || !Number.isSafeInteger(span.end) || span.start < 0
-            || span.end > text.length || span.end <= span.start || !quote.trim() || text.slice(span.start, span.end) !== quote) continue;
-        const proposedWords = clinicalWords(term);
-        const match = matchAt(term, proposedWords, 0, index);
-        if (!match || match.end !== proposedWords.length) continue;
-        for (const entry of match.terms) {
-            if (entry.category !== category) continue;
-            observed ??= scanClinicalEntry(text, words, index).candidates;
-            const candidate = entry.code === null ? undefined : observed.find(
-                item => item.category === category && item.catalogId === entry.catalogId);
-            const mentions = candidate?.mentions.filter(mention => mention.span.start >= span.start && mention.span.end <= span.end);
-            if (mentions?.length) {
-                for (const mention of mentions) matches.record(entry, mention);
-            } else {
-                matches.record(entry, { span, context: evidenceContext(text, words, quote, span) });
-            }
-        }
-    }
-    return matches.result();
+    return words.some((_, start) => matchAt(text, words, start, index));
 }
