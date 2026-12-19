@@ -26,8 +26,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: core-tri-os-${{ github.ref }}
-  cancel-in-progress: true
+  group: core-tri-os-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -43,6 +43,7 @@ jobs:
     # stesso commit sono ambigui, e lo diventerebbero in branch protection.
     name: core-tri-os-changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       core: ${{ steps.filter.outputs.core }}
     steps:
@@ -134,6 +135,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.core == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container: swift:6.0-noble
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -148,6 +150,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.core == 'true' }}
     runs-on: windows-2022
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Set up Swift
@@ -175,6 +178,7 @@ jobs:
     needs: [changes, linux, windows]
     if: ${{ always() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Verdetto
         env:

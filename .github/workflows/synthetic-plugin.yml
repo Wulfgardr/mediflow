@@ -19,6 +19,7 @@ permissions:
 jobs:
   synthetic-plugin:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: plugins/mediflow-synthetic
