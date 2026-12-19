@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../e2e/fixtures/secure-browser.ts';
 import { sealDiaryEntry } from '../e2e/fixtures/sealed-diary-entry.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -270,7 +271,7 @@ async function main() {
 
     server = startServer();
     await waitForServer(server);
-    browser = await chromium.launch();
+    browser = await chromium.launch(secureLaunch({ headless: true }));
     const context = await browser.newContext({
       viewport: VIEWPORT,
       deviceScaleFactor: 2,

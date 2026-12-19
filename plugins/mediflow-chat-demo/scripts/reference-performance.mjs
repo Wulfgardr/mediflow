@@ -1,4 +1,5 @@
 import { chromium } from '@playwright/test';
+import { secureLaunch } from '../../../e2e/fixtures/secure-browser.ts';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ assert.ok(Number.isInteger(count) && count >= 1 && count <= 5);
 const output = new URL('../dist/evidence/', import.meta.url);
 await mkdir(output, { recursive: true });
 const html = await readFile(new URL('../dist/app.html', import.meta.url));
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(secureLaunch({ headless: true }));
 const runs = [];
 try {
   for (let run = 0; run < count; run++) {

@@ -4866,10 +4866,6 @@
   "lib/security/agent-unlock-session.ts": {
     "type-assertion": 1
   },
-  "lib/security/ambulatory-bootstrap.test.ts": {
-    "no-unchecked-indexed-access": 5,
-    "type-assertion": 18
-  },
   "lib/security/ambulatory-destructive-capacity.test.ts": {
     "type-assertion": 2
   },
