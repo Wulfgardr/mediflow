@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import fs from 'fs';
 import { createHash } from 'node:crypto';
 import os from 'os';
@@ -46,16 +47,16 @@ export type BackupSchedulerConfig = {
     volumeProtectionIdentity?: string;
 };
 
-export type BackupSchedulerRunState = {
-    lastRunAt: string | null;
-    lastRunStatus: BackupSchedulerRunStatus | null;
-    lastRunMessage: string | null;
-    lastArtifactPath: string | null;
-    lastRetentionAt: string | null;
-    lastRetentionDeletedCount: number | null;
-    lastRetentionDeletedBytes: number | null;
-    lastRetentionMode: BackupRetentionMode | null;
-};
+const runText = z.string().nullable().catch(null);
+const runCount = z.union([z.number(), z.string().transform(value => Number.parseInt(value, 10))])
+    .pipe(z.number().nonnegative()).nullable().catch(null);
+const runSchema = z.object({
+    lastRunAt: runText, lastRunMessage: runText, lastArtifactPath: runText, lastRetentionAt: runText,
+    lastRunStatus: z.enum(['success', 'error']).nullable().catch(null),
+    lastRetentionMode: z.enum(['auto', 'manual']).nullable().catch(null),
+    lastRetentionDeletedCount: runCount, lastRetentionDeletedBytes: runCount,
+});
+export type BackupSchedulerRunState = z.output<typeof runSchema>;
 
 export type BackupSchedulerState = {
     version: typeof BACKUP_SCHEDULER_STATE_VERSION;
@@ -147,34 +148,6 @@ function sanitizeDestinationDir(value: unknown): string {
     return trimmed;
 }
 
-function sanitizeOptionalCount(value: unknown): number | null {
-    if (typeof value !== 'number' && typeof value !== 'string') return null;
-    const parsed = typeof value === 'number' ? value : Number.parseInt(value, 10);
-    if (Number.isNaN(parsed) || parsed < 0) return null;
-    return parsed;
-}
-
-function sanitizeRunState(value: unknown): BackupSchedulerRunState {
-    const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-    const lastRunStatus = record.lastRunStatus === 'success' || record.lastRunStatus === 'error'
-        ? record.lastRunStatus
-        : null;
-    const lastRetentionMode = record.lastRetentionMode === 'auto' || record.lastRetentionMode === 'manual'
-        ? record.lastRetentionMode
-        : null;
-
-    return {
-        lastRunAt: typeof record.lastRunAt === 'string' ? record.lastRunAt : null,
-        lastRunStatus,
-        lastRunMessage: typeof record.lastRunMessage === 'string' ? record.lastRunMessage : null,
-        lastArtifactPath: typeof record.lastArtifactPath === 'string' ? record.lastArtifactPath : null,
-        lastRetentionAt: typeof record.lastRetentionAt === 'string' ? record.lastRetentionAt : null,
-        lastRetentionDeletedCount: sanitizeOptionalCount(record.lastRetentionDeletedCount),
-        lastRetentionDeletedBytes: sanitizeOptionalCount(record.lastRetentionDeletedBytes),
-        lastRetentionMode,
-    };
-}
-
 export function getDefaultBackupSchedulerState(): BackupSchedulerState {
     return {
         version: BACKUP_SCHEDULER_STATE_VERSION,
@@ -186,16 +159,7 @@ export function getDefaultBackupSchedulerState(): BackupSchedulerState {
             destinationDir: getDefaultDestinationDir(),
             retentionKeepArtifacts: DEFAULT_BACKUP_RETENTION_KEEP_ARTIFACTS,
         },
-        run: {
-            lastRunAt: null,
-            lastRunStatus: null,
-            lastRunMessage: null,
-            lastArtifactPath: null,
-            lastRetentionAt: null,
-            lastRetentionDeletedCount: null,
-            lastRetentionDeletedBytes: null,
-            lastRetentionMode: null,
-        },
+        run: runSchema.parse({}),
     };
 }
 
@@ -203,14 +167,13 @@ export function readBackupSchedulerStateFromValue(value: string | null | undefin
     if (!value) return getDefaultBackupSchedulerState();
 
     try {
-        const parsed = JSON.parse(value) as Record<string, unknown>;
-        const config = parsed.config && typeof parsed.config === 'object'
-            ? parsed.config as Record<string, unknown>
-            : {};
+        const parsed = z.object({ config: z.record(z.string(), z.unknown()).catch({}),
+            revision: z.string().optional().catch(undefined), run: runSchema.catch(() => runSchema.parse({})) }).parse(JSON.parse(value));
+        const { config, revision, run } = parsed;
 
         return {
             version: BACKUP_SCHEDULER_STATE_VERSION,
-            revision: typeof parsed.revision === 'string' ? parsed.revision : undefined,
+            revision, run,
             config: {
                 ...(typeof config.volumeProtectionIdentity === 'string' ? { volumeProtectionIdentity: config.volumeProtectionIdentity } : {}),
                 volumeProtectionAcknowledged: config.volumeProtectionAcknowledged === true,
@@ -220,7 +183,6 @@ export function readBackupSchedulerStateFromValue(value: string | null | undefin
                 destinationDir: backupStorageDirectory(sanitizeDestinationDir(config.destinationDir)),
                 retentionKeepArtifacts: clampRetentionKeepArtifacts(config.retentionKeepArtifacts),
             },
-            run: sanitizeRunState(parsed.run),
         };
     } catch {
         return getDefaultBackupSchedulerState();

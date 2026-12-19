@@ -1,7 +1,9 @@
+import { eventoOperatore, riferimento } from '@/lib/operator-audit';
+import { archiveWriteRequestDenial } from '@/lib/security/archive-write-request';
 import { logServerError } from '@/lib/server-error-log';
 import { NextResponse } from 'next/server';
 import {
-    listAuditEvents,
+    buildAuditWriteInputFromRequest, writeAuditEvent, listAuditEvents, readArchiveAuditSummary,
     summarizeAuditEvents,
     type AuditEventType,
     type AuditOutcome,
@@ -23,14 +25,6 @@ function parseLimit(value: string | null, fallback: number, max: number): number
     return Math.min(parsed, max);
 }
 
-/* @Codex */
-function parseDays(value: string | null): number {
-    if (!value) return 30;
-    const parsed = Number.parseInt(value, 10);
-    if (Number.isNaN(parsed) || parsed <= 0) return 30;
-    return Math.min(parsed, 365);
-}
-
 export async function GET(request: Request) {
     const session = await requireSession();
     if (!session) return unauthorizedResponse();
@@ -39,6 +33,13 @@ export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url);
         const view = searchParams.get('view');
+        if (view === 'archive') return NextResponse.json(await readArchiveAuditSummary());
+        if (view === 'operator') {
+            const rif = riferimento.safeParse(searchParams.get('rif'));
+            if (!rif.success) return NextResponse.json({}, { status: 400 });
+            const rows = await listAuditEvents({ eventType: 'operator.command', subjectRef: rif.data, limit: 200 });
+            return NextResponse.json({ righe: rows.map(({ occurredAt, redactedMetadata }) => ({ data: occurredAt, ...redactedMetadata?.operatore })) });
+        }
         const origin = searchParams.get('origin') ?? 'local';
         if (origin !== 'local' && origin !== 'imported' && origin !== 'unattested') return NextResponse.json({ error: 'Invalid audit origin' }, { status: 400 });
         const eventType = searchParams.get('eventType') as AuditEventType | null;
@@ -46,25 +47,14 @@ export async function GET(request: Request) {
         const subjectType = searchParams.get('subjectType') as AuditSubjectType | null;
         const actorRef = searchParams.get('actorRef')?.trim() || undefined;
         const limit = parseLimit(searchParams.get('limit'), view === 'summary' ? 200 : 50, 200);
-        const days = view === 'summary' ? parseDays(searchParams.get('days')) : null;
-        const occurredAfter = days !== null
-            ? new Date(Date.now() - days * 24 * 60 * 60 * 1000)
-            : undefined;
-
-        const rows = await listAuditEvents({
-            limit,
-            origin,
-            eventType: eventType || undefined,
-            outcome: outcome || undefined,
-            subjectType: subjectType || undefined,
-            actorRef,
-            occurredAfter,
-        });
-
+        const days = view === 'summary' ? parseLimit(searchParams.get('days'), 30, 365) : null;
+        const occurredAfter = days === null ? undefined : new Date(Date.now() - days * 86_400_000);
+        const filters = { limit, eventType: eventType || undefined, outcome: outcome || undefined,
+            subjectType: subjectType || undefined, actorRef, occurredAfter };
+        const rows = await listAuditEvents({ ...filters, origin });
         if (view === 'summary') {
-            const sample = async (requested: 'local' | 'imported' | 'unattested') => origin === requested ? rows
-                : origin === 'local' ? listAuditEvents({ limit, origin: requested, eventType: eventType || undefined,
-                    outcome: outcome || undefined, subjectType: subjectType || undefined, actorRef, occurredAfter }) : [];
+            const sample = (requested: 'imported' | 'unattested') => origin === requested ? rows
+                : origin === 'local' ? listAuditEvents({ ...filters, origin: requested }) : [];
             const localRows = origin === 'local' ? rows : [];
             const importedSample = await sample('imported');
             const unattestedSample = await sample('unattested');
@@ -81,4 +71,20 @@ export async function GET(request: Request) {
         logServerError('[MediFlow] Audit viewer failed', error);
         return NextResponse.json({ error: 'Failed to fetch audit events' }, { status: 500 });
     }
+}
+
+export async function POST(request: Request) {
+    const session = await requireSession();
+    if (!session) return unauthorizedResponse();
+    if (!isWebAdminSession(session)) return forbiddenResponse();
+    const denial = archiveWriteRequestDenial(request, session);
+    if (denial) return denial;
+    const parsed = eventoOperatore.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({}, { status: 400 });
+    const { rif, esito } = parsed.data;
+    await writeAuditEvent(buildAuditWriteInputFromRequest(request, session, {
+        eventType: 'operator.command', subjectType: 'session', subjectRef: rif, outcome: esito ? 'failure' : 'success',
+        redactedMetadata: { operatore: parsed.data },
+    }));
+    return NextResponse.json({ ok: true });
 }
