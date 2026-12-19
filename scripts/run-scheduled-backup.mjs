@@ -7,11 +7,11 @@ export { serializeBackupArtifact } from '../lib/backup-artifact.ts';
 import { createHash } from 'node:crypto';
 
 import fs from 'fs';
-import { backupStorageDirectory, validateBackupDestination } from './backup-destination-policy.mjs';
+import { BackupDestinationError, backupStorageDirectory, validateBackupDestination } from './backup-destination-policy.mjs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { openAdmittedSqlite } from '../lib/sqlite-maintenance-admission.mjs';
+import { openAdmittedSqlite, SqliteMaintenanceHoldError } from '../lib/sqlite-maintenance-admission.mjs';
 
 import { normalizeRowDates } from './scheduled-backup-date-fields.mjs';
 
@@ -354,14 +354,21 @@ function buildAssignedAmbulatoryMemberships(patient, rows) {
     .sort((left, right) => left.ambulatoryId.localeCompare(right.ambulatoryId));
 }
 
+class ScheduledBackupError extends Error {}
+
+function controlledFailureMessage(error) {
+  const controlled = error instanceof ScheduledBackupError || error instanceof BackupDestinationError || error instanceof SqliteMaintenanceHoldError;
+  return controlled ? error.message : 'Backup fallito.';
+}
+
 const ROWS_BY_PATIENT = new Set(['attachments', 'documentDiagnosisProposals', 'entries', 'observations',
   'checkups', 'therapies', 'prostheticPrescriptions', 'sissHandoffs']);
 
 function datasetRows(db) {
   const schemaVersion = db.pragma('user_version', { simple: true });
-  if (!hasTable(db, 'therapy_status_commands') && (!Number.isSafeInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > 4)) throw new Error('Therapy command ledger unavailable');
-  if (!hasTable(db, 'ambulatory_destructive_commands') && (!Number.isSafeInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > 5)) throw new Error('Ambulatory command ledger unavailable');
-  if (!hasTable(db, 'entry_revisions') && (!Number.isSafeInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > 16)) throw new Error('Entry revision history unavailable');
+  if (!hasTable(db, 'therapy_status_commands') && (!Number.isSafeInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > 4)) throw new ScheduledBackupError('Therapy command ledger unavailable');
+  if (!hasTable(db, 'ambulatory_destructive_commands') && (!Number.isSafeInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > 5)) throw new ScheduledBackupError('Ambulatory command ledger unavailable');
+  if (!hasTable(db, 'entry_revisions') && (!Number.isSafeInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > 16)) throw new ScheduledBackupError('Entry revision history unavailable');
   const tables = new Set(Object.values(BACKUP_TABLES).filter(table => hasTable(db, table)));
   const memberships = new Map();
   if (hasTable(db, PATIENT_AMBULATORY_TABLE)) {
@@ -423,7 +430,6 @@ async function main() {
   let participant = null;
   let db = null;
   let result;
-  const disabled = new Error('Backup automatico disabilitato.');
 
   try {
     if (!fs.existsSync(dbPath)) {
@@ -436,7 +442,7 @@ async function main() {
     const requestedDestination = process.env.MEDIFLOW_BACKUP_DEST_DIR || currentState.config.destinationDir;
 
     if (!currentState.config.enabled && !forced) {
-      throw disabled;
+      throw new ScheduledBackupError('Backup automatico disabilitato.');
     }
 
     const { destination: destinationDir, directoryIdentity } = validateBackupDestination(requestedDestination, currentState.config.volumeProtectionAcknowledged, currentState.config.volumeProtectionIdentity ?? '');
@@ -465,7 +471,7 @@ async function main() {
       message: 'Backup completato.',
     };
   } catch (error) {
-    const message = error === disabled ? disabled.message : 'Backup fallito.';
+    const message = controlledFailureMessage(error);
     // Admission denial must not acquire a second writer to report the error.
     // An already admitted run may finish its state update before it drains.
     if (db?.open) {
