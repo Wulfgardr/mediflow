@@ -255,3 +255,17 @@ test('no MCP operation that reaches a proposal or a write accepts host text, so 
   assert.equal(checkupStatusTransitionArgumentsSchema.safeParse({ checkupRef: placeholder, targetStatus: 'completed', expectedRevision: 1 }).success, false);
   assert.equal(followUpProposalArgumentsSchema.safeParse({ note: placeholder }).success, false);
 });
+
+test('il catalogo headless rifiuta descrizioni doppie o contraddittorie senza riutilizzare la selezione precedente', () => {
+  const entries = OPERATION_DESCRIPTORS.map(({ operationId, capabilityId, serviceRef, maximumStage }) =>
+    ({ operationId, capabilityId, serviceRef, maximumStage }));
+  const first = entries[0]!;
+  const inconsistent = { ...first, maximumStage: 'proposal_only' };
+  assert.deepEqual(selectBoundOperations(entries), OPERATION_DESCRIPTORS);
+  assert.deepEqual(selectBoundOperations([...entries, inconsistent]), []);
+  assert.deepEqual(selectBoundOperations([inconsistent, ...entries]), []);
+  assert.deepEqual(selectBoundOperations([first, first]), []);
+  assert.deepEqual(selectBoundOperations([inconsistent]), []);
+  assert.deepEqual(selectBoundOperations([first]), [OPERATION_DESCRIPTORS[0]]);
+  assert.deepEqual(selectBoundOperations([]), []);
+});

@@ -132,6 +132,9 @@ export function ClinicalRichTextEditor({
             const saved = selectionRef.current;
             if (saved && editor.contains(saved.anchor) && editor.contains(saved.focus)) {
                 window.getSelection()?.setBaseAndExtent(saved.anchor, saved.anchorOffset, saved.focus, saved.focusOffset);
+            } else if (editor.textContent) {
+                window.getSelection()?.selectAllChildren(editor);
+                window.getSelection()?.collapseToEnd();
             }
         },
     }), []);

@@ -19,6 +19,7 @@ test('resolveSissObservedModuleFromUrl maps Atlas-observed operator paths to sta
     assert.equal(resolveSissObservedModuleFromUrl('https://operatorisiss.servizirl.it/fse/'), 'fse');
     assert.equal(resolveSissObservedModuleFromUrl('https://operatorisiss.servizirl.it/gaia/#assistiti/iscrizione'), 'registry');
     assert.equal(resolveSissObservedModuleFromUrl('https://operatorisiss.servizirl.it/anagrafe/'), 'registry');
+    assert.equal(resolveSissObservedModuleFromUrl('https://operatorisiss.servizirl.it/nicce/pannelloHtml/index.html'), 'registry');
     assert.equal(resolveSissObservedModuleFromUrl('https://operatorisiss.servizirl.it/ddcl/'), null);
 });
 
@@ -74,7 +75,7 @@ test('buildSissSessionStatusFromHistory summarizes remote-sign and last module w
     assert.equal(prosthetics?.label, 'Protesica-RL');
     assert.equal(prescription?.label, 'Prescrittivo Regionale (PRREG)');
     assert.equal(registry?.health, 'recent');
-    assert.equal(registry?.label, 'Anagrafe Gaia');
+    assert.equal(registry?.label, 'Anagrafe NICCE');
 });
 
 test('buildSissSessionStatusFromHistory returns unavailable when Atlas rows are missing', () => {

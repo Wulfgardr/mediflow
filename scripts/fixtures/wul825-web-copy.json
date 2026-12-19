@@ -42,25 +42,22 @@
       "Receipt, provenance e currentness",
       "Supporto al ragionamento clinico",
       "Un riepilogo temporaneo da confrontare con i dati in cartella. Nessun aggiornamento automatico.",
-      "· egress"
+      "· egress",
+      "Contenuti oscurati inviati con consenso",
+      "Nessuna uscita dati",
+      "Processo locale",
+      "Servizio esterno"
     ],
     "added": [
       "Apri Impostazioni IA",
-      "Contenuti oscurati inviati con consenso",
       "Genera proposta",
-      "Nessuna uscita dati",
       "Nuova proposta",
-      "Primo passaggio di oscuramento",
-      "Processo locale",
       "Quadro paziente disabilitato",
       "Quadro paziente non è disponibile in questo momento.",
       "Quadro paziente è disabilitato. Si riattiva in Impostazioni IA.",
       "Ricevuta, provenienza e validità",
-      "Riduzione del contesto",
-      "Secondo passaggio di oscuramento",
-      "Servizio esterno",
       "Stato attuale",
-      "Verifica del formato"
+      "Invio dei dati"
     ]
   },
   {
@@ -85,14 +82,18 @@
       "Genera questa proposta",
       "Identità del contesto preparato",
       "Il contesto scelto viene minimizzato e redatto sul computer host. OpenAI riceve il testo redatto solo dopo il consenso. Restano applicabili le condizioni e la conservazione del servizio ChatGPT; non è garantita conservazione zero.",
-      "byte. Questa proposta non modifica la cartella."
-    ],
-    "added": [
+      "byte. Questa proposta non modifica la cartella.",
       "Abilita OpenAI su questo home-base (disattivato per default)",
       "Consenti invio a OpenAI per questo contesto",
       "Contesto preparato ed oscurato:",
+      "Il contesto scelto viene minimizzato ed oscurato sull’home-base. OpenAI riceve il testo redatto solo dopo il consenso. Restano applicabili le condizioni e la conservazione del servizio ChatGPT; non è garantita conservazione zero."
+    ],
+    "added": [
+      "Abilita OpenAI su questo Mac",
+      "Consenti l’invio di questo testo a OpenAI",
+      "Testo preparato con dati oscurati ·",
       "Genera proposta",
-      "Il contesto scelto viene minimizzato ed oscurato sull’home-base. OpenAI riceve il testo redatto solo dopo il consenso. Restano applicabili le condizioni e la conservazione del servizio ChatGPT; non è garantita conservazione zero.",
+      "MediFlow seleziona il testo necessario e oscura i dati identificativi sul Mac. OpenAI riceve il testo solo con il tuo consenso e può conservarlo secondo le condizioni di ChatGPT.",
       "Impronta del contesto"
     ]
   },
@@ -103,23 +104,6 @@
     ],
     "added": [
       "Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’home-base, contesto corrente, consenso, accesso dedicato e catalogo del tentativo."
-    ]
-  },
-  {
-    "file": "components/kree8/areas/governance-area.tsx",
-    "removed": [
-      "Account, funzioni AI, rete, backup, repertori e controlli locali restano raggiungibili da qui.",
-      "Funzioni AI",
-      "Le funzioni AI restano spente o attive per area, con controlli rapidi.",
-      "Modelli AI",
-      "· accessi, AI e backup"
-    ],
-    "added": [
-      "Account, funzioni IA, rete, backup, repertori e controlli locali restano raggiungibili da qui.",
-      "Funzioni IA",
-      "Le funzioni IA restano spente o attive per area, con controlli rapidi.",
-      "Modelli IA",
-      "· accessi, IA e backup"
     ]
   },
   {
@@ -137,9 +121,7 @@
       "AI",
       "Usa la scheda paziente per rivedere documenti, suggerimenti AI e codifiche prima di applicare aggiornamenti clinici."
     ],
-    "added": [
-      "Usa la scheda paziente per rivedere documenti, suggerimenti IA e codifiche prima di applicare aggiornamenti clinici."
-    ]
+    "added": []
   },
   {
     "file": "components/kree8/cockpit-shared.tsx",
@@ -147,9 +129,7 @@
       "AI",
       "Coda decisioni AI · 7 casi"
     ],
-    "added": [
-      "Coda decisioni IA · 7 casi"
-    ]
+    "added": []
   },
   {
     "file": "components/observation-manager.tsx",

@@ -1,5 +1,10 @@
 [
   {
+    "path": "e2e/fixtures/clinical-gestures.ts",
+    "reason": "Helper Playwright condiviso da e2e/web-gestures.spec.ts, e2e/ux-hillclimb.spec.ts e scripts/benchmark-gestures.mts; nessun test autonomo.",
+    "owner": "@Wulfgardr"
+  },
+  {
     "path": "scripts/test-support/web-patient-fixture.mjs",
     "reason": "WUL-987. Fixture Web di creazione, lettura e cancellazione dei pazienti sintetici importata dagli smoke home-base e dai test HTTP clinici; nessun test autonomo.",
     "owner": "@Wulfgardr"

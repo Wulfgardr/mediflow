@@ -1,3 +1,5 @@
+import { generateMasterKey, encryptData } from './security/security';
+import { currentPresence } from './domain/documents/dossier-import';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDossierPorts } from './document-dossier-ports';
@@ -99,4 +101,22 @@ test('the read-only view says when a list is unreadable instead of showing it em
         assert.equal(view?.diagnoses, null);
         assert.deepEqual(view?.exemptions, []);
     });
+});
+
+test('an unreadable scale title cannot establish that the result is new', async t => {
+    const { iv, data } = await encryptData('Scala riportata: Scala sintetica = 2/10', await generateMasterKey());
+    const date = '2025-01-15';
+    db.setKey(await generateMasterKey());
+    t.after(() => db.setKey(null));
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        if (url === '/api/patients/synthetic') return Response.json({ id: 'synthetic', diagnoses: [], exemptions: [] });
+        if (url.startsWith('/api/entries?')) return Response.json([{ id: 'entry', patientId: 'synthetic', title: `ENC:${iv}:${data}`, date,
+            version: 1, metadata: { dossier: { factRef: 'old#scale' } } }]);
+        return Response.json([]);
+    });
+    const rows = await createDossierPorts().currentRecords('synthetic', db.getSessionReadSignal());
+    assert.equal(rows.entries.length, 1);
+    const result = currentPresence({ kind: 'reported_scale', factId: 'new-scale', origin: 'manual', evidence: null,
+        negated: false, decision: 'accepted', values: { date, scaleName: 'Scala sintetica', scaleTotal: '2', scaleMax: '10' } }, 'new#scale', rows);
+    assert.equal(result?.status, 'conflict');
 });

@@ -17,7 +17,8 @@ export const useVisitContext = (): VisitContext => useSyncExternalStore(subscrib
 
 export function VisitContextSwitch({ value }: { value: VisitContext }) {
     return <div role="group" aria-label="Contesto della visita" className={styles.visitContext}>{([['territorio', 'Territorio'], ['urgenza', 'Urgenza']] as const).map(([option, label]) =>
-        <button key={option} type="button" aria-pressed={option === value} onClick={() => { visitContext = option; visitContextListeners.forEach(listener => listener()); }}>{label}</button>)}</div>;
+        <button key={option} type="button" aria-pressed={option === value}
+            data-tooltip={option === 'territorio' ? 'Mostra prima il quadro stabile e le variazioni dall’ultima visita' : 'Porta subito in primo piano allergie, terapie e parametri fuori norma'} onClick={() => { visitContext = option; visitContextListeners.forEach(listener => listener()); }}>{label}</button>)}</div>;
 }
 
 const SECTION_ANCHORS: Partial<Record<Extract<SummarySource, { kind: 'record' }>['table'], string>> = {

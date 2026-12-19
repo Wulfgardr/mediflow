@@ -85,6 +85,14 @@ Il launcher cerca `native/local-voice/target/release/mediflow-voice` nella carte
 - **Comando in testata.** Quando il launcher ha configurato il servizio, la testata della scheda ha quattro comandi: Prescrivi, Registra la visita, Nuova voce (l'unico principale) e Azioni. Senza il servizio restano tre e «Registra la visita» non compare. Il layout della scheda lo sa dal server, senza richieste al servizio; lo stato vero si legge solo aprendo la registrazione. Le prove della testata fissano entrambi gli stati (WUL-966).
 - **Trascrizione della prima visita in scheda.** Alla prima visita il testo rivisto, con il PIN della creazione, diventa il primo documento della scheda (`prima-visita-AAAA-MM-GG.pdf`). È la fonte delle proposte d'anagrafica: ogni dato mostra il passaggio da cui viene. L'audio non si conserva.
 
+## Revisione della nota in scheda, 11 dicembre 2026
+
+Se la registrazione è aperta o la trascrizione è ancora da rivedere, «Rivedi» riporta il medico ai comandi del registratore. Dopo «Termina», il medico può correggere il testo e scegliere «Porta nella nota» oppure «Scarta». Lo scarto richiede conferma. La nota già scritta resta al suo posto. Solo la conferma della nota crea una voce nel diario.
+
+Durante la prima visita, «Compila» e «Da documenti» tornano disponibili dopo che il medico ha usato o scartato il testo. Se si cambia cartella, «Resta» conserva la registrazione o la trascrizione. «Scarta ed esci» spegne il microfono e cancella la sessione. Il blocco di sicurezza interrompe l’ascolto senza chiedere conferma.
+
+MediFlow chiede al browser di avvisare prima del ricaricamento. Quando il browser consente di annullare lo spostamento nella cronologia, il medico deve prima completare o scartare la registrazione. Chiudendo la pagina si perde la trascrizione non confermata. L’audio viene eliminato.
+
 ## Conseguenze
 
 - GPUI usa il motore estratto con una riga (`pub(crate) use mediflow_local_voice::*;`) e il collegamento della libreria Swift; il comportamento resta quello provato, con i suoi test spostati nel pacchetto nuovo.

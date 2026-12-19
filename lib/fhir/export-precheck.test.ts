@@ -174,6 +174,17 @@ test('precheck blocks unrepresentable encounters and ignores a deleted one', asy
     }
 });
 
+test('a missing therapy start cannot be replaced by another date in the export', async () => {
+    const input = fixture();
+    const [therapy] = input.therapies;
+    assert.ok(therapy);
+    therapy.startDate = '';
+    therapy.endDate = '2026-10-20';
+    await assert.rejects(prepareFhirBundleFromRecords(input), {
+        code: 'INVALID_DATE', category: 'therapy', recordId: therapy.id,
+    });
+});
+
 test('precheck blocks an inverted historical therapy period', async () => {
     const input = fixture();
     input.therapies[0].endDate = '2000-01-01';

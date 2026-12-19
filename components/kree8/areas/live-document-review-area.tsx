@@ -1,4 +1,5 @@
 import { formatCountLabel } from '@/lib/format-count';
+import PrivacyBlur from '@/components/privacy-blur';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import {
@@ -73,7 +74,7 @@ function LiveDocumentReviewArea({
           <h1 className={styles.title}>Evidenza, decisione e prossimo passo</h1>
           <p className={styles.subtitle}>
             {patient
-              ? `Un solo flusso di revisione per ${patient.name}, con provenienza e responsabilità leggibili.`
+              ? <>Un solo flusso di revisione per <PrivacyBlur>{patient.name}</PrivacyBlur>, con provenienza e responsabilità leggibili.</>
               : 'Seleziona un paziente per aprire il suo flusso di revisione documentale.'}
           </p>
         </div>
@@ -89,7 +90,7 @@ function LiveDocumentReviewArea({
         <div className={styles.section}>
           <p className={styles.sectionLabel}>Evidenza</p>
           <h2 id="lume-review-case-title" className={styles.sectionHeading}>
-            {patient?.name ?? 'Caso non selezionato'}
+            {patient ? <PrivacyBlur>{patient.name}</PrivacyBlur> : 'Caso non selezionato'}
           </h2>
           <p className={styles.register} data-lume-register="true">
             Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {insightsUnreadable ? 'non leggibili' : documentInsightCount}
@@ -103,7 +104,7 @@ function LiveDocumentReviewArea({
                   <div key={name} className={styles.row}>
                     <div className={styles.rowMain}>
                       <FileText size={14} aria-hidden="true" />
-                      <span className={styles.rowTitle}>{name}</span>
+                      <span className={styles.rowTitle}><PrivacyBlur>{name}</PrivacyBlur></span>
                     </div>
                     <span className={styles.status}>Da leggere</span>
                   </div>

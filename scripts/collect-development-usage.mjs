@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { providerFor, validate } from './build-usage-dashboard.mjs';
@@ -40,7 +41,7 @@ export async function* files(root) {
   for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
     const file = path.join(root, entry.name);
     if (entry.isDirectory()) yield* files(file);
-    else if (entry.isFile() && entry.name.endsWith('.jsonl')) yield file;
+    else if (entry.isFile() && /\.jsonl(?:\.zst)?$/.test(entry.name)) yield file;
   }
 }
 const day = timestamp => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(timestamp));
@@ -56,7 +57,8 @@ export async function collectRecords(roots, accepts) {
   let malformed = 0;
   for (const [environment, directories] of Object.entries(roots)) for (const directory of directories) for await (const file of files(directory)) {
     let meta = {}, context = {}, session;
-    const input = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
+    const raw = fs.createReadStream(file);
+    const input = readline.createInterface({ input: file.endsWith('.zst') ? raw.compose(zlib.createZstdDecompress()) : raw, crlfDelay: Infinity });
     for await (const line of input) {
       let r;
       if (!line.trim()) continue;

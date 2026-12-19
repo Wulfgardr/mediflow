@@ -16,7 +16,7 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const tags: (string | null)[] = [];
     let authority = '"first-session"';
     let sealed = '';
-    let response: () => Response | Promise<Response> = () => Response.json([{ id: 'one', notes: sealed }], { headers: { ETag: 'W/"v1"' } });
+    let response: () => Response | Promise<Response> = () => Response.json([{ id: 'one', notes: sealed, createdAt: '2026-01-02T00:00:00.000Z' }], { headers: { ETag: 'W/"v1"' } });
     t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
         if (url === '/api/auth/check') return Response.json({ status: 'ok', archiveGeneration: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
             { headers: { ETag: authority } });
@@ -30,6 +30,34 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const decrypts = t.mock.method(globalThis.crypto.subtle, 'decrypt');
     db.setKey(key);
     await checkAuthHealthRequest();
+    const { beginPatientOpening, readPatientSection } = await import('./patient-opening');
+    const original = response;
+    const calls: string[] = [];
+    const detail = t.mock.method(db.patients, 'get', async (id: string) => {
+        calls.push(id);
+        return { id };
+    });
+    response = () => Response.json([]);
+    beginPatientOpening('one');
+    assert.equal((await readPatientSection('one', 'patient'))?.id, 'one');
+    assert.deepEqual(calls, ['one']);
+    await readPatientSection('one', 'patient');
+    beginPatientOpening('two');
+    assert.equal((await readPatientSection('other', 'patient'))?.id, 'other');
+    notifyDbChange('patients');
+    await readPatientSection('two', 'patient');
+    assert.deepEqual(calls, ['one', 'one', 'two', 'other', 'two']);
+    for (const change of [() => browser.dispatchEvent(new Event('pagehide')), () => db.setKey(null), () => { doc.cookie = 'ambulatory_id=other'; }]) {
+        beginPatientOpening('one');
+        const late = readPatientSection('one', 'patient');
+        change();
+        await assert.rejects(late, { name: 'AbortError' });
+        doc.cookie = 'ambulatory_id=first';
+        db.setKey(key);
+    }
+    detail.mock.restore();
+    tags.length = 0;
+    response = original;
     const read = () => db.patients.query({ metadataOnly: true }).toArray({ rejectAuthUnavailable: true });
     const session = db.getSessionReadSignal();
     await prefetchWorkspacePatientDirectory(session);
@@ -37,12 +65,15 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
     const [first] = await read();
     assert.ok(first);
     assert.equal(first.notes, 'Nota sintetica');
+    assert.ok(first.createdAt instanceof Date);
+    first.createdAt.setTime(0);
     assert.equal(decrypts.mock.callCount(), 1);
     first.id = 'changed-by-caller';
     const hit = () => new Response(null, { status: 304, headers: { ETag: 'W/"v1"' } });
     response = hit;
     const [cached] = await read();
     assert.ok(cached);
+    assert.equal(cached.createdAt?.toISOString(), '2026-01-02T00:00:00.000Z');
     assert.deepEqual([cached.id, cached.notes], ['one', 'Nota sintetica']);
     cached.notes = 'changed-by-caller';
     assert.equal((await read())[0]?.notes, 'Nota sintetica');

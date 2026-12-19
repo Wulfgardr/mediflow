@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { clientArchiveGeneration } from './security/client-auth-api';
 import { fitImageForLocalOcr } from './patient-document-image-geometry';
 
@@ -7,13 +8,13 @@ export const PATIENT_DOCUMENT_ACCEPT = 'application/pdf,image/jpeg,image/png';
 export type PatientDocumentView = Readonly<{
     commandId: string; viewId: string; text: string; identity: 'labelled' | 'ambiguous'; quality: 'ready' | 'uncertain' | 'ocr_error';
 }>;
-export type PatientDocumentReceipt =
-    | Readonly<{ outcome: 'applied'; patientId: string; attachmentId: string; attachmentReadback: 'client-verification-required' }>
-    | Readonly<{ outcome: 'retired' }>
-    | Readonly<{ outcome: 'unknown' }>;
+const receiptId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+const receipt = z.discriminatedUnion('outcome', [
+    z.strictObject({ outcome: z.literal('applied'), patientId: receiptId, attachmentId: receiptId, attachmentReadback: z.literal('client-verification-required') }),
+    z.strictObject({ outcome: z.literal('retired') }), z.strictObject({ outcome: z.literal('unknown') }),
+]);
+export type PatientDocumentReceipt = Readonly<z.output<typeof receipt>>;
 export type PatientDocumentResponse = Readonly<{ status: number; body: Record<string, unknown> | null }>;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 export async function requestPatientDocument(body: Record<string, unknown>, signal: AbortSignal,
     pinHeaders?: Readonly<Record<string, string>>): Promise<PatientDocumentResponse> {
@@ -26,16 +27,7 @@ export async function requestPatientDocument(body: Record<string, unknown>, sign
 
 /** Only the three outcomes of the shared command are accepted; anything else is not a receipt. */
 export function parsePatientDocumentReceipt(value: unknown): PatientDocumentReceipt | null {
-    if (!value || typeof value !== 'object') return null;
-    const receipt = value as Record<string, unknown>, keys = Object.keys(receipt).sort().join(',');
-    if ((receipt.outcome === 'retired' || receipt.outcome === 'unknown') && keys === 'outcome') return { outcome: receipt.outcome };
-    if (receipt.outcome === 'applied' && keys === 'attachmentId,attachmentReadback,outcome,patientId'
-        && typeof receipt.patientId === 'string' && UUID.test(receipt.patientId)
-        && typeof receipt.attachmentId === 'string' && UUID.test(receipt.attachmentId)
-        && receipt.attachmentReadback === 'client-verification-required') {
-        return { outcome: 'applied', patientId: receipt.patientId, attachmentId: receipt.attachmentId, attachmentReadback: 'client-verification-required' };
-    }
-    return null;
+    return receipt.safeParse(value).data ?? null;
 }
 
 export type PreparedPatientDocument = Readonly<{ bytes: Uint8Array<ArrayBuffer>; fileName: string; converted: boolean; reduction: number }>;
@@ -112,11 +104,13 @@ export const patientDocumentMarker = {
         try {
             const raw = window.localStorage.getItem(markerKey(scope));
             const value = raw === null ? null : JSON.parse(raw) as { commandId?: unknown };
-            return value && typeof value.commandId === 'string' && UUID.test(value.commandId) ? value.commandId : null;
+            return receiptId.safeParse(value?.commandId).data ?? null;
         } catch { return null; }
     },
     write(scope: string, commandId: string): boolean {
         try {
+            const prior = this.read(scope);
+            if (prior && prior !== commandId) return false;
             window.localStorage.setItem(markerKey(scope), JSON.stringify({ commandId }));
             return this.read(scope) === commandId;
         } catch { return false; }

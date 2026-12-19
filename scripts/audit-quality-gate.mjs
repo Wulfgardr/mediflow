@@ -1445,7 +1445,7 @@ function validatePatientProfileDispatch(source) {
         author: 'Object.freeze({ kind: input.audit.actorType, ref: input.audit.actorRef, surface: input.audit.sourceSurface })',
         authorization: "Object.freeze({ kind: 'existing-host-admission', commitGuard: input.authorizeCommit ? 'paired-transaction' : 'archive-audit' })",
         scope: "Object.freeze(input.scopeAmbulatoryId === undefined ? { kind: 'local' } : { kind: 'ambulatory', ambulatoryId: input.scopeAmbulatoryId })",
-        confirmation: "'legacy-not-attested'", target: 'Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion })',
+        confirmation: "'legacy-not-attested'", target: 'Object.freeze({ patientId: input.patientId, expectedVersion: input.expectedVersion, ...(input.reconciliation === undefined ? {} : { reconciliation: JSON.stringify(input.reconciliation) }) })',
         payload: 'Object.freeze(payload)', normalizedAt: 'input.values.updatedAt!.toISOString()', setPrimaryAmbulatory: 'input.setPrimaryAmbulatory',
     };
     const props = object && exactPropertyAssignments(object, Object.keys(expected));
@@ -1471,7 +1471,7 @@ function validatePatientProfileDispatch(source) {
         operationId: 'command.operationId', contractVersion: 'command.contractVersion', patientId: 'command.target.patientId',
         expectedVersion: 'command.target.expectedVersion', values: 'values', setPrimaryAmbulatory: 'command.setPrimaryAmbulatory',
         scopeAmbulatoryId: "command.scope.kind === 'ambulatory' ? command.scope.ambulatoryId : undefined", authorizeCommit: 'authorizeCommit',
-        reviewedNotes: 'notesPermit ? { command, permit: notesPermit } : undefined', audit: 'audit',
+        reconciliation: 'command.target.reconciliation', reviewedNotes: 'notesPermit ? { command, permit: notesPermit } : undefined', audit: 'audit',
     };
     const writerProps = input && ts.isObjectLiteralExpression(input) ? exactPropertyAssignments(input, Object.keys(writerExpected)) : null;
     if (executor.parameters.length !== 4 || !call || call.questionDotToken || call.arguments.length !== 1
@@ -1528,7 +1528,7 @@ function validatePatientProfileAuditPort({ spec, routeSource, profileSource, dis
         problems.push('profile port must create one admitted execution then consume its one canonical dispatch outcome');
     } else {
         const input = unwrap(call.arguments[0]);
-        const names = ['patientId', 'expectedVersion', 'values', 'setPrimaryAmbulatory', 'scopeAmbulatoryId', 'authorizeCommit', 'audit'];
+        const names = ['patientId', 'reconciliation', 'expectedVersion', 'values', 'setPrimaryAmbulatory', 'scopeAmbulatoryId', 'authorizeCommit', 'audit'];
         const properties = ts.isObjectLiteralExpression(input) && input.properties.every((property) =>
             (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))
             && !ts.isComputedPropertyName(property.name)
@@ -1550,6 +1550,7 @@ function validatePatientProfileAuditPort({ spec, routeSource, profileSource, dis
         const guard = entry.body.statements.at(-5);
         const guardDeclaration = ts.isVariableStatement(guard) && guard.declarationList.declarations.length === 1 ? guard.declarationList.declarations[0] : null;
         if (!guardDeclaration || compact(guardDeclaration) !== 'authorizeCommit=context.prepareCommitGuard?awaitcontext.prepareCommitGuard():undefined'
+            || compact(properties?.get('reconciliation')?.initializer) !== 'context.scopeAmbulatoryId===undefined?body.reconciliation:undefined'
             || compact(properties?.get('authorizeCommit')) !== 'authorizeCommit'
             || compact(properties?.get('values')?.initializer) !== 'normalized.values'
             || compact(properties?.get('setPrimaryAmbulatory')?.initializer) !== "Object.prototype.hasOwnProperty.call(body,'ambulatoryId')"

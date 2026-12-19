@@ -38,12 +38,11 @@ export function createSmartImportReviewBrowserController(sources: Sources = {}) 
             const selectedProposal = proposal; const ambulatory = input.ambulatory as SmartImportAmbulatoryChoice;
             proposal = null; readOperation += 1; const token = generation; const currentOperation = ++operation; const current = () => { if (token !== generation || currentOperation !== operation) return fail('operation_superseded'); };
             try {
-                const latest = await context.read(input.patientId); current();
+                const [latest] = await Promise.all([context.read(input.patientId), selection.initialize()]); current();
                 const latestAmbulatory = latest.ambulatories.find(row => row.ambulatoryId === ambulatory.ambulatoryId);
                 if (latest.patientVersion !== selectedProposal.patientVersion || latest.firstName !== selectedProposal.firstName || latest.lastName !== selectedProposal.lastName
                     || !latestAmbulatory || latestAmbulatory.version !== ambulatory.version || latestAmbulatory.name !== ambulatory.name
                     || latestAmbulatory.address !== ambulatory.address) return fail('proposal_stale');
-                await selection.initialize(); current();
                 const lease = await selection.select({ patientId: input.patientId, ambulatoryId: ambulatory.ambulatoryId }, true); current();
                 const bound = normalizer.captureForCurrentSelection(input.captureInput, true, lease, selection.isCurrent); current();
                 const root = await orchestrator.run(lease, bound); current(); return parseSmartImportPreviewWireRoot(root) ?? fail('input_invalid');

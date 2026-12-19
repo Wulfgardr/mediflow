@@ -3,23 +3,22 @@
 import { db, Attachment } from '@/lib/db';
 import { Button } from '@/components/ui/button';
 import { Eye, EyeOff, NotebookText } from 'lucide-react';
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { ViewState } from '@/components/ui/view-state';
 import sectionRecipe from '@/components/ink-section.module.css';
 import { TimelineEntryCard, TimelineEntryData } from './timeline-entry-card';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
-import { LumeFilo } from '@/components/ui/lume-filo';
-import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import twin from './twin-diary.module.css';
 import dynamic from 'next/dynamic';
 import { useSheetDiaryReading } from './sheet-diary-reading';
 
-const DocumentViewer = dynamic(() => import('./document-viewer'), { loading: () => null });
+const DocumentOriginal = dynamic(() => import('./document-upload').then(module => module.DocumentOriginal), { loading: () => null });
 
 interface TimelineProps {
     entries: TimelineEntryData[] | undefined;
+    documents?: { patientId: string; files: Attachment[] | undefined; refresh: () => void };
     patientDiary?: boolean;
     composer?: ReactNode;
     // Shared clinical history, named for the section that owns it.
@@ -34,6 +33,7 @@ interface TimelineProps {
 
 export default function Timeline({
     entries,
+    documents,
     patientDiary = false,
     composer,
     label = 'Diario clinico del paziente',
@@ -43,10 +43,10 @@ export default function Timeline({
     readFailed = false,
     onRetry,
 }: TimelineProps) {
-    const { proposal } = useRuntimeTwinDesign();
     const reading = useSheetDiaryReading(section?.id) && patientDiary && !composer;
     const [showDeleted, setShowDeleted] = useState(false);
     const [viewingFile, setViewingFile] = useState<Attachment | null>(null);
+    const files = useMemo(() => new Map(documents?.files?.map(file => [file.id, file])), [documents?.files]);
     const sessionSignal = db.getSessionReadSignal();
     useEffect(() => {
         const clear = () => setViewingFile(null);
@@ -119,7 +119,7 @@ export default function Timeline({
         ? activeEntryId
         : visibleEntries[0]?.id;
 
-    const auditToggle = patientDiary && proposal ? (
+    const auditToggle = patientDiary ? (
         <Button variant="text" className={twin.quietAction} aria-pressed={showDeleted} onClick={() => setShowDeleted(value => !value)}>
             {showDeleted ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
             {showDeleted ? 'Nascondi voci eliminate' : 'Mostra voci eliminate'}
@@ -156,18 +156,12 @@ export default function Timeline({
 
     return withHeader(<>
         {refreshFailed}
-        <div className={patientDiary && proposal ? twin.patientDiary : "space-y-6"}>
+        <div className={patientDiary ? twin.patientDiary : "space-y-6"}>
             <div
-                className={proposal ? `${twin.diary} ${reading ? twin.readingDiary : ''}` : 'relative ml-3 space-y-3 pb-8'}
+                className={`${twin.diary} ${reading ? twin.readingDiary : ''}`}
                 role="feed"
                 aria-label={label}
             >
-                {!proposal && <LumeFilo
-                    variant="spina"
-                    nodeCount={visibleEntries.length}
-                    anchorSelector="[data-lume-timeline-node]"
-                    className="absolute left-[-0.5px] w-px"
-                />}
                 {visibleEntries.map((entry, index) => (
                     <TimelineEntryCard
                         key={entry.id}
@@ -180,19 +174,15 @@ export default function Timeline({
                         onActivate={() => setActiveEntryId(entry.id)}
                         onDelete={reading ? undefined : handleDelete}
                         onRestore={reading ? undefined : handleRestore}
-                        onViewAttachment={setViewingFile}
+                        files={files} onViewAttachment={setViewingFile}
                     />
                 ))}
             </div>
 
             {/* Document Viewer Modal */}
-            {viewingFile && viewingFile.data && (
-                <DocumentViewer
-                    file={viewingFile.data}
-                    fileName={viewingFile.name}
-                    signal={sessionSignal}
-                    onClose={() => setViewingFile(null)}
-                />
+            {documents && viewingFile && files.get(viewingFile.id) === viewingFile && documents.patientId === viewingFile.patientId && (
+                <DocumentOriginal patientId={documents.patientId} attachment={viewingFile} inline={false}
+                    onRefreshList={() => { setViewingFile(null); documents.refresh(); }} onClose={() => setViewingFile(null)} />
             )}
         </div>
     </>);

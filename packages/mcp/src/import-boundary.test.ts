@@ -45,7 +45,7 @@ test('keeps the exact MCP and Mini runtime graph on portable Application Service
   assert.deepEqual([...visited].sort(), [
     pureProfileContract,
     resolve(root, 'packages/aip/src/child-ipc-contract.ts'),
-    resolve(root, 'packages/mcp/src/contracts.ts'), resolve(root, 'packages/mcp/src/operation-client.ts'),
+    resolve(root, 'packages/mcp/src/contracts.ts'), resolve(root, 'packages/mcp/src/operation-client.ts'), resolve(root, 'packages/mcp/src/workflow.ts'),
     resolve(root, 'packages/mcp/src/server.ts'), resolve(root, 'packages/mini/src/cli.ts'),
     ...allowedMini,
     resolve(root, 'scripts/intelligent-host-mcp-stdio.mjs'), resolve(root, 'scripts/local-ui-mcp-stdio.mjs'),

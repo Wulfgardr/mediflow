@@ -41,8 +41,8 @@ test('patient proposal keeps source review and removes repeated chart reassuranc
 
 test('context bytes and fingerprint are inside Details at the context consent', () => {
     const source = read('components/function-models/function-model-picker.tsx');
-    assert.match(source, /<Disclosure title="Dettagli">\s*<p>Contesto preparato ed oscurato: \{view.disclosure.payloadBytes\} byte\.<\/p>\s*<p>Impronta del contesto<\/p><code[^>]*>\{view.disclosure.payloadSha256\}<\/code>\s*<\/Disclosure>/);
-    assert.equal(source.split('Restano applicabili le condizioni').length - 1, 1);
+    assert.match(source, /<Disclosure title="Dettagli">\s*<p>Testo preparato con dati oscurati · \{view.disclosure.payloadBytes\} byte<\/p>\s*<p>Impronta del contesto<\/p><code[^>]*>\{view.disclosure.payloadSha256\}<\/code>\s*<\/Disclosure>/);
+    assert.equal(source.split('può conservarlo secondo le condizioni di ChatGPT').length - 1, 1);
 });
 
 

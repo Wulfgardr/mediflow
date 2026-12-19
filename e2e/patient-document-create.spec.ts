@@ -193,6 +193,31 @@ test('nuova scheda da documento: revisione, PIN, allegato riletto e aperto', asy
     expect(await patientCount(page)).toBe(before + 1);
 });
 
+test('il riferimento cambiato prima del PIN non crea una scheda e conserva l’altra lavorazione', async ({ page }) => {
+    test.setTimeout(90_000);
+    await bootstrapUnlockedSession(page, isolatedPin);
+    const panel = await stage(page, 'SecondaFinestra', isolatedPin);
+    await fillName(panel, 'SecondaFinestra');
+    await panel.getByLabel('Data di nascita', { exact: true }).fill('1980-02-03');
+    await identifierSelect(panel).selectOption({ label: 'La persona non ha un identificativo' });
+    await prepareConfirmation(panel);
+    const other = JSON.stringify({ commandId: randomUUID() });
+    const key = await page.evaluate(value => {
+        const key = Object.keys(localStorage).find(key => key.startsWith('mediflow:patient-document-command:v2:'))!;
+        localStorage.setItem(key, value);
+        return key;
+    }, other);
+    const calls: string[] = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/patients/document-create') calls.push(request.postDataJSON().operation);
+    });
+    await submitPin(panel, isolatedPin);
+    await expect(panel.getByRole('alert')).toContainText('Il riferimento della lavorazione');
+    expect(calls).not.toContain('execute');
+    expect(await patientCount(page)).toBe(0);
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(other);
+});
+
 test('risposta persa dopo la conferma: l’esito si rilegge, nessuna seconda scheda', async ({ page }) => {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     await bootstrapUnlockedSession(page, PIN);

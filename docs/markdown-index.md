@@ -383,6 +383,7 @@ un’autorizzazione aggiuntiva né un’attestazione di runtime.
 | File | Scopo |
 | --- | --- |
 | [docs/desktop-chat.md](./desktop-chat.md) | Collegare una chat desktop |
+| [docs/visita-a-voce.md](./visita-a-voce.md) | Registrare una visita o trascrivere un file sul Mac |
 | [docs/territorial/lombardia-services-and-prerequisites.md](./territorial/lombardia-services-and-prerequisites.md) | Dodici servizi, priorità PRREG/GCM e prerequisiti Ente e Software House |
 | [lib/fixtures/archive-v090/README.md](../lib/fixtures/archive-v090/README.md) | Archivio della 0.9.0 pubblicata (dati inventati) |
 | [licenses/who-icd11/NOTICE.md](../licenses/who-icd11/NOTICE.md) | ICD-11: attribuzione e licenza |

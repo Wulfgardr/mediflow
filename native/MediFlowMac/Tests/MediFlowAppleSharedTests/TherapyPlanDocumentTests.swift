@@ -21,6 +21,16 @@ final class TherapyPlanDocumentTests: XCTestCase {
         )
     }
 
+    func testUnverifiedIsNeitherActiveNorSuspended() {
+        let text = TherapyPlanDocument.plainText(
+            patientName: "Sintetico", therapies: [therapy("u", drug: "Esempio", status: "unverified")], dateLabel: "2026-01-01"
+        )
+        XCTAssertTrue(text.contains("Da verificare"))
+        XCTAssertTrue(text.contains("Esempio"))
+        XCTAssertFalse(text.contains("In corso"))
+        XCTAssertFalse(text.contains("Sospese"))
+    }
+
     func testHeaderAndEmptyBody() {
         let text = TherapyPlanDocument.plainText(
             patientName: "Xdemo Zcase", therapies: [], dateLabel: "2026-06-29"

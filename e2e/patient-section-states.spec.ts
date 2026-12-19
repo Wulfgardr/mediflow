@@ -161,6 +161,7 @@ test('prestazione annullata: totale, stato e dettaglio nominano ciò che contano
     const sections = page.getByRole('navigation', { name: 'Sezioni della vista' });
     await expect(sections.getByRole('link', { name: 'Diario', exact: true })).toHaveAccessibleDescription('0 voci');
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(sections.getByRole('link', { name: 'Diario', exact: true })).toHaveAccessibleDescription('0 voci');
     await sections.getByRole('button', { name: 'Altro', exact: true }).click();
-    await expect(menu.getByRole('menuitem', { name: 'Diario 0 voci', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Parametri 0', exact: true })).toBeVisible();
 });

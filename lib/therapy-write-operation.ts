@@ -1,8 +1,11 @@
+import { currentReconciliation, reconciliationConflict } from './dossier-reconciliation';
+import { clinicalDayInRome } from './clinical-date';
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary therapy create/update authority; no generic clinical CRUD or headless path. */
-import { and, eq } from 'drizzle-orm';
+import { sameDay, sameDosage, sameDrug } from './domain/documents/dossier-clinical-equality';
+import { and, eq, isNull } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';
 import { parseRedactedMetadata, writeAuditEventInTransaction, type RequiredAuditContext } from './security/audit';
@@ -16,7 +19,7 @@ type Mode = 'web' | 'v1' | 'network';
 type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
 type CreateInput = {
     patientId: string; therapyId: string; values: typeof therapies.$inferInsert; changedFields: string[];
-    mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
+    mode: Mode; dossier?: boolean; reconciliation?: unknown; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
 export type TherapyUpdateInput = {
     patientId?: string; therapyId: string; expectedVersion: number; request?: Request;
@@ -24,11 +27,10 @@ export type TherapyUpdateInput = {
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard; occurredAt?: Date;
 };
 
-function invalidTherapyPeriod(startDate: Date, endDate: Date | null | undefined): Result | null {
-    if (endDate && endDate < startDate) {
-        return { status: 400, value: { error: 'La fine della terapia precede l’inizio.' } };
-    }
-    return null;
+function invalidTherapyPeriod(startDate: Date | null | undefined, endDate: Date | null | undefined, reportedOn?: string | null): Result | null {
+    if (reportedOn && startDate && clinicalDayInRome(startDate) > reportedOn) return { status: 400, value: { error: 'L’inizio è successivo al riscontro di assunzione.' } };
+    return startDate && endDate && endDate < startDate
+        ? { status: 400, value: { error: 'La fine della terapia precede l’inizio.' } } : null;
 }
 
 function networkScopeContains(tx: Tx, patientId: string, ambulatoryId: string): boolean {
@@ -77,13 +79,16 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     if (denial) return denial;
     const refused = input.mode === 'web' ? rejectLockedFieldWrite('therapies', input.values) : null;
     if (refused) return refused;
-    const admitted = input.mode === 'network'
-        ? networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!)
-            && activeParentExists(tx, input.patientId)
-        : activeParentExists(tx, input.patientId);
+    const admitted = (input.mode !== 'network' || networkScopeContains(tx, input.patientId, input.scopeAmbulatoryId!))
+        && activeParentExists(tx, input.patientId);
     if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
 
+    const source = input.reconciliation === undefined ? {} : currentReconciliation(tx, input.patientId, input.reconciliation, 'therapy');
+    if (!source) return reconciliationConflict;
     const duplicate = tx.select().from(therapies).where(eq(therapies.id, input.therapyId)).get();
+    if (input.dossier && tx.select().from(therapies).where(and(eq(therapies.patientId, input.patientId), isNull(therapies.deletedAt))).all()
+        .some(row => sameDay(row.startDate, input.values.startDate) && sameDosage(row.dosage, input.values.dosage)
+            && sameDrug(row, input.values))) return { status: 409, value: { error: 'Conflict' } };
     if (duplicate) {
         if (input.mode === 'network' && matchesTherapyCreate(tx, input, duplicate)) {
             return { status: 200, value: { id: input.therapyId, version: 1, idempotent: true } };
@@ -92,9 +97,15 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
     }
     const values = parseTherapyStatus(input.values.status) === 'completed' && !input.values.endDate
         ? { ...input.values, endDate: new Date() } : input.values;
-    const invalidPeriod = invalidTherapyPeriod(values.startDate, values.endDate);
+    if (values.status === 'unverified' && (values.endDate || values.reportedOn || values.reportSource)) {
+        return { status: 400, value: { error: 'Verifica i dati di assunzione.' } };
+    }
+    if (!values.startDate && values.status !== 'unverified' && (!values.reportSource || !values.reportedOn || values.status !== 'active' || values.endDate)) {
+        return { status: 400, value: { error: 'Per una terapia in corso senza inizio indica la fonte e la data del riscontro.' } };
+    }
+    const invalidPeriod = invalidTherapyPeriod(values.startDate, values.endDate, values.reportedOn);
     if (invalidPeriod) return invalidPeriod;
-    const inserted = tx.insert(therapies).values(values).run();
+    const inserted = tx.insert(therapies).values({ ...values, ...source }).run();
     if (inserted.changes !== 1) throw new Error('Therapy create did not write exactly one row');
     writeAuditEventInTransaction(tx, {
         eventType: 'therapy.created', outcome: 'success',
@@ -102,7 +113,7 @@ export function createTherapyOperationInTransaction(tx: Tx, input: CreateInput):
         subjectType: 'therapy', subjectRef: input.therapyId,
         sourceSurface: input.audit.sourceSurface, agentProvenance: input.audit.agentProvenance, requestId: input.audit.requestId,
         redactedMetadata: { changedFields: values === input.values || input.changedFields.includes('endDate')
-            ? input.changedFields : [...input.changedFields, 'endDate'], resourceVersion: 1,
+            ? [...input.changedFields] : [...input.changedFields, 'endDate'], resourceVersion: 1,
             flags: input.mode === 'network' && values !== input.values
                 ? [...input.audit.flags, GENERATED_END_DATE] : input.audit.flags },
     });
@@ -128,21 +139,34 @@ export function updateTherapyOperationInTransaction(tx: Tx, input: TherapyUpdate
     if (existing.version !== input.expectedVersion) return { status: 409,
         value: buildVersionConflictPayload('therapy', input.expectedVersion, input.therapyId, existing) as unknown as Record<string, unknown> };
     // WUL-800: passaggio di stato e data di fine coerenti; gli alias salvati valgono come lo stato canonico.
+    if (input.values.startDate === null && (input.mode !== 'web' || existing.status !== 'suspended' || input.values.status !== 'unverified'
+        || existing.reportedOn || existing.endDate || !input.values.dosage)) {
+        return { status: 400, value: { error: 'Controlla la data di inizio e lo stato della terapia.' } };
+    }
     const plan = planTherapyStatusChange(
         { status: parseTherapyStatus(existing.status) ?? existing.status ?? '', endDate: existing.endDate ?? null },
         { status: input.values.status ?? undefined, endDate: input.values.endDate },
         input.occurredAt ?? new Date());
     if (!plan.ok) return plan.denial;
-    const values = plan.endDate === undefined ? input.values : { ...input.values, endDate: plan.endDate };
-    const startDate = values.startDate ?? existing.startDate;
+    const values = plan.endDate === undefined ? { ...input.values } : { ...input.values, endDate: plan.endDate };
+    const startDate = values.startDate === undefined ? existing.startDate : values.startDate;
     const endDate = values.endDate === undefined ? existing.endDate : values.endDate;
-    if (startDate.getTime() !== existing.startDate.getTime() || endDate?.getTime() !== existing.endDate?.getTime()) {
-        const invalidPeriod = invalidTherapyPeriod(startDate, endDate);
+    if (startDate?.getTime() !== existing.startDate?.getTime() || endDate?.getTime() !== existing.endDate?.getTime()) {
+        const invalidPeriod = invalidTherapyPeriod(startDate, endDate, existing.reportedOn);
         if (invalidPeriod) return invalidPeriod;
     }
+    if ((values.status ?? existing.status) === 'unverified' && endDate) return { status: 400, value: { error: 'Verifica la data di fine.' } };
     const changedFields = plan.endDate === undefined || input.changedFields.includes('endDate')
-        ? input.changedFields : [...input.changedFields, 'endDate'];
+        ? [...input.changedFields] : [...input.changedFields, 'endDate'];
 
+    if (values.status === 'active' && !startDate && !existing.reportedOn) {
+        if (input.audit.actorType !== 'user' || !input.occurredAt || !input.audit.flags?.includes('auth:web')) {
+            return { status: 400, value: { error: 'Conferma l’assunzione nella scheda della terapia.' } };
+        }
+        values.reportedOn = clinicalDayInRome(input.occurredAt);
+        values.reportSource = 'clinician';
+        changedFields.push('reportedOn', 'reportSource');
+    }
     const changed = tx.update(therapies).set({ ...values, version: input.expectedVersion + 1 })
         .where(and(eq(therapies.id, input.therapyId), eq(therapies.patientId, existing.patientId),
             eq(therapies.version, input.expectedVersion))).run();

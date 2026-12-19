@@ -1,3 +1,4 @@
+import { toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, desc, eq } from 'drizzle-orm';
 import { buildAttachmentPath } from './attachment-path';
 import { dbServer } from './db-server';
@@ -51,29 +52,19 @@ export const NETWORK_ATTACHMENT_METADATA_COLUMNS = {
 
 type AttachmentSummaryRow = Omit<typeof attachments.$inferSelect, 'data'>;
 
-function toIsoString(value: unknown): string | null {
-    if (!value) return null;
-    const date = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
 function toAttachmentSummary(row: AttachmentSummaryRow): AttachmentSummary {
+    const { id, patientId, name, type, size, summarySnapshot, parseEvidenceArtifactSnapshot,
+        ocrReplayArtifactSnapshot } = row;
     return {
+        id, patientId, name, type, size, summarySnapshot, parseEvidenceArtifactSnapshot,
+        ocrReplayArtifactSnapshot,
         currentness: { sourceRef: row.documentSourceRef, revision: row.documentRevision, freshnessEpoch: row.documentFreshnessEpoch },
-        id: row.id,
-        patientId: row.patientId,
-        name: row.name,
-        type: row.type,
-        size: row.size,
         path: buildAttachmentPath(row.path, row.name, row.id),
-        summarySnapshot: row.summarySnapshot ?? null,
-        parseEvidenceArtifactSnapshot: row.parseEvidenceArtifactSnapshot ?? null,
         ocrQueueState: isDocumentOcrQueueState(row.ocrQueueState) ? row.ocrQueueState : null,
         ocrQueueReason: isDocumentOcrQueueReason(row.ocrQueueReason)
             ? toNetworkDocumentOcrQueueReason(row.ocrQueueReason)
             : null,
         ocrQueueUpdatedAt: toIsoString(row.ocrQueueUpdatedAt),
-        ocrReplayArtifactSnapshot: row.ocrReplayArtifactSnapshot ?? null,
         createdAt: toIsoString(row.createdAt),
     };
 }

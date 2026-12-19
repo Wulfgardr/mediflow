@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SISS_PORTAL_URLS } from './siss-adapter';
+import { SISS_ACTION_LIST } from './siss-catalog';
+import { SISS_ACTION_URLS } from './siss-urls';
 import {
     createSissPatientContextHandoff,
     SissPatientContextError,
 } from './siss-patient-context';
 import {
     buildSissPatientContextSummary,
+    isSissPatientContextHandoffResult,
     resolveSissPatientContextAction,
 } from './siss-patient-context-shared';
 
@@ -15,7 +18,11 @@ test('resolveSissPatientContextAction accepts supported contextual actions only'
     assert.equal(resolveSissPatientContextAction('registry.lookup'), 'registry.lookup');
     assert.equal(resolveSissPatientContextAction('menu.open'), 'menu.open');
     assert.equal(resolveSissPatientContextAction('prosthetics.open'), 'prosthetics.open');
+    for (const action of ['sgdt.lookup', 'vaccination.lookup', 'sickness.open', 'injury.open', 'infectious.open', 'consent.open']) {
+        assert.equal(resolveSissPatientContextAction(action), action);
+    }
     assert.equal(resolveSissPatientContextAction('unknown.action'), null);
+    assert.equal(resolveSissPatientContextAction(42), null);
 });
 
 test('buildSissPatientContextSummary keeps menu available without a valid fiscal code', () => {
@@ -33,61 +40,45 @@ test('buildSissPatientContextSummary keeps menu available without a valid fiscal
     assert.equal(fse?.available, false);
 });
 
-test('createSissPatientContextHandoff returns structured payload for FSE lookup', async () => {
-    const result = await createSissPatientContextHandoff({
-        patientId: 'patient-ctx-1',
-        patientTaxCode: 'CF_TEST_00000011',
-        action: 'fse.lookup',
-    });
+test('createSissPatientContextHandoff takes title, message and URL of every CF action from the catalog', async () => {
+    const cfActions = SISS_ACTION_LIST.filter((item) => item.requiresFiscalCode);
+    assert.equal(cfActions.length, 10);
+    for (const descriptor of cfActions) {
+        const result = await createSissPatientContextHandoff({
+            patientId: `patient-ctx-${descriptor.action}`,
+            patientTaxCode: 'cf_test_00000011',
+            action: descriptor.action,
+        });
 
-    assert.equal(result.status, 'handoff');
-    assert.equal(result.action, 'fse.lookup');
-    assert.equal(result.title, 'FSE');
-    assert.equal(result.mode, 'portal-handoff');
-    assert.equal(result.handoffUrl, SISS_PORTAL_URLS['fse.lookup']);
-    assert.equal(result.clipboardText, 'CF_TEST_00000011');
-    assert.equal(result.message, 'Flusso FSE pronto. Il codice fiscale verra copiato in locale prima dell\'apertura del portale.');
-    assert.match(result.correlationId, /^siss-/);
+        assert.equal(result.status, 'handoff');
+        assert.equal(result.action, descriptor.action);
+        assert.equal(result.title, descriptor.label);
+        assert.equal(result.mode, 'portal-handoff');
+        assert.equal(result.handoffUrl, SISS_ACTION_URLS[descriptor.action]);
+        assert.equal(result.clipboardText, 'CF_TEST_00000011');
+        assert.equal(result.message, descriptor.handoffMessage);
+        assert.doesNotMatch(result.message, /CF_TEST_00000011/i);
+        assert.match(result.correlationId, /^siss-/);
+        assert.equal(isSissPatientContextHandoffResult(result), true);
+    }
 });
 
-test('createSissPatientContextHandoff labels the PRREG prescription handoff', async () => {
-    const result = await createSissPatientContextHandoff({
-        patientId: 'patient-ctx-prreg',
-        patientTaxCode: 'CF_TEST_00000011',
-        action: 'prescription.create',
-    });
-
-    assert.equal(result.title, 'Prescrittivo Regionale (PRREG)');
-    assert.equal(result.handoffUrl, SISS_PORTAL_URLS['prescription.create']);
-    assert.equal(result.message, 'Webapp ufficiale del Prescrittivo Regionale (PRREG) pronta. Il codice fiscale verra copiato in locale prima dell\'apertura della sessione SISS.');
-});
-
-test('createSissPatientContextHandoff returns structured payload for registry lookup', async () => {
-    const result = await createSissPatientContextHandoff({
-        patientId: 'patient-ctx-2',
-        patientTaxCode: 'CF_TEST_00000011',
-        action: 'registry.lookup',
-    });
-
-    assert.equal(result.action, 'registry.lookup');
-    assert.equal(result.title, 'Anagrafe');
-    assert.equal(result.handoffUrl, SISS_PORTAL_URLS['registry.lookup']);
-    assert.equal(result.clipboardText, 'CF_TEST_00000011');
-    assert.equal(result.message, 'Flusso anagrafe SISS pronto. Il codice fiscale verra copiato in locale prima dell\'apertura del portale.');
-});
-
-test('createSissPatientContextHandoff returns structured payload for Protesica-RL', async () => {
-    const result = await createSissPatientContextHandoff({
-        patientId: 'patient-ctx-prosthetics',
-        patientTaxCode: 'CF_TEST_00000011',
-        action: 'prosthetics.open',
-    });
-
-    assert.equal(result.action, 'prosthetics.open');
-    assert.equal(result.title, 'Protesica-RL');
-    assert.equal(result.handoffUrl, SISS_PORTAL_URLS['prosthetics.open']);
-    assert.equal(result.clipboardText, 'CF_TEST_00000011');
-    assert.equal(result.message, 'Modulo Protesica-RL pronto. Il codice fiscale verra copiato in locale prima dell\'apertura della sessione regionale.');
+test('isSissPatientContextHandoffResult rejects malformed payloads', async () => {
+    const valid = await createSissPatientContextHandoff({ patientId: 'patient-ctx-guard', patientTaxCode: '', action: 'menu.open' });
+    assert.equal(isSissPatientContextHandoffResult(valid), true);
+    for (const value of [
+        null,
+        'handoff',
+        { ...valid, status: 'error' },
+        { ...valid, action: 'unknown.action' },
+        { ...valid, mode: 'scraping' },
+        { ...valid, handoffUrl: 42 },
+        { ...valid, clipboardText: 7 },
+        { ...valid, title: undefined },
+        { status: 'handoff', action: 'menu.open' },
+    ]) {
+        assert.equal(isSissPatientContextHandoffResult(value), false, JSON.stringify(value));
+    }
 });
 
 test('createSissPatientContextHandoff opens menu even without fiscal code', async () => {

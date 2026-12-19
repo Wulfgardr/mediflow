@@ -28,6 +28,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const patientId = searchParams.get('patientId');
+    const entryId = searchParams.get('entryId');
     const includeDeleted = searchParams.get('includeDeleted') === 'true';
 
     const parsed = parseListParams(searchParams, {
@@ -43,6 +44,7 @@ export async function GET(request: Request) {
         return workspaceListResponse(request, session, dbServer, selected, tx => {
             const filters: SQL[] = [ofActivePatient(entries.patientId)];
             if (patientId) filters.push(eq(entries.patientId, patientId));
+            if (entryId !== null) filters.push(eq(entries.id, entryId));
             if (!includeDeleted) filters.push(isNull(entries.deletedAt));
             const whereClause = and(...filters);
 

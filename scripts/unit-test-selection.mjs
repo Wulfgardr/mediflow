@@ -7,6 +7,7 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'packages/agent-client/src/credentials.test.ts',
   'packages/agent-client/src/ambulatorio.test.ts',
   'packages/agent-client/src/visit-client.test.ts',
+  'packages/agent-client/src/visit-documents.test.ts',
   'tools/operatore/operatore.test.ts',
   'scripts/local-provider-cold-start.test.ts',
   'scripts/measure-cb-redaction.test.ts',
@@ -80,6 +81,7 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/prove-a-mano.test.mjs',
   'scripts/explicit-npm-test-selection.test.mjs',
   'scripts/playwright-test-selection.test.mjs',
+  'scripts/ci-install-playwright-deps.test.mjs',
   'scripts/verify-diff.test.mjs',
   // Portable Node suites use the same local/CI strip-types runner.
   'scripts/anydoc-desktop-renderer-trace.test.mjs',

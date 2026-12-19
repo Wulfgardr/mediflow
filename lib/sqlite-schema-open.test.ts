@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import Database from 'better-sqlite3';
+import { encryptData, generateMasterKey } from './security/security';
 import { initializeSqliteSchema } from './sqlite-schema';
 import { openVersionedSqliteDatabase, CURRENT_SQLITE_SCHEMA_VERSION } from './sqlite-schema-open';
 import reservation from '../scripts/native-first-install-contract.json' with { type: 'json' };
@@ -650,5 +651,36 @@ test('schema 12 migration failure rolls back all provenance columns and permits 
         const retried = openVersionedSqliteDatabase(w.file);
         assert.equal(retried.pragma('user_version', { simple: true }), CURRENT_SQLITE_SCHEMA_VERSION);
         retried.close();
+    } finally { w.cleanup(); }
+});
+
+test('therapy start may be unknown without losing existing dates or encrypted fields on upgrade', async () => {
+    const w = workspace();
+    try {
+        const db = seed(w.file);
+        db.pragma('foreign_keys = OFF');
+        const ddl = String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='therapies'").pluck().get());
+        const indices = db.prepare("SELECT sql FROM sqlite_schema WHERE tbl_name='therapies' AND type='index' AND sql IS NOT NULL").pluck().all();
+        db.exec('DROP TABLE therapies');
+        db.exec(ddl.replace(/start_date INTEGER( NOT NULL)?/, 'start_date INTEGER NOT NULL'));
+        for (const sql of indices) db.exec(String(sql));
+        db.exec("INSERT INTO patients(id,first_name,last_name,tax_code) VALUES ('p','Qax','Sintetica','SYNTHETIC')");
+        const key = await generateMasterKey();
+        const seal = async (value: string) => {
+            const { iv, data } = await encryptData(value, key);
+            return `ENC:${iv}:${data}`;
+        };
+        const motivation = await seal('synthetic indication');
+        const deletionReason = await seal('synthetic correction');
+        db.prepare("INSERT INTO therapies(id,patient_id,drug_name,dosage,status,start_date,motivation,deletion_reason) VALUES ('old','p','A','B','active',123456,?,?)")
+            .run(motivation, deletionReason);
+        db.pragma('user_version = 19');
+        db.close();
+        const migrated = openVersionedSqliteDatabase(w.file);
+        try {
+            assert.deepEqual(migrated.prepare('SELECT start_date,motivation,deletion_reason FROM therapies').get(),
+                { start_date: 123456, motivation, deletion_reason: deletionReason });
+            assert.equal(migrated.prepare("SELECT `notnull` FROM pragma_table_info('therapies') WHERE name='start_date'").pluck().get(), 0);
+        } finally { migrated.close(); }
     } finally { w.cleanup(); }
 });

@@ -25,7 +25,7 @@ async function read() {
     return parseWorkProfileState(value);
 }
 
-export function useWorkProfile() {
+export function useWorkProfile(enabled = true) {
     const [state, setState] = useState<WorkProfileState | null>(null);
     const [busy, setBusy] = useState(true);
     const [snapshotVersion, setSnapshotVersion] = useState(0);
@@ -49,7 +49,7 @@ export function useWorkProfile() {
         }
     }, []);
 
-    useEffect(() => { void reload(); }, [reload]);
+    useEffect(() => { if (enabled) void reload(); }, [enabled, reload]);
 
     async function change(action: WorkProfileCommand['action'], draft?: WorkProfileCommand['draft']) {
         if (!state || inFlight.current || error) return;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as labels from '../lib/ai-labels';
 import * as contract from '../lib/ai-providers/fabric/patient-insight-preview-contract';
 import { element, find, mountContract, text } from './settings/settings-presentation.test-support.ts';
 
@@ -28,7 +29,7 @@ for (const remote of [false, true]) for (const context of ['territorio', 'urgenz
     const parsed = contract.parsePatientInsightPreviewWireRoot({ preview });
     assert.equal(parsed?.preview.status, 'available', 'the real wire parser accepts the synthetic production-shaped receipt');
     const tree = mountContract(process.env.MEDIFLOW_COPY_COMPONENT ?? 'components/ai-patient-insight.tsx', 'default', {
-        props: { patient: { id: 'synthetic-patient', version: 1 } },
+        props: { enabled: true, patient: { id: 'synthetic-patient', version: 1 } },
         states: { 0: { patientId: 'synthetic-patient', patientKey: 'synthetic-patient:1', sourceSignature: 'synthetic', value: parsed!.preview } },
         imports: {
             './use-plugin-local-ui-work': {
@@ -45,7 +46,9 @@ for (const remote of [false, true]) for (const context of ['territorio', 'urgenz
             '@/components/clinical-markdown': { ClinicalMarkdown: (props: Record<string, unknown>) => element('div', props) },
             '@/components/privacy-blur': { default: (props: Record<string, unknown>) => element('span', props) },
             '@/components/ui/ink-state': { InkState: (props: Record<string, unknown>) => element('span', props) },
+            '@/components/ui/button': { Button: (props: Record<string, unknown>) => element('button', props) },
             '@/lib/ai-patient-insight-kill-switch': { isAiPatientInsightEnabledValue: () => true },
+            '@/lib/ai-labels': labels,
             '@/lib/ai-providers/fabric/patient-insight-preview-contract': contract,
             '@/lib/db': { db: {} }, '@/lib/live-query': { useLiveQuery: () => null },
             '@/lib/patient-insight-source-signature': {},
@@ -53,7 +56,9 @@ for (const remote of [false, true]) for (const context of ['territorio', 'urgenz
     }).render();
     const proposal = find(tree, node => node.props['data-testid'] === 'patient-insight-review-proposal');
     const visible = text(proposal).replace(/\s+/g, ' ');
-    assert.match(visible, remote ? /servizio esterno · contenuti oscurati inviati con consenso/i : /processo locale · nessuna uscita dati/i);
+    assert.match(visible, remote ? /OpenAI · abbonamento ChatGPT/i : /Ollama · sul Mac/i);
+    assert.match(visible, remote ? /inviati a OpenAI con il tuo consenso/i : /Nessun dato inviato all’esterno/i);
+    assert.doesNotMatch(visible, /chatgpt_subscription|local_process|redacted_explicit_consent|context_minimization/u);
     assert.match(visible, /riduzione del contesto.*verifica del formato/i);
     assert.doesNotMatch(visible, /0 scritture|Generazione manuale|La cartella non cambia/);
     assert.match(visible, context === 'urgenza'

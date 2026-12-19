@@ -13,6 +13,7 @@ export function WorkspaceIntentLink({ href, ...props }: Omit<ComponentProps<type
         const signal = db.getSessionReadSignal();
         const intent = navigationIntent(() => {
             if (signal.aborted || !link.isConnected || link.getAttribute('aria-current') === 'page' || document.visibilityState !== 'visible') return;
+            if (href.startsWith('/?area=') && window.location.pathname === '/') return;
             router.prefetch(href);
             if (href === '/?area=incarico') void prefetchWorkspacePatientDirectory(signal).catch(() => undefined);
         });

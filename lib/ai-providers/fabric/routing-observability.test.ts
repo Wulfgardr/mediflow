@@ -66,6 +66,17 @@ test('venue offline nega senza invocare il resolver', () => {
     assert.equal(result.error, null);
 });
 
+test('il canale fermo o una funzione disattivata non leggono il modello', () => {
+    let reads = 0;
+    for (const [descriptor, state] of [[generative, 'unknown'], [GENERATIVE_CAPABILITY_DESCRIPTORS.ocr, 'available']] as const) {
+        const result = observeAndResolve(policyFor(descriptor), {
+            descriptor, venue: 'local_process', get generative() { reads++; return binding; },
+        }, [observeVenue('local_process', state, state === 'unknown' ? 'not_probed' : null)]);
+        assert.equal(result.resolution, null);
+    }
+    assert.equal(reads, 0);
+});
+
 test('venue degraded nega sempre prima del resolver', () => {
     const denied = observeAndResolve(
         policyFor(generative),
@@ -222,4 +233,19 @@ test('RoutingDecision serializzato non contiene endpoint', () => {
     );
 
     assert.equal(JSON.stringify(result.decision).includes('http'), false);
+});
+
+test('osservazione, risoluzione e ricevuta si riferiscono alla stessa richiesta', () => {
+    let venues = 0, ids = 0;
+    const result = observeAndResolve({
+        ...policyFor(deterministic),
+        get requestId() { return ++ids === 1 ? 'synthetic-first' : 'synthetic-other'; },
+    }, {
+        descriptor: deterministic,
+        get venue() { return ++venues === 1 ? 'local_process' as const : 'home_base' as const; },
+    }, [observeVenue('local_process', 'available', null), observeVenue('home_base', 'offline', 'mode_disabled')]);
+    assert.equal(result.decision.receipt?.venue, 'local_process');
+    assert.equal(result.decision.requestedVenue, result.decision.receipt.venue);
+    assert.equal(result.decision.requestId, 'synthetic-first');
+    assert.deepEqual([venues, ids], [1, 1]);
 });

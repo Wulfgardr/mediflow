@@ -13,6 +13,7 @@ export type DocumentDecisionClassification =
     | 'imaging_prescription'
     | 'screening_prescription_or_invitation'
     | 'specialist_report'
+    | 'visit_transcript'
     | 'lab_report'
     | 'imaging_report'
     | 'exemption_document'

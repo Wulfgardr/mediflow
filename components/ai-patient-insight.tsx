@@ -1,5 +1,7 @@
 'use client';
 
+import { proposalData, proposalModel, proposalSteps } from '@/lib/ai-labels';
+
 import { Disclosure } from '@/components/disclosure';
 import { FunctionModelPicker, useFunctionModelPicker } from '@/components/function-models/function-model-picker';
 import { usePluginLocalUiWork } from './use-plugin-local-ui-work';
@@ -11,12 +13,9 @@ import { ClinicalMarkdown } from '@/components/clinical-markdown';
 
 import PrivacyBlur from '@/components/privacy-blur';
 import { InkState } from '@/components/ui/ink-state';
+import { Button } from '@/components/ui/button';
 import styles from './patient-insight.module.css';
 import disclosure from '@/components/patient-disclosure.module.css';
-import {
-    AI_PATIENT_INSIGHT_KILL_SWITCH_KEY,
-    isAiPatientInsightEnabledValue,
-} from '@/lib/ai-patient-insight-kill-switch';
 import {
     PATIENT_INSIGHT_REVIEW_NOTICE,
     buildPatientInsightPreviewRequest,
@@ -29,6 +28,7 @@ import { useLiveQuery } from '@/lib/live-query';
 import { currentPatientInsightSourceSignature, patientInsightSourceSignature } from '@/lib/patient-insight-source-signature';
 
 interface AIPatientInsightProps {
+    enabled: boolean;
     patient: Patient;
     stale?: boolean;
     onProposalChange?: (patientKey: string | null, preview: PatientInsightCardPreview | null) => void;
@@ -45,14 +45,6 @@ function readInsightSources(patientId: string) {
     ]);
 }
 
-/* scoped control geometry overrides the legacy shared button chrome. */
-const actionStyle = { borderRadius: 'var(--lume-control-radius, 10px)', fontSize: '0.875rem', minHeight: 'var(--lume-control-height, 44px)' };
-const VENUE_LABELS = { local_process: 'Processo locale', cloud: 'Servizio esterno' } as const;
-const EGRESS_LABELS = { none: 'Nessuna uscita dati', redacted_explicit_consent: 'Contenuti oscurati inviati con consenso' } as const;
-const PREPROCESSING_LABELS = {
-    context_minimization: 'Riduzione del contesto', layer1_redaction: 'Primo passaggio di oscuramento',
-    layer2_redaction: 'Secondo passaggio di oscuramento', envelope_validation: 'Verifica del formato',
-} as const;
 const INSIGHT_SECTIONS = { alerts: 'Attenzioni', currentState: 'Stato attuale', nextSteps: 'Prossimi passi', gaps: 'Dati mancanti' } as const;
 const INSIGHT_ORDER: Record<VisitContext, readonly (keyof typeof INSIGHT_SECTIONS)[]> = {
     territorio: ['currentState', 'alerts', 'nextSteps', 'gaps'], urgenza: ['alerts', 'currentState', 'nextSteps', 'gaps'],
@@ -64,21 +56,16 @@ function InsightList({ title, items, warning }: Readonly<{ title: string; items:
     </li>)}</ul></section>;
 }
 
-export default function AIPatientInsight({ patient, stale = false, onProposalChange }: AIPatientInsightProps) {
+export default function AIPatientInsight({ enabled, patient, stale = false, onProposalChange }: AIPatientInsightProps) {
     const { begin: beginPluginWork, finish: finishPluginWork } = usePluginLocalUiWork('patient_insight', patient.id);
     const patientKey = `${patient.id}:${patient.version ?? 'unknown'}`;
-    const picker = useFunctionModelPicker('patient_insight', patientKey, stale);
+    const picker = useFunctionModelPicker('patient_insight', patientKey, stale, enabled);
     const visitContext = useVisitContext();
     const [storedPreview, setPreview] = useState<StoredPreview | null>(null);
     const [storedError, setStoredError] = useState<Readonly<{ patientKey: string; value: string | null }> | null>(null);
     const [generation, setGeneration] = useState<Readonly<{ patientKey: string; active: boolean }>>({ patientKey, active: false });
     const [progress, setProgress] = useState('');
     const abortControllerRef = useRef<AbortController | null>(null);
-    const killSwitch = useLiveQuery(
-        () => db.settings.get(AI_PATIENT_INSIGHT_KILL_SWITCH_KEY),
-        [], undefined, ['settings'],
-    );
-    const enabled = isAiPatientInsightEnabledValue(killSwitch?.value);
     const shown = picker.active && storedPreview?.patientId === patient.id ? storedPreview : null;
     /* a proposal is current only while a request made now would send the same sources. */
     const liveSignature = useLiveQuery(async () => {
@@ -161,14 +148,14 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
     if (!patient.aiSummary && !shown && !isGenerating) {
         return enabled ? (
             <section className="min-w-0 space-y-4 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)]">
-                <button type="button" onClick={generateInsight} disabled={!picker.canGenerate} className="ui-btn-primary" style={actionStyle}><Sparkles className="h-4 w-4" aria-hidden="true" />Genera proposta</button>
+                <Button variant="primary" onClick={generateInsight} disabled={!picker.canGenerate}><Sparkles className="h-4 w-4" aria-hidden="true" />Genera proposta</Button>
                 {error && <p role="alert" className="text-[color:var(--lume-signal-critical)]">{error}</p>}
                 <FunctionModelPicker picker={picker} />
             </section>
         ) : (
             <section className="min-w-0 space-y-4 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)]" data-testid="patient-insight-disabled-card">
                 <h3 className="text-base font-semibold">Quadro paziente disabilitato</h3>
-                <Link href="/settings/ai/funzioni" className="ui-btn-secondary" style={actionStyle}>Apri Impostazioni IA</Link>
+                <Link href="/settings/ai/funzioni" className="mf-button-secondary">Apri Impostazioni IA</Link>
             </section>
         );
     }
@@ -178,7 +165,7 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
         <section className="min-w-0 space-y-5 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)] [overflow-wrap:anywhere]">
             <header className="flex flex-wrap items-start justify-between gap-3">
                 <p className="min-w-0 flex-1 basis-64 text-[color:var(--lume-ink-muted)]">{picker.view.remote ? 'OpenAI · dati oscurati' : 'Modello sul Mac'}</p>
-                <button type="button" onClick={generateInsight} disabled={isGenerating || !enabled || !picker.canGenerate} className="ui-btn-secondary" style={actionStyle}><RefreshCw className="h-4 w-4" aria-hidden="true" />{isGenerating ? 'Analisi…' : 'Nuova proposta'}</button>
+                <Button variant="secondary" onClick={generateInsight} disabled={isGenerating || !enabled || !picker.canGenerate}><RefreshCw className="h-4 w-4" aria-hidden="true" />{isGenerating ? 'Analisi…' : 'Nuova proposta'}</Button>
             </header>
             <FunctionModelPicker picker={picker} />
             {error && <p role="alert" className="flex items-start gap-2 text-[color:var(--lume-signal-critical)]"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{error}</p>}
@@ -186,7 +173,7 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
             {isGenerating && (
                 <div className="flex flex-wrap items-center justify-between gap-3 py-4" role="status">
                     <div><p className="font-semibold">Analisi in corso</p><p className="mt-1 text-[color:var(--lume-ink-muted)]">{progress}</p></div>
-                    <button type="button" onClick={stopGeneration} className="ui-btn-secondary" style={actionStyle}>Interrompi</button>
+                    <Button variant="secondary" onClick={stopGeneration}>Interrompi</Button>
                 </div>
             )}
 
@@ -202,7 +189,7 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
                     <div className={styles.proposalHead}>
                         <h4 className="text-base font-semibold"><InkState state="pencil">Proposta · da rivedere</InkState></h4>
                         <VisitContextSwitch value={visitContext} />
-                        <p className="mt-2"><span className="text-[color:var(--lume-ink-muted)]">Modello usato: </span>{preview.receipt.model} · {preview.receipt.provider}</p>
+                        <p className="mt-2 break-words">{proposalModel(preview.receipt)}</p>
                     </div>
                     {/* the model can misstate what is done or still to do: the doctor reads each sentence against its source. */}
                     <p className="font-semibold" data-testid="patient-insight-review-notice">{PATIENT_INSIGHT_REVIEW_NOTICE}</p>
@@ -210,15 +197,15 @@ export default function AIPatientInsight({ patient, stale = false, onProposalCha
                     {INSIGHT_ORDER[visitContext].map(key => <InsightList key={key} title={INSIGHT_SECTIONS[key]} items={preview.proposal[key]} warning={key === 'alerts'} />)}
                     <div>
                         <h4 className="font-semibold">Fonti della proposta</h4>
-                        <nav aria-label="Dati in cartella per la revisione" className="mt-2 flex flex-wrap gap-2">{([['quadro', 'Quadro clinico'], ['terapie', 'Terapie'], ['diario', 'Diario']] as const).map(([anchor, label]) =>
-                            <Link key={anchor} href={`/patients/${patient.id}/modules#${anchor}`} className="ui-btn-secondary" style={actionStyle}>{label}</Link>)}</nav>
+                        <nav aria-label="Dati in cartella per la revisione" className={`${styles.links} mt-2`}>{([['quadro', 'Quadro clinico'], ['terapie', 'Terapie'], ['diario', 'Diario']] as const).map(([anchor, label]) =>
+                            <Link key={anchor} href={`/patients/${patient.id}/modules#${anchor}`} className="mf-button-text">{label}</Link>)}</nav>
                     </div>
                     <Disclosure className={disclosure.disclosure} title="Dettagli di verifica">
                         <div className="space-y-3 pb-4 text-sm text-[color:var(--lume-ink-muted)]">
                             <p className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" aria-hidden="true" />Ricevuta, provenienza e validità</p>
                             <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
-                                <div><dt>Esecuzione</dt><dd className="text-[color:var(--lume-ink)]">{preview.receipt.provider} · {preview.receipt.model} · {VENUE_LABELS[preview.receipt.venue]} · {EGRESS_LABELS[preview.receipt.egress]}</dd></div>
-                                <div><dt>Provenienza</dt><dd className="text-[color:var(--lume-ink)]">{preview.provenance.preprocessing.map(step => PREPROCESSING_LABELS[step]).join(' → ')}</dd></div>
+                                <div><dt>Invio dei dati</dt><dd className="text-[color:var(--lume-ink)]">{proposalData(preview.receipt.provider)}</dd></div>
+                                <div><dt>Provenienza</dt><dd className="text-[color:var(--lume-ink)]">{proposalSteps(preview.provenance.preprocessing)}</dd></div>
                                 <div><dt>Validità</dt><dd className="text-[color:var(--lume-ink)]">Selezione {preview.proposal.currentness.selectionEpoch} · revisione {preview.proposal.currentness.patientRevision}</dd></div>
                                 <div><dt>Cattura / verifica</dt><dd className="text-[color:var(--lume-ink)]">{new Date(preview.proposal.currentness.capturedAt).toLocaleString('it-IT')} · {new Date(preview.proposal.currentness.verifiedAt).toLocaleString('it-IT')}</dd></div>
                             </dl>

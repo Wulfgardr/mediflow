@@ -256,6 +256,7 @@ test('D affollata: 12 variazioni, referto durante la bozza e voce registrata e r
     const changeItems = changes.locator('[data-change-item]');
     await expect(changeItems).toHaveCount(16);
     for (const label of ['Avviate', 'Sospesa', 'Concluse', 'Aggiornata', 'Fuori intervallo']) await expect(changes).toContainText(label);
+    await expect(changeItems.filter({ hasText: 'Farmaco 9' }).locator('summary')).not.toContainText('inizio');
     const arrivedDocuments = changeItems.filter({ has: page.getByRole('button', { name: /^Documento aggiunto/ }) });
     await expect(arrivedDocuments).toHaveCount(3);
     for (const item of await changeItems.filter({ hasNot: page.getByRole('button', { name: /^Documento aggiunto/ }) }).all()) await expect(item.locator('summary')).toBeVisible();
@@ -385,6 +386,9 @@ test('D gemella: un contatto nello stesso giorno si legge come voce, e una lettu
     await expect(changes).toContainText('08/02/2026');
     const twinChanges = changes.locator('[data-change-item]');
     await expect(twinChanges).toHaveCount(16);
+    await expect(changes).toContainText('Registrate');
+    await expect(changes).not.toContainText('Avviat');
+    await expect(twinChanges.filter({ hasText: 'Analogo 9' }).locator('summary')).toContainText('inizio 13/02/2026');
     expect((await geometry(twinChanges.first())).bottomBeyondBottomPx).toBe(0);
     await twinChanges.last().scrollIntoViewIfNeeded();
     const twinGeometry = await Promise.all((await twinChanges.all()).map(geometry));

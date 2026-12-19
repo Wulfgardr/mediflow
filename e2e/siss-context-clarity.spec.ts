@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { SISS_ACTION_URLS } from '../lib/siss-urls';
 import { bootstrapUnlockedSession, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import { sealDiaryEntry } from './fixtures/sealed-diary-entry';
@@ -6,7 +7,6 @@ import { sealDiaryEntry } from './fixtures/sealed-diary-entry';
 test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ page, baseURL }) => {
     if (process.env.MF085_SYNTHETIC_E2E !== '1' || !process.env.MEDIFLOW_DATA_DIR || !baseURL || !['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname) || new URL(baseURL).port === '3000') throw new Error('Archivio e runtime sintetici isolati richiesti');
     test.setTimeout(120_000);
-    await page.route('**/api/siss/session-status', route => route.fulfill({ json: { sessionHealth: 'none', lastModule: null, lastModuleAt: null, checkpoints: [] } }));
     let mode = 'blocked';
     await page.route('**/api/fse/validate-patient?*', route => mode === 'unavailable' ? route.fulfill({ status: 503, json: { error: 'Controllo sintetico indisponibile' } }) : route.fulfill({ json: {
         hasErrors: mode === 'blocked', hasWarnings: mode === 'warning',
@@ -21,11 +21,20 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
     await openUnlockedDocument(page, `/patients/${patientId}/modules`);
     await openPatientSection(page, 'siss');
     const pane = page.locator('#siss');
-    await expect(pane.getByRole('button', { name: 'Requisiti e controllo locale dei dati', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(pane.getByRole('button', { name: 'Controllo FSE locale', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await expect(pane.getByRole('heading', { name: /^SISS e FSE/i }).getByText(/0 passaggi/)).toHaveCount(0);
+    for (const name of ['Prescrizione', 'Consultazione e territorio', 'Certificati e segnalazioni', 'Dati pronti da copiare nel portale']) {
+        await expect(pane.getByRole('heading', { name, exact: true })).toBeVisible();
+    }
+    const privacy = page.getByTestId('privacy-mode-header-toggle').first();
+    const wasPrivate = await privacy.getAttribute('aria-pressed') === 'true';
+    if (!wasPrivate) await privacy.click();
+    const masked = pane.locator('dd [data-privacy-masked="true"]').filter({ hasText: /^HC10/ });
+    await expect(masked).toHaveCSS('filter', /blur/);
+    if (!wasPrivate) await privacy.click();
     for (const width of [390, 768, 1440]) {
         await page.setViewportSize({ width, height: 960 });
-        for (const label of ['Prescrittivo Regionale (PRREG)', 'Protesica-RL', 'FSE', 'Anagrafe', 'Menu SISS']) {
+        for (const label of ['Prescrittivo Regionale (PRREG)', 'Protesic@-RL', 'Fascicolo Sanitario (FSE)', 'SGDT Territorio', 'Vaccinazioni (ARVAX)', 'Certificati di malattia (INPS)', 'Anagrafe cittadino (NICCE)', 'Menu SISS']) {
             const command = pane.getByRole('button', { name: `Apri ${label}, fuori da MediFlow`, exact: true });
             await expect(command).toBeEnabled();
             await expect(command.locator('svg')).toHaveCount(1);
@@ -55,10 +64,10 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
         });
         expect(order).toEqual([true, true, true, true]);
         await expect(pane.getByText('Codice fiscale disponibile da copiare.', { exact: true })).toBeVisible();
-        const requirements = pane.getByRole('button', { name: 'Requisiti e controllo locale dei dati', exact: true });
+        const requirements = pane.getByRole('button', { name: 'Controllo FSE locale', exact: true });
         if (await requirements.getAttribute('aria-expanded') === 'true') await requirements.click();
         await expect(warning).toBeVisible();
-        const disclosure = pane.getByRole('button', { name: 'Funzioni non automatiche 4', exact: true });
+        const disclosure = pane.getByRole('button', { name: 'Altri servizi del Menu SISS', exact: true });
         await expect(disclosure.locator('svg')).toHaveCount(1);
         const content = page.locator(`[id="${await disclosure.getAttribute('aria-controls')}"]`);
         await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
@@ -68,11 +77,11 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
         await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
         await expect(content).toBeVisible();
         await expect.poll(() => disclosure.locator('svg').evaluate(el => getComputedStyle(el).transform)).not.toBe(closed);
-        await expect(content).toContainText('Prescrittivo nativo');
+        await expect(content.getByRole('link')).toHaveCount(6);
         await disclosure.click();
         await expect(content).toBeHidden();
     }
-    const requirements = pane.getByRole('button', { name: 'Requisiti e controllo locale dei dati', exact: true });
+    const requirements = pane.getByRole('button', { name: 'Controllo FSE locale', exact: true });
     await requirements.click();
     for (const state of ['warning', 'clean', 'unavailable']) {
         mode = state;
@@ -91,7 +100,6 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
 });
 
 async function readinessPatient(page: import('@playwright/test').Page, scale: boolean) {
-    await page.route('**/api/siss/session-status', route => route.fulfill({ json: { sessionHealth: 'none', lastModule: null, lastModuleAt: null, checkpoints: [] } }));
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
     const id = await page.evaluate(async () => {
         const patient = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ firstName: 'Esportazione', lastName: 'Sintetica', taxCode: `HC10${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`, birthDate: '1980-01-01T00:00:00Z', diagnoses: [] }) });
@@ -155,7 +163,7 @@ for (const failure of ['http', 'network'] as const) {
         const exports = pane.getByRole('region', { name: 'Esportazione locale', exact: true });
         const alert = exports.getByRole('alert').filter({ hasText: 'Controllo dei dati per l’esportazione FSE non disponibile.' });
         await expect(alert).toBeVisible(); await expect(alert).toHaveClass(/mf-alert-critical/);
-        const requirements = pane.getByRole('button', { name: 'Requisiti e controllo locale dei dati', exact: true });
+        const requirements = pane.getByRole('button', { name: 'Controllo FSE locale', exact: true });
         if (await requirements.getAttribute('aria-expanded') === 'true') await requirements.click();
         await expect(alert).toBeVisible();
         if (failure === 'http' && process.env.SISS_READINESS_SCREENSHOTS) {
@@ -184,3 +192,62 @@ for (const failure of ['http', 'network'] as const) {
         await expect(page.getByText("Errore durante l'esportazione.", { exact: true })).toBeVisible();
     });
 }
+
+test('SISS: lancio diretto da Prescrivi, Ctrl+K e strisce in sezione con diario e senza CF nel toast', async ({ page, baseURL }) => {
+    if (process.env.MF085_SYNTHETIC_E2E !== '1' || !process.env.MEDIFLOW_DATA_DIR || !baseURL || !['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname) || new URL(baseURL).port === '3000') throw new Error('Archivio e runtime sintetici isolati richiesti');
+    await page.addInitScript(() => {
+        const opened: string[] = [];
+        Reflect.set(window, '__sissMenuOpened', opened);
+        Reflect.set(window, 'open', () => {
+            const location = { set href(value: string) { opened.push(value); }, get href() { return opened.at(-1) ?? ''; } };
+            return { opener: window, location, blur() {}, focus() {}, close() {} };
+        });
+    });
+    await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+    const { patientId, taxCode } = await page.evaluate(async () => {
+        const cf = `HC10${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+        const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ firstName: 'Menu', lastName: 'Sintetico', taxCode: cf, birthDate: '1985-12-10T00:00:00Z', diagnoses: [] }) });
+        if (!response.ok) throw new Error(`Creazione paziente sintetico: ${response.status}`);
+        const created = await response.json();
+        return { patientId: String(created.id), taxCode: cf };
+    });
+    await openUnlockedDocument(page, `/patients/${patientId}/modules`);
+
+    await page.getByTestId('lume-scheda-header').getByRole('button', { name: 'Prescrivi', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Prescrivi', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Farmaci e prestazioni · PRREG', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Ausili e ossigeno · Protesic@-RL', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Tutti i servizi SISS e dati da copiare', exact: true })).toHaveAttribute('href', '#siss');
+    await expect(menu.getByRole('menuitem', { name: 'Prescrizione di una prestazione', exact: true })).toHaveAttribute('href', '#prestazioni');
+    await menu.getByRole('menuitem', { name: 'Farmaci e prestazioni · PRREG', exact: true }).click();
+    const prregToast = page.locator('[role="status"], [role="alert"]').filter({ hasText: 'PRREG aperto in una nuova scheda' }).first();
+    await expect(prregToast).toBeVisible();
+    await expect(prregToast).not.toContainText(taxCode);
+
+    await page.keyboard.press('ControlOrMeta+KeyK');
+    const commandSearch = page.getByRole('combobox', { name: 'Cerca un comando', exact: true });
+    await commandSearch.fill('Protesic@-RL');
+    const prostheticOption = page.getByRole('dialog', { name: 'Comandi MediFlow', exact: true }).getByRole('option', { name: /Ausili e ossigeno · Protesic@-RL/ });
+    await expect(prostheticOption).toHaveCount(1);
+    await commandSearch.press('Enter');
+    await expect(page.getByText('Protesic@-RL aperto in una nuova scheda', { exact: true })).toBeVisible();
+
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__sissMenuOpened'))).toEqual([
+        SISS_ACTION_URLS['prescription.create'],
+        SISS_ACTION_URLS['prosthetics.open'],
+    ]);
+    await expect.poll(async () => {
+        const rows = await page.evaluate(async id => {
+            const body: unknown = await (await fetch(`/api/siss-handoffs?patientId=${id}`)).json();
+            return Array.isArray(body) ? body.map(row => (row && typeof row === 'object' && 'action' in row ? String(row.action) : '')).sort() : [];
+        }, patientId);
+        return rows;
+    }).toEqual(['prescription.create', 'prosthetics.open']);
+
+    await openPatientSection(page, 'terapie');
+    await expect(page.locator('#terapie').getByRole('button', { name: 'Apri PRREG (CF copiato)', exact: true })).toBeEnabled();
+    await openPatientSection(page, 'prestazioni');
+    await expect(page.locator('#prestazioni').getByRole('button', { name: 'Prescrivi su PRREG (CF copiato)', exact: true })).toBeEnabled();
+    await openPatientSection(page, 'protesica');
+    await expect(page.locator('#protesica').getByRole('button', { name: 'Prescrivi su Protesic@-RL (CF copiato)', exact: true })).toBeEnabled();
+});

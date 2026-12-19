@@ -7,6 +7,15 @@ import { db } from '../lib/db';
 import { MEDIFLOW_API_AUTH_UNAVAILABLE_EVENT } from '../lib/api-table-response';
 
 function consumerRead(file: string): () => Promise<unknown> {
+    if (file === 'components/timeline-entry-card.tsx') {
+        assert.doesNotMatch(readFileSync(file, 'utf8'), /db\.attachments/);
+        file = 'app/patients/[id]/modules/page.tsx';
+        assert.equal(readFileSync(file, 'utf8').match(/documents=\{timelineDocuments\}/g)?.length, 2);
+    }
+    if (file === 'app/patients/[id]/modules/page.tsx') {
+        assert.ok(readFileSync(file, 'utf8').includes("readPatientSection(id, 'attachments')"));
+        file = 'lib/patient-opening.ts';
+    }
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const readers: ts.CallExpression[] = [];
     const visit = (node: ts.Node) => {

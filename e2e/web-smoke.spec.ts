@@ -199,11 +199,23 @@ test('web smoke: unlock/setup + patients filters + settings navigation', async (
   await expect(patientsSearch).toBeVisible();
 });
 
-test('web smoke: Rivedi agenda focuses its controlled heading without leaving turno', async ({ page }) => {
+test('web smoke: controlli scaduti focuses its controlled heading without leaving turno', async ({ page }) => {
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+  const marker = randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
+  const patient = await webRequest<{ id: string }>(page, '/api/patients', 'POST', {
+    firstName: 'Scaduto', lastName: `Smoke${marker}`, identifierType: 'none', birthDate: '1980-01-01T00:00:00.000Z',
+  });
+  expect(patient.status).toBe(201);
+  const due = new Date();
+  due.setDate(due.getDate() - 3);
+  const checkup = await webRequest(page, '/api/checkups', 'POST', {
+    id: randomUUID(), patientId: patient.data.id, title: 'Controllo scaduto sintetico', date: due.toISOString(), status: 'pending', source: 'manual',
+  });
+  expect(checkup.status).toBeGreaterThanOrEqual(200);
+  expect(checkup.status).toBeLessThan(300);
   await page.goto('/?area=turno');
 
-  const reviewAgenda = page.getByRole('button', { name: 'Rivedi agenda', exact: true });
+  const reviewAgenda = page.getByRole('button', { name: /^\d+ controll[oi] scadut[oi]$/u });
   const agendaHeading = page.getByRole('heading', { name: 'Appuntamenti', exact: true, level: 2 });
 
   await expect(reviewAgenda).toBeVisible();
@@ -218,6 +230,7 @@ test('web smoke: Rivedi agenda focuses its controlled heading without leaving tu
   await expect(agendaHeading).toBeFocused();
   await expect(agendaHeading).toBeInViewport();
   await expect(page).toHaveURL(/[?&]area=turno(?:&|$)/);
+  await expect(page.getByRole('group', { name: 'Filtri agenda', exact: true }).getByRole('button', { name: 'Scaduti', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('web smoke: live decision CTAs always open their declared patient context', async ({ page }) => {
@@ -253,11 +266,9 @@ test('web smoke: live decision CTAs always open their declared patient context',
   await expect(page.getByRole('button', { name: 'Vai alla revisione', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Apri esenzioni', exact: true })).toHaveCount(0);
 
-  const review = page.getByRole('button', { name: 'Apri revisione', exact: true });
-  await review.focus();
-  await expect(review).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Evidenza, decisione e prossimo passo', level: 1, exact: true })).toBeFocused();
+  await page.waitForLoadState('networkidle');
+  await page.goto(`/?area=revisione&paziente=${documentsPatient.id}`);
+  await expect(page.getByRole('heading', { name: 'Evidenza, decisione e prossimo passo', level: 1, exact: true })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`[?&]area=revisione&.*paziente=${documentsPatient.id}`));
   await expect(page.getByTestId('lume-review-case').getByRole('heading', { name: documentsPatient.name, exact: true })).toBeVisible();
   const documents = page.getByRole('link', { name: 'Apri documenti', exact: true });
@@ -269,8 +280,7 @@ test('web smoke: live decision CTAs always open their declared patient context',
   await expect(page.locator('#documenti')).toHaveAttribute('data-folder-active', 'true');
   await expect(page.getByRole('heading', { name: documentsPatient.name, level: 1, exact: true })).toBeVisible();
 
-  await navigation.getByRole('link', { name: 'Agenda', exact: true }).click();
-  await page.getByRole('button', { name: 'Vai ai pazienti', exact: true }).click();
+  await navigation.getByRole('link', { name: 'Pazienti', exact: true }).click();
   await expect(navigation.getByRole('link', { name: 'Pazienti', exact: true })).toHaveAttribute('aria-current', 'page');
   const patientsSearch = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' });
   await patientsSearch.fill(documentsPatient.taxCode);

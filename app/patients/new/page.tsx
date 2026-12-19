@@ -4,14 +4,15 @@ import { patientDisplayName, PatientIdentifierConflictError } from '@/lib/patien
 import surface from '@/components/record-surface.module.css';
 import styles from './new-patient.module.css';
 
-import { useCallback, useReducer, useRef, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useReducer, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { db } from '@/lib/db';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
 import { v4 as uuidv4 } from 'uuid';
 import PatientForm from '@/components/patient-form';
 import { DossierNewPatientImport } from '@/components/dossier-import-panel';
+import { useRuntimeTwinDesign } from '@/components/runtime-twin-design';
 import { focusPatientCreationTarget } from '@/lib/patient-creation-focus';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -53,12 +54,19 @@ function subscribeToHash(onChange: () => void) {
 }
 
 export default function NewPatientPage() {
+    return <Suspense><NewPatientContent /></Suspense>;
+}
+
+function NewPatientContent() {
     const router = useRouter();
+    const params = useSearchParams();
+    const withoutId = params.get('senzaId') === '1';
     const { showToast } = useToast();
     const confirm = useConfirm();
     const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => '');
     const [modeState, dispatchMode] = useReducer(reduceMode, { chosen: null, flow: null });
-    const mode = shownMode(modeState, hash);
+    const { pendingVoice } = useRuntimeTwinDesign();
+    const mode = pendingVoice ? 'voce' : shownMode(modeState, hash);
     const onFlowActiveChange = useCallback((active: boolean) => dispatchMode({ kind: 'flow', hash: window.location.hash, active }), []);
     const enteredManualForm = useRef(false);
     const focusManualEntry = useCallback((container: HTMLDivElement | null) => {
@@ -112,7 +120,8 @@ export default function NewPatientPage() {
                 await db.checkups.bulkPut(toPut);
             }
 
-            router.push('/?area=incarico');
+            if (params.get('da') === 'ricerca') router.replace(`/patients/${patientId}/modules`);
+            else router.push('/?area=incarico');
         } catch (error) {
             console.error("Failed to save patient", error);
             showToast({ tone: 'error', title: 'Errore durante il salvataggio', description: error instanceof PatientIdentifierConflictError ? error.message : 'Controlla i dati e riprova.' });
@@ -124,7 +133,7 @@ export default function NewPatientPage() {
             <div className={styles.content}>
                 <div className={`${surface.segmented} ${styles.modes}`} role="group" aria-label="Da che cosa parti">
                     {MODES.map((item) => <button key={item.mode} type="button" aria-pressed={mode === item.mode}
-                        disabled={modeState.flow !== null && item.mode !== mode}
+                        disabled={(pendingVoice || modeState.flow !== null) && item.mode !== mode}
                         onClick={() => dispatchMode({ kind: 'choose', hash: window.location.hash, mode: item.mode })}>{item.label}</button>)}
                 </div>
 
@@ -133,7 +142,7 @@ export default function NewPatientPage() {
                 </section>
 
                 <div id="dati" ref={focusManualEntry} className={styles.manualSection} data-record-island hidden={mode !== 'compila'}>
-                    <PatientForm onSubmit={onSubmit} />
+                    <PatientForm key={String(withoutId)} {...(withoutId && { defaultValues: { identifierType: 'none' } })} prioritizeBirthOrder={withoutId} onSubmit={onSubmit} />
                 </div>
 
                 <p className={styles.bulkImport}>

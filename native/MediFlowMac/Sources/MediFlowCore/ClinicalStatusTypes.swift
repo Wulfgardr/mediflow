@@ -30,6 +30,7 @@ public enum PairedDiaryEntryType: String, CaseIterable, Identifiable {
 /* @Codex */
 public enum PairedTherapyStatus: String, CaseIterable, Identifiable {
     case active
+    case unverified
     case suspended
     case completed
 
@@ -39,6 +40,8 @@ public enum PairedTherapyStatus: String, CaseIterable, Identifiable {
         switch self {
         case .active:
             return "Attiva"
+        case .unverified:
+            return "Da verificare"
         case .suspended:
             return "Sospesa"
         case .completed:
@@ -53,8 +56,8 @@ public enum PairedTherapyStatus: String, CaseIterable, Identifiable {
         switch self {
         case .active:
             return [.active, .suspended, .completed]
-        case .suspended:
-            return [.active, .suspended, .completed]
+        case .suspended, .unverified:
+            return [.active, .unverified, .suspended, .completed]
         case .completed:
             return [.active, .completed]
         }
@@ -103,7 +106,7 @@ public enum PairedCheckupStatus: String, CaseIterable, Identifiable {
 // stores collapse here too (one core).
 public enum ClinicalStatusNormalization {
     private static let therapyMap: [String: String] = [
-        "active": "active", "suspended": "suspended", "paused": "suspended",
+        "active": "active", "unverified": "unverified", "suspended": "suspended", "paused": "suspended",
         "completed": "completed", "stopped": "completed", "interrupted": "completed",
     ]
     private static let checkupMap: [String: String] = [

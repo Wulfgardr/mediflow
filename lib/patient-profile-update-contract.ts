@@ -39,7 +39,7 @@ export type PatientProfileUpdateEnvelope = PatientProfileUpdateContract & Readon
     authorization: Readonly<{ kind: 'existing-host-admission'; commitGuard: 'paired-transaction' | 'archive-audit' }>;
     scope: Readonly<{ kind: 'local' } | { kind: 'ambulatory'; ambulatoryId: string }>;
     confirmation: 'legacy-not-attested';
-    target: Readonly<{ patientId: string; expectedVersion: number }>;
+    target: Readonly<{ patientId: string; expectedVersion: number; reconciliation?: string }>;
     payload: PatientProfileUpdatePayload;
     normalizedAt: string;
     setPrimaryAmbulatory: boolean;

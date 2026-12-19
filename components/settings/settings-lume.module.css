@@ -275,6 +275,7 @@
     border-top: 1px solid var(--lume-record-island-rule);
     list-style: none;
 }
+.fabricProviderRow,
 .fabricCapabilityRow {
     display: grid;
     grid-template-columns: minmax(11rem, 0.34fr) minmax(0, 1fr) minmax(10rem, 0.34fr);
@@ -283,10 +284,14 @@
     border-bottom: 1px solid var(--lume-record-island-rule);
     padding: 1rem 0;
 }
+.fabricProviderRow {
+    grid-template-columns: minmax(7rem, 0.28fr) minmax(0, 1fr);
+}
 .fabricCapabilityName strong,
 .fabricCapabilityName code {
     display: block;
 }
+.fabricProviderRow > strong,
 .fabricCapabilityName strong {
     color: var(--lume-ink);
     font-size: 0.8125rem;
@@ -372,6 +377,7 @@
     .fabricEgressGate,
     .fabricVenueRow,
     .fabricEgressRow,
+    .fabricProviderRow,
     .fabricCapabilityRow {
         grid-template-columns: minmax(0, 1fr);
     }

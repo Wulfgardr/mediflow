@@ -1,3 +1,4 @@
+import { readPreviewFields as record } from './chatgpt-product/ordinary-wire';
 import {
     parsePatientSmartImportProposalWire,
     serializePatientSmartImportProposalWire,
@@ -23,14 +24,6 @@ const DENIAL_CODES: readonly DenialCode[] = ['input_invalid', 'kill_switch_disab
 const FAILURE_CODES: readonly FailureCode[] = ['provider_failed', 'proposal_invalid', 'response_truncated'];
 const KEYS = ['writesPerformed', 'apply', 'status', 'code', 'proposal', 'receipt', 'provenance', 'reviewRef'];
 
-function record(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
-    try {
-        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return null;
-        const own = Reflect.ownKeys(value); if (own.length !== keys.length || own.some((key) => typeof key !== 'string' || !keys.includes(key))) return null;
-        const output: Record<string, unknown> = {}; for (const key of keys) { const descriptor = Object.getOwnPropertyDescriptor(value, key); if (!descriptor || !('value' in descriptor)) return null; output[key] = descriptor.value; }
-        return output;
-    } catch { return null; }
-}
 function code<T extends string>(value: unknown, values: readonly T[]): T | null { return typeof value === 'string' && values.includes(value as T) ? value as T : null; }
 function metadata(input: Record<string, unknown>): Readonly<{ receipt: SmartImportFabricResolutionReceiptWire; provenance: SmartImportFabricProvenanceWire }> | null {
     const receipt = snapshotSmartImportFabricResolutionReceipt(input.receipt); const provenance = receipt && snapshotSmartImportFabricProvenance(input.provenance, receipt);

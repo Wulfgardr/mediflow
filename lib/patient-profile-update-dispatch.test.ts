@@ -161,3 +161,24 @@ test('reviewed notes retain one execution and cannot cross the ordinary dispatch
     assert.equal(received.reviewedNotes?.permit, permit);
     await assert.rejects(dispatchPatientProfileUpdate(execution, execution.command), /review permit unavailable/);
 });
+
+test('the source revision is part of the immutable target and reaches the sole writer unchanged', async t => {
+    let received: string | undefined;
+    const call = t.mock.method(writer, 'updatePatientOperation', (input: Parameters<typeof writer.updatePatientOperation>[0]) => {
+        received = input.reconciliation;
+        return denied;
+    });
+    const reconciliation = { currentness: { revision: 7 } };
+    const execution = createPatientProfileUpdateExecution({ ...hostInput(), reconciliation });
+    const expected = JSON.stringify(reconciliation);
+    reconciliation.currentness.revision++;
+    const command = execution.command;
+    assert.equal(command.target.reconciliation, expected);
+    const altered = { ...command, target: { ...command.target, reconciliation: JSON.stringify(reconciliation) } };
+    await assert.rejects(dispatchPatientProfileUpdate(execution, altered), /command mismatch/);
+    assert.equal(call.mock.callCount(), 0);
+    await dispatchPatientProfileUpdate(execution, command);
+    await dispatchPatientProfileUpdate(execution, structuredClone(command));
+    assert.equal(call.mock.callCount(), 1);
+    assert.equal(received, expected);
+});

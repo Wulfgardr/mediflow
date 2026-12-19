@@ -20,46 +20,26 @@ const safeText = (maximumBytes: number) => z.string().refine((value) => value.le
 const safeInteger = z.number().int().safe().nonnegative();
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/u);
 
-export const OPERATION_DESCRIPTORS = Object.freeze([Object.freeze({
-  operationId: TERMINOLOGY_OPERATION_ID,
-  capabilityId: TERMINOLOGY_OPERATION_ID,
-  serviceRef: 'AipTerminologySearchServiceV1',
-  maximumStage: 'read_only' as const,
-  inputSchema: 'mediflow.terminology.search.input.v1',
-  outputSchema: 'mediflow.terminology.search.output.v1',
-}), Object.freeze({
-  operationId: OPEN_LOOPS_OPERATION_ID,
-  capabilityId: OPEN_LOOPS_OPERATION_ID,
-  serviceRef: 'PatientOpenLoopsReadServiceV1',
-  maximumStage: 'read_only' as const,
-  inputSchema: 'mediflow.patient.open_loops.read.input.v1',
-  outputSchema: 'mediflow.patient.open_loops.read.result.v1',
-}), Object.freeze({
-  operationId: FOLLOW_UP_PROPOSAL_OPERATION_ID,
-  capabilityId: FOLLOW_UP_PROPOSAL_OPERATION_ID,
-  serviceRef: 'PatientOpenLoopsFollowUpProposalServiceV1',
-  maximumStage: 'proposal_only' as const,
-  inputSchema: 'mediflow.patient.open_loops.follow_up.propose.input.v1',
-  outputSchema: 'mediflow.patient.open_loops.follow_up.proposal.v1',
-}), Object.freeze({
-  operationId: CHECKUP_STATUS_TRANSITION_OPERATION_ID,
-  capabilityId: CHECKUP_STATUS_TRANSITION_OPERATION_ID,
-  serviceRef: 'HeadlessCheckupStatusTransitionServiceV1',
-  maximumStage: 'proposal_only' as const,
-  inputSchema: 'mediflow.patient.checkup.status.transition.input.v1',
-  outputSchema: 'mediflow.patient.checkup.status.transition.preview-result.v1',
-}), Object.freeze({
-  operationId: SEMANTIC_QUERY_OPERATION_ID,
-  capabilityId: SEMANTIC_QUERY_OPERATION_ID,
-  serviceRef: 'SemanticQueryOperationServiceV1',
-  maximumStage: 'read_only' as const,
-  inputSchema: 'mediflow.semantic-query-operation.input.v1',
-  outputSchema: 'mediflow.semantic-query-execution.result.v1',
-}), Object.freeze({
-  operationId: PATIENT_PROFILE_QUERY_OPERATION_ID, capabilityId: PATIENT_PROFILE_QUERY_OPERATION_ID,
-  serviceRef: 'PatientProfileQueryHostPortV1', maximumStage: 'read_only' as const,
-  inputSchema: 'mediflow.patient.profile-query.v1', outputSchema: 'mediflow.patient.profile-view.v1',
-})]);
+function operation<Id extends string>(operationId: Id, serviceRef: string, maximumStage: 'read_only' | 'proposal_only',
+  inputSchema: string, outputSchema: string) {
+  return Object.freeze({ operationId, capabilityId: operationId, serviceRef, maximumStage, inputSchema, outputSchema });
+}
+
+export const OPERATIONS = Object.freeze({
+  terminology: operation(TERMINOLOGY_OPERATION_ID, 'AipTerminologySearchServiceV1', 'read_only',
+    'mediflow.terminology.search.input.v1', 'mediflow.terminology.search.output.v1'),
+  openLoops: operation(OPEN_LOOPS_OPERATION_ID, 'PatientOpenLoopsReadServiceV1', 'read_only',
+    'mediflow.patient.open_loops.read.input.v1', 'mediflow.patient.open_loops.read.result.v1'),
+  followUp: operation(FOLLOW_UP_PROPOSAL_OPERATION_ID, 'PatientOpenLoopsFollowUpProposalServiceV1', 'proposal_only',
+    'mediflow.patient.open_loops.follow_up.propose.input.v1', 'mediflow.patient.open_loops.follow_up.proposal.v1'),
+  checkup: operation(CHECKUP_STATUS_TRANSITION_OPERATION_ID, 'HeadlessCheckupStatusTransitionServiceV1', 'proposal_only',
+    'mediflow.patient.checkup.status.transition.input.v1', 'mediflow.patient.checkup.status.transition.preview-result.v1'),
+  semantic: operation(SEMANTIC_QUERY_OPERATION_ID, 'SemanticQueryOperationServiceV1', 'read_only',
+    'mediflow.semantic-query-operation.input.v1', 'mediflow.semantic-query-execution.result.v1'),
+  profile: operation(PATIENT_PROFILE_QUERY_OPERATION_ID, 'PatientProfileQueryHostPortV1', 'read_only',
+    'mediflow.patient.profile-query.v1', 'mediflow.patient.profile-view.v1'),
+});
+export const OPERATION_DESCRIPTORS = Object.freeze(Object.values(OPERATIONS));
 export type OperationDescriptor = (typeof OPERATION_DESCRIPTORS)[number];
 
 export const systemArgumentsSchema = z.object({}).strict();
@@ -272,12 +252,17 @@ export const semanticQueryOutputSchema = z.object({
   }
 });
 
+export function matchesOperation(actual: z.infer<typeof rpcOperationSchema>, expected: OperationDescriptor) {
+  return actual.operationId === expected.operationId && actual.capabilityId === expected.capabilityId
+    && actual.serviceRef === expected.serviceRef && actual.maximumStage === expected.maximumStage;
+}
+
+export const boundOperationsSchema = z.array(rpcOperationSchema).max(32)
+  .refine(rows => new Set(rows.map(row => row.operationId)).size === rows.length)
+  .transform(rows => Object.freeze(OPERATION_DESCRIPTORS.filter(expected => rows.some(row => matchesOperation(row, expected)))));
+
 export function selectBoundOperations(value: unknown): readonly OperationDescriptor[] {
-  const parsed = z.array(rpcOperationSchema).max(32).safeParse(value);
-  if (!parsed.success) return Object.freeze([]);
-  return Object.freeze(OPERATION_DESCRIPTORS.filter((expected) => parsed.data.some((actual) =>
-    actual.operationId === expected.operationId && actual.capabilityId === expected.capabilityId
-    && actual.serviceRef === expected.serviceRef && actual.maximumStage === expected.maximumStage)));
+  return boundOperationsSchema.safeParse(value).data ?? Object.freeze([]);
 }
 
 export function publicCatalog(operations: readonly OperationDescriptor[]) {

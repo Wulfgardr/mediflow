@@ -38,7 +38,7 @@ export function resolveSissObservedModuleFromUrl(url: string): SissSessionObserv
     if (normalized.includes('/prescrizione') || normalized.includes('/prescrittivoregionale')) return 'prescription';
     if (normalized.includes('/assistantrl')) return 'prosthetics';
     if (normalized.includes('/opefseie') || normalized.includes('/fse/')) return 'fse';
-    if (normalized.includes('/gaia') || normalized.includes('/anagrafe/')) return 'registry';
+    if (['/nicce/', '/gaia', '/anagrafe/'].some((part) => normalized.includes(part))) return 'registry';
     return null;
 }
 

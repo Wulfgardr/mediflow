@@ -100,7 +100,11 @@ function startServer(bound = false, options = {}) {
             serviceRef: options.semanticServiceRef ?? 'SemanticQueryOperationServiceV1',
             maximumStage: 'read_only', timeoutMs: options.timeoutMs ?? 250,
             execute: options.semantic ?? (async () => ({ status: 'synthetic' })),
-        }] });
+        }, ...(options.profile ? [{
+            operationId: 'patient-profile.read.v1', capabilityId: 'patient-profile.read.v1',
+            serviceRef: 'PatientProfileQueryHostPortV1', maximumStage: 'read_only', timeoutMs: 250,
+            execute: options.profile,
+        }] : [])] });
         host.attach({
             subscribe: (listener) => { child.on('message', listener); return () => child.off('message', listener); },
             publish: (frame) => { child.send(frame); },
@@ -361,6 +365,7 @@ test('discovers status, capabilities, two reads, one proposal and semantic orche
         ['read_only', 'read_only', 'read_only', 'read_only', 'proposal_only', 'read_only', 'proposal_only', 'read_only']);
     const status = await server.send('tools/call', { name: 'mediflow.system.headless_status.v1', arguments: {} });
     assert.equal(status.result.structuredContent.dataScope, 'non_phi_system_status');
+    assert.equal(status.result._meta['mediflow/workflow'].next, 'choose_operation');
     const capabilities = await server.send('tools/call', { name: 'mediflow.system.capabilities.v1', arguments: {} });
     assert.deepEqual(capabilities.result.structuredContent.operations.map((item) => item.operationId), [
         'mediflow.terminology.search.v1', 'mediflow.patient.open_loops.read.v1',
@@ -404,12 +409,14 @@ test('calls only the two canonical read inputs and returns minimized validated o
     const terminology = await server.send('tools/call', { name: 'mediflow.terminology.search.v1',
         arguments: { system: 'LOINC', query: '  synthetic   query ', limit: 3 } });
     assert.deepEqual(terminology.result.structuredContent, terminologyOutput);
-    assert.equal(terminology.result.content[0].text, 'Terminology search returned 1 item(s).');
+    assert.equal(terminology.result.content[0].text, 'Codici trovati · 1');
+    assert.equal(terminology.result._meta['mediflow/workflow'].channel, 'headless');
     const loops = await server.send('tools/call', {
         name: 'mediflow.patient.open_loops.read.v1', arguments: {},
     });
     assert.deepEqual(loops.result.structuredContent, openLoopsOutput);
-    assert.equal(loops.result.content[0].text, 'Open-loops read returned 1 item(s).');
+    assert.equal(loops.result.content[0].text, 'Attività aperte · 1');
+    assert.equal(loops.result._meta['mediflow/workflow'].state, 'read');
     assert.equal(observed.every((input) => Object.getPrototypeOf(input) === null && Object.isFrozen(input)), true);
     assert.deepEqual(observed.map((input) => ({ ...input })), [{ schemaVersion: 'mediflow.terminology.search.input.v1',
         operationId: 'mediflow.terminology.search.v1', system: 'LOINC', query: 'synthetic query', limit: 3 }, {
@@ -431,7 +438,8 @@ test('calls the named follow-up proposal tool with an exact empty caller input',
         name: 'mediflow.patient.open_loops.follow_up.propose.v1', arguments: {},
     });
     assert.deepEqual(proposal.result.structuredContent, proposalOutput);
-    assert.equal(proposal.result.content[0].text, 'Follow-up proposal returned 1 review item(s); apply none.');
+    assert.equal(proposal.result.content[0].text, 'Proposte da rivedere · 1. Nessuna modifica alla scheda.');
+    assert.equal(proposal.result._meta['mediflow/workflow'].next, 'review_proposal');
     assert.deepEqual(observed.map((input) => ({ ...input })), [{
         schemaVersion: 'mediflow.patient.open_loops.follow_up.propose.input.v1',
         operationId: 'mediflow.patient.open_loops.follow_up.propose.v1',
@@ -451,7 +459,8 @@ test('calls the named semantic query tool with only strict allowlisted steps', a
         name: 'mediflow.semantic_query_plan.execute.v1', arguments: semanticArguments,
     });
     assert.deepEqual(semantic.result.structuredContent, semanticOutput);
-    assert.equal(semantic.result.content[0].text, 'Semantic query completed 2 read step(s); writes 0, apply none.');
+    assert.equal(semantic.result.content[0].text, 'Letture completate · 2. Nessuna modifica alla scheda.');
+    assert.equal(semantic.result._meta['mediflow/workflow'].next, 'show_result');
     assert.deepEqual(JSON.parse(JSON.stringify(observed)), [semanticInput]);
     assert.equal(semantic.result.structuredContent.receipt.writesPerformed, 0);
     assert.equal(semantic.result.structuredContent.receipt.applyPolicy, 'none');
@@ -669,4 +678,79 @@ test('bounds the stdio frame and keeps the source isolated from app authority', 
     await withTimeout(new Promise((resolve) => server.child.once('exit', resolve)), 'oversized frame rejection');
     assert.equal(server.protocolMessages.length, 0);
     assert.equal(server.stderr(), 'MCP stdio transport error\n');
+});
+
+test('le note vuote lo dicono anche nella chat che mostra soltanto il testo', async context => {
+    const name = 'patient-profile.read.v1';
+    const value = { schemaVersion: 'mediflow.patient.profile-view.v1', operationId: name, contractVersion: 1,
+        handle: 'pph_' + 'a'.repeat(64), projection: 'notes', patientAlias: 'Paziente-' + 'b'.repeat(24),
+        currentness: { revision: 1, selectionEpoch: 2, observedAt: 1000, expiresAt: 2000 }, profile: { notes: null } };
+    const server = startServer(true, { profile: async () => value });
+    context.after(() => { if (server.child.exitCode === null) server.child.kill(); });
+    for (const notes of [null, '', '  ', 'contenuto sintetico']) {
+        value.profile.notes = notes;
+        const { result } = await server.send('tools/call', { name, arguments: {
+            kind: 'open', contractVersion: 1, projection: 'notes', expectedSelectionEpoch: 2,
+        } });
+        assert.deepEqual(result.structuredContent, value);
+        const empty = !notes?.trim();
+        assert.equal(result._meta['mediflow/workflow'].state, empty ? 'empty' : 'read');
+        assert.equal(result.content[0].text.includes('Nessuna nota'), empty);
+        assert.equal(result.content[0].text.includes(value.patientAlias), true);
+        assert.doesNotMatch(JSON.stringify(result._meta), /Paziente-|pph_|contenuto sintetico/u);
+    }
+    await server.stop();
+    assert.equal(server.stderr(), '');
+});
+
+test('anche senza leggere i metadati una chat sa come riprendere un collegamento assente', async context => {
+    const server = startServer(false);
+    context.after(() => { if (server.child.exitCode === null) server.child.kill(); });
+    const { result } = await server.send('tools/call', { name: 'mediflow.terminology.search.v1',
+        arguments: { system: 'LOINC', query: 'synthetic', limit: 5 } });
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].text, 'MediFlow operation denied: host_unbound.');
+    assert.equal(result._meta['mediflow/workflow'].next, 'connect_host');
+    assert.match(result.content.map(x => x.text).join(' '), /Apri e sblocca MediFlow/u);
+    assert.doesNotMatch(JSON.stringify(result), /synthetic|aipl_|aipr_|selectionEpoch/iu);
+    await server.stop();
+});
+
+test('una risposta limitata e una selezione vuota danno indicazioni diverse senza duplicare i dati', async (context) => {
+    const server = startServer(true, {
+        openLoops: async () => ({ ...openLoopsOutput, truncated: true, receipt: { ...openLoopsOutput.receipt, truncated: true } }),
+        terminology: async () => ({ ...terminologyOutput, items: [], receipt: { ...terminologyOutput.receipt, resultCount: 0 } }),
+    });
+    context.after(() => { if (server.child.exitCode === null) server.child.kill(); });
+    const partial = await server.send('tools/call', { name: 'mediflow.patient.open_loops.read.v1', arguments: {} });
+    const empty = await server.send('tools/call', { name: 'mediflow.terminology.search.v1', arguments: { system: 'LOINC', query: 'synthetic', limit: 5 } });
+    assert.equal(partial.result._meta['mediflow/workflow'].next, 'check_source');
+    assert.equal(partial.result._meta['mediflow/workflow'].state, 'partial');
+    assert.match(partial.result.content[0].text, /parziale/u);
+    assert.equal(empty.result._meta['mediflow/workflow'].next, 'report_empty');
+    assert.equal(empty.result._meta['mediflow/workflow'].state, 'empty');
+    assert.doesNotMatch(JSON.stringify([partial.result._meta, empty.result._meta]), /synthetic|aipl_|aipr_|hash|receipt|selectionEpoch/iu);
+    await server.stop();
+    assert.equal(server.stderr(), '');
+});
+
+for (const mismatch of ['system', 'limit']) test('lettura combinata, il risultato terminologico rispetta ' + mismatch + ' richiesto', async context => {
+    let reply = semanticOutput;
+    const server = startServer(true, { semantic: async () => reply });
+    context.after(() => { if (server.child.exitCode === null) server.child.kill(); });
+    const args = structuredClone(semanticArguments);
+    if (mismatch === 'system') args.steps[0].input.system = 'UCUM';
+    else {
+        args.steps[0].input.limit = 1;
+        const original = semanticOutput.steps[0].output;
+        const output = { ...original, items: [...original.items, { ...original.items[0], code: 'synthetic-second' }],
+            receipt: { ...original.receipt, resultCount: 2 } };
+        assert.ok(output.items.length > args.steps[0].input.limit);
+        reply = { ...semanticOutput, steps: [{ ...semanticOutput.steps[0], output }, semanticOutput.steps[1]] };
+    }
+    const response = await server.send('tools/call', { name: 'mediflow.semantic_query_plan.execute.v1', arguments: args });
+    assert.equal(response.result.isError, true);
+    assert.equal(response.result.structuredContent, undefined);
+    assert.doesNotMatch(JSON.stringify(response.result), /synthetic-(?:code|second)/u);
+    await server.stop();
 });
