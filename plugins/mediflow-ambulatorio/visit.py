@@ -216,8 +216,7 @@ def verify(folder, cf, extraction, config, transcript):
         content = path.read_bytes()
         files.append(dict(sha256=hashlib.sha256(content).hexdigest(), text=pdf_text(path)))
     payload = dict(cf=cf, extraction=extraction, files=files, physicianCodes=config['physicianCodes'], transcript=transcript)
-    args = [config['node'], str(Path(config['repository']) / 'scripts/run-strip-types.mjs'),
-            str(Path(__file__).resolve().parent / 'verify.mjs'), config['repository']]
+    args = [config['node'], str(Path(__file__).resolve().parent / 'verify.mjs')]
     result = subprocess.run(args, input=json.dumps(payload), capture_output=True, text=True, timeout=90)
     if result.returncode:
         raise VisitError('DOSSIER_VERIFICA_FALLITA')

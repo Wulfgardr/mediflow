@@ -25,13 +25,14 @@ const settingsSchema = z.object({
 const depositoSchema = z.object({ agente: z.string().uuid().nullable(), origine: z.string().transform(agentOrigin), credenziali: z.string() });
 
 export { writePrivateFile };
-export function configureAmbulatorio(home: string, file: string, value: unknown) {
+export function configureAmbulatorio(home: string, file: string, value: unknown, install: (root: string) => void = () => {}) {
     const settings = settingsSchema.parse(value);
     const root = ambulatorioHome(home);
     const credenziali = path.join(root, 'credenziali');
     const saved = depositoSchema.nullable().parse(readPrivateRecord(path.join(root, 'deposito.json')));
     if (file !== path.join(home, 'config.json') || saved && (saved.credenziali !== credenziali || saved.agente && saved.origine !== settings.origin)) throw Error();
     agentPrivateDirectory(credenziali);
+    install(root);
     if (saved?.origine !== settings.origin) writePrivateFile(root, 'deposito.json', JSON.stringify({ agente: null, origine: settings.origin, credenziali }));
     writePrivateFile(root, 'config.json', JSON.stringify(settings));
     return root;
