@@ -5411,11 +5411,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             if let workspace {
                 publishPatientWorkspace(workspace, context: context)
                 if let refreshedAttachments, attachmentsPatientId == cardID {
-                    attachments = refreshedAttachments
-                    if let detail = selectedAttachmentDetail, !refreshedAttachments.contains(where: { $0.id == detail.id }) {
-                        selectedAttachmentDetail = nil
-                        attachmentShareURL = nil
+                    if let detail = selectedAttachmentDetail {
+                        let previous = attachments.first { $0.id == detail.id && $0.patientId == detail.patientId }
+                        let current = refreshedAttachments.first { $0.id == detail.id && $0.patientId == detail.patientId }
+                        if previous?.currentness == nil || previous?.currentness != current?.currentness {
+                            dismissAttachmentDetail()
+                        }
                     }
+                    attachments = refreshedAttachments
                 }
             } else if key.patientID != nil {
                 clearSelectedPatientWorkspace()

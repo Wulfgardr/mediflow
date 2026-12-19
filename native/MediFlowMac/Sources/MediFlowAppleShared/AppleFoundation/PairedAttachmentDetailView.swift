@@ -42,6 +42,11 @@ struct PairedAttachmentDetailView: View {
             detailContent(detail)
         } else if model.isWorking {
             ProgressView("Caricamento documento…").padding(20)
+        } else if let current = model.attachments.first(where: { $0.id == summary.id && $0.patientId == summary.patientId }) {
+            Button("Riapri documento") {
+                Task { await model.openAttachmentDetail(current) }
+            }
+            .padding(20)
         } else {
             Text("Documento non disponibile.").foregroundStyle(.secondary).padding(20)
         }
