@@ -9,15 +9,15 @@ import type { DossierHostExtraction } from './dossier-import';
 
 const MAX_ITEMS = 128;
 
+const reasons: Partial<Record<DossierPrescriptionIssue['code'], DossierAcquisitionReason>> = {
+    multiple_subjects: 'multiple_subjects', uncertain_status: 'not_definitive', outside_cell: 'passage_missing',
+    unreadable: 'passage_missing', unresolved_table_text: 'table_text_unresolved', conflict: 'source_values_conflict',
+    role_conflict: 'source_values_conflict', unassigned_subject_code: 'identity_unverified',
+};
+
 function reasonForIssue(issue: DossierPrescriptionIssue): DossierAcquisitionReason {
-    if (issue.code === 'multiple_subjects') return 'multiple_subjects';
-    if (issue.code === 'uncertain_status') return 'not_definitive';
-    if (issue.code === 'outside_cell' || issue.code === 'unreadable') return 'passage_missing';
-    if (issue.code === 'unresolved_table_text') return 'table_text_unresolved';
-    if (issue.code === 'conflict' || issue.code === 'role_conflict') return 'source_values_conflict';
-    if (issue.code === 'unassigned_subject_code') return 'identity_unverified';
     if (issue.code === 'missing' && issue.field && issue.field !== 'total' && issue.field !== 'prescriber') return `missing_${issue.field}`;
-    return 'profile_unqualified';
+    return reasons[issue.code] ?? 'profile_unqualified';
 }
 
 function rowPassages(row: DossierPrescriptionHeader, map: ReturnType<typeof readDossierStepMap>): DossierAcquisitionSource['passages'] {
@@ -69,31 +69,25 @@ export function decidePrescriptionAcquisition(input: {
         const source = { profile: 'prescription-reminder-v1' as const, readerProfile: row.profile, sourceSha256: sha256,
             ...(qualification.sha256 ? { readerProfileSha256: qualification.sha256 } : {}), passages: passages.slice(0, 64) };
         const blocked = (reason: DossierAcquisitionReason) => items.push(dossierReview(reason, itemId, source));
-        if (row.sourceSha256 !== sha256) {
-            blocked('map_unavailable');
-            continue;
-        }
-        const { subject, nre, date, kind, description, quantity, code } = row.fields;
-        const preciseIssue = row.issues.find(item => item.code === 'uncertain_status' || item.code === 'multiple_subjects'
-            || item.code === 'conflict' || item.code === 'role_conflict' || item.code === 'unassigned_subject_code');
+        if (row.sourceSha256 !== sha256) { blocked('map_unavailable'); continue; }
+        const preciseIssue = row.issues.find(item => ['uncertain_status', 'multiple_subjects', 'conflict', 'role_conflict', 'unassigned_subject_code'].includes(item.code));
         const fieldIssue = row.issues.find(item => item.field !== undefined && item.field !== 'total');
         const missing = DOSSIER_PRESCRIPTION_FIELDS.find(field => !row.fields[field]);
-        const identity = verifyAcquisitionSubject(subject?.value ?? '', patients, patientId);
+        const identity = verifyAcquisitionSubject(row.fields.subject?.value ?? '', patients, patientId);
         if (preciseIssue || missing || fieldIssue || identity) {
             blocked(preciseIssue ? reasonForIssue(preciseIssue) : missing ? `missing_${missing}`
                 : fieldIssue ? reasonForIssue(fieldIssue) : identity ?? 'identity_unverified');
             continue;
         }
-        if (!map) {
-            blocked('map_unavailable');
+        if (!map) { blocked('map_unavailable'); continue; }
+        if (!qualification.qualified) { blocked('profile_unqualified'); continue; }
+        const verified = verifyDossierPrescriptionRow(read, row);
+        if (!verified) {
+            blocked('source_values_conflict');
             continue;
         }
-        if (!qualification.qualified) {
-            blocked('profile_unqualified');
-            continue;
-        }
-        if (!verifyDossierPrescriptionRow(read, row) || !subject || !nre || !date || !kind || !description || !quantity || !code || !row.role
-            || (kind.value === 'medication' ? row.role !== 'prescribed_medication' : row.role !== 'requested_service')
+        const { subject, nre, date, kind, description, quantity, code } = verified.fields;
+        if ((kind.value === 'medication' ? verified.role !== 'prescribed_medication' : verified.role !== 'requested_service')
             || !row.prescriber || row.prescriber.value === subject.value || !z.iso.date().safeParse(date.value).success) {
             blocked('source_values_conflict');
             continue;
@@ -102,14 +96,14 @@ export function decidePrescriptionAcquisition(input: {
             blocked('passage_missing');
             continue;
         }
-        const title = row.role === 'prescribed_medication' ? 'Farmaco prescritto' : 'Prestazione richiesta';
-        const prescription = { nre: nre.value, subject: subject.value, date: date.value, kind: row.role,
+        const title = verified.role === 'prescribed_medication' ? 'Farmaco prescritto' : 'Prestazione richiesta';
+        const prescription = { nre: nre.value, subject: subject.value, date: date.value, kind: verified.role,
             description: description.value, quantity: quantity.value, code: code.value };
         const text = [
             description.value, `Quantità ${quantity.value}`, `Codice ${code.value}`,
             `Data di prescrizione ${date.value.split('-').reverse().join('/')}`, `NRE ${nre.value}`, `Codice fiscale dell’assistito ${subject.value}`,
         ].join('\n');
-        candidates.push({ itemId, source, role: row.role, title: `${title} · ${description.value}`, text, date: date.value, prescription });
+        candidates.push({ itemId, source, role: verified.role, title: `${title} · ${description.value}`, text, date: date.value, prescription });
     }
     return { candidates, items };
 }

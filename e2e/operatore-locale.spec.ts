@@ -1,3 +1,4 @@
+import { CDA_XML, CDA_SIGNED_FIRST_VERSION, CDA_CF, syntheticCdaPdf } from '../lib/domain/documents/fixtures/pdf-cda-fixture';
 import Database from 'better-sqlite3';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -101,7 +102,7 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         ] }));
         const ricevuta = path.join(root, 'ricevuta.json');
 
-        const run = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', inbox, '--estrazione', estrazione, '--ricevuta', ricevuta], credenziali);
+        const run = await operatore(isolatedRuntime.url, stato, ['dossier', '--lotto', '--applica-verificate', '--cartella', inbox, '--estrazione', estrazione, '--ricevuta', ricevuta], credenziali);
         expect(run.code, run.stderr).toBe(0);
         const riepilogo = JSON.parse(run.stdout) as Record<string, number>;
         expect(riepilogo, readFileSync(ricevuta, 'utf8')).toMatchObject({ documenti: 2, gruppi: 2, schedeCreate: 2, schedeNonCreate: 0, gruppiBloccati: 0, gruppiDaConfermare: 0 });
@@ -127,7 +128,7 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
             expect(entries.map(row => row.type)).toEqual(['exam']);
         }
 
-        const again = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', inbox, '--estrazione', estrazione], credenziali);
+        const again = await operatore(isolatedRuntime.url, stato, ['dossier', '--lotto', '--applica-verificate', '--cartella', inbox, '--estrazione', estrazione], credenziali);
         expect(again.code, again.stderr).toBe(0);
         expect(JSON.parse(again.stdout)).toMatchObject({ schedeCreate: 0, originaliSalvati: 0, fattiScritti: 0 });
         expect((await rows(page, 'patients')).length).toBe(patients.length);
@@ -165,8 +166,8 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
             entry(senzaCodice, proposta, 'Proposta', 'Terza', 'Ramipril', '5 mg', 'Ramipril'),
             entry(senzaNome, parziale, 'Proposta', 'Quarta', 'Ramipril', '5 mg', 'Ramipril'),
         ] }));
-        const incerto = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', incerti, '--estrazione', estrazione, '--ricevuta', ricevuta], credenziali);
-        expect(incerto.code, incerto.stderr).toBe(0);
+        const incerto = await operatore(isolatedRuntime.url, stato, ['dossier', '--lotto', '--cartella', incerti, '--estrazione', estrazione, '--ricevuta', ricevuta], credenziali);
+        expect(incerto.code, incerto.stderr).toBe(4);
         expect.soft(JSON.parse(incerto.stdout), readFileSync(ricevuta, 'utf8')).toMatchObject({
             gruppiDaConfermare: 4, schedeCreate: 0, schedeAggiornate: 0, originaliSalvati: 0, fattiScritti: 0,
         });
@@ -309,8 +310,36 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
             coverage: { pages: 1, complete: true, unreadablePages: [] },
             facts: [{ kind: 'care_context', values: { text }, quote: text }],
         }] }));
-        const imported = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', cartella, '--estrazione', estrazione], { segreto, pin: PIN });
-        expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 1, schedeAggiornate: 1, vociDaDecidere: 0 });
+        const args = ['dossier', '--cartella', cartella, '--estrazione', estrazione];
+        const altro = syntheticPerson('NVNPRM');
+        const bloccato = await operatore(isolatedRuntime.url, stato, args, { segreto, pin: PIN, paziente: { ...identita, cf: altro.code, nascita: altro.iso } });
+        expect.soft(bloccato.code, bloccato.stderr).toBe(4);
+        expect.soft((await rows(page, 'patients')).some(r => r.taxCode === person.code)).toBe(false);
+        const richiesta = { segreto, pin: PIN, paziente: identita };
+        const automatico = await operatore(isolatedRuntime.url, stato, args, richiesta);
+        expect.soft(JSON.parse(automatico.stdout), automatico.stderr).toMatchObject({ schedeCreate: 1, fattiScritti: 0, vociDaDecidere: 3 });
+        const lettura = { segreto, paziente: { ...identita, sha256: [sha256, '0'.repeat(64)] } };
+        const preload = path.join(stato, 'fetch.mjs');
+        writeFileSync(preload, `const original = globalThis.fetch; globalThis.fetch = async (input, init) => {
+            const url = String(input.url ?? input);
+            if (url.includes('/agent-mandates/unlock')) process.stderr.write('RINNOVO');
+            const res = await original(input, init);
+            if (!url.includes('/api/auth/login') || !res.ok) return res;
+            return Response.json({ ...await res.json(), agentUnlockTicket: 'sintetico' }, { headers: res.headers });
+        };`);
+        const controllo = await operatore(isolatedRuntime.url, stato, ['accedi'], { segreto, pin: PIN }, ['--import', preload]);
+        expect(controllo.stderr).toContain('RINNOVO');
+        const leggi = async () => {
+            const res = await operatore(isolatedRuntime.url, stato, ['documenti'], lettura, ['--import', preload]);
+            expect(res.code, res.stderr).toBe(0);
+            expect(res.stderr).not.toContain('RINNOVO');
+            return JSON.parse(res.stdout);
+        };
+        const prima = await leggi();
+        expect(prima.documenti).toMatchObject([{ originale_verificato: true, revisione_completa: false, esiti: { pending: 3 } }, { presente: false }]);
+        expect(await leggi()).toEqual(prima);
+        const imported = await operatore(isolatedRuntime.url, stato, [...args, '--applica-verificate'], richiesta);
+        expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 0, fattiScritti: 2, vociDaDecidere: 0 });
         const input = { ...identita, sha256, telefono, indirizzo, caregiver };
         const run = async (extra: object = {}) => {
             const result = await operatore(isolatedRuntime.url, stato, ['recapiti'], { segreto, paziente: { ...input, ...extra } });
@@ -347,6 +376,10 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         for (const [field, value] of Object.entries({ phone: telefono, address: indirizzo, caregiver })) {
             await expect(page.locator('#patient-' + field)).toHaveValue(value);
         }
+        const db = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'));
+        try { db.prepare('UPDATE attachments SET document_source_ref = ? WHERE patient_id = ?').run('a'.repeat(64), before.id); }
+        finally { db.close(); }
+        expect((await leggi()).documenti[0].originale_verificato).toBe(false);
     } finally { rmSync(stato, { recursive: true, force: true }); }
 });
 
@@ -390,7 +423,7 @@ test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra s
         }
         const estrazione = path.join(stato, nome + '.json');
         writeFileSync(estrazione, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources }));
-        const imported = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', cartella, '--estrazione', estrazione], { segreto, pin: PIN });
+        const imported = await operatore(isolatedRuntime.url, stato, ['dossier', '--applica-verificate', '--cartella', cartella, '--estrazione', estrazione], { segreto, pin: PIN, paziente: identita });
         expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 1, schedeAggiornate: 1 });
         const [fonte, referto] = sources;
         if (!fonte || !referto) throw new Error('Mancano i documenti sintetici');
@@ -454,4 +487,36 @@ test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra s
         expect((await chiama('riconcilia', { ...b.richiesta, conferma: altra.conferma })).esito).toBe('verificato');
         expect((await b.riga()).version).toBe(Number(iniziale.version) + 1);
     } finally { rmSync(stato, { recursive: true, force: true }); }
+});
+
+test('il conteggio per impronta include le due voci CDA una sola volta', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(150_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const root = mkdtempSync(path.join(tmpdir(), 'mf-cda-'));
+    try {
+        const { code, iso } = syntheticPerson('SNTXQA');
+        const paziente = { nome: 'Qax', cognome: 'Sintetica', cf: code, nascita: iso };
+        await page.evaluate(async p => {
+            const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ firstName: p.nome, lastName: p.cognome, birthDate: p.nascita, taxCode: p.cf }) });
+            if (!response.ok) throw new Error('Scheda sintetica non creata');
+        }, paziente);
+        const primo = 'Conclusione sintetica da conservare.';
+        const secondo = 'Passo interno sintetico.';
+        const xml = CDA_XML.replace(CDA_CF, code).replace('  <title>', '  ' + CDA_SIGNED_FIRST_VERSION + '<effectiveTime value="20240229"/><title>')
+            .replace('Passo <content>sintetico</content>. Valore XQ-17. Data referto: 10/01/2025.', primo).replace('Passo interno &amp; prova.', secondo);
+        const bytes = await syntheticCdaPdf([xml], ['Sezione principale', primo, 'Data del referto: 29/02/2024', 'Sezione interna', secondo]);
+        const cartella = path.join(root, 'docs');
+        mkdirSync(cartella);
+        writeFileSync(path.join(cartella, 'prova.pdf'), bytes);
+        const ricevuta = path.join(root, 'esito.json');
+        for (const fattiScritti of [2, 0]) {
+            const run = await operatore(isolatedRuntime.url, root, ['dossier', '--cartella', cartella, '--ricevuta', ricevuta],
+                { segreto: onboardingPassphrase(PIN), pin: PIN, paziente });
+            expect(run.code, run.stderr + run.stdout).toBe(0);
+            expect(JSON.parse(readFileSync(ricevuta, 'utf8'))).toMatchObject({ fattiScritti, esiti: [{ fonti: [{
+                sha256: createHash('sha256').update(bytes).digest('hex'), fattiScritti, esiti: { acquired: 2 }, originale_verificato: true,
+            }] }] });
+        }
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });
