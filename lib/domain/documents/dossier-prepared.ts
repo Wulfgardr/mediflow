@@ -301,12 +301,14 @@ function servicePassage(body: string, start: number, end: number, service = '') 
     const wanted = words(service);
     const rows = (body.slice(start, end) + (adjacent?.[0] ?? '')).split(ORDER_BREAK)
         .filter(line => contiguous(words(line.split(/\bquesito\b/iu, 1)[0]), wanted) > 0);
-    if (rows.length === 1) return rows[0];
-    const [row = '', duplicate] = rows.filter(line => {
+    if (rows.length === 1) return rows[0] ?? '';
+    const ends = rows.map(line => {
         const tokens = preparedTokens(line);
-        const end = contiguous(tokens.map(token => token.text), wanted);
-        return /^\s*(?:$|[.,;|:]|-\s|(?:il\s+\d+|in data|quesito|priorit[àa]|riferimento|nre)\b)/iu.test(line.slice(tokens[end - 1].end));
+        return tokens[contiguous(tokens.map(token => token.text), wanted) - 1]?.end;
     });
+    if (ends.includes(undefined)) return '';
+    const [row = '', duplicate] = rows.filter((line, index) =>
+        /^\s*(?:$|[.,;|:]|-\s|(?:il\s+\d+|in data|quesito|priorit[àa]|riferimento|nre)\b)/iu.test(line.slice(ends[index])));
     return duplicate ? '' : row;
 }
 
