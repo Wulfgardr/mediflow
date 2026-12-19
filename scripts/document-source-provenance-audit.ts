@@ -6,12 +6,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
     DOCUMENT_SOURCE_PROVENANCE_AUDIT_SCHEMA_VERSION,
     buildDocumentSourceProvenanceAuditReport,
-    type DocumentSourceProvenanceArchiveCandidate,
     type DocumentSourceProvenanceAttachmentInput,
     type DocumentSourceProvenanceAuditReport,
     type DocumentSourceProvenanceCategory,
 } from '../lib/domain/documents/document-source-provenance-audit';
-import { isRecord } from '../lib/is-record';
+import { z } from 'zod';
 
 type CliArgs = {
     input: string | null;
@@ -100,77 +99,21 @@ function parseArgs(argv: string[]): CliArgs {
     return args;
 }
 
-function optionalBoolean(value: unknown, field: string): boolean | null | undefined {
-    if (value === null || value === undefined) return value;
-    if (typeof value !== 'boolean') throw new Error(`${field} must be boolean when present.`);
-    return value;
-}
-
-function optionalString(value: unknown, field: string): string | null | undefined {
-    if (value === null || value === undefined) return value;
-    if (typeof value !== 'string') throw new Error(`${field} must be string when present.`);
-    return value;
-}
-
-function optionalNumber(value: unknown, field: string): number | null | undefined {
-    if (value === null || value === undefined) return value;
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`${field} must be a finite number when present.`);
-    }
-    return value;
-}
-
-function normalizeArchiveCandidate(value: unknown, rowIndex: number, candidateIndex: number): DocumentSourceProvenanceArchiveCandidate {
-    if (!isRecord(value)) {
-        throw new Error(`Input row ${rowIndex + 1} archive candidate ${candidateIndex + 1} is not an object.`);
-    }
-    if (
-        value.matchKind !== 'hash'
-        && value.matchKind !== 'filename'
-        && value.matchKind !== 'metadata'
-        && value.matchKind !== 'byte_size'
-    ) {
-        throw new Error(`Input row ${rowIndex + 1} archive candidate ${candidateIndex + 1} has invalid matchKind.`);
-    }
-    if (typeof value.patientScoped !== 'boolean') {
-        throw new Error(`Input row ${rowIndex + 1} archive candidate ${candidateIndex + 1} is missing patientScoped.`);
-    }
-
-    return {
-        matchKind: value.matchKind,
-        patientScoped: value.patientScoped,
-        collisionCount: optionalNumber(value.collisionCount, 'collisionCount'),
-        bytes: optionalNumber(value.bytes, 'bytes'),
-    };
-}
+const requiredText = z.string().regex(/\S/u);
+const attachmentSchema = z.object({
+    id: requiredText, patientId: requiredText, fileName: requiredText,
+    mimeType: z.string().nullish(), storedBinaryBytes: z.number().nullish(), hasStoredBinary: z.boolean().nullish(),
+    summarySnapshotChars: z.number().nullish(), hasSummarySnapshot: z.boolean().nullish(),
+    archiveCandidates: z.array(z.object({
+        matchKind: z.enum(['hash', 'filename', 'metadata', 'byte_size']), patientScoped: z.boolean(),
+        collisionCount: z.number().nullish(), bytes: z.number().nullish(),
+    })).nullish(),
+});
 
 function normalizeAttachment(value: unknown, index: number): DocumentSourceProvenanceAttachmentInput {
-    if (!isRecord(value)) throw new Error(`Input row ${index + 1} is not an object.`);
-    const { id, patientId, fileName } = value;
-    if (typeof id !== 'string' || !id.trim()) throw new Error(`Input row ${index + 1} is missing id.`);
-    if (typeof patientId !== 'string' || !patientId.trim()) throw new Error(`Input row ${index + 1} is missing patientId.`);
-    if (typeof fileName !== 'string' || !fileName.trim()) throw new Error(`Input row ${index + 1} is missing fileName.`);
-
-    const archiveCandidates = value.archiveCandidates === null || value.archiveCandidates === undefined
-        ? value.archiveCandidates
-        : Array.isArray(value.archiveCandidates)
-            ? value.archiveCandidates.map((candidate, candidateIndex) => normalizeArchiveCandidate(candidate, index, candidateIndex))
-            : undefined;
-    if (value.archiveCandidates !== null && value.archiveCandidates !== undefined && !Array.isArray(value.archiveCandidates)) {
-        throw new Error(`Input row ${index + 1} archiveCandidates must be an array when present.`);
-    }
-
-    return {
-        id,
-        patientId,
-        fileName,
-        mimeType: optionalString(value.mimeType, 'mimeType'),
-        storedBinaryBytes: optionalNumber(value.storedBinaryBytes, 'storedBinaryBytes'),
-        hasStoredBinary: optionalBoolean(value.hasStoredBinary, 'hasStoredBinary'),
-        summarySnapshotChars: optionalNumber(value.summarySnapshotChars, 'summarySnapshotChars'),
-        hasSummarySnapshot: optionalBoolean(value.hasSummarySnapshot, 'hasSummarySnapshot'),
-        archiveCandidates,
-    };
+    const result = attachmentSchema.safeParse(value);
+    if (!result.success) throw new Error(`Input row ${index + 1} invalid at ${result.error.issues[0]?.path.join('.') || 'root'}.`);
+    return result.data;
 }
 
 function readInput(filePath: string): {
