@@ -82,6 +82,8 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/explicit-npm-test-selection.test.mjs',
   'scripts/playwright-test-selection.test.mjs',
   'scripts/ci-install-playwright-deps.test.mjs',
+  'scripts/ci-main-concurrency.test.mjs',
+  'scripts/ci-job-timeouts.test.mjs',
   'scripts/verify-diff.test.mjs',
   // Portable Node suites use the same local/CI strip-types runner.
   'scripts/anydoc-desktop-renderer-trace.test.mjs',
