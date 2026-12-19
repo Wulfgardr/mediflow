@@ -530,6 +530,9 @@ test('smart import extraction drops imaging and ECG with units from therapy lane
 
     assert.equal(parsed.validTask, true);
     assert.equal(parsed.value.data.therapies.length, 0);
+    const services = parsed.value.data.servicePrescriptions;
+    assert.equal(services.find(item => item.serviceName === 'ECG a riposo')?.category, 'procedure');
+    assert.equal(services.find(item => item.serviceName === 'RX torace')?.category, 'imaging');
 });
 
 test('smart import extraction drops ecocolordoppler specialist services from therapy lane', () => {
