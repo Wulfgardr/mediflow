@@ -302,13 +302,14 @@ function servicePassage(body: string, start: number, end: number, service = '') 
     const rows = (body.slice(start, end) + (adjacent?.[0] ?? '')).split(ORDER_BREAK)
         .filter(line => contiguous(words(line.split(/\bquesito\b/iu, 1)[0]), wanted) > 0);
     if (rows.length === 1) return rows[0] ?? '';
-    const ends = rows.map(line => {
+    const tails = rows.map(line => {
         const tokens = preparedTokens(line);
-        return tokens[contiguous(tokens.map(token => token.text), wanted) - 1]?.end;
+        const last = tokens[contiguous(tokens.map(token => token.text), wanted) - 1];
+        return last ? { line, rest: line.slice(last.end) } : null;
     });
-    if (ends.includes(undefined)) return '';
-    const [row = '', duplicate] = rows.filter((line, index) =>
-        /^\s*(?:$|[.,;|:]|-\s|(?:il\s+\d+|in data|quesito|priorit[àa]|riferimento|nre)\b)/iu.test(line.slice(ends[index])));
+    if (tails.includes(null)) return '';
+    const [row = '', duplicate] = tails.flatMap(tail =>
+        tail && /^\s*(?:$|[.,;|:]|-\s|(?:il\s+\d+|in data|quesito|priorit[àa]|riferimento|nre)\b)/iu.test(tail.rest) ? [tail.line] : []);
     return duplicate ? '' : row;
 }
 
