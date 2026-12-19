@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
+import { load } from 'js-yaml';
 import { networkIngressRoutes, allowsNetworkIngress } from '../lib/security/network-ingress-policy.mjs';
 
 test('remote ingress admits closed native and network routes, never the Web surface', () => {
@@ -25,6 +26,7 @@ test('declared network and native routes match their ingress and methods', () =>
         '/api/v1/network/patients/[id]/entries/[entryId]/revisions',
         '/api/v1/network/pairing-intents',
         '/api/v1/network/pairing-intents/[intentId]/confirm',
+        '/api/v1/network/pairing-clients/[clientId]',
     ]);
     const checkedLocalOnly = new Set();
     for (const directory of ['app/api/v1/network', 'app/api/auth/native']) {
@@ -48,4 +50,27 @@ test('declared network and native routes match their ingress and methods', () =>
         }
     }
     assert.deepEqual(checkedLocalOnly, localOnlyNetworkRoutes);
+});
+
+test('device administration documents the two Web session transports and the archive fence', () => {
+    const spec = load(fs.readFileSync(new URL('../docs/openapi/mediflow-v1.yaml', import.meta.url), 'utf8'));
+    const schemes = spec.components.securitySchemes;
+    for (const operation of [
+        spec.paths['/api/v1/network/pairing-intents/{intentId}/confirm'].post,
+        spec.paths['/api/v1/network/pairing-clients/{clientId}'].delete,
+    ]) {
+        const transports = operation.security.map(group => Object.keys(group).map(key => {
+            const { name, in: location } = schemes[key];
+            return `${location}:${name}`;
+        }).sort());
+        assert.deepEqual(transports, [
+            ['header:x-mediflow-web-control', 'header:x-mediflow-web-instance', 'header:x-mediflow-web-session'],
+            ['cookie:mediflow_auth_control', 'cookie:mediflow_session', 'header:x-mediflow-local-client-instance'],
+        ]);
+        const requiredHeaders = operation.parameters.map(p => p.$ref
+            ? spec.components.parameters[p.$ref.split('/').at(-1)] : p)
+            .filter(p => p.in === 'header' && p.required).map(p => p.name.toLowerCase());
+        assert.deepEqual(requiredHeaders.sort(), ['origin', 'sec-fetch-site', 'x-mediflow-archive-generation']);
+        assert.ok(operation.responses[401] && operation.responses[403]);
+    }
 });

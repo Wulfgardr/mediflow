@@ -135,7 +135,7 @@ test('real paired therapy create and PUT rollback audit FAIL and IGNORE', async 
     } });
     assert.equal(intent.status, 201);
     const confirm = await request('POST', `/api/v1/network/pairing-intents/${intent.json?.intentId}/confirm`,
-        { headers: { authorization: `Bearer ${token}` } });
+        { headers: { ...login.webHeaders, Origin: baseUrl, 'Sec-Fetch-Site': 'same-origin' }, body: {} });
     assert.equal(confirm.status, 201);
     const clientId = confirm.json?.pairedClient?.clientId;
     const clientToken = confirm.json?.pairedClientToken;

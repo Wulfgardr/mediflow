@@ -423,6 +423,7 @@ async function main() {
   let participant = null;
   let db = null;
   let result;
+  const disabled = new Error('Backup automatico disabilitato.');
 
   try {
     if (!fs.existsSync(dbPath)) {
@@ -435,7 +436,7 @@ async function main() {
     const requestedDestination = process.env.MEDIFLOW_BACKUP_DEST_DIR || currentState.config.destinationDir;
 
     if (!currentState.config.enabled && !forced) {
-      throw new Error('Backup automatico disabilitato.');
+      throw disabled;
     }
 
     const { destination: destinationDir, directoryIdentity } = validateBackupDestination(requestedDestination, currentState.config.volumeProtectionAcknowledged, currentState.config.volumeProtectionIdentity ?? '');
@@ -464,7 +465,7 @@ async function main() {
       message: 'Backup completato.',
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Backup fallito.';
+    const message = error === disabled ? disabled.message : 'Backup fallito.';
     // Admission denial must not acquire a second writer to report the error.
     // An already admitted run may finish its state update before it drains.
     if (db?.open) {
@@ -482,7 +483,7 @@ async function main() {
   } finally {
     try { if (participant) await participant.close(); }
     catch (error) {
-      result = { ok: false, message: error instanceof Error ? error.message : 'Chiusura database non verificata.' };
+      result = { ok: false, message: error instanceof Error ? 'Chiusura database non verificata.' : 'Backup non confermato.' };
     }
     try { releaseBackupLock(backupLock); }
     catch { result = { ok: false, message: 'Pulizia lock backup non completata.' }; }
