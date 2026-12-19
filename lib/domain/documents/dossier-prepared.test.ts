@@ -595,6 +595,11 @@ function preparedOn(body: string, facts: PreparedFactInput[]) {
     return preparedDossierFacts({ source: source(facts), text: body, units: bodyUnits, documentDate: '2026-10-20', parserFacts: [], now })
         .facts.filter((fact) => fact.origin === 'prepared' && fact.values.preparedCheck !== 'summary');
 }
+function only(facts: readonly DossierFact[], index = 0): DossierFact {
+    const fact = facts.at(index);
+    assert.ok(fact);
+    return fact;
+}
 const ramipril = (quote: string, extra: Record<string, string> = {}): PreparedFactInput =>
     ({ kind: 'therapy', quote, values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', ...extra } });
 
@@ -830,4 +835,206 @@ test('la diagnosi preparata conserva la data clinica e non accetta la sola prove
     const result = prepared(['Documentato 29/10/2026; data del documento 29/10/2026', 'Ipertensione arteriosa, documentata il 29/10/2026'].map(description =>
         ({ kind: 'diagnosis', values: { description, date: '2026-10-12' }, quote: 'Diagnosi: Ipertensione arteriosa essenziale' })));
     assert.deepEqual(result.map(f => [f.values.description, f.values.date]), [['Ipertensione arteriosa', '2026-10-12']]);
+});
+
+const sourceLetter = [
+    'Lettera di dimissione del 20/10/2026',
+    'Paziente nato il 12/03/1953.',
+    'Terapia: Ramipril 5 mg 1 cp al mattino',
+    'Bisoprololo 2,5 mg 1 cp alla sera dal 3 settembre 2026',
+    'Potassio 4,1 mmol/L (prelievo del 15/10/2026)',
+    'Resta il sospetto di neuropatia periferica, da confermare con gli accertamenti successivi.',
+    'Diagnosi: Ipertensione arteriosa essenziale',
+    'Si richiede: Ecografia addome completo. Priorità: B',
+    'Quesito: dolore addominale ricorrente',
+    'Ausili: siringhe tipo schizzettoni 3 die 90 pz mese',
+    'Scala Barthel 60/100',
+    'Riferisce dispnea da sforzo da circa due mesi.',
+].join('\n');
+function onLetter(item: PreparedFactInput): DossierFact {
+    const [fact] = preparedOn(sourceLetter, [item]);
+    assert.ok(fact, JSON.stringify(item.values));
+    return fact;
+}
+const ramiprilFact = (values: Record<string, string>): PreparedFactInput =>
+    ({ kind: 'therapy', quote: 'Ramipril 5 mg 1 cp al mattino', values: { drugName: 'Ramipril', dosage: '5 mg 1 cp al mattino', status: 'active', ...values } });
+
+test('WUL-1039: a proposed date stands only if it is the document date or is written next to the fact', () => {
+    assert.equal(onLetter(ramiprilFact({ startDate: '2026-10-20' })).values.preparedCheck, 'verified');
+    const written = onLetter({ kind: 'therapy', quote: 'Bisoprololo 2,5 mg 1 cp alla sera', values: { drugName: 'Bisoprololo', dosage: '2,5 mg 1 cp alla sera', status: 'active', startDate: '2026-09-03' } });
+    assert.equal(written.values.preparedCheck, 'verified');
+    assert.equal(written.values.proposedStartDate, '2026-09-03');
+    const lab = onLetter({ kind: 'observation', quote: 'Potassio 4,1 mmol/L', values: { display: 'Potassio', value: '4,1', unit: 'mmol/L', observedAt: '2026-10-15' } });
+    assert.equal(lab.values.preparedCheck, 'verified');
+    const therapy = onLetter(ramiprilFact({ startDate: '1953-03-12' }));
+    assert.equal(therapy.values.startDate, '');
+    assert.equal(therapy.values.proposedStartDate, '1953-03-12');
+    assert.doesNotMatch(therapy.values.preparedNotes ?? '', /Data proposta, non scritta nel passo/u);
+    const unwritten: PreparedFactInput[] = [
+        ramiprilFact({ endDate: '2026-10-25' }),
+        { kind: 'observation', quote: 'Potassio 4,1 mmol/L', values: { display: 'Potassio', value: '4,1', unit: 'mmol/L', observedAt: '2025-01-10' } },
+        { kind: 'diagnosis', quote: 'Diagnosi: Ipertensione arteriosa essenziale', values: { description: 'Ipertensione arteriosa essenziale', date: '2019-05-01' } },
+        { kind: 'prosthetic', quote: 'siringhe tipo schizzettoni 3 die 90 pz mese', values: { description: 'siringhe tipo schizzettoni', prescribedAt: '2026-02-02' } },
+        { kind: 'reported_scale', quote: 'Scala Barthel 60/100', values: { scaleName: 'Barthel', scaleTotal: '60', scaleMax: '100', date: '2024-04-04' } },
+        { kind: 'assessment', values: { text: 'Riferisce dispnea da sforzo da circa due mesi', date: '2024-04-04' } },
+    ];
+    for (const item of unwritten) {
+        const fact = onLetter(item);
+        assert.equal(fact.values.preparedCheck, 'value_missing', JSON.stringify(item.values));
+        assert.match(fact.values.preparedNotes ?? '', /Data proposta, non scritta nel passo/u);
+        assert.equal(preparedFactEligible(fact, new Set()), false);
+    }
+});
+
+test('WUL-1039: a doubt declared or written in the source keeps the diagnosis out of the bulk', () => {
+    const suspected = { kind: 'diagnosis', quote: 'Resta il sospetto di neuropatia periferica', values: { description: 'neuropatia periferica' } } as const;
+    const declared = onLetter({ ...suspected, values: { ...suspected.values, certainty: 'incerta' } });
+    assert.equal(declared.values.preparedCheck, 'verified');
+    assert.equal(preparedFactEligible(declared, new Set()), false);
+    for (const certainty of [undefined, 'confermata']) {
+        const silent = onLetter({ ...suspected, values: { ...suspected.values, ...(certainty ? { certainty } : {}) } });
+        assert.equal(silent.values.certainty, 'incerta');
+        assert.equal(preparedFactEligible(silent, new Set()), false);
+    }
+    const certain = onLetter({ kind: 'diagnosis', quote: 'Diagnosi: Ipertensione arteriosa essenziale', values: { description: 'Ipertensione arteriosa essenziale', certainty: 'confermata' } });
+    assert.equal(preparedFactEligible(certain, new Set()), true);
+    const entry = onLetter({ kind: 'assessment', values: { text: 'Riferisce dispnea da sforzo da circa due mesi', certainty: 'incerta' } });
+    assert.equal(preparedFactEligible(entry, new Set()), true, 'la voce di diario scrive la certezza nel testo');
+});
+
+test('WUL-1039: a therapy proposed as suspended needs a suspension in the source, an aid its written quantities', () => {
+    assert.equal(onLetter(ramiprilFact({ status: 'suspended' })).values.preparedCheck, 'value_missing');
+    const aid = (description: string) => onLetter({ kind: 'prosthetic', quote: 'siringhe tipo schizzettoni 3 die 90 pz mese', values: { description } }).values.preparedCheck;
+    assert.equal(aid('Siringhe tipo schizzettoni, 3/die, 90 pz/mese'), 'verified');
+    assert.equal(aid('Siringhe tipo schizzettoni, 3/die, 120 pz/mese'), 'value_missing');
+});
+
+test('WUL-1039: a question, a scale text or a time reference not written in the document is dropped with a note', () => {
+    const service = (clinicalQuestion: string) => onLetter({ kind: 'service_prescription', quote: 'Si richiede: Ecografia addome completo. Priorità: B',
+        values: { serviceName: 'Ecografia addome completo', category: 'imaging', priority: 'B', clinicalQuestion } });
+    assert.equal(service('dolore addominale ricorrente').values.clinicalQuestion, 'dolore addominale ricorrente');
+    const invented = service('sospetta colelitiasi');
+    assert.equal(invented.values.clinicalQuestion, undefined);
+    assert.match(invented.values.preparedNotes ?? '', /Quesito proposto, non scritto nel documento: sospetta colelitiasi/u);
+    const scale = (text: string) => onLetter({ kind: 'reported_scale', quote: 'Scala Barthel 60/100', values: { scaleName: 'Barthel', scaleTotal: '60', scaleMax: '100', text } }).values;
+    assert.equal(scale('Scala Barthel 60/100').text, 'Scala Barthel 60/100');
+    assert.equal(scale('Dipendenza grave nelle attività quotidiane').text, undefined);
+    const entry = (temporality: string) => onLetter({ kind: 'assessment', values: { text: 'Riferisce dispnea da sforzo da circa due mesi', temporality } }).values;
+    assert.equal(entry('da circa due mesi').temporality, 'da circa due mesi');
+    assert.equal(entry('da dieci anni').temporality, undefined);
+});
+
+test('WUL-888: a family or suspension heading at the bottom of a page qualifies the first lines of the next page', () => {
+    const paged = (pageOne: string, pageTwo: string, item: PreparedFactInput) => {
+        const body = `## Pagina 1\nLettera di dimissione del 20/10/2026\n${pageOne}\n## Pagina 2\n${pageTwo}`;
+        const { units: pages } = splitDossierUnits(body, 2);
+        const fact = only(preparedDossierFacts({ source: source([item]), text: body, units: pages, documentDate: '2026-10-20', parserFacts: [], now })
+            .facts.filter((candidate) => candidate.origin === 'prepared' && candidate.values.preparedCheck !== 'summary'));
+        assert.equal(fact.evidence?.unit, 2);
+        return fact;
+    };
+    const diabetes: PreparedFactInput = { kind: 'diagnosis', quote: 'Diabete mellito tipo 2', values: { description: 'Diabete mellito tipo 2' } };
+    const carried = paged('Anamnesi familiare:', 'Diabete mellito tipo 2', diabetes);
+    assert.equal(carried.values.preparedCheck, 'subject_conflict');
+    assert.equal(preparedFactEligible(carried, new Set()), false);
+    const suspended = paged('Terapia sospesa:', 'Ramipril 5 mg 1 cp al mattino', ramipril('Ramipril 5 mg 1 cp al mattino'));
+    assert.equal(suspended.values.preparedCheck, 'status_conflict');
+
+    const closed = paged('Anamnesi familiare: negativa.', 'Diabete mellito tipo 2', diabetes);
+    assert.equal(closed.values.preparedCheck, 'verified', 'il titolo con il suo contenuto sulla stessa riga non si estende alla pagina dopo');
+    assert.equal(preparedFactEligible(closed, new Set()), true);
+    const ownHeading = paged('Anamnesi familiare:', 'Diagnosi: Diabete mellito tipo 2', diabetes);
+    assert.equal(ownHeading.values.preparedCheck, 'verified', 'un titolo proprio in cima alla pagina prevale');
+    const afterBreak = paged('Anamnesi familiare:', 'Diagnosi: Ipertensione arteriosa\n\nDiabete mellito tipo 2', diabetes);
+    assert.equal(afterBreak.values.preparedCheck, 'verified');
+});
+
+test('WUL-888: a relative’s lab result is never verified for the patient', () => {
+    const potassium = (quote: string, value = '4,1', extra: Record<string, string> = {}): PreparedFactInput =>
+        ({ kind: 'observation', quote, values: { display: 'Potassio', value, unit: 'mmol/L', ...extra } });
+    const one = (body: string, item: PreparedFactInput) => only(preparedOn(`Data referto: 20/10/2026\n${body}`, [item]));
+
+    for (const body of ['Il figlio presenta Potassio 4,1 mmol/L.', 'Esami del figlio: Potassio 4,1 mmol/L.']) {
+        const relative = one(body, potassium('Potassio 4,1 mmol/L'));
+        assert.equal(relative.values.preparedCheck, 'subject_conflict', body);
+        assert.equal(preparedFactEligible(relative, new Set()), false, body);
+    }
+    const heading = one('Anamnesi familiare:\nPotassio 4,1 mmol/L', potassium('Potassio 4,1 mmol/L'));
+    assert.equal(heading.values.preparedCheck, 'subject_conflict', 'titolo familiare sopra la riga');
+
+    const changing = preparedOn('Data referto: 20/10/2026\nIl figlio presenta Potassio 5,8 mmol/L.\nIl paziente presenta Potassio 4,1 mmol/L.',
+        [potassium('Il figlio presenta Potassio 5,8 mmol/L.', '5,8'), potassium('Il paziente presenta Potassio 4,1 mmol/L.')]);
+    assert.deepEqual(changing.map((fact) => [fact.values.value, fact.values.preparedCheck]), [['5,8', 'subject_conflict'], ['4,1', 'verified']]);
+    assert.equal(preparedFactEligible(only(changing, 1), new Set()), true);
+
+    for (const body of ['Potassio 4,1 mmol/L.', 'Esami eseguiti presso altra struttura: Potassio 4,1 mmol/L.',
+        'Familiarità per ipertensione. Potassio 4,1 mmol/L.', 'Non ha figli. Potassio 4,1 mmol/L.']) {
+        const own = one(body, potassium('Potassio 4,1 mmol/L'));
+        assert.equal(own.values.preparedCheck, 'verified', body);
+        assert.equal(preparedFactEligible(own, new Set()), true, body);
+    }
+
+    const declared = one('Il figlio presenta Potassio 4,1 mmol/L.', potassium('Potassio 4,1 mmol/L', '4,1', { subject: 'familiare' }));
+    assert.equal(declared.values.preparedCheck, 'verified', 'dichiarato familiare: nessun conflitto');
+    assert.equal(preparedFactEligible(declared, new Set()), false);
+});
+
+test('WUL-888: a relative’s exemption is never verified for the patient', () => {
+    const exemption = (quote: string, code: string, extra: Record<string, string> = {}): PreparedFactInput =>
+        ({ kind: 'exemption', quote, values: { code, ...extra } });
+    const codes = new Set(['048', '013']);
+    const one = (body: string, item: PreparedFactInput) => only(preparedOn(`Data visita: 20/10/2026\n${body}`, [item]));
+
+    const relative = one('Esenzioni del convivente:\n048 per patologia cronica', exemption('048 per patologia cronica', '048'));
+    assert.equal(relative.values.contextReview, 'family');
+    assert.equal(relative.values.preparedCheck, 'subject_conflict');
+    assert.equal(preparedFactEligible(relative, codes), false);
+
+    const own = one('Esenzioni:\n048 per patologia cronica', exemption('048 per patologia cronica', '048'));
+    assert.equal(own.values.preparedCheck, 'verified');
+    assert.equal(preparedFactEligible(own, codes), true);
+
+    const changing = preparedOn('Data visita: 20/10/2026\nIl convivente ha esenzione 013 per diabete.\nIl paziente ha esenzione 048 per patologia cronica.',
+        [exemption('Il convivente ha esenzione 013 per diabete.', '013'), exemption('Il paziente ha esenzione 048 per patologia cronica.', '048')]);
+    assert.deepEqual(changing.map((fact) => [fact.values.code, fact.values.preparedCheck]), [['013', 'subject_conflict'], ['048', 'verified']]);
+    assert.equal(preparedFactEligible(only(changing, 1), codes), true);
+
+    const declared = one('Esenzioni del convivente:\n048 per patologia cronica', exemption('048 per patologia cronica', '048', { subject: 'familiare' }));
+    assert.equal(declared.values.preparedCheck, 'verified', 'dichiarato familiare: nessun conflitto');
+    assert.equal(preparedFactEligible(declared, codes), false);
+});
+
+test('WUL-888: a family heading at the bottom of a page qualifies a lab result or an exemption at the top of the next page', () => {
+    const paged = (pageOne: string, pageTwo: string, item: PreparedFactInput) => {
+        const body = `## Pagina 1\nReferto del 20/10/2026\n${pageOne}\n## Pagina 2\n${pageTwo}`;
+        const { units: pages } = splitDossierUnits(body, 2);
+        const fact = only(preparedDossierFacts({ source: source([item]), text: body, units: pages, documentDate: '2026-10-20', parserFacts: [], now })
+            .facts.filter((candidate) => candidate.origin === 'prepared' && candidate.values.preparedCheck !== 'summary'));
+        assert.equal(fact.evidence?.unit, 2);
+        assert.equal(fact.evidence?.excerpt, item.quote);
+        return fact;
+    };
+    const potassium = (extra: Record<string, string> = {}): PreparedFactInput =>
+        ({ kind: 'observation', quote: 'Potassio 4,1 mmol/L', values: { display: 'Potassio', value: '4,1', unit: 'mmol/L', ...extra } });
+    const exemption = (extra: Record<string, string> = {}): PreparedFactInput =>
+        ({ kind: 'exemption', quote: '048 per patologia cronica', values: { code: '048', ...extra } });
+    const codes = new Set(['048']);
+
+    const lab = paged('Anamnesi familiare:', 'Potassio 4,1 mmol/L', potassium());
+    assert.equal(lab.values.preparedCheck, 'subject_conflict');
+    assert.equal(preparedFactEligible(lab, new Set()), false);
+    const exempt = paged('Esenzioni del convivente:', '048 per patologia cronica', exemption());
+    assert.equal(exempt.values.preparedCheck, 'subject_conflict');
+    assert.equal(preparedFactEligible(exempt, codes), false);
+
+    const closedLab = paged('Anamnesi familiare: negativa.', 'Potassio 4,1 mmol/L', potassium());
+    assert.equal(closedLab.values.preparedCheck, 'verified');
+    assert.equal(preparedFactEligible(closedLab, new Set()), true);
+    const brokenExemption = paged('Esenzioni del convivente:', '\n048 per patologia cronica', exemption());
+    assert.equal(brokenExemption.values.preparedCheck, 'verified', 'una riga vuota in cima alla pagina chiude il titolo');
+    assert.equal(preparedFactEligible(brokenExemption, codes), true);
+
+    const declared = paged('Esenzioni del convivente:', '048 per patologia cronica', exemption({ subject: 'familiare' }));
+    assert.equal(declared.values.preparedCheck, 'verified', 'dichiarato familiare: nessun conflitto');
+    assert.equal(preparedFactEligible(declared, codes), false);
 });
