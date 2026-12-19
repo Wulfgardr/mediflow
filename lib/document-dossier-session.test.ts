@@ -2205,9 +2205,35 @@ test('WUL-1039: un errore tardivo non sostituisce una conferma già letta', asyn
     await started.promise;
     try { assert.equal((await x.apply()).outcomes[0]?.outcome, 'already_present'); }
     finally { resume.resolve(); }
-    await delayed;
+    const late = await delayed;
+    assert.equal(late.stopped, 'registry');
+    assert.deepEqual(late.outcomes.map(entry => entry.outcome), ['uncertain']);
     assert.deepEqual(x.record().applied.map(entry => entry.outcome), ['already_present']);
     assert.deepEqual(x.record().pendingWrites, []);
+});
+
+test('WUL-1039: una prenotazione esclusa dal giro lascia l’esito parziale', async () => {
+    const x = await interruptedDiagnosis();
+    const snapshot = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot ?? '');
+    snapshot.dossier.facts = snapshot.dossier.facts.map((f: DossierFact) => f.factId === x.factId ? { ...f, decision: 'rejected' } : f);
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes, []);
+    assert.equal(result.partial, true);
+    assert.equal(x.record().pendingWrites?.length, 1);
+    assert.deepEqual(x.patient.diagnoses, []);
+});
+
+test('WUL-1039: un errore dopo l’invio con una diagnosi discordante resta un conflitto', async () => {
+    const x = await diagnosisDocument('Confermata ICD-10 G62.9 neuropatia sensitiva distale');
+    const append = x.ports.appendPatientCode;
+    x.ports.appendPatientCode = async (id, version, code) => {
+        await append(id, version, 'diagnosis' in code ? { diagnosis: { ...code.diagnosis, description: 'polineuropatia diabetica' } } : code);
+        throw new Error('connection reset after commit');
+    };
+    await x.bulk();
+    const applied: DossierRecord['applied'] = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot ?? '').dossier.applied;
+    assert.deepEqual(applied.filter(entry => entry.target === 'patient_diagnoses').map(entry => entry.outcome), ['conflict']);
 });
 
 test('WUL-1039: se la scheda non è leggibile, una nuova scelta aspetta la verifica dell’invio', async () => {
