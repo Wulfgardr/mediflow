@@ -1,25 +1,9 @@
-import { isRecord } from '../../is-record';
+import { z } from 'zod';
 
-export interface DossierStepBounds {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-}
-
-export interface DossierStepContent {
-    readonly text: string;
-    readonly bounds: DossierStepBounds | null;
-}
-
-export interface DossierStep extends DossierStepContent {
-    readonly id: string;
-}
-
-export interface DossierUnpaginatedStep extends DossierStep {
-    readonly start: number;
-    readonly end: number;
-}
+export type DossierStepBounds = Readonly<z.output<typeof boundsSchema>>;
+export type DossierStep = Readonly<z.output<typeof stepSchema>>;
+export type DossierStepContent = Omit<DossierStep, 'id'>;
+export type DossierUnpaginatedStep = DossierStep & Readonly<{ start: number; end: number }>;
 
 export type DossierStepPage = Readonly<{
     page: number;
@@ -40,11 +24,11 @@ export const DOSSIER_MAP_MAX_PAGES = 500;
 export const DOSSIER_MAP_MAX_STEPS = 4_000;
 export const DOSSIER_MAP_MAX_CONTENT_BYTES = 512 * 1024;
 
+const boundsSchema = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative(), width: z.number().positive(), height: z.number().positive() })
+    .refine(({ x, y, width, height }) => x + width <= 1 && y + height <= 1);
+
 export function readDossierStepBounds(value: unknown): value is DossierStepBounds {
-    if (!isRecord(value)) return false;
-    const { x, y, width, height } = value;
-    return typeof x === 'number' && typeof y === 'number' && typeof width === 'number' && typeof height === 'number'
-        && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1 && y + height <= 1;
+    return boundsSchema.safeParse(value).success;
 }
 
 const SHA256 = /^[a-f0-9]{64}$/u;
@@ -65,70 +49,63 @@ export function dossierPagedMap(sourceSha256: string, pages: readonly DossierSte
     return { schemaVersion: 1, sourceSha256, kind: 'paged', pages, ...(coverage ? { coverage } : {}) };
 }
 
-export function readDossierStepMap(value: unknown, sourceSha256?: string): DossierStepMap | undefined {
-    if (!isRecord(value) || value.schemaVersion !== 1 || typeof value.sourceSha256 !== 'string'
-        || !SHA256.test(value.sourceSha256)
-        || (sourceSha256 !== undefined && value.sourceSha256 !== sourceSha256)) return undefined;
-    const digest = value.sourceSha256;
-    const identity = { schemaVersion: 1 as const, sourceSha256: digest };
-    if (value.kind === 'unavailable' && (value.reason === 'resource_limit' || value.reason === 'unreadable')) {
-        return { ...identity, kind: value.kind, reason: value.reason };
-    }
+const digestSchema = z.string().regex(SHA256);
+const coverage = z.literal('partial').optional();
+const base = { schemaVersion: z.literal(1), sourceSha256: digestSchema };
+const stepsSchema = z.custom<unknown[]>(Array.isArray).refine(steps => steps.length <= DOSSIER_MAP_MAX_STEPS);
+const pagesSchema = z.custom<unknown[]>(Array.isArray).refine(pages => pages.length > 0 && pages.length <= DOSSIER_MAP_MAX_PAGES);
+const mapSchema = z.discriminatedUnion('kind', [
+    z.object({ ...base, kind: z.literal('unavailable'), reason: z.enum(['resource_limit', 'unreadable']) }),
+    z.object({ ...base, kind: z.literal('unpaginated'), steps: stepsSchema }),
+    z.object({ ...base, kind: z.literal('paged'), coverage, pages: pagesSchema }),
+]);
+const pageSchema = z.object({ page: z.int(), coverage, status: z.enum(['located', 'unlocated', 'unreadable']), steps: stepsSchema });
+const stepSchema = z.object({ id: z.string(), text: z.string().max(DOSSIER_MAP_MAX_CONTENT_BYTES), bounds: boundsSchema.nullable() });
+const positionedSchema = stepSchema.extend({ start: z.int().nonnegative(), end: z.int().max(DOSSIER_MAP_MAX_CONTENT_BYTES), bounds: z.null() });
 
-    let totalSteps = 0;
-    let textBytes = 0;
+export function readDossierStepMap(value: unknown, sourceSha256?: string): DossierStepMap | undefined {
+    const parsed = mapSchema.safeParse(value).data;
+    if (!parsed || (sourceSha256 !== undefined && parsed.sourceSha256 !== sourceSha256)) return undefined;
+    if (parsed.kind === 'unavailable') return parsed;
+    const digest = parsed.sourceSha256;
     const encoder = new TextEncoder();
-    const readSteps = (raw: unknown, page: number | null): DossierStep[] | undefined => {
-        if (!Array.isArray(raw) || (totalSteps += raw.length) > DOSSIER_MAP_MAX_STEPS) return undefined;
-        const steps: DossierStep[] = [];
-        let variant: string | null | undefined;
-        for (const [index, item] of raw.entries()) {
-            if (!isRecord(item) || typeof item.id !== 'string' || typeof item.text !== 'string'
-                || item.text.length > DOSSIER_MAP_MAX_CONTENT_BYTES
-                || (textBytes += encoder.encode(item.text).byteLength) > DOSSIER_MAP_MAX_CONTENT_BYTES || !item.text.trim()
-                || (item.bounds !== null && (!readDossierStepBounds(item.bounds) || page === null))) return undefined;
-            const id = dossierStepId(digest, page, index + 1);
-            const ocrPrefix = `${id}:ocr:`;
-            const stepVariant = item.id === id ? null : item.id.startsWith(ocrPrefix) ? item.id.slice(ocrPrefix.length) : '';
-            if (stepVariant !== null && (page === null || !SHA256.test(stepVariant))) return undefined;
-            if (variant !== undefined && stepVariant !== variant) return undefined;
-            variant = stepVariant;
-            const { bounds } = item;
-            steps.push({ id: item.id, text: item.text,
-                bounds: bounds && { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } });
-        }
-        return steps;
-    };
-    if (value.kind === 'unpaginated') {
-        const steps = readSteps(value.steps, null);
-        if (!steps?.length) return undefined;
-        const positioned: DossierUnpaginatedStep[] = [];
-        let previousEnd = 0;
-        for (const [index, raw] of (value.steps as unknown[]).entries()) {
-            const step = steps[index];
-            if (!isRecord(raw) || typeof raw.start !== 'number' || typeof raw.end !== 'number'
-                || !Number.isSafeInteger(raw.start) || !Number.isSafeInteger(raw.end)
-                || raw.start < previousEnd || raw.end !== raw.start + step.text.length
-                || raw.end > DOSSIER_MAP_MAX_CONTENT_BYTES) return undefined;
-            positioned.push({ ...step, start: raw.start, end: raw.end });
-            previousEnd = raw.end;
-        }
-        return { ...identity, kind: value.kind, steps: positioned };
+    let textBytes = 0;
+    function validText(text: string) {
+        textBytes += encoder.encode(text).byteLength;
+        return textBytes <= DOSSIER_MAP_MAX_CONTENT_BYTES && Boolean(text.trim());
     }
-    if (value.kind !== 'paged' || !Array.isArray(value.pages)
-        || (value.coverage !== undefined && value.coverage !== 'partial')
-        || value.pages.length < 1 || value.pages.length > DOSSIER_MAP_MAX_PAGES) return undefined;
+    if (parsed.kind === 'unpaginated') {
+        if (!parsed.steps.length) return undefined;
+        const steps: DossierUnpaginatedStep[] = [];
+        let previousEnd = 0;
+        for (const raw of parsed.steps) {
+            const step = positionedSchema.safeParse(raw).data;
+            if (!step || step.id !== dossierStepId(digest, null, steps.length + 1) || !validText(step.text)
+                || step.start < previousEnd || step.end !== step.start + step.text.length) return undefined;
+            steps.push(step);
+            previousEnd = step.end;
+        }
+        return { ...parsed, steps };
+    }
+    let totalSteps = 0;
     const pages: DossierStepPage[] = [];
-    for (const [index, item] of value.pages.entries()) {
-        const page = index + 1;
-        if (!isRecord(item) || item.page !== page || (item.coverage !== undefined && item.coverage !== 'partial')) return undefined;
-        const steps = readSteps(item.steps, page);
-        if (!steps) return undefined;
-        const status = dossierStepPageStatus(steps);
-        if (item.status !== status) return undefined;
-        pages.push({ page, status, steps, ...(item.coverage === 'partial' ? { coverage: item.coverage } : {}) });
+    for (const raw of parsed.pages) {
+        const item = pageSchema.safeParse(raw).data;
+        if (!item || item.page !== pages.length + 1 || (totalSteps += item.steps.length) > DOSSIER_MAP_MAX_STEPS) return undefined;
+        const steps: DossierStep[] = [];
+        let variant = '';
+        for (const input of item.steps) {
+            const step = stepSchema.safeParse(input).data;
+            if (!step || !validText(step.text)) return undefined;
+            const id = dossierStepId(digest, item.page, steps.length + 1);
+            if (!steps.length) variant = step.id.match(/:ocr:[a-f0-9]{64}$/u)?.[0] ?? '';
+            if (step.id !== id + variant) return undefined;
+            steps.push(step);
+        }
+        if (item.status !== dossierStepPageStatus(steps)) return undefined;
+        pages.push({ page: item.page, status: item.status, steps, ...(item.coverage ? { coverage: item.coverage } : {}) });
     }
     const map = dossierPagedMap(digest, pages);
-    if (value.coverage === 'partial' && map.coverage !== 'partial') return undefined;
+    if (parsed.coverage && !map.coverage) return undefined;
     return map;
 }

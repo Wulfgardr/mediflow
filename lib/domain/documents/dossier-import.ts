@@ -56,7 +56,7 @@ const TEXT_EXTENSIONS = new Set(['txt', 'md', 'csv', 'html', 'htm', 'xml', 'json
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'tif', 'tiff', 'heic', 'heif', 'bmp', 'gif', 'webp']);
 const ARCHIVE_EXTENSIONS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz']);
 const EMAIL_EXTENSIONS = new Set(['eml', 'msg']);
-const MEDIA_TYPES: Record<string, string> = {
+export const MEDIA_TYPES: Record<string, string> = {
     pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', tif: 'image/tiff', tiff: 'image/tiff',
     heic: 'image/heic', heif: 'image/heif', bmp: 'image/bmp', gif: 'image/gif', webp: 'image/webp',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -466,140 +466,66 @@ export function evaluateDossierGroupIdentity(
             && !excludedProfessionalCode(code) && code.role !== 'secondary_cf'
             && normalizedCode(code.value) !== physicianCode
         ));
-        const patientCodes = [...new Set(active
-            .filter((code) => code.role === 'patient_cf')
-            .map((code) => normalizedCode(code.value)))].sort();
-        const patientSet = new Set(patientCodes);
-        const uncertainCodes = [...new Set(active
-            .filter((code) => code.role !== 'patient_cf' && !confirmed.has(normalizedCode(code.value)) && !patientSet.has(normalizedCode(code.value)))
-            .map((code) => normalizedCode(code.value)))].sort();
-        const hasUnattributed = active.some((code) => code.role !== 'patient_cf' && !confirmed.has(normalizedCode(code.value)));
-        return { document, index, patientCodes, uncertainCodes, hasUnattributed };
+        const patientCodes = new Set<string>();
+        const uncertain = new Set<string>();
+        for (const { role, value } of active) {
+            const code = normalizedCode(value);
+            if (role === 'patient_cf') patientCodes.add(code);
+            else if (!confirmed.has(code)) uncertain.add(code);
+        }
+        const uncertainCodes = [...uncertain].filter(code => !patientCodes.has(code)).sort();
+        return { document, index, patientCodes, uncertainCodes, hasUnattributed: uncertain.size > 0 };
     });
-    const explicitPatientCodes = [...new Set(analyzed.flatMap((entry) => entry.patientCodes))].sort();
-    const patientCodes = [...new Set(analyzed.flatMap((entry) => [...entry.patientCodes, ...entry.uncertainCodes]))].sort();
-    const unattributed = analyzed.some((entry) => entry.hasUnattributed);
-    const linked = linkedPatientId ? patients.find((patient) => patient.id === linkedPatientId) : undefined;
+    const explicit = new Set(analyzed.flatMap(entry => [...entry.patientCodes]));
+    const codes = [...new Set([...explicit, ...analyzed.flatMap(entry => entry.uncertainCodes)])].sort();
+    const unattributed = analyzed.some(entry => entry.hasUnattributed);
+    const linked = patients.find(patient => patient.id === linkedPatientId && linkedPatientId);
+    const base = { confirmationRequired: true, documentPatientCodes: codes, candidatePatientIds: [] };
     if (physicianCode && linked && normalizedCode(linked.taxCode) === physicianCode) {
-        return { status: 'discordant', blocking: true, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: [],
+        return { ...base, status: 'discordant', blocking: true,
             message: 'La scheda scelta ha il codice fiscale del medico. Scegli la scheda del paziente.' };
     }
-    const holders = (code: string) => patients.filter((patient) => normalizedCode(patient.taxCode) === code).map((patient) => patient.id);
-
-    if (explicitPatientCodes.length > 1) {
-        return { status: 'mixed', blocking: true, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: [],
-            message: 'I documenti contengono più codici fiscali distinti, inclusi quelli di attribuzione incerta. Controlla a chi si riferiscono ed escludi le fonti discordanti prima di procedere.' };
+    if (!codes.length) {
+        const foreign = linked && documents.some(({ patientNames }) => patientNames?.length && !patientNames.some(name => nameMatches(name, linked)));
+        if (linked?.lastName && linked.firstName && foreign) return { ...base, status: 'discordant_name', blocking: true,
+            message: 'Il paziente nominato nei documenti non corrisponde alla scheda scelta e manca il codice fiscale. Nessuna fonte verrà salvata su questa scheda.' };
+        return { ...base, status: 'no_document_cf', blocking: false, candidatePatientIds: linked ? [linked.id] : [],
+            message: linked ? 'Nessun codice fiscale paziente leggibile: verifica i documenti e conferma il collegamento.'
+                : 'Nessun codice fiscale paziente leggibile: scegli la scheda dopo aver controllato i documenti.' };
     }
-
-    if (explicitPatientCodes.length === 1) {
-        const [groupCode] = explicitPatientCodes;
-        const uncertainDocuments: DossierUncertainDocument[] = [];
-        let coherentCount = 0;
-        for (const entry of analyzed) {
-            const foreignUncertain = entry.uncertainCodes.filter((code) => code !== groupCode);
-            if (foreignUncertain.length > 0) {
-                uncertainDocuments.push({
-                    index: entry.index,
-                    ...(entry.document.key ? { key: entry.document.key } : {}),
-                    ...(entry.document.fileName ? { fileName: entry.document.fileName } : {}),
-                    codes: foreignUncertain,
-                    message: `Codice fiscale di ruolo incerto (${foreignUncertain.join(', ')}): conferma che appartiene a questa scheda o escludi il documento.`,
-                });
-            } else if (entry.patientCodes.includes(groupCode)) {
-                coherentCount += 1;
-            }
-        }
-        if (linked && normalizedCode(linked.taxCode) !== groupCode) {
-            return { status: 'discordant', blocking: true, confirmationRequired: true, documentPatientCodes: [groupCode], candidatePatientIds: holders(groupCode),
-                message: 'Il codice fiscale nei documenti non corrisponde alla scheda scelta. Nessuna fonte verrà salvata su questa scheda.' };
-        }
-        if (uncertainDocuments.length > 0 && coherentCount === 0) {
-            if (!physicianCode && patientCodes.length === 2 && unattributed) {
-                return {
-                    status: 'mixed', blocking: true, confirmationRequired: true, missingPhysicianTaxCode: true,
-                    documentPatientCodes: patientCodes, candidatePatientIds: [], uncertainDocuments,
-                    message: 'Manca il tuo codice fiscale nel Profilo: inseriscilo per escludere il prescrittore e ripeti la lettura.',
-                };
-            }
-            return { status: 'mixed', blocking: true, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: [], uncertainDocuments,
-                message: 'I documenti contengono più codici fiscali distinti, inclusi quelli di attribuzione incerta. Controlla a chi si riferiscono ed escludi le fonti discordanti prima di procedere.' };
-        }
-        const uncertainField = uncertainDocuments.length > 0 ? { uncertainDocuments } : {};
-        const uncertainNote = uncertainDocuments.length === 1
-            ? ' 1 documento ha un codice fiscale di ruolo incerto: confermalo o escludilo prima di salvarlo.'
-            : uncertainDocuments.length > 1
-                ? ` ${uncertainDocuments.length} documenti hanno codici fiscali di ruolo incerto: confermali o escludili prima di salvarli.`
-                : '';
-        if (linked) {
-            return {
-                status: 'matched', blocking: false, confirmationRequired: true, documentPatientCodes: [groupCode], candidatePatientIds: [linked.id],
-                ...uncertainField,
-                message: uncertainDocuments.length > 0
-                    ? `Il codice fiscale nei documenti coerenti coincide con la scheda scelta.${uncertainNote}`
-                    : unattributed
-                        ? 'Il codice fiscale letto coincide con la scheda scelta, ma la sua attribuzione nel documento è incerta. Verifica a chi si riferisce prima di confermare.'
-                        : 'Il codice fiscale nei documenti coincide con la scheda scelta. Conferma comunque il collegamento.',
-            };
-        }
-        const owners = holders(groupCode);
-        if (owners.length === 0) {
-            return { status: 'unmatched_cf', blocking: false, confirmationRequired: true, documentPatientCodes: [groupCode], candidatePatientIds: [], ...uncertainField,
-                message: `Nessuna scheda con questo codice fiscale: crea una nuova scheda o scegline una esistente.${uncertainNote}` };
-        }
-        if (owners.length > 1) {
-            return { status: 'ambiguous_cf', blocking: false, confirmationRequired: true, documentPatientCodes: [groupCode], candidatePatientIds: owners, ...uncertainField,
-                message: `Più schede hanno lo stesso codice fiscale: scegli quella corretta.${uncertainNote}` };
-        }
-        return { status: 'suggested', blocking: false, confirmationRequired: true, documentPatientCodes: [groupCode], candidatePatientIds: owners, ...uncertainField,
-            message: `Una scheda ha lo stesso codice fiscale. Il codice non prova l’identità: conferma il collegamento.${uncertainNote}` };
+    const code = [...explicit][0] ?? codes[0]!;
+    const owners = patients.filter(patient => normalizedCode(patient.taxCode) === code).map(patient => patient.id);
+    const target = { ...base, documentPatientCodes: [code], candidatePatientIds: owners };
+    const single = explicit.size === 1 || codes.length === 1;
+    if (single && linked && normalizedCode(linked.taxCode) !== code) return { ...target, status: 'discordant', blocking: true,
+        message: 'Il codice fiscale nei documenti non corrisponde alla scheda scelta. Nessuna fonte verrà salvata su questa scheda.' };
+    const uncertainDocuments: DossierUncertainDocument[] = [];
+    let coherent = false;
+    if (explicit.size === 1) for (const { document, index, patientCodes, uncertainCodes } of analyzed) {
+        const other = uncertainCodes.filter(value => value !== code);
+        if (other.length) uncertainDocuments.push({ index, ...(document.key ? { key: document.key } : {}),
+            ...(document.fileName ? { fileName: document.fileName } : {}), codes: other,
+            message: `Codice fiscale di ruolo incerto (${other.join(', ')}): conferma che appartiene a questa scheda o escludi il documento.` });
+        else if (patientCodes.has(code)) coherent = true;
     }
-
-    if (patientCodes.length > 1) {
-        if (!physicianCode && patientCodes.length === 2 && unattributed) {
-            return {
-                status: 'mixed', blocking: true, confirmationRequired: true, missingPhysicianTaxCode: true,
-                documentPatientCodes: patientCodes, candidatePatientIds: [],
-                message: 'Manca il tuo codice fiscale nel Profilo: inseriscilo per escludere il prescrittore e ripeti la lettura.',
-            };
-        }
-        return { status: 'mixed', blocking: true, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: [],
-            message: 'I documenti contengono più codici fiscali distinti, inclusi quelli di attribuzione incerta. Controlla a chi si riferiscono ed escludi le fonti discordanti prima di procedere.' };
+    const n = uncertainDocuments.length;
+    const uncertain = n ? { uncertainDocuments } : {};
+    if (!single || (n && !coherent)) {
+        const mixed = { ...base, ...uncertain, status: 'mixed' as const, blocking: true };
+        if (!physicianCode && codes.length === 2 && unattributed && explicit.size < 2) return { ...mixed, missingPhysicianTaxCode: true,
+            message: 'Manca il tuo codice fiscale nel Profilo: inseriscilo per escludere il prescrittore e ripeti la lettura.' };
+        return { ...mixed, message: 'I documenti contengono più codici fiscali distinti, inclusi quelli di attribuzione incerta. Controlla a chi si riferiscono ed escludi le fonti discordanti prima di procedere.' };
     }
-    const [code] = patientCodes;
-    if (linked) {
-        if (code && normalizedCode(linked.taxCode) !== code) {
-            return { status: 'discordant', blocking: true, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: holders(code),
-                message: 'Il codice fiscale nei documenti non corrisponde alla scheda scelta. Nessuna fonte verrà salvata su questa scheda.' };
-        }
-        if (code) {
-            return { status: 'matched', blocking: false, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: [linked.id],
-                message: unattributed ? 'Il codice fiscale letto coincide con la scheda scelta, ma la sua attribuzione nel documento è incerta. Verifica a chi si riferisce prima di confermare.'
-                    : 'Il codice fiscale nei documenti coincide con la scheda scelta. Conferma comunque il collegamento.' };
-        }
-        const foreign = documents.some((document) => (document.patientNames?.length ?? 0) > 0
-            && !document.patientNames!.some((name) => nameMatches(name, linked)));
-        if (linked.lastName && linked.firstName && foreign) {
-            return { status: 'discordant_name', blocking: true, confirmationRequired: true, documentPatientCodes: [], candidatePatientIds: [],
-                message: 'Il paziente nominato nei documenti non corrisponde alla scheda scelta e manca il codice fiscale. Nessuna fonte verrà salvata su questa scheda.' };
-        }
-        return { status: 'no_document_cf', blocking: false, confirmationRequired: true, documentPatientCodes: [], candidatePatientIds: [linked.id],
-            message: 'Nessun codice fiscale paziente leggibile: verifica i documenti e conferma il collegamento.' };
-    }
-    if (!code) {
-        return { status: 'no_document_cf', blocking: false, confirmationRequired: true, documentPatientCodes: [], candidatePatientIds: [],
-            message: 'Nessun codice fiscale paziente leggibile: scegli la scheda dopo aver controllato i documenti.' };
-    }
-    const owners = holders(code);
-    if (owners.length === 0) {
-        return { status: 'unmatched_cf', blocking: false, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: [],
-            message: 'Nessuna scheda con questo codice fiscale: crea una nuova scheda o scegline una esistente.' };
-    }
-    if (owners.length > 1) {
-        return { status: 'ambiguous_cf', blocking: false, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: owners,
-            message: 'Più schede hanno lo stesso codice fiscale: scegli quella corretta.' };
-    }
-    return { status: 'suggested', blocking: false, confirmationRequired: true, documentPatientCodes: patientCodes, candidatePatientIds: owners,
-        message: 'Una scheda ha lo stesso codice fiscale. Il codice non prova l’identità: conferma il collegamento.' };
+    const note = n === 1 ? ' 1 documento ha un codice fiscale di ruolo incerto: confermalo o escludilo prima di salvarlo.'
+        : n ? ` ${n} documenti hanno codici fiscali di ruolo incerto: confermali o escludili prima di salvarli.` : '';
+    const result = { ...target, ...uncertain, blocking: false };
+    if (linked) return { ...result, status: 'matched', candidatePatientIds: [linked.id],
+        message: n ? `Il codice fiscale nei documenti coerenti coincide con la scheda scelta.${note}`
+            : unattributed ? 'Il codice fiscale letto coincide con la scheda scelta, ma la sua attribuzione nel documento è incerta. Verifica a chi si riferisce prima di confermare.'
+                : 'Il codice fiscale nei documenti coincide con la scheda scelta. Conferma comunque il collegamento.' };
+    if (!owners.length) return { ...result, status: 'unmatched_cf', message: 'Nessuna scheda con questo codice fiscale: crea una nuova scheda o scegline una esistente.' + note };
+    if (owners.length > 1) return { ...result, status: 'ambiguous_cf', message: 'Più schede hanno lo stesso codice fiscale: scegli quella corretta.' + note };
+    return { ...result, status: 'suggested', message: 'Una scheda ha lo stesso codice fiscale. Il codice non prova l’identità: conferma il collegamento.' + note };
 }
 
 export type DossierFactKind =
