@@ -2,12 +2,13 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
-import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import {
     servicePrescriptionCreateSchema,
     servicePrescriptionItemCreateSchema,
     servicePrescriptionItemUpdateSchema,
+    SERVICE_PRESCRIPTION_SET_MAX_ENTRIES,
     servicePrescriptionSetCreateSchema,
     servicePrescriptionUpdateSchema,
     type ServicePrescriptionCreatePayload,
@@ -615,7 +616,7 @@ export function createHostServicePrescriptionItemInTransaction(tx: ServicePrescr
 }
 
 export type ServicePrescriptionSetReceipt = {
-    entries: Array<{ prescriptionId: string; itemId: string }>;
+    entries: Array<{ prescriptionId: string; itemIds: string[] }>;
     replayed: boolean;
 };
 
@@ -627,11 +628,10 @@ export type ServicePrescriptionSetResponse =
 
 type ServicePrescriptionSetEntry = {
     prescriptionId: string;
-    itemId: string;
+    itemIds: string[];
     patientId: string;
-    serviceCode: string | null;
     prescription: Record<string, unknown>;
-    item: Record<string, unknown>;
+    items: Record<string, unknown>[];
 };
 
 class ServicePrescriptionSetRefused extends Error {
@@ -645,43 +645,53 @@ function refusedUnlessCreated(result: MutationResponse): void {
 function readServicePrescriptionSetEntries(rawBody: Record<string, unknown>): ServicePrescriptionSetEntry[] | null {
     const parsed = servicePrescriptionSetCreateSchema.safeParse(rawBody);
     if (!parsed.success) return null;
-    const entries = parsed.data.entries.map(({ prescription, item }) => ({
-        prescriptionId: optionalPrescriptionText(prescription.id) ?? '',
-        itemId: optionalPrescriptionText(item.id) ?? '',
-        patientId: optionalPrescriptionText(prescription.patientId) ?? '',
-        serviceCode: optionalPrescriptionText(prescription.serviceCode) ?? null,
-        prescription,
-        item,
-    }));
-    const ids = entries.flatMap(entry => [entry.prescriptionId, entry.itemId]);
-    const patientId = entries[0].patientId;
-    const coherent = entries.every(entry => entry.prescriptionId && entry.itemId && entry.patientId === patientId
-        && optionalPrescriptionText(entry.item.prescriptionId) === entry.prescriptionId);
-    return coherent && patientId && new Set(ids).size === ids.length ? entries : null;
+    const entries = parsed.data.entries.map(({ prescription, ...entry }): ServicePrescriptionSetEntry => {
+        const items = 'item' in entry ? [entry.item] : entry.items;
+        return { prescriptionId: optionalPrescriptionText(prescription.id) ?? '', itemIds: items.map(item => optionalPrescriptionText(item.id) ?? ''),
+            patientId: optionalPrescriptionText(prescription.patientId) ?? '', prescription, items };
+    });
+    const ids = entries.flatMap(entry => [entry.prescriptionId, ...entry.itemIds]);
+    const patientId = entries[0]?.patientId;
+    const coherent = entries.every(entry => entry.prescriptionId && entry.patientId === patientId
+        && entry.items.every((item, index) => entry.itemIds[index] && optionalPrescriptionText(item.prescriptionId) === entry.prescriptionId
+            && (item.patientId === undefined || item.patientId === entry.patientId)));
+    const withinLimit = ids.length - entries.length <= SERVICE_PRESCRIPTION_SET_MAX_ENTRIES;
+    return coherent && withinLimit && patientId && new Set(ids).size === ids.length ? entries : null;
+}
+
+function storedAsSent(row: Record<string, unknown> | undefined, normalized: { ok: true; values: Record<string, unknown> } | { ok: false } | null): boolean {
+    return Boolean(row && normalized?.ok && samePrescriptionCreate(row, normalized.values));
 }
 
 function servicePrescriptionSetState(tx: ServicePrescriptionWriteTx, entries: ServicePrescriptionSetEntry[]): 'absent' | 'committed' | 'conflict' {
-    const parents = tx.select({ id: servicePrescriptions.id, patientId: servicePrescriptions.patientId, serviceCode: servicePrescriptions.serviceCode })
-        .from(servicePrescriptions).where(inArray(servicePrescriptions.id, entries.map(entry => entry.prescriptionId))).all();
-    const items = tx.select({ id: servicePrescriptionItems.id, prescriptionId: servicePrescriptionItems.prescriptionId })
-        .from(servicePrescriptionItems).where(inArray(servicePrescriptionItems.id, entries.map(entry => entry.itemId))).all();
+    const prescriptionIds = entries.map(entry => entry.prescriptionId);
+    const itemIds = entries.flatMap(entry => entry.itemIds);
+    const parents = tx.select().from(servicePrescriptions).where(inArray(servicePrescriptions.id, prescriptionIds)).all();
+    const items = tx.select().from(servicePrescriptionItems)
+        .where(or(inArray(servicePrescriptionItems.id, itemIds), inArray(servicePrescriptionItems.prescriptionId, prescriptionIds))).all();
     if (parents.length === 0 && items.length === 0) return 'absent';
-    const committed = parents.length === entries.length && items.length === entries.length && entries.every(entry =>
-        parents.some(parent => parent.id === entry.prescriptionId && parent.patientId === entry.patientId && (parent.serviceCode ?? null) === entry.serviceCode)
-        && items.some(item => item.id === entry.itemId && item.prescriptionId === entry.prescriptionId));
+    const committed = parents.length === entries.length && items.length === itemIds.length && entries.every(entry => {
+        const parent = servicePrescriptionCreateSchema.safeParse(entry.prescription);
+        return storedAsSent(parents.find(row => row.id === entry.prescriptionId), parent.success ? normalizeServicePrescriptionCreate(parent.data) : null)
+            && entry.items.every((item, index) => {
+                const child = servicePrescriptionItemCreateSchema.safeParse(item);
+                return storedAsSent(items.find(row => row.id === entry.itemIds[index]),
+                    child.success ? normalizeServicePrescriptionItemCreate(child.data, { patientId: entry.patientId }) : null);
+            });
+    });
     return committed ? 'committed' : 'conflict';
 }
 
-/** Creates every prescription of one gesture with its item in one transaction; resending the same ids returns the receipt. */
+/** Creates every prescription of one gesture with all its items in one transaction; resending the same ids returns the receipt. */
 export async function createHostServicePrescriptionSet(context: HostContext, rawBody: Record<string, unknown>): Promise<ServicePrescriptionSetResponse> {
     const entries = readServicePrescriptionSetEntries(rawBody);
     if (!entries) return badRequest('Payload non valido') as MutationRefusal;
     for (const entry of entries) {
         const refused = rejectLockedFieldWrite('service_prescriptions', entry.prescription)
-            ?? rejectLockedFieldWrite('service_prescription_items', entry.item);
+            ?? entry.items.map(item => rejectLockedFieldWrite('service_prescription_items', item)).find(Boolean);
         if (refused) return refused;
     }
-    const receipt = entries.map(({ prescriptionId, itemId }) => ({ prescriptionId, itemId }));
+    const receipt = entries.map(({ prescriptionId, itemIds }) => ({ prescriptionId, itemIds }));
     try {
         return dbServer.transaction((tx): ServicePrescriptionSetResponse => {
             const state = servicePrescriptionSetState(tx, entries);
@@ -689,7 +699,7 @@ export async function createHostServicePrescriptionSet(context: HostContext, raw
             if (state === 'conflict') return { status: 409, value: { error: 'Prescription ID already exists' } };
             for (const entry of entries) {
                 refusedUnlessCreated(createHostServicePrescriptionInTransaction(tx, context, entry.prescription));
-                refusedUnlessCreated(createHostServicePrescriptionItemInTransaction(tx, context, entry.item));
+                entry.items.forEach(item => refusedUnlessCreated(createHostServicePrescriptionItemInTransaction(tx, context, item)));
             }
             return { status: 201, value: { entries: receipt, replayed: false } };
         }, { behavior: 'immediate' });
