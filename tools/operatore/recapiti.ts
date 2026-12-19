@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { Patient, Therapy } from '@/lib/db';
-import { contesto, identita, trovaPersona } from './anagrafica';
+import { documentiRichiesti, contesto, identita, trovaPersona, impronta, leggiRichiesta } from './anagrafica';
 
-const impronta = z.string().regex(/^[a-f0-9]{64}$/u);
 const testo = z.string().trim().min(1).max(250).regex(/^[^|\p{C}]+$/u);
 const fonte = identita.safeExtend({ sha256: impronta, conferma: impronta.optional() });
 const contatti = fonte.safeExtend({ telefono: z.string().regex(/^\+?\d{5,15}$/u), indirizzo: testo, caregiver: testo });
@@ -20,11 +19,7 @@ type Richiesta = z.output<typeof contatti | typeof clinica>;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function leggiConfronto(input: unknown, conCredenziali: boolean, comando: string) {
-    const schema = comando === 'recapiti' ? contatti : clinica;
-    const risultato = conCredenziali ? z.strictObject({ segreto: z.string().min(1).max(256), paziente: schema }).safeParse(input)
-        : schema.transform(paziente => ({ paziente, segreto: undefined })).safeParse(input);
-    if (!risultato.success) throw new Error('Controlla identità, dati richiesti, fonte e conferma.');
-    return risultato.data;
+    return leggiRichiesta(comando === 'recapiti' ? contatti : clinica, input, conCredenziali);
 }
 
 export function riscontroTesto(frase: string, { indirizzo, telefono, caregiver }: Pick<z.output<typeof contatti>, 'indirizzo' | 'telefono' | 'caregiver'>) {
@@ -156,7 +151,9 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
     return { patch, campi, prova, terapia, snapshot };
 }
 
-export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) {
+function richiestaDocumenti(p: Richiesta | z.output<typeof documentiRichiesti>): p is z.output<typeof documentiRichiesti> { return Array.isArray(p.sha256); }
+
+export async function riconcilia(p: Richiesta | z.output<typeof documentiRichiesti>, fissaSede: (id: string) => void) {
     const { db, ApiConflictError, ApiWriteRejectedError } = await import('@/lib/db');
     const signal = db.getSessionReadSignal();
     const sede = (await contesto(signal)).ambulatoryId;
@@ -170,6 +167,13 @@ export async function riconcilia(p: Richiesta, fissaSede: (id: string) => void) 
     const r = await leggi();
     const blocco = { esito: 'da verificare' };
     if (!r || !r.version || r.birthDatePrecision !== 'exact') return blocco;
+    if (richiestaDocumenti(p)) {
+        const { createDossierPorts } = await import('@/lib/document-dossier-ports');
+        const documenti = await (await import('./documenti')).documenti(createDossierPorts(), r.id, p.sha256, signal);
+        const dopo = await leggi();
+        if (!dopo || dopo.id !== r.id || dopo.version !== r.version || (await contesto(signal)).ambulatoryId !== sede) return blocco;
+        return { esito: 'documenti', documenti };
+    }
     const previsto = await piano(p, r, signal);
     if (!previsto || (await contesto(signal)).ambulatoryId !== sede) return blocco;
     const riletta = await leggi();
