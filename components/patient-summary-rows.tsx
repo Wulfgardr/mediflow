@@ -36,7 +36,7 @@ export function summarySourceAnchor(source: SummarySource): string | null {
 
 export function summarySourceLabel(source: SummarySource): string {
     if (source.kind === 'document') return source.page !== null ? `Documento, pagina ${source.page}` : 'Documento';
-    if (source.kind === 'record' && source.table === 'entries') return 'Diario';
+    if (source.kind === 'record' && source.table === 'entries') return source.assessmentLabel ?? 'Diario';
     return 'Scheda';
 }
 

@@ -3,6 +3,8 @@
 import Foundation
 
 public struct ClinicalDiagnosis: Equatable, Sendable {
+    public let id: String?
+    public let sourceEntryId: String?
     public let code: String
     public let description: String
     public let system: String?
@@ -15,7 +17,9 @@ public struct ClinicalDiagnosis: Equatable, Sendable {
     public let reference: HomeBaseJSONValue?
 
     public init(code: String, description: String, system: String?, date: String? = nil,
-                canonicalUri: String? = nil, reference: HomeBaseJSONValue? = nil) {
+                canonicalUri: String? = nil, reference: HomeBaseJSONValue? = nil, id: String? = nil, sourceEntryId: String? = nil) {
+        self.id = id
+        self.sourceEntryId = sourceEntryId
         self.code = code
         self.description = description
         self.system = system
@@ -63,6 +67,8 @@ extension StructuredFieldRead: Equatable where Value: Equatable {}
 
 public enum DiagnosesCodec {
     private struct Entry: Codable {
+        let id: String?
+        let sourceEntryId: String?
         let code: String?
         let description: String?
         let system: String?
@@ -93,7 +99,7 @@ public enum DiagnosesCodec {
             return ClinicalDiagnosis(
                 code: code, description: description,
                 system: entry.system?.trimmedOrNil, date: entry.date?.trimmedOrNil,
-                canonicalUri: entry.canonicalUri, reference: entry.reference
+                canonicalUri: entry.canonicalUri, reference: entry.reference, id: entry.id, sourceEntryId: entry.sourceEntryId
             )
         }
     }
@@ -106,7 +112,7 @@ public enum DiagnosesCodec {
         guard !cleaned.isEmpty else { return nil }
         let entries = cleaned.map { diagnosis in
             Entry(
-                code: diagnosis.code,
+                id: diagnosis.id, sourceEntryId: diagnosis.sourceEntryId, code: diagnosis.code,
                 description: diagnosis.description,
                 system: diagnosis.system ?? "",
                 date: diagnosis.date ?? defaultDate,

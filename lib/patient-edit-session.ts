@@ -6,7 +6,7 @@ type DateInput = Date | string;
 type CheckupStatus = 'pending' | 'completed' | 'cancelled';
 type CheckupSource = 'manual' | 'ai_suggestion';
 
-type DiagnosisInput = { code: string; description: string; system: string; date?: DateInput | null;
+type DiagnosisInput = { id?: string; code: string; description: string; system: string; date?: DateInput | null;
     canonicalUri?: string | null; reference?: WhoReference | null };
 export type CheckupFormInput = {
     id?: string;
@@ -61,6 +61,7 @@ function referenceFormValue(reference: WhoReference): WhoReference {
 
 function diagnosisFormValue(diagnosis: DiagnosisInput) {
     return {
+        ...(diagnosis.id ? { id: diagnosis.id } : {}),
         code: diagnosis.code,
         description: diagnosis.description,
         system: diagnosis.system,
@@ -71,7 +72,7 @@ function diagnosisFormValue(diagnosis: DiagnosisInput) {
 }
 
 /** Preserve opaque snapshot fields, never schema-stripped metadata from the draft. */
-function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof diagnosisFormValue>[]) {
+function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof diagnosisFormValue>[], newId: () => string) {
     const byValue = new Map<string, DiagnosisInput[]>();
     for (const original of initial) {
         // Known optional nulls mean absence, not opaque metadata. Keep other fields.
@@ -83,8 +84,10 @@ function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof di
         rows.push(row);
         byValue.set(key, rows);
     }
+    const remaining = new Set(initial.map(row => row.id));
     const nextCounts = new Map<string, number>();
     for (const row of next) {
+        if (row.id && !remaining.delete(row.id)) throw new Error('ID diagnosi duplicato o estraneo alla scheda.');
         const key = JSON.stringify(row);
         nextCounts.set(key, (nextCounts.get(key) ?? 0) + 1);
     }
@@ -93,8 +96,6 @@ function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof di
             const editable = diagnosisFormValue(row);
             return Object.keys(row).some(field => !Object.prototype.hasOwnProperty.call(editable, field));
         });
-        // Diagnoses have no stable row ID. Do not guess by index/date which opaque
-        // fields to transfer on an edit/removal or which identical duplicate survived.
         if (hasOpaqueFields && nextCounts.get(key) !== rows.length) {
             throw new Error('La modifica delle diagnosi coinvolge metadati non gestiti dal modulo. '
                 + 'Impossibile conservarne con certezza l’associazione: nessuna scrittura eseguita.');
@@ -102,7 +103,7 @@ function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof di
     }
     return next.map(row => {
         const original = byValue.get(JSON.stringify(row))?.shift();
-        return { ...structuredClone(original ?? {}), ...row, date: row.date === null ? null : new Date(row.date) };
+        return { ...structuredClone(original ?? { id: row.id ?? newId() }), ...row, date: row.date === null ? null : new Date(row.date) };
     });
 }
 
@@ -262,7 +263,7 @@ export class PatientEditSession {
         for (const key of Object.keys(this.defaults) as Array<keyof typeof this.defaults>) {
             if (key === 'checkups' || equal(this.defaults[key], next[key])) continue;
             changes[key] = key === 'birthDate' ? (next.birthDate ? new Date(next.birthDate) : null)
-                : key === 'diagnoses' ? diagnosesForWrite(this.initial.diagnoses ?? [], next.diagnoses)
+                : key === 'diagnoses' ? diagnosesForWrite(this.initial.diagnoses ?? [], next.diagnoses, newId)
                     : structuredClone(next[key]);
         }
         if (Object.keys(changes).length > 1) operations.push({ kind: 'patient', id: this.initial.id, changes });

@@ -4445,8 +4445,7 @@
   },
   "lib/patient-summary-provenance.ts": {
     "catch-discards-error": 1,
-    "no-unchecked-indexed-access": 1,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 1
   },
   "lib/patient-summary-synthesis-contract.test.ts": {
     "no-unchecked-indexed-access": 2
@@ -6449,7 +6448,7 @@
     "type-assertion": 2
   },
   "scripts/document-source-provenance-audit.ts": {
-    "exact-optional-property-types": 3,
+    "exact-optional-property-types": 2,
     "no-unchecked-indexed-access": 5,
     "type-assertion": 2
   },

@@ -96,28 +96,15 @@ function fileKind(fileName: string, mimeType: string | null | undefined): string
     return 'unknown';
 }
 
-function isStrongArchiveMatch(candidate: DocumentSourceProvenanceArchiveCandidate): boolean {
-    return candidate.matchKind === 'hash'
-        || candidate.matchKind === 'filename'
-        || candidate.matchKind === 'metadata';
-}
-
-function archiveEvidence(candidates: DocumentSourceProvenanceArchiveCandidate[]): {
-    patientScoped: DocumentSourceProvenanceArchiveCandidate[];
-    ambiguousCount: number;
-    safe: DocumentSourceProvenanceArchiveCandidate[];
-} {
-    const patientScoped = candidates.filter((candidate) => candidate.patientScoped);
-    const ambiguousCount = candidates.filter((candidate) => (
-        !candidate.patientScoped
-        || (candidate.collisionCount ?? 1) !== 1
-    )).length;
-    const safe = patientScoped.filter((candidate) => (
-        (candidate.collisionCount ?? 1) === 1
-        && isStrongArchiveMatch(candidate)
-    ));
-
-    return { patientScoped, ambiguousCount, safe };
+function archiveEvidence(candidates: DocumentSourceProvenanceArchiveCandidate[]) {
+    const scoped = candidates.filter(candidate => candidate.patientScoped);
+    const unique = scoped.filter(candidate => (candidate.collisionCount ?? 1) === 1);
+    return {
+        archiveCandidateCount: candidates.length,
+        patientScopedArchiveCandidateCount: scoped.length,
+        ambiguousArchiveCandidateCount: candidates.length - unique.length,
+        safeArchiveCandidateCount: unique.filter(candidate => ['hash', 'filename', 'metadata'].includes(candidate.matchKind)).length,
+    };
 }
 
 function classifyAttachment(
@@ -129,17 +116,7 @@ function classifyAttachment(
     const storedBinaryPresent = Boolean(input.hasStoredBinary) || storedBinaryBytes > 0;
     const summarySnapshotChars = Math.max(0, Math.floor(input.summarySnapshotChars ?? 0));
     const summarySnapshotUsable = summarySnapshotChars >= options.minSummaryChars;
-    const archive = archiveEvidence(archiveCandidates);
-    const evidence = {
-        storedBinaryPresent,
-        storedBinaryBytes,
-        summarySnapshotUsable,
-        summarySnapshotChars,
-        archiveCandidateCount: archiveCandidates.length,
-        patientScopedArchiveCandidateCount: archive.patientScoped.length,
-        ambiguousArchiveCandidateCount: archive.ambiguousCount,
-        safeArchiveCandidateCount: archive.safe.length,
-    };
+    const evidence = { storedBinaryPresent, storedBinaryBytes, summarySnapshotUsable, summarySnapshotChars, ...archiveEvidence(archiveCandidates) };
     const base = {
         attachmentId: input.id,
         patientId: input.patientId,
@@ -148,48 +125,19 @@ function classifyAttachment(
         evidence,
     };
 
-    if (storedBinaryPresent) {
-        return {
-            ...base,
-            category: 'stored_binary',
-            reason: 'Attachment has a stored binary payload available for the existing reviewable planner.',
-            nextStep: 'use_existing_stored_binary_for_reviewable_planner',
-        };
-    }
+    const result = (category: DocumentSourceProvenanceCategory, reason: string, nextStep: DocumentSourceProvenanceAuditItem['nextStep']) =>
+        ({ ...base, category, reason, nextStep });
+    if (storedBinaryPresent) return result('stored_binary',
+        'Attachment has a stored binary payload available for the existing reviewable planner.', 'use_existing_stored_binary_for_reviewable_planner');
+    if (summarySnapshotUsable) return result('summary_only',
+        'No stored binary is available, but a summary-sized source exists for reviewable artifact planning.', 'summary_only_reviewable_backfill_candidate');
+    if (evidence.safeArchiveCandidateCount === 1 && !evidence.ambiguousArchiveCandidateCount) return result('archive_match_candidate',
+        'Exactly one patient-scoped archive candidate has strong provenance metadata.', 'review_archive_match_then_reuse_wul_202_gate');
+    if (archiveCandidates.length) return result('ambiguous',
+        'Archive candidates exist, but provenance is ambiguous, weak, or outside patient scope.', 'exclude_until_provenance_is_disambiguated');
+    return result('unrecoverable',
+        'No stored binary, usable summary, or safe archive provenance candidate is available.', 'mark_unrecoverable_without_new_source');
 
-    if (summarySnapshotUsable) {
-        return {
-            ...base,
-            category: 'summary_only',
-            reason: 'No stored binary is available, but a summary-sized source exists for reviewable artifact planning.',
-            nextStep: 'summary_only_reviewable_backfill_candidate',
-        };
-    }
-
-    if (archive.safe.length === 1 && archive.ambiguousCount === 0) {
-        return {
-            ...base,
-            category: 'archive_match_candidate',
-            reason: 'Exactly one patient-scoped archive candidate has strong provenance metadata.',
-            nextStep: 'review_archive_match_then_reuse_wul_202_gate',
-        };
-    }
-
-    if (archiveCandidates.length > 0) {
-        return {
-            ...base,
-            category: 'ambiguous',
-            reason: 'Archive candidates exist, but provenance is ambiguous, weak, or outside patient scope.',
-            nextStep: 'exclude_until_provenance_is_disambiguated',
-        };
-    }
-
-    return {
-        ...base,
-        category: 'unrecoverable',
-        reason: 'No stored binary, usable summary, or safe archive provenance candidate is available.',
-        nextStep: 'mark_unrecoverable_without_new_source',
-    };
 }
 
 export function buildDocumentSourceProvenanceAuditReport(
