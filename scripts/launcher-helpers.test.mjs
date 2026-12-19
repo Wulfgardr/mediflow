@@ -4402,4 +4402,9 @@ test('the launcher rejects a stale Next installation before loading native depen
     assert.match(checkNode(true, root).error, /Next/);
     writeFileSync(path.join(directory, 'package.json'), '{"version":"16.4.6"}');
     assert.match(checkNode(true, root).error, /better-sqlite3|SQLite/);
+    for (const version of [undefined, null, '', '  ', 16]) {
+        writeFileSync(path.join(root, 'package.json'), JSON.stringify({ engines: { node: '>=24 <25' }, dependencies: { next: version } }));
+        writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ version }));
+        assert.match(checkNode(true, root).error, /Next/, String(version));
+    }
 });
