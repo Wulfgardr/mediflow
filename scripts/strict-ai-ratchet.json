@@ -1546,8 +1546,7 @@
     "type-assertion": 1
   },
   "e2e/service-prescription-write-integrity.spec.ts": {
-    "no-unchecked-indexed-access": 4,
-    "type-assertion": 5
+    "no-unchecked-indexed-access": 4
   },
   "e2e/session-kill-switch-retirement.spec.ts": {
     "exact-optional-property-types": 2,
@@ -4839,9 +4838,9 @@
     "catch-discards-error": 1
   },
   "lib/security/agent-local-kit-files.ts": {
-    "catch-discards-error": 7,
+    "catch-discards-error": 5,
     "empty-catch": 2,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "lib/security/agent-local-kit-http.test.ts": {
     "catch-discards-error": 1,

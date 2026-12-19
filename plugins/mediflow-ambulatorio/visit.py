@@ -3,6 +3,7 @@ import datetime as dt
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -216,8 +217,7 @@ def verify(folder, cf, extraction, config, transcript):
         content = path.read_bytes()
         files.append(dict(sha256=hashlib.sha256(content).hexdigest(), text=pdf_text(path)))
     payload = dict(cf=cf, extraction=extraction, files=files, physicianCodes=config['physicianCodes'], transcript=transcript)
-    args = [config['node'], str(Path(config['repository']) / 'scripts/run-strip-types.mjs'),
-            str(Path(__file__).resolve().parent / 'verify.mjs'), config['repository']]
+    args = [config['node'], str(Path(__file__).resolve().parent / 'verify.mjs')]
     result = subprocess.run(args, input=json.dumps(payload), capture_output=True, text=True, timeout=90)
     if result.returncode:
         raise VisitError('DOSSIER_VERIFICA_FALLITA')
@@ -357,6 +357,78 @@ def prepare_deposit(folder, manifest, config):
                 transcription=str(snapshot), proposals=proposals)
 
 
+RETENTION = 24 * 3600
+VISIT_NAME = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+COPIES = re.compile(r'[a-f0-9]{64}\.pdf|trascrizione\.txt|\.scrittura-\w+')
+STAGE = re.compile(r'dossier-[a-f0-9]{64}|\.dossier-\w+')
+STAGED = re.compile(r'[a-f0-9]{64}\.pdf|nota-visita\.pdf|trascrizione-visita\.pdf|trascrizione\.txt|estrazione-preparata\.json'
+                    r'|fatti-dossier\.json|scheda-inserimento\.md|verifica\.json|\.scrittura-\w+')
+KEPT = ('id', 'date', 'from', 'closed', 'until', 'dettatoSha256', 'pdf_accettati', 'frozen', 'raccolta_completa', 'ricevuta')
+
+
+def record_receipt(folder, manifest, args, now):
+    revision = args.get('revisione')
+    if manifest.get('copie_rimosse'):
+        return {'visitId': folder.name, 'stato': 'copie_rimosse'}
+    if (args.get('stato') != 'closed' or manifest['id'] != folder.name or manifest['frozen'] is not True or not manifest['dossier']
+            or type(revision) is not int or revision < 1):
+        return {'visitId': folder.name, 'copieLocali': {'stato': 'senza_scadenza', 'motivo': 'RICEVUTA_NON_VALIDA'}}
+    if not manifest.get('ricevuta'):
+        manifest['ricevuta'] = {'visitId': folder.name, 'revisione': revision, 'chiusa': now, 'scadenza': now + RETENTION}
+        save(folder / 'manifest.json', manifest)
+    return {'visitId': folder.name, 'stato': 'ricevuta_registrata'}
+
+
+def discard(folder, names):
+    for entry in os.scandir(folder):
+        if names.fullmatch(entry.name):
+            try:
+                os.unlink(regular(Path(entry.path)))
+            except VisitError:
+                pass
+
+
+def instant(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def expired(folder, manifest, now):
+    receipt = manifest.get('ricevuta')
+    if manifest.get('id') != folder.name or manifest.get('frozen') is not True or not isinstance(receipt, dict):
+        return False
+    closed, deadline, revision = receipt.get('chiusa'), receipt.get('scadenza'), receipt.get('revisione')
+    return (receipt.get('visitId') == folder.name and type(revision) is int and revision > 0
+            and instant(closed) and instant(deadline) and closed + RETENTION <= deadline <= now)
+
+
+def expire(root, now):
+    for entry in os.scandir(root):
+        if not VISIT_NAME.fullmatch(entry.name):
+            continue
+        try:
+            folder = regular(Path(entry.path), directory=True)
+            manifest = read(folder / 'manifest.json')
+            if not expired(folder, manifest, now):
+                continue
+            if not manifest.get('copie_rimosse'):
+                save(folder / 'manifest.json', {**{key: manifest[key] for key in KEPT if key in manifest}, 'copie_rimosse': now})
+            discard(folder, COPIES)
+            for stage in os.scandir(folder):
+                if not STAGE.fullmatch(stage.name):
+                    continue
+                try:
+                    path = regular(Path(stage.path), directory=True)
+                except VisitError:
+                    continue
+                discard(path, STAGED)
+                try:
+                    path.rmdir()
+                except OSError:
+                    pass
+        except (OSError, ValueError, KeyError, TypeError, VisitError):
+            continue
+
+
 def day_manifests(root, date):
     manifests = []
     for path in root.glob('*/manifest.json'):
@@ -375,6 +447,7 @@ def run(root, config, action, args):
     now = dt.datetime.now().astimezone()
     timestamp = now.timestamp()
     today = now.date().isoformat()
+    expire(root, timestamp)
     if action == 'acquire':
         transcript = args['dettato']
         opened = args.get('inizio')
@@ -386,6 +459,8 @@ def run(root, config, action, args):
         existing = next((row for row in rows if row['dettatoSha256'] == identity), None)
         if existing:
             folder = regular(root / existing['id'], directory=True)
+            if existing.get('copie_rimosse'):
+                return {'visitId': folder.name, 'stato': 'depositata, copie locali rimosse'}
             if existing['frozen']:
                 return view(folder, existing)
             if existing.get('raccolta_completa'):
@@ -422,7 +497,11 @@ def run(root, config, action, args):
     else:
         folder = regular(root / args['visitId'], directory=True)
         manifest = read(folder / 'manifest.json')
+        if action == 'receipt':
+            return record_receipt(folder, manifest, args, timestamp)
         if action == 'deposit':
+            if manifest.get('copie_rimosse'):
+                raise VisitError('COPIE_LOCALI_RIMOSSE')
             return prepare_deposit(folder, manifest, config)
         if manifest['frozen']:
             raise VisitError('DEPOSITO_GIA_AVVIATO')

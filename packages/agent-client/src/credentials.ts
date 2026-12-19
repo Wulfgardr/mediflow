@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 export type AgentRegistrationCredential = { agentRef: string; token: string; origin: string };
 export type AgentCredential = { agentRef: string; mandateRef: string; token: string; expiresAt: number; origin: string };
 const unavailable = () => new Error('AGENT_CREDENTIAL_UNAVAILABLE');
-const inside = (root: string, target: string) => { const relative = path.relative(root, target); return !relative || relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative); };
+export const inside = (root: string, target: string) => { const relative = path.relative(root, target); return !relative || relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative); };
 export function defaultAgentCredentialDirectory(): string {
     return process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support', 'MediFlow Agents') : path.join(os.homedir(), '.mediflow-agents');
 }
@@ -32,15 +32,17 @@ function registration(value: unknown): value is AgentRegistrationCredential {
         && typeof item.token === 'string' && /^mfr_[A-Za-z0-9_-]{43}$/u.test(item.token)
         && validOrigin(item.origin);
 }
-export function agentPrivateDirectory(value: string): string {
+export function synchronizedPath(candidate: string): boolean {
     const blocked = ['Documents', 'Desktop', 'Downloads', 'Library/Mobile Documents', 'Library/CloudStorage'].map(relative => path.join(os.homedir(), relative));
-    if (blocked.some(root => inside(root, path.resolve(value)))) throw unavailable();
+    return [...blocked, ...blocked.map(root => fs.existsSync(root) ? fs.realpathSync(root) : root)].some(root => inside(root, candidate));
+}
+export function agentPrivateDirectory(value: string): string {
+    if (synchronizedPath(path.resolve(value))) throw unavailable();
     let existing = path.resolve(value);
     const suffix: string[] = [];
     while (!fs.existsSync(existing)) { suffix.unshift(path.basename(existing)); const parent = path.dirname(existing); if (parent === existing) throw unavailable(); existing = parent; }
     const physical = path.join(fs.realpathSync(existing), ...suffix);
-    const physicalBlocked = blocked.map(root => fs.existsSync(root) ? fs.realpathSync(root) : root);
-    if (physicalBlocked.some(root => inside(root, physical))) throw unavailable();
+    if (synchronizedPath(physical)) throw unavailable();
     if (fs.existsSync(value) && fs.lstatSync(value).isSymbolicLink()) throw unavailable();
     fs.mkdirSync(physical, { recursive: true, mode: 0o700 });
     const stat = fs.lstatSync(physical);
@@ -48,15 +50,19 @@ export function agentPrivateDirectory(value: string): string {
         && (stat.uid !== process.getuid?.() || (stat.mode & 0o7777) !== 0o700)) throw unavailable();
     return physical;
 }
-function privateFile(stat: fs.Stats): boolean {
-    return stat.isFile() && stat.nlink === 1 && (process.platform === 'win32' || stat.uid === process.getuid?.() && (stat.mode & 0o7777) === 0o600);
+function privateFile(stat: fs.Stats, anyMode = false): boolean {
+    return stat.isFile() && stat.nlink === 1 && (process.platform === 'win32' || stat.uid === process.getuid?.() && (anyMode || (stat.mode & 0o7777) === 0o600));
 }
-export function writePrivateFile(directory: string, filename: string, text: string, mode: 'create' | 'replace' = 'replace'): void {
+type WriteMode = 'create' | 'replace' | 'overwrite';
+export function writePrivateFile(directory: string, filename: string, text: string, mode: WriteMode = 'replace'): void {
+    writePrivateFileAt(agentPrivateDirectory(directory), filename, text, mode);
+}
+export function writePrivateFileAt(root: string, filename: string, text: string, mode: WriteMode): void {
     if (path.basename(filename) !== filename || filename === '.' || filename === '..') throw unavailable();
-    const root = agentPrivateDirectory(directory), destination = path.join(root, filename);
+    const destination = path.join(root, filename);
     try {
         const stat = fs.lstatSync(destination);
-        if (stat.isSymbolicLink() || !privateFile(stat)) throw unavailable();
+        if (stat.isSymbolicLink() || !privateFile(stat, mode === 'overwrite')) throw unavailable();
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw unavailable(); }
     const temporary = path.join(root, `.credential-${randomUUID()}.tmp`);
     let owned = false;

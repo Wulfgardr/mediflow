@@ -3,7 +3,7 @@ import test from 'node:test';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { initializeSqliteSchema } from './sqlite-schema';
-import { createAgentPairingStore } from './agent-pairing-store';
+import { AGENT_PAIRING_PENDING_LIMIT, AgentPairingQueueFull, createAgentPairingStore } from './agent-pairing-store';
 import { createAgentMandateStore } from './agent-mandate-store';
 import { readSqliteArchiveGeneration, rotateSqliteArchiveGeneration } from './archive-generation';
 
@@ -103,5 +103,26 @@ for (const target of ['approval', 'credential'] as const) test(`ignored ${target
         assert.throws(target === 'approval' ? f.approve : f.poll, /AGENT_MANDATE_DENIED/);
         assert.equal(f.database.prepare('SELECT count(*) FROM agent_clients').pluck().get(), 0);
         if (target === 'approval') assert.equal(f.database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.client.approved'").pluck().get(), 0);
+    } finally { f.database.close(); }
+});
+
+test('a new pairing request purges only expired pending rows, keeps approved ones and frees their slots', () => {
+    const f = fixture();
+    try {
+        f.approve();
+        const token = f.poll().credential!.token;
+        const rows = (status: string) => Number(f.database.prepare('SELECT count(*) FROM agent_pairing_requests WHERE status=?').pluck().get(status));
+        const waiting = Array.from({ length: AGENT_PAIRING_PENDING_LIMIT }, (_, index) => f.pairings.request(`Synthetic client ${index}`, ['visita.apri']));
+        assert.throws(() => f.pairings.request('Synthetic overflow', ['visita.apri']), AgentPairingQueueFull);
+        f.advance(299999);
+        assert.throws(() => f.pairings.request('Synthetic last millisecond', ['visita.apri']), AgentPairingQueueFull);
+        assert.equal(rows('pending'), AGENT_PAIRING_PENDING_LIMIT);
+        f.advance(1);
+        const fresh = f.pairings.request('Synthetic after expiry', ['visita.apri']);
+        assert.equal(rows('pending'), 1);
+        assert.equal(rows('approved'), 1);
+        assert.deepEqual(f.pairings.pending().map(request => request.id), [fresh.request.id]);
+        assert.throws(() => f.pairings.poll(waiting[0]!.request.id, waiting[0]!.claim), /AGENT_MANDATE_DENIED/);
+        assert.equal(f.principal(token)?.agentRef, f.requested.request.id);
     } finally { f.database.close(); }
 });

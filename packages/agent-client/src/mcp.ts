@@ -8,7 +8,7 @@ const outcomes = new Map<string, WorkflowStep>([
     ['pending', 'pending'], ['registered', 'registered'], ['approved', 'approved'],
     ['CF da confermare', 'identity_pending'], ['CF stabilito', 'sources'],
     ['correzione_salvata', 'corrected'], ['verificato', 'verified'],
-    ['closed', 'deposited'], ['open', 'interrupted'], ['waiting', 'waiting'],
+    ['closed', 'deposited'], ['depositata, copie locali rimosse', 'deposited'], ['open', 'interrupted'], ['waiting', 'waiting'],
     ['applied', 'applied'], ['not_applied', 'not_applied'], ['unavailable', 'unavailable'],
 ]);
 

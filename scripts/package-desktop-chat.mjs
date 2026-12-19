@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
 import { desktopChannels } from '../packages/aip/src/desktop-chat-channel.ts';
 import { unzipSync, zipSync } from 'fflate';
 import { verifySourceRuntime } from './source-runtime.mjs';
 import { launcherSystemEnvironment } from './launcher-child-env.mjs';
+import { bundleForNode as bundle } from './node-bundle.mjs';
 import { createDesktopLedger, LEDGER, PACKAGE_NAME, parseDesktopLedger, RUNTIME, sha256, verifyDesktopPackage } from '../plugins/mediflow-desktop/src/package-ledger.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -21,13 +21,6 @@ export function admittedDesktopRevision(sourceRoot) {
   const git = args => execFileSync('git', args, { cwd: sourceRoot, encoding: 'utf8', env: launcherSystemEnvironment() }).trim();
   if (git(['rev-parse', 'HEAD']) !== identity.revision || git(['status', '--porcelain', '--untracked-files=normal'])) throw new Error('Source differs from the admitted build');
   return identity.revision;
-}
-
-async function bundle(entry) {
-  const result = await build({ absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm',
-    target: 'node24', legalComments: 'none', charset: 'utf8', logLevel: 'silent',
-    banner: { js: "import { createRequire as mediflowCreateRequire } from 'node:module';\nconst require = mediflowCreateRequire(import.meta.url);" } });
-  return Buffer.from(result.outputFiles[0].contents);
 }
 
 function files(directory, prefix = '') {
