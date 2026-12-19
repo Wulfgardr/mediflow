@@ -130,14 +130,14 @@ function DiagnosesSection({ control, register, errors, setValue, evaluate, confi
     </section>;
 }
 
-function AllergiesSection({ control, register, errors }: { control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues> }) {
+function AllergiesSection({ control, register, errors, identify }: { identify: (index: number) => void; control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues> }) {
     const { fields, append, remove } = useFieldArray({ control, name: 'allergies' });
     return <section aria-labelledby="patient-allergies-title" className={styles.patientSection}>
         <SectionHeading id="patient-allergies-title" title="Allergie" action={
             <button {...tooltipProps('Aggiunge una riga per una nuova allergia')} type="button" onClick={() => append({ substance: '' })} disabled={fields.length >= 100} className="mf-button-text">Aggiungi allergia</button>
         } />
         {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna allergia registrata.</p> : <div className={styles.patientRows}>
-            {fields.map((field, index) => <div key={field.id} className={styles.patientRow} data-row="allergy">
+            {fields.map((field, index) => <div key={field.id} className={styles.patientRow} data-row="allergy" onChangeCapture={() => identify(index)}>
                 <div className={styles.patientRowFields}>
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-substance`}>Sostanza <Required /></label>
@@ -203,7 +203,7 @@ export default function PatientForm({ confirmRemoval, evaluate, defaultValues, o
     const [formattedDefaults] = useState(() => patientFormDefaults(defaultValues));
     const [formSchema] = useState(() => createPatientSchema(isEditMode ? formattedDefaults : undefined));
     const submittingRef = useRef(false);
-    const { register, control, handleSubmit, setValue, formState: { errors, isDirty, isSubmitting: formSubmitting } } = useForm<PatientFormValues>({
+    const { register, control, handleSubmit, getValues, setValue, formState: { errors, isDirty, isSubmitting: formSubmitting } } = useForm<PatientFormValues>({
         resolver: zodResolver(formSchema) as unknown as Resolver<PatientFormValues>,
         defaultValues: formattedDefaults as unknown as DefaultValues<PatientFormValues>,
     });
@@ -349,7 +349,10 @@ export default function PatientForm({ confirmRemoval, evaluate, defaultValues, o
                 </div>
             </section>
 
-            <AllergiesSection control={control} register={register} errors={errors} />
+            <AllergiesSection control={control} register={register} errors={errors} identify={index => {
+                const path = `allergies.${index}.id` as const;
+                if (!getValues(path)) setValue(path, crypto.randomUUID(), { shouldDirty: true });
+            }} />
             <DiagnosesSection confirmRemoval={confirmRemoval} evaluate={isDirty ? undefined : evaluate} control={control} register={register} errors={errors} setValue={setValue} />
 
             <section aria-labelledby="patient-section-exemptions" className={styles.patientSection}>

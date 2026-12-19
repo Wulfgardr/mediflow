@@ -15,6 +15,22 @@ for (const width of [1440, 390]) test(`le allergie strutturate restano nella tes
   await page.getByLabel('Sostanza *', { exact: true }).fill('Amoxicillina sintetica');
   await page.getByRole('button', { name: 'Aggiorna scheda', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
+  const allergyId = () => page.evaluate(async id => {
+    const stored = JSON.parse(sessionStorage.getItem('mediflow_session_key')!);
+    const key = await crypto.subtle.importKey('jwk', stored.jwk ?? stored, { name: 'AES-GCM' }, false, ['decrypt']);
+    const { allergies } = await (await fetch(`/api/patients/${id}`)).json();
+    const [, iv, data] = allergies.split(':');
+    const bytes = (text: string) => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(iv) }, key, bytes(data));
+    return JSON.parse(new TextDecoder().decode(plain))[0].id;
+  }, patient.id);
+  const firstId = await allergyId();
+  expect(firstId).toMatch(/^[a-f0-9-]{36}$/u);
+  await openUnlockedDocument(page, `/patients/${patient.id}/edit`);
+  await page.getByLabel('Reazione', { exact: true }).fill('Reazione sintetica');
+  await page.getByRole('button', { name: 'Aggiorna scheda', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
+  expect(await allergyId()).toBe(firstId);
   const header = page.getByTestId('lume-scheda-header');
   const allergies = header.getByRole('list', { name: 'Allergie', exact: true });
   await expect(allergies.getByRole('listitem')).toHaveText('▲ Allergia: Amoxicillina sintetica');
