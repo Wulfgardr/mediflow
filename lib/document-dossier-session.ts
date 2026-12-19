@@ -2,7 +2,7 @@ import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
     currentPresence, diagnosisName, decideByPhysician, dossierFactBlockers, dossierFactFingerprint, dossierFactRef, dossierResidualSegments, dossierServiceItems, evaluateDossierCoverage, evaluateDossierGroupIdentity,
-    extractDossierCandidates, findExplicitDocumentDate, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
+    extractDossierCandidates, findExplicitDocumentDate, isWrittenOutcome, latestAppliedOutcome, preservationIsCurrent, readDossierRecord, reconcileDossierFacts,
     patientNameWords, resolveDossierText, splitDossierUnits, validIsoDate, writeDossierRecordIntoSnapshot,
     type DossierAppliedEntry, type DossierCoverage, type DossierCurrentRecords, type DossierExtraction, type DossierFact,
     type DossierFactAssessment, type DossierHostExtraction, type DossierIdentityEvaluation, type DossierRecord, type DossierResidualSegment,
@@ -839,7 +839,7 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
         if (unconfirmed) fact = clearDraftStart(fact);
         const checked = recheckPreparedWrittenFields(fact, text, units, record.documentDate?.value, exemptionCodes);
-        return checked !== fact && automatic ? { ...checked, decision: 'pending' as const, decidedBy: undefined, note: undefined } : checked;
+        return checked !== fact && automatic ? decideByPhysician(checked, 'pending') : checked;
     });
     return { ...record, facts };
 }
@@ -944,6 +944,13 @@ function evaluateDossierRecordIdentity(record: DossierRecord, patient: DossierPa
         ?? evaluateDossierGroupIdentity([record.identity], [patient], patient.id, physicianTaxCode);
 }
 
+export function canReopenDossierFact(record: DossierRecord, fact: DossierFact) {
+    const last = latestAppliedOutcome(record, fact.factId);
+    return fact.decidedBy === 'accept_verified' && last?.outcome === 'uncertain' && !!last.reviewClaimAt
+        && last.factFingerprint === dossierFactFingerprint(fact)
+        && hasWriteClaim(record, { factId: fact.factId, recordId: last.recordId, factFingerprint: last.factFingerprint, at: last.reviewClaimAt });
+}
+
 /** Salva decisioni o correzioni del medico sulla revisione che stava guardando. */
 export async function saveDossierReview(
     ports: DossierPorts,
@@ -955,9 +962,10 @@ export async function saveDossierReview(
     guard();
     if (!current || !sameCurrentness(current.attachment.currentness, input.expected)) throw new DossierStaleError();
     const reviewedTherapies = { ...current.record.reviewedTherapies };
-    const changed = input.change({ ...current.record, documentDate: structuredClone(current.record.documentDate), facts: structuredClone(current.record.facts).map(fact =>
-        fact.kind === 'therapy' && !reviewed(current.record, fact) && !latestAppliedOutcome(current.record, fact.factId)
-            && !current.record.pendingWrites?.some(claim => claim.factId === fact.factId) ? clearDraftStart(fact) : fact) });
+    const draft = structuredClone(current.record);
+    draft.facts = draft.facts.map(fact => fact.kind === 'therapy' && !reviewed(draft, fact) && !latestAppliedOutcome(draft, fact.factId)
+        && !draft.pendingWrites?.some(claim => claim.factId === fact.factId) ? clearDraftStart(fact) : fact);
+    const changed = input.change(draft);
     const original = new Map(current.record.facts.map(fact => [fact.factId, fact]));
     const next = { ...changed, reviewedTherapies, facts: structuredClone(changed.facts).map(fact => {
         const before = original.get(fact.factId);
@@ -986,9 +994,12 @@ export async function saveDossierReview(
             reviewedTherapies[fact.factId] = dossierFactFingerprint(fact);
         }
         if (!before) continue;
-        if (current.record.pendingWrites?.some((claim) => claim.factId === fact.factId)) throw new DossierWriteInFlight();
+        if (current.record.pendingWrites?.some(claim => claim.factId === fact.factId)) {
+            if (!canReopenDossierFact(current.record, before) || JSON.stringify(fact) !== JSON.stringify(decideByPhysician(before, 'pending'))) throw new DossierWriteInFlight();
+            next.pendingWrites = next.pendingWrites?.filter(claim => claim.factId !== fact.factId);
+        }
         const applied = latestAppliedOutcome(current.record, fact.factId);
-        if (applied && ['applied', 'already_present'].includes(applied.outcome)) {
+        if (isWrittenOutcome(applied?.outcome)) {
             throw new Error('Un fatto già scritto non si modifica dal dossier: correggilo nella scheda.');
         }
     }
@@ -1228,17 +1239,17 @@ async function applyPatientCode(
         guard();
         if (!title) return { outcome: 'failed', detail: 'Impossibile verificare il codice ICD-11 nel catalogo WHO. Controlla il codice e riprova.' };
     }
-    const present = (patient: DossierPatient) => fact.kind === 'exemption'
-        ? (patient.exemptions ?? []).some((code) => code.toUpperCase() === fact.values.code.toUpperCase())
-        : (patient.diagnoses ?? []).some((diagnosis) => fact.values.code
-            ? diagnosis.code.toUpperCase() === fact.values.code.toUpperCase() && diagnosis.system === fact.values.system
-            : sameClinicalText(diagnosis.description, fact.values.description) && sameDay(diagnosis.date, fact.values.date));
+    const presence = (patient: DossierPatient) => currentPresence(fact, fact.factId, {
+        diagnoses: patient.diagnoses ?? [], exemptions: patient.exemptions ?? [],
+        therapies: [], observations: [], entries: [], servicePrescriptions: [], prostheticPrescriptions: [],
+    });
     const patient = await ports.getPatient(patientId, signal);
     guard();
     if (!patient) return { outcome: 'failed', detail: 'Scheda non disponibile.' };
     const field = fact.kind === 'exemption' ? 'exemptions' : 'diagnoses';
     if (patient[field] === null) return { outcome: 'failed', detail: UNREADABLE_LIST[field] };
-    if (present(patient)) return { outcome: 'already_present' };
+    const found = presence(patient);
+    if (found) return { outcome: found.status, detail: found.detail };
     if (typeof patient.version !== 'number') return { outcome: 'failed', detail: 'Versione della scheda non disponibile.' };
     const version = patient.version;
     const code: DossierPatientCode = fact.kind === 'exemption'
@@ -1253,12 +1264,11 @@ async function applyPatientCode(
         if (error instanceof DossierListUnreadable) return { outcome: 'failed', detail: UNREADABLE_LIST[error.field] };
         const reread = await ports.getPatient(patientId, signal).catch(() => undefined);
         guard();
-        if (error instanceof DossierVersionConflict) {
-            // Il 409 di versione garantisce che questa scrittura non è avvenuta.
-            return reread && present(reread) ? { outcome: 'already_present', detail: 'Aggiunto nel frattempo da un’altra modifica.' }
-                : { outcome: 'conflict', detail: 'La scheda è cambiata: rileggi e riprova.' };
-        }
-        if (reread && present(reread)) return { outcome: 'applied' };
+        const current = reread && presence(reread);
+        if (current?.status === 'conflict') return { outcome: 'conflict', detail: current.detail };
+        if (error instanceof DossierVersionConflict) return current ? { outcome: 'already_present' }
+            : { outcome: 'conflict', detail: 'La scheda è cambiata: rileggi e riprova.' };
+        if (current) return { outcome: 'applied' };
         const status = error instanceof DossierWriteRejected ? error.status : null;
         return status !== null && status >= 400 && status < 500 && status !== 408
             ? { outcome: 'failed', detail: `Scrittura rifiutata (${status}).` }
@@ -1266,15 +1276,16 @@ async function applyPatientCode(
     }
     const after = await ports.getPatient(patientId, signal);
     guard();
-    return after && present(after) ? { outcome: 'applied' } : { outcome: 'uncertain', detail: 'Scrittura confermata ma non riletta.' };
+    const reread = after && presence(after);
+    return reread ? { outcome: reread.status === 'conflict' ? 'conflict' : 'applied' }
+        : { outcome: 'uncertain', detail: 'Scrittura confermata ma non riletta.' };
 }
 
 function eligible(record: DossierRecord, fact: DossierFact, exemptionCodes: ReadonlySet<string>, verifiedOnly = false): boolean {
     if (fact.kind === 'therapy' && (verifiedOnly || fact.decidedBy || !reviewed(record, fact))) return false;
     if (verifiedOnly && fact.values.proposedCode) return false;
     if (fact.decision !== 'accepted' || dossierFactBlockers(fact, { exemptionCodes }).length) return false;
-    const last = latestAppliedOutcome(record, fact.factId);
-    return last?.outcome !== 'applied' && last?.outcome !== 'already_present';
+    return !isWrittenOutcome(latestAppliedOutcome(record, fact.factId)?.outcome);
 }
 
 /**
@@ -1296,7 +1307,7 @@ export async function applyDossierDocument(
     const finish = (stopped: DossierApplyResult['stopped'], admission?: DossierApplyResult['admission']) => {
         result.stopped = stopped;
         if (admission) result.admission = admission;
-        result.partial = stopped !== null || result.outcomes.some((entry) => entry.outcome !== 'applied' && entry.outcome !== 'already_present');
+        result.partial ||= stopped !== null || result.outcomes.some(entry => !isWrittenOutcome(entry.outcome));
         return result;
     };
     const first = await rereadDocument(ports, patientId, attachmentId, signal);
@@ -1340,6 +1351,7 @@ export async function applyDossierDocument(
                 `cda2:v1:${receipt.sourceSha256}:${item.source.xml.attachmentSha256}:${item.source.xml.path}`);
     };
     const planned = first.record.facts.filter(fact => canProcess(first.record, fact, 'inspect')).map(fact => fact.factId);
+    result.partial = first.record.pendingWrites?.some(claim => !planned.includes(claim.factId)) ?? false;
     for (const factId of planned) {
         guard();
         // 1. Autorizzazione persistita.
@@ -1350,6 +1362,7 @@ export async function applyDossierDocument(
         if (!fact || !canProcess(doc.record, fact, 'inspect') || !await manualSection(fact)) continue;
         let claim = doc.record.pendingWrites?.find((item) => item.factId === factId);
         const resuming = Boolean(claim);
+        const inspectOnly = resuming && !canProcess(doc.record, fact, 'send');
         const target = DOSSIER_FACT_TARGET[fact.kind];
         const codeTarget = target === 'patient_diagnoses' || target === 'patient_exemptions';
         if (!claim) {
@@ -1392,13 +1405,14 @@ export async function applyDossierDocument(
         }
         // 2. Riautorizzazione subito prima di ogni invio.
         const authorize = async (): Promise<boolean> => {
+            if (inspectOnly) return false;
             const fresh = await rereadDocument(ports, patientId, attachmentId, signal);
             guard();
             const linked = await ports.getPatient(patientId, signal);
             guard();
             const freshFact = fresh?.record.facts.find((item) => item.factId === factId);
             return Boolean(fresh && sameAdmittedSource(fresh) && linked && !evaluateDossierRecordIdentity(fresh.record, linked, await ports.physicianTaxCode?.(signal)).blocking
-                && freshFact && canProcess(fresh.record, freshFact, 'send') && await manualSection(freshFact) && fresh.record.pendingWrites?.some((item) => item.factId === factId && item.factFingerprint === activeClaim.factFingerprint)
+                && freshFact && canProcess(fresh.record, freshFact, 'send') && await manualSection(freshFact) && hasWriteClaim(fresh.record, activeClaim)
                 && dossierFactFingerprint(freshFact) === activeClaim.factFingerprint && freshFact.decision === 'accepted'
                 && preservationIsCurrent(fresh.record, fresh.attachment.currentness?.sourceRef));
         };
@@ -1426,23 +1440,34 @@ export async function applyDossierDocument(
                     const item = await writeIdempotent(ports, { table: 'service_prescription_items', record,
                         matches: payloadMatcher({ prescriptionId: 'exact', ordinal: 'exact', status: 'exact', category: 'exact', serviceName: 'text' }, record) },
                     itemId, patientId, signal, guard, authorize);
-                    if (item === 'unauthorized') { write = { outcome: 'uncertain', detail: `Prescrizione scritta; voce ${index + 1} non autorizzata: il fatto è cambiato.` }; break; }
+                    if (item === 'unauthorized') { write = inspectOnly ? item : { outcome: 'uncertain', detail: `Prescrizione scritta; voce ${index + 1} non autorizzata: il fatto è cambiato.` }; break; }
                     if (item.outcome !== 'applied') { write = { outcome: item.outcome === 'conflict' ? 'conflict' : 'uncertain', detail: `Voce ${index + 1}: ${item.detail ?? item.outcome}` }; break; }
                 }
             }
+        }
+        const review = inspectOnly && write === 'unauthorized';
+        if (review) {
+            write = { outcome: 'uncertain', detail: 'La fonte non basta più per completare la scrittura. Controlla la scheda e il documento.' };
+        } else if (resuming && write !== 'unauthorized' && (write.outcome === 'failed' || inspectOnly && write.outcome === 'conflict')) {
+            write = { ...write, outcome: 'uncertain' };
         }
         if (write === 'unauthorized') {
             if (!resuming) await releaseClaim(ports, patientId, attachmentId, activeClaim, null, signal, guard);
             return finish('stale');
         }
-        const entry: DossierAppliedEntry = { factId, target, recordId: activeClaim.recordId, outcome: write.outcome, at: ports.now().toISOString(),
-            ...(write.detail ? { detail: write.detail } : {}), factFingerprint: activeClaim.factFingerprint };
+        const entry: DossierAppliedEntry = { factId, target, recordId: activeClaim.recordId, at: ports.now().toISOString(),
+            ...write, ...(review ? { reviewClaimAt: activeClaim.at } : {}), factFingerprint: activeClaim.factFingerprint };
         result.outcomes.push(entry);
         // 4. Registro e rilascio, con CAS; un conflitto rilegge e ritenta una volta.
         const recorded = await releaseClaim(ports, patientId, attachmentId, activeClaim, entry, signal, guard);
         if (!recorded) return finish('registry');
     }
     return finish(null);
+}
+
+function hasWriteClaim(record: DossierRecord, claim: DossierWriteClaim) {
+    return record.pendingWrites?.some(item => item.factId === claim.factId && item.factFingerprint === claim.factFingerprint
+        && item.recordId === claim.recordId && item.at === claim.at) ?? false;
 }
 
 async function releaseClaim(
@@ -1453,6 +1478,10 @@ async function releaseClaim(
         const fresh = await rereadDocument(ports, patientId, attachmentId, signal);
         guard();
         if (!fresh) return false;
+        const last = latestAppliedOutcome(fresh.record, claim.factId);
+        const same = last && last.factFingerprint === claim.factFingerprint && last.recordId === claim.recordId;
+        if (!hasWriteClaim(fresh.record, claim)) return Boolean(same && isWrittenOutcome(last.outcome) && isWrittenOutcome(entry?.outcome));
+        if (same && last.outcome === 'uncertain' && entry?.outcome === 'uncertain' && last.detail === entry.detail && last.reviewClaimAt === entry.reviewClaimAt) return true;
         try {
             // Un esito incerto tiene il claim: la ripresa rilegge il record prima di qualunque nuovo invio.
             const keep = entry?.outcome === 'uncertain';
