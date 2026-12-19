@@ -149,6 +149,24 @@ for (const [label, failure, expected] of SERVICE_FAILURES) {
     }
 }
 
+test('prestazioni: un 401 sul Riprova di un invio non confermato conserva Riprova e gli stessi ID', { timeout: 30_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    const bodies: string[] = [];
+    page.on('request', request => { if (request.method() === 'POST') bodies.push(request.postData() ?? ''); });
+    const failure: Failure = { status: 500, body: { error: SERVER_DETAIL } };
+    await open(page, 'service', writeTo('POST', '/api/service-prescription-sets'), failure);
+    await addService(page, 'Emocromo sintetico\nGlicemia sintetica');
+    await assertReadable(page, 'Esito del salvataggio non confermato.');
+    Object.assign(failure, { status: 401, body: { error: 'Unauthorized' } });
+    await page.getByRole('button', { name: 'Riprova', exact: true }).click();
+    await assertReadable(page, 'Prestazione non salvata: sessione scaduta, sblocca e riprova.');
+    await expect(page.getByRole('button', { name: 'Riprova', exact: true })).toBeVisible();
+    await expect(page.getByLabel(/^Nome prestazione/)).toBeDisabled();
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[1], bodies[0]);
+});
+
 for (const [label, failure] of [['404', { status: 404, body: { error: 'Patient not found' } }], ...SERVER_FAILURES] as Array<[string, Failure]>) {
     test(`diario SISS: ${label} diventa un messaggio in italiano`, { timeout: 30_000 }, async t => {
         const page = await browser.newPage();
