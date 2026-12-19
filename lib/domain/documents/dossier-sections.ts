@@ -142,14 +142,11 @@ export function findPriority(text: string): { value: string; start: number; end:
 }
 export function findIsoCode(item: string): string { return ISO_CODE.exec(item)?.[1].replace(/\s/gu, '.') ?? ''; }
 
-export function prostheticStatusOf(text: string): string {
-    if (/collaudat/iu.test(text)) return 'tested';
-    if (/consegnat|fornit/iu.test(text)) return 'delivered';
-    if (/autorizzat/iu.test(text)) return 'authorized';
-    if (/presentat|inoltrat/iu.test(text)) return 'submitted';
-    if (/prescri/iu.test(text)) return 'prescribed';
-    return '';
-}
+const PROSTHETIC_STATUS = Object.entries({
+    tested: /collaudat/iu, delivered: /\b(?:consegnat|fornit)[oaie]\b/iu, authorized: /autorizzat/iu,
+    submitted: /presentat|inoltrat/iu, prescribed: /prescri/iu,
+});
+export const prostheticStatusOf = (text: string) => PROSTHETIC_STATUS.find(([, pattern]) => pattern.test(text))?.[0] ?? '';
 
 const SCALE_NAMES = String.raw`Barthel|MMSE|Mini[- ]?Mental(?:\s+State)?|IADL|ADL|Tinetti|Braden|Norton|NRS|VAS|GDS|CIRS|MNA|CDR|Karnofsky|ECOG`;
 const SCALE_DATE = String.raw`(?:\d{1,2}/)?\d{1,2}/\d{4}`;
