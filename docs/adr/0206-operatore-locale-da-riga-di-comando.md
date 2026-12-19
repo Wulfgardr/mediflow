@@ -76,3 +76,11 @@ Al salvataggio, la stessa transazione controlla la sede, la versione della sched
 Per una richiesta individuale `dossier` esige nome, cognome, codice fiscale e nascita su stdin. Confronta il codice dichiarato con le fonti e l’identità con la proposta o la scheda prima di scrivere. Per una cartella di più persone serve la scelta esplicita `--lotto`.
 
 La ricevuta e `documenti` usano lo stesso calcolo. La verifica dell’originale richiede la conservazione attuale e una nuova lettura dei byte con la stessa impronta. La revisione richiede inoltre il registro delle acquisizioni, la copertura del Dossier e l’assenza di scritture pendenti. L’operatore conta per impronta le nuove acquisizioni deterministiche e gli esiti applicati nella richiesta. Un blocco o una scrittura incerta dà un codice di uscita distinto anche se altri gruppi sono riusciti. Le forme di ingresso e i codici sono in `tools/operatore/uso.txt`.
+
+## Lettura della scheda e registro delle operazioni
+
+Il comando `scheda` usa l’accesso Web del medico, verifica la sede e rilegge identità e versione prima di restituire i dati sul solo standard output. Il formato di esportazione agli agenti limita il numero di voci ed esclude prescrizioni e ausili. Per questo il comando legge direttamente le collezioni della scheda. I dati sull’invalidità provengono dalle voci identificate come tali dal Dossier.
+
+Il riferimento facoltativo `--rif` collega le operazioni di una richiesta. La rotta amministrativa di audit registra solo comandi ammessi, esiti numerici, conteggi prestabiliti e impronte SHA-256 per le operazioni sulle fonti. I valori clinici restano fuori dal registro. Senza sessione o senza conferma del server, il client conserva l’evento nella cartella di stato con permessi 0600. Il comando `registro` distingue le due provenienze. Un arresto del processo fra la scrittura e l’invio dell’esito può lasciare solo l’audit della scrittura clinica.
+
+Lo stato riporta le pagine allocate da SQLite in byte, il numero e il peso degli allegati, il risultato di `integrity_check` e la data del backup programmato disponibile. Il limite di 64 MiB si applica alla riga serializzata. Se viene superato, il backup si ferma e richiede un backup completo di recupero.
