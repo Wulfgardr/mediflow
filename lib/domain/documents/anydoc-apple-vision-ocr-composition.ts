@@ -172,7 +172,7 @@ async function continueAdmittedLocalOcrDocument(bytes: Buffer, initial: LocalExt
 
 /* real WASM composition smoke on the development host; no platform impersonation. */
 export async function continueAnyDocWithTesseractForTest(attachmentId: string, input: unknown,
-    initial: LocalExtractionResult): Promise<LocalExtractionResult> {
+    initial: LocalExtractionResult, recognize: Recognizer = runAnyDocTesseractDocument): Promise<LocalExtractionResult> {
     if (!process.execArgv.some((arg) => arg === '--test' || arg.startsWith('--test-'))) return initial;
-    return continueWithRecognizer(attachmentId, input, initial, runAnyDocTesseractDocument);
+    return continueWithRecognizer(attachmentId, input, initial, recognize);
 }
