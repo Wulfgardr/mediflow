@@ -313,6 +313,15 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
             await expect(apply(legacyId)).toBeDisabled();
             await newName(legacyId).fill('Qaw');
             await lastName(legacyId).fill('Sintetica');
+            const privacy = page.getByTestId('privacy-mode-header-toggle');
+            await privacy.click();
+            await expect(privacy).toHaveAttribute('aria-pressed', 'true');
+            await expect(page.getByRole('region', { name: /^Visita /u })).toHaveCount(0);
+            await expect(page.getByText('Trascrizione sintetica', { exact: true })).toBeHidden();
+            await expect(page.getByLabel('Codice fiscale', { exact: true }).filter({ visible: true })).toHaveCount(0);
+            await privacy.click();
+            await expect(newName(legacyId)).toHaveValue('Qaw');
+            await expect(lastName(legacyId)).toHaveValue('Sintetica');
             const cf = region(legacyId).getByLabel('Codice fiscale', { exact: true });
             await expect(cf).toHaveValue(anotherCf);
             await cf.fill('ERRATO');
@@ -396,6 +405,11 @@ test('WUL-976: the batch reports progress, then the number and reasons for visit
     test.setTimeout(150000);
     const { visit, ready, newChart, blocked } = await openVisitDecisionFixture(page, isolatedRuntime, info);
     await captureVisitDecision(page, info, 'wul-976-coda');
+    const privacy = page.getByTestId('privacy-mode-header-toggle');
+    await privacy.click();
+    await expect(page.getByRole('button', { name: 'Applica la visita pronta', exact: true })).toHaveCount(0);
+    await expect(visit(ready)).toBeHidden();
+    await privacy.click();
     let release!: () => void, started!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     const submitting = new Promise<void>(resolve => { started = resolve; });
@@ -524,8 +538,9 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
     const note = section.locator('article').filter({ hasText: 'Nota sintetica da tenere per prima.' });
     const started = Date.now();
     await note.getByRole('button', { name: 'Tieni', exact: true }).click();
-    const kept = page.getByRole('status').filter({ hasText: 'Voci ancora da decidere in questa visita: 1.' });
-    await expect(kept).toContainText('Nota: in scheda');
+    await expect(section.getByRole('region', { name: 'Voci decise' })).toContainText('ne resta 1');
+    await expect(section.getByRole('region', { name: 'Voci decise' }).locator('li[aria-current="true"]')).toContainText('In scheda');
+    await expect(page.getByRole('status').filter({ hasText: 'Voci ancora da decidere' })).toHaveCount(0);
     info.annotations.push({ type: 'tieni-ms', description: String(Date.now() - started) });
     await expect(section.getByRole('region', { name: 'Voci decise' }).getByText('In scheda', { exact: true })).toHaveCount(1);
     await expect(section.locator('[data-decision="saving"]')).toHaveCount(0);
@@ -557,7 +572,9 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
         await captureVisitDecision(page, info, 'wul-976-visita-in-corso');
     } finally { release(); }
     await expect(section).toHaveCount(0);
-    await expect(page.getByRole('status').filter({ hasText: 'Visita applicata' })).toContainText('Sintetica');
+    const applied = page.getByRole('status').filter({ hasText: 'Visita applicata e tolta dalla coda.' });
+    await expect(applied).not.toContainText('Sintetica');
+    await expect(applied).toBeFocused();
 
     await page.getByRole('button', { name: 'Applica le 2 visite pronte', exact: true }).click();
     const summary = page.getByRole('status').filter({ hasText: '2 applicate, 2 restano' });
