@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import test, { after } from 'node:test';
 import { chromium, expect } from '@playwright/test';
+import { secureLaunch } from '../../e2e/fixtures/secure-browser';
 import { build } from 'esbuild';
 import { syntheticExemptionSession } from '../../scripts/fixtures/exemption-import-session';
 import { retireForUser } from '../security/web-auth-lifecycle-owner-adapter';
@@ -29,7 +30,7 @@ test('real component and routes: preview, acceptance, invalid rows, CAS, lost re
         contents: "import React from 'react'; import {createRoot} from 'react-dom/client'; import Manager from './components/prosthetics-catalog-manager'; createRoot(document.getElementById('root')).render(React.createElement(Manager));",
         resolveDir: process.cwd(), loader: 'tsx',
     }, bundle: true, write: false, outfile: 'prosthetics-ui.js', platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' } });
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch(secureLaunch({ headless: true }));
     try {
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] });
         const page = await context.newPage(), errors: string[] = [];

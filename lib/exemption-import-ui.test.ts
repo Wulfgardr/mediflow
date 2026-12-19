@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { chromium, expect } from '@playwright/test';
+import { secureLaunch } from '../e2e/fixtures/secure-browser';
 import { build } from 'esbuild';
 import { EXEMPTION_COLUMNS } from './exemption-import-contract';
 import { syntheticExemptionSession, syntheticExemptionRequest } from '../scripts/fixtures/exemption-import-session';
@@ -33,7 +34,7 @@ test('UI selects, previews without writing, confirms, rereads, reports invalid r
         stdin: { contents: "import React from 'react'; import { createRoot } from 'react-dom/client'; import Manager from './components/settings/exemption-db-manager'; createRoot(document.getElementById('root')).render(React.createElement(Manager));", resolveDir: process.cwd(), loader: 'tsx' },
         bundle: true, write: false, outfile: 'exemptions-ui.js', platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
     });
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch(secureLaunch({ headless: true }));
     try {
         const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
         const errors: string[] = [];
