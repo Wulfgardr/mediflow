@@ -76,10 +76,12 @@ test('failed explicit discard preserves the draft and can be retried after stora
 test('accepted items and dismissed proposals survive a reload; a malformed item refuses the whole draft', async () => {
     const f = await fixture(), owner = f.create(); await owner.read();
     const items = [{ id: '3f1c2b4a-1d2e-4f30-9a1b-2c3d4e5f6a7b', kind: 'exemption' as const, included: false, label: 'Esenzione sintetica',
+        portal: { portale: 'SGDT' as const, consultazione: '2026-12-01', riferimento: 'Sintetico' },
         code: 'SYN', description: 'Esenzione sintetica', catalogUpdatedAt: null, startDate: '2026-12-03', chip: 'exemption:SYN' }];
-    const withItems = { ...draft, content: '', dictatedDraft: '', type: 'visit' as const, setting: 'ambulatory' as const, dateSource: 'default' as const, items, dismissed: ['drug:x'] };
+    const withItems = { ...draft, content: '', dictatedDraft: '', type: 'per_atti' as const, setting: 'ambulatory' as const, dateSource: 'default' as const, items, dismissed: ['drug:x'] };
     await owner.save(withItems);
     const restored = await f.create().read();
+    assert.equal(restored?.type, 'per_atti');
     assert.deepEqual(restored?.items, items);
     assert.deepEqual(restored?.dismissed, ['drug:x']);
     const writer = f.create(); await writer.read();

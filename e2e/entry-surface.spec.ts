@@ -109,12 +109,17 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText('BPCO stabile, inizia tiotropio');
     await expect(page.getByTestId('entry-draft-item')).toHaveCount(3);
 
+    await page.getByLabel('Tipo di voce', { exact: true }).selectOption('per_atti', { timeout: 4000 });
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     const review = page.getByRole('region', { name: 'Riepilogo della voce' });
     await expect(review.getByRole('heading', { name: 'Che cosa verrà registrato' })).toBeVisible();
     await review.getByRole('checkbox', { name: /Esenzione · Insufficienza respiratoria cronica sintetica/u }).uncheck();
     await expect(review.getByRole('listitem').filter({ hasText: 'Insufficienza respiratoria' })).toHaveAttribute('data-included', 'false');
 
+    const problem = review.getByRole('listitem').filter({ hasText: 'CA22' });
+    await problem.getByLabel('Portale').selectOption('FSE');
+    await problem.getByLabel('Data consultazione').fill('2026-01-01');
+    await problem.getByLabel('Riferimento').fill('riferimento-sintetico');
     const bodies: string[] = [];
     let lose = true;
     await page.route('**/api/patients/*/visit-commit', async route => {
@@ -133,6 +138,7 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await expect(receipt).toContainText('Registrata alle');
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toBe(bodies[0]);
+    expect(bodies[0]).not.toMatch(/per_atti|riferimento-sintetico/);
     await expect(receipt.getByTestId('entry-receipt-item')).toHaveCount(2);
     await expect(receipt.getByTestId('entry-receipt-item').filter({ hasText: 'CA22' })).toContainText('In Problemi');
     await expect(receipt.getByTestId('entry-receipt-item').filter({ hasText: 'R03BB04' })).toContainText('In Terapie');
@@ -148,6 +154,7 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await expect(page.locator('#diario article')).toContainText('BPCO stabile, inizia tiotropio');
     await expect(page.getByRole('table', { name: 'Problemi' })).toContainText('CA22');
     await expect(page.getByRole('table', { name: 'Terapie attive' })).toContainText('INALATORE SINTETICO');
+    await expect(page.getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
     await expect(page.getByTestId('lume-scheda-header')).not.toContainText('024');
 });
 
