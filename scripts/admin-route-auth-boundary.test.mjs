@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const WEB_ADMIN_ROUTES = [
-    { file: 'app/api/system/audit/route.ts', handlers: ['GET'] },
+    { file: 'app/api/system/audit/route.ts', handlers: ['GET', 'POST'] },
     { file: 'app/api/system/backup-restore/route.ts', handlers: ['GET', 'POST'] },
     { file: 'app/api/system/backup-restore/verify/route.ts', handlers: ['POST'] },
     { file: 'app/api/system/backup-restore/receipts/[id]/route.ts', handlers: ['GET'] },

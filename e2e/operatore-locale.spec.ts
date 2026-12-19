@@ -325,12 +325,15 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
             facts: [{ kind: 'care_context', values: { text }, quote: text }],
         }] }));
         const args = ['dossier', '--cartella', cartella, '--estrazione', estrazione];
+        const rifiuto = await operatore(isolatedRuntime.url, stato, ['scheda', '--rif', 'rc_123'], { segreto, paziente: identita });
+        expect.soft(rifiuto.code).toBe(2);
+        const rif = 'rc_aea123456789';
         const altro = syntheticPerson('NVNPRM');
         const bloccato = await operatore(isolatedRuntime.url, stato, args, { segreto, pin: PIN, paziente: { ...identita, cf: altro.code, nascita: altro.iso } });
         expect.soft(bloccato.code, bloccato.stderr).toBe(4);
         expect.soft((await rows(page, 'patients')).some(r => r.taxCode === person.code)).toBe(false);
         const richiesta = { segreto, pin: PIN, paziente: identita };
-        const automatico = await operatore(isolatedRuntime.url, stato, args, richiesta);
+        const automatico = await operatore(isolatedRuntime.url, stato, [...args, '--rif', rif], richiesta);
         expect.soft(JSON.parse(automatico.stdout), automatico.stderr).toMatchObject({ schedeCreate: 1, fattiScritti: 0, vociDaDecidere: 3 });
         const lettura = { segreto, paziente: { ...identita, sha256: [sha256, '0'.repeat(64)] } };
         const preload = path.join(stato, 'fetch.mjs');
@@ -344,7 +347,7 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         const controllo = await operatore(isolatedRuntime.url, stato, ['accedi'], { segreto, pin: PIN }, ['--import', preload]);
         expect(controllo.stderr).toContain('RINNOVO');
         const leggi = async () => {
-            const res = await operatore(isolatedRuntime.url, stato, ['documenti'], lettura, ['--import', preload]);
+            const res = await operatore(isolatedRuntime.url, stato, ['documenti', '--rif', rif], lettura, ['--import', preload]);
             expect(res.code, res.stderr).toBe(0);
             expect(res.stderr).not.toContain('RINNOVO');
             return JSON.parse(res.stdout);
@@ -352,6 +355,14 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         const prima = await leggi();
         expect(prima.documenti).toMatchObject([{ originale_verificato: true, revisione_completa: false, esiti: { pending: 3 } }, { presente: false }]);
         expect(await leggi()).toEqual(prima);
+        const registro = await operatore(isolatedRuntime.url, stato, ['registro', '--rif', rif], { segreto });
+        expect(JSON.parse(registro.stdout).righe, registro.stderr).toHaveLength(3);
+        expect(JSON.parse(registro.stdout).righe).toContainEqual(expect.objectContaining({ comando: 'dossier', esito: 0, impronte: [sha256] }));
+        for (const valore of [text, person.code, telefono, identita.nome, segreto]) expect(registro.stdout).not.toContain(valore);
+        const scheda = await operatore(isolatedRuntime.url, stato, ['scheda'], { segreto, paziente: identita });
+        expect(JSON.parse(scheda.stdout), scheda.stderr).toMatchObject({ diagnosi: [], terapie: [], allergie: [], invalidita: [] });
+        const archivio = await operatore(isolatedRuntime.url, stato, ['stato'], { segreto });
+        expect(JSON.parse(archivio.stdout).archivio, archivio.stderr).toMatchObject({ allegati: 1, integrita: 'ok', byteAllegati: pdf.length });
         const imported = await operatore(isolatedRuntime.url, stato, [...args, '--applica-verificate'], richiesta);
         expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 0, fattiScritti: 2, vociDaDecidere: 0 });
         const input = { ...identita, sha256, telefono, indirizzo, caregiver };

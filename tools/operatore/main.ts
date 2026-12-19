@@ -1,4 +1,6 @@
-import { writeFileSync } from 'node:fs';
+import { z } from 'zod';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { comandoOperatore, contatori, eventoOperatore, riferimento } from '@/lib/operator-audit';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -16,68 +18,120 @@ declare const USO: string;
 const CARTELLA_STATO = process.env.MEDIFLOW_OPERATORE_STATO
     || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support', 'MediFlow Operatore') : path.join(os.homedir(), '.mediflow-operatore'));
 
-function stampa(valore: unknown) { process.stdout.write(`${JSON.stringify(valore, null, 2)}\n`); }
+const conteggi: Record<string, number> = {};
+function stampa(valore: object) {
+    for (const key of contatori.options) {
+        const value = Reflect.get(valore, key);
+        const numero = Array.isArray(value) ? value.length : value;
+        if (Number.isSafeInteger(numero)) conteggi[key] = numero;
+    }
+    process.stdout.write(`${JSON.stringify(valore, null, 2)}\n`); }
 function avviso(messaggio: string) { process.stderr.write(`${messaggio}\n`); }
 
 async function main(argv: string[]): Promise<number> {
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
-        lotto: { type: 'boolean' }, 'applica-verificate': { type: 'boolean' }, crea: { type: 'boolean' }, url: { type: 'string' }, 'credenziali-stdin': { type: 'boolean' }, avvia: { type: 'boolean' },
+        rif: { type: 'string', multiple: true }, lotto: { type: 'boolean' }, 'applica-verificate': { type: 'boolean' }, crea: { type: 'boolean' }, url: { type: 'string' }, 'credenziali-stdin': { type: 'boolean' }, avvia: { type: 'boolean' },
         cartella: { type: 'string' }, estrazione: { type: 'string' }, ricevuta: { type: 'string' },
         'senza-creare': { type: 'boolean' }, 'senza-applicare': { type: 'boolean' }, aiuto: { type: 'boolean', short: 'h' },
     } });
     const comando = positionals[0];
     if (!comando || values.aiuto) { process.stdout.write(USO); return comando ? 0 : 2; }
-    if (values.crea && comando !== 'anagrafica') return 2;
-    const origin = values.url ?? `http://127.0.0.1:${process.env.PORT || '3000'}`;
-    const installazione = process.env.MEDIFLOW_OPERATORE_INSTALLAZIONE || path.resolve(import.meta.dirname ?? process.cwd(), '..', '..');
-    const fermo = fermoPerRifiuto(CARTELLA_STATO);
+    const riferimentoUnico = z.tuple([riferimento]).transform(([rif]) => rif);
+    const opzioni = z.object({ comando: comandoOperatore,
+        rif: comando === 'registro' ? riferimentoUnico : riferimentoUnico.optional() }).safeParse({ comando, rif: values.rif });
+    if (!opzioni.success) return 2;
+    const rif = opzioni.data.rif ?? null;
+    let impronte: string[] = [];
+    const locale = path.join(CARTELLA_STATO, 'audit.jsonl');
+    let attiva = false;
+    let esito = 1;
+    try {
+        esito = await esegui();
+        return esito;
+    } finally {
+        const evento = eventoOperatore.parse({ comando, rif, esito, conteggi, impronte });
+        try {
+            const inviato = attiva && await fetch('/api/system/audit', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(evento) }).then(r => r.ok, () => false);
+            if (!inviato) {
+                if (attiva) avviso('Audit del server non confermato. Evento conservato nel registro locale.');
+                mkdirSync(CARTELLA_STATO, { recursive: true, mode: 0o700 });
+                appendFileSync(locale, JSON.stringify({ ...evento, data: new Date() }) + '\n', { mode: 0o600 });
+            }
+        } finally {
+            if (attiva) await (await import('./sessione')).chiudiSessione();
+        }
+    }
+    async function esegui() {
+        const consentite = ['url', 'avvia', 'rif', 'credenziali-stdin'];
+        if (comando === 'anagrafica') consentite.push('crea');
+        if (comando === 'dossier') consentite.push('lotto', 'applica-verificate', 'cartella', 'estrazione', 'ricevuta', 'senza-creare', 'senza-applicare');
+        if (positionals.length !== 1 || Object.keys(values).some(k => !consentite.includes(k))) return 2;
+        const origin = values.url ?? `http://127.0.0.1:${process.env.PORT || '3000'}`;
+        const installazione = process.env.MEDIFLOW_OPERATORE_INSTALLAZIONE || path.resolve(import.meta.dirname ?? process.cwd(), '..', '..');
+        const fermo = fermoPerRifiuto(CARTELLA_STATO);
 
-    if (comando === 'spegni') {
-        await rimuoviCredenzialiDalPortachiavi();
-        stampa({ operatore: 'spento' });
-        return 0;
-    }
-    if (comando === 'avvia' || values.avvia) {
-        const esito = await avviaSeServe({ origin, installazione, cartellaStato: CARTELLA_STATO, attesaMs: 240_000 });
-        if (comando === 'avvia') { stampa({ mediflow: esito.avviato ? 'avviato' : 'già attivo', revisione: esito.revisione }); return 0; }
-    }
-    if (comando === 'stato') {
-        const credenziali = await leggiCredenzialiDalPortachiavi().then(() => true, () => false);
-        stampa({ mediflow: await revisioneInEsecuzione(origin) ?? 'non risponde', operatore: credenziali ? 'acceso' : 'spento',
-            ...(fermo.attivo() ? { fermo: fermo.motivo() } : {}) });
-        return 0;
-    }
-
-    const configurazione = comando === 'configura';
-    if (!configurazione && fermo.attivo()) {
-        avviso(`Operatore fermo: ${fermo.motivo()}. Ripeti «configura» con le credenziali giuste.`);
-        return 3;
-    }
-    const daStdin = configurazione || Boolean(values['credenziali-stdin']);
-    const confronto = ['recapiti', 'riconcilia', 'documenti'].includes(comando);
-    if (confronto && (positionals.length !== 1 || Object.keys(values).some(k => !['avvia', 'url', 'credenziali-stdin'].includes(k)))) return 2;
-    const singolo = comando === 'dossier' && !values.lotto;
-    const dati = singolo || daStdin || confronto || comando === 'anagrafica' ? await leggiIngresso() : null;
-    const ingresso = comando === 'anagrafica' ? leggiRichiesta(schema, dati, daStdin) : null;
-    const atteso = singolo ? leggiRichiesta(identita, dati, daStdin, true) : null;
-    const richiesta = comando === 'documenti' ? leggiRichiesta(documentiRichiesti, dati, daStdin) : confronto ? leggiConfronto(dati, daStdin, comando) : null;
-    if (values.lotto && dati && typeof dati === 'object' && 'paziente' in dati) return 2;
-    const accesso = ingresso ?? richiesta ?? atteso;
-    const credenziali = accesso?.segreto ? accesso : daStdin ? validaCredenziali(dati) : await leggiCredenzialiDalPortachiavi();
-    const ambiente = installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
-    const { accedi, chiudiSessione, AccessoRifiutato } = await import('./sessione');
-
-    let sessione;
-    try { sessione = await accedi(credenziali.segreto, ['accedi', 'configura'].includes(comando)); }
-    catch (error) {
-        if (error instanceof AccessoRifiutato && [400, 401, 403, 423, 429].includes(error.stato)) {
-            if (!configurazione) fermo.imposta(error.message);
-            avviso(`${error.message} L’operatore si ferma per non bloccare l’account.`);
+        if (comando === 'spegni') {
+            await rimuoviCredenzialiDalPortachiavi();
+            stampa({ operatore: 'spento' });
+            return 0;
+        }
+        if (comando === 'avvia' || values.avvia) {
+            const esito = await avviaSeServe({ origin, installazione, cartellaStato: CARTELLA_STATO, attesaMs: 240_000 });
+            if (comando === 'avvia') { stampa({ mediflow: esito.avviato ? 'avviato' : 'già attivo', revisione: esito.revisione }); return 0; }
+        }
+        const stato = async (archivio: unknown, acceso: boolean) => {
+            stampa({ mediflow: await revisioneInEsecuzione(origin) ?? 'non risponde', operatore: acceso ? 'acceso' : 'spento', archivio,
+                ...(fermo.attivo() ? { fermo: fermo.motivo() } : {}) });
+            return 0;
+        };
+        if (comando === 'stato' && (fermo.attivo() || !await revisioneInEsecuzione(origin))) {
+            return stato(null, await leggiCredenzialiDalPortachiavi().then(() => true, () => false));
+        }
+        const configurazione = comando === 'configura';
+        if (!configurazione && fermo.attivo()) {
+            avviso(`Operatore fermo: ${fermo.motivo()}. Ripeti «configura» con le credenziali giuste.`);
             return 3;
         }
-        throw error;
-    }
-    try {
+        const daStdin = configurazione || Boolean(values['credenziali-stdin']);
+        const confronto = ['recapiti', 'riconcilia', 'documenti', 'scheda'].includes(comando);
+        const singolo = comando === 'dossier' && !values.lotto;
+        const dati = singolo || daStdin || confronto || comando === 'anagrafica' ? await leggiIngresso() : null;
+        const ingresso = comando === 'anagrafica' ? leggiRichiesta(schema, dati, daStdin) : null;
+        const atteso = singolo ? leggiRichiesta(identita, dati, daStdin, true) : null;
+        const richiesta = comando === 'scheda' ? leggiRichiesta(identita, dati, daStdin) : comando === 'documenti' ? leggiRichiesta(documentiRichiesti, dati, daStdin) : confronto ? leggiConfronto(dati, daStdin, comando) : null;
+        if (values.lotto && z.object({ paziente: z.json() }).safeParse(dati).success) return 2;
+        const accesso = ingresso ?? richiesta ?? atteso;
+        const fonte = z.object({ sha256: z.string() }).safeParse(richiesta?.paziente).data;
+        if (fonte) impronte = [fonte.sha256];
+        const ambiente = installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
+        const credenziali = accesso?.segreto ? accesso : daStdin ? (['registro', 'stato'].includes(comando))
+            ? { segreto: z.strictObject({ segreto: z.string().min(1).max(256) }).parse(dati).segreto }
+            : validaCredenziali(dati) : await leggiCredenzialiDalPortachiavi().catch(error => { if (comando !== 'stato') throw error; return null; });
+        if (!credenziali?.segreto) return stato(null, false);
+        const { accedi, AccessoRifiutato } = await import('./sessione');
+        let sessione;
+        try { sessione = await accedi(credenziali.segreto, ['configura', 'accedi'].includes(comando)); attiva = true; }
+        catch (error) {
+            if (error instanceof AccessoRifiutato && [400, 401, 403, 423, 429].includes(error.stato)) {
+                if (!configurazione) fermo.imposta(error.message);
+                avviso(`${error.message} L’operatore si ferma per non bloccare l’account.`);
+                return 3;
+            }
+            throw error;
+        }
+        if (['registro', 'stato'].includes(comando)) {
+            const risposta = await fetch('/api/system/audit?view=' + (comando === 'stato' ? 'archive' : 'operator&rif=' + rif));
+            if (!risposta.ok) throw new Error('Lettura amministrativa non disponibile.');
+            const risultato = await risposta.json();
+            if (comando === 'stato') return stato(risultato, true);
+            const riga = eventoOperatore.extend({ data: z.iso.datetime() });
+            const locali = existsSync(locale) ? readFileSync(locale, 'utf8').split('\n').filter(Boolean)
+                .map(line => riga.parse(JSON.parse(line))).filter(e => e.rif === rif) : [];
+            stampa({ ...risultato, locali });
+            return 0;
+        }
+        const versione = { revisione: await revisioneInEsecuzione(origin), generazione: sessione.archivio };
         if (configurazione) {
             await salvaCredenzialiNelPortachiavi(credenziali);
             fermo.togli();
@@ -85,16 +139,15 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (comando === 'accedi') { stampa({ accesso: 'riuscito', ruolo: sessione.utente.role, agentiRinnovati: sessione.agentiRinnovati }); return 0; }
-        const versione = { revisione: await revisioneInEsecuzione(origin), generazione: sessione.archivio };
         if (richiesta) {
             const risultato = await riconcilia(richiesta.paziente, ambiente.fissaSede).catch(() => ({ esito: 'da verificare' }));
-            stampa(comando === 'documenti' ? { ...versione, ...risultato } : risultato);
-            return ['anteprima', 'invariato', 'verificato', 'riepilogo', 'documenti'].includes(risultato.esito) ? 0 : 4;
+            stampa(['scheda', 'documenti'].includes(comando) ? { ...versione, ...risultato } : risultato);
+            return ['scheda', 'documenti', 'anteprima', 'invariato', 'verificato', 'riepilogo'].includes(risultato.esito) ? 0 : 4;
         }
         if (ingresso) {
             const scheda = await anagrafica(ingresso.paziente, Boolean(values.crea), ambiente.fissaSede).catch(() => 'da verificare');
             stampa({ scheda });
-            return scheda === 'incerta' || scheda === 'da verificare' ? 4 : 0;
+            return ['incerta', 'da verificare'].includes(scheda) ? 4 : 0;
         }
         if (comando === 'dossier') {
             if (!values.cartella) { avviso('Serve --cartella.'); return 2; }
@@ -106,16 +159,13 @@ async function main(argv: string[]): Promise<number> {
                 creaSchede: !values['senza-creare'] && !values['senza-applicare'], applica: !values['senza-applicare'], avanzamento: avviso,
             });
             const { esiti, ...aggregati } = riepilogo;
+            impronte = [...new Set(esiti.flatMap(e => e.fonti.map(f => f.sha256)))];
             if (values.ricevuta) writeFileSync(values.ricevuta, `${JSON.stringify({ ...versione, ...aggregati, esiti }, null, 2)}\n`, { mode: 0o600 });
             stampa({ ...versione, ...aggregati });
             return esiti.some(r => r.scheda === 'incerta' || r.originaliFalliti || r.incerto) ? 5
                 : esiti.some(r => !['creata', 'esistente'].includes(r.scheda) || r.originaliSaltati) ? 4 : 0;
         }
-        avviso(`Comando sconosciuto: ${comando}`);
-        process.stdout.write(USO);
         return 2;
-    } finally {
-        await chiudiSessione();
     }
 }
 

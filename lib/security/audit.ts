@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { eventoOperatore, type EventoOperatore } from '../operator-audit';
 import { logServerError } from '../server-error-log';
 import { auditOrigin, type BackupOrigin } from '../backup-import-provenance';
 import { buildAifaCatalogManifest, parseStoredAifaCatalogManifest, type AifaCatalogManifest } from '../aifa-catalog';
@@ -22,6 +24,7 @@ export const AUDIT_EVENT_TYPES = [
     'network.pairing.offer.created',
     'network.pairing.offer.redeemed',
     'network.pairing.client.revoked',
+    'operator.command',
     'backup.portable.imported',
     'backup.provenance.unattested',
     'backup.audit.imported',
@@ -118,10 +121,19 @@ export const AUDIT_EVENT_TYPES = [
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
-export type AuditOutcome = 'success' | 'failure' | 'denied';
+const emptyOutcomes = { success: 0, failure: 0, denied: 0 };
+export type AuditOutcome = keyof typeof emptyOutcomes;
 export type AuditActorType = 'user' | 'system';
-export type AuditSubjectType = 'backup' | 'audit_event' | 'therapy_command' | 'session' | 'active_role_attestation' | 'patient' | 'ambulatory' | 'checkup' | 'entry' | 'therapy' | 'observation' | 'attachment' | 'prosthetic_prescription' | 'service_prescription' | 'service_prescription_item' | 'siss_handoff' | 'settings' | 'ai_review' | 'agent_operation' | 'reference_data' | 'network_pairing';
-export type AuditSourceSurface = 'web' | 'native' | 'api' | 'job' | 'agent';
+const emptySubjectTypes = { backup: 0, audit_event: 0, therapy_command: 0, session: 0,
+    active_role_attestation: 0, patient: 0, ambulatory: 0, checkup: 0,
+    entry: 0, therapy: 0, observation: 0, attachment: 0,
+    prosthetic_prescription: 0, service_prescription: 0, service_prescription_item: 0, siss_handoff: 0,
+    settings: 0, ai_review: 0, agent_operation: 0, reference_data: 0,
+    network_pairing: 0 };
+export type AuditSubjectType = keyof typeof emptySubjectTypes;
+const emptySourceSurfaces = { web: 0, native: 0, api: 0, job: 0,
+    agent: 0 };
+export type AuditSourceSurface = keyof typeof emptySourceSurfaces;
 export type AgentAuditProvenance = Readonly<{ proposerRef: string; mandateRef: string; modelProvider: 'openai' | 'anthropic' | 'local' }>;
 export type AuditAuthContext = 'session' | 'local-token' | 'anonymous';
 
@@ -147,6 +159,7 @@ export type AuditRedactedMetadata = {
     patientDocumentCreate?: PatientDocumentCreateJournal;
     dossierAcquisition?: DossierAcquisitionReceipt;
     aifaCatalog?: AifaAuditChange;
+    operatore?: EventoOperatore;
     changedFields?: string[];
     resourceVersion?: number;
     counts?: number;
@@ -176,15 +189,12 @@ export type RequiredAuditContext = Pick<AuditWriteInput, 'actorType' | 'actorRef
     archiveGeneration: string | undefined;
 };
 
-export type AuditRequestWriteInput = {
-    eventType: AuditEventType;
+export type AuditRequestWriteInput = Pick<AuditWriteInput, 'eventType' | 'subjectType' | 'subjectRef' | 'redactedMetadata'> & {
     outcome?: AuditOutcome;
-    subjectType: AuditSubjectType;
-    subjectRef?: string | null;
-    redactedMetadata?: AuditRedactedMetadata | null;
 };
 
 type AuditListFilters = {
+    subjectRef?: string;
     origin?: BackupOrigin;
     limit?: number;
     eventType?: AuditEventType;
@@ -194,21 +204,15 @@ type AuditListFilters = {
     occurredAfter?: Date;
 };
 
-export type AuditRecord = {
+export type AuditRecord = Pick<AuditWriteInput, 'eventType' | 'outcome' | 'actorType' | 'actorRef' | 'subjectType' | 'sourceSurface'> & {
     origin: BackupOrigin;
     schemaVersion: number;
     proposerRef: string | null;
     mandateRef: string | null;
     modelProvider: string | null;
     eventId: string;
-    eventType: AuditEventType;
     occurredAt: string;
-    outcome: AuditOutcome;
-    actorType: AuditActorType;
-    actorRef: string;
-    subjectType: AuditSubjectType;
     subjectRef: string | null;
-    sourceSurface: AuditSourceSurface;
     requestId: string | null;
     redactedMetadata: AuditRedactedMetadata | null;
     createdAt: string | null;
@@ -231,72 +235,26 @@ export function auditSourceSurfaceFromRequest(
     fallback: AuditSourceSurface
 ): AuditSourceSurface {
     const value = request?.headers.get(AUDIT_SOURCE_SURFACE_HEADER)?.trim().toLowerCase();
-    switch (value) {
-        case 'web':
-        case 'native':
-        case 'api':
-        case 'job':
-            return value;
-        default:
-            return fallback;
-    }
+    return z.enum(['web', 'native', 'api', 'job']).safeParse(value).data ?? fallback;
+}
+
+function localContext(session: ServerSession | null | undefined, user: boolean): AuditContext {
+    const archiveGeneration = archiveGenerationForSession(session);
+    return user && session
+        ? { actorType: 'user', actorRef: session.userId, sourceSurface: 'native', authContext: 'local-token', archiveGeneration }
+        : { actorType: 'system', actorRef: 'local-api', sourceSurface: 'api', authContext: 'local-token', archiveGeneration };
 }
 
 export function auditContextFromSession(session: ServerSession | null | undefined): AuditContext {
-    if (session?.authChannel === 'native') {
-        return {
-            actorType: 'user',
-            actorRef: session.userId,
-            sourceSurface: 'native',
-            authContext: 'local-token',
-            archiveGeneration: archiveGenerationForSession(session),
-        };
-    }
-
-    if (session?.authChannel === 'system' || session?.id === 'local-api') {
-        return {
-            actorType: 'system',
-            actorRef: 'local-api',
-            sourceSurface: 'api',
-            authContext: 'local-token',
-            archiveGeneration: archiveGenerationForSession(session),
-        };
-    }
-
-    return {
-        actorType: 'user',
-        actorRef: session?.userId || 'anonymous',
-        sourceSurface: 'web',
-        authContext: session?.userId ? 'session' : 'anonymous',
-        archiveGeneration: archiveGenerationForSession(session),
-    };
+    if (session?.authChannel === 'native') return localContext(session, true);
+    if (session?.authChannel === 'system' || session?.id === 'local-api') return localContext(session, false);
+    return { actorType: 'user', actorRef: session?.userId || 'anonymous', sourceSurface: 'web',
+        authContext: session?.userId ? 'session' : 'anonymous', archiveGeneration: archiveGenerationForSession(session) };
 }
 
-export function auditContextFromRequest(
-    request: Request,
-    session: ServerSession | null | undefined
-): AuditContext {
-    if (hasValidLocalApiToken(request)) {
-        if (session?.userId && session.id !== 'local-api') {
-            return {
-                actorType: 'user',
-                actorRef: session.userId,
-                sourceSurface: 'native',
-                authContext: 'local-token',
-                archiveGeneration: archiveGenerationForSession(session),
-            };
-        }
-
-        return {
-            actorType: 'system',
-            actorRef: 'local-api',
-            sourceSurface: 'api',
-            authContext: 'local-token',
-            archiveGeneration: archiveGenerationForSession(session),
-        };
-    }
-
-    return auditContextFromSession(session);
+export function auditContextFromRequest(request: Request, session: ServerSession | null | undefined): AuditContext {
+    return hasValidLocalApiToken(request) ? localContext(session, Boolean(session?.userId && session.id !== 'local-api'))
+        : auditContextFromSession(session);
 }
 
 export function withAuditContextMetadata(
@@ -362,6 +320,7 @@ export function sanitizeAuditMetadata(value: AuditRedactedMetadata | null | unde
     const counts = normalizeCount(value.counts);
 
     const sanitized: AuditRedactedMetadata = {};
+    if (value.operatore !== undefined) sanitized.operatore = eventoOperatore.parse(value.operatore);
     if (value.profileNotesCommit !== undefined) {
         const journal = parseProfileNotesCommitJournal(value.profileNotesCommit);
         if (!journal) throw new Error('Invalid profile notes commit audit metadata');
@@ -376,7 +335,7 @@ export function sanitizeAuditMetadata(value: AuditRedactedMetadata | null | unde
         sanitized.dossierAcquisition = dossierAcquisitionReceiptSchema.parse(value.dossierAcquisition);
     }
     const change = value.aifaCatalog;
-    if (change && (change.mode === 'remote' || change.mode === 'manual' || change.mode === 'clear' || change.mode === 'legacy-replace') && typeof change.forcedReduction === 'boolean') {
+    if (change && ['remote', 'manual', 'clear', 'legacy-replace'].includes(change.mode) && typeof change.forcedReduction === 'boolean') {
         const canonical = (manifest: AifaCatalogManifest | null): AifaCatalogManifest | null => {
             if (!manifest) return null;
             const parsed = parseStoredAifaCatalogManifest(JSON.stringify(manifest));
@@ -486,16 +445,13 @@ export async function listAuditEvents(filters: AuditListFilters = {}): Promise<A
     const clauses = [eq(auditOrigin(auditEvents.eventId), origin)];
     if (!filters.eventType) clauses.push(ne(auditEvents.eventType, 'backup.audit.imported'), ne(auditEvents.eventType, 'backup.therapy-command.imported'));
 
-    if (filters.eventType) clauses.push(eq(auditEvents.eventType, filters.eventType));
-    if (filters.outcome) clauses.push(eq(auditEvents.outcome, filters.outcome));
-    if (filters.subjectType) clauses.push(eq(auditEvents.subjectType, filters.subjectType));
-    if (filters.actorRef) clauses.push(eq(auditEvents.actorRef, filters.actorRef));
+    for (const key of ['subjectRef', 'eventType', 'outcome', 'subjectType', 'actorRef'] as const) {
+        const value = filters[key];
+        if (value) clauses.push(eq(auditEvents[key], value));
+    }
     if (filters.occurredAfter) clauses.push(gte(auditEvents.occurredAt, filters.occurredAfter));
 
-    const whereClause = clauses.length > 1 ? and(...clauses) : clauses[0];
-    const rows = whereClause
-        ? await dbServer.select().from(auditEvents).where(whereClause).orderBy(desc(auditEvents.occurredAt)).limit(limit)
-        : await dbServer.select().from(auditEvents).orderBy(desc(auditEvents.occurredAt)).limit(limit);
+    const rows = await dbServer.select().from(auditEvents).where(and(...clauses)).orderBy(desc(auditEvents.occurredAt)).limit(limit);
 
     return rows.map((row) => ({
         origin,
@@ -519,41 +475,9 @@ export async function listAuditEvents(filters: AuditListFilters = {}): Promise<A
 }
 
 export function summarizeAuditEvents(records: AuditRecord[], isTruncated = false): AuditSummary {
-    const outcomes: Record<AuditOutcome, number> = {
-        success: 0,
-        failure: 0,
-        denied: 0,
-    };
-    const sourceSurfaces: Record<AuditSourceSurface, number> = {
-        web: 0,
-        native: 0,
-        api: 0,
-        job: 0,
-        agent: 0,
-    };
-    const subjectTypes: Record<AuditSubjectType, number> = {
-        backup: 0,
-        audit_event: 0,
-        therapy_command: 0,
-        session: 0,
-        active_role_attestation: 0,
-        patient: 0,
-        ambulatory: 0,
-        checkup: 0,
-        entry: 0,
-        therapy: 0,
-        observation: 0,
-        attachment: 0,
-        prosthetic_prescription: 0,
-        service_prescription: 0,
-        service_prescription_item: 0,
-        siss_handoff: 0,
-        settings: 0,
-        ai_review: 0,
-        agent_operation: 0,
-        reference_data: 0,
-        network_pairing: 0,
-    };
+    const outcomes = { ...emptyOutcomes };
+    const sourceSurfaces = { ...emptySourceSurfaces };
+    const subjectTypes = { ...emptySubjectTypes };
     const eventTypeCounts = new Map<AuditEventType, number>();
     const actors = new Set<string>();
 
@@ -587,33 +511,19 @@ export function summarizeAuditEvents(records: AuditRecord[], isTruncated = false
 function sanitizeTokenList(values: unknown): string[] {
     if (!Array.isArray(values)) return [];
 
-    const deduped = new Set<string>();
-    for (const value of values) {
-        const normalized = normalizeToken(value);
-        if (normalized) deduped.add(normalized);
-    }
-    return Array.from(deduped);
+    return [...new Set(values.map(normalizeToken).filter(value => value !== null))];
 }
 
 function normalizeToken(value: unknown): string | null {
-    if (typeof value !== 'string') return null;
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    const normalized = trimmed.replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 80);
-    return normalized.length > 0 ? normalized : null;
+    return typeof value === 'string' ? value.trim().replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 80) || null : null;
 }
 
-function normalizeCount(value: unknown): number | null {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-    const normalized = Math.trunc(value);
-    return normalized >= 0 ? normalized : null;
-}
+const auditCount = z.number().transform(Math.trunc).pipe(z.number().nonnegative()).nullable().catch(null);
+function normalizeCount(value: unknown) { return auditCount.parse(value); }
 
 function normalizeLimit(value: number | undefined): number {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return 50;
-    const normalized = Math.trunc(value);
-    if (normalized <= 0) return 50;
-    return Math.min(normalized, 200);
+    const positive = normalizeCount(value);
+    return positive ? Math.min(positive, 200) : 50;
 }
 
 export function parseRedactedMetadata(value: string | null): AuditRedactedMetadata | null {
