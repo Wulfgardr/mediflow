@@ -32,7 +32,7 @@ import { db } from '@/lib/db';
 import { createDossierPorts } from '@/lib/document-dossier-ports';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierStaleError, DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
-    invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
+    canReopenDossierFact, invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
     withdrawDossierAcquisition, type DossierAcquisitionReceipt,
     type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
     type DossierPatient, type DossierPatientView,
@@ -1013,6 +1013,10 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                     : 'Accetta'}</option>
                                 <option value="rejected">Rifiuta</option><option value="already_present">Già in scheda, non scrivere</option>
                             </select>
+                            {canReopenDossierFact(record, fact) ? <button type="button" className="mf-button-text" disabled={busy}
+                                onClick={() => updateFact(fact.factId, item => decideByPhysician(item, 'pending'))}>
+                                Ho controllato la scheda. Riporta tra le voci da decidere
+                            </button> : null}
                             {fact.decidedBy ? <small data-testid="dossier-fact-decided-by">Da «Accetta il verificato»{fact.note ? `: ${fact.note}` : '.'}</small> : null}
                         </td>
                     </tr>;

@@ -1191,6 +1191,7 @@ export interface DossierAppliedEntry {
     recordId: string | null;
     outcome: DossierAppliedOutcome;
     at: string;
+    reviewClaimAt?: string;
     detail?: string;
     /** Impronta del fatto (decisione e valori) per cui è avvenuta la scrittura. */
     factFingerprint?: string;

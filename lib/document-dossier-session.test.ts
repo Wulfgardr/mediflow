@@ -1775,17 +1775,132 @@ async function savedDiagnosis(prefix: string, description: string, certainty: st
     return { ports, patient, apply, item, factId: target.factId };
 }
 
-test('WUL-1039: una scrittura interrotta si rilegge senza inviare di nuovo una diagnosi dubbia', async () => {
+async function interruptedDiagnosis() {
     const description = 'neuropatia sensitiva distale';
-    for (const present of [true, false]) {
-        const x = await savedDiagnosis('Sospetta', description, 'confermata', 'verified');
-        const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
-        const fact = snapshot.dossier.facts.find(f => f.factId === x.factId);
+    const x = await savedDiagnosis('Sospetta', description, 'confermata', 'verified');
+    const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
+    const fact = snapshot.dossier.facts.find(item => item.factId === x.factId);
+    assert.ok(fact);
+    snapshot.dossier.pendingWrites = [{ factId: x.factId, recordId: null, at: x.ports.now().toISOString(),
+        factFingerprint: dossierFactFingerprint(fact) }];
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    const record = (): DossierRecord => JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!).dossier;
+    const review = (decision: DossierFact['decision'], edit = false) => saveDossierReview(x.ports, {
+        patientId: 'pa', attachmentId: x.item.meta.id, expected: x.item.meta.currentness!, ...live, change: current => ({ ...current,
+            facts: current.facts.map(f => f.factId === x.factId ? decideByPhysician(edit ? { ...f, negated: !f.negated } : f, decision) : f) }),
+    });
+    const present = [{ code: '', description, system: '', date: '2026-11-03T00:00:00.000Z' }];
+    return { ...x, record, review, present };
+}
+
+test('WUL-1039: la rilettura concorrente registra una sola conferma per lo stesso invio', async () => {
+    const x = await interruptedDiagnosis();
+    x.patient.diagnoses = x.present;
+    const write = x.ports.updateArtifact;
+    const both = Promise.withResolvers<void>();
+    let arrivals = 0;
+    x.ports.updateArtifact = async (meta, snapshot) => {
+        if (++arrivals === 2) both.resolve();
+        await both.promise;
+        return write(meta, snapshot);
+    };
+    const results = await Promise.all([x.apply(), x.apply()]);
+    assert.ok(results.every(result => !result.partial));
+    assert.equal(arrivals, 2);
+    assert.deepEqual(x.record().applied.map(receipt => receipt.outcome), ['already_present']);
+    assert.deepEqual(x.record().pendingWrites, []);
+});
+
+test('WUL-1039: un errore tardivo non sostituisce una conferma già letta', async () => {
+    const x = await interruptedDiagnosis();
+    x.patient.diagnoses = x.present;
+    const read = x.ports.getPatient;
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let calls = 0;
+    x.ports.getPatient = async (...args) => {
+        const patient = await read(...args);
+        if (++calls !== 2) return patient;
+        started.resolve();
+        await resume.promise;
+        return { ...patient!, diagnoses: null };
+    };
+    const delayed = x.apply();
+    await started.promise;
+    try { assert.equal((await x.apply()).outcomes[0]?.outcome, 'already_present'); }
+    finally { resume.resolve(); }
+    await delayed;
+    assert.deepEqual(x.record().applied.map(entry => entry.outcome), ['already_present']);
+    assert.deepEqual(x.record().pendingWrites, []);
+});
+
+test('WUL-1039: se la scheda non è leggibile, una nuova scelta aspetta la verifica dell’invio', async () => {
+    const x = await interruptedDiagnosis();
+    x.patient.diagnoses = null;
+    assert.ok((await x.apply()).partial);
+    await assert.rejects(x.review('pending'), DossierWriteInFlight);
+    assert.equal(x.record().pendingWrites?.length, 1);
+    x.patient.diagnoses = x.present;
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['already_present']);
+    assert.deepEqual(x.record().pendingWrites, []);
+    assert.deepEqual(x.patient.diagnoses, x.present);
+});
+
+test('WUL-1039: dopo la verifica della scheda si riapre solo la scelta, senza cancellare la ricevuta o approvare la voce in blocco', async () => {
+    const x = await interruptedDiagnosis();
+    await assert.rejects(x.review('pending'), DossierWriteInFlight);
+    assert.ok((await x.apply()).partial);
+    assert.ok((await x.apply()).partial);
+    const previous = x.record().applied;
+    assert.deepEqual(previous.map(entry => entry.outcome), ['uncertain']);
+    await assert.rejects(x.review('accepted'), DossierWriteInFlight);
+    await assert.rejects(x.review('pending', true), DossierWriteInFlight);
+    await x.review('pending');
+    await acceptVerifiedAndApply(x.ports, { patientId: 'pa', ...live });
+    const reopened = x.record();
+    assert.deepEqual(reopened.applied.filter(entry => entry.factId === x.factId), previous);
+    assert.ok(reopened.applied.some(entry => entry.target === 'entries' && entry.outcome === 'applied'));
+    assert.deepEqual(reopened.pendingWrites, []);
+    assert.equal(reopened.facts.find(f => f.factId === x.factId)?.decision, 'pending');
+    assert.deepEqual(x.patient.diagnoses, []);
+    await x.review('rejected');
+    assert.equal(x.record().facts.find(f => f.factId === x.factId)?.decision, 'rejected');
+});
+
+test('WUL-1039: una modifica in memoria non può ritirare una scrittura prenotata', async () => {
+    const x = await interruptedDiagnosis();
+    const before = x.record();
+    await assert.rejects(saveDossierReview(x.ports, { patientId: 'pa', attachmentId: x.item.meta.id,
+        expected: x.item.meta.currentness!, ...live, change: record => {
+            record.pendingWrites?.pop();
+            return record;
+        } }), /registro/u);
+    assert.deepEqual(x.record(), before);
+});
+
+test('WUL-1039: una misura già accettata dal parser richiede ancora valore, unità e riga della fonte', async () => {
+    for (const field of ['value', 'unitCode', 'evidence', 'intact']) {
+        const { ports, attachments, attachmentId, records } = await storedDocument(labText(CF_A));
+        const { meta } = attachments.get(attachmentId)!;
+        const snapshot: { dossier: DossierRecord } = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+        const fact = snapshot.dossier.facts.find(f => f.origin === 'parser:lab');
         assert.ok(fact);
-        snapshot.dossier.pendingWrites = [{ factId: x.factId, recordId: null, at: x.ports.now().toISOString(),
-            factFingerprint: dossierFactFingerprint(fact) }];
-        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
-        if (present) x.patient.diagnoses = [{ code: '', description, system: '', date: '2026-11-03T00:00:00.000Z' }];
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        if (field === 'evidence') fact.evidence = null;
+        if (field === 'value') fact.values.value = '1100';
+        if (field === 'unitCode') fact.values.unitCode = 'g/dL';
+        meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: meta.currentness!, ...live });
+        assert.equal(records.size, field === 'intact' ? 1 : 0, field);
+    }
+});
+
+test('WUL-1039: una scrittura interrotta si rilegge senza inviare di nuovo una diagnosi dubbia', async () => {
+    for (const present of [true, false]) {
+        const x = await interruptedDiagnosis();
+        if (present) x.patient.diagnoses = x.present;
         const before = structuredClone(x.patient);
         let writes = 0;
         x.ports.appendPatientCode = async () => { writes += 1; };
