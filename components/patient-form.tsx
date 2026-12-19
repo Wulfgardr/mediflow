@@ -8,7 +8,6 @@ import { useForm, useFieldArray, useWatch, Control, Controller, FieldErrors, Use
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Trash2 } from 'lucide-react';
 import ICDAutocomplete from '@/components/icd-autocomplete';
-import { useConfirm } from '@/components/ui/confirm-dialog';
 import { WhoCodeCheck } from '@/components/who-code-check';
 
 import ExemptionSelector from '@/components/exemption-selector';
@@ -26,6 +25,7 @@ interface PatientFormProps {
     isEditMode?: boolean;
     disabled?: boolean;
     thresholdStart?: ReactNode;
+    confirmRemoval?: () => Promise<boolean>;
     evaluate?: (index: number) => ReactNode;
     prioritizeBirthOrder?: boolean;
 }
@@ -115,11 +115,10 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
     </div>;
 }
 
-function DiagnosesSection({ control, register, errors, setValue, evaluate }: { evaluate?: PatientFormProps['evaluate']; control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues>; setValue: UseFormSetValue<PatientFormValues> }) {
-    const confirm = useConfirm();
+function DiagnosesSection({ control, register, errors, setValue, evaluate, confirmRemoval }: { confirmRemoval?: PatientFormProps['confirmRemoval']; evaluate?: PatientFormProps['evaluate']; control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues>; setValue: UseFormSetValue<PatientFormValues> }) {
     const { fields, append, remove } = useFieldArray({ control, name: 'diagnoses' });
     async function removeDiagnosis(index: number) {
-        if ((await confirm({ title: 'Togliere la diagnosi?', message: 'Le eventuali valutazioni resteranno nel diario.', confirmLabel: 'Togli diagnosi' })).confirmed) remove(index);
+        if (!confirmRemoval || await confirmRemoval()) remove(index);
     }
     return <section aria-labelledby="patient-section-diagnoses" className={styles.patientSection}>
         <SectionHeading id="patient-section-diagnoses" title="Diagnosi" action={
@@ -200,7 +199,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
     </section>;
 }
 
-export default function PatientForm({ evaluate, defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
+export default function PatientForm({ confirmRemoval, evaluate, defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
     const [formattedDefaults] = useState(() => patientFormDefaults(defaultValues));
     const [formSchema] = useState(() => createPatientSchema(isEditMode ? formattedDefaults : undefined));
     const submittingRef = useRef(false);
@@ -351,7 +350,7 @@ export default function PatientForm({ evaluate, defaultValues, onSubmit, isSubmi
             </section>
 
             <AllergiesSection control={control} register={register} errors={errors} />
-            <DiagnosesSection evaluate={isDirty ? undefined : evaluate} control={control} register={register} errors={errors} setValue={setValue} />
+            <DiagnosesSection confirmRemoval={confirmRemoval} evaluate={isDirty ? undefined : evaluate} control={control} register={register} errors={errors} setValue={setValue} />
 
             <section aria-labelledby="patient-section-exemptions" className={styles.patientSection}>
                 <SectionHeading id="patient-section-exemptions" title="Esenzioni" />

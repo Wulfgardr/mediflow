@@ -290,9 +290,10 @@ export function normalizeEntryCreateInput(
     if (!parsed.ok) return parsed;
 
     const now = context.now ?? new Date();
+    const { type, title = 'Voce clinica', date, content, setting, metadata, attachments, updatedAt = now } = parsed.values;
     return { ok: true, values: {
-        id: context.id, patientId: context.patientId, ...parsed.values, title: parsed.values.title ?? 'Voce clinica',
-        version: 1, createdAt: now, updatedAt: parsed.values.updatedAt ?? now,
+        id: context.id, patientId: context.patientId, type, title, date, content, setting, metadata, attachments,
+        version: 1, createdAt: now, updatedAt,
     } };
 }
 
