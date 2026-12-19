@@ -996,7 +996,6 @@
     "no-unchecked-indexed-access": 7
   },
   "components/write-failure-copy.browser.test.ts": {
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "e2e/account-profile.spec.ts": {
@@ -5572,9 +5571,6 @@
     "catch-discards-error": 1,
     "type-assertion": 3
   },
-  "lib/service-prescription-set.test.ts": {
-    "no-unchecked-indexed-access": 1
-  },
   "lib/service-prescription-status-transitions.test.ts": {
     "no-unchecked-indexed-access": 21,
     "type-assertion": 6
@@ -5582,7 +5578,6 @@
   "lib/service-prescription-write.ts": {
     "await-thenable": 4,
     "exact-optional-property-types": 12,
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 20
   },
   "lib/settings-navigation.ts": {

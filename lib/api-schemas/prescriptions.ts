@@ -175,11 +175,13 @@ export type ProstheticPrescriptionCreatePayload = z.infer<typeof prostheticPresc
 export type ProstheticPrescriptionUpdatePayload = z.infer<typeof prostheticPrescriptionUpdateSchema>;
 export const SERVICE_PRESCRIPTION_SET_MAX_ENTRIES = 50;
 
+const servicePrescriptionSetBodySchema = z.record(z.string(), z.unknown());
+
 export const servicePrescriptionSetCreateSchema = z.object({
-    entries: z.array(z.object({
-        prescription: z.record(z.string(), z.unknown()),
-        item: z.record(z.string(), z.unknown()),
-    }).strict()).min(1).max(SERVICE_PRESCRIPTION_SET_MAX_ENTRIES),
+    entries: z.array(z.union([
+        z.object({ prescription: servicePrescriptionSetBodySchema, item: servicePrescriptionSetBodySchema }).strict(),
+        z.object({ prescription: servicePrescriptionSetBodySchema, items: z.array(servicePrescriptionSetBodySchema).min(1).max(SERVICE_PRESCRIPTION_SET_MAX_ENTRIES) }).strict(),
+    ])).min(1).max(SERVICE_PRESCRIPTION_SET_MAX_ENTRIES),
 }).strict();
 
 export type ServicePrescriptionCreatePayload = z.infer<typeof servicePrescriptionCreateSchema>;

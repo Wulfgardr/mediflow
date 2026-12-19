@@ -19,11 +19,14 @@ import {
     type ServicePrescription,
     type ServicePrescriptionCategory,
     type ServicePrescriptionItem,
+    type ServicePrescriptionItemMatchStatus,
     type ServicePrescriptionPriority,
     type ServicePrescriptionStatus,
 } from '@/lib/db';
 import { notifyDbChange } from '@/lib/live-query';
+import { LOCKED_FIELD_WRITE_MESSAGE } from '@/lib/locked-field-write-admission';
 import { writeFailureMessage } from '@/lib/write-failure-message';
+import { submitServicePrescriptionWithItems, type ServicePrescriptionWithItemsDraft, type ServicePrescriptionWithItemsOutcome } from '@/lib/service-prescription-set-client';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DocumentReferenceChip } from '@/components/document-reference-chip';
 import { Badge } from '@/components/ui/badge';
@@ -130,27 +133,21 @@ function optionalDate(value: string): Date | undefined {
     return value ? new Date(value) : undefined;
 }
 
-function statusLabel(value: ServicePrescriptionStatus): string {
-    return STATUS_OPTIONS.find((item) => item.value === value)?.label ?? value;
-}
-
-function categoryLabel(value: ServicePrescriptionCategory): string {
-    return CATEGORY_OPTIONS.find((item) => item.value === value)?.label ?? value;
-}
-
-function priorityLabel(value: ServicePrescriptionPriority): string {
-    return PRIORITY_OPTIONS.find((item) => item.value === value)?.label ?? value;
+function optionLabel<T extends string>(options: Array<{ value: T; label: string }>, value: T): string {
+    return options.find((item) => item.value === value)?.label ?? value;
 }
 
 function serviceStatusSignal(value: ServicePrescriptionStatus): SemanticSignal {
     return value === 'performed' || value === 'report_received' ? 'success' : 'neutral';
 }
 
-function servicePrioritySignal(value: ServicePrescriptionPriority): SemanticSignal {
-    if (value === 'U') return 'critical';
-    if (value === 'B') return 'warning';
-    return 'neutral';
-}
+const CLOSED_STATUSES: readonly ServicePrescriptionStatus[] = ['performed', 'report_received', 'cancelled'];
+
+const STEP_DATES = { booked: 'scheduledAt', performed: 'performedAt', report_received: 'reportReceivedAt' } as const;
+
+const MATCH_LABELS: Partial<Record<ServicePrescriptionItemMatchStatus, string>> = { matched: 'match', candidate: 'candidato', manual: 'manuale' };
+
+const PRIORITY_SIGNALS: Partial<Record<ServicePrescriptionPriority, SemanticSignal>> = { U: 'critical', B: 'warning' };
 
 function parseDocumentRefs(value: string | undefined): string[] {
     if (!value?.trim()) return [];
@@ -189,11 +186,46 @@ function parseItemDrafts(value: string, fallbackName: string): Array<{ serviceNa
     });
 }
 
-function childServiceCodeForDraft(
-    draft: { serviceName: string; serviceCode?: string },
-    inheritedServiceCode: string | undefined,
-): string | undefined {
-    return draft.serviceCode ?? inheritedServiceCode;
+const ABANDONED_UNCONFIRMED_MESSAGE = 'Salvataggio non confermato. Controlla l’elenco prima di inserire di nuovo la prestazione.';
+
+function servicePrescriptionFailureMessage(outcome: Exclude<ServicePrescriptionWithItemsOutcome, { kind: 'saved' }>): string {
+    if (outcome.kind === 'notSent') return writeFailureMessage(outcome.error, 'Prestazione non salvata. Controlla i dati e riprova.');
+    if (outcome.kind === 'unconfirmed') return 'Esito del salvataggio non confermato.';
+    return outcome.lockedField ? LOCKED_FIELD_WRITE_MESSAGE : `Prestazione non salvata: ${outcome.message}.`;
+}
+
+function buildServicePrescriptionDraft(patientId: string, form: FormState): ServicePrescriptionWithItemsDraft {
+    const prescriptionId = crypto.randomUUID();
+    const itemDrafts = parseItemDrafts(form.itemsText, form.serviceName);
+    const inheritedServiceCode = itemDrafts.length === 1 ? optionalValue(form.serviceCode) : undefined;
+    const now = new Date();
+    const shared = {
+        patientId, status: form.status, category: form.category,
+        scheduledAt: optionalDate(form.scheduledAt), performedAt: optionalDate(form.performedAt), reportReceivedAt: optionalDate(form.reportReceivedAt),
+        outcomeNote: optionalValue(form.outcomeNote), version: 1, createdAt: now, updatedAt: now,
+    };
+    return {
+        prescription: {
+            ...shared,
+            id: prescriptionId,
+            prescribedAt: new Date(form.prescribedAt),
+            priority: form.priority,
+            codeSystem: optionalValue(form.codeSystem),
+            serviceCode: optionalValue(form.serviceCode),
+            serviceName: form.serviceName.trim(),
+            clinicalQuestion: optionalValue(form.clinicalQuestion),
+            provider: optionalValue(form.provider),
+            requestReference: optionalValue(form.requestReference),
+            source: form.source,
+            documentRefs: optionalValue(form.documentRefs),
+            notes: optionalValue(form.notes),
+        },
+        items: itemDrafts.map((itemDraft, ordinal) => {
+            const serviceCode = itemDraft.serviceCode ?? inheritedServiceCode;
+            return { ...shared, id: crypto.randomUUID(), prescriptionId, ordinal, serviceCode, serviceName: itemDraft.serviceName,
+                codeSystem: serviceCode ? optionalValue(form.codeSystem) : undefined, matchStatus: serviceCode ? 'manual' : 'unmatched' };
+        }),
+    };
 }
 
 export default function ServicePrescriptionManager({ patientId, register, embedded = false, surfaceClassName = 'patient-detail-section', before }: Props) {
@@ -201,6 +233,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [unconfirmedDraft, setUnconfirmedDraft] = useState<ServicePrescriptionWithItemsDraft | null>(null);
     const [form, setForm] = useState<FormState>(() => emptyForm());
     const formId = useId();
     const creationRef = useRef<HTMLButtonElement>(null);
@@ -262,74 +295,25 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
             return;
         }
 
+        const draft = unconfirmedDraft ?? buildServicePrescriptionDraft(patientId, form);
         setIsSaving(true);
-        let prescriptionSaved = false;
-        try {
-            const prescriptionId = crypto.randomUUID();
-            await db.servicePrescriptions.add({
-                id: prescriptionId,
-                patientId,
-                prescribedAt: new Date(form.prescribedAt),
-                status: form.status,
-                category: form.category,
-                priority: form.priority,
-                codeSystem: optionalValue(form.codeSystem),
-                serviceCode: optionalValue(form.serviceCode),
-                serviceName: form.serviceName.trim(),
-                clinicalQuestion: optionalValue(form.clinicalQuestion),
-                provider: optionalValue(form.provider),
-                scheduledAt: optionalDate(form.scheduledAt),
-                performedAt: optionalDate(form.performedAt),
-                reportReceivedAt: optionalDate(form.reportReceivedAt),
-                outcomeNote: optionalValue(form.outcomeNote),
-                requestReference: optionalValue(form.requestReference),
-                source: form.source,
-                documentRefs: optionalValue(form.documentRefs),
-                notes: optionalValue(form.notes),
-                version: 1,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-            });
-            prescriptionSaved = true;
+        const outcome = await submitServicePrescriptionWithItems(draft);
+        setIsSaving(false);
+        setUnconfirmedDraft(outcome.kind === 'unconfirmed' ? draft : outcome.kind === 'saved' ? null : unconfirmedDraft);
+        if (outcome.kind !== 'saved') return setError(servicePrescriptionFailureMessage(outcome));
+        setForm(emptyForm());
+        setIsFormOpen(false);
+    };
 
-            const itemDrafts = parseItemDrafts(form.itemsText, form.serviceName);
-            const inheritedServiceCode = itemDrafts.length === 1 ? optionalValue(form.serviceCode) : undefined;
-            await Promise.all(itemDrafts.map((draft, index) => {
-                const serviceCode = childServiceCodeForDraft(draft, inheritedServiceCode);
-                return db.servicePrescriptionItems.add({
-                    id: crypto.randomUUID(),
-                    patientId,
-                    prescriptionId,
-                    ordinal: index,
-                    status: form.status,
-                    category: form.category,
-                    codeSystem: serviceCode ? optionalValue(form.codeSystem) : undefined,
-                    serviceCode,
-                    serviceName: draft.serviceName,
-                    catalogDisplayName: undefined,
-                    catalogEntryId: undefined,
-                    matchStatus: serviceCode ? 'manual' : 'unmatched',
-                    confidence: undefined,
-                    evidence: undefined,
-                    notes: undefined,
-                    scheduledAt: optionalDate(form.scheduledAt),
-                    performedAt: optionalDate(form.performedAt),
-                    reportReceivedAt: optionalDate(form.reportReceivedAt),
-                    outcomeNote: optionalValue(form.outcomeNote),
-                    version: 1,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                });
-            }));
+    const abandonForm = () => {
+        if (unconfirmedDraft) {
+            setUnconfirmedDraft(null);
             setForm(emptyForm());
-            setIsFormOpen(false);
-        } catch (submitError) {
-            setError(prescriptionSaved
-                ? 'Prestazione registrata senza tutte le voci richieste. Controllala nell’elenco prima di riprovare.'
-                : writeFailureMessage(submitError, 'Prestazione non salvata. Controlla i dati e riprova.'));
-        } finally {
-            setIsSaving(false);
+            setError(ABANDONED_UNCONFIRMED_MESSAGE);
+            notifyDbChange('service_prescriptions');
+            notifyDbChange('service_prescription_items');
         }
+        setIsFormOpen(false);
     };
 
     /*
@@ -355,20 +339,9 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
         }
     };
 
-    const markBooked = async (item: ServicePrescription) => {
-        await updatePrescriptionAndItems(item, { status: 'booked', scheduledAt: item.scheduledAt ?? new Date() });
-    };
-
-    const markPerformed = async (item: ServicePrescription) => {
-        await updatePrescriptionAndItems(item, { status: 'performed', performedAt: item.performedAt ?? new Date() });
-    };
-
-    const markReportReceived = async (item: ServicePrescription) => {
-        await updatePrescriptionAndItems(item, { status: 'report_received', reportReceivedAt: item.reportReceivedAt ?? new Date() });
-    };
-
-    const cancelItem = async (item: ServicePrescription) => {
-        await updatePrescriptionAndItems(item, { status: 'cancelled' });
+    const markStep = (item: ServicePrescription, status: keyof typeof STEP_DATES) => {
+        const dateField = STEP_DATES[status];
+        void updatePrescriptionAndItems(item, { status, [dateField]: item[dateField] ?? new Date() });
     };
 
     const deleteItem = async (item: ServicePrescription) => {
@@ -409,6 +382,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                     onSubmit={handleSubmit}
                     className={styles.form}
                 >
+                    <fieldset disabled={isSaving || unconfirmedDraft !== null} className="m-0 min-w-0 border-0 p-0">
                     <div className="grid gap-3 md:grid-cols-2">
                         <h3 className="md:col-span-2 type-section-heading">Prestazione e voci richieste</h3>
                         <label className="block md:col-span-2">
@@ -595,11 +569,12 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                             </label>
                         </div>
                     </Disclosure>
+                    </fieldset>
                     <div className="mt-4 flex justify-end gap-3">
                         <button {...tooltipProps('Chiude il modulo senza registrare')}
                             type="button"
                             className="mf-button-secondary"
-                            onClick={() => setIsFormOpen(false)}
+                            onClick={abandonForm}
                         >
                             Annulla
                         </button>
@@ -609,7 +584,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                             disabled={isSaving}
                         >
                             {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                            Salva prestazione
+                            {unconfirmedDraft ? 'Riprova' : 'Salva prestazione'}
                         </button>
                     </div>
                 </form>
@@ -627,18 +602,18 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                     <table className={`${styles.table} ${styles.therapyTable}`}><thead><tr><th>Prestazione</th><th className={styles.secondaryColumn}>Prescritta il</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>
                     {prescriptions.map((item) => {
                         const refs = parseDocumentRefs(item.documentRefs);
-                        const isClosed = item.status === 'performed' || item.status === 'report_received' || item.status === 'cancelled';
+                        const isClosed = CLOSED_STATUSES.includes(item.status);
                         const canBook = isServicePrescriptionForwardStep(item.status, 'booked');
                         const canPerform = isServicePrescriptionForwardStep(item.status, 'performed');
                         const canReceiveReport = isServicePrescriptionForwardStep(item.status, 'report_received');
                         const canCancel = item.status !== 'cancelled' && isServicePrescriptionTransitionAllowed(item.status, 'cancelled');
                         const priority = item.priority ?? 'unknown';
                         const childItems = itemsByPrescription.get(item.id) ?? [];
-                        const primaryAction = canBook ? { label: 'Segna prenotata', run: () => void markBooked(item) }
-                            : canPerform ? { label: 'Segna eseguita', run: () => void markPerformed(item) }
-                                : canReceiveReport ? { label: 'Referto ricevuto', run: () => void markReportReceived(item) } : null;
+                        const primaryAction = canBook ? { label: 'Segna prenotata', run: () => markStep(item, 'booked') }
+                            : canPerform ? { label: 'Segna eseguita', run: () => markStep(item, 'performed') }
+                                : canReceiveReport ? { label: 'Referto ricevuto', run: () => markStep(item, 'report_received') } : null;
                         return <tr key={item.id}>
-                            <td><strong>{item.serviceName}</strong><small>{categoryLabel(item.category)}{childItems.length > 0 ? ` · ${formatCountLabel(childItems.length, 'voce', 'voci')}` : ''}</small>
+                            <td><strong>{item.serviceName}</strong><small>{optionLabel(CATEGORY_OPTIONS, item.category)}{childItems.length > 0 ? ` · ${formatCountLabel(childItems.length, 'voce', 'voci')}` : ''}</small>
                                 {item.serviceCode ? <small className="lume-code">{item.serviceCode}{item.codeSystem ? ` · ${item.codeSystem}` : ''}</small> : null}
                                 {item.provider || item.requestReference || item.scheduledAt || item.performedAt || item.reportReceivedAt
                                     || item.clinicalQuestion || item.outcomeNote || childItems.length || refs.length || item.notes
@@ -654,24 +629,12 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                                     <span className="font-semibold text-[color:var(--lume-ink)]">Ricetta:</span> {item.requestReference}
                                                 </p>
                                             )}
-                                            {item.scheduledAt && (
-                                                <p>
-                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Prenotazione:</span>{' '}
-                                                    <span className="lume-registro">{formatDate(item.scheduledAt)}</span>
+                                            {([['Prenotazione', item.scheduledAt], ['Esecuzione', item.performedAt], ['Referto', item.reportReceivedAt]] as const).map(([label, date]) => date && (
+                                                <p key={label}>
+                                                    <span className="font-semibold text-[color:var(--lume-ink)]">{label}:</span>{' '}
+                                                    <span className="lume-registro">{formatDate(date)}</span>
                                                 </p>
-                                            )}
-                                            {item.performedAt && (
-                                                <p>
-                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Esecuzione:</span>{' '}
-                                                    <span className="lume-registro">{formatDate(item.performedAt)}</span>
-                                                </p>
-                                            )}
-                                            {item.reportReceivedAt && (
-                                                <p>
-                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Referto:</span>{' '}
-                                                    <span className="lume-registro">{formatDate(item.reportReceivedAt)}</span>
-                                                </p>
-                                            )}
+                                            ))}
                                             {item.clinicalQuestion && (
                                                 <p className="md:col-span-2">
                                                     <span className="font-semibold text-[color:var(--lume-ink)]">Quesito:</span> {item.clinicalQuestion}
@@ -686,14 +649,6 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                                 <h4 className="mb-2 type-section-heading">Voci richieste · {childItems.length}</h4>
                                                 <ul className="divide-y divide-[color:color-mix(in_srgb,var(--lume-ink)_8%,transparent)]">
                                                     {childItems.map((child) => {
-                                                        const matchLabel =
-                                                            child.matchStatus === 'matched'
-                                                                ? 'match'
-                                                                : child.matchStatus === 'candidate'
-                                                                    ? 'candidato'
-                                                                    : child.matchStatus === 'manual'
-                                                                        ? 'manuale'
-                                                                        : 'da codificare';
                                                         return (
                                                             <li
                                                                 key={child.id}
@@ -711,7 +666,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                                                         <span className="ml-2 text-xs italic text-[color:var(--lume-ink-muted)]">in attesa di matching repertorio</span>
                                                                     )}
                                                                 </div>
-                                                                <Badge tone={catalogMatchStatusSignal(child.matchStatus)} size="xs" className="shrink-0">{matchLabel}</Badge>
+                                                                <Badge tone={catalogMatchStatusSignal(child.matchStatus)} size="xs" className="shrink-0">{MATCH_LABELS[child.matchStatus] ?? 'da codificare'}</Badge>
                                                             </li>
                                                         );
                                                     })}
@@ -726,8 +681,8 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                 </Disclosure> : null}
                             </td>
                             <td className={`${styles.secondaryColumn} lume-registro`}><span className={styles.prescriptionDateLabel}>Prescritta il </span>{formatDate(item.prescribedAt) ?? '–'}</td>
-                            <td><Badge tone={serviceStatusSignal(item.status)} size="xs" className={styles.status}>{statusLabel(item.status)}</Badge>
-                                {priority !== 'unknown' && <div><Badge tone={servicePrioritySignal(priority)} size="xs" className={styles.status}>{priorityLabel(priority)}</Badge></div>}
+                            <td><Badge tone={serviceStatusSignal(item.status)} size="xs" className={styles.status}>{optionLabel(STATUS_OPTIONS, item.status)}</Badge>
+                                {priority !== 'unknown' && <div><Badge tone={PRIORITY_SIGNALS[priority] ?? 'neutral'} size="xs" className={styles.status}>{optionLabel(PRIORITY_OPTIONS, priority)}</Badge></div>}
                                 {item.source === 'document_review' && <small>Da documento</small>}{item.source === 'legacy_therapy_cleanup' && <small>Da pulizia diario</small>}
                             </td>
                             <td>
@@ -735,9 +690,9 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                     {primaryAction ? <Button {...tooltipProps('Aggiorna lo stato della prestazione al passo successivo')} variant="text" onClick={primaryAction.run}>{primaryAction.label}</Button> : null}
                                     <PatientSheetMenu label={`Azioni prestazione ${item.serviceName}`}
                                         trigger={props => <Button {...tooltipProps('Altre azioni sulla prestazione')} {...props} variant="icon" aria-label={`Azioni prestazione ${item.serviceName}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
-                                        {canPerform && canBook ? <button {...tooltipProps('Registra che la prestazione è stata eseguita')} type="button" role="menuitem" onClick={() => void markPerformed(item)}>Segna eseguita</button> : null}
-                                        {canReceiveReport && (canBook || canPerform) ? <button {...tooltipProps('Registra l’arrivo del referto')} type="button" role="menuitem" onClick={() => void markReportReceived(item)}>Referto ricevuto</button> : null}
-                                        {canCancel ? <button {...tooltipProps('Segna la prestazione come annullata; resta nello storico')} type="button" role="menuitem" onClick={() => void cancelItem(item)}>Annulla prestazione</button> : null}
+                                        {canPerform && canBook ? <button {...tooltipProps('Registra che la prestazione è stata eseguita')} type="button" role="menuitem" onClick={() => markStep(item, 'performed')}>Segna eseguita</button> : null}
+                                        {canReceiveReport && (canBook || canPerform) ? <button {...tooltipProps('Registra l’arrivo del referto')} type="button" role="menuitem" onClick={() => markStep(item, 'report_received')}>Referto ricevuto</button> : null}
+                                        {canCancel ? <button {...tooltipProps('Segna la prestazione come annullata; resta nello storico')} type="button" role="menuitem" onClick={() => void updatePrescriptionAndItems(item, { status: 'cancelled' })}>Annulla prestazione</button> : null}
                                         {isClosed ? <button {...tooltipProps('Sposta nel cestino una prestazione registrata per errore')} type="button" role="menuitem" disabled={prescriptionItems === undefined} onClick={() => void deleteItem(item)}>Elimina prestazione</button> : null}
                                     </PatientSheetMenu>
                                 </div>
