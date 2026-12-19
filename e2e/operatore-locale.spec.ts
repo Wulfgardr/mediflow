@@ -133,6 +133,20 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         expect(JSON.parse(again.stdout)).toMatchObject({ schedeCreate: 0, originaliSalvati: 0, fattiScritti: 0 });
         expect((await rows(page, 'patients')).length).toBe(patients.length);
 
+        const guasto = path.join(root, 'guasto.mjs');
+        writeFileSync(guasto, `const original = globalThis.fetch;
+            let letture = 0;
+            globalThis.fetch = async (url, init) => {
+                if (url.pathname === '/api/documents/dossier-acquisition' && JSON.parse(init.body).action === 'load'
+                    && ++letture === 2) return new Response(null, { status: 503 });
+                return original(url, init);
+            };`);
+        const ricevutaParziale = path.join(root, 'ricevutaParziale.json');
+        const interrotto = await operatore(isolatedRuntime.url, stato, ['dossier', '--lotto', '--applica-verificate',
+            '--cartella', inbox, '--estrazione', estrazione, '--ricevuta', ricevutaParziale], credenziali, ['--import', guasto]);
+        expect(interrotto.code, interrotto.stderr).toBe(5);
+        expect(JSON.parse(readFileSync(ricevutaParziale, 'utf8')).esiti).toMatchObject([{ scheda: 'incerta' }, { scheda: 'esistente' }]);
+
         const id = String(created(P)!.id);
         await openUnlockedDocument(page, '/patients/import/dossier', PIN);
         const panel = page.getByTestId('dossier-import');
@@ -311,12 +325,15 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
             facts: [{ kind: 'care_context', values: { text }, quote: text }],
         }] }));
         const args = ['dossier', '--cartella', cartella, '--estrazione', estrazione];
+        const rifiuto = await operatore(isolatedRuntime.url, stato, ['scheda', '--rif', 'rc_123'], { segreto, paziente: identita });
+        expect.soft(rifiuto.code).toBe(2);
+        const rif = 'rc_aea123456789';
         const altro = syntheticPerson('NVNPRM');
         const bloccato = await operatore(isolatedRuntime.url, stato, args, { segreto, pin: PIN, paziente: { ...identita, cf: altro.code, nascita: altro.iso } });
         expect.soft(bloccato.code, bloccato.stderr).toBe(4);
         expect.soft((await rows(page, 'patients')).some(r => r.taxCode === person.code)).toBe(false);
         const richiesta = { segreto, pin: PIN, paziente: identita };
-        const automatico = await operatore(isolatedRuntime.url, stato, args, richiesta);
+        const automatico = await operatore(isolatedRuntime.url, stato, [...args, '--rif', rif], richiesta);
         expect.soft(JSON.parse(automatico.stdout), automatico.stderr).toMatchObject({ schedeCreate: 1, fattiScritti: 0, vociDaDecidere: 3 });
         const lettura = { segreto, paziente: { ...identita, sha256: [sha256, '0'.repeat(64)] } };
         const preload = path.join(stato, 'fetch.mjs');
@@ -330,7 +347,7 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         const controllo = await operatore(isolatedRuntime.url, stato, ['accedi'], { segreto, pin: PIN }, ['--import', preload]);
         expect(controllo.stderr).toContain('RINNOVO');
         const leggi = async () => {
-            const res = await operatore(isolatedRuntime.url, stato, ['documenti'], lettura, ['--import', preload]);
+            const res = await operatore(isolatedRuntime.url, stato, ['documenti', '--rif', rif], lettura, ['--import', preload]);
             expect(res.code, res.stderr).toBe(0);
             expect(res.stderr).not.toContain('RINNOVO');
             return JSON.parse(res.stdout);
@@ -338,6 +355,15 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         const prima = await leggi();
         expect(prima.documenti).toMatchObject([{ originale_verificato: true, revisione_completa: false, esiti: { pending: 3 } }, { presente: false }]);
         expect(await leggi()).toEqual(prima);
+        const registro = await operatore(isolatedRuntime.url, stato, ['registro', '--rif', rif], { segreto });
+        expect(JSON.parse(registro.stdout).righe, registro.stderr).toHaveLength(3);
+        expect(JSON.parse(registro.stdout).righe).toContainEqual(expect.objectContaining({ comando: 'dossier', esito: 0, impronte: [sha256] }));
+        expect(JSON.parse(registro.stdout).righe).toContainEqual(expect.objectContaining({ comando: 'documenti', esito: 0, impronte: lettura.paziente.sha256 }));
+        for (const valore of [text, person.code, telefono, identita.nome, segreto]) expect(registro.stdout).not.toContain(valore);
+        const scheda = await operatore(isolatedRuntime.url, stato, ['scheda'], { segreto, paziente: identita });
+        expect(JSON.parse(scheda.stdout), scheda.stderr).toMatchObject({ diagnosi: [], terapie: [], allergie: [], invalidita: [] });
+        const archivio = await operatore(isolatedRuntime.url, stato, ['stato'], { segreto });
+        expect(JSON.parse(archivio.stdout).archivio, archivio.stderr).toMatchObject({ allegati: 1, integrita: 'ok', byteAllegati: pdf.length });
         const imported = await operatore(isolatedRuntime.url, stato, [...args, '--applica-verificate'], richiesta);
         expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 0, fattiScritti: 2, vociDaDecidere: 0 });
         const input = { ...identita, sha256, telefono, indirizzo, caregiver };
@@ -380,6 +406,12 @@ test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vu
         try { db.prepare('UPDATE attachments SET document_source_ref = ? WHERE patient_id = ?').run('a'.repeat(64), before.id); }
         finally { db.close(); }
         expect((await leggi()).documenti[0].originale_verificato).toBe(false);
+        const leggiScheda = () => operatore(isolatedRuntime.url, stato, ['scheda'], { segreto, paziente: identita });
+        expect((await leggiScheda()).code).toBe(0);
+        const diario = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'));
+        try { expect(diario.prepare("UPDATE entries SET metadata = 'ENC:00:00' WHERE patient_id = ?").run(before.id).changes).toBeGreaterThan(0); }
+        finally { diario.close(); }
+        expect((await leggiScheda()).code).toBe(4);
     } finally { rmSync(stato, { recursive: true, force: true }); }
 });
 
@@ -482,6 +514,17 @@ test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra s
             scheda: { diagnoses: 1, therapies: 1 }, senzaCodice: { diagnosi: 0, terapie: 0 }, terapieDaVerificare: 1 });
         expect((await a.riga()).version).toBe(Number(prima.version) + 1);
         expect(await trattamenti(prima.id)).toHaveLength(1);
+        const persona = ({ nome, cognome, cf, nascita }: typeof base) => ({ nome, cognome, cf, nascita });
+        const leggi = async (paziente: object) => operatore(isolatedRuntime.url, stato, ['scheda'], { segreto, paziente });
+        const letta = await leggi(persona(base));
+        expect(letta.code, letta.stderr).toBe(0);
+        expect(JSON.parse(letta.stdout)).toMatchObject({ diagnosi: [{ code: '8A80.Z' }],
+            terapie: [{ drugName: terapia.farmaco, status: 'unverified', motivation: expect.stringContaining(terapia.fonte) }] });
+        const estranea = await leggi(persona(b.richiesta));
+        expect(JSON.parse(estranea.stdout)).toMatchObject({ terapie: [] });
+        const discordante = await leggi({ ...persona(base), nome: 'Primo' });
+        expect(discordante.code).toBe(4);
+        expect(discordante.stdout).not.toContain(terapia.farmaco);
         const altra = await chiama('riconcilia', b.richiesta);
         expect(altra.conferma).not.toBe(proposta.conferma);
         expect((await chiama('riconcilia', { ...b.richiesta, conferma: altra.conferma })).esito).toBe('verificato');

@@ -397,3 +397,13 @@ test('AIFA audit metadata retains only canonical public manifests', async () => 
     assert.deepEqual(metadata?.aifaCatalog, { mode: 'remote', before: null, after: manifest, forcedReduction: false });
     assert.equal(AUDIT_EVENT_TYPES.includes('reference_data.aifa.updated'), true);
 });
+
+test('il registro operatore accetta solo conteggi noti, impronte e codici validi', () => {
+    const operatore = { comando: 'dossier' as const, rif: 'rc_abc123456789', esito: 5,
+        conteggi: { fattiScritti: 2 }, impronte: ['a'.repeat(64)] };
+    assert.deepEqual(sanitizeAuditMetadata({ operatore }), { operatore });
+    for (const modifica of [{ nota: 'testo sintetico' }, { rif: 'rc_1' }, { impronte: ['testo'] },
+        { conteggi: { nota: 1 } }, { conteggi: { fattiScritti: -1 } }, { esito: 6 }]) {
+        assert.throws(() => sanitizeAuditMetadata({ operatore: { ...operatore, ...modifica } }));
+    }
+});
