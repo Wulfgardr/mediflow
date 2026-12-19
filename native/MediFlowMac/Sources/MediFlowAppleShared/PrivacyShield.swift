@@ -2,49 +2,124 @@
 // surface when the app is not active (the iOS app-switcher snapshot). Pure
 // scene-phase logic is unit-testable; the overlay is applied at the root.
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 enum PrivacyShield {
     enum Platform {
         case iOS
         case macOS
+
+        static var current: Platform {
+            #if os(iOS)
+            return .iOS
+            #else
+            return .macOS
+            #endif
+        }
     }
 
-    /// Whether to cover the UI. On iOS, redact whenever the scene is not active
-    /// (inactive/background -> the app-switcher snapshot). A user preference
-    /// redacts on both platforms while the app is open. `forced` remains the
-    /// DEBUG-only UI-test seam.
-    static func shouldRedact(scenePhase: ScenePhase, forced: Bool, userEnabled: Bool) -> Bool {
-        #if os(iOS)
-        return shouldRedact(scenePhase: scenePhase, forced: forced, userEnabled: userEnabled, platform: .iOS)
-        #else
-        return shouldRedact(scenePhase: scenePhase, forced: forced, userEnabled: userEnabled, platform: .macOS)
-        #endif
+    enum ForegroundGate: Equatable {
+        case open
+        case awaitingMac
+        case failed
     }
 
     static func shouldRedact(
         scenePhase: ScenePhase,
         forced: Bool,
         userEnabled: Bool,
-        platform: Platform
+        gate: ForegroundGate = .open,
+        platform: Platform = .current
     ) -> Bool {
-        forced || userEnabled || (platform == .iOS && scenePhase != .active)
+        forced || userEnabled || hidesClinicalInterface(scenePhase: scenePhase, gate: gate, platform: platform)
+    }
+
+    static func hidesClinicalInterface(scenePhase: ScenePhase, gate: ForegroundGate, platform: Platform = .current) -> Bool {
+        platform == .iOS && (scenePhase != .active || gate != .open)
+    }
+
+    static func coversPresentations(gate: ForegroundGate, platform: Platform = .current) -> Bool {
+        platform == .iOS && gate != .open
+    }
+
+    static func gate(_ gate: ForegroundGate, entering phase: ScenePhase, platform: Platform = .current) -> ForegroundGate {
+        platform == .iOS && phase == .background ? .awaitingMac : gate
+    }
+
+    static func shouldVerify(scenePhase: ScenePhase, gate: ForegroundGate) -> Bool {
+        scenePhase == .active && gate == .awaitingMac
+    }
+
+    static func gate(afterVerification safeToShow: Bool) -> ForegroundGate {
+        safeToShow ? .open : .failed
+    }
+
+    static func observesPatientData(scenePhase: ScenePhase, gate: ForegroundGate, platform: Platform = .current) -> Bool {
+        platform == .iOS && scenePhase == .active && gate == .open
     }
 }
 
 private struct PrivacyShieldModifier: ViewModifier {
+    private struct VerificationRequest: Equatable {
+        let scenePhase: ScenePhase
+        let gate: PrivacyShield.ForegroundGate
+        let attempt: Int
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var appearance: AppleAppearanceStore
+    @Binding var gate: PrivacyShield.ForegroundGate
+    let verify: @MainActor () async -> Bool
+    let lock: @MainActor () async -> Void
+    @State private var attempt = 0
+    @State private var locksBeforeVerifying = false
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if PrivacyShield.shouldRedact(
-                scenePhase: scenePhase,
-                forced: Self.forcedForUITest,
-                userEnabled: appearance.privacyShieldEnabled
-            ) {
-                privacyOverlay
+        let hidesInterface = PrivacyShield.hidesClinicalInterface(scenePhase: scenePhase, gate: gate)
+        content
+            .accessibilityHidden(hidesInterface)
+            .allowsHitTesting(!hidesInterface)
+            .overlay {
+                if PrivacyShield.shouldRedact(
+                    scenePhase: scenePhase,
+                    forced: Self.forcedForUITest,
+                    userEnabled: appearance.privacyShieldEnabled,
+                    gate: gate
+                ) {
+                    privacyOverlay
+                }
             }
-        }
+            #if os(iOS)
+            .background(PrivacyCoverAnchor(cover: PrivacyShield.coversPresentations(gate: gate)
+                ? AnyView(PrivacyGateCover(gate: gate, retry: retry, lock: lockAndVerify))
+                : nil))
+            #endif
+            .onChange(of: scenePhase) { phase in
+                let next = PrivacyShield.gate(gate, entering: phase)
+                if next != gate { gate = next }
+            }
+            .task(id: VerificationRequest(scenePhase: scenePhase, gate: gate, attempt: attempt)) {
+                guard PrivacyShield.shouldVerify(scenePhase: scenePhase, gate: gate) else { return }
+                if locksBeforeVerifying {
+                    locksBeforeVerifying = false
+                    await lock()
+                }
+                let safeToShow = await verify()
+                guard !Task.isCancelled, gate == .awaitingMac else { return }
+                gate = PrivacyShield.gate(afterVerification: safeToShow)
+            }
+    }
+
+    private func retry() {
+        attempt += 1
+        gate = .awaitingMac
+    }
+
+    private func lockAndVerify() {
+        locksBeforeVerifying = true
+        retry()
     }
 
     private var privacyOverlay: some View {
@@ -73,9 +148,99 @@ private struct PrivacyShieldModifier: ViewModifier {
     }
 }
 
-public extension View {
-    /// Redact the content with a privacy overlay when the scene is not active.
-    func privacyShield(appearance: AppleAppearanceStore) -> some View {
-        modifier(PrivacyShieldModifier(appearance: appearance))
+#if os(iOS)
+private struct PrivacyGateCover: View {
+    let gate: PrivacyShield.ForegroundGate
+    let retry: () -> Void
+    let lock: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "lock.shield")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("Contenuto clinico protetto")
+                .font(.headline)
+            if gate == .failed {
+                Text("Il Mac non ha confermato la sessione.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Riprova", action: retry)
+                    .buttonStyle(LumePrimaryButtonStyle())
+                    .accessibilityIdentifier("privacy-shield-retry")
+            } else {
+                ProgressView("Verifica con il Mac")
+            }
+            Button("Blocca la sessione", action: lock)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("privacy-shield-lock")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PlatformColors.groupedBackground.ignoresSafeArea())
+        .tint(PlatformColors.freshInk)
+        .foregroundStyle(PlatformColors.ink)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("privacy-shield-gate")
+    }
+}
+
+private struct PrivacyCoverAnchor: UIViewRepresentable {
+    let cover: AnyView?
+
+    func makeUIView(context: Context) -> PrivacyCoverHostView { PrivacyCoverHostView() }
+
+    func updateUIView(_ view: PrivacyCoverHostView, context: Context) { view.cover = cover }
+
+    static func dismantleUIView(_ view: PrivacyCoverHostView, coordinator: ()) { view.cover = nil }
+}
+
+private final class PrivacyCoverHostView: UIView {
+    var cover: AnyView? { didSet { synchronizeCover() } }
+    private var coverWindow: UIWindow?
+    private weak var previousKeyWindow: UIWindow?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        synchronizeCover()
+    }
+
+    private func synchronizeCover() {
+        guard let cover, let scene = window?.windowScene else { return hideCover() }
+        if let host = coverWindow?.rootViewController as? UIHostingController<AnyView> {
+            host.rootView = cover
+            return
+        }
+        let host = UIHostingController(rootView: cover)
+        host.view.accessibilityViewIsModal = true
+        let coverWindow = UIWindow(windowScene: scene)
+        coverWindow.windowLevel = .alert + 1
+        coverWindow.overrideUserInterfaceStyle = window?.overrideUserInterfaceStyle ?? .unspecified
+        coverWindow.rootViewController = host
+        previousKeyWindow = scene.keyWindow
+        coverWindow.makeKeyAndVisible()
+        self.coverWindow = coverWindow
+        UIAccessibility.post(notification: .screenChanged, argument: host.view)
+    }
+
+    private func hideCover() {
+        guard let coverWindow else { return }
+        coverWindow.isHidden = true
+        self.coverWindow = nil
+        previousKeyWindow?.makeKey()
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+}
+#endif
+
+extension View {
+    func privacyShield(
+        appearance: AppleAppearanceStore,
+        gate: Binding<PrivacyShield.ForegroundGate>,
+        verify: @escaping @MainActor () async -> Bool,
+        lock: @escaping @MainActor () async -> Void
+    ) -> some View {
+        modifier(PrivacyShieldModifier(appearance: appearance, gate: gate, verify: verify, lock: lock))
     }
 }

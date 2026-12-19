@@ -7,6 +7,13 @@ const drugs = [{ atc: 'C09AA05', names: ['Ramipril Sintetico', 'ramipril'] }, { 
 const catalog = (system: string, code: string) => system === 'ATC' && ['C09AA05', 'A10BA02'].includes(code);
 const values = (text: string, known = drugs) => reviewedVisitSource(text, known, catalog).candidates.map(item => item.kind === 'candidate' && item.value);
 
+test('micrograms stay distinct from milligrams in reviewed speech', () => {
+    for (const unit of ['mcg', 'µg', 'μg', 'ug', 'microgrammi', 'mg', 'milligrammi']) {
+        assert.deepEqual(values(`Medico: Ramipril 75 ${unit}.`),
+            [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 75, unit: ['mg', 'milligrammi'].includes(unit) ? 'mg' : 'ug' }], unit);
+    }
+});
+
 test('the corrected dose of a known drug is the one that becomes a candidate', () => {
     assert.deepEqual(values('Paziente: Prendo il ramipril 5 milligrammi, anzi 10 milligrammi ogni mattina.'),
         [{ kind: 'therapy', atc: 'C09AA05', status: 'active', dose: 10, unit: 'mg' }]);

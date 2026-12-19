@@ -1416,6 +1416,7 @@ public struct HomeBaseTherapyUpdatePayload: Encodable, Sendable {
     public let deletedAt: Date?
     public let deletionReason: String?
     private let shouldEncodeEndDate: Bool
+    public let clearsDiagnosis: Bool
 
     public init(
         version: Int,
@@ -1425,6 +1426,7 @@ public struct HomeBaseTherapyUpdatePayload: Encodable, Sendable {
         activePrinciple: String? = nil,
         diagnosisCode: String? = nil,
         diagnosisName: String? = nil,
+        clearsDiagnosis: Bool = false,
         dosage: String? = nil,
         status: String? = nil,
         startDate: Date? = nil,
@@ -1439,8 +1441,9 @@ public struct HomeBaseTherapyUpdatePayload: Encodable, Sendable {
         self.aic = aic
         self.atc = atc
         self.activePrinciple = activePrinciple
-        self.diagnosisCode = diagnosisCode
-        self.diagnosisName = diagnosisName
+        self.diagnosisCode = clearsDiagnosis ? nil : diagnosisCode
+        self.diagnosisName = clearsDiagnosis ? nil : diagnosisName
+        self.clearsDiagnosis = clearsDiagnosis
         self.dosage = dosage
         self.status = status
         self.startDate = startDate
@@ -1475,8 +1478,13 @@ public struct HomeBaseTherapyUpdatePayload: Encodable, Sendable {
         try container.encodeIfPresent(aic, forKey: .aic)
         try container.encodeIfPresent(atc, forKey: .atc)
         try container.encodeIfPresent(activePrinciple, forKey: .activePrinciple)
-        try container.encodeIfPresent(diagnosisCode, forKey: .diagnosisCode)
-        try container.encodeIfPresent(diagnosisName, forKey: .diagnosisName)
+        if clearsDiagnosis {
+            try container.encodeNil(forKey: .diagnosisCode)
+            try container.encodeNil(forKey: .diagnosisName)
+        } else {
+            try container.encodeIfPresent(diagnosisCode, forKey: .diagnosisCode)
+            try container.encodeIfPresent(diagnosisName, forKey: .diagnosisName)
+        }
         try container.encodeIfPresent(dosage, forKey: .dosage)
         try container.encodeIfPresent(status, forKey: .status)
         try container.encodeIfPresent(startDate, forKey: .startDate)
