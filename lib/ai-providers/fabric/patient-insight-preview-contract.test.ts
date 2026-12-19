@@ -100,3 +100,23 @@ test('round-trips only a strict review proposal with Fabric receipt, provenance,
     assert.ok(legacyParsed);
     assert.equal(Object.hasOwn(legacyParsed.preview.provenance as object, 'attempts'), false);
 });
+
+test('conditions carry only the clinical statement, ordered by current relevance, without document provenance', () => {
+    const request = buildPatientInsightPreviewRequest({
+        patient: {
+            id: 'patient.synthetic.01', ambulatoryId: 'ambulatory.synthetic.01', version: 4,
+            diagnoses: [
+                { code: 'C88.4', description: 'Linfoma MALT gastrico già trattato, data del documento 03/07/2025' },
+                { code: 'E11.9', description: 'Diabete mellito di tipo 2, documentato 03/07/2025; data del documento 03/07/2025' },
+                { code: 'I50.0', description: 'Scompenso cardiaco in corso (documentato il 02/02/2025)' },
+                { code: 'Z00', description: 'Documentato 03/07/2025' },
+            ],
+        },
+        therapies: [], entries: [], requestId, capturedAt,
+    });
+    assert.deepEqual(request.sources.conditions, [
+        { label: 'Scompenso cardiaco in corso (I50.0)' },
+        { label: 'Diabete mellito di tipo 2 (E11.9)' },
+        { label: 'Linfoma MALT gastrico già trattato (C88.4)' },
+    ]);
+});

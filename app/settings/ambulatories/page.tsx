@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { formatCountLabel } from '@/lib/format-count';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { db, Ambulatory } from '@/lib/db';
@@ -178,11 +179,11 @@ export default function AmbulatoryManagerPage() {
                     <p>{node.isDefault && <strong>Predefinita</strong>}{node.isDefault && node.type === 'test' && ' · '}{node.type === 'test' && <span>Ambiente di test</span>}</p>
                 </div>
                 <div className={styles.siteActions}>
-                    <button onClick={() => handleAddChild(node.id)} disabled={actionsBlocked} title={`Aggiungi reparto sotto ${node.name}`} aria-label={`Aggiungi reparto sotto ${node.name}`} className={styles.textAction}><Plus size={14} aria-hidden />Aggiungi reparto</button>
-                    <PatientSheetMenu label="Azioni" trigger={props => <button {...props} disabled={actionsBlocked} className={styles.menuTrigger} aria-label="Azioni">⋯</button>}>
-                        <button role="menuitem" onClick={() => handleActivate(node.id)} disabled={actionsBlocked || node.isDefault}>{node.isDefault ? 'Già predefinita' : 'Usa come predefinita'}</button>
-                        {node.type === 'test' && <button role="menuitem" onClick={() => handleClear(node.id)} aria-label="Svuota ambiente di test" disabled={actionsBlocked}>Svuota ambiente di test</button>}
-                        <button role="menuitem" onClick={() => handleDelete(node.id)} aria-label="Elimina sede" disabled={actionsBlocked}>Elimina sede</button>
+                    <button {...tooltipProps("Crea un reparto in questa sede")} onClick={() => handleAddChild(node.id)} disabled={actionsBlocked} aria-label={`Aggiungi reparto sotto ${node.name}`} className={styles.textAction}><Plus size={14} aria-hidden />Aggiungi reparto</button>
+                    <PatientSheetMenu label="Azioni" trigger={props => <button {...tooltipProps("Mostra le azioni sulla sede")} {...props} disabled={actionsBlocked} className={styles.menuTrigger} aria-label="Azioni">⋯</button>}>
+                        <button {...tooltipProps("Usa questa sede all’apertura")} role="menuitem" onClick={() => handleActivate(node.id)} disabled={actionsBlocked || node.isDefault}>{node.isDefault ? 'Già predefinita' : 'Usa come predefinita'}</button>
+                        {node.type === 'test' && <button {...tooltipProps("Rivedi i dati di prova da rimuovere")} role="menuitem" onClick={() => handleClear(node.id)} aria-label="Svuota ambiente di test" disabled={actionsBlocked}>Svuota ambiente di test</button>}
+                        <button {...tooltipProps("Controlla cosa verrà eliminato")} role="menuitem" onClick={() => handleDelete(node.id)} aria-label="Elimina sede" disabled={actionsBlocked}>Elimina sede</button>
                     </PatientSheetMenu>
                 </div>
             </div>
@@ -234,12 +235,12 @@ export default function AmbulatoryManagerPage() {
                 <div className={styles.fields}>
                     <label className={SETTINGS_LABEL_CLASS}>Nome<input ref={nameInputRef} placeholder="Nome sede o reparto (es. Cardiologia)" value={newName} onChange={e => setNewName(e.target.value)} className={SETTINGS_INPUT_CLASS} /></label>
                     <label className={SETTINGS_LABEL_CLASS}>Indirizzo (opzionale)<input placeholder="Indirizzo (opzionale)" value={newAddress} onChange={e => setNewAddress(e.target.value)} className={SETTINGS_INPUT_CLASS} /></label>
-                    <label className={SETTINGS_LABEL_CLASS}>Sede superiore<select value={newParentId} onChange={e => setNewParentId(e.target.value)} aria-label="Sede superiore" className={SETTINGS_INPUT_CLASS}>
+                    <label className={SETTINGS_LABEL_CLASS}>Sede superiore<select {...tooltipProps("Scegli dove creare il reparto")} value={newParentId} onChange={e => setNewParentId(e.target.value)} aria-label="Sede superiore" className={SETTINGS_INPUT_CLASS}>
                         <option value="">Sede principale</option>{ambulatories.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </select></label>
-                    <label className={SETTINGS_LABEL_CLASS}>Tipo<select value={newType} onChange={e => setNewType(e.target.value as 'live' | 'test')} aria-label="Tipo sede" className={SETTINGS_INPUT_CLASS}><option value="live">Clinico</option><option value="test">Test</option></select></label>
+                    <label className={SETTINGS_LABEL_CLASS}>Tipo<select {...tooltipProps("Separa i dati clinici da quelli di prova")} value={newType} onChange={e => setNewType(e.target.value as 'live' | 'test')} aria-label="Tipo sede" className={SETTINGS_INPUT_CLASS}><option value="live">Clinico</option><option value="test">Test</option></select></label>
                 </div>
-                <div className={styles.actions}><button onClick={handleCreate} disabled={!newName || actionsBlocked} className={SETTINGS_PRIMARY_BUTTON_CLASS} data-settings-primary="true">{isCreating ? <Loader2 aria-hidden /> : <Plus aria-hidden />}Aggiungi</button></div>
+                <div className={styles.actions}><button {...tooltipProps("Crea la sede o il reparto")} onClick={handleCreate} disabled={!newName || actionsBlocked} className={SETTINGS_PRIMARY_BUTTON_CLASS} data-settings-primary="true">{isCreating ? <Loader2 aria-hidden /> : <Plus aria-hidden />}Aggiungi</button></div>
             </section>
             {command && <AmbulatoryDestructiveDialog key={command.reference} plan={command} onClose={() => setCommand(null)}
                 onApplied={handleCommandApplied}

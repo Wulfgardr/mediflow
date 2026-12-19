@@ -24,6 +24,7 @@ import { getICDCatalogStatus, getICDReadiness, icdReadinessMessage } from '@/lib
 import type { ICDReadiness } from '@/lib/icd-service';
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 import repertoriStyles from '../kree8-clinical-cockpit-repertori.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 
 const SIGNAL_PILL: Record<SemanticSignal, string> = {
@@ -159,7 +160,7 @@ function RepertoriArea({ commandTrigger }: { commandTrigger?: ReactNode }) {
             : catalogState?.indexedCount == null ? 'Totale indicizzato incompleto'
               : `${availableCatalogs} di ${formatCatalogCount(catalogs.length, 'catalogo disponibile', 'cataloghi disponibili')} · ${formatCatalogCount(catalogState.indexedCount, 'voce indicizzata', 'voci indicizzate')}`}
         actions={<>
-          <Link href="/settings/repertori" className="mf-button-secondary"><Database size={14} aria-hidden="true" />Gestisci repertori</Link>
+          <Link {...tooltipProps('Apre le impostazioni per importare o aggiornare i cataloghi')} href="/settings/repertori" className="mf-button-secondary"><Database size={14} aria-hidden="true" />Gestisci repertori</Link>
           {commandTrigger}
         </>}
       />
@@ -169,7 +170,7 @@ function RepertoriArea({ commandTrigger }: { commandTrigger?: ReactNode }) {
         {isError && <ViewState state="error" title="Repertori non leggibili" action={{ label: 'Riprova', onClick: query.refresh }} />}
         <div className={repertoriStyles.layout} hidden={!isReady}>
           <section className={surface.island} aria-label="Repertori rapidi">
-            {isReady && catalogState?.indexedCount == null && <button type="button" className={`${styles.ghostBtnSm} ${repertoriStyles.retry}`} onClick={query.refresh}>Riprova</button>}
+            {isReady && catalogState?.indexedCount == null && <button {...tooltipProps('Rilegge i cataloghi locali')} type="button" className={`${styles.ghostBtnSm} ${repertoriStyles.retry}`} onClick={query.refresh}>Riprova</button>}
             <div className={repertoriStyles.catalogHeader} aria-hidden="true"><span>Catalogo</span><span>Contenuto locale</span><span>Stato</span><span /></div>
             {catalogs.map((c) => {
               const labelText = { fresh: 'Disponibile', ok: 'Da verificare', stale: 'Da aggiornare', broken: 'Import richiesto', off: 'Disattivato', unreadable: 'Stato non leggibile' }[c.freshness];
@@ -178,7 +179,7 @@ function RepertoriArea({ commandTrigger }: { commandTrigger?: ReactNode }) {
                 <strong className={repertoriStyles.catalogName}>{c.name}</strong>
                 <span className={repertoriStyles.catalogSub}>{c.age}</span>
                 <span className={`${SIGNAL_PILL[signal]} ${repertoriStyles.status}`}>{labelText}</span>
-                <button type="button" className={styles.ghostBtnSm} aria-label={`Mostra dettaglio repertorio ${c.name}`} aria-pressed={c.id === selectedCatalog?.id} onClick={() => setSelectedCatalogId(c.id)}>Dettagli<ChevronRight size={14} aria-hidden="true" /></button>
+                <button {...tooltipProps('Mostra a destra stato e fonte di questo catalogo')} type="button" className={styles.ghostBtnSm} aria-label={`Mostra dettaglio repertorio ${c.name}`} aria-pressed={c.id === selectedCatalog?.id} onClick={() => setSelectedCatalogId(c.id)}>Dettagli<ChevronRight size={14} aria-hidden="true" /></button>
                 {c.id === 'aic' && <div className={repertoriStyles.rowExtra}><AifaCatalogQuickUpdate /></div>}
               </div>;
             })}
@@ -190,7 +191,7 @@ function RepertoriArea({ commandTrigger }: { commandTrigger?: ReactNode }) {
               <h3>{selectedCatalog.name}</h3>
             </div>
             <p>{selectedCatalog.sub}</p>
-            {selectedCatalog.href && <Link href={selectedCatalog.href} className={styles.ghostBtnSm}>{selectedCatalog.actionLabel ?? 'Apri'}<ArrowUpRight size={14} aria-hidden="true" /></Link>}
+            {selectedCatalog.href && <Link {...tooltipProps('Apre il catalogo selezionato')} href={selectedCatalog.href} className={styles.ghostBtnSm}>{selectedCatalog.actionLabel ?? 'Apri'}<ArrowUpRight size={14} aria-hidden="true" /></Link>}
           </section>}
         </div>
       </section>

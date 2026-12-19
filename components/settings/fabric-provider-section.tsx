@@ -7,8 +7,8 @@ export function FabricProviderSection({ snapshot }: { snapshot: FabricStatusSnap
     return (
         <section className={SETTINGS_CARD_CLASS} data-testid="fabric-provider-section">
             <header className={styles.fabricBlockHeader}>
-                <h2>Fornitori del registro locale</h2>
-                <p>Qui vedi la configurazione dei servizi. Solo la ricevuta della singola operazione indica quale servizio ha risposto e dove è avvenuta l’elaborazione.</p>
+                <h2>Servizi configurati</h2>
+                <p>Solo la ricevuta della singola operazione indica quale servizio ha risposto e dove ha elaborato i dati.</p>
             </header>
             <ul className={styles.fabricCapabilityList}>
                 {snapshot.providerDisclosure.providers.map(provider => {

@@ -1,31 +1,13 @@
-/* @Claude */
-// Contratto Intelligence Fabric v1 (ADR 0089, WUL-522).
-//
-// Questo file e' la superficie normativa condivisa: tipi e costanti congelate,
-// nessuna logica di risoluzione. La risoluzione vive in resolver.ts; il
-// catalogo delle capability deterministiche vive in deterministic-catalog.ts.
-//
-// Invarianti non negoziabili (ADR 0077, 0086, 0088):
-// - routing per capability, mai per brand del provider;
-// - venue esplicita in ogni ricevuta; nessun fallback implicito;
-// - egress solo attraverso profili versionati; nessun profilo soddisfatto
-//   implica gate aperto (isEgressGateOpen() resta l'autorita' runtime);
-// - una ricevuta o un tipo non autorizzano mai un consumer;
-// - nessuna capability deriva dal nome del modello (A3 observed_not_causal);
-// - il piano engineering_operator resta fuori dalla fabric clinica.
-
 import type { AIProvider } from '../provider';
 import type { ProviderSelectionReceipt } from '../registry';
 
+/**
+ * Contratto Intelligence Fabric v1 (ADR 0089, WUL-522): routing per capability e mai per brand, venue esplicita in
+ * ogni ricevuta, egress solo tramite profili versionati con gate runtime chiuso, nessun fallback implicito e piano
+ * engineering_operator fuori dalla fabric clinica (ADR 0077, 0086, 0088). Qui vivono solo tipi e costanti congelate.
+ */
 export const FABRIC_SCHEMA_VERSION = 'mediflow.ai.fabric.v1' as const;
 
-// ---------------------------------------------------------------------------
-// Capability
-// ---------------------------------------------------------------------------
-
-// Ogni costante array esportata e' congelata a runtime: 'as const' vincola
-// solo il tipo TypeScript e non impedisce una mutazione prima che i moduli
-// consumatori costruiscano le loro strutture derivate.
 export const GENERATIVE_CAPABILITY_IDS = Object.freeze([
     'patient_insight',
     'smart_import',
@@ -75,9 +57,6 @@ export type FabricDataClass =
     | 'model_metadata'
     | 'synthetic_fixture';
 
-// La review resta una proprieta' della lane applicativa. 'review_first'
-// significa che l'output propone e un umano decide; 'informational' copre le
-// proiezioni deterministiche che non producono candidati di scrittura.
 export type FabricReviewPolicy = 'review_first' | 'informational';
 
 export type FabricAvailabilityDisposition =
@@ -86,21 +65,8 @@ export type FabricAvailabilityDisposition =
     | 'manual_only'
     | 'unavailable';
 
-// ---------------------------------------------------------------------------
-// Venue
-// ---------------------------------------------------------------------------
-
-// La venue descrive la classe di nodo che esegue il calcolo:
-// - local_process: processo host localhost, incluso il daemon loopback;
-// - home_base: nodo host che esegue per conto di un client paired;
-// - on_device: esecuzione locale del client (nessuna capability oggi);
-// - cloud: provider remoto esplicitamente autorizzato (nessuno oggi).
 export const FABRIC_VENUES = Object.freeze(['local_process', 'home_base', 'on_device', 'cloud'] as const);
 export type FabricVenue = typeof FABRIC_VENUES[number];
-
-// ---------------------------------------------------------------------------
-// Profili egress versionati
-// ---------------------------------------------------------------------------
 
 export const EGRESS_PROFILE_VERSION = 'mediflow.ai.egress-profile.v1' as const;
 
@@ -119,10 +85,7 @@ export interface EgressProfile {
     readonly requires: readonly EgressRequirement[];
 }
 
-// closed-by-construction: cloud_authorized_redacted elenca requisiti che oggi
-// nessun runtime soddisfa (la lane redaction e' benchmark_only e il gate
-// egress risponde sempre chiuso). Il profilo esiste per rendere esplicito il
-// percorso, non per aprirlo.
+/** cloud_authorized_redacted elenca requisiti che oggi nessun runtime soddisfa: rende esplicito il percorso senza aprirlo. */
 export const EGRESS_PROFILES: Readonly<Record<EgressProfileId, EgressProfile>> = Object.freeze({
     local_only: Object.freeze({
         id: 'local_only',
@@ -143,13 +106,6 @@ export const EGRESS_PROFILES: Readonly<Record<EgressProfileId, EgressProfile>> =
     }),
 });
 
-// ---------------------------------------------------------------------------
-// Classi di credenziale (dichiarative, nessun segreto nella fabric)
-// ---------------------------------------------------------------------------
-
-// Distinzione richiesta dal contratto WUL-522: un login consumer non e' un
-// abbonamento, un abbonamento non e' una API key, una API key non e' OAuth e
-// nessuno di questi equivale a un modello locale senza credenziale.
 export type CredentialClass =
     | 'local_model'
     | 'consumer_login'
@@ -157,41 +113,21 @@ export type CredentialClass =
     | 'api_key'
     | 'oauth';
 
-// ---------------------------------------------------------------------------
-// Descrittore di capability
-// ---------------------------------------------------------------------------
-
 export interface FabricCapabilityDescriptor {
     readonly id: FabricCapabilityId;
     readonly class: CapabilityClass;
     readonly operation: FabricOperation;
     readonly authorityPlane: 'clinical_application';
     readonly dataClass: FabricDataClass;
-    // Venue ammesse per la capability. L'assenza di 'cloud' e 'on_device' e'
-    // lo stato corrente, non un vincolo permanente (ADR 0092).
     readonly venues: readonly FabricVenue[];
     readonly egressProfileId: EgressProfileId;
     readonly review: FabricReviewPolicy;
     readonly availabilityDisposition: FabricAvailabilityDisposition;
-    // Chiave del kill switch esistente quando la lane ne ha uno; null per le
-    // capability deterministiche senza interruttore dedicato.
     readonly killSwitch: string | null;
-    // Identificatore del contratto dati versionato quando esiste
-    // (es. 'mediflow.evidence_queue.v1'); null quando il modulo non espone
-    // ancora uno schema versionato.
     readonly contractSchema: string | null;
-    // Punto di ingresso principale nel repository, per audit e provenance
-    // (path relativo, non usato a runtime per il dispatch).
     readonly entryPoint: string | null;
 }
 
-// ---------------------------------------------------------------------------
-// Policy di esecuzione immutabile (seme WUL-499)
-// ---------------------------------------------------------------------------
-
-// Costruita dalla lane applicativa PRIMA della risoluzione. Non contiene
-// credenziali, non concede autorita' clinica, non contiene mai
-// 'clinical.write': ogni scrittura resta un comando applicativo successivo.
 export interface FabricExecutionPolicy {
     readonly schemaVersion: 'mediflow.ai.execution-policy.v1';
     readonly requestId: string;
@@ -201,21 +137,13 @@ export interface FabricExecutionPolicy {
     readonly dataClass: FabricDataClass;
     readonly allowedVenues: readonly FabricVenue[];
     readonly egressProfileId: EgressProfileId;
-    // Riferimento opaco al consenso quando il profilo lo richiede; null oggi.
     readonly consentRef: string | null;
     readonly retention: 'not_persisted' | 'local_only';
     readonly review: FabricReviewPolicy;
     readonly provenanceRequired: true;
-    // Il fallback resta chiuso per default contrattuale. Un valore diverso da
-    // 'none' richiede un ADR dedicato (invarianti audit OpenMinis 3-7).
     readonly fallback: 'none';
 }
 
-// ---------------------------------------------------------------------------
-// Ricevuta di risoluzione
-// ---------------------------------------------------------------------------
-
-// 'in_house' identifica le pipeline deterministiche senza provider AI.
 export type FabricProviderRef = AIProvider | 'in_house';
 
 export interface FabricResolutionReceipt {
@@ -226,24 +154,11 @@ export interface FabricResolutionReceipt {
     readonly egressProfile: Readonly<Pick<EgressProfile, 'id' | 'version' | 'egress'>>;
     readonly provider: FabricProviderRef;
     readonly model: string | null;
-    // Ricevuta del registry provider per le capability generative con binding
-    // registry; null per le deterministiche. La ricevuta non
-    // autorizza alcun consumer.
     readonly providerReceipt: ProviderSelectionReceipt | null;
     readonly fallbackCount: 0;
 }
 
-// ---------------------------------------------------------------------------
-// Provenance
-// ---------------------------------------------------------------------------
-
-// Record di provenienza allegabile agli output di lane: nomina provider,
-// preprocessing e venue senza contenere prompt, payload o dati clinici.
-// Vocabolario CHIUSO dei passi di preprocessing dichiarabili in provenienza.
-// Un'etichetta fuori vocabolario viene respinta: e' l'unico modo per impedire
-// che contenuto clinico normalizzato (es. una diagnosi in snake_case) entri
-// nel record attraverso il campo etichette. Aggiungere un passo richiede una
-// modifica esplicita a questo contratto.
+/** Vocabolario chiuso dei passi di preprocessing dichiarabili in provenienza: solo etichette, mai contenuto clinico. */
 export const FABRIC_PREPROCESSING_LABELS = Object.freeze([
     'layer1_redaction',
     'context_minimization',
@@ -254,8 +169,6 @@ export const FABRIC_PREPROCESSING_LABELS = Object.freeze([
 
 export type FabricPreprocessingLabel = typeof FABRIC_PREPROCESSING_LABELS[number];
 
-// Vincolo di forma per ogni voce del vocabolario (verificato nei test):
-// nomi snake_case bounded, mai testo libero.
 export const FABRIC_PREPROCESSING_LABEL_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
 export interface FabricProvenanceRecord {
@@ -264,15 +177,9 @@ export interface FabricProvenanceRecord {
     readonly venue: FabricVenue;
     readonly provider: FabricProviderRef;
     readonly model: string | null;
-    // Passi di preprocessing applicati, dal vocabolario chiuso; solo
-    // etichette, mai contenuto.
     readonly preprocessing: readonly FabricPreprocessingLabel[];
     readonly receipt: FabricResolutionReceipt;
 }
-
-// ---------------------------------------------------------------------------
-// Errori fail-closed
-// ---------------------------------------------------------------------------
 
 export type FabricPolicyErrorCode =
     | 'capability_unknown'

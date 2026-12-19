@@ -4,7 +4,7 @@ const INSTRUCTIONS = [
     'Prepara per il medico le voci cliniche di un documento sanitario, leggendo tutti i passi.',
     'Ogni passo ha un riferimento fra parentesi quadre, per esempio [2.3]. Usa solo i riferimenti presenti.',
     'Estrai i fatti clinici distinti: diagnosi (kind "diagnosis"), farmaci compresi quelli dei familiari (kind "therapy"), prestazioni e accertamenti (kind "service_prescription"), sintomi ed eventi rilevanti (kind "anamnesis").',
-    'concept è il nome specifico del farmaco, della diagnosi, del sintomo o della prestazione, scritto come nel testo, senza dose.',
+    'concept è il nome specifico del farmaco, della diagnosi, del sintomo o della prestazione, scritto come nel testo, senza dose. Per diagnosis scrivi in concept solo il nome clinico conciso della condizione, senza date né provenienza. Non includere «Documentato …; data del documento …».',
     'subject è "patient" oppure la parentela della persona a cui appartiene il fatto: mother, father, spouse, son, daughter, brother, sister, other_relative, companion.',
     'reportedBy è chi riferisce il fatto: "physician", "patient", la parentela specifica oppure "unspecified". Chi racconta può parlare di un\'altra persona.',
     'Riporta la conclusione più recente per ciascuna decisione. Un\'indicazione sostituita resta nel suo contesto storico: non inventare una sospensione se la fonte non la dichiara.',

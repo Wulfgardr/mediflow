@@ -27,6 +27,7 @@ import { type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-c
 import { db, type ServicePrescriptionStatus } from '@/lib/db';
 import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
 import { useToast } from '@/components/ui/toast-provider';
+import { readExemptionDescriptions } from '@/components/exemption-selector';
 
 type Props = {
     patientId: string;
@@ -110,26 +111,9 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
     const principalDiagnoses = selectPrincipalDiagnoses(contextPatientQuery.data?.diagnoses);
     const prescriptiveExemptionCodes = normalizeExemptionCodes(contextPatientQuery.data?.exemptions);
 
-    /* S2: stesso pattern di risoluzione descrizione esenzione della
-       modules page (fetch /api/exemptions, nessuna route nuova); se la
-       risoluzione fallisce restano solo i codici, mai descrizioni inventate. */
     const exemptionDescriptions = useLiveQuery(
-        async () => {
-            if (!prescriptiveExemptionCodes.length) return new Map<string, string>();
-
-            const response = await fetch(`/api/exemptions?codes=${encodeURIComponent(prescriptiveExemptionCodes.join(','))}`, {
-                cache: 'no-store',
-            });
-            if (!response.ok) return new Map<string, string>();
-
-            const payload = await response.json().catch(() => null) as Array<{ code: string; description: string }> | null;
-            if (!Array.isArray(payload)) return new Map<string, string>();
-
-            return new Map(payload.map((item) => [item.code.trim().toUpperCase(), item.description || '']));
-        },
-        [prescriptiveExemptionCodes.join('|')],
-        undefined,
-        ['exemptions'],
+        () => readExemptionDescriptions(prescriptiveExemptionCodes),
+        [prescriptiveExemptionCodes.join('|')], undefined, ['exemptions'],
     );
 
     const handleCopyField = async (field: PrescriptiveCopyField) => {
@@ -222,7 +206,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
             <div className={styles.support}>
                 <section className="grid gap-2">
                     <div className={BLOCK_HEADER}>
-                        <button
+                        <button {...tooltipProps('Ricontrolla i dati della scheda per il Fascicolo')}
                             type="button"
                             onClick={() => void onRefreshFseReadiness()}
                             disabled={fseReadiness.loading}
@@ -269,7 +253,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                 <dt className={FACT_LABEL}>Codice fiscale</dt>
                                 <dd className="type-body break-all"><PrivacyBlur>{normalized ?? 'Non disponibile'}</PrivacyBlur></dd>
                             </dl>
-                            <button
+                            <button {...tooltipProps('Copia il codice fiscale negli appunti per incollarlo nel SISS')}
                                 type="button"
                                 onClick={() => void handleCopyTaxCode()}
                                 disabled={!hasTaxCode}

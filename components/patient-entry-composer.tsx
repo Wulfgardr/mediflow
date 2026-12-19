@@ -602,7 +602,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 <div className="space-y-4">
                     <div className={composerStyles.sessionControls}>
                         {visitSessionState === 'idle' || visitSessionState === 'processed' ? (
-                            <button
+                            <button {...tooltipProps('Inizia a raccogliere la visita in una bozza locale')}
                                 type="button"
                                 onClick={startVisitSession}
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold text-[color:var(--lume-accent)]"
@@ -612,7 +612,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                             </button>
                         ) : null}
                         {visitSessionState === 'recording' ? (
-                            <button
+                            <button {...tooltipProps('Mette in pausa la raccolta; la bozza resta')}
                                 type="button"
                                 onClick={pauseVisitSession}
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]"
@@ -622,7 +622,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                             </button>
                         ) : null}
                         {visitSessionState === 'paused' ? (
-                            <button
+                            <button {...tooltipProps('Riprende la raccolta nella stessa bozza')}
                                 type="button"
                                 onClick={resumeVisitSession}
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold text-[color:var(--lume-accent)]"
@@ -632,7 +632,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                             </button>
                         ) : null}
                         {visitSessionState === 'recording' || visitSessionState === 'paused' ? (
-                            <button
+                            <button {...tooltipProps('Chiude la raccolta; poi puoi elaborare la bozza')}
                                 type="button"
                                 onClick={stopVisitSession}
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]"
@@ -642,7 +642,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                             </button>
                         ) : null}
                         {visitSessionState === 'stopped' || visitSessionState === 'processed' ? (
-                            <button
+                            <button {...tooltipProps('Svuota la sessione e ricomincia da capo')}
                                 type="button"
                                 onClick={resetVisitSession}
                                 className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink-muted)]"
@@ -651,7 +651,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                 <span>Reimposta sessione</span>
                             </button>
                         ) : null}
-                        <button
+                        <button {...tooltipProps('Prepara dalla bozza una proposta da rivedere')}
                             type="button"
                             disabled={!canProcessVisitDraft}
                             onClick={processVisitDraft}
@@ -697,7 +697,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                 Ho rivisto questa proposta prima di usarla nel resoconto.
                             </span>
                         </label>
-                        <button
+                        <button {...tooltipProps('Porta la proposta rivista nel testo della voce')}
                             type="button"
                             disabled={!canInsertReviewedDraft}
                             onClick={insertReviewedDraft}
@@ -808,7 +808,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                     <p className="truncate text-sm font-semibold text-[color:var(--lume-ink)]" {...tooltipProps(file.name)}>{file.name}</p>
                                     <p className="text-xs text-[color:var(--lume-ink-muted)]">{(file.size / 1024).toFixed(0)} KB</p>
                                 </div>
-                                <button
+                                <button {...tooltipProps('Toglie questo file dalla voce prima di registrarla')}
                                     type="button"
                                     onClick={() => removeFile(index)}
                                     className="rounded-[12px] p-2 text-[color:var(--lume-ink-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] hover:text-[color:var(--lume-accent)]"
@@ -835,8 +835,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         <p>{commitFailure === 'conflict' ? 'La scheda è stata modificata da un’altra postazione. La bozza è intatta: rileggi la scheda e riprova.'
             : commitFailure === 'uncertain' ? 'La bozza è intatta. Riprova invia la stessa registrazione.' : 'La bozza è intatta: controlla gli elementi e riprova.'}</p>
         <div>
-            {commitFailure === 'conflict' ? <button type="button" className="mf-button-secondary" onClick={() => { patientRead.refresh(); activeTherapies.refresh(); }}>Rileggi la scheda</button> : null}
-            <button type="submit" className="mf-button-secondary" disabled={isSubmitting}>Riprova</button>
+            {commitFailure === 'conflict' ? <button {...tooltipProps('Rilegge scheda e terapie prima di riprovare')} type="button" className="mf-button-secondary" onClick={() => { patientRead.refresh(); activeTherapies.refresh(); }}>Rileggi la scheda</button> : null}
+            <button {...tooltipProps('Prova di nuovo a registrare la voce')} type="submit" className="mf-button-secondary" disabled={isSubmitting}>Riprova</button>
         </div>
     </div> : null;
 
@@ -894,7 +894,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                 <div className={composerStyles.actions}>
                     {writeFailed ? <>
                         <p role="alert">Registrazione non confermata. La bozza è ancora aperta.</p>
-                        {entryAttempt ? <button type="button" className="mf-button-text" disabled={isSubmitting}
+                        {entryAttempt ? <button {...tooltipProps('Controlla se la voce è stata registrata comunque')} type="button" className="mf-button-text" disabled={isSubmitting}
                             onClick={async () => {
                                 setIsSubmitting(true);
                                 setUploadProgress('Rilettura della voce…');
@@ -902,7 +902,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                                 finally { setIsSubmitting(false); setUploadProgress(''); }
                             }}>Rileggi nel diario</button> : null}
                     </> : null}
-                    {onDiscarded && (hasUnsavedChanges || localDraft.hasDraft) ? <button type="button" className="mf-button-text" disabled={isSubmitting}
+                    {onDiscarded && (hasUnsavedChanges || localDraft.hasDraft) ? <button {...tooltipProps('Cancella il testo della bozza dal dispositivo')} type="button" className="mf-button-text" disabled={isSubmitting}
                         onClick={() => void discardDraft()}>Svuota la bozza</button> : null}
                     {reviewing ? <button type="button" className="mf-button-text" disabled={isSubmitting}
                         data-tooltip="Torna a modificare il testo della visita" data-tooltip-shortcut="Esc"
@@ -973,10 +973,10 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                         </li> : null;
                     })}
                 </ul> : null}
-                <Link href="/analytics#audit" className="mf-button-text">Registro delle operazioni</Link>
+                <Link {...tooltipProps('Apre il registro di chi ha fatto cosa e quando')} href="/analytics#audit" className="mf-button-text">Registro delle operazioni</Link>
             </> : readbackFailed ? <>
                 <p role="alert">Voce inviata. La rilettura non è riuscita.</p>
-                <button type="button" className="mf-button-secondary" onClick={() => void readBack(savedId)}>Rileggi voce</button>
+                <button {...tooltipProps('Rilegge la voce registrata per confermare cosa è in cartella')} type="button" className="mf-button-secondary" onClick={() => void readBack(savedId)}>Rileggi voce</button>
             </> : <p role="status">Rilettura della voce…</p>}
         </section>;
     return entryForm;

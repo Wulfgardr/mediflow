@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import Link from 'next/link';
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type DragEvent } from 'react';
 import { FileUp } from 'lucide-react';
@@ -364,16 +365,16 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
             {phase.kind === 'idle' && (
                 <>
                     {phase.notice && <div className={`mf-alert ${phase.notice.tone === 'critical' ? 'mf-alert-critical' : 'mf-alert-info'}`} role="alert">{phase.notice.text}</div>}
-                    {phase.notice?.previous && <Link className="mf-button-text" href={`/patients/${phase.notice.previous}`}>Apri la scheda precedente</Link>}
+                    {phase.notice?.previous && <Link {...tooltipProps("Torna alla cartella precedente")} className="mf-button-text" href={`/patients/${phase.notice.previous}`}>Apri la scheda precedente</Link>}
                     {dossier?.returnToVoice ? phase.notice ? (
                         <div className="flex flex-wrap gap-3">
-                            <button type="button" className="mf-button-primary" onClick={() => void choose(dossier.file)}>Rivedi i dati della visita</button>
-                            <button type="button" className="mf-button-secondary" onClick={dossier.returnToVoice}>Torna alla registrazione</button>
+                            <button {...tooltipProps("Controlla i dati prima di proseguire")} type="button" className="mf-button-primary" onClick={() => void choose(dossier.file)}>Rivedi i dati della visita</button>
+                            <button {...tooltipProps("Riprendi la trascrizione")} type="button" className="mf-button-secondary" onClick={dossier.returnToVoice}>Torna alla registrazione</button>
                         </div>
                     ) : <p role="status">Preparo la revisione della prima visita…</p> : dossier ? (
                         <div className="mf-alert mf-alert-info">
                             <p className="text-sm">Documento del lotto: {dossier.file.name}. La lettura locale avvia una lavorazione revisionabile; nessuna scheda viene creata senza PIN.</p>
-                            <button type="button" className="mf-button-primary mt-3" onClick={() => { void choose(dossier.file); }}>Avvia la revisione del documento</button>
+                            <button {...tooltipProps("Controlla i documenti raccolti")} type="button" className="mf-button-primary mt-3" onClick={() => { void choose(dossier.file); }}>Avvia la revisione del documento</button>
                         </div>
                     ) : (
                     <section
@@ -389,7 +390,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                         </h3>
                         <input ref={fileInput} type="file" accept={onDocuments ? undefined : PATIENT_DOCUMENT_ACCEPT} multiple={Boolean(onDocuments)} className="sr-only" id="patient-document-create-file"
                             onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ''; select(files); }} />
-                        <button type="button" className="mf-button-secondary" onClick={() => fileInput.current?.click()}>{onDocuments ? 'Scegli i documenti' : 'Scegli un documento'}</button>
+                        <button {...tooltipProps("Scegli i documenti da importare")} type="button" className="mf-button-secondary" onClick={() => fileInput.current?.click()}>{onDocuments ? 'Scegli i documenti' : 'Scegli un documento'}</button>
                     </section>
                     )}
                 </>
@@ -399,7 +400,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                 <div className="mf-alert mf-alert-info" aria-busy="true">
                     <h3 ref={heading} tabIndex={-1} className="font-semibold">Lettura ed estrazione locale del documento…</h3>
                     <p className="text-sm">{phase.fileName}</p>
-                    <button type="button" className="mf-button-secondary mt-3" onClick={() => { restart(); setPhase({ kind: 'idle', notice: { tone: 'info', text: 'Lettura annullata. Nessuna scheda creata.' } }); }}>Annulla</button>
+                    <button {...tooltipProps("Abbandona la selezione")} type="button" className="mf-button-secondary mt-3" onClick={() => { restart(); setPhase({ kind: 'idle', notice: { tone: 'info', text: 'Lettura annullata. Nessuna scheda creata.' } }); }}>Annulla</button>
                 </div>
             )}
 
@@ -443,7 +444,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                                 <div className="space-y-2" data-testid="patient-document-dossier-proposals">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <p className="mf-field-helper">{dossier.returnToVoice ? 'Dati proposti dalla visita' : 'Proposte dai documenti, con il passaggio letto:'}</p>
-                                        {dossier.proposals.length > 1 && <button type="button" className="mf-button-secondary" onClick={() => applyAllProposals(dossier.proposals)}>Usa tutte le proposte</button>}
+                                        {dossier.proposals.length > 1 && <button {...tooltipProps("Compila i campi con le proposte")} type="button" className="mf-button-secondary" onClick={() => applyAllProposals(dossier.proposals)}>Usa tutte le proposte</button>}
                                     </div>
                                     <ul className="space-y-2">{dossier.proposals.map((proposal) => (
                                         <li key={`${proposal.field}-${proposal.sourceName}-${proposal.value}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -451,7 +452,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                                                 <strong className="block">{proposal.field === 'birthDate' ? proposal.value.split('-').reverse().join('/') : proposal.value}</strong>
                                                 <span className="mf-field-helper">{proposal.excerpt}{!dossier.returnToVoice && ` (${proposal.sourceName})`}</span>
                                             </span>
-                                            <button type="button" className="mf-button-secondary" onClick={() => changeFields(proposalChanges(proposal.field, proposal.value))}>
+                                            <button {...tooltipProps("Usa la proposta per questo campo")} type="button" className="mf-button-secondary" onClick={() => changeFields(proposalChanges(proposal.field, proposal.value))}>
                                                 Usa per {FIELD_NAMES[proposal.field]}
                                             </button>
                                         </li>))}</ul>
@@ -469,7 +470,7 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                             ))}
                             <div className="space-y-1">
                                 <label htmlFor="patient-document-identifierType" className="mf-field-label">Identificativo</label>
-                                <select id="patient-document-identifierType" className="mf-input" value={fields.identifierType}
+                                <select {...tooltipProps("Scegli il tipo di identificativo")} id="patient-document-identifierType" className="mf-input" value={fields.identifierType}
                                     onChange={(event) => changeFields({ identifierType: event.target.value as PatientIdentifierType, taxCode: '' })}>
                                     {IDENTIFIER_TYPES.map(type => <option key={type} value={type}>{type === 'none' ? 'La persona non ha un identificativo' : IDENTIFIER_LABELS[type]}</option>)}
                                 </select>
@@ -493,14 +494,14 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                                     {fieldNote('birthDate')}
                                 </>}
                                 <label className="flex items-start gap-2 text-sm">
-                                    <input type="checkbox" checked={fields.estimatedBirth} className="mt-1"
+                                    <input {...tooltipProps("Segnala una data stimata")} type="checkbox" checked={fields.estimatedBirth} className="mt-1"
                                         onChange={(event) => changeFields({ estimatedBirth: event.target.checked, birthDate: '', birthYear: '' })} />
                                     <span>Conosco solo l’anno di nascita</span>
                                 </label>
                             </div>
                             {phase.duplicate === 'possible' && (
                                 <label className="flex items-start gap-2 text-sm">
-                                    <input type="checkbox" checked={separate} onChange={(event) => setSeparate(event.target.checked)} className="mt-1" />
+                                    <input {...tooltipProps("Mantieni separate le cartelle")} type="checkbox" checked={separate} onChange={(event) => setSeparate(event.target.checked)} className="mt-1" />
                                     <span>Crea una scheda separata: è una persona diversa da quella già presente.</span>
                                 </label>
                             )}
@@ -525,10 +526,10 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     )}
 
                     <div className="flex flex-wrap gap-3">
-                        {phase.kind === 'review' && <button type="submit" className="mf-button-primary" disabled={!canConfirm}>Prosegui alla conferma</button>}
-                        {phase.kind === 'confirm' && <button type="submit" className="mf-button-primary" disabled={!pinEntry.valid}>Conferma creazione con PIN</button>}
-                        {phase.kind === 'confirm' && <button type="button" className="mf-button-secondary" onClick={() => { setPin(''); setPinSubmitError(null); setPhase({ ...phase, kind: 'review' }); }}>Torna alla revisione</button>}
-                        <button type="button" className="mf-button-text" onClick={() => void withdraw(phase.view.commandId, fields !== EMPTY)}>Annulla e ritira</button>
+                        {phase.kind === 'review' && <button {...tooltipProps("Controlla il riepilogo prima di creare")} type="submit" className="mf-button-primary" disabled={!canConfirm}>Prosegui alla conferma</button>}
+                        {phase.kind === 'confirm' && <button {...tooltipProps("Autorizza la creazione della cartella")} type="submit" className="mf-button-primary" disabled={!pinEntry.valid}>Conferma creazione con PIN</button>}
+                        {phase.kind === 'confirm' && <button {...tooltipProps("Correggi i dati della scheda")} type="button" className="mf-button-secondary" onClick={() => { setPin(''); setPinSubmitError(null); setPhase({ ...phase, kind: 'review' }); }}>Torna alla revisione</button>}
+                        <button {...tooltipProps("Ritira la richiesta di creazione")} type="button" className="mf-button-text" onClick={() => void withdraw(phase.view.commandId, fields !== EMPTY)}>Annulla e ritira</button>
                     </div>
                 </form>
             )}
@@ -549,9 +550,9 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                                 : 'La creazione risulta registrata, ma l’allegato non si apre o non corrisponde al documento scelto. Non ripetere la creazione; il riferimento resta conservato.'}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-3">
-                        <Link href={`/patients/${phase.patientId}`} className="mf-button-secondary">Apri la scheda</Link>
-                        {phase.verified === 'failed' && <button type="button" className="mf-button-secondary" onClick={() => void readReceipt(phase.commandId, work.current)}>Rileggi esito e allegato</button>}
-                        {phase.verified !== 'failed' && <button type="button" className="mf-button-secondary" onClick={dossier?.returnToVoice ?? (() => { restart(); setPhase({ kind: 'idle' }); })}>
+                        <Link {...tooltipProps("Apri la cartella creata")} href={`/patients/${phase.patientId}`} className="mf-button-secondary">Apri la scheda</Link>
+                        {phase.verified === 'failed' && <button {...tooltipProps("Verifica la creazione e gli allegati")} type="button" className="mf-button-secondary" onClick={() => void readReceipt(phase.commandId, work.current)}>Rileggi esito e allegato</button>}
+                        {phase.verified !== 'failed' && <button {...tooltipProps("Torna al percorso di provenienza")} type="button" className="mf-button-secondary" onClick={dossier?.returnToVoice ?? (() => { restart(); setPhase({ kind: 'idle' }); })}>
                             {dossier?.returnToVoice ? 'Nuova prima visita' : 'Nuova scheda da documento'}
                         </button>}
                     </div>
@@ -563,9 +564,9 @@ export default function PatientDocumentCreate({ onActiveChange, dossier, onDocum
                     <h3 ref={heading} tabIndex={-1} className="font-semibold">Esito da verificare</h3>
                     <p className="text-sm">{phase.text}</p>
                     <div className="mt-3 flex flex-wrap gap-3">
-                        <button type="button" className="mf-button-secondary" onClick={() => void readReceipt(phase.commandId, work.current)}>Rileggi esito</button>
-                        {!phase.forgettable && <button type="button" className="mf-button-secondary" onClick={() => void withdraw(phase.commandId, false)}>Ritira la lavorazione</button>}
-                        {phase.forgettable && <button type="button" className="mf-button-text" onClick={() => void closeUnreadable(phase.commandId)}>Ho verificato, chiudi l’avviso</button>}
+                        <button {...tooltipProps("Controlla se la richiesta è riuscita")} type="button" className="mf-button-secondary" onClick={() => void readReceipt(phase.commandId, work.current)}>Rileggi esito</button>
+                        {!phase.forgettable && <button {...tooltipProps("Annulla la richiesta in sospeso")} type="button" className="mf-button-secondary" onClick={() => void withdraw(phase.commandId, false)}>Ritira la lavorazione</button>}
+                        {phase.forgettable && <button {...tooltipProps("Chiudi dopo aver verificato l’esito")} type="button" className="mf-button-text" onClick={() => void closeUnreadable(phase.commandId)}>Ho verificato, chiudi l’avviso</button>}
                     </div>
                 </div>
             )}

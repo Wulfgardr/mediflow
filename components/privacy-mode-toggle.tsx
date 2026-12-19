@@ -1,8 +1,5 @@
 'use client';
 
-// WUL-297: persistent header affordance for Privacy Mode. The header is the
-// primary surface for the toggle; settings keeps only a pointer.
-
 import { Eye, EyeOff } from 'lucide-react';
 import { usePrivacyOptional } from '@/components/privacy-provider';
 import { tooltipProps } from '@/lib/ui/tooltip';

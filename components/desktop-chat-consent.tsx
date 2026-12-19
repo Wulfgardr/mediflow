@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
 import { z } from 'zod';
@@ -166,35 +167,35 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                 <label>Pagina dei risultati<input className="mf-input" type="number" min={1} max={1001} value={page}
                     onChange={event => setPage(Number(event.target.value))} /></label>
             </details>}
-            {choice?.operation === 'document' ? documents.length ? <label>Documento di riferimento<select className="mf-input" value={doc}
+            {choice?.operation === 'document' ? documents.length ? <label>Documento di riferimento<select {...tooltipProps("Scegli il riferimento da mostrare alla chat")} className="mf-input" value={doc}
                 onChange={event => setDoc(event.target.value)}>
                 <option value="">Scegli il documento</option>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
                 : <p>Questa scheda non ha documenti da scegliere.</p>
             : choice && <fieldset><legend>{choice.operation === 'recorded_visit' ? 'Fatti dal testo rivisto' : 'Fatti raccolti in chat'}</legend>
-                <p>Seleziona solo i fatti che hai verificato per questo paziente.</p>
+                <p>Spunta solo i fatti verificati. Prima dell’invio vedrai cosa riceverà la chat.</p>
                 {choice.segments.map((item, index) => item.kind === 'candidate'
-                    ? <label key={index}><input type="checkbox" checked={approved.includes(index)}
+                    ? <label key={index}><input {...tooltipProps("Includi questo fatto nell’anteprima")} type="checkbox" checked={approved.includes(index)}
                         onChange={event => setApproved(event.target.checked ? [...approved, index] : approved.filter(i => i !== index))} />
                         {describeFact(item.value)} · {describeDay(item.dayOffset)}</label>
                     : <p key={index}>Segmento escluso · {{ tangent: 'digressione', interruption: 'interruzione', phone_call: 'telefonata', third_party: 'altra persona' }[item.kind]}</p>)}
                 <p>{approved.length} di {choice.segments.filter(s => s.kind === 'candidate').length} selezionati</p>
             </fieldset>}
-            <Button variant="secondary" disabled={disabled} onClick={prepare}>Mostra anteprima</Button>
+            <Button {...tooltipProps("Verifica destinatario e dati prima dell’invio", "Invio")} variant="secondary" disabled={disabled} onClick={prepare}>Mostra anteprima</Button>
         </>}
         {review && <>
             <ul>{review.shown.facts.map(f => <li key={f.fact}>{describeFact(f.value)} · {describeDay(f.dayOffset)}</li>)}</ul>
             {review.shown.operation === 'document' ? <p>La chat riceverà solo il riferimento al documento. Testo e immagini restano qui.</p>
                 : review.shown.coverage === 'partial' && <p>La fonte contiene dati ulteriori che la chat non riceverà.</p>}
-            <details><summary>Dati esatti inviati alla chat</summary><pre>{review.preview.json}</pre></details>
+            <details><summary>Controlla il contenuto prima dell’invio</summary><pre>{review.preview.json}</pre></details>
             {step.phase === 'preview' && <p>Tempo per autorizzare · <span role="timer">{step.seconds} s</span>. La scheda resta invariata.</p>}
-            <Button disabled={step.phase === 'confirming'} onClick={confirm}>Autorizza questi dati</Button>
+            <Button {...tooltipProps("Consenti alla chat indicata di leggere solo questi dati")} disabled={step.phase === 'confirming'} onClick={confirm}>Autorizza questi dati per {DESKTOP_CHANNELS[review.preview.recipient.host].label}</Button>
         </>}
         <div role="status" tabIndex={-1} ref={!paged && step.phase === 'delivery' ? showChatStep : null}>
             {step.phase === 'delivery' ? <>Incolla questo codice di consegna nella stessa chat di {step.app} e lascia aperta la scheda.
             <code ref={delivery}>{step.code}</code></> : step.phase === 'read'
-                ? <>{step.app} ha ricevuto i dati. {canDeposit ? 'Lascia aperta la scheda per ricevere la proposta.' : 'Leggi la risposta nella chat.'}</> : messages[step.phase]}</div>
-        {step.phase === 'deposited' && paged && <Link href="/da-decidere" className="mf-button-secondary">Rivedi la proposta</Link>}
-        {step.phase === 'delivery' && <Button variant="secondary" onClick={() => {
+                ? <>{step.app} ha ricevuto i dati. {canDeposit ? 'Lascia aperta la scheda. Se la chat invia una proposta, la trovi in «Da decidere».' : 'Leggi la risposta nella chat.'}</> : messages[step.phase]}</div>
+        {step.phase === 'deposited' && paged && <Link {...tooltipProps("Apri la proposta in Da decidere")} href="/da-decidere" className="mf-button-secondary">Rivedi la proposta</Link>}
+        {step.phase === 'delivery' && <Button {...tooltipProps("Seleziona il codice da copiare nella stessa chat")} variant="secondary" onClick={() => {
             if (delivery.current) window.getSelection()?.selectAllChildren(delivery.current);
         }}>Seleziona il codice</Button>}
     </div>;

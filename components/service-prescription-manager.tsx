@@ -34,6 +34,7 @@ import {
 } from '@/lib/ui-semantic-signal';
 
 import type { useServiceRegister } from '@/lib/hooks/use-patient-registers';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type Props = {
     register: ReturnType<typeof useServiceRegister>;
@@ -391,7 +392,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
     };
 
     const count = prescriptions === undefined ? undefined : `${formatCountLabel(prescriptions.length, 'prestazione totale', 'prestazioni totali')} · ${formatCountLabel(prescriptions.filter(item => item.status === 'cancelled').length, 'annullata', 'annullate')}`;
-    const newButton = <Button ref={creationRef} variant="text" aria-expanded={isFormOpen} aria-controls={formId}
+    const newButton = <Button {...tooltipProps('Apre o chiude il modulo per una nuova prestazione')} ref={creationRef} variant="text" aria-expanded={isFormOpen} aria-controls={formId}
         onClick={() => setIsFormOpen(value => !value)}>Nuova prestazione</Button>;
     const content = (
         <section className={styles.register}>
@@ -595,14 +596,14 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                         </div>
                     </Disclosure>
                     <div className="mt-4 flex justify-end gap-3">
-                        <button
+                        <button {...tooltipProps('Chiude il modulo senza registrare')}
                             type="button"
                             className="mf-button-secondary"
                             onClick={() => setIsFormOpen(false)}
                         >
                             Annulla
                         </button>
-                        <button
+                        <button {...tooltipProps('Registra la prestazione nella scheda')}
                             type="submit"
                             className="mf-button-primary"
                             disabled={isSaving}
@@ -731,13 +732,13 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                             </td>
                             <td>
                                 <div className={styles.therapyActions}>
-                                    {primaryAction ? <Button variant="text" onClick={primaryAction.run}>{primaryAction.label}</Button> : null}
+                                    {primaryAction ? <Button {...tooltipProps('Aggiorna lo stato della prestazione al passo successivo')} variant="text" onClick={primaryAction.run}>{primaryAction.label}</Button> : null}
                                     <PatientSheetMenu label={`Azioni prestazione ${item.serviceName}`}
-                                        trigger={props => <Button {...props} variant="icon" aria-label={`Azioni prestazione ${item.serviceName}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
-                                        {canPerform && canBook ? <button type="button" role="menuitem" onClick={() => void markPerformed(item)}>Segna eseguita</button> : null}
-                                        {canReceiveReport && (canBook || canPerform) ? <button type="button" role="menuitem" onClick={() => void markReportReceived(item)}>Referto ricevuto</button> : null}
-                                        {canCancel ? <button type="button" role="menuitem" onClick={() => void cancelItem(item)}>Annulla prestazione</button> : null}
-                                        {isClosed ? <button type="button" role="menuitem" disabled={prescriptionItems === undefined} onClick={() => void deleteItem(item)}>Elimina prestazione</button> : null}
+                                        trigger={props => <Button {...tooltipProps('Altre azioni sulla prestazione')} {...props} variant="icon" aria-label={`Azioni prestazione ${item.serviceName}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                                        {canPerform && canBook ? <button {...tooltipProps('Registra che la prestazione è stata eseguita')} type="button" role="menuitem" onClick={() => void markPerformed(item)}>Segna eseguita</button> : null}
+                                        {canReceiveReport && (canBook || canPerform) ? <button {...tooltipProps('Registra l’arrivo del referto')} type="button" role="menuitem" onClick={() => void markReportReceived(item)}>Referto ricevuto</button> : null}
+                                        {canCancel ? <button {...tooltipProps('Segna la prestazione come annullata; resta nello storico')} type="button" role="menuitem" onClick={() => void cancelItem(item)}>Annulla prestazione</button> : null}
+                                        {isClosed ? <button {...tooltipProps('Sposta nel cestino una prestazione registrata per errore')} type="button" role="menuitem" disabled={prescriptionItems === undefined} onClick={() => void deleteItem(item)}>Elimina prestazione</button> : null}
                                     </PatientSheetMenu>
                                 </div>
 

@@ -257,7 +257,12 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
     ['Nomez', 'Casobb'], ['Qaff', 'Casoj'], ['Qaqq', 'Casodemoyy'], ['Qazz', 'Casoqq'], ['Qai', 'Qexx'], ['Qajj', 'Casow'],
     ['Qayy', 'Casoqbk'], ['Xtab', 'Casoqah'], ['Qass', 'Casogg'], ['Qagg', 'Casokk'],
   ] satisfies [string, string][]).map(([firstName, lastName], index) => ({ firstName, lastName: lastName + suffix, birthDate: `${1940 + index * 2}-0${1 + (index % 9)}-1${index % 9}T00:00:00.000Z` }));
-  const focusPerson = { taxCode: syntheticTaxCode(suffix), firstName: 'Nomexx', lastName: 'Agenda' + suffix, birthDate: '1949-06-15T00:00:00.000Z' };
+  const focusDiagnoses = [
+    { system: '', code: '', description: 'Documentato 29/10/2026; data del documento 29/10/2026', date: null },
+    { system: '', code: '', description: 'Linfoma MALT gastrico già trattato (anamnestico)', date: null },
+    { system: '', code: '', description: 'Cardiopatia ischemica · Documentato 03/07/2025; data del documento 03/07/2025', date: null },
+  ];
+  const focusPerson = { taxCode: syntheticTaxCode(suffix), firstName: 'Nomexx', lastName: 'Agenda' + suffix, birthDate: '1949-06-15T00:00:00.000Z', diagnoses: focusDiagnoses };
   const twins: [typeof people[number], typeof people[number]] = [{ firstName: 'Nomehh', lastName: 'Omonima' + suffix, birthDate: '1958-03-02T00:00:00.000Z' }, { firstName: 'Nomehh', lastName: 'Omonima' + suffix, birthDate: '1987-09-20T00:00:00.000Z' }];
   const archivedPerson = { firstName: 'Nomeqav', lastName: 'Archiviata' + suffix, birthDate: '1966-11-05T00:00:00.000Z' };
   const created = await page.evaluate(async list => {
@@ -416,6 +421,16 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       await setTheme(page, 'giorno');
     });
 
+    await soft('problema-principale', async () => {
+      await open(page, '/?area=incarico');
+      const cell = page.locator(`[data-testid="lume-patient-row"][data-patient-id="${focus.id}"] [data-testid="lume-principal-problem"]`);
+      const text = (await cell.innerText()).replace(/\s+/gu, ' ').trim();
+      check('problema-principale', 'nome-clinico-senza-provenienza', text === 'Cardiopatia ischemica +1', text, 'Cardiopatia ischemica +1');
+      check('problema-principale', 'nessuna-voce-di-soli-metadati', !/documentat|data del doc/iu.test(text), text);
+      const tooltip = await cell.getAttribute('data-tooltip');
+      check('problema-principale', 'tooltip-elenca-tutti-i-problemi', tooltip === 'Cardiopatia ischemica; Linfoma MALT gastrico già trattato (anamnestico)', tooltip);
+    });
+
     await soft('riservatezza', async () => {
       await open(page, `/?area=incarico&paziente=${focus.id}`);
       const toggle = page.getByTestId('privacy-mode-header-toggle').first();
@@ -429,6 +444,8 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
       check('riservatezza', 'lista-e-lente-nomi-non-leggibili', lista.privacy.visibleText.length === 0, lista.privacy.visibleText.slice(0, 15), 0);
       check('riservatezza', 'lista-e-lente-nessun-nome-in-title-tooltip', lista.privacy.tooltipAttributes.length === 0, lista.privacy.tooltipAttributes.slice(0, 15), 0);
       check('riservatezza', 'titolo-documento', lista.privacy.documentTitle === null, lista.privacy.documentTitle);
+      const clinicalTooltips = await page.locator('[data-tooltip*="Cardiopatia"], [data-tooltip*="Linfoma"]').count();
+      check('riservatezza', 'problema-principale-senza-tooltip-clinico', clinicalTooltips === 0, clinicalTooltips, 0);
       const blurTitles = await page.locator('[title="Privacy Mode Attiva"]').count();
       check('riservatezza', 'tooltip-privacy-ridondanti', blurTitles === 0, blurTitles, 0);
       await shot('privacy__1440__giorno');

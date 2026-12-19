@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { formatCountLabel } from '@/lib/format-count';
 import { useEffect, useRef, useState } from 'react';
 import { getICDCatalogStatus } from '@/lib/icd-service';
@@ -69,16 +70,16 @@ export function WhoEmbeddedCatalog({ onChanged }: { onChanged(): void }) {
         {status?.state === 'unverified' && <p>Il catalogo non ha superato i controlli. La ricerca incorporata non è disponibile.</p>}
         <p className="text-sm text-[color:var(--lume-ink-muted)]">{WHO_EMBEDDED_ATTRIBUTION}. Dati WHO separati dalla licenza del software. Solo categorie e titoli inglesi, senza sinonimi o postcoordinazione.</p>
         <div className="flex flex-wrap gap-2">
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !status?.enabled} onClick={() => void run('preview')}>Aggiorna dalla WHO</button>
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { setError(''); void refresh().catch(() => setError('Stato del catalogo WHO non leggibile.')); }}>Rileggi catalogo</button>
-            {status?.previousAvailable && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !status.enabled} onClick={() => void run('rollback')}>Ripristina catalogo precedente</button>}
-            {busy && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => active.current?.abort()}>Annulla operazione WHO</button>}
+            <button {...tooltipProps("Scarica il catalogo aggiornato")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !status?.enabled} onClick={() => void run('preview')}>Aggiorna dalla WHO</button>
+            <button {...tooltipProps("Controlla la versione locale")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { setError(''); void refresh().catch(() => setError('Stato del catalogo WHO non leggibile.')); }}>Rileggi catalogo</button>
+            {status?.previousAvailable && <button {...tooltipProps("Torna al catalogo precedente")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !status.enabled} onClick={() => void run('rollback')}>Ripristina catalogo precedente</button>}
+            {busy && <button {...tooltipProps("Ferma l’aggiornamento del catalogo")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => active.current?.abort()}>Annulla operazione WHO</button>}
         </div>
         {busy && <p role="status">Operazione WHO in corso…</p>}
         {preview && <div className="space-y-2 border-t border-[color:var(--lume-border-color)] pt-3">
             <p>Anteprima: {formatCountLabel(preview.manifest.categories, 'categoria', 'categorie')} · {formatCountLabel(preview.manifest.rows, 'riga', 'righe')} · {formatCountLabel(preview.manifest.withoutCode, 'riga senza codice esclusa', 'righe senza codice escluse')} · {preview.manifest.bytes.toLocaleString('it-IT')} byte.</p>
             <details className="text-sm"><summary>Impronta del file verificato</summary><p className="break-all">SHA-256: <code>{preview.manifest.sha256}</code></p></details>
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void run('activate')}>Attiva catalogo verificato</button>
+            <button {...tooltipProps("Usa il catalogo dopo la verifica")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void run('activate')}>Attiva catalogo verificato</button>
         </div>}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}

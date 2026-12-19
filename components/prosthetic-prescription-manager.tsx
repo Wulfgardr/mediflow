@@ -23,6 +23,7 @@ import type { SemanticSignal } from '@/lib/ui-semantic-signal';
 import { isProstheticTransitionAllowed } from '@/lib/clinical-status-transitions';
 
 import type { useProstheticRegister } from '@/lib/hooks/use-patient-registers';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type Props = {
     register: ReturnType<typeof useProstheticRegister>;
@@ -225,7 +226,7 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
     };
 
     const count = prescriptions === undefined ? undefined : formatCountLabel(prescriptions.length, 'voce', 'voci');
-    const newButton = <Button ref={creationRef} variant="text" aria-expanded={isFormOpen} aria-controls={formId}
+    const newButton = <Button {...tooltipProps('Apre o chiude il modulo per un nuovo ausilio')} ref={creationRef} variant="text" aria-expanded={isFormOpen} aria-controls={formId}
         onClick={() => setIsFormOpen(value => !value)}>Nuova voce protesica</Button>;
     const content = (
         <section className={styles.register}>
@@ -317,8 +318,8 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
                     </Disclosure>
                     {error && <p role="alert" className="mt-3 text-xs font-medium text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{error}</p>}
                     <div className="mt-4 flex justify-end gap-3">
-                        <button type="button" className="mf-button-secondary" onClick={() => setIsFormOpen(false)}>Annulla</button>
-                        <button type="submit" className="mf-button-primary" disabled={isSaving}>
+                        <button {...tooltipProps('Chiude il modulo senza registrare')} type="button" className="mf-button-secondary" onClick={() => setIsFormOpen(false)}>Annulla</button>
+                        <button {...tooltipProps('Registra la voce protesica nella scheda')} type="submit" className="mf-button-primary" disabled={isSaving}>
                             {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                             Salva voce
                         </button>
@@ -367,10 +368,10 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
                             <td><Badge tone={prostheticStatusSignal(item.status)} size="xs" className={styles.status}>{statusLabel(item.status)}</Badge></td>
                             <td>
                                 <div className={styles.therapyActions}>
-                                    {isProstheticTransitionAllowed(item.status, 'tested') && item.status !== 'tested' ? <Button variant="text" onClick={() => void markTested(item)}>Collaudo</Button> : null}
+                                    {isProstheticTransitionAllowed(item.status, 'tested') && item.status !== 'tested' ? <Button {...tooltipProps('Registra il collaudo dell’ausilio')} variant="text" onClick={() => void markTested(item)}>Collaudo</Button> : null}
                                     <PatientSheetMenu label={`Azioni voce protesica ${item.description}`}
-                                        trigger={props => <Button {...props} variant="icon" aria-label={`Azioni voce protesica ${item.description}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
-                                        <button type="button" role="menuitem" onClick={() => void deleteItem(item)}>Elimina voce protesica</button>
+                                        trigger={props => <Button {...tooltipProps('Altre azioni sulla voce protesica')} {...props} variant="icon" aria-label={`Azioni voce protesica ${item.description}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                                        <button {...tooltipProps('Sposta nel cestino la voce protesica')} type="button" role="menuitem" onClick={() => void deleteItem(item)}>Elimina voce protesica</button>
                                     </PatientSheetMenu>
                                 </div>
 

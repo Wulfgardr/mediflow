@@ -26,6 +26,7 @@ import {
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 function toLocalDateTimeInput(date: Date): string {
     const offsetMs = date.getTimezoneOffset() * 60_000;
@@ -355,7 +356,7 @@ export default function ObservationManager({
         setFormOpen(false);
         creationRef.current?.focus();
     };
-    const newButton = <Button ref={creationRef} variant="text" disabled={isSaving} aria-expanded={formOpen} aria-controls={formId}
+    const newButton = <Button {...tooltipProps('Apre o chiude il modulo per una nuova misura')} ref={creationRef} variant="text" disabled={isSaving} aria-expanded={formOpen} aria-controls={formId}
         onClick={() => {
             if (formOpen) closeForm();
             else { setFormOpen(true); setFormFocusRequest(request => request + 1); }
@@ -377,7 +378,7 @@ export default function ObservationManager({
                         <span className="text-sm text-[color:var(--lume-ink)]">
                             Collegata a: <strong>{servicePrescriptionItem.serviceName}</strong> (prescrizione del {new Date(servicePrescriptionItem.prescriptionDate).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })})
                         </span>
-                        <button
+                        <button {...tooltipProps('Scollega la misura dalla prestazione')}
                             type="button"
                             onClick={() => {
                                 setServicePrescriptionItemId(undefined);
@@ -467,8 +468,8 @@ export default function ObservationManager({
                 </label>
 
                 <div className="md:col-span-2 flex flex-wrap justify-end gap-3">
-                    <Button variant="secondary" onClick={closeForm} disabled={isSaving}>Annulla</Button>
-                    <Button
+                    <Button {...tooltipProps('Chiude il modulo senza registrare')} variant="secondary" onClick={closeForm} disabled={isSaving}>Annulla</Button>
+                    <Button {...tooltipProps('Registra la misura nella scheda')}
                         type="submit"
                         disabled={isSaving || value.trim().length === 0 || !code || !unitCode}
                         className="inline-flex items-center gap-1.5"
@@ -481,9 +482,9 @@ export default function ObservationManager({
             </div>
             {readable && groups && groups.length > 0 && <div className={styles.toolbar}>
                 <div role="group" aria-label="Vista parametri" className={styles.controls}>
-                    <button type="button" aria-pressed={!onlyOutOfRange && viewMode === 'parametro'} onClick={() => selectView('parametro')}>Per parametro</button>
-                    <button type="button" aria-pressed={!onlyOutOfRange && viewMode === 'data'} onClick={() => selectView('data')}>Per data</button>
-                    <button type="button" aria-pressed={onlyOutOfRange} onClick={() => setOnlyOutOfRange(active => !active)}>Solo fuori intervallo</button>
+                    <button {...tooltipProps('Raggruppa le misure per parametro')} type="button" aria-pressed={!onlyOutOfRange && viewMode === 'parametro'} onClick={() => selectView('parametro')}>Per parametro</button>
+                    <button {...tooltipProps('Ordina le misure per data')} type="button" aria-pressed={!onlyOutOfRange && viewMode === 'data'} onClick={() => selectView('data')}>Per data</button>
+                    <button {...tooltipProps('Mostra solo le misure fuori dall’intervallo di riferimento')} type="button" aria-pressed={onlyOutOfRange} onClick={() => setOnlyOutOfRange(active => !active)}>Solo fuori intervallo</button>
                 </div>
             </div>}
             {failed ? <ViewState state={unavailable ? 'unavailable' : 'error'}
@@ -548,12 +549,12 @@ export default function ObservationManager({
                                     return <tr key={item.id}><td className={styles.muted}><time dateTime={new Date(item.observedAt).toISOString()}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
                                         <td><strong className={flag ? styles.critical : undefined}>{item.value}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</td>
                                         <td><PatientSheetMenu label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}
-                                            trigger={props => <Button {...props} variant="icon" aria-label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
-                                            <button type="button" role="menuitem" onClick={() => deleteObservation(item.id)}>Elimina misura</button>
+                                            trigger={props => <Button {...tooltipProps('Azioni sulla misura')} {...props} variant="icon" aria-label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                                            <button {...tooltipProps('Sposta nel cestino questa misura')} type="button" role="menuitem" onClick={() => deleteObservation(item.id)}>Elimina misura</button>
                                         </PatientSheetMenu></td>
                                     </tr>;
                                 })}</tbody></table>
-                                <div className={`${styles.controls} mt-3`}><button type="button" onClick={() => prefillGroup(group.code, group.unitCode)}>Registra nuova misura</button>{group.items.length > 5 && <button type="button" onClick={() => toggleFull(group.key)}>{isFull ? 'Ultime 5' : `Tutte (${group.items.length})`}</button>}</div>
+                                <div className={`${styles.controls} mt-3`}><button {...tooltipProps('Apre il modulo con questo parametro già scelto')} type="button" onClick={() => prefillGroup(group.code, group.unitCode)}>Registra nuova misura</button>{group.items.length > 5 && <button {...tooltipProps('Alterna tra le ultime cinque misure e tutte quelle del parametro')} type="button" onClick={() => toggleFull(group.key)}>{isFull ? 'Ultime 5' : `Tutte (${group.items.length})`}</button>}</div>
                             </>}
                         </section>;
                     })}

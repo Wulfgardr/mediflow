@@ -63,3 +63,12 @@ test('un’astensione non produce candidati', () => {
     const base = verification();
     assert.deepEqual(dossierModelCandidates({ ...base, abstention: 'multiple_patients' }, fixtureText('referto-endocrinologia')), []);
 });
+
+test('il modello non può proporre la data documentale come diagnosi', () => {
+    const base = verification();
+    const verified = base.entries.find(item => item.entry.kind === 'diagnosis')!;
+    const entries = ['Documentato 03/07/2025', 'ipotiroidismo; data del documento 03/07/2025'].map(concept =>
+        ({ ...verified, entry: { ...verified.entry, concept } }));
+    const result = dossierModelCandidates({ ...base, entries }, fixtureText('referto-endocrinologia'));
+    assert.deepEqual(result.map(item => [item.values.description, item.values.date]), [['ipotiroidismo', verified.eventDate]]);
+});

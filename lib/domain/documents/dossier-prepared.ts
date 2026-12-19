@@ -28,7 +28,7 @@ import { anchorTabularQuote } from './dossier-tabular-quote';
 import { identityName, normalizeDosage, sameClinicalText, parseClinicalQuantity, sameClinicalValue, sameDosage } from './dossier-clinical-equality';
 import { isWhoCheckCode } from '../../reference-data/icd11-who-code-check-contract';
 import {
-    DOSSIER_FACT_TARGET, dossierFactBlockers, dossierFactId, dossierServiceItems, latestAppliedOutcome, unitText,
+    DOSSIER_FACT_TARGET, diagnosisName, dossierFactBlockers, dossierFactId, dossierServiceItems, latestAppliedOutcome, unitText,
     type DossierEvidence, type DossierFact, type DossierFactAssessment, type DossierFactKind, type DossierRecord, type DossierUnit,
 } from './dossier-import';
 import { isRecord } from '../../is-record';
@@ -100,9 +100,7 @@ const str = (value: unknown, max = 20000): string => (typeof value === 'string' 
 
 const validIso = (value: string) => value.length === 10 && parseClinicalDate(value) !== null;
 
-// ---------------------------------------------------------------------------
 // Lettura del file
-// ---------------------------------------------------------------------------
 
 export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-and-proposal' | 'document-only' = 'document-and-proposal'): PreparedParseResult {
     let parsed: unknown;
@@ -142,6 +140,10 @@ export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-
             for (const field of [...FIELDS[kind], ...QUALIFIERS]) {
                 const value = str(rawValues[field]);
                 if (value) values[field] = value;
+            }
+            if (kind === 'diagnosis') {
+                values.description = diagnosisName(values.description);
+                if (!values.description) { warnings.push(`Fonte ${index + 1}, fatto ${factIndex + 1}: manca il nome della diagnosi.`); return; }
             }
             const hasDiagnosisCodeProposal = diagnosisCodes === 'document-and-proposal' && kind === 'diagnosis'
                 && ['proposedCode', 'proposedSystem', 'codeStatus'].some((field) => Object.hasOwn(rawValues, field));
@@ -192,9 +194,7 @@ export function preparedPatientLabel(patient: PreparedPatient | null): string {
 }
 
 
-// ---------------------------------------------------------------------------
 // Citazioni: confronto per parole, sugli offset del testo conservato
-// ---------------------------------------------------------------------------
 
 type Token = ReturnType<typeof clinicalTokens>[number];
 
@@ -494,9 +494,7 @@ function percentageWritten(percentage: string, excerpt: string): boolean {
     if (!number) return false;
     return new RegExp(`(?:^|[^0-9.,])${number.replace(/[.,]/gu, '[.,]')}\\s*(?:%|per\\s*cento)`, 'iu').test(excerpt);
 }
-// ---------------------------------------------------------------------------
 // Fatti dall'estrazione preparata
-// ---------------------------------------------------------------------------
 
 export interface PreparedFactsInput {
     source: PreparedSource;
@@ -591,6 +589,8 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 break;
             }
             case 'diagnosis': {
+                values.description = diagnosisName(values.description);
+                if (!values.description) continue;
                 values.date ||= date;
                 if (values.code && !values.system) values.system = 'ICD-10';
                 break;
@@ -724,9 +724,7 @@ function sameIdentity(fact: DossierFact, values: Record<string, string>): boolea
     }
 }
 
-// ---------------------------------------------------------------------------
 // Accettazione in blocco: solo il verificato, nuovo e senza blocchi
-// ---------------------------------------------------------------------------
 
 export interface PreparedBulkInput {
     record: DossierRecord;

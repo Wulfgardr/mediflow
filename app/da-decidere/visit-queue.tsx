@@ -22,6 +22,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
 import { decisionBusy } from './decision-busy';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type VisitItem = AgentVisitReview['visit']['items'][number];
 type Snapshot = ReturnType<typeof agentIncomingSnapshot>;
@@ -134,8 +135,8 @@ function CorrectionForm({ item, values, busy, onChange, onCancel, onSave }: {
         </label>)}
         {agentCorrectionDropsDrugCodes(item, values) ? <p className={css.correctionNote}>Senza codice AIC e ATC: valevano per il farmaco depositato.</p> : null}
         <div className={css.itemActions}>
-            <Button variant="text" onClick={onCancel} disabled={busy}>Annulla</Button>
-            <Button variant="secondary" type="submit" disabled={busy}>Tieni corretta</Button>
+            <Button {...tooltipProps('Chiude la correzione senza modificare la proposta')} variant="text" onClick={onCancel} disabled={busy}>Annulla</Button>
+            <Button {...tooltipProps('Tiene la proposta con le correzioni che hai scritto')} variant="secondary" type="submit" disabled={busy}>Tieni corretta</Button>
         </div>
     </form>;
 }
@@ -159,7 +160,7 @@ function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onC
     if (!agentItemAwaitsDecision(review, item.id)) return null;
     if (draft) return <div className={css.itemActions}>
         <span className={surface.pillNeutral}>{draftLabels[draft.decision]}</span>
-        <Button variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
+        <Button {...tooltipProps('Riporta la proposta allo stato da decidere')} variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
     </div>;
     const canWrite = agentItemCanWrite(review);
     const unreadable = agentItemListUnreadable(review, item);
@@ -168,10 +169,10 @@ function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onC
     const reasonId = `correggi-${review.visit.cassette.id}-${item.id}`;
     return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label} data-decision-group>
         {unreadable ? <span id={reasonId} className={css.correctionNote}>{UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions']}</span> : null}
-        <Button variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
-        {agentItemCorrectable(item.kind) ? <Button variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}
+        <Button {...tooltipProps('Esclude questa proposta: non sarà scritta in cartella')} variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
+        {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
-        <Button variant="secondary" disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
+        <Button {...tooltipProps('Tiene la proposta così com’è: sarà scritta quando applichi la visita')} variant="secondary" disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
     </div>;
 }
 
@@ -291,7 +292,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                 <h2 className={surface.zoneTitle}>Visita depositata {formatDepositTime(cassette.depositedAt)}</h2>
                 {applicationError && <p role="alert" className={css.alert}>{applicationError.message}</p>}
                 <p role="alert" className={css.alert}>Non è stato possibile leggere la visita. Premi Aggiorna per riprovare.</p>
-                <Button variant="text" disabled={busy || !canDiscardIncomingAgentVisit(cassette)} onClick={() => { void discardVisit(cassette); }}>Scarta la visita</Button>
+                <Button {...tooltipProps('Toglie la visita dalla coda senza scrivere nulla in cartella')} variant="text" disabled={busy || !canDiscardIncomingAgentVisit(cassette)} onClick={() => { void discardVisit(cassette); }}>Scarta la visita</Button>
             </section>;
         })}
         {displayed.map(review => {
@@ -370,7 +371,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                     {review.agentDisconnected && <span>Agente scollegato</span>}
                     {contents ? <span>{contents}</span> : null}
                     {review.patient ? (
-                        <Link href={`/patients/${review.patient.id}/modules`} className={surface.islandAction}>Apri scheda</Link>
+                        <Link {...tooltipProps('Apre la scheda del paziente collegato')} href={`/patients/${review.patient.id}/modules`} className={surface.islandAction}>Apri scheda</Link>
                     ) : null}
                 </div>
                 {batchError && <p id={batchErrorId} role="alert" className={css.alert}>{batchError}</p>}
@@ -389,7 +390,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                         </div>
                         <div className={css.pdfList}>
                             {pdfItems.map(item => typeof item.value.name === 'string' && (
-                                <button key={item.id} type="button" className="mf-button-secondary" disabled={openingPdf}
+                                <button {...tooltipProps('Mostra il PDF allegato alla visita')} key={item.id} type="button" className="mf-button-secondary" disabled={openingPdf}
                                     onClick={() => { void showPdf(visit.cassette.id, visit.cassette.revision, item.id); }}>
                                     {pdfLabel(item.value.name)}
                                 </button>
@@ -485,7 +486,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                         <aside className={css.proposalSource} aria-label="Fonte">
                                             {source ? (
                                                 sourcePdfId ? (
-                                                    <button type="button" aria-label={`Apri ${sourceLabel}`} className={css.sourceLink} disabled={openingPdf}
+                                                    <button {...tooltipProps('Mostra il documento da cui viene la proposta')} type="button" aria-label={`Apri ${sourceLabel}`} className={css.sourceLink} disabled={openingPdf}
                                                         onClick={() => { void showPdf(visit.cassette.id, visit.cassette.revision, sourcePdfId); }}>
                                                         {sourceLabel}
                                                     </button>
@@ -553,9 +554,9 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                         </div>
                     )}
                     <div className={css.visitFooter}>
-                        <Button variant="text" disabled={busy || !canDiscardIncomingAgentVisit(visit.cassette)}
+                        <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || !canDiscardIncomingAgentVisit(visit.cassette)}
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
-                        {visit.cassette.status === 'closed' && <button type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
+                        {visit.cassette.status === 'closed' && <button {...tooltipProps('Scrive in cartella le proposte tenute e chiude la visita')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
                             onClick={() => { void applyVisit(review, title, identity, physicianChoices); }}>
                             {applying === visit.cassette.id ? 'Applicazione in corso…' : identity ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}

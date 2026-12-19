@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
 import { AifaRemoteNotice, useAifaRemoteStatus } from './aifa-remote-notice';
 import { createAifaUpdateGuide, INITIAL_AIFA_GUIDE_STATE } from '@/lib/aifa-update-guide';
@@ -20,13 +21,13 @@ export function AifaCatalogQuickUpdate() {
     }, []);
     return <div className="type-meta space-y-2" style={{ gridColumn: '1 / -1' }}>
         <AifaRemoteNotice {...remote} />
-        {remote.status?.networkAllowed && <Button variant="secondary" className="type-strong"
+        {remote.status?.networkAllowed && <Button {...tooltipProps("Scarica i dati aggiornati di AIFA")} variant="secondary" className="type-strong"
             disabled={busy || remote.checking || state.reconciliationRequired}
             onClick={() => void guide.current?.update(async message => (await confirm({
                 title: 'Confermare la riduzione del catalogo?', message,
                 confirmLabel: 'Conferma riduzione', tone: 'danger',
             })).confirmed)}>{busy ? 'Aggiornamento in corso…' : 'Aggiorna ora'}</Button>}
         {state.notice && <p role={state.notice.tone === 'error' ? 'alert' : 'status'}>{state.notice.text}</p>}
-        {state.reconciliationRequired && <Button variant="secondary" disabled={busy} onClick={() => void guide.current?.refresh()}>Rileggi stato</Button>}
+        {state.reconciliationRequired && <Button {...tooltipProps("Controlla lo stato del catalogo")} variant="secondary" disabled={busy} onClick={() => void guide.current?.refresh()}>Rileggi stato</Button>}
     </div>;
 }

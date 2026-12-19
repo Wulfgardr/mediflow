@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import dynamic from 'next/dynamic';
 import { useCallback, useRef, useState } from 'react';
 import { db } from '@/lib/db';
@@ -61,7 +62,7 @@ export function DossierSourceButton({ patientId, attachmentId, sourceSha256, fil
         ? <p className="p-4" role="alert">{current.result.error}</p>
         : <p className="p-4" role="status">Verifica dell’originale…</p>;
     return <>
-        <button type="button" ref={lifetime} className="mf-button-secondary" disabled={disabled}
+        <button {...tooltipProps("Apri la fonte del dato")} type="button" ref={lifetime} className="mf-button-secondary" disabled={disabled}
             onClick={event => { event.stopPropagation(); void open(); }}>{label}</button>
         {current ? current.result && 'file' in current.result
             ? <DocumentViewer file={current.result.file} fileName={current.result.name} onClose={close} signal={current.signal} evidence={evidence} />
