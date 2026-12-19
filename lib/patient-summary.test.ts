@@ -261,3 +261,17 @@ test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna a
     assert.ok(row?.sources.some(s => s.kind === 'record' && s.assessmentLabel === 'Valutazione per atti · FSE'));
     assert.ok(!JSON.stringify(summary).includes(portal.riferimento));
 });
+
+test('Il riepilogo distingue la fonte dalla codifica adottata e segnala una storia non leggibile', () => {
+    const datasetSnapshotId = 'sha256:' + SHA;
+    const id = 'dx1.diagnosi-1.00000001.adozione.' + crypto.randomUUID();
+    const original = { system: 'ICD-10', code: 'X01', description: 'Problema sintetico' };
+    const metadata = { original, previous: null, mode: 'per_atti', adopted: {
+        code: 'CA22', description: 'Titolo sintetico', canonicalUri: 'urn:synthetic', datasetSnapshotId,
+        reference: { releaseId: '2026-01', language: 'en', bindingId: 'who.icd11.2026-01.mms.en.embedded.v1', datasetSnapshotId },
+    } };
+    const detail = (value: Record<string, unknown>) => summarySection(projectPatientSummary(
+        baseInput({ entries: [entry(id, 'note', 15, { metadata: value })] })), 'da_sapere').rows.find(row => row.kind === 'problem')?.detail;
+    assert.equal(detail(metadata), 'Fonte X01 · Adottato ICD-11 CA22');
+    assert.equal(detail({ ...metadata, previous: 'assente' }), 'Valutazione non leggibile');
+});

@@ -306,3 +306,56 @@ test('gli allegati della voce entrano nella stessa transazione solo se apparteng
     assert.equal((await send(visit.patientId, command)).status, 200);
     assert.equal(db.select().from(entries).where(eq(entries.patientId, visit.patientId)).all().length, 1);
 });
+
+test('Decisioni diagnostiche confermate, originali immutati, successione e revoca', async () => {
+    const { prepareDiagnosisDecision, diagnosisHistory } = await import('./diagnosis-decision.ts');
+    const { patientId } = await draft();
+    const catalog = getWhoCatalogStore();
+    const who = catalog.findCode('CA22')!;
+    const selection = { code: who.code, description: who.title, canonicalUri: who.uri, datasetSnapshotId: 'sha256:' + catalog.status().manifest!.sha256 };
+    const original = { ...legacyDiagnosis, description: 'Formulazione originale' };
+    db.update(patients).set({ diagnoses: await seal([original]) }).where(eq(patients.id, patientId)).run();
+    const input = { confirmed: true, ambulatoryId, mode: 'per_atti', interpretation: 'Interpretazione sintetica', selection } as const;
+    const initial = await prepareDiagnosisDecision({ id: patientId, version: 1, diagnoses: [original] }, original, [], input, seal);
+    const before = snapshot(patientId);
+    for (const decision of [{ ...initial.decision, confirmed: false }, { ...initial.decision, selection: null },
+        { ...initial.decision, selection: { ...selection, description: 'non ufficiale' } },
+        { ...initial.decision, selection: { ...selection, datasetSnapshotId: 'sha256:' + '0'.repeat(64) } }]) {
+        assert.ok((await send(patientId, { ...initial, decision })).status >= 400);
+        assert.deepEqual(snapshot(patientId), before);
+    }
+    sqlite.exec("CREATE TRIGGER deny_decision BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'audit'); END");
+    try { assert.equal((await send(patientId, initial)).status, 500); } finally { sqlite.exec('DROP TRIGGER deny_decision'); }
+    assert.deepEqual(snapshot(patientId), before);
+    assert.equal((await send(patientId, initial)).status, 200);
+    assert.equal((await send(patientId, initial)).status, 200);
+    assert.equal((await send(patientId, { ...initial, entryAttempt: randomUUID() })).status, 409);
+    const id = initial.decision!.diagnosisId;
+    const row = { ...original, id };
+    const read = async () => Promise.all(db.select().from(entries).where(eq(entries.patientId, patientId)).all().map(async entry => {
+        const metadata = await open(entry.metadata!);
+        assert.ok(isRecord(metadata));
+        return { ...entry, metadata };
+    }));
+    for (const version of [2, 3]) {
+        const command = await prepareDiagnosisDecision({ id: patientId, version, diagnoses: [row] }, row, await read(),
+            version === 2 ? { ...input, interpretation: 'Nuova lettura' } : { ...input, selection: null }, seal);
+        assert.equal((await send(patientId, { ...command, decision: { ...command.decision, previous: null } })).status, 409);
+        assert.equal((await send(patientId, command)).status, 200);
+    }
+    const notes = await read();
+    const { history, active } = diagnosisHistory(patientId, id, notes);
+    assert.equal(active, null);
+    assert.equal(history.length, 3);
+    assert.equal(history.at(1)?.adopted?.reference.releaseId, '2026-01');
+    assert.equal(history.at(1)?.interpretation, 'Nuova lettura');
+    assert.equal(history.at(0)?.recordedBy, 'Operatore sintetico');
+    assert.equal(diagnosisHistory(patientId, id, notes.filter(e => !e.id.includes('.revoca.'))).active?.code, who.code);
+    assert.throws(() => diagnosisHistory(patientId, id, notes.filter(e => !e.id.includes('.sostituzione.'))));
+    const patient = db.select().from(patients).where(eq(patients.id, patientId)).get()!;
+    assert.deepEqual(await open(patient.diagnoses!), [row]);
+    assert.equal(patient.version, 4);
+    const audit = JSON.stringify(snapshot(patientId).audits);
+    for (const action of ['adozione', 'sostituzione', 'revoca']) assert.ok(audit.includes('diagnosis:' + action));
+    assert.doesNotMatch(audit, /Formulazione originale|Nuova lettura|CA22|Interpretazione sintetica/);
+});
