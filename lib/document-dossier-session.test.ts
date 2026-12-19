@@ -12,7 +12,7 @@ import {
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
-import { decideByPhysician, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
+import { decideByPhysician, dossierFactFingerprint, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
 import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedExtraction } from './domain/documents/dossier-prepared';
@@ -1726,30 +1726,83 @@ test('WUL-1039: una vecchia accettazione automatica non scrive la categoria di u
     }
 });
 
-test('WUL-1039: al rientro la diagnosi incerta o negata resta fuori dalle conferme automatiche', async () => {
-    const description = 'neuropatia periferica';
-    for (const [prefix, certainty, admitted] of [
-        ['Resta il sospetto di', 'confermata', false], ['Possibile', 'incerta', false],
-        ['Si esclude', 'confermata', false], ['Diagnosi confermata di', 'confermata', true],
+test('WUL-1039: il dubbio e la negazione escludono una conferma precedente anche prima della rilettura', async () => {
+    const description = 'neuropatia sensitiva distale';
+    for (const [prefix, certainty, check, admitted] of [
+        ['Resta il sospetto di', 'confermata', 'verified', false],
+        ['Quadro compatibile con', 'probabile', 'verified', false],
+        ['Si sospetta', 'confermata', '', false],
+        ['Si esclude', 'confermata', 'verified', false],
+        ['Si esclude', 'confermata', 'value_missing', false],
+        ['Si esclude', 'confermata', 'summary', false],
+        ['Diagnosi confermata di', 'confermata', 'verified', true],
     ] as const) {
-        const quote = `${prefix} ${description}`;
-        const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${quote}`;
-        const { ports, patients, files } = setup([['lettera-sintetica.pdf', text]]);
-        const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'diagnosis', quote, values: { description } }] }]);
-        const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
-        assert.ok(group);
-        const source = group.sources[0];
-        assert.ok(source);
-        source.facts = source.facts.map(fact => fact.kind === 'diagnosis' && fact.origin === 'prepared'
-            ? { ...fact, decision: 'accepted', decidedBy: 'accept_verified', negated: false,
-                values: { description, date: '2026-11-03', certainty, preparedCheck: 'verified' } } : fact);
-        const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
-        assert.equal(stored?.status, 'stored');
-        const doc = (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0];
-        const fact = doc?.record.facts.find(f => f.kind === 'diagnosis' && f.origin === 'prepared');
-        assert.ok(doc && fact);
-        await applyDossierDocument(ports, { patientId: 'pa', attachmentId: doc.attachment.id, expected: doc.attachment.currentness!, ...live });
-        assert.deepEqual([fact.decision, patients[0]?.diagnoses?.some(d => d.description === description)],
-            [admitted ? 'accepted' : 'pending', admitted], quote);
+        for (const mode of ['diretta', 'in blocco', 'rilettura']) {
+            const x = await savedDiagnosis(prefix, description, certainty, check);
+            if (mode === 'rilettura') {
+                const doc = (await loadPatientDossier(x.ports, 'pa', live.signal))?.documents[0];
+                const fact = doc?.record.facts.find(f => f.kind === 'diagnosis' && f.origin === 'prepared');
+                assert.equal(fact?.decision, admitted ? 'accepted' : 'pending', prefix);
+                assert.equal(fact?.decidedBy, admitted ? 'accept_verified' : undefined, prefix);
+                continue;
+            }
+            if (mode === 'diretta') await x.apply();
+            else await acceptVerifiedAndApply(x.ports, { patientId: 'pa', ...live });
+            assert.equal(x.patient.diagnoses?.some(d => d.description === description), admitted, `${mode} · ${prefix} · ${check}`);
+        }
+    }
+});
+
+async function savedDiagnosis(prefix: string, description: string, certainty: string, check: string) {
+    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${prefix} ${description}`;
+    const { ports, patients, files, attachments } = setup([['lettera-sintetica.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'diagnosis', quote: description, values: { description } }] }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    const source = group?.sources[0];
+    assert.ok(source && group);
+    const target = source.facts.find(f => f.kind === 'diagnosis' && f.origin === 'prepared');
+    assert.ok(target);
+    target.decision = 'accepted';
+    target.decidedBy = 'accept_verified';
+    target.negated = false;
+    target.values = { description, date: '2026-11-03', certainty, ...(check ? { preparedCheck: check } : {}) };
+    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(stored?.status, 'stored');
+    const [item] = attachments.values();
+    const [patient] = patients;
+    assert.ok(item && patient);
+    const apply = () => applyDossierDocument(ports, { patientId: 'pa', attachmentId: item.meta.id, expected: item.meta.currentness!, ...live });
+    return { ports, patient, apply, item, factId: target.factId };
+}
+
+test('WUL-1039: una scrittura interrotta si rilegge senza inviare di nuovo una diagnosi dubbia', async () => {
+    const description = 'neuropatia sensitiva distale';
+    for (const present of [true, false]) {
+        const x = await savedDiagnosis('Sospetta', description, 'confermata', 'verified');
+        const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
+        const fact = snapshot.dossier.facts.find(f => f.factId === x.factId);
+        assert.ok(fact);
+        snapshot.dossier.pendingWrites = [{ factId: x.factId, recordId: null, at: x.ports.now().toISOString(),
+            factFingerprint: dossierFactFingerprint(fact) }];
+        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        if (present) x.patient.diagnoses = [{ code: '', description, system: '', date: '2026-11-03T00:00:00.000Z' }];
+        const before = structuredClone(x.patient);
+        let writes = 0;
+        x.ports.appendPatientCode = async () => { writes += 1; };
+        const first = await x.apply();
+        const second = await x.apply();
+        assert.equal(writes, 0);
+        assert.deepEqual(x.patient, before);
+        const doc = (await loadPatientDossier(x.ports, 'pa', live.signal))?.documents[0];
+        assert.ok(doc);
+        if (present) {
+            assert.deepEqual(first.outcomes.map(entry => entry.outcome), ['already_present']);
+            assert.equal(doc.record.pendingWrites?.length, 0);
+            assert.equal(second.outcomes.length, 0);
+        } else {
+            assert.ok(first.partial && second.partial);
+            assert.ok(doc.coverage.gaps.includes('apply_uncertain'));
+            assert.equal(doc.record.pendingWrites?.length, 1);
+        }
     }
 });

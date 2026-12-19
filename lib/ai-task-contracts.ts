@@ -1118,7 +1118,7 @@ function normalizeServicePrescriptionCategory(value: unknown): SmartImportServic
     return undefined;
 }
 
-function normalizeServicePrescriptionItem(value: unknown, parent: { category?: SmartImportServicePrescriptionCategory; evidence: string; sourceId?: string }): SmartImportServicePrescriptionItemExtraction | null {
+function normalizeServicePrescriptionItem(value: unknown, parent: { evidence: string; sourceId?: string }): SmartImportServicePrescriptionItemExtraction | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
 
     const record = value as Record<string, unknown>;
@@ -1131,7 +1131,7 @@ function normalizeServicePrescriptionItem(value: unknown, parent: { category?: S
 
     return {
         serviceName,
-        category: normalizeServicePrescriptionCategory(record.category) ?? parent.category ?? inferServicePrescriptionCategory(`${serviceName} ${evidence}`),
+        category: normalizeServicePrescriptionCategory(record.category) ?? inferServicePrescriptionCategory(serviceName),
         codeSystem: normalizeCompactText(record.codeSystem, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
         serviceCode: normalizeCompactText(record.serviceCode ?? record.code, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
         confidence: normalizeConfidence(record.confidence),
@@ -1155,7 +1155,7 @@ function normalizeServicePrescription(value: unknown): SmartImportServicePrescri
 
     const normalized: SmartImportServicePrescriptionExtraction = {
         serviceName,
-        category: normalizeServicePrescriptionCategory(record.category) ?? inferServicePrescriptionCategory(`${serviceName} ${evidence}`),
+        category: normalizeServicePrescriptionCategory(record.category) ?? inferServicePrescriptionCategory(serviceName),
         priority: normalizeCompactText(record.priority, MAX_SMART_IMPORT_PRIORITY_CHARS).toUpperCase() || undefined,
         codeSystem: normalizeCompactText(record.codeSystem, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
         serviceCode: normalizeCompactText(record.serviceCode ?? record.code, MAX_SMART_IMPORT_REFERENCE_CHARS) || undefined,
@@ -1191,7 +1191,6 @@ function normalizeServicePrescriptionFromTherapyLike(value: unknown): SmartImpor
 
     return normalizeServicePrescription({
         serviceName: candidate.drugMention || candidate.drugQuery,
-        category: inferServicePrescriptionCategory([candidate.drugMention, candidate.drugQuery, candidate.evidence].join(' ')),
         clinicalQuestion: candidate.motivation || candidate.reviewNote,
         confidence: record.confidence,
         evidence: candidate.evidence || candidate.motivation || candidate.reviewNote,
