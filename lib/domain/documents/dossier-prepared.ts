@@ -55,6 +55,8 @@ const NARRATIVE = new Set<DossierFactKind>(['anamnesis', 'assessment', 'imaging_
 const QUALIFIERS_WRITTEN = new Set<DossierFactKind>([...NARRATIVE, 'reported_scale']);
 const UNDOUBTED_CERTAINTY = new Set(['', 'certa', 'certo', 'confermata', 'confermato']);
 const declaresDoubt = (certainty = '') => !UNDOUBTED_CERTAINTY.has(certainty.trim().toLowerCase());
+const doubtfulDiagnosis = (kind: DossierFactKind, body: string, start: number, end: number) =>
+    kind === 'diagnosis' && SOURCE_DOUBT.test(clinicalSentencesAround(body, start, end));
 const PROPOSED_TEXT_LABELS = { temporality: 'Riferimento temporale', clinicalQuestion: 'Quesito', text: 'Testo' } as const;
 const NARRATIVE_TITLES: Partial<Record<DossierFactKind, string>> = {
     anamnesis: 'Anamnesi da documento', assessment: 'Valutazione da documento', imaging_report: 'Referto di imaging',
@@ -328,6 +330,8 @@ export function recheckPreparedWrittenFields(fact: DossierFact, text: string | n
         const context = contextAcrossPage(kind, values, text, units, unit, start, end);
         const temporality = values.temporality?.replace(/;? ?indicata in corso dal documento, non recente$/u, '') ?? '';
         const fields = verifyPreparedFields(kind, { ...values, temporality }, tokens.map(token => token.text), { body, start, end, date, context });
+        if (fields.negated && !fact.negated) fields.check = 'value_missing';
+        if (doubtfulDiagnosis(kind, body, start, end) && (fact.decidedBy === 'accept_verified' || !declaresDoubt(values.certainty))) fields.check = 'value_missing';
         const narrative = words(values.text);
         if (NARRATIVE.has(kind) && (tokens.length !== narrative.length || quoteDifferences(tokens, 0, narrative) > Math.max(1, Math.floor(narrative.length / 6)))) fields.check = 'value_missing';
         if (end <= body.length && fields.check === 'ok' && !fields.drop.length) return fact;
@@ -492,9 +496,7 @@ function contextAcrossPage(kind: DossierFactKind, values: Readonly<Record<string
 }
 
 function sentenceBefore(body: string, start: number): string[] {
-    const head = body.slice(0, start);
-    const boundary = Math.max(head.lastIndexOf('\n'), ...[...head.matchAll(/[.;!?](?=\s)/gu)].map((match) => match.index!));
-    return words(head.slice(boundary + 1));
+    return words(body.slice(0, start).split(/\n|[.;!?](?=\s)/u).at(-1));
 }
 
 function percentageWritten(percentage: string, excerpt: string): boolean {
@@ -631,7 +633,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                     const review = contextReview(context, declaredSuspension);
                     if (review) values.contextReview = review;
                 }
-                if (item.kind === 'diagnosis' && !declaresDoubt(values.certainty) && SOURCE_DOUBT.test(clinicalSentencesAround(body, start, end))) {
+                if (!declaresDoubt(values.certainty) && doubtfulDiagnosis(item.kind, body, start, end)) {
                     values.certainty = 'incerta';
                     factNotes.push('Il documento esprime un dubbio su questa diagnosi.');
                 }
