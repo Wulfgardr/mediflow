@@ -1921,7 +1921,12 @@ test('WUL-1039: il rientro su una diagnosi ICD dubbia conserva le ricevute e non
         assert.deepEqual(await x.view(), fact);
         const saved = readDossierRecord(x.item.meta.parseEvidenceArtifactSnapshot);
         assert.equal(saved.status, 'present');
-        assert.deepEqual(saved.record.applied, artifact.dossier.applied);
+        if (written) assert.deepEqual(saved.record.applied, artifact.dossier.applied);
+        else {
+            assert.deepEqual(saved.record.applied.map(entry => entry.outcome), ['uncertain']);
+            assert.equal(saved.record.applied[0]?.reviewClaimAt, claim.at);
+            assert.equal(saved.record.applied[0]?.factFingerprint, claim.factFingerprint);
+        }
         assert.deepEqual(saved.record.pendingWrites, artifact.dossier.pendingWrites);
     }
 });
