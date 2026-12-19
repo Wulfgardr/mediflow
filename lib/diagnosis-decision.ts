@@ -15,13 +15,14 @@ export function diagnosisHistory(patientId: string, diagnosisId: string, entries
     const rows = entries.filter(e => e.patientId === patientId && e.id.startsWith(decisionPrefix(diagnosisId))).sort((a, b) => a.id < b.id ? -1 : 1);
     const history = rows.map(({ id, metadata, date, recordedBy, deletedAt }, index) => {
         const data = payload.parse(metadata);
-        const previous = rows.at(index - 1)?.id;
+        const previous = index ? rows.at(index - 1)?.id : null;
         const attempt = z.uuid().parse(id.split('.').at(-1));
         const command = { confirmed: true, diagnosisId, previous: data.previous, selection: data.adopted } as const;
-        if (deletedAt || data.previous !== (index ? previous : null) || decisionId(command, index, attempt) !== id
+        if (deletedAt || data.previous !== previous || decisionId(command, index, attempt) !== id
             || data.adopted?.datasetSnapshotId !== data.adopted?.reference.datasetSnapshotId) throw new Error('Storia diagnostica incompleta');
         return { ...data, id, date, recordedBy };
     });
+    if (history.some(item => JSON.stringify(item.original) !== JSON.stringify(history.at(0)?.original))) throw new Error('Formulazione originale incoerente');
     return { history, active: history.at(-1)?.adopted ?? null };
 }
 

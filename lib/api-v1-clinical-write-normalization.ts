@@ -170,11 +170,7 @@ function parseNullableTrimmedString(value: unknown, field: string): WriteNormali
 }
 
 /* Preserve omission on update while normalizing an explicit blank link to null. */
-function parseOptionalNullableTrimmedString(value: unknown, field: string): WriteNormalizationResult<string | null | undefined> {
-    const parsed = parseOptionalNullableString(value, field);
-    if (!parsed.ok) return parsed;
-    return { ok: true, values: parsed.values === undefined ? undefined : parsed.values?.trim() || null };
-}
+const parseOptionalNullableTrimmedString = optionalField(parseNullableTrimmedString);
 
 const parseOptionalDate = optionalField(parseRequiredDate);
 
