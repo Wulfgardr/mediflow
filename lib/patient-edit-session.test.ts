@@ -464,9 +464,9 @@ test('la sessione di modifica si carica con Node senza loader, come nel confront
 });
 
 test('allergies: form preserves the structured list and records changes and removal on the patient version', async () => {
-    const allergies = [{ substance: 'Amoxicillina sintetica', reaction: 'Orticaria', severity: 'moderate' as const }];
+    const allergies = [{ id: 'allergy-1', substance: 'Amoxicillina sintetica', reaction: 'Orticaria', severity: 'moderate' as const }];
     const seed = { ...fixture(), allergies };
-    for (const next of [[{ substance: 'Lattice sintetico' }], []]) {
+    for (const next of [[{ id: 'allergy-1', substance: 'Lattice sintetico' }], []]) {
         const session = new PatientEditSession(seed);
         const draft = session.getDefaultValues();
         assert.deepEqual(Reflect.get(draft, 'allergies'), allergies);
