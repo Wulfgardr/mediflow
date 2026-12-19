@@ -21,7 +21,7 @@ export type PreparedContentRead = Readonly<{
     assertNoClearIdentifiers(text: string): void;
     restoreText(text: string, policy?: PlaceholderFieldPolicy): string;
 }>;
-type Slot = { unit: EmissionUnit; start: number; end: number };
+type Slot = { unit: EmissionUnit; start: number; end: number; redactedLength: number; sequence: string };
 type Batch = { text: string; slots: Slot[] };
 const records = new WeakMap<object, { read: PreparedContentRead; close(): Promise<void> }>();
 const RESERVED = RESERVED_PLACEHOLDER_NAMESPACE;
@@ -63,7 +63,7 @@ function batches(units: readonly EmissionUnit[]): Batch[] {
         if (batch.slots.length) batch.text += SEPARATOR;
         const start = batch.text.length;
         batch.text += unit.value;
-        batch.slots.push({ unit, start, end: batch.text.length });
+        batch.slots.push({ unit, start, end: batch.text.length, redactedLength: unit.value.length, sequence: '' });
     }
     return output;
 }
@@ -91,20 +91,20 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
     const session = createRedactionSession();
     const token = Object.freeze(Object.create(null));
     const sensitiveValues = new Map<string, RedactionEntityType>();
-    const replacements = new Map<EmissionUnit, string>();
-    let closed = false;
     let closing: Promise<void> | undefined;
     function close(): Promise<void> {
         if (closing) return closing;
-        closed = true; records.delete(token); replacements.clear(); sensitiveValues.clear(); session.close();
-        signal?.removeEventListener('abort', abort);
-        // Reject cleanup failures, never claim success merely from a timer.
         closing = Promise.resolve().then(() => runner.close()).catch(() => { throw new Error('ai_preparation_cleanup_unconfirmed'); });
+        records.delete(token);
+        work.length = 0;
+        sensitiveValues.clear();
+        session.close();
+        signal?.removeEventListener('abort', abort);
         void closing.catch(() => {});
         return closing;
     }
     const abort = () => { void close(); };
-    const guard = () => { if (closed || signal?.aborted) return fail(); };
+    const guard = () => { if (closing || signal?.aborted) return fail(); };
     signal?.addEventListener('abort', abort, { once: true });
     function assertNoClearIdentifiers(text: string): void {
         guard();
@@ -124,27 +124,21 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
         }
     }
     function restoreText(text: string, policy?: PlaceholderFieldPolicy): string {
-        guard();
         if (typeof text !== 'string') return fail();
         assertNoClearIdentifiers(text);
-        for (const match of text.matchAll(PLACEHOLDER_PATTERN)) {
-            if (text[match.index - 1] === '[' || text[match.index + match[0].length] === ']') return fail();
-        }
-        if (hasPlaceholderSyntax(text.replace(PLACEHOLDER_PATTERN, ''))) return fail();
-        let used = 0;
-        const restored = text.replace(PLACEHOLDER_PATTERN, placeholder => {
+        const tokens = text.match(PLACEHOLDER_PATTERN);
+        if (!tokens || /\[\[\[|\]\]\]/u.test(text) || hasPlaceholderSyntax(text.replace(PLACEHOLDER_PATTERN, ''))) return fail();
+        if (policy && tokens.length > 1 && (policy.singleValue || !work.some(batch => batch.slots.some(slot => slot.sequence.includes(tokens.join('')))))) return fail();
+        return text.replace(PLACEHOLDER_PATTERN, placeholder => {
             let resolved: ReturnType<typeof session.resolve>;
             try { resolved = session.resolve(placeholder); } catch { return fail(); }
             if (policy && !policy.roles.has(resolved.role)) return fail();
-            used += 1;
             return resolved.value;
         });
-        if (used === 0 || (policy?.singleValue && used !== 1)) return fail();
-        return restored;
     }
     const ready = (async (): Promise<PreparedContent> => {
         try {
-            guard();
+            const replacements = new Map<EmissionUnit, string>();
             const entityCounts: Record<string, number> = {};
             let expansion = 1;
             for (const batch of work) {
@@ -154,22 +148,22 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
                 for (const entity of entities) slotForSpan(batch, entity);
                 const prepared = session.prepare({ text: batch.text, entities, knownIdentifiers: known });
                 for (const span of prepared.spans) {
-                    slotForSpan(batch, span);
+                    const slot = slotForSpan(batch, span);
+                    slot.sequence += span.replacement;
+                    slot.redactedLength += span.replacement.length - (span.end - span.start);
                     const value = batch.text.slice(span.start, span.end).toLowerCase();
                     const prior = sensitiveValues.get(value);
-                    sensitiveValues.set(value, prior && prior !== span.type ? 'other' : span.type);
+                    sensitiveValues.set(value, [undefined, span.type].includes(prior) ? span.type : 'other');
                     expansion = Math.max(expansion, span.replacement.length / (span.end - span.start));
                 }
                 for (const [key, count] of Object.entries(prepared.entityCounts)) {
                     entityCounts[key] = (entityCounts[key] ?? 0) + count;
                     if (entityCounts[key] > 4096) return fail();
                 }
+                let position = 0;
                 for (const slot of batch.slots) {
-                    let value = '', position = slot.start;
-                    for (const span of prepared.spans) if (span.start >= slot.start && span.end <= slot.end) {
-                        value += batch.text.slice(position, span.start) + span.replacement; position = span.end;
-                    }
-                    replacements.set(slot.unit, value + batch.text.slice(position, slot.end));
+                    replacements.set(slot.unit, prepared.redactedText.slice(position, position + slot.redactedLength));
+                    position += slot.redactedLength + SEPARATOR.length;
                 }
             }
             guard();

@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
     classifyRevisionPayload,
+    checkNode,
     hashWorktreeStatus,
     inspectPort,
     knownMainUpdates,
@@ -4386,5 +4387,24 @@ test('la cartella per le chat richiede lo stesso archivio e la versione Web atti
         chooser.close();
         web.close();
         releaseLauncher(owner);
+    }
+});
+
+test('the launcher rejects a stale Next installation before loading native dependencies', t => {
+    const root = mkdtempSync(path.join(tmpdir(), 'synthetic-next-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const directory = path.join(root, 'node_modules', 'next');
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(path.join(root, '.nvmrc'), '24');
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ engines: { node: '>=24 <25' }, dependencies: { next: '16.4.6' } }));
+    writeFileSync(path.join(directory, 'package.json'), '{"version":"16.4.5"}');
+    assert.equal(checkNode(false, root).ok, true);
+    assert.match(checkNode(true, root).error, /Next/);
+    writeFileSync(path.join(directory, 'package.json'), '{"version":"16.4.6"}');
+    assert.match(checkNode(true, root).error, /better-sqlite3|SQLite/);
+    for (const version of [undefined, null, '', '  ', 16]) {
+        writeFileSync(path.join(root, 'package.json'), JSON.stringify({ engines: { node: '>=24 <25' }, dependencies: { next: version } }));
+        writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ version }));
+        assert.match(checkNode(true, root).error, /Next/, String(version));
     }
 });

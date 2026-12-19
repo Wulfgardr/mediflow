@@ -260,18 +260,11 @@ assertStatus(pairingIntent, 201, 'Failed to create pairing intent');
 const intentId = pairingIntent.json?.intentId;
 if (typeof intentId !== 'string' || !intentId) throw new Error('Pairing intent did not return an intentId');
 
-const confirmed = await request(httpUrl, 'POST', `/api/v1/network/pairing-intents/${intentId}/confirm`, { headers: authHeaders });
-assertStatus(confirmed, 201, 'Failed to confirm pairing intent');
-const pairedClientId = confirmed.json?.pairedClient?.clientId;
-const pairedClientToken = confirmed.json?.pairedClientToken;
-if (typeof pairedClientId !== 'string' || !pairedClientId || typeof pairedClientToken !== 'string' || !pairedClientToken) {
-  throw new Error('Pairing confirmation did not return client credentials');
-}
-
 /* @Codex Native fetch has no implicit cookie jar. Carry the exact opaque
    control cookie and strong fence through bootstrap, login and the read. */
+const proof = { 'x-mediflow-local-client-instance': (randomUUID() + randomUUID()).replaceAll('-', '') };
 const authBootstrap = await request(httpsUrl, 'GET', '/api/auth/check', {
-  headers: { 'Cache-Control': 'no-store' },
+  headers: { ...proof, 'Cache-Control': 'no-store' },
 });
 assertStatus(authBootstrap, 200, 'Authentication control bootstrap failed');
 const controlCookie = extractCookie(
@@ -283,7 +276,7 @@ const controlCookie = extractCookie(
 const controlEtag = extractStrongAuthControlEtag(authBootstrap.response, 'Authentication control bootstrap');
 const login = await request(httpsUrl, 'POST', '/api/auth/login', {
   headers: {
-    Cookie: controlCookie,
+    ...proof, Cookie: controlCookie,
     'If-Match': controlEtag,
     'Idempotency-Key': randomUUID(),
   },
@@ -302,15 +295,26 @@ const sessionCookie = extractCookie(
   sessionCookieValue,
   'Operator login',
 );
+const confirmed = await request(httpsUrl, 'POST', `/api/v1/network/pairing-intents/${intentId}/confirm`, {
+  body: {}, headers: { ...proof, Cookie: `${controlCookie}; ${sessionCookie}`, Origin: new URL(httpsUrl).origin,
+    'Sec-Fetch-Site': 'same-origin', 'x-mediflow-archive-generation': login.json.archiveGeneration },
+});
+assertStatus(confirmed, 201, 'Failed to confirm pairing intent');
+const pairedClientId = confirmed.json?.pairedClient?.clientId;
+const pairedClientToken = confirmed.json?.pairedClientToken;
+if (typeof pairedClientId !== 'string' || !pairedClientId || typeof pairedClientToken !== 'string' || !pairedClientToken) {
+  throw new Error('Pairing confirmation did not return client credentials');
+}
+
 const ambulatories = await request(httpsUrl, 'GET', '/api/ambulatories', {
-  headers: { Cookie: `${controlCookie}; ${sessionCookie}`, 'Cache-Control': 'no-store' },
+  headers: { ...proof, Cookie: `${controlCookie}; ${sessionCookie}`, 'Cache-Control': 'no-store' },
 });
 assertStatus(ambulatories, 200, 'Failed to load ambulatories');
 if (!Array.isArray(ambulatories.json) || ambulatories.json.length === 0) throw new Error('No ambulatories available in local database');
 const ambulatoryId = (ambulatories.json.find((item) => item.isDefault) ?? ambulatories.json[0]).id;
 assertStatus(await request(httpsUrl, 'GET', '/api/v1/network/patients', {
   headers: {
-    Cookie: `${controlCookie}; ${sessionCookie}; ambulatory_id=${ambulatoryId}`,
+    ...proof, Cookie: `${controlCookie}; ${sessionCookie}; ambulatory_id=${ambulatoryId}`,
     'x-mediflow-paired-client-id': pairedClientId,
     'x-mediflow-paired-client-token': pairedClientToken,
   },

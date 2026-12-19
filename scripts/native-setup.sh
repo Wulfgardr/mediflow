@@ -40,6 +40,7 @@ RUNTIME_STATUS_PATH="$CONFIG_DIR/runtime-status.json"
 
 mkdir -p "$CONFIG_DIR"
 
+umask 077
 TOKEN_FILE="$DATA_DIR/local-api-token"
 if [[ -n "${MEDIFLOW_LOCAL_API_TOKEN:-}" ]]; then
   TOKEN_VALUE="$MEDIFLOW_LOCAL_API_TOKEN"
@@ -47,7 +48,6 @@ elif [[ -f "$TOKEN_FILE" ]]; then
   TOKEN_VALUE="$(cat "$TOKEN_FILE")"
 else
   TOKEN_VALUE="$(openssl rand -hex 32)"
-  umask 077
   echo "$TOKEN_VALUE" > "$TOKEN_FILE"
 fi
 
@@ -64,13 +64,16 @@ if ! is_loopback_host "$BIND_HOST" && [[ "$NETWORK_MODE" != "network-home-base" 
   exit 1
 fi
 
-cat > "$CONFIG_PATH" <<JSON
+TEMP_CONFIG="$(mktemp "$CONFIG_DIR/.native-config.XXXXXX")"
+trap 'rm -f "$TEMP_CONFIG"' EXIT
+cat > "$TEMP_CONFIG" <<JSON
 {
   "baseURL": "https://localhost:${PORT}/api/v1",
   "tlsPin": "${PIN}",
   "token": "${TOKEN_VALUE}"
 }
 JSON
+mv -f "$TEMP_CONFIG" "$CONFIG_PATH"
 
 write_runtime_status() {
   MEDIFLOW_RUNTIME_STATUS_PATH="$RUNTIME_STATUS_PATH" \
