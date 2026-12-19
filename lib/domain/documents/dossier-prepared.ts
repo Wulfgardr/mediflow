@@ -3,7 +3,7 @@ import { patientDisplayName } from '../../patient-identity';
 import { clinicalFactContext, clinicalSentence, clinicalSentencesAround, clinicalTokens, contextReview, isHistoricalTherapy, legacyPreparedFamily, legacyPreparedNegation, negationCues, structuredContextApplies, type ClinicalContext } from './clinical-context-lexicon';
 import { isValidItalianTaxCodeChecksum } from './document-identity-resolution';
 import { inferServicePrescriptionCategory } from '../../prescription-domain';
-import { catalogObservationCode, prostheticStatusOf } from './dossier-sections';
+import { catalogObservationCode, prostheticStatusOf, SOURCE_DOUBT } from './dossier-sections';
 import { writtenIsoDates } from './dossier-explicit-date';
 import { documentBirth } from './dossier-identity';
 import { anchorTabularQuote } from './dossier-tabular-quote';
@@ -471,6 +471,13 @@ function firstNumbersAfter(passage: readonly string[], from: number, wanted: rea
 
 export interface PreparedFieldCheck { check: 'ok' | 'value_missing' | 'status_conflict' | 'subject_conflict'; negated: boolean; notes: string[]; drop: string[] }
 
+const SCORE_NUMBER = String.raw`(?:\+(?=\d))?(${BOUND})(?![\p{L}\p{N}]|[.,]\d)`;
+const SCALE_SCORE = new RegExp(String.raw`^[ \t:=|*]*(?:,?[ \t]*(?:punteggio(?:[ \t]+totale)?|totale|score)(?:[ \t]+di)?[ \t:=|*]*)?`
+    + String.raw`${SCORE_NUMBER}(?:(?:[ \t]+punti)?[ \t]*(?:/|su)[ \t]*${SCORE_NUMBER})?`, 'iu');
+const NARRATIVE_DOUBT = new RegExp(SOURCE_DOUBT.source + String.raw`|\b(?:incert[oa]|ipotesi|ipotetic[oa]|da\s+valutare|non\s+confermat[oa])\b`, 'iu');
+const scaleText = (text = '') => text.replace(/−/gu, '-').replace(/([+-])[ \t]+(?=\d)/gu, '$1');
+const scaleTerms = (text: string) => scaleText(text).toLowerCase().match(/[+-]?\d+(?:[.,]\d+)?|[\p{L}\p{M}]+|[/<>≤≥]/gu) ?? [];
+
 /**
  * Controllo posizionale dei campi sul passo del documento (parole del testo di MediFlow):
  * il soggetto del fatto (farmaco, esame, scala, diagnosi) e poi i suoi valori, nell'ordine
@@ -491,6 +498,7 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
         out.notes.push(`${PROPOSED_TEXT_LABELS[field]} proposto, non scritto nel documento: ${value}.`);
         out.drop.push(field);
     }
+    const retainedText = out.drop.includes('text') ? '' : values.text ?? '';
     switch (kind) {
         case 'therapy': {
             const drug = words(values.drugName);
@@ -524,10 +532,11 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
             break;
         }
         case 'reported_scale': {
-            const scale = inOrder(passage, words(values.scaleName));
-            if (scale < 0) return fail('value_missing');
-            const numbers = [...words(values.scaleTotal).filter(isNumber), ...words(values.scaleMax).filter(isNumber)];
-            if (firstNumbersAfter(passage, scale, numbers) < 0) return fail('value_missing');
+            const tokens = preparedTokens(quote);
+            const last = tokens[contiguous(tokens.map(t => t.text), words(values.scaleName)) - 1];
+            const score = source && last && SCALE_SCORE.exec(scaleText(quote.slice(last.end)));
+            if (!score || score[1] !== values.scaleTotal || (values.scaleMax && score[2] !== values.scaleMax)) return fail('value_missing');
+            if (contiguous(scaleTerms(quote), scaleTerms(retainedText)) < 0) return fail('value_missing');
             break;
         }
         case 'diagnosis':
@@ -553,6 +562,8 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
             if (values.percentage && !percentageWritten(values.percentage, quote)) return fail('value_missing');
             if (values.allowance && !ALLOWANCE.get(values.allowance)?.test(quote)) return fail('value_missing');
     }
+    if (kind !== 'invalidity' && QUALIFIERS_WRITTEN.has(kind) && NARRATIVE_DOUBT.test(clinicalSentencesAround(body, quoteStart, quoteEnd))
+        && !NARRATIVE_DOUBT.test(values.certainty || retainedText)) return fail('value_missing');
     if (source?.date !== undefined) {
         const dates = writtenIsoDates(datePassage ?? clinicalSentencesAround(body, quoteStart, quoteEnd));
         const missing = ['date', 'observedAt', 'prescribedAt', 'endDate'].map(field => values[field]).filter(value => value && value !== source.date && !dates.has(value));
