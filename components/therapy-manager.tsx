@@ -84,6 +84,13 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     const [editingId, setEditingId] = useState<string | null>(null);
     const [isGalenic, setIsGalenic] = useState(false); // Toggle for Free Text vs AIFA
     const [selectedDiagnosis, setSelectedDiagnosis] = useState<{ code: string; title: string } | null>(null);
+    const [diagnosisUpdate, setDiagnosisUpdate] = useState<Pick<Therapy, 'diagnosisCode' | 'diagnosisName'>>({});
+    const [diagnosisInputKey, setDiagnosisInputKey] = useState(0);
+    const chooseDiagnosis = (value: { code: string; title: string } | null, resetSearch: boolean) => {
+        setSelectedDiagnosis(value);
+        setDiagnosisUpdate({ diagnosisCode: value?.code ?? null, diagnosisName: value?.title ?? null });
+        setDiagnosisInputKey(key => key + Number(resetSearch));
+    };
     /* WUL-UIUX: protezione doppio submit e nome farmaco corrente in edit. */
     const [isSaving, setIsSaving] = useState(false);
     const saving = useRef(false);
@@ -94,7 +101,6 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     const [recovery, setRecovery] = useState<TherapyRecovery | null>(null);
     const [isReading, setIsReading] = useState(false);
     const recoveryRef = useRef<HTMLDivElement>(null);
-    useEffect(() => { currentPatientId.current = patientId; }, [patientId]);
     useEffect(() => () => { activeDraft.current = null; }, []);
     useEffect(() => { if (recovery) recoveryRef.current?.focus(); }, [recovery]);
     const { showToast } = useToast();
@@ -138,10 +144,8 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     }, [statusChange, patientId]);
     const statusConfirmation = statusState?.owner === statusChange ? statusState.value : null;
     useEffect(() => {
-        if (statusConfirmation) {
-            statusRef.current?.focus();
-            statusRef.current?.scrollIntoView({ block: 'nearest' });
-        }
+        statusRef.current?.focus();
+        statusRef.current?.scrollIntoView({ block: 'nearest' });
     }, [statusConfirmation]);
     const deletion = useMemo(() => {
         const controller = createTherapyDeleteRecovery<Therapy>({
@@ -180,7 +184,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
 
     useEffect(() => {
         const refresh = (event: StorageEvent) => {
-            if (event.key === null || event.key.startsWith('mediflow:therapy-status-write:v1:') || event.key.startsWith('mediflow:therapy-status-command:v1:')) notifyDbChange('therapies');
+            if (event.key === null || /^mediflow:therapy-status-(write|command):v1:/.test(event.key)) notifyDbChange('therapies');
         };
         window.addEventListener('storage', refresh);
         return () => window.removeEventListener('storage', refresh);
@@ -242,11 +246,8 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         setValue('activePrinciple', therapy.activePrinciple || '');
         setValue('dosage', therapy.dosage);
         setValue('motivation', therapy.motivation || '');
-        if (therapy.diagnosisCode && therapy.diagnosisName) {
-            setSelectedDiagnosis({ code: therapy.diagnosisCode, title: therapy.diagnosisName });
-        } else {
-            setSelectedDiagnosis(null);
-        }
+        setSelectedDiagnosis(therapy.diagnosisCode || therapy.diagnosisName ? { code: therapy.diagnosisCode || '', title: therapy.diagnosisName || '' } : null);
+        setDiagnosisUpdate({});
         setIsGalenic(!therapy.activePrinciple);
     };
 
@@ -259,6 +260,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         setEditingDrugName('');
         reset();
         setSelectedDiagnosis(null);
+        setDiagnosisUpdate({});
         setIsGalenic(false);
     };
 
@@ -322,8 +324,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
 
     const keepReviewedDraft = () => {
         if (!draft || draft.patientId !== patientId || isReading || !recovery?.readComplete) return;
-        if (draft.editing && !recovery.current) return;
-        if (!draft.editing && recovery.current) return;
+        if (draft.editing !== !!recovery.current) return;
         const context = { ...draft, version: recovery.current?.version };
         activeDraft.current = context;
         setDraft(context);
@@ -337,7 +338,6 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         statusChange.cancel();
         saving.current = true;
         setIsSaving(true);
-        const diagnosis = { diagnosisCode: selectedDiagnosis?.code, diagnosisName: selectedDiagnosis?.title };
         let therapyCreated = false;
         try {
             if (context.editing) {
@@ -352,7 +352,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                     // Status is edited by the separate explicit row actions.
                     // The form must not restore its implicit 'active' default.
                     status: undefined,
-                    ...diagnosis,
+                    ...diagnosisUpdate,
                     updatedAt: new Date(),
                     version: context.version,
                 });
@@ -362,12 +362,11 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                     id: context.id,
                     patientId: context.patientId,
                     ...data,
-                    ...diagnosis,
+                    ...diagnosisUpdate,
                     startDate: started ? new Date(started) : null,
                     ...(data.status === 'active' ? { reportedOn, reportSource } : {}),
                     createdAt: new Date(),
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    updatedAt: new Date() as any
+                    updatedAt: new Date(),
                 });
                 therapyCreated = true;
                 if (!isCurrentDraft(context)) return;
@@ -631,7 +630,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                             <button {...tooltipProps('Collega la terapia a questa diagnosi')}
                                                 key={d.code}
                                                 type="button"
-                                                onClick={() => setSelectedDiagnosis({ code: d.code, title: d.description })}
+                                                onClick={() => chooseDiagnosis({ code: d.code, title: d.description }, true)}
                                                 aria-pressed={selectedDiagnosis?.code === d.code}
                                                 className={chipClassName}
                                             >
@@ -641,7 +640,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                         {readEncryptedList(patient.diagnoses) ? null : <ProtectedValue />}
                                         <button {...tooltipProps('Registra la terapia come preventiva')}
                                             type="button"
-                                            onClick={() => setSelectedDiagnosis({ code: 'PREV', title: 'Prevenzione' })}
+                                            onClick={() => chooseDiagnosis({ code: 'PREV', title: 'Prevenzione' }, true)}
                                             aria-pressed={selectedDiagnosis?.code === 'PREV'}
                                             className={chipClassName}
                                         >
@@ -649,7 +648,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                         </button>
                                         <button {...tooltipProps('Registra la terapia senza indicazione')}
                                             type="button"
-                                            onClick={() => setSelectedDiagnosis(null)}
+                                            onClick={() => chooseDiagnosis(null, true)}
                                             aria-pressed={!selectedDiagnosis}
                                             className={chipClassName}
                                         >
@@ -659,10 +658,12 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                 )}
 
                                 <ICDAutocomplete
+                                    key={diagnosisInputKey}
                                     inputId={`therapy-diagnosis-${patientId}`}
-                                    onSelect={(code, title) => setSelectedDiagnosis({ code, title })}
+                                    onSelect={(code, title) => chooseDiagnosis({ code, title }, false)}
                                     initialValue={selectedDiagnosis}
                                 />
+                                <p data-therapy-diagnosis-choice aria-live="polite" className="text-sm">Collegamento attuale: {selectedDiagnosis ? [selectedDiagnosis.code, selectedDiagnosis.title].filter(Boolean).join(' · ') : 'Nessuna'}</p>
                             </div>
                         </fieldset>
 

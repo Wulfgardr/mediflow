@@ -1012,3 +1012,28 @@ test('retiring the session while encrypting the therapy prevents the POST', asyn
     await assert.rejects(pending, { name: 'AbortError' });
     assert.equal(dispatch.mock.callCount(), 0);
 });
+
+test('Web PUT unlinks the diagnosis only for explicit null and keeps it when the fields are omitted', async () => {
+    const ids = seed('web-diagnosis-unlink', true);
+    sql.prepare('UPDATE therapies SET diagnosis_name=? WHERE id=?').run('ENC:synthetic:name', ids.therapyId);
+    const link = () => {
+        const row: unknown = readBack(ids.patientId, ids.therapyId).therapy;
+        assert.ok(row && typeof row === 'object' && 'diagnosis_code' in row && 'diagnosis_name' in row && 'version' in row);
+        return [row.diagnosis_code, row.diagnosis_name, row.version];
+    };
+    const changedFields = () => {
+        const event: unknown = readBack(ids.patientId, ids.therapyId).audit.at(-1);
+        assert.ok(event && typeof event === 'object' && 'redacted_metadata' in event && typeof event.redacted_metadata === 'string');
+        const metadata: unknown = JSON.parse(event.redacted_metadata);
+        assert.ok(metadata && typeof metadata === 'object' && 'changedFields' in metadata && Array.isArray(metadata.changedFields));
+        return metadata.changedFields.filter(name => typeof name === 'string' && name.startsWith('diagnosis'));
+    };
+    const [code, name] = link();
+    assert.ok(code !== null && name !== null);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 3, dosage: 'ENC:synthetic:kept' })).status, 200);
+    assert.deepEqual(link(), [code, name, 4]);
+    assert.deepEqual(changedFields(), []);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 4, diagnosisCode: null, diagnosisName: null })).status, 200);
+    assert.deepEqual(link(), [null, null, 5]);
+    assert.deepEqual(changedFields(), ['diagnosisCode', 'diagnosisName']);
+});
