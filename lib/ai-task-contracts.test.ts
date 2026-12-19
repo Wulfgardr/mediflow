@@ -1754,3 +1754,137 @@ test('WUL-1039: la categoria segue la prestazione anche se il passo menziona esa
     assert.deepEqual(services.map(item => item.category), ['imaging', 'procedure']);
     assert.deepEqual(services[0]?.items?.map(item => item.category), ['lab', 'procedure']);
 });
+
+function smartImportData(data: Record<string, unknown>) {
+    const parsed = parseSmartImportExtractionResponse(JSON.stringify({
+        schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION, task: 'smart_import', summary: '', data,
+    }));
+    assert.ok(isEnvelopeUsable(parsed));
+    return parsed.value.data;
+}
+
+test('Smart Import distingue i nomi ammessi e recupera separatamente fonte ed evidenza di ogni voce', () => {
+    const { servicePrescriptions } = smartImportData({ servicePrescriptions: [
+        null, [], { label: 'Solo per le voci', evidence: 'Esclusa' },
+        { name: 'Senza evidenza', clinicalQuestion: '', motivation: 'Non sostituisce un campo vuoto' },
+        {
+            drugMention: 'Radiografia', category: ' VISITA ', motivation: 'Quesito comune',
+            confidence: 'high', sourceId: 'gruppo', code: 'A', items: [
+                null, [], { drugMention: 'Solo per il gruppo' }, { serviceName: 0, name: 'Esclusa' },
+                { label: 'Emocromo', evidence: ' ', sourceId: 'voce', serviceCode: '', code: 'B' },
+                { name: null, display: 'ECG', category: 'radiologia', evidence: 'Passo proprio', code: 'C' },
+            ],
+        },
+    ] });
+    assert.equal(servicePrescriptions.length, 1);
+    const [group] = servicePrescriptions;
+    assert.equal(group?.category, 'visit');
+    assert.equal(group?.serviceCode, 'A');
+    assert.deepEqual(group?.items, [
+        { serviceName: 'Emocromo', category: 'lab', codeSystem: undefined, serviceCode: undefined,
+            confidence: 'low', evidence: 'Quesito comune', sourceId: 'voce' },
+        { serviceName: 'ECG', category: 'imaging', codeSystem: undefined, serviceCode: 'C',
+            confidence: 'low', evidence: 'Passo proprio', sourceId: 'gruppo' },
+    ]);
+});
+
+test('Smart Import riconosce solo categorie e alias interi, anche con valori estranei o malformati', () => {
+    const aliases = {
+        lab: ['lab', ' laboratorio '],
+        imaging: ['imaging', 'RADIOLOGIA', 'diagnostica'],
+        visit: ['visit', 'visita'],
+        rehab: ['rehab', 'riabilitazione', 'fisioterapia'],
+        screening: ['screening'],
+        procedure: ['procedure', 'procedura'],
+        other: ['other', 'altro'],
+    };
+    for (const [expected, categories] of Object.entries(aliases)) {
+        const name = expected === 'procedure' ? 'Emocromo' : 'ECG';
+        const items = categories.map(category => ({ name, category }));
+        const { servicePrescriptions } = smartImportData({ servicePrescriptions: [{ name: 'Gruppo', evidence: 'Passo', items }] });
+        assert.deepEqual(servicePrescriptions[0]?.items?.map(item => item.category), categories.map(() => expected));
+    }
+    const invalid = ['laboratorio analisi', 'radiològìa', '__proto__', 'constructor', ['lab'], null];
+    const items = invalid.map(category => ({ name: 'ECG', category }));
+    const { servicePrescriptions } = smartImportData({ servicePrescriptions: [{ name: 'Gruppo', evidence: 'Emocromo', items }] });
+    assert.deepEqual(servicePrescriptions[0]?.items?.map(item => item.category), invalid.map(() => 'procedure'));
+});
+
+test('Smart Import converte le prestazioni prima dei vincoli dei farmaci e conserva i campi facoltativi', () => {
+    const { therapies, servicePrescriptions } = smartImportData({ therapies: [
+        false, [], { drugMention: 'Farmaco senza evidenza', motivation: 'Visita' },
+        { drugQuery: 'ECG a riposo', reviewNote: 'Radiografia ed emocromo', sourceId: 'Plan: Plan: voce' },
+        { drugMention: 'Esame sintetico', drugQuery: 'Emocromo', motivation: 'Quesito', reviewNote: 'Nota',
+            evidence: 'Radiografia', confidence: ' HIGH ', category: 'lab', code: 'X', sourceId: 'S1' },
+        { drugMention: 'Farmaco', evidence: 'Visita', therapyState: ' TRANSITION ', sourceId: 7 },
+    ] });
+    assert.deepEqual(therapies, [{
+        drugMention: 'Farmaco', drugQuery: 'Farmaco', activePrinciple: undefined, dosage: undefined,
+        motivation: undefined, therapyState: 'transition', reviewNote: undefined, confidence: 'low',
+        evidence: 'Visita', sourceId: undefined,
+    }]);
+    assert.deepEqual(servicePrescriptions.map(item => [
+        item.serviceName, item.category, item.clinicalQuestion, item.evidence, item.sourceId, item.confidence, item.serviceCode,
+    ]), [
+        ['ECG a riposo', 'procedure', 'Radiografia ed emocromo', 'Radiografia ed emocromo', 'Plan: voce', 'low', undefined],
+        ['Esame sintetico', 'other', 'Quesito', 'Radiografia', 'S1', 'high', undefined],
+    ]);
+});
+
+test('Smart Import non crea una prestazione dalla ripetizione del nome in assenza di query', () => {
+    const drugMention = 'glicata emoglobina';
+    const { therapies, servicePrescriptions } = smartImportData({ therapies: [
+        { drugMention, evidence: 'Senza query' },
+        { drugMention, drugQuery: 'Termine sintetico', evidence: 'Con query' },
+    ] });
+    assert.deepEqual(therapies.map(item => item.evidence), ['Con query']);
+    assert.deepEqual(servicePrescriptions, []);
+});
+
+test('Smart Import conserva le prestazioni convertite e scarta i duplicati espliciti per nome o codice', () => {
+    const serviceName = 'ECG a riposo';
+    const { therapies, servicePrescriptions } = smartImportData({
+        therapies: [
+            { drugQuery: serviceName, evidence: 'Prima' }, { drugQuery: serviceName, evidence: 'Seconda' },
+            { drugMention: 'Farmaco', evidence: 'Senza stato' },
+            { drugMention: 'Farmaco', therapyState: 'active', evidence: 'Duplicato' },
+            ...Array.from({ length: 9 }, (_, i) => ({ drugMention: 'Farmaco ' + i, evidence: 'Altra terapia' })),
+            { drugMention: 'Visita', evidence: 'Oltre il limite delle terapie' },
+        ],
+        servicePrescriptions: [
+            { serviceName, evidence: 'Duplicato per nome' },
+            { serviceName, code: 'A', evidence: 'Con codice' },
+            { serviceName: 'Altro nome', serviceCode: 'a', evidence: 'Duplicato per codice' },
+        ],
+    });
+    assert.equal(therapies.length, 10);
+    assert.equal(therapies[0]?.evidence, 'Senza stato');
+    assert.deepEqual(servicePrescriptions.map(item => item.evidence), ['Prima', 'Seconda', 'Con codice']);
+});
+
+test('Smart Import accorcia testo, riferimenti e codici e conta soltanto le voci valide', () => {
+    const long = 'a'.repeat(241);
+    const source = { evidence: long, sourceId: long };
+    const { diagnoses, therapies, servicePrescriptions } = smartImportData({
+        diagnoses: [null, [], { label: 'Ipertensione', explicitCode: long, ...source }],
+        therapies: [{ drugMention: 'Farmaco', dosage: long, ...source }],
+        servicePrescriptions: [{
+            serviceName: long, priority: long, prescribedAt: long, requestReference: long, ...source,
+            items: [null, {}, ...Array.from({ length: 21 }, (_, i) => ({ name: String(i), code: long }))],
+        }],
+    });
+    assert.deepEqual(diagnoses, [{
+        label: 'Ipertensione', icdQuery: 'Ipertensione', confidence: 'low', evidence: 'a'.repeat(220),
+        sourceId: 'a'.repeat(80), explicitCode: 'A'.repeat(32),
+    }]);
+    assert.equal(therapies[0]?.dosage, 'a'.repeat(220));
+    assert.equal(therapies[0]?.sourceId, 'a'.repeat(80));
+    const [service] = servicePrescriptions;
+    assert.equal(service?.serviceName, 'a'.repeat(220));
+    assert.equal(service?.priority, 'A'.repeat(16));
+    assert.equal(service?.prescribedAt, 'a'.repeat(32));
+    assert.equal(service?.requestReference, 'a'.repeat(80));
+    assert.equal(service?.items?.length, 20);
+    assert.equal(service?.items?.at(-1)?.serviceName, '19');
+    assert.equal(service?.items?.[0]?.serviceCode, 'a'.repeat(80));
+});
