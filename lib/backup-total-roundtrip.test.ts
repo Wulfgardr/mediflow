@@ -181,6 +181,11 @@ async function populateSyntheticClinicalFixture(db: Database.Database, actorRef:
         setting: 'ambulatorio', deleted_at: now + 4, version: 4, created_at: now + 3, updated_at: now + 4,
     });
     insertRow(db, 'entries', {
+        id: 'dx1.00000000-0000-4000-8000-000000000001.00000001.adozione.00000000-0000-4000-8000-000000000002',
+        patient_id: 'w7-patient', type: 'note', date: now + 3, recorded_by: 'Operatore sintetico',
+        ...(await sealed('entries', ['title', 'content', 'metadata'])),
+    });
+    insertRow(db, 'entries', {
         id: 'w7-assessment', patient_id: 'w7-patient', source_entry_id: 'w7-entry', type: 'scale', date: now + 3,
         title: await seal('assessment.title'), content: await seal('assessment.content'),
     });

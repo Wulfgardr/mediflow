@@ -7,6 +7,20 @@ import XCTest
 /* Actual model/client/sealing, substituted transport; no host or UI. */
 final class PairedDiarySaveTests: XCTestCase {
     @MainActor
+    func testDiagnosticDecisionRemainsReadableAndImmutable() async throws {
+        let (model, transport) = try harness()
+        let entry = DiaryFixture.entry(id: "dx1.abc.00000001.adozione.def", metadata: #"{"original":{"description":"Sintetica"},"previous":null}"#)
+        let decoded = try JSONDecoder().decode(HomeBaseEntrySummary.self, from: JSONEncoder().encode(entry))
+        XCTAssertEqual(decoded, entry)
+        transport.entries = [decoded]
+        XCTAssertFalse(model.canMutateEntry(decoded))
+        model.startEditingEntry(decoded)
+        XCTAssertNil(model.editingEntryId)
+        await model.softDeleteEntry(id: decoded.id, reason: nil)
+        XCTAssertTrue(transport.writes.isEmpty)
+    }
+
+    @MainActor
     func testTitleEditPreservesRemoteAndScaleType() async throws {
         var writes: [String: [String: Any]] = [:]
         for kind in ["note", "remote", "scale", "visit"] {

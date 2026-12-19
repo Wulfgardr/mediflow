@@ -6158,7 +6158,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func canMutateEntry(_ entry: HomeBaseEntrySummary) -> Bool {
-        entry.deletedAt == nil
+        !entry.id.hasPrefix("dx1.") && entry.deletedAt == nil
             && selectedPatient?.id == entry.patientId
             && sessionCookie != nil
             && pairedCredentials != nil
