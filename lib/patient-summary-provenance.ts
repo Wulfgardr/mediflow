@@ -12,7 +12,7 @@ export type SummaryRecordTable =
     | 'patients' | 'entries' | 'therapies' | 'observations' | 'checkups' | 'service_prescriptions' | 'prosthetic_prescriptions' | 'attachments';
 
 export type SummaryPatientField = 'allergies' | 'diagnoses' | 'exemptions';
-export type SummaryRecordSource = Readonly<{ kind: 'record'; table: SummaryRecordTable; id: string; field?: SummaryPatientField; assessmentLabel?: string }>;
+export type SummaryRecordSource = Readonly<{ kind: 'record'; table: SummaryRecordTable; id: string; field?: SummaryPatientField; itemIds?: readonly string[]; assessmentLabel?: string }>;
 export type SummaryCollectionSource = Readonly<{ kind: 'collection'; table: SummaryRecordTable; patientId: string }>;
 export type SummaryDocumentSource = Readonly<{ kind: 'document'; attachmentId: string; name: string; page: number | null; step: string | null }>;
 export type SummarySource = SummaryRecordSource | SummaryCollectionSource | SummaryDocumentSource;
@@ -135,12 +135,12 @@ export function documentProvenance(patientId: string, attachments: readonly Atta
         const visit = assessedVisit.safeParse(entry.metadata);
         if (!visit.success) continue;
         const { assessment, visitItems } = visit.data;
-        acts.set(entry.id, assessment);
+        if (assessment) acts.set(entry.id, assessment);
         for (const item of visitItems) {
             if (item.sourceEntryId !== entry.id) continue;
             const key = item.kind + ':' + item.id;
             add(key, { kind: 'valutazione', entryId: entry.id });
-            for (const { itemId, ...portal } of assessment.portals) {
+            for (const { itemId, ...portal } of assessment?.portals ?? []) {
                 if (itemId === item.id) add(key, { kind: 'consultazione_portale', ...portal });
             }
         }
