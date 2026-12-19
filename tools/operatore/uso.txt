@@ -18,11 +18,24 @@ Comandi
                              In alternativa a diagnosi, terapia con farmaco, posologia, fonte, principio e atc.
                              La terapia richiede un riscontro testuale in anamnesi. Resta da verificare, senza data di inizio.
                              Con riepilogo: true al posto di diagnosi o terapia legge i conteggi per fonte e scheda.
-  dossier --cartella DIR     importa una cartella come il Dossier: crea le schede nuove, salva gli originali, applica il verificato
+  documenti                  JSON su stdin con nome, cognome, cf, nascita YYYY-MM-DD e sha256 (da 1 a 200 impronte esadecimali minuscole)
+                             Con --credenziali-stdin usa {"segreto":"…","paziente":{…}}.
+                             Restituisce revisione, generazione e documenti nello stesso ordine. Non rinnova i mandati.
+                             presente vale null se non determinabile. originale_verificato richiede la rilettura dei byte.
+                             revisione_completa richiede anche registro, copertura completa e nessuna scrittura incerta.
+                             esiti conta le voci per stato. motivi contiene codici. revisione_fonte identifica la versione dell’allegato.
+  dossier --cartella DIR     JSON su stdin con nome, cognome, cf, nascita YYYY-MM-DD. Blocca i gruppi di altre persone.
+                             Con --credenziali-stdin usa {"segreto":"…","pin":"…","paziente":{…}}.
+                             Salva gli originali e applica le acquisizioni deterministiche. Le proposte restano in «Da decidere».
+        [--lotto]            cartella di più persone senza identità attesa. Con --credenziali-stdin usa solo segreto e pin.
+        [--applica-verificate] applica anche le proposte con riscontro verificato
         [--estrazione FILE]  estrazione preparata (mediflow.dossier_prepared)
         [--senza-creare]     non crea schede nuove
         [--senza-applicare]  legge e riporta, senza salvare né applicare
-        [--ricevuta FILE]    esito per scheda (ultime 4 cifre del CF), permessi 0600
+        [--ricevuta FILE]    esiti per scheda e fonti per impronta come in documenti. Crea il file con permessi 0600.
+                             fattiScritti conta le nuove scritture della richiesta, incluse quelle deterministiche.
+                             Uscita 4 per gruppi bloccati, da confermare o saltati, 5 per esito incerto o salvataggio fallito.
+                             Verifica la ricevuta prima di ripetere il comando. Gli altri gruppi possono essere riusciti.
 
 Opzioni comuni
   --url URL                  MediFlow sul loopback (predefinito http://127.0.0.1:$PORT o :3000)
