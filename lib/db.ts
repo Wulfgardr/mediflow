@@ -1506,8 +1506,8 @@ export interface Therapy {
     activePrinciple?: string;
     dosage: string;
     motivation?: string;
-    diagnosisCode?: string;
-    diagnosisName?: string;
+    diagnosisCode?: string | null;
+    diagnosisName?: string | null;
     status: 'active' | 'unverified' | 'suspended' | 'completed';
     startDate: Date | null;
     reportedOn?: string | null;
