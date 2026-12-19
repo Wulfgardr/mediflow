@@ -209,6 +209,52 @@ test('narrative facts are verified only when their text is a passage of the docu
     assert.deepEqual(checkOf([{ kind: 'assessment', values: { title: 'Sintomi', text: 'riferisce dispnea da sforzo da circa due mesi' } }]), ['verified']);
 });
 
+const scale = (quote: string, scaleTotal: string, scaleMax = '', certainty = ''): PreparedFactInput =>
+    ({ kind: 'reported_scale', quote, values: { scaleName: 'Scala di prova', scaleTotal, scaleMax, certainty } });
+const uncertain = (text: string, certainty = 'incerta'): PreparedFactInput => ({ kind: 'assessment', values: { text, certainty } });
+const diaryCases: [PreparedFactInput, Record<string, string>, string?][] = [
+    [scale('Scala di prova 60, controllo tra 100 giorni', '60'), { scaleMax: '100' }],
+    [scale('Scala di prova: 2/10', '2', '10'), { scaleTotal: '-2' }],
+    [scale('Scala di prova: +2/10', '2', '10'), { scaleTotal: '-2' }],
+    [scale('Scala di prova, punteggio −2,5 su 10', '-2,5', '10'), { scaleTotal: '2,5' }],
+    [scale('Scala di prova 2/10', '2', '10'), { scaleMax: '-10' }],
+    [scale('Scala di prova 2/10', '2', '10'), { scaleMax: '10 giorni' }],
+    [scale('Scala di prova 2/10', '2', '10'), { text: 'Scala di prova -2/10' }],
+    [scale('Scala di prova: - 2/10', '-2', '10'), { text: '2/10' }],
+    [scale('Scala di prova 2 punti su 10', '2', '10'), { scaleMax: '11' }],
+    [scale('Scala di prova 2\nControllo a 10 giorni', '2'), { scaleMax: '10' }],
+    [scale('Scala di prova 2/10 da confermare', '2', '10', 'incerta'), { certainty: 'certo' }],
+    [uncertain('Possibile alterazione del passo'), { certainty: 'confermata' }],
+    [uncertain('Possibile alterazione del passo', ''), { certainty: 'definitiva' }],
+    [uncertain('Alterazione del passo'), { certainty: 'certa' }, 'Alterazione del passo da confermare.'],
+    [uncertain('Alterazione del passo'), { certainty: '' }, 'Alterazione del passo?'],
+];
+for (const [item, change, sourceText] of diaryCases) {
+    const body = sourceText ?? item.quote ?? item.values.text;
+    assert.ok(body);
+    const label = `${body} · ${JSON.stringify(change)}`;
+    test(`WUL-1039: in blocco passa solo la voce fedele · ${label}`, () => {
+        const facts = preparedOn(body, [item, { ...item, values: { ...item.values, ...change } }]);
+        const decide = (items: DossierFact[]) => preparedBulkDecisions({ ...bulkContext, record: record(items), documentKey: 'doc',
+            assessment: () => undefined, exemptionCodes: new Set(), acceptedElsewhere: new Set(), includeSummaries: false }).facts;
+        assert.deepEqual(decide(facts).map(f => [f.values.preparedCheck, f.decision]), [['verified', 'accepted'], ['value_missing', 'pending']]);
+        for (const decision of ['accepted', 'rejected'] as const) {
+            const chosen = { ...only(facts, 1), decision };
+            assert.equal(only(decide([chosen])), chosen);
+        }
+    });
+    test(`WUL-1039: rilettura della conferma automatica · ${label}`, () => {
+        const fact = only(preparedOn(body, [item]));
+        const read = (saved: DossierFact) => recheckPreparedWrittenFields(saved, body, splitDossierUnits(body, null).units, '2026-10-20');
+        for (const preparedCheck of ['verified', 'approximate']) {
+            const saved: DossierFact = { ...fact, decision: 'accepted', decidedBy: 'accept_verified', values: { ...fact.values, preparedCheck } };
+            assert.equal(read(saved), saved);
+            const changed = { ...saved, values: { ...saved.values, ...change } };
+            assert.equal(read(changed).values.preparedCheck, 'value_missing');
+        }
+    });
+}
+
 test('dates: the app date wins, future dates are dropped, an old or undated active therapy is historical', () => {
     const quote = 'Terapia: Ramipril 5 mg 1 cp al mattino';
     const therapy = (extra: Partial<PreparedSource>, appDate: string | null) =>
@@ -549,8 +595,12 @@ test('ICD codes match as a whole, never assembled from pieces of other codes', (
 
 test('scales and invalidity: the total follows the scale name, the percentage is written as such', () => {
     const line = 'MMSE 24/30, Barthel 60/100';
-    assert.equal(verifyPreparedFields('reported_scale', { scaleName: 'Barthel', scaleTotal: '24', scaleMax: '30' }, preparedTokens(line).map((t) => t.text)).check, 'value_missing');
-    assert.equal(verifyPreparedFields('reported_scale', { scaleName: 'Barthel', scaleTotal: '60', scaleMax: '100' }, preparedTokens(line).map((t) => t.text)).check, 'ok');
+    const score = (scaleTotal: string, scaleMax: string, source?: { body: string; start: number; end: number }) =>
+        verifyPreparedFields('reported_scale', { scaleName: 'Barthel', scaleTotal, scaleMax }, preparedTokens(line).map(t => t.text), source).check;
+    const original = { body: line, start: 0, end: line.length };
+    assert.equal(score('24', '30', original), 'value_missing');
+    assert.equal(score('60', '100', original), 'ok');
+    assert.equal(score('60', '100'), 'value_missing', 'le sole parole non conservano segno e separatore');
     const text = 'Riconosciuta invalidità civile 75% con revisione nel 2028.';
     const { units: u } = splitDossierUnits(text, null);
     const pass = (percentage: string) => preparedDossierFacts({ source: source([{ kind: 'invalidity', values: { text: 'Riconosciuta invalidità civile 75% con revisione nel 2028', percentage } }], { summary: null }),
