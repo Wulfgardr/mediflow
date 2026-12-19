@@ -42,7 +42,7 @@ export function leggiRichiesta<T extends z.ZodType>(schema: T, input: unknown, c
     const accesso = z.strictObject({ segreto: z.string().min(1).max(256), paziente: schema });
     const risultato = conCredenziali ? (dossier ? accesso.extend({ pin: z.string().regex(/^\d{4,12}$/u) }) : accesso).safeParse(input)
         : schema.transform(paziente => ({ paziente, segreto: undefined })).safeParse(input);
-    if (!risultato.success) throw new Error('Controlla identità e dati della richiesta.');
+    if (!risultato.success) throw new Error('Controlla identità e dati della richiesta. Con --credenziali-stdin il PIN di conferma serve solo per dossier.');
     return risultato.data;
 }
 
