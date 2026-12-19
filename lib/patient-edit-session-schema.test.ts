@@ -29,6 +29,9 @@ function recorder() {
     return { calls, port };
 }
 const newId = () => 'synthetic-schema-created';
+function withNewId<T>(rows: T[], position: number) {
+    return rows.map((row, index) => index === position ? { ...row, id: newId() } : row);
+}
 
 for (const emptySource of [{ reference: null }, { canonicalUri: null }, { canonicalUri: null, reference: null }]) {
     for (const edit of ['none', 'name', 'diagnosis', 'append', 'remove']) {
@@ -56,15 +59,16 @@ for (const emptySource of [{ reference: null }, { canonicalUri: null }, { canoni
                 const written = Object.fromEntries(Object.entries(normalized.values).filter(([, value]) => value !== undefined));
                 reread = revivePatientStructuredFields({ ...record, ...written }) as unknown as PatientEditRecord;
             }
+            const assigned = edit === 'diagnosis' ? 0 : edit === 'append' ? 1 : -1;
             if (['diagnosis', 'append', 'remove'].includes(edit)) {
-                assert.deepEqual(reread.diagnoses, parsed.diagnoses);
+                assert.deepEqual(reread.diagnoses, withNewId(parsed.diagnoses, assigned));
                 for (const row of reread.diagnoses!) {
                     assert.equal(Object.hasOwn(row, 'canonicalUri'), false);
                     assert.equal(Object.hasOwn(row, 'reference'), false);
                 }
             }
             const reopened = new PatientEditSession(reread); const unchanged = recorder();
-            assert.deepEqual(reopened.getDefaultValues().diagnoses, draft.diagnoses);
+            assert.deepEqual(reopened.getDefaultValues().diagnoses, withNewId(draft.diagnoses, assigned));
             await reopened.submit(patientSchema.parse(reopened.getDefaultValues()), unchanged.port, newId);
             assert.deepEqual(unchanged.calls, []);
         });
@@ -84,7 +88,7 @@ test('selected WHO provenance survives schema, edit write normalization, read re
     assert.equal(normalized.ok, true);
     if (!normalized.ok) throw new Error('fixture normalization failed');
     const reread = revivePatientStructuredFields({ ...record, diagnoses: normalized.values.diagnoses }) as unknown as PatientEditRecord;
-    assert.deepEqual(reread.diagnoses![0], parsed.diagnoses[0]);
+    assert.deepEqual(reread.diagnoses![0], { ...parsed.diagnoses[0], id: newId() });
     const reopened = new PatientEditSession(reread); const unchanged = recorder();
     const reparsed = patientSchema.parse(reopened.getDefaultValues());
     await reopened.submit(reparsed, unchanged.port, newId);
@@ -141,7 +145,7 @@ for (const [field, value] of Object.entries({ code: 'TEST-B', description: 'Chan
         const draft = session.getDefaultValues(); draft.diagnoses[0] = { ...draft.diagnoses[0], [field]: value };
         const parsed = patientSchema.parse(draft);
         assert.deepEqual(await session.submit(parsed, memory.port, newId), { status: 'complete', confirmed: 1, total: 1 });
-        assert.deepEqual(memory.calls, [{ kind: 'patient', id: 'synthetic-schema-patient', changes: { version: 3, diagnoses: parsed.diagnoses } }]);
+        assert.deepEqual(memory.calls, [{ kind: 'patient', id: 'synthetic-schema-patient', changes: { version: 3, diagnoses: withNewId(parsed.diagnoses, 0) } }]);
     });
 }
 
@@ -151,7 +155,7 @@ test('real patientSchema retains submitted diagnosis order and duplicates', asyn
     draft.diagnoses.reverse(); draft.diagnoses.push({ ...draft.diagnoses[0] });
     const parsed = patientSchema.parse(draft);
     await session.submit(parsed, memory.port, newId);
-    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, diagnoses: parsed.diagnoses } }]);
+    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, diagnoses: withNewId(parsed.diagnoses, 2) } }]);
     assert.deepEqual(parsed.diagnoses.map(row => row.code), ['TEST-B', 'TEST-A', 'TEST-B']);
 });
 
@@ -172,7 +176,7 @@ test('real patientSchema addition preserves the opaque fields of retained snapsh
     record.diagnoses = [opaque]; const session = new PatientEditSession(record); const memory = recorder();
     const draft = session.getDefaultValues(); draft.diagnoses.unshift({ ...draft.diagnoses[0], code: 'TEST-B' });
     const parsed = patientSchema.parse(draft); await session.submit(parsed, memory.port, newId);
-    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, diagnoses: [parsed.diagnoses[0], opaque] } }]);
+    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, diagnoses: [{ ...parsed.diagnoses[0], id: newId() }, opaque] } }]);
 });
 
 test('real patientSchema opaque-row edit is reported before writes, without losing the draft', async () => {
