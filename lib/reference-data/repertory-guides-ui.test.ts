@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { writeSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, expect, type Page, type Route } from '@playwright/test';
+import { secureLaunch } from '../../e2e/fixtures/secure-browser';
 import { build } from 'esbuild';
 import type { AifaCatalogClientStatus, AifaImportClientResult } from '../aifa-importer';
 
@@ -36,7 +37,7 @@ async function fixture(entry: string, width: number, api: (route: Route) => Prom
         bundle: true, write: false, outfile: 'fixture/bundle.js', platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' } });
     traceAifa('bundle-done', started);
     traceAifa('chromium-launch-start', started);
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch(secureLaunch({ headless: true }));
     traceAifa('chromium-launch-done', started);
     try {
         const context = await browser.newContext({ viewport: { width, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] });

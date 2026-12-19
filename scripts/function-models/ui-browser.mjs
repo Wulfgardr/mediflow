@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium, expect } from '@playwright/test';
+import { secureLaunch } from '../../e2e/fixtures/secure-browser.ts';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 import { createServer } from 'node:http';
@@ -28,7 +29,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve)); const origin=`
 const r=d=>`sha256_${d.repeat(64)}`,o=d=>`model_option_${d.repeat(32)}`;
 function initial(){return {schemaVersion:'mediflow.function-preferences.v1',revision:r('a'),catalogRevision:r('b'),check:'configuration_only',apply:'denied',presets:['host_defaults','all_off'],functions:['patient_insight','smart_import','document_synthesis','treatment_reasoning'].map(id=>({id,enabled:true,defaultModelOptionId:o('a'),defaultSource:'host_configuration',bindingState:'current',options:[{modelOptionId:o('a'),label:'synthetic-local:small',provider:'ollama',state:'available_unqualified'},{modelOptionId:o('b'),label:'synthetic-local:large',provider:'ollama',state:'available_unqualified'}]}))}}
 let state=initial(), revision=12, conflict=false, unavailable=false, calls=[], login='connected';
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch(secureLaunch({headless:true}));
 const results=[];
 try {
  const page=await browser.newPage(); const errors=[];page.on('pageerror',error=>errors.push(error.message));

@@ -90,9 +90,6 @@
     {
       "reason": "Credenziali, sessione, associazione o configurazione. Nessun valore clinico classificato in ingresso.",
       "methods": [
-        "POST auth/ambulatory-bootstrap/begin",
-        "POST auth/ambulatory-bootstrap/retire",
-        "POST auth/ambulatory-bootstrap",
         "POST auth/ambulatory-commands/begin",
         "POST auth/ambulatory-commands/close",
         "POST auth/ambulatory-commands/execute",
