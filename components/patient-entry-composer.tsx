@@ -208,19 +208,20 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setReviewing(false);
         requestAnimationFrame(() => editorFocus.current?.resume());
     };
+    const holdForVoice = useRef<() => boolean>(null);
+    const hasSessionContent = files.length > 0 || visitSessionEvents.length > 0;
     const hasUnsavedChanges = !isClinicalRichTextBlank(content)
         || elements.items.length > 0
         || type !== 'visit'
         || setting !== 'ambulatory'
         || dateSource === 'user'
-        || files.length > 0
         || dictatedDraft.trim().length > 0
-        || visitSessionEvents.length > 0;
+        || hasSessionContent;
 
-    /* WUL-676: keep the workspace guard active during pending saves. */
-    const recoverable = localDraft.saved && files.length === 0 && visitSessionEvents.length === 0;
+    const recoverable = localDraft.saved && !hasSessionContent;
     useRuntimeTwinPendingForm(!savedId && (isSubmitting || (hasUnsavedChanges && !recoverable)), localDraft.clear);
     const discardDraft = async () => {
+        if (holdForVoice.current?.()) return;
         const answer = await confirm({ title: 'Svuotare la bozza?',
             message: entryAttempt ? 'Registrazione precedente non confermata: controlla il diario prima di scrivere di nuovo la voce.' : 'Testo ed elementi non registrati andranno persi.',
             confirmLabel: 'Svuota la bozza', cancelLabel: 'Continua la compilazione', tone: 'danger' });
@@ -373,7 +374,6 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const voiceVocabulary = useMemo(() => buildLocalVoiceVocabulary((activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
         .filter((name) => !isEncryptedFieldValue(name))), [activeTherapies.data]);
-    const holdForVoice = useRef<() => boolean>(null);
     const voiceRecorder = <LocalVoiceRecorderPanel key={id} reviewGuard={holdForVoice} subject={`paziente:${id}`} vocabulary={voiceVocabulary} patient={patient ?? null}
         title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text, when) => () => {
             if (when) { setEntryDate(when); setDateSource('user'); }
