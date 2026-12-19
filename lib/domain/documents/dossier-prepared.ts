@@ -419,13 +419,30 @@ const DIAGNOSIS_CODE = /[\p{L}\p{N}]+(?:[./&-][\p{L}\p{N}]+)*/gu;
 const LATERALITY = /\b(?:dx|sx|sn|ds|destr[oaie]|sinistr[oaie]|bilateral[ei])\b/iu;
 const CODE_END = /^(?:\s*(?:$|[).|])|(?: {2,}|\t+)\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\s*$)/u;
 
-function diagnosisPassage(values: Readonly<Record<string, string>>, body: string, start: number, end: number) {
+function layoutColumn(body: string, start: number, end: number) {
+    const lineStart = body.lastIndexOf('\n', start - 1) + 1;
+    const column = start - lineStart;
+    if (column > 0 && !/(?:^| {2,})$/u.test(body.slice(lineStart, start))) return null;
+    const cells: string[] = [];
+    for (const line of body.slice(lineStart, end).split(/\r?\n/u)) {
+        if (column > 0 && line.length > column && line[column - 1] !== ' ') return null;
+        const cell = line.slice(column).split(/ {2,}/u, 1)[0];
+        if (!cell || cell.startsWith(' ')) return null;
+        cells.push(cell);
+    }
+    return cells.length > 1 ? cells.join(' ') : null;
+}
+
+function diagnosisPassage(values: Readonly<Record<string, string>>, body: string, start: number, end: number): string | null {
     const tokens = preparedTokens(body.slice(start, end));
     const name = words(values.description);
     const to = contiguous(tokens.map(token => token.text), name);
     const firstToken = tokens[to - name.length];
     const lastToken = tokens[to - 1];
-    if (!firstToken || !lastToken) return null;
+    if (!firstToken || !lastToken) {
+        const column = layoutColumn(body, start, end);
+        return column === null ? null : diagnosisPassage(values, column, 0, column.length);
+    }
     const first = start + firstToken.start;
     const last = start + lastToken.end;
     const { passage, after } = clinicalSentence(body, first, first);

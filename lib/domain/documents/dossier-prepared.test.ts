@@ -986,6 +986,14 @@ test('WUL-1039: lato, codice intero e data devono riferirsi alla stessa diagnosi
     check(name + '. Visita il 18/04/2022', dated, false);
     check(name + '; visita il 18/04/2022', dated, false);
     check('In data 18/04/2022 confermata ' + name, dated, true, name);
+    const cell = (left: string, right: string, indent = 19) => `048 - ESENZIONE    ${left}    Classe P\n${' '.repeat(indent)}${right}    20/11/2026`;
+    const inCell = (body: string, values: Record<string, string>, expected: boolean) => check(body, values, expected, body.slice(body.indexOf(' ', 16) + 4));
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia'), { description: name }, true);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale sx in terapia'), { description: name }, false);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia'), { description: name + ' dx' }, false);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia'), { ...coded }, false);
+    inCell(cell('Sospetta neuropatia sensitiva', 'distale in terapia'), { description: name }, false);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia', 14), { description: name }, false);
 });
 
 test('WUL-1039: il dubbio del parser ICD vale anche a capo e si ferma alla nuova sezione', () => {
