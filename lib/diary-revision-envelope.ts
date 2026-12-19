@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { decodeBase64, encodeBase64 } from './security/attachment-file-envelope.ts';
 
 export const DIARY_REVISION_PREFIX = 'ENCD1:';
@@ -20,17 +21,11 @@ function hasSize(value: unknown, length: number): value is string {
         && decodeBase64(value).length === length;
 }
 
+const bytes = (size: number) => z.string().refine(value => hasSize(value, size));
+const protection = z.strictObject({ patientId: z.string(), entryId: z.string(), version: z.int().positive(),
+    key: bytes(32), wrapIv: bytes(12), wrappedKey: bytes(48) });
 export function parseLegacyRevisionProtection(value: unknown): LegacyRevisionProtection | undefined {
-    if (!value || typeof value !== 'object') return;
-    const item = value as Record<string, unknown>;
-    try {
-        if (Object.keys(item).length === 6 && typeof item.patientId === 'string' && typeof item.entryId === 'string'
-            && typeof item.version === 'number' && Number.isSafeInteger(item.version) && item.version > 0
-            && hasSize(item.key, 32) && hasSize(item.wrapIv, 12) && hasSize(item.wrappedKey, 48)) {
-            return { patientId: item.patientId, entryId: item.entryId, version: item.version, key: item.key, wrapIv: item.wrapIv, wrappedKey: item.wrappedKey };
-        }
-    } catch { return; }
-    return undefined;
+    try { return protection.safeParse(value).data; } catch { return; }
 }
 
 export function isDiaryRevisionEnvelope(value: unknown): value is string {

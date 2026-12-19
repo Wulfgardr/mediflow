@@ -1,3 +1,4 @@
+import { diagnosisHistory } from './diagnosis-decision';
 import type {
     Attachment, Checkup, ClinicalEntry, Diagnosis, Observation, Patient, ProstheticPrescription, ServicePrescription, ServicePrescriptionItem, Therapy, VisitExemption,
 } from '@/lib/db';
@@ -144,6 +145,13 @@ function bySeries(observations: readonly Observation[]): Map<string, Observation
     return series;
 }
 
+function problemCode(diagnosis: Diagnosis, input: PatientSummaryInput) {
+    try {
+        const active = diagnosis.id && input.entries && diagnosisHistory(input.patient.id, diagnosis.id, input.entries).active;
+        return active ? [diagnosis.code && 'Fonte ' + diagnosis.code, 'Adottato ICD-11 ' + active.code].filter(Boolean).join(' · ') : diagnosis.code || undefined;
+    } catch { return 'Valutazione non leggibile'; }
+}
+
 function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
     const { patient } = input;
     const rows: SummaryRow[] = [];
@@ -163,7 +171,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
     if (diagnoses.length === 0) absent.push(missing('problems', 'problems', 'Nessun problema registrato', record('patients', patient.id, 'diagnoses')));
     rows.push(...[...diagnoses].sort((left, right) => time(recordDate(right.date)) - time(recordDate(left.date))
         || compareText(left.description, right.description) || compareText(left.code, right.code)).map(diagnosis => ({
-        key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: diagnosis.code || undefined,
+        key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: problemCode(diagnosis, input),
         ...dated([['registrata', diagnosis.date]]),
         sources: sources(record('patients', patient.id, 'diagnoses'), [...entrySource(index, 'diagnosis', diagnosis, input.entries), ...(diagnosis.id ? sourcesForRecord(index, 'diagnosis', diagnosis.id) : [])]),
     })));
