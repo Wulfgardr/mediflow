@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium, expect } from '@playwright/test';
+import { secureLaunch } from '../e2e/fixtures/secure-browser';
 import { build } from 'esbuild';
 
 const origin = 'http://127.0.0.1:48975';
@@ -43,7 +44,7 @@ test('patient section menu closes when navigation selects a primary or secondary
     });
     const javascript = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
     const css = bundle.outputFiles.find(file => file.path.endsWith('.css'))!.text;
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch(secureLaunch({ headless: true }));
     t.after(() => browser.close());
 
     async function fixture(width: number) {
