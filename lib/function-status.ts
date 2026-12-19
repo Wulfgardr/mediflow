@@ -46,7 +46,7 @@ function generativeState(enabled: boolean, lifecycle: string, binding: 'configur
     if (lifecycle === 'missing') return { state: 'needs_setup', reason: 'Configura Ollama su questo Mac.' };
     if (lifecycle !== 'available_unqualified') return { state: 'blocked', reason: 'MediFlow ha bloccato il servizio locale. Controlla i dettagli di Ollama.' };
     if (binding !== 'configured') return { state: 'needs_setup', reason: 'Verifica il collegamento a Ollama e scegli un modello installato.' };
-    return { state: 'unverified', reason: 'Prova la funzione nella scheda e confronta il risultato con la fonte.' };
+    return { state: 'unverified', reason: 'Prova il modello sul Mac e confronta il risultato con la fonte.' };
 }
 
 export function buildFunctionStatus(sources: FunctionStatusSources, checkedAt: string): FunctionStatusSnapshot {

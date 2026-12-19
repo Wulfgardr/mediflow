@@ -46,17 +46,17 @@ export function PatientProposalsSummary({ hasInsightProposal, hasSmartImportProp
                 <ul>{shown.proposal.gaps.map((gap, index) => <li key={`${index}-${gap}`}><PrivacyBlur intensity="sm">{gap}</PrivacyBlur></li>)}</ul>
             </div> : null}
             {patientId ? <nav aria-label="Sezioni della cartella per la revisione" className={sheet.proposalSources}>
-                <a href={`/patients/${patientId}/modules#terapie`}>Terapie</a>
-                <a href={`/patients/${patientId}/modules#diario`}>Diario</a>
-                <a href={`/patients/${patientId}/modules#quadro`}>Scheda clinica</a>
+                <a {...tooltipProps('Porta alle terapie')} href={`/patients/${patientId}/modules#terapie`}>Terapie</a>
+                <a {...tooltipProps('Porta al diario clinico')} href={`/patients/${patientId}/modules#diario`}>Diario</a>
+                <a {...tooltipProps('Porta al riepilogo della scheda')} href={`/patients/${patientId}/modules#quadro`}>Scheda clinica</a>
             </nav> : null}
         </> : null}
         {shown && generated && Number.isFinite(generated.getTime()) ? <p className={sheet.proposalReceipt}>
             Generata <time dateTime={generated.toISOString()}>{generated.toDateString() === new Date().toDateString() ? 'oggi' : `il ${generated.toLocaleDateString('it-IT')}`} alle {generated.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</time> <span {...tooltipProps(shown.receipt.model)}>{venueLabels[shown.receipt.venue]}</span>.{shown.receipt.egress === 'none' ? ' Nessun dato inviato all’esterno.' : null}
         </p> : null}
         <nav aria-label="Azioni sulle proposte" className={styles.links}>
-            <a href="#patient-insight" aria-label="Apri il Quadro e le fonti" className="mf-button-secondary">Apri il Quadro</a>
-            {hasSmartImportProposal ? <a href="#smart-import" className="mf-button-text">Smart Import</a> : null}
+            <a {...tooltipProps('Apre le proposte con le fonti da cui vengono')} href="#patient-insight" aria-label="Apri il Quadro e le fonti" className="mf-button-secondary">Apri il Quadro</a>
+            {hasSmartImportProposal ? <a {...tooltipProps('Porta all’importazione guidata dei dati da un testo')} href="#smart-import" className="mf-button-text">Smart Import</a> : null}
         </nav>
     </div>;
 }

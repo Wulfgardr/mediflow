@@ -31,6 +31,9 @@ import { agendaFilterMatches, resolveSemanticSignal, type SemanticSignal } from 
 import { ViewState } from '@/components/ui/view-state';
 import agendaStyles from './turno-area.module.css';
 
+const FILTER_HINTS: Record<string, string> = { all: 'Mostra tutti gli appuntamenti letti', overdue: 'Mostra solo i controlli già scaduti', today: 'Mostra solo gli appuntamenti di oggi', upcoming: 'Mostra solo gli appuntamenti dei prossimi giorni' };
+import { tooltipProps } from '@/lib/ui/tooltip';
+
 const SIGNAL_PILL: Record<SemanticSignal, string> = {
   neutral: surface.pillNeutral,
   success: surface.pillSuccess,
@@ -108,11 +111,11 @@ function TurnoArea({
           {patientState.status === 'ready' ? ` · ${formatCountLabel(patientState.patients.filter(p => p.list === 'attivi').length, 'paziente in carico', 'pazienti in carico')}` : ''}
         </>}
         actions={<>
-          {agendaState.canRefresh && agendaState.status !== 'error' && <button type="button" className="mf-button-secondary" disabled={pending} onClick={onRetry}>Aggiorna</button>}
+          {agendaState.canRefresh && agendaState.status !== 'error' && <button {...tooltipProps('Rilegge gli appuntamenti dal calendario collegato')} type="button" className="mf-button-secondary" disabled={pending} onClick={onRetry}>Aggiorna</button>}
           {commandTrigger}
         </>}
       />
-      <div className={surface.segmented} role="group" aria-label="Filtri agenda">{STATUS_FILTERS.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div>
+      <div className={surface.segmented} role="group" aria-label="Filtri agenda">{STATUS_FILTERS.map(item => <button {...tooltipProps(FILTER_HINTS[item.id])} key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div>
       <div className={agendaStyles.trays}>
         <section className={surface.tray} data-record-tray="appuntamenti" aria-labelledby={AGENDA_HEADING_ID} aria-busy={pending}>
           <h2 id={AGENDA_HEADING_ID} tabIndex={-1} className={surface.zoneTitle}>Appuntamenti</h2>
@@ -137,10 +140,10 @@ function TurnoArea({
                   </>;
                   return <li key={row.id} className={agendaStyles.row}>
                     <span className={agendaStyles.time}>{row.dateLabel} {row.time}</span>
-                    {row.patientHref ? <Link prefetch={false} className={agendaStyles.details} href={row.patientHref}
+                    {row.patientHref ? <Link {...tooltipProps('Apre la scheda del paziente sui controlli')} prefetch={false} className={agendaStyles.details} href={row.patientHref}
                       aria-label={isPrivacyMode ? 'Apri i controlli del paziente' : undefined}>{details}</Link>
                       : <div className={agendaStyles.details}>{details}</div>}
-                    {row.id && <button type="button" className={agendaStyles.actionLink} disabled={pending || !!saving}
+                    {row.id && <button {...tooltipProps('Registra il controllo come eseguito e lo toglie dall’agenda')} type="button" className={agendaStyles.actionLink} disabled={pending || !!saving}
                       aria-label={`Segna come fatto · ${row.dateLabel ?? 'Oggi'} ${row.time}`}
                       onClick={() => void complete(row)}>{saving === row.id ? 'Verifica in corso…' : 'Segna come fatto'}</button>}
                   </li>;
@@ -156,13 +159,13 @@ function TurnoArea({
           <div className={surface.island}>
             <ul className={agendaStyles.actions}>
               {overdue > 0 && <li className={agendaStyles.actionRow}>
-                <button type="button" className={agendaStyles.actionLink} aria-controls={AGENDA_HEADING_ID}
+                <button {...tooltipProps('Filtra l’agenda sui soli controlli scaduti')} type="button" className={agendaStyles.actionLink} aria-controls={AGENDA_HEADING_ID}
                   onClick={() => { setFilter('overdue'); document.getElementById(AGENDA_HEADING_ID)?.focus(); }}>
                   {formatCountLabel(overdue, 'controllo scaduto', 'controlli scaduti')}<ChevronRight size={14} aria-hidden />
                 </button>
               </li>}
               {incoming > 0 && <li className={agendaStyles.actionRow}>
-                <Link className={agendaStyles.actionLink} href="/da-decidere">Da decidere · {formatCountLabel(incoming, 'visita', 'visite')}<ChevronRight size={14} aria-hidden /></Link>
+                <Link {...tooltipProps('Apre le visite arrivate dagli agenti da confermare')} className={agendaStyles.actionLink} href="/da-decidere">Da decidere · {formatCountLabel(incoming, 'visita', 'visite')}<ChevronRight size={14} aria-hidden /></Link>
               </li>}
             </ul>
           </div>

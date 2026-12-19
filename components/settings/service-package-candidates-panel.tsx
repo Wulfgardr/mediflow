@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState } from 'react';
 import { Disclosure } from '@/components/disclosure';
 import { Button } from '@/components/ui/button';
@@ -370,7 +371,7 @@ export function ServicePackageCandidatesPanel({
                     </p>
 
                     <div className={styles.controls}>
-                        <Button
+                        <Button {...tooltipProps("Ricalcola i gruppi di prestazioni")}
                             variant="primary"
                             disabled={phase.kind === 'loading' || saving}
                             onClick={() => void runLocalAnalysis()}
@@ -472,7 +473,7 @@ export function ServicePackageCandidatesPanel({
 
                                         <div className={styles.actions}>
                                             {decision?.status !== 'kept' ? (
-                                                <Button
+                                                <Button {...tooltipProps("Mantieni il gruppo proposto")}
                                                     variant="secondary"
                                                     disabled={saving}
                                                     onClick={() => void mutateDecision((current) => keepCandidateDecision(current, candidate), 'Candidato conservato.')}
@@ -480,14 +481,14 @@ export function ServicePackageCandidatesPanel({
                                                     Conserva
                                                 </Button>
                                             ) : null}
-                                            <Button
+                                            <Button {...tooltipProps("Modifica le prestazioni del gruppo")}
                                                 variant="secondary"
                                                 disabled={saving}
                                                 onClick={() => openCorrectionEditor(candidate)}
                                             >
                                                 Correggi
                                             </Button>
-                                            <Button
+                                            <Button {...tooltipProps("Escludi questo gruppo")}
                                                 variant="text"
                                                 disabled={saving}
                                                 onClick={() => {
@@ -499,7 +500,7 @@ export function ServicePackageCandidatesPanel({
                                                 Scarta
                                             </Button>
                                             {decision ? (
-                                                <Button
+                                                <Button {...tooltipProps("Riapri la valutazione del gruppo")}
                                                     variant="text"
                                                     disabled={saving}
                                                     onClick={() => void mutateDecision((current) => restoreCandidateDecision(current, candidate.id), 'Valutazione rimossa.')}
@@ -527,7 +528,7 @@ export function ServicePackageCandidatesPanel({
                                                         const checked = draft.selectedKeys.includes(service.key);
                                                         return (
                                                             <label key={service.key} className={styles.checkboxRow}>
-                                                                <input
+                                                                <input {...tooltipProps("Includi la prestazione nel gruppo")}
                                                                     type="checkbox"
                                                                     checked={checked}
                                                                     onChange={(event) => {
@@ -548,7 +549,7 @@ export function ServicePackageCandidatesPanel({
 
                                                 <label className={styles.field}>
                                                     <span>Diagnosi associata</span>
-                                                    <select
+                                                    <select {...tooltipProps("Associa una diagnosi al gruppo")}
                                                         className={styles.input}
                                                         value={draft.diagnosisSelection}
                                                         onChange={(event) => setDraft({ ...draft, diagnosisSelection: event.target.value, error: null })}
@@ -580,14 +581,14 @@ export function ServicePackageCandidatesPanel({
                                                 ) : null}
 
                                                 <div className={styles.actions}>
-                                                    <Button
+                                                    <Button {...tooltipProps("Applica le modifiche al gruppo")}
                                                         variant="primary"
                                                         disabled={saving}
                                                         onClick={() => void submitCorrection(candidate)}
                                                     >
                                                         Salva correzione
                                                     </Button>
-                                                    <Button
+                                                    <Button {...tooltipProps("Chiudi senza salvare le correzioni")}
                                                         variant="text"
                                                         disabled={saving}
                                                         onClick={() => setDraft(null)}
@@ -643,7 +644,7 @@ export function ServicePackageCandidatesPanel({
                                                 {formatCountLabel(candidate.prescriptionCount, 'prescrizione', 'prescrizioni')} · {formatCountLabel(candidate.patientCount, 'paziente', 'pazienti')}
                                             </p>
                                             <div className={styles.actions}>
-                                                <Button
+                                                <Button {...tooltipProps("Recupera la versione precedente")}
                                                     variant="secondary"
                                                     disabled={saving}
                                                     onClick={() => void mutateDecision((current) => restoreCandidateDecision(current, candidate.id), 'Candidato ripristinato.')}

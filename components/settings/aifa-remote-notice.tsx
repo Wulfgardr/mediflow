@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
 import type { AifaRemoteState } from '@/lib/aifa-catalog-source';
 import { AIFA_NETWORK_SETTING_KEY } from '@/lib/aifa-catalog-source';
@@ -67,7 +68,7 @@ export function AifaRemoteNotice({ status, checking, error, setNetwork, disabled
         <p role="status" aria-live="polite">{message}</p>
         {remote?.checkedAt && <p>Ultimo tentativo: {new Date(remote.checkedAt).toLocaleString('it-IT')}. Controllo al massimo ogni 24 ore.</p>}
         {settings && <label className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" checked={status?.networkPreference ?? false} disabled={disabled || checking || !status}
+            <input {...tooltipProps("Gestisci l’accesso alla rete per AIFA")} type="checkbox" checked={status?.networkPreference ?? false} disabled={disabled || checking || !status}
                 onChange={event => void setNetwork(event.currentTarget.checked)} />
             Consenti verifiche e download del catalogo pubblico AIFA via Internet
         </label>}

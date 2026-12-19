@@ -1,3 +1,4 @@
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { SETTINGS_CARD_CLASS } from './settings-ui';
 import styles from './settings-lume.module.css';
 
@@ -25,7 +26,7 @@ export function FabricErrorState({ unauthorized, onReread }: { unauthorized: boo
                     ? 'Sblocca di nuovo MediFlow per leggere il registro.'
                     : 'Non ho potuto verificare le funzioni del registro e i collegamenti disponibili.'}
             </p>
-            {!unauthorized && <button type="button" className="mf-button-text" onClick={onReread}>Rileggi il registro</button>}
+            {!unauthorized && <button {...tooltipProps("Aggiorna l’elenco delle verifiche")} type="button" className="mf-button-text" onClick={onReread}>Rileggi il registro</button>}
         </div>
     );
 }

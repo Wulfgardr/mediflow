@@ -1,6 +1,7 @@
 
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { proposalData, proposalModel, proposalSteps, qualityLabel } from '@/lib/ai-labels';
 
 import { patientDisplayName } from '@/lib/patient-identity';
@@ -154,7 +155,7 @@ function DocumentSynthesisFabricReviewCardSession({
                     </p>
                 </div>
                 {phase === 'idle' ? (
-                    <button
+                    <button {...tooltipProps("Apri l’anteprima della sintesi")}
                         type="button"
                         onClick={load}
                         disabled={!enabled || !picker.active}
@@ -170,10 +171,10 @@ function DocumentSynthesisFabricReviewCardSession({
                             <Loader2 className="h-3.5 w-3.5" aria-hidden="true" />
                             {phase === 'loading' ? 'Caricamento contesto…' : picker.view.remote ? 'Preparazione / proposta OpenAI…' : 'Generazione locale…'}
                         </span>
-                        <button type="button" className="ui-btn-secondary" data-lume-action="quiet" onClick={cancelPreview}>Annulla</button>
+                        <button {...tooltipProps("Chiudi senza generare la sintesi")} type="button" className="ui-btn-secondary" data-lume-action="quiet" onClick={cancelPreview}>Annulla</button>
                     </>
                 ) : (
-                    <button
+                    <button {...tooltipProps("Chiudi l’anteprima corrente")}
                         type="button"
                         onClick={cancelPreview}
                         className="ui-btn-secondary"
@@ -192,7 +193,7 @@ function DocumentSynthesisFabricReviewCardSession({
                         <p><PrivacyBlur>Paziente: {patientDisplayName(proposal, 'given-first')}</PrivacyBlur></p>
                         <p><PrivacyBlur>Documento: {attachmentName}</PrivacyBlur></p>
                     </div>
-                    <ChoiceField label="Ambulatorio per questa proposta" value={ambulatory?.ambulatoryId ?? ''} onChange={(event) => {
+                    <ChoiceField {...tooltipProps("Scegli l’ambulatorio per questa proposta")} label="Ambulatorio per questa proposta" value={ambulatory?.ambulatoryId ?? ''} onChange={(event) => {
                             setAmbulatory(proposal.ambulatories.find((choice) => choice.ambulatoryId === event.target.value) ?? null);
                             setConfirmed(false);
                         }}>
@@ -205,12 +206,12 @@ function DocumentSynthesisFabricReviewCardSession({
                         </ChoiceField>
                     <p className="text-[color:var(--lume-ink-muted)]">Scegli l’ambulatorio in cui segui questo paziente. L’applicazione verificherà l’associazione prima di procedere.</p>
                     <label className="flex min-h-[var(--lume-control-height)] items-start gap-3">
-                        <input className="mt-1 h-4 w-4 shrink-0 accent-[var(--lume-accent)]" type="checkbox" disabled={!ambulatory} checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+                        <input {...tooltipProps("Conferma di aver verificato i dati")} className="mt-1 h-4 w-4 shrink-0 accent-[var(--lume-accent)]" type="checkbox" disabled={!ambulatory} checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
                         <span>Confermo paziente, documento e ambulatorio per una proposta in sola lettura, senza scritture cliniche.</span>
                     </label>
                     <div className="flex flex-wrap items-center gap-3">
-                        <button type="button" className="ui-btn-primary" data-lume-action="primary" disabled={!enabled || !confirmed || !ambulatory || !picker.canGenerate} onClick={run}>Conferma e genera proposta</button>
-                        <button type="button" className="ui-btn-secondary" data-lume-action="quiet" onClick={cancelPreview}>Annulla</button>
+                        <button {...tooltipProps("Usa i dati mostrati per preparare la sintesi")} type="button" className="ui-btn-primary" data-lume-action="primary" disabled={!enabled || !confirmed || !ambulatory || !picker.canGenerate} onClick={run}>Conferma e genera proposta</button>
+                        <button {...tooltipProps("Chiudi senza generare la proposta")} type="button" className="ui-btn-secondary" data-lume-action="quiet" onClick={cancelPreview}>Annulla</button>
                     </div>
                 </div>
             )}

@@ -342,7 +342,7 @@
     "catch-discards-error": 1,
     "exact-optional-property-types": 30,
     "no-misused-promises": 3,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "app/patients/[id]/scales/[scaleId]/page.tsx": {
     "exact-optional-property-types": 3,
@@ -364,8 +364,8 @@
   },
   "app/settings/agenti/page.tsx": {
     "empty-catch": 1,
-    "no-unchecked-indexed-access": 11,
-    "type-assertion": 5
+    "no-unchecked-indexed-access": 8,
+    "type-assertion": 3
   },
   "app/settings/ai/funzioni/page.tsx": {
     "no-misused-promises": 2,
@@ -551,7 +551,7 @@
   },
   "components/exemption-selector.tsx": {
     "no-misused-promises": 1,
-    "type-assertion": 3
+    "type-assertion": 1
   },
   "components/first-visit-recorder.tsx": {
     "catch-discards-error": 1
@@ -943,9 +943,6 @@
     "exact-optional-property-types": 3,
     "no-misused-promises": 1,
     "type-assertion": 2
-  },
-  "components/siss-patient-context-panel.tsx": {
-    "type-assertion": 1
   },
   "components/siss-workspace.tsx": {
     "exact-optional-property-types": 1,
@@ -1779,12 +1776,12 @@
     "empty-catch": 3
   },
   "lib/agent-visit-review.test.ts": {
-    "no-unchecked-indexed-access": 26,
+    "no-unchecked-indexed-access": 23,
     "type-assertion": 8
   },
   "lib/agent-visit-review.ts": {
     "exact-optional-property-types": 3,
-    "no-unchecked-indexed-access": 11,
+    "no-unchecked-indexed-access": 10,
     "type-assertion": 4
   },
   "lib/ai-context.test.ts": {
@@ -2255,9 +2252,8 @@
     "type-assertion": 24
   },
   "lib/ai-providers/v2/anthropic-messages-adapter.ts": {
-    "catch-discards-error": 4,
-    "empty-catch": 1,
-    "type-assertion": 11
+    "catch-discards-error": 1,
+    "type-assertion": 4
   },
   "lib/ai-providers/v2/anthropic-messages-official-transport.test.ts": {
     "type-assertion": 10
@@ -2278,9 +2274,8 @@
     "type-assertion": 16
   },
   "lib/ai-providers/v2/openai-responses-adapter.ts": {
-    "catch-discards-error": 5,
-    "empty-catch": 2,
-    "type-assertion": 8
+    "catch-discards-error": 3,
+    "type-assertion": 1
   },
   "lib/ai-providers/v2/openai-responses-official-transport.test.ts": {
     "type-assertion": 13
@@ -3189,7 +3184,7 @@
   "lib/document-dossier-session.ts": {
     "catch-discards-error": 7,
     "exact-optional-property-types": 14,
-    "no-unchecked-indexed-access": 24,
+    "no-unchecked-indexed-access": 23,
     "switch-default-over-union": 1,
     "type-assertion": 2
   },
@@ -3415,7 +3410,7 @@
   },
   "lib/domain/documents/dossier-import.ts": {
     "catch-discards-error": 2,
-    "no-unchecked-indexed-access": 36,
+    "no-unchecked-indexed-access": 35,
     "switch-default-over-union": 1,
     "type-assertion": 3
   },
@@ -4498,8 +4493,7 @@
     "type-assertion": 1
   },
   "lib/patient-workspace.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 1
+    "exact-optional-property-types": 1
   },
   "lib/patient-write-normalization.ts": {
     "exact-optional-property-types": 1,
@@ -4599,8 +4593,7 @@
     "no-unchecked-indexed-access": 2
   },
   "lib/redaction-identifier-spans.ts": {
-    "catch-discards-error": 1,
-    "no-unchecked-indexed-access": 7
+    "catch-discards-error": 1
   },
   "lib/redaction-kinship.ts": {
     "no-unchecked-indexed-access": 3

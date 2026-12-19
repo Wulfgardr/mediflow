@@ -7,7 +7,7 @@ const SCHEMA = 'mediflow.mini.session.v1';
 const MAX_REQUESTS = 64;
 const authorizationStep = Object.freeze({
   code: 'AUTHORIZE_IN_OWNED_WEB',
-  message: 'Apri il Web avviato dal Supervisor, accedi, seleziona il contesto e attiva Intelligent Host.',
+  message: 'Accedi a MediFlow nella finestra aperta dall’app, scegli la scheda e autorizza il collegamento.',
 });
 
 function write(value: unknown): Promise<void> {

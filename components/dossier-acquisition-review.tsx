@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { readDossierRecordPrescription, type DossierDocumentView, type DossierPorts } from '@/lib/document-dossier-session';
 import type { DossierAcquisitionItem } from '@/lib/dossier-acquisition-receipt';
 import { readDossierStepMap } from '@/lib/domain/documents/dossier-step-map';
@@ -36,12 +37,12 @@ export function DossierAcquisitionReview({ document, ports, read, busy, onWithdr
     return <section aria-label="Acquisizione dal documento" data-testid="dossier-acquisition">
         <div className={styles.actions}>
             <DossierSourceButton {...target} evidence={acquisitionEvidence()} disabled={busy} />
-            {items.some(item => item.status === 'acquired') ? <button type="button" className="mf-button-secondary"
+            {items.some(item => item.status === 'acquired') ? <button {...tooltipProps("Ritira l’acquisizione del documento selezionato")} type="button" className="mf-button-secondary"
                 disabled={busy} onClick={() => onWithdraw()}>Ritira acquisizione del documento</button> : null}
         </div>
         {read?.state === 'failed' ? <div className={styles.actions}>
             <p role="alert">Esito dell’acquisizione non leggibile.</p>
-            <button type="button" className="mf-button-secondary" disabled={busy} onClick={onReload}>Rileggi esito</button>
+            <button {...tooltipProps("Verifica se l’acquisizione è riuscita")} type="button" className="mf-button-secondary" disabled={busy} onClick={onReload}>Rileggi esito</button>
         </div> : null}
         {items.length ? <ul className="my-3 space-y-3" aria-label="Esiti delle voci">
             {items.map(item => {
@@ -68,7 +69,7 @@ export function DossierAcquisitionReview({ document, ports, read, busy, onWithdr
                     {reason ? <p>{reason}</p> : null}
                     <div className={styles.actions}>
                         {item.source || reason ? <DossierSourceButton {...target} evidence={evidence} label="Apri fonte" disabled={busy} /> : null}
-                        {item.status === 'acquired' ? <button type="button" className="mf-button-secondary"
+                        {item.status === 'acquired' ? <button {...tooltipProps("Escludi questa voce dall’acquisizione")} type="button" className="mf-button-secondary"
                             disabled={busy} onClick={() => onWithdraw(item.itemId)}>Ritira voce</button> : null}
                     </div>
                 </li>;

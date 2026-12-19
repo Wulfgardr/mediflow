@@ -14,6 +14,7 @@ import { problemSummaryKey, summarySection, therapySummaryKey, type PatientSumma
 import { SummaryRegister, SummarySourceButtons, useVisitContext, VisitContextSwitch, type SummarySourceOpener, type VisitContext } from './patient-summary-rows';
 import register from './clinical-register.module.css';
 import reading from './twin-synoptic-sheet.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 interface QuadroRead<T> {
     data?: T[];
@@ -160,10 +161,10 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
     return <section id="quadro" aria-label="Riepilogo clinico" className={`${register.register} ${reading.sheet}`} data-overview={overview ? 'true' : undefined} data-writing={writing ? 'true' : undefined} data-full-diary={diaryTools?.full ? 'true' : undefined}>
         {overview ? <div className={reading.overview}>
             <nav aria-label="Nel riepilogo" className={reading.overviewIndex}>
-                <a href="#riepilogo-cambiato">Cambiato</a>
-                <a href="#riepilogo-terapie">Terapie</a>
-                <a href="#riepilogo-problemi">Problemi</a>
-                <a href="#riepilogo-contesto">Contesto</a>
+                <a {...tooltipProps('Porta a ciò che è cambiato dall’ultima visita')} href="#riepilogo-cambiato">Cambiato</a>
+                <a {...tooltipProps('Porta alle terapie attive')} href="#riepilogo-terapie">Terapie</a>
+                <a {...tooltipProps('Porta ai problemi aperti')} href="#riepilogo-problemi">Problemi</a>
+                <a {...tooltipProps('Porta a parametri e controlli')} href="#riepilogo-contesto">Contesto</a>
             </nav>
             <section aria-labelledby="riepilogo-cambiato" data-record-tray="cambiato" className={reading.middle}>
                 <h2 id="riepilogo-cambiato" className={reading.zoneTitle}>Cambiato<span className={reading.visuallyHidden}> dall’ultima visita</span></h2>

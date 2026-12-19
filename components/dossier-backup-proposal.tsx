@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState } from 'react';
 import { useSecurity } from '@/components/security-provider';
 import { createRecoveryBackupFile, RECOVERY_BACKUP_REQUIREMENT, recoveryBackupAllowed, recoveryBackupFailure, recoveryBackupSaveSupported, RECOVERY_BACKUP_BROWSER_REQUIREMENT } from '@/components/recovery-backup-download';
@@ -39,9 +40,9 @@ export function DossierBackupProposal({ patients, disabled, onChoice }: {
         {allowed && !saveSupported && <p>{RECOVERY_BACKUP_BROWSER_REQUIREMENT}</p>}
         {failure && <p role="alert">{failure}</p>}
         <div className={styles.actions}>
-            <button type="button" className="mf-button-primary" disabled={!allowed || !saveSupported || working || disabled} onClick={() => { void backup(); }}>
+            <button {...tooltipProps("Salva una copia prima di procedere")} type="button" className="mf-button-primary" disabled={!allowed || !saveSupported || working || disabled} onClick={() => { void backup(); }}>
                 {working ? 'Backup in corso…' : 'Fai un backup adesso'}</button>
-            <button type="button" className="mf-button-secondary" disabled={working || disabled} onClick={() => onChoice({ kind: 'skipped' })}>Continua senza backup</button>
+            <button {...tooltipProps("Prosegui senza creare una copia")} type="button" className="mf-button-secondary" disabled={working || disabled} onClick={() => onChoice({ kind: 'skipped' })}>Continua senza backup</button>
         </div>
     </div>;
 }

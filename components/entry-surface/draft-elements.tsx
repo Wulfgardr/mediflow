@@ -10,6 +10,7 @@ import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
 import { RecognizedChips } from './recognized-chips';
 import { RecordToolbar } from '@/components/record-toolbar';
 import styles from './entry-surface.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 function localDay() {
     const now = new Date();
@@ -84,12 +85,12 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
         <RecognizedChips chips={chips.filter(chip => chip.action !== 'open-scale')} status={status}
             onActivate={activate} onDismiss={chip => dispatch({ type: 'dismiss', chip: chip.key })} />
         {scaleChip ? <p className={styles.hint}>
-            <Link href={`/patients/${patientId}/scales/${encodeURIComponent(scaleChip.candidates[0].code)}`} className="mf-button-text">
+            <Link {...tooltipProps('Apre la scala riconosciuta nel testo')} href={`/patients/${patientId}/scales/${encodeURIComponent(scaleChip.candidates[0].code)}`} className="mf-button-text">
                 Compila {scaleChip.label} nel registro delle scale</Link>
         </p> : null}
         <RecordToolbar className={styles.addRow} label="Aggiungi">
             <h3 className={styles.sub}>Aggiungi</h3>
-            {ADD_KINDS.map(({ kind, label }) => <button key={kind} type="button" className={styles.addButton}
+            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(`Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton}
                 aria-expanded={finder?.kind === kind} aria-label={FINDER_TITLE[kind]} onClick={event => {
                     if (finder?.kind === kind) { close(); return; }
                     trigger.current = event.currentTarget;
@@ -110,7 +111,7 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
                     <span className={styles.freshDot} aria-hidden="true" />
                     <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
                         <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
-                    <button type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
+                    <button {...tooltipProps('Toglie questo elemento dalla bozza')} type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
                         onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
                 </li>)}
             </ul>

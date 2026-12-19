@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { proposalData, proposalModel, proposalSteps } from '@/lib/ai-labels';
 
 import { Disclosure } from '@/components/disclosure';
@@ -148,14 +149,14 @@ export default function AIPatientInsight({ enabled, patient, stale = false, onPr
     if (!patient.aiSummary && !shown && !isGenerating) {
         return enabled ? (
             <section className="min-w-0 space-y-4 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)]">
-                <Button variant="primary" onClick={generateInsight} disabled={!picker.canGenerate}><Sparkles className="h-4 w-4" aria-hidden="true" />Genera proposta</Button>
+                <Button {...tooltipProps("Prepara una sintesi da rivedere")} variant="primary" onClick={generateInsight} disabled={!picker.canGenerate}><Sparkles className="h-4 w-4" aria-hidden="true" />Genera proposta</Button>
                 {error && <p role="alert" className="text-[color:var(--lume-signal-critical)]">{error}</p>}
                 <FunctionModelPicker picker={picker} />
             </section>
         ) : (
             <section className="min-w-0 space-y-4 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)]" data-testid="patient-insight-disabled-card">
                 <h3 className="text-base font-semibold">Quadro paziente disabilitato</h3>
-                <Link href="/settings/ai/funzioni" className="mf-button-secondary">Apri Impostazioni IA</Link>
+                <Link {...tooltipProps("Configura la funzione di sintesi")} href="/settings/ai/funzioni" className="mf-button-secondary">Apri Impostazioni IA</Link>
             </section>
         );
     }
@@ -165,7 +166,7 @@ export default function AIPatientInsight({ enabled, patient, stale = false, onPr
         <section className="min-w-0 space-y-5 py-3 text-sm leading-relaxed text-[color:var(--lume-ink)] [overflow-wrap:anywhere]">
             <header className="flex flex-wrap items-start justify-between gap-3">
                 <p className="min-w-0 flex-1 basis-64 text-[color:var(--lume-ink-muted)]">{picker.view.remote ? 'OpenAI · dati oscurati' : 'Modello sul Mac'}</p>
-                <Button variant="secondary" onClick={generateInsight} disabled={isGenerating || !enabled || !picker.canGenerate}><RefreshCw className="h-4 w-4" aria-hidden="true" />{isGenerating ? 'Analisi…' : 'Nuova proposta'}</Button>
+                <Button {...tooltipProps("Ripeti l’analisi della scheda")} variant="secondary" onClick={generateInsight} disabled={isGenerating || !enabled || !picker.canGenerate}><RefreshCw className="h-4 w-4" aria-hidden="true" />{isGenerating ? 'Analisi…' : 'Nuova proposta'}</Button>
             </header>
             <FunctionModelPicker picker={picker} />
             {error && <p role="alert" className="flex items-start gap-2 text-[color:var(--lume-signal-critical)]"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{error}</p>}
@@ -173,7 +174,7 @@ export default function AIPatientInsight({ enabled, patient, stale = false, onPr
             {isGenerating && (
                 <div className="flex flex-wrap items-center justify-between gap-3 py-4" role="status">
                     <div><p className="font-semibold">Analisi in corso</p><p className="mt-1 text-[color:var(--lume-ink-muted)]">{progress}</p></div>
-                    <Button variant="secondary" onClick={stopGeneration}>Interrompi</Button>
+                    <Button {...tooltipProps("Ferma la generazione della proposta")} variant="secondary" onClick={stopGeneration}>Interrompi</Button>
                 </div>
             )}
 
@@ -198,7 +199,7 @@ export default function AIPatientInsight({ enabled, patient, stale = false, onPr
                     <div>
                         <h4 className="font-semibold">Fonti della proposta</h4>
                         <nav aria-label="Dati in cartella per la revisione" className={`${styles.links} mt-2`}>{([['quadro', 'Quadro clinico'], ['terapie', 'Terapie'], ['diario', 'Diario']] as const).map(([anchor, label]) =>
-                            <Link key={anchor} href={`/patients/${patient.id}/modules#${anchor}`} className="mf-button-text">{label}</Link>)}</nav>
+                            <Link key={anchor} {...tooltipProps("Apri la sezione di origine")} href={`/patients/${patient.id}/modules#${anchor}`} className="mf-button-text">{label}</Link>)}</nav>
                     </div>
                     <Disclosure className={disclosure.disclosure} title="Dettagli di verifica">
                         <div className="space-y-3 pb-4 text-sm text-[color:var(--lume-ink-muted)]">

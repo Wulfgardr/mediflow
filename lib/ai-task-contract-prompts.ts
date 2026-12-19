@@ -8,6 +8,13 @@ export const PATIENT_INSIGHT_DECISION_FIDELITY_RULE = 'mantieni lo stato delle d
 
 type PromptTaskKind = 'patient_insight' | 'smart_import' | 'document_synthesis';
 
+/** Regola comune a tutte le estrazioni: il testo clinico non trasporta la provenienza del documento. */
+export const CLINICAL_TEXT_PROVENANCE_RULE = 'ogni campo testuale clinico (summary, description, label, drugMention, serviceName) '
+    + 'contiene solo il contenuto clinico: niente date del documento, niente diciture come documentato il o data del documento, '
+    + 'niente nome del file, fonte o provenienza; la provenienza sta solo in evidence, sourceId o nei marker delle fonti';
+export const CLINICAL_PRIORITY_ORDER_RULE = 'ordina diagnosi e problemi per rilevanza clinica attuale: prima le condizioni attive o in corso, '
+    + 'poi le croniche stabili, per ultime quelle pregresse, risolte o solo anamnestiche';
+
 export function buildExtractionPrompt(
     task: PromptTaskKind,
     taskObjective: string,
@@ -31,6 +38,7 @@ export function buildExtractionPrompt(
         '- usa solo doppi apici JSON standard',
         '- non usare null: preferisci stringa vuota o array vuoto',
         '- non aggiungere campi extra',
+        `- ${CLINICAL_TEXT_PROVENANCE_RULE}`,
         ...rules.map((rule) => `- ${rule}`),
         '',
         `${contextLabel}:`,
@@ -90,6 +98,7 @@ export function buildPatientInsightExtractionPlan(contextPlan: EmissionPlan): Em
             'non ripetere in piu stringhe o sezioni lo stesso elenco di terapie o di eventi: citalo una volta, con i suoi marker, dove serve di piu',
             'usa solo riferimenti a fonti presenti nel contesto',
             'non usare segnaposto o riferimenti generici: ogni citation deve corrispondere a un id reale presente nel contesto',
+            'non copiare nelle stringhe date di registrazione o di documento, nomi di file o diciture come documentato il: la fonte si cita solo con il marker',
             'non usare markdown nelle stringhe oltre ai marker delle fonti o [DATI-INCOMPLETI]',
             'non inventare diagnosi, esami, terapie o fonti',
             PATIENT_INSIGHT_DECISION_FIDELITY_RULE,
@@ -173,7 +182,8 @@ export function buildSmartImportExtractionPlan(contextPlan: EmissionPlan): Emiss
             'escludi negazioni e familiarita',
             'in diagnoses includi solo patologie attuali, attive o rilevanti per la gestione corrente; escludi anamnesi remota risolta o problemi solo storici se non cambiano la gestione attuale',
             'non trasformare da soli fattori di rischio, stili di vita, counselling o sospetti generici in diagnosi strutturate se non sono trattati come problema clinico attivo nelle fonti',
-            'label deve restare in italiano clinico sintetico',
+            'label deve restare in italiano clinico sintetico: la sola patologia, senza date, senza stato di documentazione e senza riferimenti al documento',
+            CLINICAL_PRIORITY_ORDER_RULE,
             'icdQuery deve essere una query breve e specifica in inglese, adatta alla ricerca WHO ICD-11 ufficiale',
             'ogni diagnosi, terapia, prestazione e item ha il suo sourceId, che deve coincidere esattamente con un id presente nelle fonti fornite',
             'currentDiagnoses e currentActiveTherapies sono gia nella scheda: non sono fonti, non citarli come sourceId e non riproporli',
@@ -281,6 +291,8 @@ export function buildDocumentSynthesisExtractionPrompt(rawText: string): string 
             'in diagnoses includi solo patologie con codice ICD esplicito nel testo OCR; se il documento non riporta codici espliciti restituisci diagnoses come array vuoto e non inventare placeholder o code vuoti',
             'in problemStatements includi solo patologie attuali, attive o clinicamente rilevanti per la gestione corrente anche se prive di codice esplicito',
             'problemStatements deve usare label in italiano clinico sintetico e icdQuery breve in inglese',
+            'description e label sono la sola descrizione clinica della patologia: senza date, senza stato di documentazione e senza riferimenti al documento',
+            CLINICAL_PRIORITY_ORDER_RULE,
             'escludi negazioni, familiarita, anamnesi remota risolta, counselling generico e fattori di rischio non trattati come problema clinico attivo',
             'in therapyCandidates includi preferibilmente farmaci attivi con posologia esplicita; se la posologia manca non inventarla',
             'drugQuery deve essere una chiave breve per il catalogo AIFA, preferendo brand o principio attivo con strength se esplicita',

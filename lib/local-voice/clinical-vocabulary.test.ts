@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { AMBULATORY_DRUGS, COMMON_ITALIAN_WORDS, buildLocalVoiceVocabulary, recognitionVocabulary } from './clinical-vocabulary.ts';
-import { swapSpeakers, applySuggestion, drugSuggestions, soapSections, soapStructured, reviewChecks, reviewCues, rebaseSuggestions } from './review-text.ts';
+import { swapSpeakers, applySuggestion, drugSuggestions, soapSections, soapStructured, adjacentCheck, reviewChecks, reviewCues, rebaseSuggestions } from './review-text.ts';
 
 const PROMPT_CHARACTERS = 600;
 
@@ -136,4 +136,20 @@ test('il collegamento alla frase audio segue le etichette scambiate e le intesta
         assert.deepEqual(step.cues.map(c => [step.text.slice(c.start, c.end), c.seconds]), [['120/80',0],['75 mg',4.12],['Non',8.24],['50',8.24]]);
     }
     assert.deepEqual(swapSpeakers(swapped.text, [], swapped.cues), { text: original, suggestions: [], cues });
+});
+
+test('nella revisione le unità puntate e la pressione restano unite ai valori', () => {
+    assert.deepEqual(reviewChecks('Non 8 U.I. senza 5 mcg, nessun 2 ml, PA 120/80 mmHg, 2025-02-01').map(c => c.value),
+        ['Non', '8 U.I.', 'senza', '5 mcg', 'nessun', '2 ml', '120/80 mmHg', '2025-02-01']);
+});
+
+test('la navigazione tra punti ripetuti conserva il riferimento audio e torna al primo o all’ultimo', () => {
+    const lines = [{ text: 'Non 5 mg', startMs: 2000 }, { text: 'Non 5 mg', startMs: 7600 }];
+    const text = lines.map(line => line.text).join('\n');
+    const checks = reviewChecks(text), cues = reviewCues(text, lines);
+    const move = (from: number, forward: boolean) => adjacentCheck(checks, { selectionStart: checks[from]!.start, selectionEnd: checks[from]!.end }, forward);
+    assert.equal(cues[move(1, true)]?.seconds, 7.6);
+    assert.equal(cues[move(2, false)]?.seconds, 2);
+    assert.equal(move(0, false), 3);
+    assert.equal(move(3, true), 0);
 });

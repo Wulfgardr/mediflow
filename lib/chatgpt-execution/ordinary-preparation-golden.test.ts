@@ -70,7 +70,7 @@ for (const retirement of ['close', 'abort'] as const) test(`three ordinary profi
     assert.equal(JSON.stringify(snapshots), JSON.stringify(JSON.parse(readFileSync(new URL('./ordinary-preparation.golden.json', import.meta.url), 'utf8'))));
 });
 
-const MF_PII_GOLDEN_PAYLOAD_BYTES = Object.freeze({ patient_insight: 7514, smart_import: 10406, document_synthesis: 12304 });
+const MF_PII_GOLDEN_PAYLOAD_BYTES = Object.freeze({ patient_insight: 7985, smart_import: 11005, document_synthesis: 12735 });
 test('role placeholders keep each golden payload shorter than the 44-character MF_PII form', () => {
     const golden: { functionId: keyof typeof MF_PII_GOLDEN_PAYLOAD_BYTES; payload: string; payloadBytes: number }[] = JSON.parse(readFileSync(new URL('./ordinary-preparation.golden.json', import.meta.url), 'utf8'));
     assert.equal(golden.length, 3);

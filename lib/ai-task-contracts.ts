@@ -1,5 +1,6 @@
 import { filterServicePrescriptionTherapyCandidates, isServicePrescriptionLikeTherapy } from './prescription-boundary';
 import { stripModelArtifacts } from './model-artifacts';
+import { hasClinicalContent, stripDocumentProvenance } from './clinical-statement-text';
 import { AI_TASK_EXTRACTION_SCHEMA_VERSION } from './ai-task-contract-prompts';
 import { SMART_IMPORT_PROPOSAL_WIRE_LIMITS } from './smart-import-proposal-wire';
 
@@ -43,8 +44,6 @@ export type ModernEnvelopeEvidence = 'present' | 'absent' | 'unknown';
 const ENVELOPE_SCHEMA_PREFIX = 'mediflow.ai.extract';
 const KNOWN_AI_TASK_IDS = new Set(['patient_insight', 'smart_import', 'document_synthesis']);
 
-// Budget espliciti e condivisi della scansione: superarne uno degrada fail-closed
-// (ambiguous nel resolver, unknown nel rilevatore tri-state), mai a legacy-text.
 const ENVELOPE_SCAN_MAX_CHARS = 400000;
 const ENVELOPE_SCAN_MAX_DEPTH = 8;
 const ENVELOPE_SCAN_MAX_NODES = 256;
@@ -52,8 +51,6 @@ const ENVELOPE_SCAN_MAX_STRING_PARSES = 8;
 const ENVELOPE_SCAN_MAX_FRAGMENTS = 8;
 const ENVELOPE_SCAN_MAX_STRING_LENGTH = 100000;
 
-// Gli sniff accettano sia doppi che singoli apici: i frammenti pseudo-JSON non
-// parseabili restano dichiarazioni moderne.
 const ENVELOPE_SNIFF_SCHEMA_PATTERN = /["']schemaversion["']\s*:\s*["']mediflow\.ai\.extract(?:\.|["'])/i;
 const ENVELOPE_SNIFF_TASK_PATTERN = /["']task["']\s*:\s*["'](patient_insight|smart_import|document_synthesis)["']/i;
 const ENVELOPE_SNIFF_SUPPORT_PATTERN = /["'](schemaversion|data|summary)["']\s*:/i;
@@ -225,14 +222,12 @@ type JsonDocumentKeyEvidence =
 
 const RESERVED_ENVELOPE_KEY_NAMES = new Set(['schemaversion', 'task', 'data', 'summary']);
 
-// Solo A-Z: nessuna normalizzazione Unicode oltre la decodifica JSON.
 function asciiLowerCase(value: string): string {
     return value.replace(/[A-Z]/g, (char) => String.fromCharCode(char.charCodeAt(0) + 32));
 }
 
 function isModernSchemaVersionValue(value: string): boolean {
     const normalized = asciiLowerCase(value.trim());
-    // Prefisso esatto o dotted: mediflow.ai.extractor non e una dichiarazione.
     return normalized === ENVELOPE_SCHEMA_PREFIX || normalized.startsWith(`${ENVELOPE_SCHEMA_PREFIX}.`);
 }
 
@@ -469,7 +464,6 @@ export function __testMeasureJsonFragmentScanWork(text: string): {
 } {
     const budget = createEnvelopeScanBudget();
     for (const _segment of iterateJsonFragmentSegments(text, budget)) {
-        // Il consumo completo del generatore misura il percorso reale.
     }
     return {
         characterVisits: budget.fragmentCharacterVisits,
@@ -495,7 +489,6 @@ function walkEnvelopeTree(
     if (typeof node === 'string') {
         const text = node.trim();
         if (!text.includes('{') && !text.includes('[')) return;
-        // Le lunghezze si misurano sulla stringa grezza: il whitespace analizzato conta.
         if (node.length > ENVELOPE_SCAN_MAX_STRING_LENGTH) {
             budget.truncated = true;
             return;
@@ -562,11 +555,6 @@ function scanTextForEnvelopes(
         };
 
         walkEnvelopeTree(root, path, 0, budget, onDocumentRecord, onDocumentSniffDeclared);
-        // WUL-362 F1: l'evidenza si legge sulle chiavi RAW, prima della
-        // riduzione last-wins di JSON.parse. Una dichiarazione moderna visibile
-        // solo nelle chiavi raw (oscurata da duplicati o collisioni) e una
-        // chiave ambigua in un documento che dichiara degradano entrambe
-        // fail-closed; un esito unknown della primitive tronca la scansione.
         const keyEvidence = scanJsonDocumentKeyEvidence(rawJson);
         if (keyEvidence.status === 'unknown') {
             budget.truncated = true;
@@ -584,13 +572,7 @@ function scanTextForEnvelopes(
         scanParsedDocument(text, root, basePath);
         return;
     } catch {
-        // non era JSON puro: scansione multi-frammento
     }
-    // WUL-362 F2: nel budget frammenti contano solo i candidati reali,
-    // cioe i gruppi JSON parseabili e i segmenti con sniff moderno. Un marcatore
-    // canonico [Sx] o una parentesi bilanciata di prosa non consumano nulla. Il
-    // nono candidato reale tronca fail-closed senza essere classificato:
-    // l'evidenza gia raccolta precede il troncamento, che non diventa mai absent.
     let parsedFragmentOrdinal = 0;
     for (const segment of iterateJsonFragmentSegments(text, budget)) {
         if (segment.kind === 'balanced') {
@@ -600,7 +582,6 @@ function scanTextForEnvelopes(
                 root = JSON.parse(segment.text) as unknown;
                 parsedFragment = true;
             } catch {
-                // gruppo bilanciato non-JSON: resta solo materiale da sniffare
             }
             if (parsedFragment) {
                 if (!admitCandidate()) return;
@@ -626,7 +607,6 @@ export function detectModernEnvelopeEvidence(text: string): ModernEnvelopeEviden
     if (!trimmed) return 'absent';
     if (!trimmed.includes('{') && !trimmed.includes('[')) return 'absent';
     const budget = createEnvelopeScanBudget();
-    // Lunghezza grezza, prima del parse: il whitespace analizzato conta nel budget.
     if (!consumeScanChars(budget, raw.length)) return 'unknown';
     let present = false;
     scanTextForEnvelopes(trimmed, [], budget, () => {
@@ -672,8 +652,6 @@ function classifyInsightCandidate(
     if (taskId === 'document_synthesis' && isEnvelopeUsable(parseDocumentSynthesisExtractionResponse(serialized, ''))) {
         return { kind: 'other-task-valid' };
     }
-    // Tollerabile come antenato solo se parziale e compatibile: nessun task noto
-    // diverso da patient_insight e nessuna schemaVersion diversa da quella supportata.
     const schemaValue = readEnvelopeKey(record, 'schemaversion');
     const compatibleSchema = schemaValue === undefined || schemaValue === AI_TASK_EXTRACTION_SCHEMA_VERSION;
     const compatibleTask = taskId === null || taskId === 'patient_insight';
@@ -692,7 +670,6 @@ export function resolveInsightEnvelope(content: string): InsightEnvelopeResoluti
     if (!trimmed.includes('{') && !trimmed.includes('[')) return { status: 'legacy-text' };
 
     const budget = createEnvelopeScanBudget();
-    // Limite applicato prima del parse del root, sulla lunghezza grezza (punto 5).
     if (!consumeScanChars(budget, raw.length)) return { status: 'ambiguous' };
 
     const usable = new Map<string, {
@@ -928,8 +905,6 @@ function parseLegacyDocumentSynthesisPayload(response: string): {
     therapyCandidates: SmartImportTherapyExtraction[];
     servicePrescriptions: SmartImportServicePrescriptionExtraction[];
 } | null {
-    // rescue consentito solo con evidenza moderna assente (tri-state);
-    // present e unknown (scansione interrotta da un limite) bloccano entrambi.
     if (detectModernEnvelopeEvidence(response) !== 'absent') return null;
     const extraction = extractJsonObject(response);
     if (!extraction) return null;
@@ -1016,8 +991,6 @@ function parseEnvelope(
 
     const { rawJson, repairedTruncation } = extraction;
 
-    // un secondo root JSON rende la risposta ambigua. Non scegliere il
-    // primo envelope quando il modello ha prodotto una seconda risposta.
     if (extraction.hasAmbiguousLeadingJsonRoot || hasAmbiguousTrailingJsonRoot(extraction.trailingContent)) {
         return {
             rawJson,
@@ -1031,9 +1004,6 @@ function parseEnvelope(
 
     try {
         const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-        // WUL-362 F1: duplicati esatti e collisioni ASCII case-insensitive
-        // delle chiavi riservate invalidano l'envelope; un esito unknown della
-        // primitive resta fail-closed, mai un envelope valido.
         const keyEvidence = scanJsonDocumentKeyEvidence(rawJson);
         if (keyEvidence.status === 'unknown' || keyEvidence.hasAmbiguousKeys) {
             return {
@@ -1092,12 +1062,17 @@ function normalizeMedication(value: unknown): string | null {
     return normalized.length >= 3 ? normalized : null;
 }
 
+function normalizeClinicalStatement(value: unknown, maxChars: number): string {
+    const statement = stripDocumentProvenance(normalizeCompactText(value, maxChars));
+    return hasClinicalContent(statement) ? statement : '';
+}
+
 function normalizeDocumentDiagnosis(value: unknown): DocumentDiagnosisSuggestionContract | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
 
     const record = value as Record<string, unknown>;
     const code = normalizeCompactText(record.code, 32).toUpperCase();
-    const description = normalizeCompactText(record.description, 160);
+    const description = normalizeClinicalStatement(record.description, 160);
     const system = normalizeDiagnosisSystem(record.system);
 
     if (!code || !description || !system) return null;
@@ -1115,7 +1090,7 @@ function normalizeSmartImportDiagnosis(value: unknown): SmartImportDiagnosisExtr
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
 
     const record = value as Record<string, unknown>;
-    const label = normalizeCompactText(record.label, MAX_SMART_IMPORT_TEXT_CHARS);
+    const label = normalizeClinicalStatement(record.label, MAX_SMART_IMPORT_TEXT_CHARS);
     const evidence = normalizeCompactText(record.evidence, MAX_SMART_IMPORT_TEXT_CHARS);
 
     if (!label || !evidence) return null;
@@ -1299,8 +1274,6 @@ export interface ExtractedJsonObject {
     hasAmbiguousLeadingJsonRoot?: boolean;
 }
 
-// dopo un envelope completo, un altro valore JSON o il suo prefisso
-// incompleto e ambiguo. Il parser non sceglie mai arbitrariamente il primo.
 function hasAmbiguousTrailingJsonRoot(trailingContent: string | undefined): boolean {
     if (!trailingContent?.trim()) return false;
     if (extractJsonObject(trailingContent)) return true;
@@ -1350,7 +1323,6 @@ interface JsonContainer {
     parent: JsonContainer | null;
 }
 
-// chiude solo i contenitori osservati nello stesso prefisso JSON.
 function closeJsonContainers(fragment: string, container: JsonContainer | null): string {
     let closed = fragment;
     for (let current = container; current; current = current.parent) {
@@ -1359,7 +1331,6 @@ function closeJsonContainers(fragment: string, container: JsonContainer | null):
     return closed;
 }
 
-// delimita una radice completa senza interpretarne ancora il contenuto.
 function extractBalancedJsonValue(candidate: string, rootStart: number): string | null {
     let container: JsonContainer | null = null;
     let inString = false;
@@ -1399,7 +1370,6 @@ function extractBalancedJsonValue(candidate: string, rootStart: number): string 
     return null;
 }
 
-// una riparazione dichiarata deve essere un oggetto JSON parsabile.
 function isParsableJsonObject(value: string, requireMember = false): boolean {
     try {
         const parsed = JSON.parse(value) as unknown;
@@ -1417,8 +1387,6 @@ export function extractJsonObject(response: string): ExtractedJsonObject | null 
     const fenceStart = fenced?.index ?? -1;
     const hasRootBeforeFence = fenceStart >= 0
         && hasAmbiguousTrailingJsonRoot(clean.slice(0, fenceStart));
-    // un fence puo isolare una riparazione di troncamento, ma non puo
-    // nascondere un root precedente o il testo dopo la chiusura del fence.
     const usesFencedCandidate = Boolean(fencedCandidate && /[\[{]/.test(fencedCandidate) && !hasRootBeforeFence);
     const candidate = usesFencedCandidate ? fencedCandidate! : clean;
     const trailingAfterCandidate = usesFencedCandidate && fenced
@@ -1457,7 +1425,6 @@ export function extractJsonObject(response: string): ExtractedJsonObject | null 
                 };
             }
         } catch {
-            // Un blocco bilanciato ma non JSON puo essere un marcatore come [S1].
         }
         searchStart = nextBracket + arrayCandidate.length;
     }

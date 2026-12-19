@@ -1,5 +1,4 @@
 import { assertFunctionAvailableInRelease } from '../../ai-function-availability';
-import { isEgressGateOpen } from '../../ai-egress-gate';
 import {
     localProviderRegistry,
     ProviderRegistryError,
@@ -37,7 +36,6 @@ const GENERATIVE_TASKS: Readonly<Record<Exclude<GenerativeCapabilityId, 'treatme
     dossier_step_entries: 'clinical',
     patient_summary_synthesis: 'clinical',
 };
-
 
 function isGenerative(id: string): id is GenerativeCapabilityId {
     return GENERATIVE_CAPABILITY_IDS.includes(id as GenerativeCapabilityId);
@@ -158,15 +156,8 @@ export type HostResolvedFabricRequest = Readonly<{
 function authorize(policy: FabricExecutionPolicy, descriptor: FabricCapabilityDescriptor, venue: FabricVenue) {
     assertFunctionAvailableInRelease(descriptor.id);
 
-    // Snapshot unico e normale dell'array del chiamante: validazione e
-    // membership successiva usano SOLO questa copia reale, mai i metodi
-    // dell'oggetto originale (un includes ridefinito o un iteratore stateful
-    // non devono poter mentire tra check e uso). Array.from normalizza anche
-    // i buchi degli array sparsi in undefined, che falliscono la validazione.
     const { allowedVenues: rawVenues, requestId, consentRef } = policy;
     const allowedVenues = Array.isArray(rawVenues) ? Array.from(rawVenues) : null;
-    // I tipi TypeScript non sono enforcement runtime: ogni campo della policy
-    // viene convalidato qui, anche quelli oggi sempre nulli o costanti.
     if (
         policy.schemaVersion !== 'mediflow.ai.execution-policy.v1'
         || policy.provenanceRequired !== true
@@ -190,10 +181,6 @@ function authorize(policy: FabricExecutionPolicy, descriptor: FabricCapabilityDe
         throw new FabricPolicyError('capability_unknown');
     }
 
-    // Solo il descriptor canonico del catalogo e' autorevole: un oggetto
-    // fabbricato con lo stesso id ma venue, review o profili diversi viene
-    // respinto per identita' di riferimento (i descrittori sono singleton
-    // congelati).
     if (FABRIC_CAPABILITY_DESCRIPTORS[descriptor.id] !== descriptor) {
         throw new FabricPolicyError('capability_unknown');
     }
@@ -212,7 +199,6 @@ function authorize(policy: FabricExecutionPolicy, descriptor: FabricCapabilityDe
     if (!descriptor.venues.includes(venue) || !allowedVenues.includes(venue)) throw new FabricPolicyError('venue_not_allowed');
     const profile = EGRESS_PROFILES[descriptor.egressProfileId];
     if (!profile) throw new FabricPolicyError('egress_profile_unknown');
-    if (profile.id === 'cloud_authorized_redacted' && !isEgressGateOpen()) throw new FabricPolicyError('egress_profile_unsatisfied');
     if (profile.id !== 'local_only' || profile.egress !== 'none') throw new FabricPolicyError('egress_profile_unsatisfied');
     return Object.freeze({ id: profile.id, version: profile.version, egress: profile.egress });
 }
@@ -248,10 +234,6 @@ export function resolveFabricCapabilityWithHostResolution(policy: FabricExecutio
 }
 
 export function buildProvenanceRecord(resolution: FabricResolution, preprocessing: readonly string[]): FabricProvenanceRecord {
-    // Solo il vocabolario chiuso del contratto: la forma sintattica non basta
-    // a escludere contenuto clinico normalizzato (es. una diagnosi snake_case).
-    // Una SOLA copia dell'input: validare e materializzare la stessa copia,
-    // cosi' un iteratore stateful non puo' cambiare valori tra check e uso.
     if (!Array.isArray(preprocessing)) {
         throw new FabricPolicyError('provenance_label_invalid');
     }
