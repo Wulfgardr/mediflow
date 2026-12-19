@@ -128,21 +128,16 @@ function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
 }
 
-function parseRequiredString(value: unknown, field: string): WriteNormalizationResult<string> {
-    if (!isNonEmptyString(value)) {
-        return { ok: false, error: `Invalid ${field}` };
-    }
-
-    return { ok: true, values: value };
+function requiredValue<T>(value: T | null, field: string): WriteNormalizationResult<T> {
+    return value === null ? { ok: false, error: `Invalid ${field}` } : { ok: true, values: value };
 }
 
-function parseRequiredDate(value: unknown, field: string): WriteNormalizationResult<Date> {
-    const parsed = parseDate(value);
-    if (!parsed) {
-        return { ok: false, error: `Invalid ${field}` };
-    }
+function parseRequiredString(value: unknown, field: string) {
+    return requiredValue(isNonEmptyString(value) ? value : null, field);
+}
 
-    return { ok: true, values: parsed };
+function parseRequiredDate(value: unknown, field: string) {
+    return requiredValue(parseDate(value), field);
 }
 
 function parseDate(value: unknown): Date | null {
@@ -153,7 +148,7 @@ function parseDate(value: unknown): Date | null {
 }
 
 function parseString(value: unknown, field: string): WriteNormalizationResult<string> {
-    return typeof value === 'string' ? { ok: true, values: value } : { ok: false, error: `Invalid ${field}` };
+    return requiredValue(typeof value === 'string' ? value : null, field);
 }
 
 function parseNullableString(value: unknown, field: string): WriteNormalizationResult<string | null> {
