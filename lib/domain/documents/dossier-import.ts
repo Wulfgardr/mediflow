@@ -40,8 +40,6 @@ import { isRecord } from '../../is-record';
 export const DOSSIER_SCHEMA_VERSION = 'mediflow.document_dossier.v1' as const;
 export const DOSSIER_RECEIPT_SCHEMA_VERSION = 'mediflow.document_dossier_receipt.v1' as const;
 
-// Inventario delle fonti
-
 export type DossierSourceKind =
     | 'pdf' | 'image' | 'office' | 'text' | 'signed_p7m' | 'archive' | 'email' | 'empty' | 'unknown';
 
@@ -85,7 +83,7 @@ export function classifyDossierSource(input: { name: string; size: number; decla
     const declared = (input.declaredType ?? '').toLowerCase();
     const mediaType = MEDIA_TYPES[extension] ?? (declared || 'application/octet-stream');
     if (input.size === 0) return { kind: 'empty', mediaType, extractable: false, reason: 'File vuoto: nessun contenuto da conservare o leggere.' };
-    if (extension === 'p7m' || extension === 'p7s') {
+    if (['p7m', 'p7s'].includes(extension)) {
         return { kind: 'signed_p7m', mediaType: MEDIA_TYPES.p7m, extractable: false,
             reason: 'Busta firmata CAdES: l’originale si conserva, il contenuto non viene estratto né la firma verificata.' };
     }
@@ -111,8 +109,6 @@ export function classifyDossierSource(input: { name: string; size: number; decla
     if (TEXT_EXTENSIONS.has(extension) || declared.startsWith('text/')) return { kind: 'text', mediaType: MEDIA_TYPES[extension] ?? 'text/plain', extractable: true, reason: 'Testo' };
     return { kind: 'unknown', mediaType, extractable: false, reason: 'Formato non riconosciuto: si conserva l’originale senza estrazione.' };
 }
-
-// Estrazione: unità di testo senza troncamenti nascosti
 
 export type DossierExtractionFailureDetail =
     | 'unsupported_format' | 'image_or_scan' | 'malformed_document' | 'encrypted_document'
@@ -163,8 +159,6 @@ export function splitDossierUnits(text: string, pageCount: number | null): { uni
 }
 
 export function unitText(text: string, unit: DossierUnit): string { return text.slice(unit.start, unit.end); }
-
-// Identità: un codice fiscale valido non prova l'identità
 
 export type DossierProfessionalLabelScope =
     | 'same_line'
@@ -432,7 +426,6 @@ export function collectDossierPatientNames(text: string, includeInlineFields = f
         if (!match) continue;
         const head = match[1].replace(/[*_]/gu, ' ').split(/[,;(|]|\d/u)[0];
         const words: string[] = [];
-        // Un nome si scrive con l'iniziale maiuscola: «Paziente: vigile, collaborante» non è un nome.
         let clinical = false;
         for (const raw of head.match(/[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu) ?? []) {
             if (!/^\p{Lu}/u.test(raw)) break;
@@ -608,8 +601,6 @@ export function evaluateDossierGroupIdentity(
         message: 'Una scheda ha lo stesso codice fiscale. Il codice non prova l’identità: conferma il collegamento.' };
 }
 
-// Fatti candidati
-
 export type DossierFactKind =
     | 'diagnosis' | 'anamnesis' | 'exemption' | 'therapy' | 'observation' | 'service_prescription'
     | 'prosthetic' | 'reported_scale' | 'assessment' | 'imaging_report' | 'invalidity' | 'care_context' | 'document_entry';
@@ -656,7 +647,6 @@ export interface DossierFact {
 export function dossierServiceItems(items: string | undefined): string[] {
     return (items ?? '').split('\n').map(item => item.trim()).filter(Boolean);
 }
-
 
 /** Decisione del medico su una voce: se era del gesto unico, motivo e provenienza del gesto non valgono più. */
 export function decideByPhysician(fact: DossierFact, decision: DossierFactDecision): DossierFact {
@@ -716,7 +706,6 @@ function icdContextText(text: string, matches: readonly RegExpMatchArray[], sect
     return breaks.size ? text.replace(/[ \t]/gu, (space, offset: number) => breaks.has(offset) ? '\n' : space) : text;
 }
 
-
 /** Data del documento solo da etichetta esplicita nel testo o dal nome file (schema AAAA-MM-GG). */
 export function findExplicitDocumentDate(text: string, fileName: string): { date: string; source: 'text' | 'file_name' } | null {
     const value = firstExplicitDossierDate(text);
@@ -725,8 +714,6 @@ export function findExplicitDocumentDate(text: string, fileName: string): { date
     return hint ? { date: hint, source: 'file_name' } : null;
 }
 
-
-// La descrizione si ferma al codice successivo o a fine frase: AnyDoc può unire righe.
 const LAB_RANGE = /-?\d+(?:[.,]\d+)?\s*[-–]\s*-?\d+(?:[.,]\d+)?/gu;
 const LAB_ROW_BREAK = /-?\d+(?:[.,]\d+)?\s*[-–]\s*-?\d+(?:[.,]\d+)?(?:\s+(?:H|L|ALTO|BASSO|\*{1,2}|↑|↓))?\s(?=\p{Lu})/gu;
 
@@ -766,11 +753,7 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
     for (const unit of input.units) {
         const text = unitText(input.text, unit);
         const unitFactStart = facts.length;
-        // Marcatura markdown di AnyDoc (titoli, elenchi, citazioni) sostituita da spazi
-        // della stessa lunghezza: gli offset delle evidenze restano quelli del testo conservato.
         const unmarked = text.replace(/^([ \t]*)(#{1,6}|[-*+>])(?=[ \t])/gmu, (_match, lead: string, mark: string) => lead + ' '.repeat(mark.length));
-        // Righe di una tabella unite in un paragrafo dall'estrattore: solo se la riga contiene almeno due
-        // intervalli di riferimento, lo spazio dopo ciascun intervallo (ed eventuale segno H/L) diventa un a capo.
         const rebuilt = new Set<number>();
         const plain = unmarked.split('\n').map((line, index, all) => {
             if ((line.match(LAB_RANGE) ?? []).length < 2) return line;
@@ -781,7 +764,6 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
                 return `${match.slice(0, -1)}\n`;
             });
         }).join('\n');
-        // Laboratorio: parser esistente, riga per riga.
         const lines = plain.split('\n');
         const offsets: number[] = [];
         let cursor = 0;
@@ -790,7 +772,6 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
             const start = offsets[result.lineNumber - 1];
             const line = lines[result.lineNumber - 1];
             const end = start + line.replace(/\r$/u, '').length;
-            // Codice e unità solo da corrispondenza esatta col catalogo locale; altrimenti restano da inserire.
             const coded = reportedObservationCode(result.analyte, result.unit, result.value);
             const fromParagraph = rebuilt.has(start);
             const values: DossierFactValues = {
@@ -863,11 +844,9 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
             fact.negated ||= context.negated;
         }
     }
-    // Il documento intero come voce di diario: conserva tutto ciò che non è strutturabile.
     const entry = entryKindForClass(routed.classification);
     const fullText = input.text.trim();
     if (fullText) {
-        // Il testo resta uno solo, nell'artefatto: la voce lo rilegge e ne verifica lo sha256 all'applicazione.
         const values: DossierFactValues = { title: entry.title, date, text: '', textSource: 'document' };
         facts.push({ factId: dossierFactId(entry.kind, 0, 0, { title: entry.title }), kind: entry.kind, origin: 'parser:document',
             evidence: null, negated: false, values, decision: 'pending' });
@@ -875,8 +854,10 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
     return { facts: dedupeFactIds(facts), classification: routed.classification };
 }
 
+const SERVICE_CATEGORY = new Map<DocumentDecisionClassification, string>([['lab_prescription', 'lab'], ['imaging_prescription', 'imaging']]);
+
 function serviceCategory(classification: DocumentDecisionClassification): string {
-    return classification === 'lab_prescription' ? 'lab' : classification === 'imaging_prescription' ? 'imaging' : '';
+    return SERVICE_CATEGORY.get(classification) ?? '';
 }
 
 const capitalized = (value: string) => value ? value[0].toLocaleUpperCase('it-IT') + value.slice(1) : value;
@@ -947,7 +928,6 @@ function sectionCandidates(text: string, unit: number, date: string, classificat
         }
     }
     if (!sections.some((section) => section.kind === 'services') && reference && /prescription/u.test(classification)) {
-        // Ricetta riconosciuta senza elenco esplicito: la prestazione va completata dal medico.
         add('service_prescription', 'parser:section', reference, { serviceName: '', items: '', category: serviceCategory(classification), priority: priority?.value ?? '',
             requestReference: reference.value, clinicalQuestion: question ? content(question) : '', prescribedAt: date }, false);
     }
@@ -995,7 +975,6 @@ export function dossierResidualSegments(text: string, units: readonly DossierUni
     const residual: DossierResidualSegment[] = [];
     for (const unit of units) {
         const body = unitText(text, unit);
-        // Coperti: le evidenze delle proposte e le etichette di sezione già interpretate.
         const covered = [...facts.filter((fact) => fact.evidence?.unit === unit.index).map((fact) => [fact.evidence!.start, fact.evidence!.end] as const),
             ...segmentDossierSections(body, true).map((section) => [section.labelStart, section.start] as const)].sort((a, b) => a[0] - b[0]);
         let cursor = 0;
@@ -1024,8 +1003,6 @@ function dedupeFactIds(facts: DossierFact[]): DossierFact[] {
 export function createManualDossierFact(kind: DossierFactKind, values: DossierFactValues, nonce: string): DossierFact {
     return { factId: `m-${kind}-${nonce}`, kind, origin: 'manual', evidence: null, negated: false, values, decision: 'pending' };
 }
-
-// Validazione per l'applicazione: nessuna data o codice inventato
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 export function validIsoDate(value: string | undefined): value is string {
@@ -1095,8 +1072,6 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
     }
     return [...new Set(blockers)];
 }
-
-// Confronto con la scheda e con le altre fonti
 
 export interface DossierCurrentRecords {
     diagnoses: ReadonlyArray<{ code?: string; system?: string; description?: string; date?: string }>;
@@ -1282,8 +1257,6 @@ export function reconcileDossierFacts(
     return result;
 }
 
-// Record dossier nell'artefatto cifrato
-
 export type DossierAppliedOutcome = 'applied' | 'already_present' | 'conflict' | 'failed' | 'uncertain';
 
 export interface DossierAppliedEntry {
@@ -1431,11 +1404,10 @@ export class DossierArtifactConflictError extends Error {
     constructor() { super('Existing parse evidence artifact is not v1 and is left untouched.'); }
 }
 
-// Copertura: nessun claim su ciò che non è stato letto o deciso
-
 export type DossierGap =
     | 'not_preserved' | 'readback_mismatch' | 'not_extracted' | 'extraction_failed' | 'text_unverified'
     | 'facts_pending' | 'residual_pending' | 'apply_pending' | 'apply_uncertain' | 'apply_conflict' | 'apply_failed' | 'identity_conflict';
+const APPLY_GAPS = new Map<string | undefined, DossierGap>([['uncertain', 'apply_uncertain'], ['conflict', 'apply_conflict'], ['failed', 'apply_failed']]);
 
 export const DOSSIER_GAP_LABELS: Record<DossierGap, string> = {
     not_preserved: 'Originale non ancora riletto', readback_mismatch: 'Originale riletto diverso dalla fonte',
@@ -1452,7 +1424,6 @@ export function evaluateDossierCoverage(record: DossierRecord, textVerified: boo
     const gaps: DossierGap[] = [];
     if (['mixed', 'discordant', 'discordant_name'].includes(record.identity.status)) gaps.push('identity_conflict');
     if (record.preservation.state === 'pending_readback') gaps.push('not_preserved');
-    // Un'attestazione fatta su un'altra sorgente host non vale più.
     if (record.preservation.state === 'verified' && sourceRef !== undefined && !preservationIsCurrent(record, sourceRef)) gaps.push('not_preserved');
     if (record.preservation.state === 'mismatch') gaps.push('readback_mismatch');
     if (record.extraction.state === 'not_extracted') gaps.push('not_extracted');
@@ -1464,12 +1435,11 @@ export function evaluateDossierCoverage(record: DossierRecord, textVerified: boo
         if (record.pendingWrites?.some((claim) => claim.factId === fact.factId)) { gaps.push('apply_uncertain'); continue; }
         const last = latestAppliedOutcome(record, fact.factId);
         const outcome = last?.outcome;
-        // Una scrittura vale per la revisione con cui è avvenuta, non per contenuti decisi dopo.
-        if ((outcome === 'applied' || outcome === 'already_present') && last?.factFingerprint && last.factFingerprint !== dossierFactFingerprint(fact)) {
+        if (isWrittenOutcome(outcome) && last?.factFingerprint && last.factFingerprint !== dossierFactFingerprint(fact)) {
             gaps.push('apply_conflict'); continue;
         }
-        if (outcome === 'applied' || outcome === 'already_present') continue;
-        gaps.push(outcome === 'uncertain' ? 'apply_uncertain' : outcome === 'conflict' ? 'apply_conflict' : outcome === 'failed' ? 'apply_failed' : 'apply_pending');
+        if (isWrittenOutcome(outcome)) continue;
+        gaps.push(APPLY_GAPS.get(outcome) ?? 'apply_pending');
     }
     const unique = [...new Set(gaps)];
     return { complete: unique.length === 0, gaps: unique };
@@ -1479,7 +1449,8 @@ export function latestAppliedOutcome(record: DossierRecord, factId: string): Dos
     return record.applied.findLast(entry => entry.factId === factId);
 }
 
-// Ricevuta aggregata: conteggi, nessun nome, testo, codice o identificativo
+const WRITTEN_OUTCOMES = new Set<string | undefined>(['applied', 'already_present']);
+export const isWrittenOutcome = (outcome: string | undefined) => WRITTEN_OUTCOMES.has(outcome);
 
 export interface DossierReceipt {
     schemaVersion: typeof DOSSIER_RECEIPT_SCHEMA_VERSION;
@@ -1524,10 +1495,7 @@ export function buildDossierReceipt(
         notExtracted: entries.filter(({ record }) => record.extraction.state === 'not_extracted').length,
         complete: entries.filter(({ coverage }) => coverage.complete).length,
         factsAccepted: accepted.length,
-        factsApplied: accepted.filter(({ record, fact }) => {
-            const outcome = latestAppliedOutcome(record, fact.factId)?.outcome;
-            return outcome === 'applied' || outcome === 'already_present';
-        }).length,
+        factsApplied: accepted.filter(({ record, fact }) => isWrittenOutcome(latestAppliedOutcome(record, fact.factId)?.outcome)).length,
         gaps,
         measuredStoredBytes: { originals, originalsUnmeasured, artifacts, artifactsUnmeasured },
     };

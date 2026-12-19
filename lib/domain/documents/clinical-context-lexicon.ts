@@ -12,10 +12,11 @@ export function clinicalTokens(text: string): Array<{ text: string; start: numbe
     });
 }
 
+const EXPANDED_ABBREVIATIONS = new Map([['sosp', { next: /^\.[ \t]*dal\b/iu, word: 'sospesa' }], ['neg', { next: /^\.[ \t]*per\b/iu, word: 'negativa' }]]);
+
 function expandedAbbreviation(word: string, text: string, end: number): string | undefined {
-    if (word === 'sosp' && /^\.[ \t]*dal\b/iu.test(text.slice(end))) return 'sospesa';
-    if (word === 'neg' && /^\.[ \t]*per\b/iu.test(text.slice(end))) return 'negativa';
-    return undefined;
+    const expansion = EXPANDED_ABBREVIATIONS.get(word);
+    return expansion?.next.test(text.slice(end)) ? expansion.word : undefined;
 }
 
 function cueTokens(text: string) {
@@ -72,9 +73,10 @@ export const legacyPreparedNegation = new Set(lexicon.legacyPreparedNegation);
 export const legacyPreparedFamily = new RegExp(lexicon.legacyPreparedFamily, 'u');
 export const legacySectionFamily = new RegExp(String.raw`\b(?:${lexicon.legacySectionFamily})\b`, 'iu');
 export const legacySectionNegation = new RegExp(String.raw`\b(?:${lexicon.legacySectionNegation})\b`, 'iu');
-export const structuredContextApplies = (kind: string) =>
-    kind === 'therapy' || kind === 'diagnosis' || kind === 'observation' || kind === 'exemption';
-export const isHistoricalTherapy = (status: string | undefined) => status === 'suspended' || status === 'completed';
+const STRUCTURED_KINDS = new Set(['therapy', 'diagnosis', 'observation', 'exemption']);
+export const structuredContextApplies = (kind: string) => STRUCTURED_KINDS.has(kind);
+const HISTORICAL_STATUSES = new Set<string | undefined>(['suspended', 'completed']);
+export const isHistoricalTherapy = (status: string | undefined) => HISTORICAL_STATUSES.has(status);
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
 const markdownHeading = /^[ \t]*#{1,6}[ \t]+([\p{L}][\p{L}\p{M}\p{N} \t'’()/.-]*)[ \t]*\r?$/u;
@@ -209,6 +211,12 @@ function clinicalContext(kind: string, text: string, start: number, end: number,
         context.suspended ||= sentence.suspended || heading.suspended;
     }
     return context;
+}
+
+export function clinicalSentencesAround(text: string, start: number, end: number): string {
+    const around = [...sentenceSpans(text, start, end)].reduce((range, span) => ({ start: Math.min(range.start, span.start), end: Math.max(range.end, span.end) }), { start, end });
+    if (/^\n\p{Ll}/u.test(text.slice(around.end - 1, around.end + 1))) return clinicalSentencesAround(text, start, around.end + 1);
+    return text.slice(around.start, around.end);
 }
 
 export function clinicalSentence(text: string, start: number, end: number) {
