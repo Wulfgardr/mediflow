@@ -499,3 +499,17 @@ test('La diagnosi manuale mantiene il proprio ID alle modifiche successive e rif
     await session.submit(draft, memory.port, newId);
     assert.deepEqual(memory.patient.diagnoses, [{ ...manual, description: 'Modifica sintetica' }, linked]);
 });
+
+test('Togliere una diagnosi identificata conserva la provenienza delle altre', async () => {
+    const record = fixture();
+    const original = record.diagnoses?.at(0);
+    assert.ok(original);
+    const linked = { ...original, id: 'prima', sourceEntryId: 'visita' };
+    const seed = { ...record, checkups: [], diagnoses: [linked, { ...linked, id: 'seconda' }] };
+    const memory = store(seed);
+    const session = new PatientEditSession(seed);
+    const draft = { ...session.getDefaultValues(), checkups: [] };
+    draft.diagnoses.pop();
+    await session.submit(draft, memory.port, newId);
+    assert.deepEqual(memory.patient.diagnoses, [linked]);
+});
