@@ -5,12 +5,13 @@ import { projectQuadroMeasures } from '../../patient-quadro';
 
 import {
     BULK_NOTE, DOSSIER_PREPARED_SCHEMA, anchorPreparedQuote, parsePreparedExtraction, preparedBulkDecisions, preparedDossierFacts, preparedFactEligible, preparedPatientKey, verifyPreparedFields,
-    preparedTokens, recheckPreparedWrittenFields, type PreparedFactInput, type PreparedSource,
+    preparedTokens, dossierFieldRecheck, type PreparedFactInput, type PreparedSource,
 } from './dossier-prepared';
 import { loincLabTableCode, readLoincLabTable } from '../../../scripts/loinc-lab-table';
 import { extractDossierCandidates, splitDossierUnits, type DossierFact, type DossierFactAssessment, type DossierRecord } from './dossier-import';
 
 // Dati sintetici. CF con carattere di controllo valido calcolato per i test del dossier.
+const recheckPreparedWrittenFields = dossierFieldRecheck(new Set());
 const CF_A = 'RSSMRA80A01F205X';
 const SHA = 'a'.repeat(64);
 const now = new Date('2026-11-03T10:00:00.000Z');

@@ -16,7 +16,7 @@ import { cdaFactEvidenceSchema, cdaForDossier, cdaSupersedes, type DossierCda } 
 import { DOSSIER_ADMISSION_LABEL, dossierIdentityText, dossierSeparatedPageMatches, evaluateDossierAdmission, type DossierAdmission, type DossierSeparationReceipt } from './domain/documents/dossier-admission';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
-import { dossierServiceItemCategory, stableFactId, preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, recheckPreparedWrittenFields, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
+import { dossierServiceItemCategory, stableFactId, preparedBulkDecisions, preparedDossierFacts, preparedPatientKey, preparedPatientLabel, dossierFieldRecheck, type PreparedExtraction, type PreparedFactsInput, type PreparedPatient } from './domain/documents/dossier-prepared';
 import { sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './domain/documents/dossier-clinical-equality';
 import { UNREADABLE_LIST } from './encrypted-list';
 import { dossierReview, type DossierAcquisitionReceipt } from './domain/documents/dossier-acquisition';
@@ -830,6 +830,7 @@ const reviewed = (record: DossierRecord, fact: DossierFact) => record.reviewedTh
 
 function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | null, exemptionCodes: ReadonlySet<string>): DossierRecord {
     const units = record.extraction.state === 'extracted' ? record.extraction.units : [];
+    const check = dossierFieldRecheck(exemptionCodes);
     const facts = record.facts.map(fact => {
         const automatic = fact.decision === 'accepted' && fact.decidedBy === 'accept_verified';
         const unconfirmed = fact.kind === 'therapy' && (fact.decision !== 'accepted' || !reviewed(record, fact));
@@ -838,7 +839,7 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
         if (unconfirmed) fact = clearDraftStart(fact);
-        const checked = recheckPreparedWrittenFields(fact, text, units, record.documentDate?.value, exemptionCodes);
+        const checked = check(fact, text, units, record.documentDate?.value);
         return checked !== fact && automatic ? decideByPhysician(checked, 'pending') : checked;
     });
     return { ...record, facts };
@@ -1331,6 +1332,7 @@ export async function applyDossierDocument(
     guard();
     const verifiedText = (record: DossierRecord) => record.extraction.state === 'extracted'
         && textHash === record.extraction.text.sha256 ? documentText : null;
+    const check = dossierFieldRecheck(exemptionCodes);
     const referencesByRecord = new WeakMap<DossierRecord, ReturnType<typeof dossierCdaReferences>>();
     const canProcess = (record: DossierRecord, fact: DossierFact, purpose: 'inspect' | 'send') => {
         if (!eligible(record, fact, exemptionCodes, input.verifiedOnly)) return false;
@@ -1340,7 +1342,7 @@ export async function applyDossierDocument(
         referencesByRecord.set(record, references);
         return cdaFactIsSupported(fact, record.cda, text, units, references.sections, references.documentDate)
             && (fact.decidedBy !== 'accept_verified' || purpose === 'inspect' && record.pendingWrites?.some(claim => claim.factId === fact.factId)
-                || recheckPreparedWrittenFields(fact, text, units, record.documentDate?.value, exemptionCodes) === fact);
+                || check(fact, text, units, record.documentDate?.value) === fact);
     };
     const manualSection = async (fact: DossierFact) => {
         if (fact.origin !== 'parser:cda' || !fact.cdaEvidence || !ports.acquisition || ports.sessionSignal().aborted) return true;
