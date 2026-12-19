@@ -112,7 +112,7 @@ const attachmentSchema = z.object({
 
 function normalizeAttachment(value: unknown, index: number): DocumentSourceProvenanceAttachmentInput {
     const result = attachmentSchema.safeParse(value);
-    if (!result.success) throw new Error(`Input row ${index + 1} invalid at ${result.error.issues[0].path.join('.') || 'root'}.`);
+    if (!result.success) throw new Error(`Input row ${index + 1} invalid at ${result.error.issues[0]?.path.join('.') || 'root'}.`);
     return result.data;
 }
 

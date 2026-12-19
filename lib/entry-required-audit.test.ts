@@ -1,3 +1,4 @@
+import { isRecord } from './is-record.ts';
 import { auditInsertFaults } from './test-fixtures/audit-insert-faults';
 import { storedReadProofs } from './test-fixtures/read-proofs';
 import { decryptData, encryptData, generateMasterKey } from './security/security';
@@ -999,6 +1000,8 @@ for (const surface of ['web', 'network'] as const) {
         sql.prepare('UPDATE entries SET metadata=? WHERE id=?').run(SEALED_METADATA, ids.entryId);
         const response = await invoke(surface, 'PUT', ids, validBody(surface, 'PUT', ids));
         assert.equal(response.status, 200);
-        assert.equal((readBack(ids.patientId, ids.entryId).entry as Record<string, unknown>).metadata, SEALED_METADATA);
+        const { entry } = readBack(ids.patientId, ids.entryId);
+        assert.ok(isRecord(entry));
+        assert.equal(entry.metadata, SEALED_METADATA);
     });
 }

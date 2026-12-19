@@ -241,7 +241,7 @@ test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna a
     const snapshot = dossierSnapshot([fact('f', 'diagnosis', 'd', {}), fact('g', 'therapy', 'd', {}), fact('h', 'invalidity', 'i', {})])
         .replace('"reusedExisting":false', '"verifiedSourceRef":"originale"');
     const file = { ...attachment('a', 2, snapshot), currentness: { sourceRef, revision: 1, freshnessEpoch: 1 } };
-    const portal = { itemId: 'd', portale: 'FSE', consultazione: '2026-01-01', riferimento: 'sintetico' };
+    const portal = { itemId: 'd', portale: 'FSE', consultazione: '2026-01-01', riferimento: 'riferimento-privato' };
     const metadata = { assessment: { mode: 'per_atti', portals: [portal] }, visitItems: [{ id: 'd', kind: 'diagnosis', sourceEntryId: 'v' }] };
     const visit = entry('v', 'visit', 2, { metadata });
     const index = documentProvenance(P, [file, { ...file, id: 'b' }, { ...file, patientId: 'altro', id: 'c' }], [visit]);
@@ -253,11 +253,11 @@ test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna a
     assert.deepEqual(index.sources('exemption', 'd'), unknown);
     for (const invalid of [{ ...visit, deletedAt: day(4) }, { ...visit, patientId: 'altro' }, { ...visit, id: 'altra' },
         { ...visit, metadata: {} }, { ...visit, metadata: { ...metadata, assessment: { mode: 'errata' } } }]) {
-        assert.deepEqual(documentProvenance(P, [{ ...file, currentness: undefined }], [invalid]).sources('diagnosis', 'd'), unknown);
+        assert.deepEqual(documentProvenance(P, [{ ...file, currentness: { ...file.currentness, sourceRef: 'cambiata' } }], [invalid]).sources('diagnosis', 'd'), unknown);
     }
     const summary = projectPatientSummary(baseInput({ entries: [visit], patient: { id: P, diagnoses: [
         { id: 'd', sourceEntryId: 'v', description: 'Sintetica', code: '', system: '', date: null }] } }));
     const row = summary.sections.flatMap(s => s.rows).find(r => r.kind === 'problem');
     assert.ok(row?.sources.some(s => s.kind === 'record' && s.assessmentLabel === 'Valutazione per atti · FSE'));
-    assert.ok(!JSON.stringify(summary).includes(portal.riferimento + '"}'));
+    assert.ok(!JSON.stringify(summary).includes(portal.riferimento));
 });
