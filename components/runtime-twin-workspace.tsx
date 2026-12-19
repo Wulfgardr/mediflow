@@ -181,11 +181,10 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const [railOpen, setRailOpen] = useState(true);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const currentInMore = currentDestinationHref !== null && !destinations.slice(0, 3).some(({ href }) => href === currentDestinationHref);
+  const exitAttempt = useRef<{ approved: HTMLAnchorElement | null; asking: boolean }>({ approved: null, asking: false });
   useEffect(() => {
     if (!enabled || !pendingForms) return;
-    let approved: HTMLAnchorElement | null = null;
-    let asking = false;
-    let live = true;
+    const exit = exitAttempt.current;
     const leave = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     const history = pendingVoice && 'navigation' in window && window.navigation instanceof EventTarget ? window.navigation : null;
     const traverse = (event: Event) => {
@@ -196,31 +195,32 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     const navigate = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (!anchor || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
-      if (approved === anchor) { approved = null; return; }
+      if (exit.approved === anchor) { exit.approved = null; return; }
       const destination = new URL(anchor.href, window.location.href);
       const current = new URL(window.location.href);
       if (destination.origin !== current.origin || (destination.pathname === current.pathname && destination.search === current.search && !anchor.hasAttribute('data-closes-form'))) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      if (asking) return;
-      asking = true;
+      if (exit.asking) return;
+      exit.asking = true;
+      const originHref = window.location.href;
+      const stillHere = () => anchor.isConnected && window.location.href === originHref;
       void confirm(pendingVoice
         ? { title: 'Scartare la registrazione?', message: 'Se esci, perderai la trascrizione e le modifiche non salvate.', confirmLabel: 'Scarta ed esci', cancelLabel: 'Resta', tone: 'danger' }
         : { title: 'Lasciare la compilazione?', message: 'È aperta una compilazione. Le modifiche non salvate andranno perse.', confirmLabel: 'Esci senza salvare', cancelLabel: 'Continua la compilazione', tone: 'danger' }).then(async result => {
         try {
-          if (live && result.confirmed && anchor.isConnected) {
+          if (result.confirmed && stillHere()) {
             await discardPendingForms();
-            if (live && anchor.isConnected) { approved = anchor; anchor.click(); approved = null; }
+            if (stillHere()) { exit.approved = anchor; anchor.click(); exit.approved = null; }
           }
         } catch {
           showToast({ tone: 'error', title: 'Bozza non eliminata. La compilazione resta aperta.' });
-        } finally { asking = false; }
+        } finally { exit.asking = false; }
       });
     };
     document.addEventListener('click', navigate, true);
     window.addEventListener('beforeunload', leave);
     history?.addEventListener('navigate', traverse);
     return () => {
-      live = false;
       document.removeEventListener('click', navigate, true);
       window.removeEventListener('beforeunload', leave);
       history?.removeEventListener('navigate', traverse);

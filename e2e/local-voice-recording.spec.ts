@@ -510,6 +510,15 @@ test('«Scarta ed esci» con allegato e testo scritto: se lo scarto della voce f
     await expect(page.getByRole('navigation', { name: 'Cartelle aperte' }).getByLabel('Bozza conservata')).toBeVisible();
     expect(await storedDrafts()).toBe(1);
     await capture(info, page, '18-scarto-voce-fallito-bozza-conservata.png');
+
+    await page.unroute('**/api/local-voice/**');
+    await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Scartare la registrazione?' }).getByRole('button', { name: 'Scarta ed esci', exact: true }).click();
+    await expect(recorder).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Registra la visita' })).toBeVisible();
+    await expect.poll(() => service().state.session).toBeNull();
+    await expect.poll(storedDrafts).toBe(0);
+    await expect(page.getByRole('navigation', { name: 'Cartelle aperte' }).getByLabel('Bozza conservata')).toHaveCount(0);
 });
 
 test('lascio la nuova voce mentre il microfono si apre: nessun microfono resta aperto e nessuna sessione nasce', async ({ page }, info) => {
