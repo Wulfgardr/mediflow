@@ -624,7 +624,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
             const around = clinicalSentencesAround(body, start, end);
             const writtenDates = writtenIsoDates(around);
             const unwrittenDates = Object.entries(item.values)
-                .filter(([field, value]) => DATE_FIELDS.has(field) && [values[field], values.proposedStartDate].includes(value) && value !== date && !writtenDates.has(value));
+                .filter(([field, value]) => DATE_FIELDS.has(field) && values[field] === value && value !== date && !writtenDates.has(value));
             if (unwrittenDates.length && VERIFIED_CHECKS.has(check)) {
                 check = 'value_missing';
                 factNotes.push(`Data proposta, non scritta nel passo: ${unwrittenDates.map(([, value]) => value).join(', ')}.`);
