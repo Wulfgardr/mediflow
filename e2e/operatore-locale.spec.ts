@@ -133,6 +133,20 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         expect(JSON.parse(again.stdout)).toMatchObject({ schedeCreate: 0, originaliSalvati: 0, fattiScritti: 0 });
         expect((await rows(page, 'patients')).length).toBe(patients.length);
 
+        const guasto = path.join(root, 'guasto.mjs');
+        writeFileSync(guasto, `const original = globalThis.fetch;
+            let letture = 0;
+            globalThis.fetch = async (url, init) => {
+                if (url.pathname === '/api/documents/dossier-acquisition' && JSON.parse(init.body).action === 'load'
+                    && ++letture === 2) return new Response(null, { status: 503 });
+                return original(url, init);
+            };`);
+        const ricevutaParziale = path.join(root, 'ricevutaParziale.json');
+        const interrotto = await operatore(isolatedRuntime.url, stato, ['dossier', '--lotto', '--applica-verificate',
+            '--cartella', inbox, '--estrazione', estrazione, '--ricevuta', ricevutaParziale], credenziali, ['--import', guasto]);
+        expect(interrotto.code, interrotto.stderr).toBe(5);
+        expect(JSON.parse(readFileSync(ricevutaParziale, 'utf8')).esiti).toMatchObject([{ scheda: 'incerta' }, { scheda: 'esistente' }]);
+
         const id = String(created(P)!.id);
         await openUnlockedDocument(page, '/patients/import/dossier', PIN);
         const panel = page.getByTestId('dossier-import');

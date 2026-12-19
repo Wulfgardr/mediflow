@@ -196,40 +196,40 @@ export async function importaDossier(opzioni: OpzioniDossier) {
         if (identita.status !== 'matched') { esiti.push({ ...base, scheda: 'da confermare', motivo: identita.message }); continue; }
         if (!opzioni.applica) { esiti.push({ ...base, scheda }); continue; }
         avanzamento(`Originali della scheda …${base.cf4}`);
-        const prima = await documenti(ports, patientId, impronte, signal);
-        let acquisiti;
-        try { acquisiti = await acquireDossierGroup(ports, { group: gruppo, patientId, confirmed: true, signal, isCurrent }); }
-        catch (error) {
-            esiti.push({ ...base, scheda: error instanceof DossierIdentityBlocked ? 'bloccata' : 'incerta', motivo: error instanceof DossierIdentityBlocked ? error.message : 'Acquisizione interrotta.' });
-            continue;
+        try {
+            const prima = await documenti(ports, patientId, impronte, signal);
+            const acquisiti = await acquireDossierGroup(ports, { group: gruppo, patientId, confirmed: true, signal, isCurrent });
+            const digests = new Map(gruppo.sources.map(fonte => [fonte.key, fonte.sha256]));
+            const attachmentSources = new Map<string, string>();
+            for (const esito of acquisiti) {
+                const digest = digests.get(esito.key);
+                if (digest && (esito.status === 'stored' || esito.status === 'reused') && esito.verified) attachmentSources.set(esito.attachmentId, digest);
+            }
+            const applicati = opzioni.verificate ? await acceptVerifiedAndApply(ports, { patientId, signal, isCurrent, attachmentSources }) : null;
+            const fonti = await documenti(ports, patientId, impronte, signal);
+            let incerto = Boolean(applicati?.skipped || applicati?.applied.some(r => r.partial || r.stopped));
+            for (const [i, fonte] of fonti.entries()) {
+                const scritti = applicati?.applied.filter(r => attachmentSources.get(r.attachmentId) === fonte.sha256)
+                    .reduce((n, r) => n + r.outcomes.filter(v => v.outcome === 'applied').length, 0) ?? 0;
+                fonte.fattiScritti = scritti + Math.max(0, (fonte.esiti.acquired ?? 0) - (prima[i]?.esiti.acquired ?? 0));
+                if (!fonte.originale_verificato || fonte.motivi.some(m => ['apply_uncertain', 'write_failed', 'comparison_changed',
+                    'comparison_unreadable', 'session_changed', 'source_changed'].includes(m))) incerto = true;
+            }
+            if (acquisiti.some(r => 'acquisition' in r && r.acquisition?.revision === 0)) incerto = true;
+            esiti.push({
+                ...base, scheda, fonti, incerto,
+                originaliSalvati: acquisiti.filter(item => item.status === 'stored').length,
+                originaliGiaPresenti: acquisiti.filter(item => item.status === 'reused'
+                    || item.status === 'skipped' && item.reason === 'already_imported').length,
+                originaliSaltati: acquisiti.filter(item => item.status === 'skipped' && item.reason !== 'already_imported').length,
+                originaliFalliti: acquisiti.filter(item => item.status === 'failed').length,
+                fattiScritti: fonti.reduce((n, fonte) => n + fonte.fattiScritti, 0),
+                vociDaDecidere: fonti.reduce((n, fonte) => n + (fonte.esiti.pending ?? 0), 0),
+            });
+        } catch (error) {
+            esiti.push(error instanceof DossierIdentityBlocked ? { ...base, scheda: 'bloccata', motivo: error.message }
+                : { ...base, scheda: 'incerta', motivo: 'Acquisizione interrotta. Rileggi le fonti prima di ripetere.' });
         }
-        const digests = new Map(gruppo.sources.map(fonte => [fonte.key, fonte.sha256]));
-        const attachmentSources = new Map<string, string>();
-        for (const esito of acquisiti) {
-            const digest = digests.get(esito.key);
-            if (digest && (esito.status === 'stored' || esito.status === 'reused') && esito.verified) attachmentSources.set(esito.attachmentId, digest);
-        }
-        const applicati = opzioni.verificate ? await acceptVerifiedAndApply(ports, { patientId, signal, isCurrent, attachmentSources }) : null;
-        const fonti = await documenti(ports, patientId, impronte, signal);
-        let incerto = Boolean(applicati?.skipped || applicati?.applied.some(r => r.partial || r.stopped));
-        for (const [i, fonte] of fonti.entries()) {
-            const scritti = applicati?.applied.filter(r => attachmentSources.get(r.attachmentId) === fonte.sha256)
-                .reduce((n, r) => n + r.outcomes.filter(v => v.outcome === 'applied').length, 0) ?? 0;
-            fonte.fattiScritti = scritti + Math.max(0, (fonte.esiti.acquired ?? 0) - (prima[i]?.esiti.acquired ?? 0));
-            if (!fonte.originale_verificato || fonte.motivi.some(m => ['apply_uncertain', 'write_failed', 'comparison_changed',
-                'comparison_unreadable', 'session_changed', 'source_changed'].includes(m))) incerto = true;
-        }
-        if (acquisiti.some(r => 'acquisition' in r && r.acquisition?.revision === 0)) incerto = true;
-        esiti.push({
-            ...base, scheda, fonti, incerto,
-            originaliSalvati: acquisiti.filter(item => item.status === 'stored').length,
-            originaliGiaPresenti: acquisiti.filter(item => item.status === 'reused'
-                || item.status === 'skipped' && item.reason === 'already_imported').length,
-            originaliSaltati: acquisiti.filter(item => item.status === 'skipped' && item.reason !== 'already_imported').length,
-            originaliFalliti: acquisiti.filter(item => item.status === 'failed').length,
-            fattiScritti: fonti.reduce((n, fonte) => n + fonte.fattiScritti, 0),
-            vociDaDecidere: fonti.reduce((n, fonte) => n + (fonte.esiti.pending ?? 0), 0),
-        });
     }
     const conta = (filtro: (esito: EsitoScheda) => boolean) => esiti.filter(filtro).length;
     return {
