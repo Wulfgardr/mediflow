@@ -240,6 +240,8 @@ struct PairedPatientsWorklistView: View {
                     ToolbarItem(placement: worklistToolsPlacement) {
                         Menu {
                             mobileVisitAction
+                            Divider()
+                            refreshAction
                             if dynamicTypeSize.isAccessibilitySize {
                                 Divider()
                                 patientViewModePicker
@@ -269,6 +271,14 @@ struct PairedPatientsWorklistView: View {
 
     private var usesToolbarVisitAction: Bool {
         dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+    }
+
+    private var refreshAction: some View {
+        Button("Aggiorna elenco", systemImage: "arrow.clockwise") {
+            Task { await model.refreshPatientData() }
+        }
+        .disabled(!model.canRequestPatientDataRefresh)
+        .accessibilityIdentifier("patient-worklist-refresh")
     }
 
     private var mobileVisitAction: some View {
@@ -313,6 +323,8 @@ struct PairedPatientsWorklistView: View {
                         patientViewModePicker
                         Menu {
                             mobileVisitAction
+                            Divider()
+                            refreshAction
                             csvImportAction
                         } label: {
                             Image(systemName: "line.3.horizontal.decrease")
@@ -1249,4 +1261,10 @@ struct PairedPatientCreateView: View {
         #endif
     }
 
+}
+
+extension PairedPatientsWorkspaceModel {
+    var canRequestPatientDataRefresh: Bool {
+        navigationAvailability == .ready && !isRefreshingPatientData && !isDiaryComposerOpen
+    }
 }

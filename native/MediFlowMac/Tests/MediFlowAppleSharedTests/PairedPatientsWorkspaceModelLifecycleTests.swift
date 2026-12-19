@@ -1517,28 +1517,26 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         XCTAssertFalse(finished.0); XCTAssertTrue(finished.1)
     }
 
-    func testRevisionSupersededBySelectionLeavesFingerprintRetryable() async {
+    func testDataRevisionSupersededBySelectionLeavesSignalRetryable() async {
         let oldA = detail(id: "a", archived: false, version: 1)
-        let newA = detail(id: "a", archived: false, version: 2)
-        let b = detail(id: "b", archived: false, version: 1)
-        let gate = LifecycleLoadGate(["revision:2"])
+        let gate = LifecycleLoadGate(["data:a:2"])
         let source = LifecycleMockDataSource(
             summaries: [summary(id: "a", archived: false, version: 2), summary(id: "b", archived: false, version: 1)],
-            details: ["a": newA, "b": b], loadGate: gate,
-            revisions: [revision("stable"), revision("changed"), revision("changed")])
+            details: ["a": detail(id: "a", archived: false, version: 2), "b": detail(id: "b", archived: false, version: 1)],
+            loadGate: gate, dataRevisions: ["a": ["r1", "r2"], "list": ["l1", "l1"], "b": ["r3"]])
         let model = await makeModel(source: source)
         await model.configurePairedOnlineForTests(
             patients: [summary(id: "a", archived: false, version: 1), summary(id: "b", archived: false, version: 1)],
             selectedPatient: oldA)
         await model.checkNetworkRevisionOnForeground()
         let stale = Task { await model.checkNetworkRevisionOnForeground() }
-        await gate.wait(for: "revision:2"); await model.loadPatient(summary(id: "b", archived: false, version: 1))
-        await gate.release("revision:2"); await stale.value
-        var state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.id, model.statusMessage) }
-        XCTAssertEqual(state.0, 1); XCTAssertEqual(state.1, "b"); XCTAssertEqual(state.2, "Dettaglio Rossi aperto.")
-        await model.checkNetworkRevisionOnForeground()
-        state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.id, model.statusMessage) }
-        XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, "b"); XCTAssertEqual(state.2, "Computer aggiornato, dati ricaricati.")
+        await gate.wait(for: "data:a:2"); await model.loadPatient(summary(id: "b", archived: false, version: 1))
+        await gate.release("data:a:2"); let shown = await stale.value
+        let state = await MainActor.run { (model.selectedPatient?.id, model.statusMessage, model.isWorking) }
+        XCTAssertTrue(shown)
+        XCTAssertEqual(state.0, "b"); XCTAssertEqual(state.1, "Dettaglio Rossi aperto."); XCTAssertFalse(state.2)
+        let lists = await source.listFetchCount
+        XCTAssertEqual(lists, 1)
     }
 
     func testForegroundRevisionDoesNotSupersedeActivePatientLoad() async {
@@ -1555,25 +1553,211 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         XCTAssertEqual(state.0, "b"); XCTAssertEqual(state.1, "b"); XCTAssertFalse(state.2)
     }
 
-    func testRevisionPublishesListWorkspaceAndStatusAtomically() async {
+    func testDataRefreshPublishesAtomicallyWithoutFlashingWorkOrMovingSection() async {
         let oldA = detail(id: "a", archived: false, version: 1)
-        let gate = LifecycleLoadGate(["prosthetic:a"])
+        let gate = LifecycleLoadGate(["data-list"])
         let source = LifecycleMockDataSource(
             summaries: [summary(id: "a", archived: false, version: 2)],
             details: ["a": detail(id: "a", archived: false, version: 2)], loadGate: gate,
-            revisions: [revision("stable"), revision("changed")])
+            dataRevisions: ["a": ["r1"], "list": ["l1"]])
         let model = await makeModel(source: source)
         await model.configurePairedOnlineForTests(
             patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: oldA)
-        await model.checkNetworkRevisionOnForeground()
+        await MainActor.run { model.activePatientSection = .therapies }
         let refresh = Task { await model.checkNetworkRevisionOnForeground() }
-        await gate.wait(for: "prosthetic:a")
-        var state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.version, model.statusMessage, model.isWorking) }
-        XCTAssertEqual(state.0, 1); XCTAssertEqual(state.1, 1); XCTAssertNil(state.2); XCTAssertTrue(state.3)
-        await gate.release("prosthetic:a"); await refresh.value
-        state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.version, model.statusMessage, model.isWorking) }
-        XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, 2)
-        XCTAssertEqual(state.2, "Computer aggiornato, dati ricaricati."); XCTAssertFalse(state.3)
+        await gate.wait(for: "data-list")
+        var state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.version, model.isWorking) }
+        XCTAssertEqual(state.0, 1); XCTAssertEqual(state.1, 1); XCTAssertFalse(state.2)
+        await gate.release("data-list"); await refresh.value
+        state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.version, model.isWorking) }
+        XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, 2); XCTAssertFalse(state.2)
+        let section = await MainActor.run { (model.activePatientSection, model.statusMessage) }
+        XCTAssertEqual(section.0, .therapies); XCTAssertEqual(section.1, "Dati aggiornati dal computer.")
+        await model.checkNetworkRevisionOnForeground()
+        let lists = await source.listFetchCount
+        XCTAssertEqual(lists, 1)
+    }
+
+    func testUnchangedDataSignalNeverReloadsTheList() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 1)], dataRevisions: ["list": ["l1"]])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)])
+        await model.checkNetworkRevisionOnForeground()
+        await model.checkNetworkRevisionOnForeground()
+        await model.checkNetworkRevisionOnForeground()
+        let counts = await (source.listFetchCount, source.dataRevisionCalls.count)
+        XCTAssertEqual(counts.0, 1); XCTAssertEqual(counts.1, 3)
+    }
+
+    func testOldServerForegroundReadsOnceAndAutomaticObservationStopsRequesting() async {
+        let source = LifecycleMockDataSource(summaries: [summary(id: "a", archived: false, version: 2)])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)])
+        await MainActor.run { model.patientDataPollInterval = 0.01 }
+        await model.checkNetworkRevisionOnForeground()
+        var version = await MainActor.run { model.patients.first?.version }
+        XCTAssertEqual(version, 2)
+        let observer = Task { await model.observePatientData() }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        observer.cancel(); await observer.value
+        let counts = await (source.listFetchCount, source.dataRevisionCalls.count)
+        XCTAssertEqual(counts.0, 1); XCTAssertEqual(counts.1, 1)
+        await model.checkNetworkRevisionOnForeground()
+        version = await MainActor.run { model.patients.first?.version }
+        let afterForeground = await (source.listFetchCount, source.dataRevisionCalls.count)
+        XCTAssertEqual(version, 2); XCTAssertEqual(afterForeground.0, 2); XCTAssertEqual(afterForeground.1, 1)
+    }
+
+    func testDataRefreshNeverOverwritesADraftStartedDuringTheRead() async {
+        let oldA = detail(id: "a", archived: false, version: 1)
+        let gate = LifecycleLoadGate(["data-list"])
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)],
+            details: ["a": detail(id: "a", archived: false, version: 2)], loadGate: gate,
+            dataRevisions: ["a": ["r2"], "list": ["l2"]])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(
+            patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: oldA)
+        let refresh = Task { await model.refreshPatientData() }
+        await gate.wait(for: "data-list")
+        await MainActor.run { model.newCheckupTitle = "Bozza sintetica" }
+        await gate.release("data-list"); await refresh.value
+        let state = await MainActor.run { (model.patients.first?.version, model.selectedPatient?.version, model.newCheckupTitle) }
+        XCTAssertEqual(state.0, 1); XCTAssertEqual(state.1, 1); XCTAssertEqual(state.2, "Bozza sintetica")
+        await model.refreshPatientData()
+        let blocked = await MainActor.run { (model.statusMessage, model.patients.first?.version) }
+        XCTAssertEqual(blocked.0, "Salva o chiudi la modifica in corso, poi aggiorna."); XCTAssertEqual(blocked.1, 1)
+    }
+
+    func testRevokedScopeOnAutomaticCheckClearsTheChart() async {
+        let a = detail(id: "a", archived: false, version: 1)
+        let source = LifecycleMockDataSource(details: ["a": a], dataRevisionError: .httpStatus(403, "Synthetic revoked"))
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a)
+        let shown = await model.checkNetworkRevisionOnForeground()
+        let state = await MainActor.run { (model.patients.isEmpty, model.selectedPatient, model.statusMessage) }
+        XCTAssertTrue(shown); XCTAssertTrue(state.0); XCTAssertNil(state.1)
+        XCTAssertEqual(state.2, "Operazione non autorizzata nello scope paired corrente.")
+    }
+
+    func testDiaryDraftSurvivesAValidReturnAndTheRefreshResumesAfterIt() async {
+        let a = detail(id: "a", archived: false, version: 1)
+        let blockID = UUID()
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)],
+            details: ["a": detail(id: "a", archived: false, version: 2)],
+            dataRevisions: ["a": ["r1"], "list": ["l1"]])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a)
+        await MainActor.run {
+            model.patientDataPollInterval = 0.01
+            model.isDiaryComposerOpen = true
+            model.newEntryTitle = "Titolo sintetico"
+            model.newEntryEditorDocument = ClinicalRichTextEditorDocument(blocks: [ClinicalRichTextEditorBlock(
+                id: blockID, kind: .paragraph, span: ClinicalRichTextTextRun(text: "Testo sintetico"))])
+        }
+        let shown = await model.checkNetworkRevisionOnForeground()
+        let observer = Task { await model.observePatientData() }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        let draft = await MainActor.run {
+            (model.selectedPatient?.version, model.newEntryTitle, model.isDiaryComposerOpen,
+             model.newEntryEditorDocument.blocks == [ClinicalRichTextEditorBlock(
+                id: blockID, kind: .paragraph, span: ClinicalRichTextTextRun(text: "Testo sintetico"))])
+        }
+        let duringDraft = await (source.listFetchCount, source.dataRevisionCalls)
+        XCTAssertTrue(shown); XCTAssertEqual(draft.0, 1); XCTAssertEqual(draft.1, "Titolo sintetico")
+        XCTAssertTrue(draft.2); XCTAssertTrue(draft.3); XCTAssertEqual(duringDraft.0, 0); XCTAssertEqual(duringDraft.1, [nil])
+        await MainActor.run {
+            model.isDiaryComposerOpen = false
+            model.newEntryTitle = ""
+            model.newEntryEditorDocument = ClinicalRichTextEditorDocument()
+        }
+        var version = draft.0
+        for _ in 0..<300 where version != 2 {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+            version = await MainActor.run { model.selectedPatient?.version }
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        observer.cancel(); await observer.value
+        let lists = await source.listFetchCount
+        XCTAssertEqual(version, 2); XCTAssertEqual(lists, 1)
+    }
+
+    func testForegroundVerifiesTheSessionWhileAnEarlierReadIsInFlight() async {
+        let a = detail(id: "a", archived: false, version: 1)
+        let gate = LifecycleLoadGate(["data-list"])
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)],
+            details: ["a": detail(id: "a", archived: false, version: 2)], loadGate: gate,
+            dataRevisions: ["a": ["r1"], "list": ["l1"]])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a)
+        let manual = Task { await model.refreshPatientData() }
+        await gate.wait(for: "data-list")
+        let shown = await model.checkNetworkRevisionOnForeground()
+        let calls = await source.dataRevisionCalls
+        XCTAssertTrue(shown); XCTAssertEqual(calls, ["a", nil, nil])
+        await gate.release("data-list"); await manual.value
+        let version = await MainActor.run { model.selectedPatient?.version }
+        XCTAssertEqual(version, 2)
+    }
+
+    func testForegroundRevocationClosesAnOpenDiaryDraftWithoutKeepingItsText() async {
+        let a = detail(id: "a", archived: false, version: 1)
+        let source = LifecycleMockDataSource(details: ["a": a], dataRevisionError: .httpStatus(401, "Synthetic expired"))
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a)
+        await MainActor.run { model.isDiaryComposerOpen = true; model.newEntryTitle = "Titolo sintetico" }
+        let shown = await model.checkNetworkRevisionOnForeground()
+        let state = await MainActor.run {
+            (model.connectionState, model.selectedPatient, model.patients.isEmpty, model.newEntryTitle, model.isDiaryComposerOpen)
+        }
+        XCTAssertTrue(shown); XCTAssertEqual(state.0, .sessionExpired); XCTAssertNil(state.1); XCTAssertTrue(state.2)
+        XCTAssertEqual(state.3, ""); XCTAssertFalse(state.4)
+    }
+
+    func testForegroundReportsUncertaintyOnlyForAnOnlinePairedSession() async {
+        let a = detail(id: "a", archived: false, version: 1)
+        let source = LifecycleMockDataSource(details: ["a": a], dataRevisionError: .transport(.unreachable))
+        let model = await makeModel(source: source)
+        let unpaired = await model.checkNetworkRevisionOnForeground()
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a)
+        let offline = await model.checkNetworkRevisionOnForeground()
+        await MainActor.run { model.newEntryTitle = "Titolo sintetico" }
+        let offlineWithDraft = await model.checkNetworkRevisionOnForeground()
+        let state = await MainActor.run { (model.connectionState, model.selectedPatient?.id, model.newEntryTitle) }
+        XCTAssertTrue(unpaired); XCTAssertFalse(offline); XCTAssertFalse(offlineWithDraft)
+        XCTAssertEqual(state.0, .pairedOnline); XCTAssertEqual(state.1, "a"); XCTAssertEqual(state.2, "Titolo sintetico")
+    }
+
+    func testTrashListKeepsTheDataRefreshRunningAfterLeavingTheFilter() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2), summary(id: "d", archived: false, version: 1, deleted: true)],
+            dataRevisions: ["list": ["l1", "l2"]])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests()
+        await model.loadPatientTrash()
+        let first = await model.checkNetworkRevisionOnForeground()
+        let second = await model.checkNetworkRevisionOnForeground()
+        let state = await MainActor.run { (model.patients.map(\.id).sorted(), model.statusMessage) }
+        let calls = await source.dataRevisionCalls
+        XCTAssertTrue(first); XCTAssertTrue(second); XCTAssertEqual(calls, [nil, nil])
+        XCTAssertEqual(state.0, ["a", "d"]); XCTAssertEqual(state.1, "Dati aggiornati dal computer.")
+    }
+
+    func testVisibleAttachmentsRefreshTogetherWithTheChart() async {
+        let a = detail(id: "a", archived: false, version: 1)
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)],
+            details: ["a": detail(id: "a", archived: false, version: 2)],
+            attachmentRows: [attachment("nuovo")], dataRevisions: ["a": ["r1"], "list": ["l1"]])
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(
+            patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a, attachments: [attachment("vecchio")])
+        let shown = await model.checkNetworkRevisionOnForeground()
+        let state = await MainActor.run { (model.selectedPatient?.version, model.attachments.map(\.id), model.attachmentsPatientId) }
+        XCTAssertTrue(shown); XCTAssertEqual(state.0, 2); XCTAssertEqual(state.1, ["nuovo"]); XCTAssertEqual(state.2, "a")
     }
 
     func testReloadSupersededBySelectionCannotOverwriteNewerConflictState() async {
@@ -2014,8 +2198,10 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         )
     }
 
-    private func revision(_ fingerprint: String) -> NetworkRevisionSummary {
-        NetworkRevisionSummary(revision: fingerprint, sourceFingerprint: "src", fingerprint: fingerprint)
+    private func attachment(_ id: String) -> HomeBaseAttachmentSummary {
+        HomeBaseAttachmentSummary(id: id, patientId: "a", name: "Documento sintetico", type: "text/plain", size: 12,
+            path: "synthetic", summarySnapshot: nil, parseEvidenceArtifactSnapshot: nil, ocrQueueState: nil,
+            ocrQueueReason: nil, ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: nil)
     }
 }
 
@@ -2077,9 +2263,12 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
     private let loadGate: LifecycleLoadGate?
     private let entriesByPatient: [String: [HomeBaseEntrySummary]]
     private let entryErrorsByPatient: [String: HomeBaseClientError]
-    private let revisions: [NetworkRevisionSummary]
     private var patientFetchCount = 0
-    private var revisionFetchCount = 0
+    private let attachmentRows: [HomeBaseAttachmentSummary]
+    private var dataRevisions: [String: [String?]]
+    private let dataRevisionError: HomeBaseClientError?
+    private(set) var dataRevisionCalls: [String?] = []
+    private(set) var listFetchCount = 0
     private let loginResults: [HomeBaseLoginResult]
     private let pinChangeError: HomeBaseClientError?
     private let pinChangeCancelled: Bool
@@ -2126,10 +2315,12 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         loadGate: LifecycleLoadGate? = nil,
         entriesByPatient: [String: [HomeBaseEntrySummary]] = [:],
         entryErrorsByPatient: [String: HomeBaseClientError] = [:],
-        revisions: [NetworkRevisionSummary] = [
-            NetworkRevisionSummary(revision: "1", sourceFingerprint: "src", fingerprint: "stable")
-        ]
+        attachmentRows: [HomeBaseAttachmentSummary] = [],
+        dataRevisions: [String: [String?]] = [:],
+        dataRevisionError: HomeBaseClientError? = nil
     ) {
+        self.dataRevisions = dataRevisions
+        self.dataRevisionError = dataRevisionError
         self.summaries = summaries
         self.details = details
         self.loginResults = loginResults.isEmpty ? [loginResult] : loginResults
@@ -2143,7 +2334,7 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         self.loadGate = loadGate
         self.entriesByPatient = entriesByPatient
         self.entryErrorsByPatient = entryErrorsByPatient
-        self.revisions = revisions
+        self.attachmentRows = attachmentRows
         if summaries.isEmpty {
             self.summaries = details.values.map {
                 HomeBasePatientSummary(
@@ -2242,6 +2433,8 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
             throw HomeBaseClientError.httpStatus(denial.status, "Synthetic denied scope")
         }
         includeDiagnosesRequests.append(includeDiagnoses)
+        listFetchCount += 1
+        await loadGate?.pause("data-list")
         await loadGate?.pause("create-list")
         if let createListError { throw createListError }
         return try await fetchPatients(
@@ -2504,7 +2697,7 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         patientId: String,
         credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?
     ) async throws -> [HomeBaseAttachmentSummary] {
-        []
+        attachmentRows
     }
 
     func fetchAttachment(
@@ -2767,15 +2960,26 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         )
     }
 
+    func fetchPatientDataRevision(
+        patientId: String?, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?
+    ) async throws -> String? {
+        dataRevisionCalls.append(patientId)
+        let key = patientId ?? "list"
+        let count = dataRevisionCalls.filter { $0 == patientId }.count
+        await loadGate?.pause("data:\(key):\(count)")
+        if let dataRevisionError { throw dataRevisionError }
+        guard var queue = dataRevisions[key], !queue.isEmpty else { return nil }
+        let value = queue.count > 1 ? queue.removeFirst() : queue[0]
+        dataRevisions[key] = queue
+        return value
+    }
+
     func fetchNetworkRevision(
         credentials: HomeBasePairedCredentials,
         sessionCookie: String,
         ambulatoryId: String?
     ) async throws -> NetworkRevisionSummary {
-        revisionFetchCount += 1
-        await loadGate?.pause("revision:\(revisionFetchCount)")
-        guard !revisions.isEmpty else { throw HomeBaseClientError.contract }
-        return revisions[min(revisionFetchCount - 1, revisions.count - 1)]
+        NetworkRevisionSummary(revision: "1", sourceFingerprint: "src", fingerprint: "stable")
     }
 
     func fetchFseValidatePatient(

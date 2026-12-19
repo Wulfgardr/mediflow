@@ -392,26 +392,26 @@ final class PairedPatientsWorkspaceModelS6Tests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
-    func testRevisionGuardSeedsThenRefreshesOnFingerprintChange() async {
+    func testOldServerReturnReadsUnderTheSessionEveryTimeAndKeepsADraft() async {
         let patient = detail(id: "p1")
-        let source = S6MockDataSource(
-            details: ["p1": patient],
-            revisions: [
-                NetworkRevisionSummary(revision: "1", sourceFingerprint: "src-a", fingerprint: "a"),
-                NetworkRevisionSummary(revision: "2", sourceFingerprint: "src-b", fingerprint: "b"),
-            ]
-        )
+        let source = S6MockDataSource(details: ["p1": patient])
         let model = await makeModel(source: source)
         await model.configurePairedOnlineForTests(selectedPatient: patient)
 
-        await model.checkNetworkRevisionOnForeground()
-        let countAfterSeed = await source.fetchPatientCount
-        XCTAssertEqual(countAfterSeed, 0)
-        await model.checkNetworkRevisionOnForeground()
-        let countAfterChange = await source.fetchPatientCount
+        let first = await model.checkNetworkRevisionOnForeground()
+        let afterFirst = await (source.fetchPatientCount, source.listReadCount)
         let status = await model.statusMessage
-        XCTAssertEqual(countAfterChange, 1)
-        XCTAssertEqual(status, "Computer aggiornato, dati ricaricati.")
+        XCTAssertTrue(first); XCTAssertEqual(afterFirst.0, 1); XCTAssertEqual(afterFirst.1, 1)
+        XCTAssertEqual(status, "Dati aggiornati dal computer.")
+        let second = await model.checkNetworkRevisionOnForeground()
+        let afterSecond = await (source.fetchPatientCount, source.listReadCount)
+        XCTAssertTrue(second); XCTAssertEqual(afterSecond.0, 2); XCTAssertEqual(afterSecond.1, 2)
+        await MainActor.run { model.newEntryTitle = "Titolo sintetico" }
+        let withDraft = await model.checkNetworkRevisionOnForeground()
+        let afterDraft = await (source.fetchPatientCount, source.listReadCount)
+        let title = await model.newEntryTitle
+        XCTAssertTrue(withDraft); XCTAssertEqual(afterDraft.0, 2); XCTAssertEqual(afterDraft.1, 3)
+        XCTAssertEqual(title, "Titolo sintetico")
     }
 
     @MainActor
@@ -495,7 +495,6 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
     private var serviceItems: [HomeBaseServicePrescriptionItemSummary]
     private let prosthetics: [HomeBaseProstheticPrescriptionSummary]
     private let validationResponse: HomeBaseValidatePatientExportResponse
-    private var revisions: [NetworkRevisionSummary]
     private let scopedCheckups: [HomeBaseCheckupSummary]
     private let scopedEntries: [HomeBaseEntrySummary]
     private let capabilities: [NetworkCapability]
@@ -511,6 +510,7 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
     private(set) var lastServiceItemCreatePayload: HomeBaseServicePrescriptionItemCreatePayload?
     private(set) var lastProstheticCreatePayload: HomeBaseProstheticPrescriptionCreatePayload?
     private(set) var fetchPatientCount = 0
+    private(set) var listReadCount = 0
     private(set) var fetchAmbulatoriesCount = 0
     private(set) var createAmbulatoryCount = 0
     private(set) var fetchAiRuntimeStatusCount = 0
@@ -521,7 +521,6 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         serviceItems: [HomeBaseServicePrescriptionItemSummary] = [],
         prosthetics: [HomeBaseProstheticPrescriptionSummary] = [],
         validation: HomeBaseValidatePatientExportResponse = PairedPatientsWorkspaceModelS6Tests.validation(),
-        revisions: [NetworkRevisionSummary] = [],
         scopedCheckups: [HomeBaseCheckupSummary] = [],
         scopedEntries: [HomeBaseEntrySummary] = [],
         capabilities: [NetworkCapability] = [],
@@ -536,7 +535,6 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         self.serviceItems = serviceItems
         self.prosthetics = prosthetics
         self.validationResponse = validation
-        self.revisions = revisions
         self.scopedCheckups = scopedCheckups
         self.scopedEntries = scopedEntries
         self.capabilities = capabilities
@@ -660,7 +658,8 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         ambulatoryId: String?,
         includeDiagnoses: Bool
     ) async throws -> [HomeBasePatientSummary] {
-        try await fetchPatients(
+        listReadCount += 1
+        return try await fetchPatients(
             credentials: credentials, sessionCookie: sessionCookie,
             ambulatoryId: ambulatoryId, includeDeleted: false)
     }
@@ -1085,9 +1084,7 @@ actor S6MockDataSource: HomeBasePatientsDataSource {
         sessionCookie: String,
         ambulatoryId: String?
     ) async throws -> NetworkRevisionSummary {
-        revisions.isEmpty
-            ? NetworkRevisionSummary(revision: "1", sourceFingerprint: "src", fingerprint: "stable")
-            : revisions.removeFirst()
+        NetworkRevisionSummary(revision: "1", sourceFingerprint: "src", fingerprint: "stable")
     }
 
     func fetchFseValidatePatient(
