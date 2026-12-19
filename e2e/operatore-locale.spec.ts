@@ -507,6 +507,17 @@ test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra s
             scheda: { diagnoses: 1, therapies: 1 }, senzaCodice: { diagnosi: 0, terapie: 0 }, terapieDaVerificare: 1 });
         expect((await a.riga()).version).toBe(Number(prima.version) + 1);
         expect(await trattamenti(prima.id)).toHaveLength(1);
+        const persona = ({ nome, cognome, cf, nascita }: typeof base) => ({ nome, cognome, cf, nascita });
+        const leggi = async (paziente: object) => operatore(isolatedRuntime.url, stato, ['scheda'], { segreto, paziente });
+        const letta = await leggi(persona(base));
+        expect(letta.code, letta.stderr).toBe(0);
+        expect(JSON.parse(letta.stdout)).toMatchObject({ diagnosi: [{ code: '8A80.Z' }],
+            terapie: [{ drugName: terapia.farmaco, status: 'unverified', motivation: expect.stringContaining(terapia.fonte) }] });
+        const estranea = await leggi(persona(b.richiesta));
+        expect(JSON.parse(estranea.stdout)).toMatchObject({ terapie: [] });
+        const discordante = await leggi({ ...persona(base), nome: 'Primo' });
+        expect(discordante.code).toBe(4);
+        expect(discordante.stdout).not.toContain(terapia.farmaco);
         const altra = await chiama('riconcilia', b.richiesta);
         expect(altra.conferma).not.toBe(proposta.conferma);
         expect((await chiama('riconcilia', { ...b.richiesta, conferma: altra.conferma })).esito).toBe('verificato');
