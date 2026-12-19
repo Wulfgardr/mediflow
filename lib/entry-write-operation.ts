@@ -11,31 +11,20 @@ import { LEGACY_REVISION_MESSAGE, LEGACY_REVISION_REQUIRED, type LegacyRevisionP
 import { retiredDossierEntry } from './dossier-acquisition-journal';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 
-type CreateInput = {
-    patientId: string;
-    id: string;
-    values: typeof entries.$inferInsert;
+type EntryAuthority = {
     changedFields: string[];
     mode: 'web' | 'v1' | 'network';
     scopeAmbulatoryId?: string;
     audit: RequiredAuditContext;
     authorizeCommit?: NetworkPatientCommitGuard;
 };
-
-type UpdateInput = {
-    patientId?: string;
-    entryId: string;
-    expectedVersion: number;
-    legacyRevisionProtection?: LegacyRevisionProtection;
-    request?: Request;
-    values: Partial<typeof entries.$inferInsert>;
-    changedFields: string[];
-    mode: 'web' | 'v1' | 'network';
-    scopeAmbulatoryId?: string;
-    audit: RequiredAuditContext;
-    authorizeCommit?: NetworkPatientCommitGuard;
+type CreateInput = EntryAuthority & { patientId: string; id: string; values: typeof entries.$inferInsert };
+type UpdateInput = EntryAuthority & {
+    patientId?: string; entryId: string; expectedVersion: number; legacyRevisionProtection?: LegacyRevisionProtection;
+    request?: Request; values: Partial<typeof entries.$inferInsert>;
 };
 
+const protectedDecision = { status: 409, value: { code: 'DIAGNOSIS_DECISION_IMMUTABLE', error: 'La valutazione si può solo sostituire o revocare.' } } as const;
 type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 
@@ -46,14 +35,8 @@ function networkScopeContains(tx: Tx, patientId: string, ambulatoryId: string): 
             eq(patientsToAmbulatories.ambulatoryId, ambulatoryId))).get());
 }
 
-function activeParentExists(tx: Tx, patientId: string): boolean {
-    return Boolean(tx.select({ id: patients.id }).from(patients)
-        .where(and(eq(patients.id, patientId), activePatients())).get());
-}
-
-function activeScaleParentExists(tx: Tx, patientId: string): boolean {
-    return Boolean(tx.select({ id: patients.id }).from(patients)
-        .where(and(eq(patients.id, patientId), activePatients(), eq(patients.isArchived, false))).get());
+function activeParent(tx: Tx, patientId: string) {
+    return tx.select({ archived: patients.isArchived }).from(patients).where(and(eq(patients.id, patientId), activePatients())).get();
 }
 
 function sameEntryCreate(existing: typeof entries.$inferSelect, values: typeof entries.$inferInsert): boolean {
@@ -91,6 +74,7 @@ export function createEntryOperation(input: CreateInput): Result {
 export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
+    if (input.id.startsWith('dx1.') || input.values.id.startsWith('dx1.')) return protectedDecision;
     if (input.values.type === 'scale' && (input.values.patientId !== input.patientId || input.values.id !== input.id)) {
         return { status: 409, value: { code: 'SCALE_IDEMPOTENCY_CONFLICT', error: 'Identificativo o paziente incoerente con la richiesta.' } };
     }
@@ -98,11 +82,12 @@ export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): R
         return { status: 404, value: { error: 'Not found',
             ...(input.values.type === 'scale' ? { code: 'SCALE_PATIENT_INACTIVE' } : {}) } };
     }
-    if (input.values.type === 'scale' && !activeScaleParentExists(tx, input.patientId)) {
+    const parent = activeParent(tx, input.patientId);
+    if (input.values.type === 'scale' && parent?.archived !== false) {
         return { status: 409, value: { code: 'SCALE_PATIENT_INACTIVE',
             error: 'Paziente archiviato o rimosso. Punteggio non registrato.' } };
     }
-    if (!activeParentExists(tx, input.patientId)) {
+    if (!parent) {
         return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
     }
 
@@ -125,8 +110,7 @@ export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): R
         sourceSurface: input.audit.sourceSurface, agentProvenance: input.audit.agentProvenance, requestId: input.audit.requestId,
         redactedMetadata: { changedFields: input.changedFields, resourceVersion: 1, flags: input.audit.flags },
     });
-    return { status: 201, value: input.mode === 'web' ? { id: input.id, version: 1 }
-        : input.mode === 'v1' ? { id: input.id } : { id: input.id, version: 1 } };
+    return { status: 201, value: input.mode === 'v1' ? { id: input.id } : { id: input.id, version: 1 } };
 }
 
 /* matched UPDATE IGNORE is an integrity fault, not an optimistic conflict. */
@@ -137,6 +121,7 @@ export function updateEntryOperation(input: UpdateInput): Result {
 export function updateEntryOperationInTransaction(tx: Tx, input: UpdateInput): Result {
     const denial = input.authorizeCommit?.(tx) ?? rejectUnreadFieldWrite('entries', input.values, input.request, input.entryId);
     if (denial) return denial;
+    if (input.entryId.startsWith('dx1.')) return protectedDecision;
     const existing = input.mode === 'network'
         ? tx.select({ entry: entries }).from(entries)
             .innerJoin(patientsToAmbulatories, eq(entries.patientId, patientsToAmbulatories.patientId))
@@ -147,12 +132,12 @@ export function updateEntryOperationInTransaction(tx: Tx, input: UpdateInput): R
                 ? and(eq(entries.id, input.entryId), eq(entries.patientId, input.patientId!))
                 : eq(entries.id, input.entryId)).get();
     if (!existing) return { status: 404, value: { error: 'Not found' } };
-    if ((existing.type === 'scale' || input.values.type === 'scale')
-        && !activeScaleParentExists(tx, existing.patientId)) {
+    const parent = activeParent(tx, existing.patientId);
+    if ((existing.type === 'scale' || input.values.type === 'scale') && parent?.archived !== false) {
         return { status: 409, value: { code: 'SCALE_PATIENT_INACTIVE',
             error: 'Paziente archiviato o rimosso. Nessuna nuova registrazione.' } };
     }
-    if (!activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
+    if (!parent) return { status: 404, value: { error: 'Not found' } };
     if (existing.version !== input.expectedVersion) {
         return { status: 409, value: buildVersionConflictPayload(
             'entry', input.expectedVersion, input.entryId, existing) as unknown as Record<string, unknown> };

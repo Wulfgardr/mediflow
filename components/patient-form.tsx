@@ -25,6 +25,8 @@ interface PatientFormProps {
     isEditMode?: boolean;
     disabled?: boolean;
     thresholdStart?: ReactNode;
+    confirmRemoval?: () => Promise<boolean>;
+    evaluate?: (index: number) => ReactNode;
     prioritizeBirthOrder?: boolean;
 }
 
@@ -54,7 +56,8 @@ function PatientBirthAgeHint({ control }: { control: Control<PatientFormValues> 
     return ageLabel ? <p className={styles.ageHint}>{ageLabel}</p> : null;
 }
 
-function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onRemove }: {
+function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onRemove, evaluation }: {
+    evaluation?: ReactNode;
     index: number;
     fieldId: string;
     control: Control<PatientFormValues>;
@@ -102,6 +105,7 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
                 <p>Per cambiare codice, sostituisci o cancella la selezione nella ricerca.</p>
             </details>}
             {errors.diagnoses?.[index]?.description && <span className="mf-field-error block">Campo obbligatorio</span>}
+            {evaluation}
             {system === 'ICD-11' && Boolean(code) && <WhoCodeCheck key={`${code}-${release}`} code={code || ''} release={release} />}
         </div>
         <button {...tooltipProps('Toglie questa diagnosi dalla scheda')} type="button" onClick={onRemove} className="mf-button-icon" aria-label="Rimuovi diagnosi">
@@ -111,14 +115,17 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
     </div>;
 }
 
-function DiagnosesSection({ control, register, errors, setValue }: { control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues>; setValue: UseFormSetValue<PatientFormValues> }) {
+function DiagnosesSection({ control, register, errors, setValue, evaluate, confirmRemoval }: { confirmRemoval?: PatientFormProps['confirmRemoval']; evaluate?: PatientFormProps['evaluate']; control: Control<PatientFormValues>; register: UseFormRegister<PatientFormValues>; errors: FieldErrors<PatientFormValues>; setValue: UseFormSetValue<PatientFormValues> }) {
     const { fields, append, remove } = useFieldArray({ control, name: 'diagnoses' });
+    async function removeDiagnosis(index: number) {
+        if (!confirmRemoval || await confirmRemoval()) remove(index);
+    }
     return <section aria-labelledby="patient-section-diagnoses" className={styles.patientSection}>
         <SectionHeading id="patient-section-diagnoses" title="Diagnosi" action={
             <button {...tooltipProps('Aggiunge una riga per una nuova diagnosi')} type="button" onClick={() => append({ code: '', description: '', system: 'ICD-11', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
         } />
         {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna diagnosi registrata.</p> : <div className={styles.patientRows}>
-            {fields.map((field, index) => <DiagnosisRow key={field.id} index={index} fieldId={field.id} control={control} register={register} errors={errors} setValue={setValue} onRemove={() => remove(index)} />)}
+            {fields.map((field, index) => <DiagnosisRow key={field.id} index={index} fieldId={field.id} control={control} register={register} errors={errors} setValue={setValue} evaluation={evaluate?.(index)} onRemove={() => void removeDiagnosis(index)} />)}
         </div>}
     </section>;
 }
@@ -192,7 +199,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
     </section>;
 }
 
-export default function PatientForm({ defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
+export default function PatientForm({ confirmRemoval, evaluate, defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
     const [formattedDefaults] = useState(() => patientFormDefaults(defaultValues));
     const [formSchema] = useState(() => createPatientSchema(isEditMode ? formattedDefaults : undefined));
     const submittingRef = useRef(false);
@@ -343,7 +350,7 @@ export default function PatientForm({ defaultValues, onSubmit, isSubmitting = fa
             </section>
 
             <AllergiesSection control={control} register={register} errors={errors} />
-            <DiagnosesSection control={control} register={register} errors={errors} setValue={setValue} />
+            <DiagnosesSection confirmRemoval={confirmRemoval} evaluate={isDirty ? undefined : evaluate} control={control} register={register} errors={errors} setValue={setValue} />
 
             <section aria-labelledby="patient-section-exemptions" className={styles.patientSection}>
                 <SectionHeading id="patient-section-exemptions" title="Esenzioni" />
