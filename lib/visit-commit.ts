@@ -36,20 +36,21 @@ const requireWrite = (result: { changes: number }) => {
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type VisitSource = { patientId: string; sourceEntryId: string; date: Date; recordedBy: string | null };
 
+function validateDiagnosis(item: Pick<Extract<VisitItem, { kind: 'diagnosis' }>, 'code' | 'description' | 'canonicalUri' | 'datasetSnapshotId'>) {
+    if (!whoCatalogEnabled()) return catalogUnavailable('diagnosis');
+    const catalog = getWhoCatalogStore();
+    const status = catalog.status();
+    if (status.state !== 'ready' || !status.manifest) return catalogUnavailable('diagnosis');
+    const row = catalog.findCode(item.code);
+    if (!row || row.code !== item.code || row.title !== item.description || row.uri !== item.canonicalUri
+        || item.datasetSnapshotId !== 'sha256:' + status.manifest.sha256) return deny(422, 'VISIT_DIAGNOSIS_UNKNOWN');
+}
+
 function recordItem(tx: Tx, item: VisitItem, source: VisitSource) {
     const { patientId, sourceEntryId, date, recordedBy } = source;
     const identity = { id: item.id, patientId, sourceEntryId };
     switch (item.kind) {
-        case 'diagnosis': {
-            if (!whoCatalogEnabled()) return catalogUnavailable('diagnosis');
-            const catalog = getWhoCatalogStore();
-            const status = catalog.status();
-            if (status.state !== 'ready' || !status.manifest) return catalogUnavailable('diagnosis');
-            const row = catalog.findCode(item.code);
-            if (!row || row.code !== item.code || row.title !== item.description || row.uri !== item.canonicalUri
-                || item.datasetSnapshotId !== 'sha256:' + status.manifest.sha256) return deny(422, 'VISIT_DIAGNOSIS_UNKNOWN');
-            break;
-        }
+        case 'diagnosis': return validateDiagnosis(item);
         case 'exemption': {
             const row = tx.select().from(exemptions).where(eq(exemptions.code, item.code)).get();
             if (!row || row.code !== item.code || row.description !== item.description || (row.updatedAt?.toISOString() ?? null) !== item.catalogUpdatedAt) {

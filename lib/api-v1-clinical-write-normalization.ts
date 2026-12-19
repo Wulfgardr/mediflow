@@ -5,32 +5,11 @@ type WriteNormalizationResult<T> =
     | { ok: false; error: string };
 
 type EntryCreateValues = {
-    id: string;
-    patientId: string;
-    type: string;
-    title: string;
-    date: Date;
-    content: string;
-    setting: string | null;
-    metadata: string | null;
-    attachments: string | null;
-    version: number;
-    createdAt: Date;
-    updatedAt: Date;
+    id: string; patientId: string; type: string; title: string; date: Date; content: string; setting: string | null;
+    metadata: string | null; attachments: string | null; version: number; createdAt: Date; updatedAt: Date;
 };
-
-type EntryUpdateValues = {
-    type?: string;
-    title?: string;
-    date?: Date;
-    content?: string;
-    setting?: string | null;
-    metadata?: string | null;
-    attachments?: string | null;
-    deletedAt?: Date | null;
-    deletionReason?: string | null;
-    updatedAt?: Date;
-};
+type EntryUpdateValues = Partial<Omit<EntryCreateValues, 'id' | 'patientId' | 'version' | 'createdAt'> &
+    { deletedAt: Date | null; deletionReason: string | null }>;
 
 type TherapyCreateValues = Record<typeof therapyFields[number], string | null> & {
     id: string;
@@ -181,13 +160,8 @@ function parseNullableString(value: unknown, field: string): WriteNormalizationR
     return value == null ? { ok: true, values: null } : parseString(value, field);
 }
 
-function parseOptionalString(value: unknown, field: string): WriteNormalizationResult<string | undefined> {
-    return value === undefined ? { ok: true, values: undefined } : parseString(value, field);
-}
-
-function parseOptionalRequiredString(value: unknown, field: string): WriteNormalizationResult<string | undefined> {
-    return value === undefined ? { ok: true, values: undefined } : parseRequiredString(value, field);
-}
+const parseOptionalString = optionalField(parseString);
+const parseOptionalRequiredString = optionalField(parseRequiredString);
 
 function parseOptionalNullableString(value: unknown, field: string): WriteNormalizationResult<string | null | undefined> {
     return value === null || value === '' ? { ok: true, values: null } : parseOptionalString(value, field);
@@ -207,9 +181,7 @@ function parseOptionalNullableTrimmedString(value: unknown, field: string): Writ
     return { ok: true, values: parsed.values === undefined ? undefined : parsed.values?.trim() || null };
 }
 
-function parseOptionalDate(value: unknown, field: string): WriteNormalizationResult<Date | undefined> {
-    return value === undefined ? { ok: true, values: undefined } : parseRequiredDate(value, field);
-}
+const parseOptionalDate = optionalField(parseRequiredDate);
 
 function parseOptionalNullableDate(value: unknown, field: string): WriteNormalizationResult<Date | null | undefined> {
     return value === null || value === '' ? { ok: true, values: null } : parseOptionalDate(value, field);
@@ -231,33 +203,19 @@ function normalizeJsonText(value: unknown, field: string): WriteNormalizationRes
     }
 }
 
-function normalizeOptionalJsonText(value: unknown, field: string): WriteNormalizationResult<string | null | undefined> {
-    if (value === undefined) {
-        return { ok: true, values: undefined };
-    }
-
-    return normalizeJsonText(value, field);
-}
-
+const settings = new Set<unknown>(['home', 'hospital', 'ambulatory']);
 function normalizeEntrySetting(value: unknown): WriteNormalizationResult<string | null> {
-    if (value == null || value === '') {
-        return { ok: true, values: null };
-    }
-
-    if (value === 'home' || value === 'hospital' || value === 'ambulatory') {
-        return { ok: true, values: value };
-    }
-
-    return { ok: false, error: 'Invalid setting' };
+    if (value == null || value === '') return { ok: true, values: null };
+    return typeof value === 'string' && settings.has(value) ? { ok: true, values: value } : { ok: false, error: 'Invalid setting' };
 }
 
-function normalizeOptionalEntrySetting(value: unknown): WriteNormalizationResult<string | null | undefined> {
-    if (value === undefined) {
-        return { ok: true, values: undefined };
-    }
-
-    return normalizeEntrySetting(value);
+function optionalField<T>(parser: (value: unknown, field: string) => WriteNormalizationResult<T>) {
+    return (value: unknown, field: string): WriteNormalizationResult<T | undefined> =>
+        value === undefined ? { ok: true, values: undefined } : parser(value, field);
 }
+
+const normalizeOptionalJsonText = optionalField(normalizeJsonText);
+const normalizeOptionalEntrySetting = optionalField(normalizeEntrySetting);
 
 export function normalizeCheckupSource(value: unknown): WriteNormalizationResult<CheckupSource> {
     if (value == null || value === '') {
@@ -351,41 +309,23 @@ export function normalizeEntryUpdateInput(
     input: Record<string, unknown>
 ): WriteNormalizationResult<EntryUpdateValues> {
     const parsed = parseFields({
-        nextDate: () => parseOptionalDate(input.date, 'date'),
-        nextDeletedAt: () => parseOptionalNullableDate(input.deletedAt, 'deletedAt'),
-        nextUpdatedAt: () => parseOptionalDate(input.updatedAt, 'updatedAt'),
-        nextTitle: () => parseOptionalString(input.title, 'title'),
-        nextSetting: () => normalizeOptionalEntrySetting(input.setting),
-        nextMetadata: () => normalizeOptionalJsonText(input.metadata, 'metadata'),
-        nextAttachments: () => normalizeOptionalJsonText(input.attachments, 'attachments'),
-        nextDeletionReason: () => parseNullableString(input.deletionReason, 'deletionReason'),
+        date: () => parseOptionalDate(input.date, 'date'),
+        deletedAt: () => parseOptionalNullableDate(input.deletedAt, 'deletedAt'),
+        updatedAt: () => parseOptionalDate(input.updatedAt, 'updatedAt'),
+        title: () => parseOptionalString(input.title, 'title'),
+        setting: () => normalizeOptionalEntrySetting(input.setting, 'setting'),
+        metadata: () => normalizeOptionalJsonText(input.metadata, 'metadata'),
+        attachments: () => normalizeOptionalJsonText(input.attachments, 'attachments'),
+        deletionReason: () => parseNullableString(input.deletionReason, 'deletionReason'),
     });
     if (!parsed.ok) return parsed;
 
-    const nextType = typeof input.type === 'string' ? input.type : undefined;
-    const nextContent = typeof input.content === 'string' ? input.content : undefined;
-    const hasDeletionReason = Object.prototype.hasOwnProperty.call(input, 'deletionReason');
-
-    if (!hasDeletionReason && [nextType, nextContent, parsed.values.nextDate, parsed.values.nextTitle, parsed.values.nextSetting,
-        parsed.values.nextMetadata, parsed.values.nextAttachments, parsed.values.nextDeletedAt, parsed.values.nextUpdatedAt].every(value => value === undefined)) {
-        return { ok: false, error: 'No valid fields to update' };
-    }
-
-    return {
-        ok: true,
-        values: {
-            type: nextType,
-            title: parsed.values.nextTitle,
-            content: nextContent,
-            date: parsed.values.nextDate,
-            setting: parsed.values.nextSetting,
-            metadata: parsed.values.nextMetadata,
-            attachments: parsed.values.nextAttachments,
-            deletedAt: parsed.values.nextDeletedAt,
-            deletionReason: hasDeletionReason ? parsed.values.nextDeletionReason : undefined,
-            updatedAt: parsed.values.nextUpdatedAt ?? new Date(),
-        },
-    };
+    const values = { ...parsed.values,
+        type: typeof input.type === 'string' ? input.type : undefined,
+        content: typeof input.content === 'string' ? input.content : undefined,
+        deletionReason: Object.hasOwn(input, 'deletionReason') ? parsed.values.deletionReason : undefined };
+    if (Object.values(values).every(value => value === undefined)) return { ok: false, error: 'No valid fields to update' };
+    return { ok: true, values: { ...values, updatedAt: values.updatedAt ?? new Date() } };
 }
 
 const therapyFields = ['aic', 'atc', 'activePrinciple', 'motivation', 'diagnosisCode', 'diagnosisName'] as const;
