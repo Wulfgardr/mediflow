@@ -169,6 +169,7 @@ struct PairedHomeBaseCredentialsSheet: View {
 struct PairedPatientsWorklistView: View {
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var usesDenseRows: Bool { isTabletList && !dynamicTypeSize.isAccessibilitySize }
     #endif
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -236,7 +237,7 @@ struct PairedPatientsWorklistView: View {
             #if os(iOS)
             .toolbar {
                 if usesToolbarVisitAction && (!isRegional || dynamicTypeSize.isAccessibilitySize) {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: worklistToolsPlacement) {
                         Menu {
                             mobileVisitAction
                             if dynamicTypeSize.isAccessibilitySize {
@@ -262,6 +263,10 @@ struct PairedPatientsWorklistView: View {
     }
 
     #if os(iOS)
+    private var worklistToolsPlacement: ToolbarItemPlacement {
+        horizontalSizeClass == .compact ? .topBarLeading : .primaryAction
+    }
+
     private var usesToolbarVisitAction: Bool {
         dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
     }
