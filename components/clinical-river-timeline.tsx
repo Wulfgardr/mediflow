@@ -6,6 +6,7 @@ import type { Checkup, ClinicalEntry, DocumentInsight } from '@/lib/db';
 import { patientDiarySource } from '@/lib/patient-diary-metadata';
 import { InkState } from '@/components/ui/ink-state';
 import styles from './clinical-river-timeline.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 interface ClinicalRiverTimelineProps {
     /* undefined = not read yet: the river must not claim that nothing exists. */
@@ -112,10 +113,10 @@ function getItemPresentation(kind: RiverItem['kind']) {
 
 function HistoryAccess() {
     return <nav className={styles.history} aria-label="Storia completa del paziente">
-        <a className={`mf-button-text ${styles.diaryLink}`} href="#diario">Apri il Diario</a>
+        <a {...tooltipProps('Porta al diario con tutte le voci')} className={`mf-button-text ${styles.diaryLink}`} href="#diario">Apri il Diario</a>
         <span className={styles.otherHistory}>
-            <a className="mf-button-text" href="#follow-up">Controlli</a>
-            <a className="mf-button-text" href="#documenti">Documenti</a>
+            <a {...tooltipProps('Porta ai controlli pianificati')} className="mf-button-text" href="#follow-up">Controlli</a>
+            <a {...tooltipProps('Porta all’archivio documenti')} className="mf-button-text" href="#documenti">Documenti</a>
         </span>
     </nav>;
 }
@@ -161,7 +162,7 @@ export function ClinicalRiverTimeline({
                                                 : <span>{presentation.label}{item.typeLabel ? ` · ${item.typeLabel}` : ''}</span>}
                                         </div>
                                         <h3 className={styles.title}>
-                                            <a href={presentation.href} aria-label={`Apri ${item.title} · ${presentation.label}`}>{item.title}</a>
+                                            <a {...tooltipProps('Apre questo evento nella sua sezione')} href={presentation.href} aria-label={`Apri ${item.title} · ${presentation.label}`}>{item.title}</a>
                                         </h3>
                                         {item.source ? <p className={styles.origin}>Fonte: {item.source}</p> : null}
                                         {item.kind !== 'entry' && item.summary ? <p className={styles.summary}>{item.summary}</p> : null}

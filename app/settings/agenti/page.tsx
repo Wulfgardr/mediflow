@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useState } from 'react';
 import Link from 'next/link';
 import type { AgentRegistration } from '@/lib/agent-registration-store';
@@ -131,18 +132,12 @@ export default function AgentSettingsPage() {
             '/api/agent-mandates/local-kit',
             '/api/agent-mandates/local-kit/context',
         ].map(url => fetch(url, { cache: 'no-store' })));
-        if (!response.ok || !requests.ok || !clients.ok || !kitResponse.ok) throw new Error('denied');
-        setMandates(await response.json());
-        setPairings(await requests.json());
-        setRegistrations(await clients.json());
-        const nextKit = await kitResponse.json() as AgentLocalKitStatus;
-        setLocalKit(nextKit);
-        if (contextResponse.ok) {
-            const contextPayload = await contextResponse.json() as { count?: unknown };
-            setLocalKitContextCount(typeof contextPayload?.count === 'number' ? contextPayload.count : null);
-        } else {
-            setLocalKitContextCount(null);
-        }
+        if (![response, requests, clients, kitResponse].every(result => result.ok)) throw new Error('denied');
+        const [list, pendingRequests, apps, kit, context] = await Promise.all([
+            response.json(), requests.json(), clients.json(), kitResponse.json(), contextResponse.ok ? contextResponse.json() : null,
+        ]);
+        setMandates(list); setPairings(pendingRequests); setRegistrations(apps); setLocalKit(kit);
+        setLocalKitContextCount(typeof context?.count === 'number' ? context.count : null);
         setReadAt(Date.now());
     }
     async function revokeAgent(id: string, name: string, localKitButton = false): Promise<string | void> {
@@ -198,18 +193,18 @@ export default function AgentSettingsPage() {
         <header className="flex flex-wrap items-center justify-between gap-2 px-1.5">
             <h2 id="agenti-title" className="[font:var(--type-record-island)]">Agenti</h2>
             <div className="flex flex-wrap items-center gap-2">
-                <Link href="/da-decidere" className="mf-button-text">Da decidere</Link>
-                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run('page:refresh', reread, false); }}>{label('page:refresh', 'Aggiorna', 'Aggiornamento…')}</button>
+                <Link {...tooltipProps("Rivedi le proposte in attesa")} href="/da-decidere" className="mf-button-text">Da decidere</Link>
+                <button {...tooltipProps("Rileggi richieste, collegamenti e mandati")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run('page:refresh', reread, false); }}>{label('page:refresh', 'Aggiorna', 'Aggiornamento…')}</button>
             </div>
         </header>
         <ActionOutcome outcome={outcome} section="page" />
         <nav aria-label="In questa pagina" className="flex flex-wrap gap-x-4 gap-y-2 px-1.5">
             <span>In questa pagina</span>
-            <a href="#codex-ambulatorio" className="font-semibold">Codex · Ambulatorio</a>
-            <a href="#mandato-nuovo" className="font-semibold">Nuovo mandato</a>
-            <a href="#abbinamenti" className="font-semibold">Richieste di abbinamento</a>
-            {registrations.length > 0 ? <a href="#client" className="font-semibold">Client registrati</a> : null}
-            <a href="#mandati" className="font-semibold">Mandati</a>
+            <a {...tooltipProps("Gestisci Codex per l’ambulatorio")} href="#codex-ambulatorio" className="font-semibold">Codex · Ambulatorio</a>
+            <a {...tooltipProps("Scegli app, funzioni e durata")} href="#mandato-nuovo" className="font-semibold">Nuovo mandato</a>
+            <a {...tooltipProps("Controlla i codici delle richieste")} href="#abbinamenti" className="font-semibold">Richieste di abbinamento</a>
+            {registrations.length > 0 ? <a {...tooltipProps("Controlla quali app sono collegate")} href="#client" className="font-semibold">App collegate</a> : null}
+            <a {...tooltipProps("Verifica durata e revoche")} href="#mandati" className="font-semibold">Mandati</a>
         </nav>
         <section id="codex-ambulatorio" aria-labelledby="codex-ambulatorio-title" className={`${SETTINGS_CARD_CLASS} space-y-4`}>
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -228,11 +223,11 @@ export default function AgentSettingsPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     {localKit === null ? (
-                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run('kit:read', reread, false); }}>
+                        <button {...tooltipProps("Verifica il collegamento con Codex")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => { void run('kit:read', reread, false); }}>
                             {label('kit:read', 'Leggi lo stato', 'Lettura…')}
                         </button>
                     ) : localKitCleanupPending ? (
-                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void run('kit:disconnect', async () => {
+                        <button {...tooltipProps("Riprova a rimuovere i contesti dal kit")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void run('kit:disconnect', async () => {
                             if (!localKit.agentRef) return;
                             const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
                                 headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: localKit.agentRef }) });
@@ -245,7 +240,7 @@ export default function AgentSettingsPage() {
                     ) : localKitConnected ? (
                         <>
                             {!localKitActive ? (
-                                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
+                                <button {...tooltipProps("Estendi l’accesso di Codex")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
                                     void run('kit:renew', async () => {
                                         const response = await fetch('/api/agent-mandates/local-kit', { method: 'PATCH', headers: { 'Content-Type': 'application/json' } });
                                         if (!response.ok) throw new Error(await readFailureMessage(response));
@@ -256,13 +251,13 @@ export default function AgentSettingsPage() {
                                     {label('kit:renew', 'Rinnova ora', 'Rinnovo…')}
                                 </button>
                             ) : null}
-                            <button type="button" className="mf-button-text" disabled={busy}
+                            <button {...tooltipProps("Revoca l’accesso e rimuovi i contesti")} type="button" className="mf-button-text" disabled={busy}
                                 onClick={() => void run('kit:disconnect', async () => localKit.agentRef ? revokeAgent(localKit.agentRef, 'Codex · Ambulatorio', true) : undefined)}>
                                 {label('kit:disconnect', 'Scollega', 'Scollegamento…')}
                             </button>
                         </>
                     ) : (
-                        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
+                        <button {...tooltipProps("Prepara il collegamento con Codex")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
                             setLocalKitConfirming(current => !current);
                             setLocalKitPin('');
                             setLocalKitPinSubmitError(null);
@@ -323,8 +318,8 @@ export default function AgentSettingsPage() {
                     {localKitPinEntry.legacyControl}
                     {localKitPinError && <p id="local-kit-pin-error" role="alert">{localKitPinError}</p>}
                     <div className="flex flex-wrap items-center justify-end gap-2">
-                        <button type="button" className="mf-button-text" disabled={busy} onClick={() => setLocalKitConfirming(false)}>Annulla</button>
-                        <button type="submit" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy || !localKitPinEntry.valid}>{label('kit:connect', 'Consenti', 'Autorizzazione…')}</button>
+                        <button {...tooltipProps("Chiudi senza collegare Codex")} type="button" className="mf-button-text" disabled={busy} onClick={() => setLocalKitConfirming(false)}>Annulla</button>
+                        <button {...tooltipProps("Autorizza il collegamento con il PIN")} type="submit" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy || !localKitPinEntry.valid}>{label('kit:connect', 'Consenti', 'Autorizzazione…')}</button>
                     </div>
                 </form>
             )}
@@ -333,7 +328,7 @@ export default function AgentSettingsPage() {
                     <p className="[font:var(--type-meta)]">
                         {contextUnavailable ? CONTEXT_UNAVAILABLE_MESSAGE : `Contesti paziente pronti per Codex: ${localKitContextCount}`}
                     </p>
-                    <button type="button" className="mf-button-text" disabled={busy} onClick={() => {
+                    <button {...tooltipProps("Rimuovi i contesti dal kit")} type="button" className="mf-button-text" disabled={busy} onClick={() => {
                         void run('kit:context', async () => {
                             const response = await fetch('/api/agent-mandates/local-kit/context', {
                                 method: 'DELETE',
@@ -381,7 +376,7 @@ export default function AgentSettingsPage() {
                         />
                     </label>
                     {localKitConnected ? <p>Scollega Codex per cambiare cartella.</p> : null}
-                    <button type="submit" className="mf-button-text" disabled={busy || !kitPathValue.trim() || localKitConnected || localKitCleanupPending}>{label('kit:path', 'Salva percorso', 'Salvataggio…')}</button>
+                    <button {...tooltipProps("Usa questa cartella per il kit")} type="submit" className="mf-button-text" disabled={busy || !kitPathValue.trim() || localKitConnected || localKitCleanupPending}>{label('kit:path', 'Salva percorso', 'Salvataggio…')}</button>
                 </form>
             </details>
         </section>
@@ -407,32 +402,32 @@ export default function AgentSettingsPage() {
                 <div className="flex flex-wrap gap-2">
                     {channels.map(({ label, recipient }) => {
                         const selected = (desktop?.recipient ?? null) === recipient;
-                        return <button key={label} type="button" aria-pressed={selected} className={SETTINGS_SECONDARY_BUTTON_CLASS}
+                        return <button key={label} {...tooltipProps("Scegli l’app a cui dare accesso")} type="button" aria-pressed={selected} className={SETTINGS_SECONDARY_BUTTON_CLASS}
                             onClick={() => { if (!selected) choose(recipient); }}>{label}</button>;
                     })}
                 </div>
             </fieldset>
             {desktop && <div role="status" className="space-y-2">
-                <p>La chat può preparare una nota e proporre terapie, diagnosi e controlli. Audio e PDF restano sul Mac.</p>
+                <p>La chat esterna riceve solo i dati che autorizzi nell’anteprima. Audio e PDF restano sul Mac. Le proposte arrivano in «Da decidere».</p>
                 <ol className="list-decimal space-y-1 pl-5">
                     <li>Se non hai il pacchetto, sul Mac apri <strong>Prepara le chat.command</strong> accanto a MediFlow.command.</li>
                     <li>{desktop.recipient.host === 'claude_desktop' ? 'In Claude Desktop installa il file .mcpb del pacchetto MediFlow.' : 'Nel pacchetto MediFlow apri «Installa in ChatGPT.command» e conferma con 1.'}</li>
                     <li>Scegli la durata, autorizza gli invii e crea il mandato con il PIN.</li>
                     <li>{port ? <>Con l’estensione installata, apri <strong>Collega {desktop.label}.command</strong> nel pacchetto e inserisci la porta <strong>{port}</strong>.</>
                         : 'Per abbinare la chat apri MediFlow sul Mac che ospita l’archivio.'}</li>
-                    <li>In <a href="#abbinamenti" className="underline">Richieste di abbinamento</a> aggiorna l’elenco. Approva solo se app e codice coincidono.</li>
+                    <li>In <a {...tooltipProps("Controlla le richieste prima di approvarle")} href="#abbinamenti" className="underline">Richieste di abbinamento</a> aggiorna l’elenco. Approva solo se app e codice coincidono.</li>
                 </ol>
                 <p>Dalla scheda scegli «Collega questa chat» e controlla ogni anteprima. Quello che scrivi o detti nella chat arriva direttamente al fornitore.</p>
             </div>}
             <label className="block">Durata in ore<input className={SETTINGS_INPUT_CLASS} type="number" min="1" max="24" required value={hours} onChange={event => setHours(event.target.value)} /></label>
-            {desktop ? <label className="flex gap-2"><input type="checkbox" required checked={egress} onChange={event => setEgress(event.target.checked)} />
+            {desktop ? <label className="flex gap-2"><input {...tooltipProps("Consenti gli invii indicati per il mandato")} type="checkbox" required checked={egress} onChange={event => setEgress(event.target.checked)} />
                 Autorizzo gli invii che confermerò a {provider === 'openai' ? 'OpenAI' : 'Anthropic'} tramite {desktop.label}</label> : <>
-            <label className="block">Fornitore<select className={SETTINGS_INPUT_CLASS} value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setEgress(false); }}>
-                <option value="openai">OpenAI (Codex)</option><option value="anthropic">Anthropic</option><option value="local">Locale</option>
+            <label className="block">Fornitore<select {...tooltipProps("Scegli dove elaborare i dati")} className={SETTINGS_INPUT_CLASS} value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setEgress(false); }}>
+                <option value="openai">OpenAI (Codex) · esterno</option><option value="anthropic">Anthropic · esterno</option><option value="local">Locale · sul Mac</option>
             </select></label>
-            {provider !== 'local' && <label className="flex gap-2"><input type="checkbox" checked={egress} onChange={event => setEgress(event.target.checked)} />Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto</label>}
+            {provider !== 'local' && <label className="flex gap-2"><input {...tooltipProps("Consenti il passaggio dei dati al servizio scelto")} type="checkbox" checked={egress} onChange={event => setEgress(event.target.checked)} />Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto</label>}
             <fieldset><legend>Operazioni consentite</legend>{headlessOptions.map(operation => <label className="flex gap-2" key={operation}>
-                <input type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[operation]}
+                <input {...tooltipProps("Includi questa funzione nel mandato")} type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[operation]}
             </label>)}</fieldset>
             </>}
             <p>Rivedi le proposte in «Da decidere» prima di inserirle in scheda.</p>
@@ -443,14 +438,14 @@ export default function AgentSettingsPage() {
             {pinError && <p id="agent-mandate-pin-error" role="alert">{pinError}</p>}
             <ActionOutcome outcome={outcome} section="mandate" />
             <div className="flex justify-end">
-                <button className={showLocalKitConfirmation ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
+                <button {...tooltipProps("Autorizza le funzioni selezionate per la durata indicata")} className={showLocalKitConfirmation ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
                     disabled={busy || !operations.length || !pinEntry.valid || Boolean(desktop && !egress)}>{label('mandate:create', 'Crea mandato', 'Creazione…')}</button>
             </div>
         </form>
         <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
-                <button type="button" className="mf-button-text" disabled={busy} onClick={() => { void run('pairings:refresh', reread, false); }}>
+                <button {...tooltipProps("Cerca nuove richieste di collegamento")} type="button" className="mf-button-text" disabled={busy} onClick={() => { void run('pairings:refresh', reread, false); }}>
                     {label('pairings:refresh', 'Aggiorna richieste', 'Aggiornamento…')}
                 </button>
             </div>
@@ -467,15 +462,15 @@ export default function AgentSettingsPage() {
                 return <li className="space-y-3 border-t border-[var(--lume-record-island-rule)] py-4" key={pairing.id}>
                     <h3 className="type-section-heading">{pairing.name} <strong>{pairing.code}</strong></h3>
                     <p>{pairing.operations.map(operation => operationLabels[operation]).join(', ')}</p>
-                    {!compatible.length && app ? <a className="mf-button-text" href="#mandato-nuovo"
+                    {!compatible.length && app ? <a {...tooltipProps("Imposta il mandato per questa app")} className="mf-button-text" href="#mandato-nuovo"
                         onClick={() => choose(app.recipient)}>Prepara il mandato per {app.label}</a> : null}
-                    <label className="block">Mandato per {pairing.name}<select className={SETTINGS_INPUT_CLASS} value={selected}
+                    <label className="block">Mandato per {pairing.name}<select {...tooltipProps("Configura le funzioni richieste dall’app")} className={SETTINGS_INPUT_CLASS} value={selected}
                         onChange={event => setSelectedMandates(current => ({ ...current, [pairing.id]: event.target.value }))}>
                         {!compatible.length && <option value="">Crea un mandato con queste operazioni</option>}
                         {compatible.map(mandate => <option key={mandate.id} value={mandate.id}>{mandate.provider} · {formatMandateExpiry(mandate.expiresAt, readAt)}</option>)}
                     </select></label>
                     <label className="flex gap-2">
-                        <input type="checkbox" checked={renewOnUnlock} onChange={event => {
+                        <input {...tooltipProps("Scegli se rinnovare l’accesso")} type="checkbox" checked={renewOnUnlock} onChange={event => {
                             setRenewing(event.target.checked ? pairing.id : null); setApprovalPin(''); setApprovalPinSubmitError(null);
                         }} />Rinnova allo sblocco
                     </label>
@@ -488,7 +483,7 @@ export default function AgentSettingsPage() {
                         {approvalPinEntry.legacyControl}
                         {approvalPinError && <p role="alert">{approvalPinError}</p>}
                     </>}
-                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !approvalPinEntry.valid)} onClick={() => {
+                    <button {...tooltipProps("Conferma dopo aver confrontato i codici")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !approvalPinEntry.valid)} onClick={() => {
                         if (renewOnUnlock) {
                             const approvalProblem = approvalPinEntry.submissionError;
                             if (approvalProblem) { setApprovalPinSubmitError(approvalProblem); return; }
@@ -503,7 +498,7 @@ export default function AgentSettingsPage() {
                 </li>;
             })}</ul>
         </section>
-        {registrations.length > 0 && <section id="client" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Client registrati</h3>
+        {registrations.length > 0 && <section id="client" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">App collegate</h3>
             <ActionOutcome outcome={outcome} section="clients" />
             <ul>{registrations.map(registration => <li key={registration.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
                 <div>
@@ -511,7 +506,7 @@ export default function AgentSettingsPage() {
                     <p>{registration.revokedAt !== null ? 'Revocato' : registration.lastRenewalAt === null ? 'In attesa del primo sblocco'
                         : `Ultimo rinnovo · ${new Date(registration.lastRenewalAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}`}</p>
                 </div>
-                {registration.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy}
+                {registration.revokedAt === null && <button {...tooltipProps("Revoca l’accesso dell’app")} type="button" className="mf-button-text" disabled={busy}
                     aria-label={`Revoca ${registration.name}`} onClick={() => void run(`clients:${registration.id}`, () => revokeAgent(registration.id, registration.name))}>{label(`clients:${registration.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>}
@@ -519,8 +514,8 @@ export default function AgentSettingsPage() {
             {readAt > 0 && mandates.length === 0 && <p className="type-meta">Nessun mandato registrato.</p>}
             <ActionOutcome outcome={outcome} section="mandates" />
             <ul>{mandates.map(mandate => <li key={mandate.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
-                <span>{desktopChannelFor(mandate.operations)?.label ?? mandate.provider} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : formatMandateExpiry(mandate.expiresAt, readAt)}</span>
-                {mandate.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy} onClick={() => void revokeMandate(mandate)}>{label(`mandates:${mandate.id}`, 'Revoca', 'Revoca…')}</button>}
+                <span>{desktopChannelFor(mandate.operations)?.label ?? mandate.provider} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : 'Attivo · ' + formatMandateExpiry(mandate.expiresAt, readAt)}</span>
+                {mandate.revokedAt === null && <button {...tooltipProps("Interrompi le autorizzazioni di questo mandato")} type="button" className="mf-button-text" disabled={busy} onClick={() => void revokeMandate(mandate)}>{label(`mandates:${mandate.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>
     </section>;

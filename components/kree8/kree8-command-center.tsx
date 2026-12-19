@@ -4,6 +4,7 @@ import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 import { useSissHandoff } from '@/hooks/use-siss-handoff';
 import { SISS_ACTION_LIST } from '@/lib/siss-catalog';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Activity,
@@ -109,6 +110,8 @@ export function Kree8CommandCenter({
   const executedRef = useRef(false);
   const [query, setQuery] = useState('');
   const [activeCommandId, setActiveCommandId] = useState<string>();
+  const router = useRouter();
+  const select = (command?: CommandItem) => { setActiveCommandId(command?.id); if (command?.href) router.prefetch(command.href); };
 
   const normalized = normalizeSearch(query);
   const searchTokens = useMemo(() => normalized.split(/\s+/u).filter(Boolean), [normalized]);
@@ -254,16 +257,16 @@ export function Kree8CommandCenter({
     const index = activeCommand ? matches.indexOf(activeCommand) : -1;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveCommandId(matches[Math.min(matches.length - 1, index + 1)]?.id);
+      select(matches[Math.min(matches.length - 1, index + 1)]);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveCommandId(matches[Math.max(0, index - 1)]?.id);
+      select(matches[Math.max(0, index - 1)]);
     } else if (event.key === 'Home') {
       event.preventDefault();
-      setActiveCommandId(matches[0]?.id);
+      select(matches[0]);
     } else if (event.key === 'End') {
       event.preventDefault();
-      setActiveCommandId(matches.at(-1)?.id);
+      select(matches.at(-1));
     } else if (event.key === 'Enter' && activeCommand) {
       event.preventDefault();
       const node = dialogRef.current?.querySelector<HTMLElement>(`#kree8-command-${CSS.escape(activeCommand.id)}`);
@@ -335,7 +338,7 @@ export function Kree8CommandCenter({
                   <li key={command.id} role="presentation">
                     {command.group && matches[index - 1]?.group !== command.group && <div className="type-meta px-3 py-2">{command.group}</div>}
                     {command.href ? (
-                      <Link
+                      <Link {...tooltipProps(command.hint, 'Invio')}
                         id={`kree8-command-${command.id}`}
                         href={command.href}
                         prefetch={false}
@@ -343,7 +346,7 @@ export function Kree8CommandCenter({
                         aria-selected={isSelected}
                         className={rowClass}
                         onMouseDown={(event) => event.preventDefault()}
-                        onMouseEnter={() => setActiveCommandId(command.id)}
+                        onMouseEnter={() => select(command)}
                         onClick={() => {
                           if (command.href?.includes('#') && command.href.split('#')[0] === window.location.pathname) {
                             executedRef.current = true;
@@ -359,14 +362,14 @@ export function Kree8CommandCenter({
                         {content}
                       </Link>
                     ) : (
-                      <button
+                      <button {...tooltipProps(command.hint, 'Invio')}
                         type="button"
                         id={`kree8-command-${command.id}`}
                         role="option"
                         aria-selected={isSelected}
                         className={rowClass}
                         onMouseDown={(event) => event.preventDefault()}
-                        onMouseEnter={() => setActiveCommandId(command.id)}
+                        onMouseEnter={() => select(command)}
                         onClick={command.run}
                       >
                         {content}

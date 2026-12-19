@@ -13,13 +13,11 @@ export interface AIStats {
     latency: number;
     tokensIn: number;
     tokensOut: number;
-    // true quando il provider ha chiuso la risposta per il tetto di token (Ollama: done_reason "length").
     truncated?: boolean;
 }
 
 export interface AIChatOptions {
     responseFormat?: 'json' | 'document_synthesis_v2' | 'patient_insight' | 'smart_import' | 'dossier_step_entries' | 'patient_summary_synthesis';
-    // Solo con smart_import: id delle fonti inviate nel prompt, diventano l'enum di sourceId nello schema (ADR 0012).
     sourceIds?: ReadonlyArray<string>;
     numCtx?: number;
 }

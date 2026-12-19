@@ -1,3 +1,4 @@
+import { tooltipProps } from '@/lib/ui/tooltip';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Disclosure } from '@/components/disclosure';
@@ -19,7 +20,7 @@ export default function ChatGptProductPage() {
                     <p className="type-meta">Servizio esterno · abbonamento personale ChatGPT.</p>
                 </div>
             </div>
-            <Link href="/settings/intelligenza" prefetch={false} className={`${SETTINGS_SECONDARY_BUTTON_CLASS} ${styles.returnLink}`}>Torna a Intelligenza e riservatezza</Link>
+            <Link href="/settings/intelligenza" prefetch={false} {...tooltipProps("Rivedi canali e autorizzazioni")} className={`${SETTINGS_SECONDARY_BUTTON_CLASS} ${styles.returnLink}`}>Torna a Intelligenza e riservatezza</Link>
         </header>
         <ChatGptSynthesisPanel />
         <Disclosure title="Controllo account ChatGPT · separato dalla prova" headingLevel={3} className={styles.account}>

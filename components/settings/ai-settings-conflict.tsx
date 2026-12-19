@@ -1,3 +1,4 @@
+import { tooltipProps } from '@/lib/ui/tooltip';
 import type { AiConfigurationSnapshot } from '@/lib/ai-settings-configuration';
 import { AI_INSIGHT_MODE_OPTIONS } from '@/lib/ai-insight-settings';
 import { isAiLaneEnabledValue } from '@/lib/ai-lane-kill-switch';
@@ -24,7 +25,7 @@ export function AiSettingsConflict({ conflict, readback, busy, onReread }: {
         <p>{conflict === 'conflict'
             ? 'Le impostazioni sono cambiate. La bozza è conservata. Rileggi i valori registrati prima di confermarla.'
             : 'Valori registrati riletti. Confrontali con la bozza nei campi, poi conferma con Salva.'}</p>
-        <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={onReread}>
+        <button {...tooltipProps("Recupera la configurazione salvata")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={onReread}>
             Rileggi impostazioni
         </button>
         {readback && <dl className="space-y-1" aria-label="Impostazioni IA registrate">

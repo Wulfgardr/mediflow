@@ -17,6 +17,7 @@ import { useLiveQuery } from '@/lib/live-query';
 import { buildPatientWorkspace, type Kree8Patient, type Kree8PatientWorkspace } from '@/lib/patient-workspace';
 import { UNREADABLE_LIST_SUMMARY } from '@/lib/encrypted-list';
 import styles from '../kree8-clinical-cockpit-document-review.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 /* Issue 109, riferimento 68 */
 function LiveDocumentReviewArea({
@@ -171,18 +172,18 @@ function LiveDocumentReviewArea({
             </div>
           </dl>
           <div className={styles.actions}>
-            <button type="button" className={styles.quietAction} onClick={() => onOpenArea('repertori')}>
+            <button {...tooltipProps('Apre i cataloghi locali usati per codificare')} type="button" className={styles.quietAction} onClick={() => onOpenArea('repertori')}>
               <Database size={12} aria-hidden="true" />
               Repertori
             </button>
             {patient ? (
-              <button type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
+              <button {...tooltipProps('Torna al quadro clinico del paziente')} type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
                 <UserSquare2 size={12} aria-hidden="true" />
                 Torna al quadro
               </button>
             ) : null}
             {patient ? (
-              <Link
+              <Link {...tooltipProps('Apre l’archivio documenti nella scheda del paziente')}
                 href={`${patient.modulesHref}#documenti`}
                 className={styles.primaryAction}
                 data-lume-primary="true"
@@ -191,7 +192,7 @@ function LiveDocumentReviewArea({
                 Apri documenti
               </Link>
             ) : (
-              <button
+              <button {...tooltipProps('Torna all’elenco dei pazienti per sceglierne uno')}
                 type="button"
                 className={styles.primaryAction}
                 data-lume-primary="true"

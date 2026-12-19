@@ -1,4 +1,5 @@
 'use client';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { ProviderEgressProvider, ProviderEgressStatus, SyntheticTrialDocument } from '@/lib/ai-provider-egress/provider-egress';
@@ -64,7 +65,7 @@ export function ProviderEgressPanel({ status }: Readonly<{ status: ProviderEgres
             <p>Dopo ogni avvio di MediFlow i provider ripartono spenti e senza dichiarazione.</p>
             <ul className={styles.rows}>{status.providers.map((item) => <li key={item.provider} className={styles.row} data-testid={`provider-egress-${item.provider}`}>
                 <span><strong>{PROVIDERS.find((entry) => entry.id === item.provider)?.name}</strong> · {item.model} · {item.enabled ? 'acceso' : 'spento'}</span>
-                <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
+                <button {...tooltipProps("Cambia il permesso per il servizio esterno")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
                     onClick={() => void call('PUT', { kind: 'provider', provider: item.provider, enabled: !item.enabled })}>{item.enabled ? 'Spegni' : 'Accendi'}</button>
             </li>)}</ul>
         </section>
@@ -74,7 +75,7 @@ export function ProviderEgressPanel({ status }: Readonly<{ status: ProviderEgres
             {status.declaration ? <>
                 <p>Base giuridica: {status.declaration.legalBasis}. Accordo con il fornitore: {status.declaration.processorAgreement}. Ritenzione: {status.declaration.retention}.</p>
                 <div className={styles.actions}>
-                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void call('PUT', { kind: 'withdraw' })}>Ritira la dichiarazione</button>
+                    <button {...tooltipProps("Rimuovi la dichiarazione registrata")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void call('PUT', { kind: 'withdraw' })}>Ritira la dichiarazione</button>
                 </div>
             </> : <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void call('PUT', { kind: 'declare', ...declaration }); }}>
                 {DECLARATION_FIELDS.map(([key, label]) => <label key={key} className={SETTINGS_LABEL_CLASS}>{label}
@@ -82,7 +83,7 @@ export function ProviderEgressPanel({ status }: Readonly<{ status: ProviderEgres
                         onChange={(event) => setDeclaration({ ...declaration, [key]: event.target.value })} />
                 </label>)}
                 <div className={styles.actions}>
-                    <button type="submit" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}>Registra la dichiarazione</button>
+                    <button {...tooltipProps("Conferma la dichiarazione per il servizio")} type="submit" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}>Registra la dichiarazione</button>
                 </div>
             </form>}
         </section>
@@ -93,24 +94,24 @@ export function ProviderEgressPanel({ status }: Readonly<{ status: ProviderEgres
                 <p>Testo in uscita verso {text(reply, 'model')}, {text(reply, 'bytes')} byte.</p>
                 <pre className={styles.preview} data-testid="provider-egress-preview">{text(reply, 'text')}</pre>
                 <div className={styles.actions}>
-                    <button type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy} onClick={() => trial(text(reply, 'sha256'))}>Conferma l’invio</button>
-                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => setReply(null)}>Annulla</button>
+                    <button {...tooltipProps("Autorizza l’invio indicato")} type="button" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy} onClick={() => trial(text(reply, 'sha256'))}>Conferma l’invio</button>
+                    <button {...tooltipProps("Chiudi senza autorizzare")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => setReply(null)}>Annulla</button>
                 </div>
             </> : <div className={styles.form}>
                 <label className={SETTINGS_LABEL_CLASS}>Documento
-                    <select className={SETTINGS_INPUT_CLASS} value={document}
+                    <select {...tooltipProps("Scegli il documento della prova")} className={SETTINGS_INPUT_CLASS} value={document}
                         onChange={(event) => setDocument(DOCUMENTS.find((item) => item.id === event.target.value)?.id ?? document)}>
                         {DOCUMENTS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select>
                 </label>
                 <label className={SETTINGS_LABEL_CLASS}>Provider
-                    <select className={SETTINGS_INPUT_CLASS} value={provider}
+                    <select {...tooltipProps("Scegli il servizio esterno")} className={SETTINGS_INPUT_CLASS} value={provider}
                         onChange={(event) => setProvider(PROVIDERS.find((item) => item.id === event.target.value)?.id ?? provider)}>
                         {PROVIDERS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select>
                 </label>
                 <div className={styles.actions}>
-                    <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => trial()}>Mostra il testo in uscita</button>
+                    <button {...tooltipProps("Controlla i dati prima dell’invio")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => trial()}>Mostra il testo in uscita</button>
                 </div>
             </div>}
             {kind === 'denied' || kind === 'failed' ? <p role="status">{MESSAGES[text(reply, 'reason') || text(reply, 'code')] ?? 'Invio non riuscito.'}</p> : null}

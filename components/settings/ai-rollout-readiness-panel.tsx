@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { formatCountLabel } from '@/lib/format-count';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, PauseCircle, RefreshCw, ShieldAlert } from 'lucide-react';
@@ -125,7 +126,7 @@ export default function AiRolloutReadinessPanel() {
                         </p>
                     </div>
                 </div>
-                <button type="button" onClick={() => void loadArtifacts()}
+                <button {...tooltipProps("Aggiorna i risultati dei controlli")} type="button" onClick={() => void loadArtifacts()}
                     className={styles.button}>
                     <RefreshCw className={styles.icon} aria-hidden="true" />
                     Rileggi verifiche

@@ -31,9 +31,9 @@ function DocumentText({ text }: { text: string }) {
     const window = textWindow(text, page);
     return <section className="absolute inset-0 flex min-h-0 flex-col">
         {window.count > 1 && <nav aria-label="Sezioni del testo" className="flex flex-wrap items-center justify-center gap-3 p-3">
-            <button type="button" className="mf-btn-secondary" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Testo precedente</button>
+            <button {...tooltipProps("Leggi il brano precedente")} type="button" className="mf-btn-secondary" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Testo precedente</button>
             <span aria-live="polite">Sezione {page} di {window.count}</span>
-            <button type="button" className="mf-btn-secondary" disabled={page >= window.count} onClick={() => setPage((value) => value + 1)}>Testo successivo</button>
+            <button {...tooltipProps("Leggi il brano successivo")} type="button" className="mf-btn-secondary" disabled={page >= window.count} onClick={() => setPage((value) => value + 1)}>Testo successivo</button>
         </nav>}
         <pre data-testid="document-preview-text" tabIndex={0} aria-label="Testo del documento"
             className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 text-sm"
@@ -83,7 +83,7 @@ function DocumentPreviewBody({ file, fileName, fitWidth, evidence, selected }: {
     if (!current) return <p role="status" data-testid="document-preview-loading" className="p-4 text-center">Caricamento anteprima…</p>;
     if ('error' in current) return <div className="p-4 text-center">
         <p role="alert" data-testid="document-preview-error" data-error-code={current.error.code}>{current.error.message}</p>
-        <button type="button" className="mf-btn-secondary mt-3" onClick={() => setAttempt((value) => value + 1)}>Riprova anteprima</button>
+        <button {...tooltipProps("Ricarica il documento")} type="button" className="mf-btn-secondary mt-3" onClick={() => setAttempt((value) => value + 1)}>Riprova anteprima</button>
     </div>;
     return current.preview.kind === 'text'
         ? <><DocumentText text={current.preview.text} />
@@ -152,7 +152,7 @@ export default function DocumentViewer({ file, fileName, onClose, inline = false
         {evidence ? <div className="flex flex-wrap items-center gap-3 p-3 graphite-divider">
             {selected ? <label className="flex flex-wrap items-center gap-2">
                 Passo nel documento
-                <select className={styles.control} value={selectedIndex}
+                <select {...tooltipProps("Vai al passaggio citato")} className={styles.control} value={selectedIndex}
                     onChange={event => setSelection({ evidence, index: Number(event.currentTarget.value) })}>
                     {evidence.passages.map((passage, index) => <option key={index} value={index}>
                         {evidence.fields[passage.field] ?? 'Passo'} · pagina {passage.page}
@@ -169,12 +169,12 @@ export default function DocumentViewer({ file, fileName, onClose, inline = false
         </div>
         {fromDraft ? <footer aria-label="Bozza" className={styles.draftStrip}>
             {draftPreview}
-            <button type="button" className={styles.control} onClick={close}>Riprendi la bozza</button>
+            <button {...tooltipProps("Torna alla bozza in corso")} type="button" className={styles.control} onClick={close}>Riprendi la bozza</button>
         </footer> : null}
     </div>;
     if (inline) return viewer;
     const modal = <div className={`mf-modal-backdrop ${fromDraft ? styles.draftBackdrop : 'p-4 md:p-8'}`} style={{ zIndex: 100 }}>
-        <button type="button" tabIndex={fromDraft ? -1 : undefined} aria-label="Chiudi sfondo" className="absolute inset-0 cursor-default" onClick={close} />
+        <button {...tooltipProps("Chiudi il documento")} type="button" tabIndex={fromDraft ? -1 : undefined} aria-label="Chiudi sfondo" className="absolute inset-0 cursor-default" onClick={close} />
         {viewer}
     </div>;
     return fromDraft || evidence ? createPortal(modal, document.body) : modal;

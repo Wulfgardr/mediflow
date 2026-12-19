@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { proposalData, proposalModel, proposalSteps } from '@/lib/ai-labels';
 
 import { patientDisplayName } from '@/lib/patient-identity';
@@ -62,27 +63,27 @@ export function PatientSmartImportFabricPreviewCard({ patientId, captureInput, e
         <section className={`${disclosure.synthesis} space-y-4`} aria-label="Importazione assistita" data-testid="fabric-preview-card">
             <p>Raccogli dalle fonti della cartella una proposta di diagnosi, terapie e prestazioni da rivedere.</p>
             <FunctionModelPicker picker={picker} />
-            {phase === 'idle' && <button type="button" className="ui-btn-secondary" disabled={!enabled || !picker.active} onClick={load}>Prepara proposta</button>}
+            {phase === 'idle' && <button {...tooltipProps("Controlla i dati da usare")} type="button" className="ui-btn-secondary" disabled={!enabled || !picker.active} onClick={load}>Prepara proposta</button>}
             {phase === 'loading' && <p className="mt-2">Caricamento contesto…</p>}
             {phase === 'confirm' && proposal && (
                 <div className="mt-2 space-y-2">
                     <p><PrivacyBlur>Paziente: {patientDisplayName(proposal, 'given-first')}</PrivacyBlur></p>
-                    <ChoiceField label="Ambulatorio per questa proposta" value={ambulatory?.ambulatoryId ?? ''}
+                    <ChoiceField {...tooltipProps("Scegli la sede di destinazione")} label="Ambulatorio per questa proposta" value={ambulatory?.ambulatoryId ?? ''}
                             onChange={event => { setAmbulatory(proposal.ambulatories.find(row => row.ambulatoryId === event.target.value) ?? null); setConfirmed(false); }}>
                             <option value="">Scegli l’ambulatorio</option>
                             {proposal.ambulatories.map(row => <option key={row.ambulatoryId} value={row.ambulatoryId}>{row.name}{row.address ? ` · ${row.address}` : ''}</option>)}
                         </ChoiceField>
                     <label className="flex min-h-11 items-start gap-3 py-2">
-                        <input className="mt-1 h-4 w-4" type="checkbox" disabled={!ambulatory} checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+                        <input {...tooltipProps("Conferma la verifica dei dati")} className="mt-1 h-4 w-4" type="checkbox" disabled={!ambulatory} checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
                         Confermo paziente e ambulatorio per una proposta da rivedere. La cartella resta invariata.
                     </label>
-                    <div className="flex flex-wrap gap-3"><button type="button" className="ui-btn-primary" disabled={!enabled || !ambulatory || !confirmed || !picker.canGenerate} onClick={run}>Conferma e genera proposta</button>
-                    <button type="button" className="ui-btn-secondary" onClick={reset}>Annulla</button></div>
+                    <div className="flex flex-wrap gap-3"><button {...tooltipProps("Prepara i dati da rivedere")} type="button" className="ui-btn-primary" disabled={!enabled || !ambulatory || !confirmed || !picker.canGenerate} onClick={run}>Conferma e genera proposta</button>
+                    <button {...tooltipProps("Abbandona l’anteprima")} type="button" className="ui-btn-secondary" onClick={reset}>Annulla</button></div>
                 </div>
             )}
             {phase === 'running' && <div className="mt-2 flex items-center gap-3">
                 <p role="status">Generazione anteprima…</p>
-                <button type="button" className="mf-button-secondary" onClick={cancel}>Annulla</button>
+                <button {...tooltipProps("Interrompi la preparazione")} type="button" className="mf-button-secondary" onClick={cancel}>Annulla</button>
             </div>}
             {phase === 'terminal' && (
                 <>
@@ -99,7 +100,7 @@ export function PatientSmartImportFabricPreviewCard({ patientId, captureInput, e
                                     <h4>Fonti raccolte per la proposta</h4>
                                     <ul className={styles.sources}>
                                         {result!.capture.sources.map(source => <li key={source.originKey}>
-                                            <a href={source.kind === 'patient-notes' ? '#quadro' : source.kind === 'clinical-entry' ? '#diario' : '#documenti'}>{source.label}</a>
+                                            <a {...tooltipProps("Consulta la fonte")} href={source.kind === 'patient-notes' ? '#quadro' : source.kind === 'clinical-entry' ? '#diario' : '#documenti'}>{source.label}</a>
                                         </li>)}
                                     </ul>
                                     <p>Confronta la proposta con le fonti prima di registrare dati nella cartella.</p>
@@ -122,7 +123,7 @@ export function PatientSmartImportFabricPreviewCard({ patientId, captureInput, e
                             : 'Anteprima non disponibile come proposta utilizzabile.'}</p>}
                         {error && <p>{error}</p>}
                     </div>
-                    <button className="ui-btn-secondary mt-2" type="button" onClick={() => { picker.client.reset(picker.active); reset(); }}>Ricomincia</button>
+                    <button {...tooltipProps("Riparti dalla selezione")} className="ui-btn-secondary mt-2" type="button" onClick={() => { picker.client.reset(picker.active); reset(); }}>Ricomincia</button>
                 </>
             )}
         </section>

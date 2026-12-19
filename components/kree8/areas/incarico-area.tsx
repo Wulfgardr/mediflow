@@ -29,7 +29,8 @@ import {
 import type { AreaId, InboxScope, Kree8PatientStatus } from '../cockpit-shared';
 import type { InboxList, Kree8Patient } from '@/lib/patient-workspace';
 import type { WorklistTodos } from '@/lib/worklist-todo';
-import { formatWorkspaceDate, parseDiagnosisLabels } from '@/lib/patient-workspace';
+import { formatWorkspaceDate } from '@/lib/patient-workspace';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { nextVirtualRowIndex, type VirtualListNavigationKey } from '@/lib/kree8-keyboard-navigation';
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 import patientStyles from '../kree8-clinical-cockpit-patient-inbox.module.css';
@@ -47,7 +48,6 @@ const STATUS_PILL: Record<SemanticSignal, string> = {
   plum: surface.pillProposal,
 };
 
-/* ───────────────────────── Pazienti in carico ───────────────────────── */
 
 function WorklistTodo({ todos, patientId }: { todos: WorklistTodos; patientId: string }) {
   const item = todos.status === 'ready' ? todos.byPatient.get(patientId) : undefined;
@@ -81,7 +81,6 @@ function IncaricoArea({
   onSelectPatient: (patientId: string) => void;
   onAlignPatient: (patientId: string) => void;
   onOpenArea: (area: AreaId) => void;
-  /** SISS e portali: solo col pacchetto Lombardia attivo. */
   territorialHandoff?: boolean;
   onRetryPatients?: () => void;
   commandTrigger?: ReactNode;
@@ -136,9 +135,6 @@ function IncaricoArea({
 
   const selected = visible.find((p) => p.id === selectedPatientId) ?? visible[0] ?? null;
 
-  /* a filtered directory can display its first visible record while
-     the cockpit still retains an archived/nonmatching patient. Keep actions
-     and the visible record aligned in the proposal. This changes view state. */
   useEffect(() => {
     if (selected && selected.id !== selectedPatientId) onAlignPatient(selected.id);
   }, [selected, selectedPatientId, onAlignPatient]);
@@ -167,16 +163,11 @@ function IncaricoArea({
   });
   useEffect(() => { patientRowVirtualizer.measure(); }, [patientRowVirtualizer]);
 
-  /* il focus segue l'indice completo, non il sottoinsieme DOM prodotto
-     dalla virtualizzazione. Dopo lo scroll attende il nuovo render e porta il
-     focus sulla riga corrispondente. */
   const focusRowAtIndex = useCallback((requestedIndex: number) => {
     if (visible.length === 0) return;
     const index = Math.min(visible.length - 1, Math.max(0, requestedIndex));
     const patient = visible[index];
     if (!patient) return;
-    // virtualisation may defer focus. A later key command, focus outside
-    // the list or unmount owns the destination before this frame can run.
     const request = ++rowFocusRequest.current;
     const list = patientListParentRef.current;
     if (!list) return;
@@ -206,7 +197,6 @@ function IncaricoArea({
     focusRenderedRow(3);
   }, [onSelectPatient, patientRowVirtualizer, visible]);
 
-  // The unlocked workspace owns this view context; locking clears it with the frame.
   useEffect(() => {
     const saved = directoryReturn?.current;
     if (!saved?.restore || patientStatus !== 'ready') return;
@@ -269,7 +259,6 @@ function IncaricoArea({
     openRecord(patient);
   };
 
-  /* scorciatoie contestuali, disattivate nei campi editabili. */
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -379,9 +368,7 @@ function IncaricoArea({
                     const birth = effectiveBirthDatePrecision(p.raw) === 'exact' && p.raw.birthDate
                       ? new Date(p.raw.birthDate).toLocaleDateString('it-IT') : p.raw.birthYear;
                     const isSelected = p.id === selected?.id;
-                    const recordedDiagnoses = parseDiagnosisLabels(p.raw.diagnoses);
-                    const diagnosisParts = recordedDiagnoses[0]?.split(' · ') ?? [];
-                    const diagnosisDescription = diagnosisParts.length > 1 ? diagnosisParts.slice(1).join(' · ') : diagnosisParts[0];
+                    const principal = p.principalProblem;
                     return (
                       <div
                         key={p.id}
@@ -418,10 +405,13 @@ function IncaricoArea({
                           <span className={patientStyles.recordIdentity}>
                             <strong data-open-record="true"><PrivacyBlur>{p.name}</PrivacyBlur></strong>
                             {(names.get(p.name) ?? 0) > 1 && birth && <PrivacyBlur className={patientStyles.homonymBirth}>{birth}</PrivacyBlur>}
-                            <PrivacyBlur className="sr-only">{diagnosisDescription || 'Diagnosi non registrata'}</PrivacyBlur>
+                            <PrivacyBlur className="sr-only">{isPrivacyMode ? 'Diagnosi nascosta' : (principal?.fullLabel ?? 'Diagnosi non registrata')}</PrivacyBlur>
                           </span>
                           <PrivacyBlur className={patientStyles.recordAge}>{p.ageLabel}</PrivacyBlur>
-                          <span aria-hidden="true" className={patientStyles.recordDiagnosis}>{diagnosisDescription ? <PrivacyBlur>{diagnosisDescription}</PrivacyBlur> : <span className={patientStyles.todoEmpty}>Diagnosi non registrata</span>}</span>
+                          <span aria-hidden="true" className={patientStyles.recordDiagnosis} data-testid="lume-principal-problem" {...tooltipProps(isPrivacyMode ? null : principal?.fullLabel)}>
+                            {principal ? <PrivacyBlur>{principal.label}</PrivacyBlur> : <span className={patientStyles.todoEmpty}>Diagnosi non registrata</span>}
+                            {principal?.extraCount ? <span className={patientStyles.todoDetail}>+{principal.extraCount}</span> : null}
+                          </span>
                           <span className={patientStyles.patientWhen} data-testid="lume-patient-when">{p.lastTouch}</span>
                           <WorklistTodo todos={todos} patientId={p.id} />
                         </button>

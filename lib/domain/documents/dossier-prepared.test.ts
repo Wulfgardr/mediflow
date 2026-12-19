@@ -825,3 +825,9 @@ test('different names remain visible even with the same proposed active principl
     const both = 'Triatec Ramipril 5 mg 1 cp al mattino';
     assert.equal(preparedOn(both, [{ ...brand, quote: both }, { ...generic, quote: both }]).length, 2);
 });
+
+test('la diagnosi preparata conserva la data clinica e non accetta la sola provenienza', () => {
+    const result = prepared(['Documentato 29/10/2026; data del documento 29/10/2026', 'Ipertensione arteriosa, documentata il 29/10/2026'].map(description =>
+        ({ kind: 'diagnosis', values: { description, date: '2026-10-12' }, quote: 'Diagnosi: Ipertensione arteriosa essenziale' })));
+    assert.deepEqual(result.map(f => [f.values.description, f.values.date]), [['Ipertensione arteriosa', '2026-10-12']]);
+});

@@ -217,3 +217,25 @@ test('does not observe poisoned Array iteration on available or denied nested ou
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(reads, 0);
 });
+
+test('strips document provenance from diagnosis descriptions and problem labels, and drops metadata-only entries without denying valid synthesis', () => {
+    const polluted = baseOutput();
+    polluted.data.diagnoses = [
+        { code: 'E11', description: 'Diabete mellito di tipo 2, documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', evidence: 'ev', confidence: 'high' },
+        { code: 'I35', description: 'Refertata stenosi aortica moderata', system: 'ICD-10', evidence: 'ev', confidence: 'high' },
+        { code: 'I10', description: 'Documentato 03/07/2025; data del documento 03/07/2025', system: 'ICD-10', evidence: 'ev', confidence: 'high' },
+    ];
+    polluted.data.problemStatements = [
+        { label: 'Ipertensione arteriosa (documentato il 12/01/2024)', icdQuery: 'hypertension', confidence: 'high', evidence: 'ev', sourceId: 'source.synthetic.1' },
+        { label: '12/01/2024', icdQuery: 'date', confidence: 'low', evidence: 'ev', sourceId: 'source.synthetic.1' },
+    ];
+    const result = normalizeDocumentSynthesisOutput(polluted);
+    assert.equal(result.status, 'available');
+    if (result.status === 'available') {
+        assert.deepEqual(result.value.data.diagnoses.map((item) => item.description), ['Diabete mellito di tipo 2', 'Refertata stenosi aortica moderata']);
+        assert.deepEqual(result.value.data.problemStatements.map((item) => item.label), ['Ipertensione arteriosa']);
+    }
+    const invalidSchema = baseOutput();
+    invalidSchema.data.diagnoses[0]!.description = '';
+    denied(invalidSchema);
+});

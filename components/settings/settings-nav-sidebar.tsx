@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { ChevronRight, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
@@ -41,7 +42,7 @@ function NavBranch({ section, pathname }: { section: SettingsNavSection & { chil
         <li className={navigation.branch} data-nav-branch={section.id} data-expanded={open}>
             <div className={navigation.branchHead}>
                 <NavLink item={section} pathname={pathname} testId={`settings-nav-${section.id}`} />
-                <button type="button" className={navigation.branchToggle} aria-expanded={open} aria-controls={regionId}
+                <button {...tooltipProps("Mostra o nascondi le pagine della sezione")} type="button" className={navigation.branchToggle} aria-expanded={open} aria-controls={regionId}
                     aria-label={open ? `Chiudi ${section.label}` : `Apri ${section.label}`}
                     data-testid={`settings-nav-toggle-${section.id}`}
                     onClick={() => setToggled({ pathname, open: !open })}>
@@ -139,7 +140,7 @@ export function SettingsNavSidebar({ onSearchRequest }: { onSearchRequest?: () =
             </div>
             <div className={navigation.mobileTools}>
                 <span id="settings-scroll-hint" className={navigation.scrollHint}>Scorri per altre sezioni <span aria-hidden="true">↔</span></span>
-                {onSearchRequest && <button type="button" onClick={onSearchRequest} aria-label="Cerca impostazione" data-testid="settings-search-trigger-mobile" className={navigation.mobileStripSearch}><Search size={16} aria-hidden="true" />Cerca impostazione</button>}
+                {onSearchRequest && <button {...tooltipProps("Cerca tra le impostazioni", "⌘K")} type="button" onClick={onSearchRequest} aria-label="Cerca impostazione" data-testid="settings-search-trigger-mobile" className={navigation.mobileStripSearch}><Search size={16} aria-hidden="true" />Cerca impostazione</button>}
             </div>
 
             <div ref={desktopRef} className={navigation.desktopSidebar}>
@@ -147,7 +148,7 @@ export function SettingsNavSidebar({ onSearchRequest }: { onSearchRequest?: () =
                     <div data-index-hint className={navigation.desktopHead}>
                         {desktopOverflows && <span className={navigation.desktopScrollHint}>Scorri l’indice <span aria-hidden="true">↕</span></span>}
                         {onSearchRequest ? (
-                            <button
+                            <button {...tooltipProps("Cerca tra le impostazioni", "⌘K")}
                                 type="button"
                                 onClick={onSearchRequest}
                                 data-testid="settings-search-trigger"

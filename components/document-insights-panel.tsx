@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { AlertTriangle, Trash2, Loader2 } from 'lucide-react';
 import { ApiConflictError, db, DocumentInsight, Patient } from '@/lib/db';
 import ReactMarkdown from 'react-markdown';
+import { usePrivacy } from '@/components/privacy-provider';
 import PrivacyBlur from '@/components/privacy-blur';
 import { qualityLabel, documentClassLabel } from '@/lib/ai-labels';
 import { parsePatientDatedRecords } from '@/lib/patient-structured-fields';
@@ -22,6 +23,7 @@ interface DocumentInsightsPanelProps {
 }
 
 export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanelProps) {
+    const { isPrivacyMode } = usePrivacy();
     const [expandedId, setExpandedId] = useState<string | null>(null);
     const [busyAction, setBusyAction] = useState<string | 'all' | null>(null);
     const insights = parsePatientDatedRecords<DocumentInsight>(patient.documentInsights);
@@ -117,7 +119,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
             <div className={disclosure.archiveToolbar}>
                 <p className={disclosure.hint}>Sintesi salvate in precedenza. Il testo sorgente archiviato può differire dall’originale disponibile oggi.</p>
                 {busyAction && <span className={disclosure.hint} role="status">Aggiornamento…</span>}
-                <button
+                <button {...tooltipProps("Rimuovi tutte le sintesi archiviate")}
                     type="button"
                     onClick={() => void handleClearArchive()}
                     disabled={busyAction !== null}
@@ -151,13 +153,12 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
                                 </span>
                             </span>
                         </DisclosureControl>
-                        <button
+                        <button {...tooltipProps("Rimuovi questa sintesi dall’archivio")}
                             type="button"
                             onClick={() => void handleRemoveInsight(insight.id, insight.fileName)}
                             disabled={busyAction !== null}
                             className={`${disclosure.documentAction} ${disclosure.removeAction}`}
-                            title="Rimuovi la sintesi archiviata"
-                            aria-label={`Rimuovi ${insight.fileName} dall'archivio intelligente`}
+                            aria-label={isPrivacyMode ? 'Rimuovi la sintesi archiviata' : `Rimuovi ${insight.fileName} dall'archivio intelligente`}
                         >
                             {busyAction === insight.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
                         </button>

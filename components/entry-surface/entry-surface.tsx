@@ -8,6 +8,7 @@ import { loadClinicalEntryCatalog, loadClinicalEntryDiagnoses } from '@/lib/entr
 import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
 import { RecordToolbar } from '@/components/record-toolbar';
 import styles from './entry-surface.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 type Composer = typeof import('@/components/patient-entry-composer').PatientEntryComposer;
 let composer: { status: 'idle' | 'loading' | 'failed' } | { status: 'ready'; component: Composer } = { status: 'idle' };
@@ -45,7 +46,7 @@ function RestSurface({ seed, onSeed, onOpen, opening, hasDraft }: { seed: string
             onChange={event => onSeed(event.target.value)} />
         <RecordToolbar className={styles.addRow} label="Aggiungi">
             <span className={styles.sub}>Aggiungi</span>
-            {ADD_KINDS.map(({ kind, label }) => <button key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
+            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(`Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
                 onFocus={loadComposer} onClick={() => { activate({ finder: kind }); onOpen({ finder: kind }); }}>{label}</button>)}
         </RecordToolbar>
     </section>;
