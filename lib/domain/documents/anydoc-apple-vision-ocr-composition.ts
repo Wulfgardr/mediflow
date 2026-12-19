@@ -149,7 +149,7 @@ async function continueAdmittedLocalOcrDocument(bytes: Buffer, initial: LocalExt
         let text: string;
         if (page.status === 'needsOcr') {
             const raster = rendered.get(page.page); if (!raster) return initial;
-            const pageRecognition = recognized.get(page.page); if (!pageRecognition) return initial;
+            const pageRecognition = recognized.get(page.page); if (!pageRecognition?.text.trim()) return initial;
             if (pageRecognition.receipt.inputSha256 !== raster.receipt.rasterSha256
                 || pageRecognition.receipt.inputByteLength !== raster.receipt.rasterByteLength) return initial;
             ocrReceiptBindings.push(pageReceiptBinding(page.page, pageRecognition, raster.receipt));
