@@ -88,12 +88,20 @@ test('only changing the confidence of either OCR page changes the receipt for th
     assert.equal(new Set([reference.digest, lowFirst.digest, lowSecond.digest]).size, 3);
 });
 
-test('no accepted quality threshold yet: low-confidence and blank OCR pages still compose a review-only preview', async () => {
-    for (const pages of [[{ text: 'LETTURA', confidence: 0.9 }, { text: 'LETTURA INCERTA', confidence: 0.01 }],
-        [{ text: 'LETTURA', confidence: 0.9 }, { text: '', confidence: 0 }]]) {
-        const { result } = await compose(pages);
-        assert.equal(result.status, 'extracted');
-        if (result.status === 'extracted') assert.equal(result.candidateUse, 'review_only');
+test('low confidence never authorizes automatic use of a mixed PDF', async () => {
+    const { result } = await compose([{ text: 'LETTURA', confidence: 0.9 }, { text: 'LETTURA INCERTA', confidence: 0.01 }]);
+    assert.equal(result.review, 'required');
+    assert.equal(result.writes, 0);
+    assert.equal(result.apply, 'none');
+    assert.equal(result.candidateUse, 'review_only');
+});
+
+test('a blank OCR page blocks partial text even if the other pages are readable', async () => {
+    for (const text of ['', ' \n\t ']) {
+        const { result, initial } = await compose([{ text: 'LETTURA', confidence: 0.9 }, { text, confidence: 0 }]);
+        assert.equal(result.status, 'review_required');
+        assert.equal(result.candidateUse, 'blocked');
+        assert.equal(result, initial);
     }
 });
 
