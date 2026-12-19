@@ -1783,7 +1783,7 @@ for (const separate of [false, true]) {
 
 async function preparedOrder(body: string, values: Record<string, string>, legacy: boolean, quote = body) {
     const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${body}`;
-    const { ports, files, records, attachments } = setup([['lettera-sintetica.pdf', text]]);
+    const { ports, files, records, attachments, knobs, counts } = setup([['lettera-sintetica.pdf', text]]);
     const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'service_prescription', quote, values }] }]);
     const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
     const fact = group?.sources[0]?.facts.find(f => f.kind === 'service_prescription' && f.origin === 'prepared');
@@ -1803,14 +1803,17 @@ async function preparedOrder(body: string, values: Record<string, string>, legac
     const bulk = () => acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
     const view = async () => (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0]?.record.facts.find(f => f.factId === fact.factId);
     const rows = () => [...records].filter(([key]) => key.startsWith('service_prescription')).map(([, row]) => row);
-    return { ports, fact, params, apply, bulk, view, rows };
+    return { ports, fact, params, apply, bulk, view, rows, knobs, counts, item };
 }
 
 const ecgOrder = { serviceName: 'ECG a riposo', category: 'procedure' };
 const chestXray = 'Radiografia del torace';
 const twoOrders = `Si richiede ECG a riposo.\nSi richiede ${chestXray}. Priorità U. Riferimento R777. Quesito: tosse persistente.`;
+const renal = 'ecografia renale bilaterale', thyroid = 'ecografia tiroidea completa';
+const datedOrders = `Si prescrive ${renal}\nSi prescrive ${thyroid} il 16/10/2026`;
 
 for (const [label, body, values, quote] of [
+    ['data vicina', datedOrders, { serviceName: renal, category: 'imaging', prescribedAt: '2026-10-16' }],
     ['priorità vicina', twoOrders, { ...ecgOrder, priority: 'U' }],
     ['richieste senza spazio', `Si richiede ECG a riposo;Si richiede ${chestXray}. Priorità U.`, { ...ecgOrder, priority: 'U' }],
     ['priorità alternativa', 'Si richiede ECG a riposo. Priorità U oppure B', { ...ecgOrder, priority: 'U' }, 'Si richiede ECG a riposo. Priorità U'],
@@ -1874,6 +1877,80 @@ test('WUL-1039: priorità, quesito e riferimento restano sulla prescrizione pert
         assert.deepEqual(second.rows().map(row => [row.serviceName, row.category, row.priority, row.clinicalQuestion, row.requestReference]),
             [[chestXray, 'imaging', 'U', clinicalQuestion, 'R777']]);
     }
+});
+
+for (const [body, serviceName, own, other] of [
+    [`Prescrizione 1: ${renal}. Quesito: colica renale. Prescrizione 2: ${thyroid}. Quesito: nodulo tiroideo palpabile`, renal, 'colica renale', 'nodulo tiroideo palpabile'],
+    [`1) ${renal} - Quesito: colica renale 2) ${thyroid} - Quesito: nodulo tiroideo palpabile`, thyroid, 'nodulo tiroideo palpabile', 'colica renale'],
+    ['Si prescrive ecografia addome completo. Quesito: colica renale.\nSi prescrive ecografia addome. Quesito: dolore addominale.', 'ecografia addome', 'dolore addominale', 'colica renale'],
+] as const) {
+    test('WUL-1039: quesito della richiesta esatta per ' + serviceName, async () => {
+        for (const legacy of [false, true]) {
+            for (const clinicalQuestion of [own, other]) {
+                const x = await preparedOrder(body, { serviceName, category: 'imaging', clinicalQuestion }, legacy);
+                if (legacy) await x.apply();
+                else await x.bulk();
+                assert.deepEqual(x.rows().map(row => row.clinicalQuestion), clinicalQuestion === own ? [own] : legacy ? [] : [null]);
+            }
+        }
+    });
+}
+
+test('WUL-1039: data e voci miste rimangono distinte anche alla ripresa', async () => {
+    const glucose = 'glicemia a digiuno';
+    for (const legacy of [false, true]) {
+        const dated = await preparedOrder(datedOrders, { serviceName: thyroid, category: 'imaging', prescribedAt: '2026-10-16' }, legacy);
+        if (legacy) await dated.apply();
+        else await dated.bulk();
+        assert.deepEqual(dated.rows().map(row => String(row.prescribedAt).slice(0, 10)), ['2026-10-16']);
+        const x = await preparedOrder(`Si richiedono ${renal} e ${glucose}`, { serviceName: renal, category: 'imaging', items: renal + '\n' + glucose }, legacy);
+        if (legacy) await x.apply();
+        else await x.bulk();
+        assert.deepEqual(x.rows().map(row => row.category), ['imaging', 'imaging', 'lab']);
+    }
+});
+
+test('WUL-1039: alla ripresa riconcilia solo la voce già scritta con la categoria del padre', async () => {
+    for (const [changed, outcome] of [[{}, 'applied'], [{ category: 'visit' }, 'conflict'], [{ serviceName: 'altra voce' }, 'conflict'],
+        [{ ordinal: 2 }, 'conflict'], [{ deletedAt: '2026-12-01' }, 'conflict']] as const) {
+        const x = await preparedOrder(`Si richiedono ECG a riposo e ${chestXray}`, { ...ecgOrder, items: chestXray }, true);
+        x.knobs.failArtifactUpdatesAfter = x.counts().artifactUpdates + 1;
+        assert.equal((await x.apply()).partial, true);
+        const [, child] = x.rows();
+        assert.ok(child);
+        Object.assign(child, { category: 'procedure' }, changed);
+        x.knobs.failArtifactUpdatesAfter = undefined;
+        assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), [outcome]);
+        assert.equal(x.rows().length, 2);
+    }
+});
+
+test('WUL-1039: alla ripresa di un ECG storico chiude la prenotazione già eseguita senza riscrivere le voci', async () => {
+    const x = await preparedOrder('Si richiedono ECG a riposo ed ECG da sforzo', { ...ecgOrder, items: 'ECG a riposo\nECG da sforzo' }, true);
+    x.knobs.failArtifactUpdatesAfter = x.counts().artifactUpdates + 1;
+    assert.equal((await x.apply()).partial, true);
+    x.knobs.failArtifactUpdatesAfter = undefined;
+    const snapshot = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!) as { dossier: DossierRecord };
+    const fact = snapshot.dossier.facts.find(f => f.factId === x.fact.factId)!;
+    fact.values.category = 'imaging';
+    snapshot.dossier.pendingWrites![0].factFingerprint = dossierFactFingerprint(fact);
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    for (const row of x.rows()) row.category = 'imaging';
+    assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), ['applied']);
+    assert.deepEqual((await x.apply()).outcomes, []);
+    assert.equal(x.counts().clinicalCreates, 3);
+});
+
+test('WUL-1039: alla ripresa una voce ancora da scrivere richiede la propria categoria', async () => {
+    const x = await preparedOrder(`Si richiedono ECG a riposo e ${chestXray}`, { ...ecgOrder, items: chestXray }, true);
+    const create = x.ports.createRecord;
+    x.ports.createRecord = async (table, row) => {
+        if (table === 'service_prescription_items') throw new Error('network');
+        await create(table, row);
+    };
+    assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), ['uncertain']);
+    x.ports.createRecord = (table, row) => create(table, { ...row, category: ecgOrder.category });
+    assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), ['conflict']);
 });
 
 test('WUL-1039: ogni voce conserva la propria categoria anche dopo la scelta individuale', async () => {
