@@ -18,7 +18,7 @@ export const SCHEDULED_BACKUP_RUNTIME_ROSTER = Object.freeze([
   ['scripts/windows-launcher-bootstrap/prebuilds/win32-arm64/manifest.json', '7c1b35d5e673c01bb6f5080fc4c4ff542d74e0764149d4552095214553087b65', true],
   ['scripts/windows-launcher-bootstrap/prebuilds/win32-arm64/system-directory.node', '91b32b74693e2f6908823b3e21dfd6b446e22fecaccc90516ff5f1c84e044213', true],
 
-  ['scripts/run-scheduled-backup.mjs', 'a8bb4dc1b097d9ca256b2d7eca2fb94ec40e9519e7ea7ffe8bd0c96e9ca3ecb5'],
+  ['scripts/run-scheduled-backup.mjs', '0bf88a5167c008a1220fd1036bffe9b2550c04417faeb79081dc7a9e298a6553'],
   ['scripts/backup-destination-policy.mjs', 'e8092ad74fe3ce830ada88210348d159c1263ddc20591872a2e0087775536257'],
   ['scripts/scheduled-backup-date-fields.mjs', '308dfda5fa9acd40faaffba81f6e09cc4d95e3a064c32b43abcf905ee32fcdf9'],
   ['lib/sqlite-maintenance-admission.mjs', '8b1281ad54f76ab7ce6588611fdd4beb7e1058b1f241bbbf0d1ce76227ca30e5'],

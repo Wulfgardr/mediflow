@@ -356,11 +356,6 @@ function buildAssignedAmbulatoryMemberships(patient, rows) {
 
 class ScheduledBackupError extends Error {}
 
-function controlledFailureMessage(error) {
-  const controlled = error instanceof ScheduledBackupError || error instanceof BackupDestinationError || error instanceof SqliteMaintenanceHoldError;
-  return controlled ? error.message : 'Backup fallito.';
-}
-
 const ROWS_BY_PATIENT = new Set(['attachments', 'documentDiagnosisProposals', 'entries', 'observations',
   'checkups', 'therapies', 'prostheticPrescriptions', 'sissHandoffs']);
 
@@ -471,7 +466,7 @@ async function main() {
       message: 'Backup completato.',
     };
   } catch (error) {
-    const message = controlledFailureMessage(error);
+    const message = [ScheduledBackupError, BackupDestinationError, SqliteMaintenanceHoldError].some(type => error instanceof type) ? error.message : 'Backup fallito.';
     // Admission denial must not acquire a second writer to report the error.
     // An already admitted run may finish its state update before it drains.
     if (db?.open) {
@@ -488,9 +483,7 @@ async function main() {
     result = { ok: false, message };
   } finally {
     try { if (participant) await participant.close(); }
-    catch (error) {
-      result = { ok: false, message: error instanceof Error ? 'Chiusura database non verificata.' : 'Backup non confermato.' };
-    }
+    catch (error) { result = { ok: false, message: error instanceof Error ? 'Chiusura database non verificata.' : 'Backup non confermato.' }; }
     try { releaseBackupLock(backupLock); }
     catch { result = { ok: false, message: 'Pulizia lock backup non completata.' }; }
   }
