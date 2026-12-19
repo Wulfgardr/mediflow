@@ -537,7 +537,7 @@
   },
   "components/drug-autocomplete.tsx": {
     "no-misused-promises": 1,
-    "no-unchecked-indexed-access": 2,
+    "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "components/entry-surface/draft-elements.tsx": {
@@ -551,7 +551,6 @@
   },
   "components/exemption-selector.tsx": {
     "no-misused-promises": 1,
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 3
   },
   "components/first-visit-recorder.tsx": {
@@ -580,7 +579,6 @@
   "components/icd-autocomplete.tsx": {
     "eslint-disable-without-reason": 1,
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 2
   },
   "components/intelligent-host-checkup-action.test.ts": {
@@ -596,19 +594,9 @@
     "exact-optional-property-types": 4,
     "no-unchecked-indexed-access": 6
   },
-  "components/kree8/areas/handoff-area.tsx": {
-    "no-unchecked-indexed-access": 1
-  },
   "components/kree8/areas/incarico-area.tsx": {
-    "no-unchecked-indexed-access": 17,
-    "type-assertion": 3
-  },
-  "components/kree8/areas/live-handoff-area.tsx": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 3
-  },
-  "components/kree8/areas/real-patient-area.tsx": {
-    "no-unchecked-indexed-access": 4
+    "no-unchecked-indexed-access": 6,
+    "type-assertion": 2
   },
   "components/kree8/areas/repertori-area.tsx": {
     "no-unchecked-indexed-access": 5,
@@ -616,8 +604,7 @@
   },
   "components/kree8/areas/turno-area.tsx": {
     "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 5,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 5
   },
   "components/kree8/clinical-scent.browser.test.ts": {
     "no-unchecked-indexed-access": 1
@@ -641,7 +628,7 @@
     "type-assertion": 1
   },
   "components/kree8/kree8-clinical-cockpit.tsx": {
-    "exact-optional-property-types": 8,
+    "exact-optional-property-types": 6,
     "type-assertion": 4
   },
   "components/kree8/kree8-command-center.tsx": {
@@ -650,7 +637,7 @@
   "components/kree8/kree8-workspace-shell.tsx": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "components/kree8/section-opened.test.ts": {
     "type-assertion": 2
@@ -697,9 +684,9 @@
   },
   "components/patient-entry-composer.tsx": {
     "catch-discards-error": 5,
-    "exact-optional-property-types": 5,
+    "exact-optional-property-types": 4,
     "no-misused-promises": 3,
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "components/patient-entry-revisions.tsx": {
     "no-misused-promises": 1
@@ -771,7 +758,7 @@
     "catch-discards-error": 1,
     "exact-optional-property-types": 3,
     "no-misused-promises": 1,
-    "type-assertion": 3
+    "type-assertion": 1
   },
   "components/prosthetics-catalog-manager-lookup.tsx": {
     "catch-discards-error": 2
@@ -838,7 +825,7 @@
     "exact-optional-property-types": 3,
     "no-misused-promises": 1,
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "components/settings/ai-model-selector.test.ts": {
     "type-assertion": 1
@@ -958,9 +945,7 @@
     "type-assertion": 2
   },
   "components/siss-patient-context-panel.tsx": {
-    "exact-optional-property-types": 2,
-    "switch-default-over-union": 1,
-    "type-assertion": 4
+    "type-assertion": 1
   },
   "components/siss-workspace.tsx": {
     "exact-optional-property-types": 1,
@@ -971,11 +956,11 @@
   },
   "components/therapy-manager.tsx": {
     "catch-discards-error": 1,
-    "eslint-disable-without-reason": 6,
+    "eslint-disable-without-reason": 2,
     "exact-optional-property-types": 9,
-    "no-explicit-any": 6,
+    "no-explicit-any": 2,
     "no-misused-promises": 9,
-    "type-assertion": 6
+    "type-assertion": 2
   },
   "components/timeline-entry-card.tsx": {
     "exact-optional-property-types": 2,
@@ -1306,8 +1291,7 @@
     "no-unchecked-indexed-access": 3
   },
   "e2e/local-voice-recording.spec.ts": {
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 2
   },
   "e2e/local-voice-utils.ts": {
     "no-unchecked-indexed-access": 4,
@@ -1544,7 +1528,7 @@
   },
   "e2e/runtime-workbench.spec.ts": {
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 17
+    "no-unchecked-indexed-access": 13
   },
   "e2e/scales-read-states.spec.ts": {
     "no-unchecked-indexed-access": 47,
@@ -1665,7 +1649,7 @@
     "no-unchecked-indexed-access": 1
   },
   "e2e/web-gestures.spec.ts": {
-    "no-unchecked-indexed-access": 3,
+    "no-unchecked-indexed-access": 2,
     "type-assertion": 1
   },
   "e2e/web-graphic-cleanup.spec.ts": {
@@ -1756,14 +1740,14 @@
   },
   "lib/agent-pairing-store.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "lib/agent-registration-schema.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "lib/agent-registration-store.ts": {
-    "type-assertion": 8
+    "type-assertion": 7
   },
   "lib/agent-visit-application.test.ts": {
     "no-unchecked-indexed-access": 5,
@@ -1854,7 +1838,7 @@
   },
   "lib/ai-providers/fabric/candidate-router.ts": {
     "exact-optional-property-types": 1,
-    "type-assertion": 7
+    "type-assertion": 4
   },
   "lib/ai-providers/fabric/catalog.ts": {
     "type-assertion": 1
@@ -2140,7 +2124,7 @@
     "type-assertion": 2
   },
   "lib/ai-providers/fabric/patient-insight-host-capability.ts": {
-    "catch-discards-error": 9,
+    "catch-discards-error": 8,
     "type-assertion": 6
   },
   "lib/ai-providers/fabric/patient-insight-host-projection.test.ts": {
@@ -2155,7 +2139,7 @@
     "type-assertion": 5
   },
   "lib/ai-providers/fabric/patient-insight-preview-contract.ts": {
-    "catch-discards-error": 3
+    "catch-discards-error": 2
   },
   "lib/ai-providers/fabric/patient-insight-rejected-replay.test.ts": {
     "no-unchecked-indexed-access": 3,
@@ -2171,9 +2155,6 @@
   },
   "lib/ai-providers/fabric/patient-summary-synthesis-operation.ts": {
     "catch-discards-error": 1
-  },
-  "lib/ai-providers/fabric/provider-disclosure.test.ts": {
-    "no-unchecked-indexed-access": 5
   },
   "lib/ai-providers/fabric/provider-disclosure.ts": {
     "catch-discards-error": 2
@@ -2212,7 +2193,7 @@
   },
   "lib/ai-providers/fabric/resolver.ts": {
     "catch-discards-error": 3,
-    "type-assertion": 9
+    "type-assertion": 7
   },
   "lib/ai-providers/fabric/routing-observability.test.ts": {
     "type-assertion": 4
@@ -2444,9 +2425,6 @@
   },
   "lib/ambulatory-json-body.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 1
-  },
-  "lib/ambulatory-read.ts": {
     "type-assertion": 1
   },
   "lib/ambulatory-write.ts": {
@@ -2920,9 +2898,6 @@
     "no-unchecked-indexed-access": 1,
     "type-assertion": 13
   },
-  "lib/chatgpt-execution/quota-view.ts": {
-    "type-assertion": 6
-  },
   "lib/chatgpt-product/browser-oracle-provenance.test.ts": {
     "type-assertion": 7
   },
@@ -2965,22 +2940,20 @@
   },
   "lib/chatgpt-product/ordinary-settings.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 4
+    "type-assertion": 2
   },
   "lib/chatgpt-product/ordinary-wire.test.ts": {
     "no-unchecked-indexed-access": 2
   },
   "lib/chatgpt-product/ordinary-wire.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 2
+    "catch-discards-error": 1
   },
   "lib/chatgpt-product/product-browser.test.ts": {
-    "no-unchecked-indexed-access": 8,
-    "type-assertion": 9
+    "type-assertion": 3
   },
   "lib/chatgpt-product/product-browser.ts": {
     "catch-discards-error": 1,
-    "type-assertion": 7
+    "type-assertion": 1
   },
   "lib/chatgpt-product/product-consent.ts": {
     "catch-discards-error": 1
@@ -3063,10 +3036,6 @@
   "lib/clinical-date.ts": {
     "no-unchecked-indexed-access": 2
   },
-  "lib/clinical-entities-contracts.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 4
-  },
   "lib/clinical-entry-matcher.test.ts": {
     "no-unchecked-indexed-access": 29
   },
@@ -3144,17 +3113,13 @@
     "eslint-disable-without-reason": 5,
     "exact-optional-property-types": 9,
     "no-explicit-any": 7,
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 14
-  },
-  "lib/desktop-chat/card.test.ts": {
-    "no-unchecked-indexed-access": 8
+    "no-unchecked-indexed-access": 2,
+    "type-assertion": 12
   },
   "lib/desktop-chat/deposit.ts": {
     "type-assertion": 1
   },
   "lib/desktop-chat/package.test.ts": {
-    "no-unchecked-indexed-access": 4,
     "type-assertion": 2
   },
   "lib/desktop-chat/proposal-intake.test.ts": {
@@ -3218,15 +3183,15 @@
   },
   "lib/document-dossier-session.test.ts": {
     "exact-optional-property-types": 6,
-    "no-unchecked-indexed-access": 284,
-    "type-assertion": 28
+    "no-unchecked-indexed-access": 282,
+    "type-assertion": 27
   },
   "lib/document-dossier-session.ts": {
     "catch-discards-error": 7,
     "exact-optional-property-types": 14,
-    "no-unchecked-indexed-access": 25,
-    "switch-default-over-union": 2,
-    "type-assertion": 9
+    "no-unchecked-indexed-access": 24,
+    "switch-default-over-union": 1,
+    "type-assertion": 2
   },
   "lib/document-synthesis-gpui-contract.test.ts": {
     "no-unchecked-indexed-access": 2,
@@ -3237,9 +3202,8 @@
     "no-unchecked-indexed-access": 1
   },
   "lib/domain/documents/anydoc-apple-vision-ocr.ts": {
-    "catch-discards-error": 10,
+    "catch-discards-error": 9,
     "empty-catch": 3,
-    "no-unchecked-indexed-access": 2,
     "type-assertion": 11
   },
   "lib/domain/documents/anydoc-current-source-composition.test.ts": {
@@ -3451,8 +3415,8 @@
   },
   "lib/domain/documents/dossier-import.ts": {
     "catch-discards-error": 2,
-    "no-unchecked-indexed-access": 39,
-    "switch-default-over-union": 5,
+    "no-unchecked-indexed-access": 36,
+    "switch-default-over-union": 1,
     "type-assertion": 3
   },
   "lib/domain/documents/dossier-origin-host.ts": {
@@ -3470,7 +3434,7 @@
   "lib/domain/documents/dossier-prepared.ts": {
     "catch-discards-error": 1,
     "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 33,
+    "no-unchecked-indexed-access": 29,
     "switch-default-over-union": 4,
     "type-assertion": 4
   },
@@ -3484,7 +3448,7 @@
     "no-unchecked-indexed-access": 33
   },
   "lib/domain/documents/dossier-sections.ts": {
-    "no-unchecked-indexed-access": 23
+    "no-unchecked-indexed-access": 9
   },
   "lib/domain/documents/dossier-step-entries-candidates.test.ts": {
     "no-unchecked-indexed-access": 1,
@@ -3521,10 +3485,6 @@
   },
   "lib/domain/documents/dossier-white-prescription.test.ts": {
     "no-unchecked-indexed-access": 1
-  },
-  "lib/domain/documents/evidence-absorption-benchmark.ts": {
-    "exact-optional-property-types": 2,
-    "type-assertion": 2
   },
   "lib/domain/documents/evidence-queue-contract.test.ts": {
     "no-unchecked-indexed-access": 40,
@@ -3740,12 +3700,11 @@
     "type-assertion": 1
   },
   "lib/fabric-settings-view.test.ts": {
-    "no-unchecked-indexed-access": 18,
+    "no-unchecked-indexed-access": 15,
     "type-assertion": 5
   },
   "lib/fabric-settings-view.ts": {
-    "no-unchecked-indexed-access": 4,
-    "type-assertion": 12
+    "type-assertion": 1
   },
   "lib/fhir/bundle-mapper.test.ts": {
     "no-unchecked-indexed-access": 24,
@@ -3798,7 +3757,7 @@
     "type-assertion": 3
   },
   "lib/function-models/browser.ts": {
-    "type-assertion": 9
+    "type-assertion": 1
   },
   "lib/function-models/ordinary-activation.test.ts": {
     "no-unchecked-indexed-access": 7,
@@ -3809,10 +3768,10 @@
   },
   "lib/function-models/ordinary-browser.ts": {
     "catch-discards-error": 2,
-    "empty-catch": 2,
+    "empty-catch": 1,
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 22
+    "type-assertion": 6
   },
   "lib/function-models/preview-client-reprepare.test.ts": {
     "no-unchecked-indexed-access": 1,
@@ -3825,7 +3784,7 @@
     "type-assertion": 1
   },
   "lib/function-status.ts": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/gliner-redaction-runner.test.ts": {
     "no-unchecked-indexed-access": 9,
@@ -3881,9 +3840,6 @@
   "lib/hooks/effects/use-intelligence-readings.ts": {
     "catch-discards-error": 1
   },
-  "lib/hooks/effects/use-local-voice-model-install.ts": {
-    "type-assertion": 1
-  },
   "lib/hooks/effects/use-network-devices.ts": {
     "catch-discards-error": 3,
     "type-assertion": 2
@@ -3917,7 +3873,7 @@
     "type-assertion": 4
   },
   "lib/intelligence-overview.ts": {
-    "type-assertion": 9
+    "type-assertion": 1
   },
   "lib/legacy-ocr-extraction-retired-route.test.ts": {
     "type-assertion": 6
@@ -3960,10 +3916,6 @@
   "lib/local-voice/fake-service.test-support.ts": {
     "type-assertion": 1
   },
-  "lib/local-voice/first-visit-source.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 1
-  },
   "lib/local-voice/microphone.ts": {
     "catch-discards-error": 1
   },
@@ -3975,7 +3927,6 @@
     "type-assertion": 6
   },
   "lib/local-voice/recorder.ts": {
-    "catch-discards-error": 4,
     "exact-optional-property-types": 1,
     "type-assertion": 7
   },
@@ -4063,7 +4014,7 @@
   },
   "lib/network-attachment-read.ts": {
     "await-thenable": 1,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/network-attachment-write.test.ts": {
     "catch-discards-error": 1,
@@ -4077,8 +4028,7 @@
     "await-thenable": 3
   },
   "lib/network-checkup-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-clinical-commit-currentness.test.ts": {
     "no-unchecked-indexed-access": 5,
@@ -4091,8 +4041,7 @@
     "type-assertion": 5
   },
   "lib/network-entry-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-entry-write.ts": {
     "exact-optional-property-types": 1
@@ -4108,8 +4057,7 @@
     "no-unchecked-indexed-access": 1
   },
   "lib/network-observation-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-observation-write.ts": {
     "type-assertion": 1
@@ -4161,9 +4109,6 @@
   "lib/network-patient-lifecycle.ts": {
     "exact-optional-property-types": 2
   },
-  "lib/network-patient-read.ts": {
-    "type-assertion": 1
-  },
   "lib/network-patient-write.test.ts": {
     "no-unchecked-indexed-access": 25
   },
@@ -4182,8 +4127,7 @@
     "type-assertion": 4
   },
   "lib/network-therapy-read.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
+    "await-thenable": 1
   },
   "lib/network-therapy-write.ts": {
     "type-assertion": 3
@@ -4240,7 +4184,7 @@
   "lib/patient-bulk-import.ts": {
     "catch-discards-error": 1,
     "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 4,
+    "no-unchecked-indexed-access": 3,
     "type-assertion": 6
   },
   "lib/patient-cascade.test.ts": {
@@ -4287,7 +4231,7 @@
     "catch-discards-error": 4,
     "empty-catch": 1,
     "no-unchecked-indexed-access": 1,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "lib/patient-document-create-command.test.ts": {
     "exact-optional-property-types": 2,
@@ -4471,7 +4415,7 @@
     "catch-discards-error": 4,
     "empty-catch": 1,
     "exact-optional-property-types": 2,
-    "type-assertion": 5
+    "type-assertion": 4
   },
   "lib/patient-profile-update-dispatch.test.ts": {
     "type-assertion": 5
@@ -4551,22 +4495,19 @@
     "type-assertion": 1
   },
   "lib/patient-workspace.test.ts": {
-    "no-unchecked-indexed-access": 1,
     "type-assertion": 1
   },
   "lib/patient-workspace.ts": {
-    "catch-discards-error": 1,
     "exact-optional-property-types": 1,
-    "switch-default-over-union": 1,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/patient-write-normalization.ts": {
     "exact-optional-property-types": 1,
     "type-assertion": 12
   },
   "lib/pdf-service.ts": {
-    "exact-optional-property-types": 6,
-    "no-unchecked-indexed-access": 10
+    "exact-optional-property-types": 5,
+    "no-unchecked-indexed-access": 8
   },
   "lib/plugin-local-ui-work.ts": {
     "no-unchecked-indexed-access": 2
@@ -4649,10 +4590,6 @@
   },
   "lib/redaction-clinical-fp.test.ts": {
     "no-unchecked-indexed-access": 8
-  },
-  "lib/redaction-contracts.ts": {
-    "exact-optional-property-types": 1,
-    "type-assertion": 5
   },
   "lib/redaction-date-offsets.test.ts": {
     "no-unchecked-indexed-access": 14,
@@ -5673,9 +5610,6 @@
     "no-unchecked-indexed-access": 1,
     "type-assertion": 26
   },
-  "lib/siss-patient-context-shared.ts": {
-    "type-assertion": 1
-  },
   "lib/siss-prescription.ts": {
     "exact-optional-property-types": 1
   },
@@ -5698,7 +5632,7 @@
     "type-assertion": 1
   },
   "lib/smart-import-fabric-wire.ts": {
-    "catch-discards-error": 3,
+    "catch-discards-error": 2,
     "type-assertion": 2
   },
   "lib/smart-import-gpui-contract.test.ts": {
@@ -5710,7 +5644,6 @@
     "type-assertion": 1
   },
   "lib/smart-import-preview-wire.ts": {
-    "catch-discards-error": 1,
     "type-assertion": 2
   },
   "lib/smart-import-projection-attachment-host.test.ts": {
@@ -6068,7 +6001,7 @@
     "exact-optional-property-types": 1
   },
   "packages/agent-client/src/agent-link.ts": {
-    "catch-discards-error": 5,
+    "catch-discards-error": 3,
     "type-assertion": 1
   },
   "packages/agent-client/src/cassette-crypto.ts": {
@@ -6090,10 +6023,8 @@
     "exact-optional-property-types": 2
   },
   "packages/agent-client/src/visit-client.test.ts": {
-    "catch-discards-error": 2,
-    "no-misused-promises": 1,
     "no-unchecked-indexed-access": 32,
-    "type-assertion": 15
+    "type-assertion": 14
   },
   "packages/agent-client/src/visit-client.ts": {
     "catch-discards-error": 2,
@@ -6232,11 +6163,8 @@
   "packages/mcp/src/desktop-chat-ipc.ts": {
     "catch-discards-error": 2
   },
-  "packages/mcp/src/desktop-chat-proposal-tools.ts": {
-    "catch-discards-error": 1
-  },
   "packages/mcp/src/desktop-chat-server.ts": {
-    "catch-discards-error": 4
+    "catch-discards-error": 1
   },
   "packages/mcp/src/local-ui-client.ts": {
     "catch-discards-error": 2,
@@ -6248,7 +6176,7 @@
     "type-assertion": 2
   },
   "packages/mcp/src/operation-client.ts": {
-    "catch-discards-error": 4,
+    "catch-discards-error": 3,
     "empty-catch": 2,
     "exact-optional-property-types": 1,
     "type-assertion": 2
@@ -6903,7 +6831,7 @@
     "type-assertion": 3
   },
   "tools/operatore/sessione.ts": {
-    "catch-discards-error": 2,
+    "catch-discards-error": 1,
     "type-assertion": 2
   },
   "visual-qualification/flows.spec.ts": {

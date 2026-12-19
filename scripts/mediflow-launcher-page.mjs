@@ -123,7 +123,17 @@ document.querySelectorAll('[data-choice]').forEach(b=>b.disabled=!!state.busy);$
 const rows=(state.services||[]).map(item=>{const li=document.createElement('li'),dot=document.createElement('span'),text=document.createElement('span'),title=document.createElement('strong'),detail=document.createElement('small');
 li.dataset.service=item.id;li.className=item.ready?'ready':'';dot.className='dot';dot.setAttribute('aria-hidden','true');title.textContent=item.title;detail.textContent=item.detail;text.append(title,detail);li.append(dot,text);if(item.action){const b=document.createElement('button');b.className='link';b.textContent=item.action.label;b.onclick=()=>action('voice-model',{command:item.action.command});li.append(b);}return li;});
 $('services').replaceChildren(...rows);$('status-section').hidden=!rows.length;}
-async function poll(){if(stopped)return;try{const r=await fetch(base+'/state');if(!r.ok)throw Error();const state=await r.json();render(state);if(state.ready&&state.url&&!choosing){location.replace(base+'/go');return;}}catch{say('Il lanciatore non risponde. Controlla il terminale.',true);}setTimeout(poll,500);}poll();
+async function poll(revision){
+if(stopped)return;
+try{
+const r=await fetch(base+'/state'+(revision===undefined?'':'?after='+revision));
+if(!r.ok)throw Error();
+const state=await r.json();
+if(stopped)return;
+render(state);
+if(state.ready&&state.url&&!choosing){location.replace(base+'/go');return;}
+void poll(r.headers.get('X-Launcher-Revision'));
+}catch{say('Il lanciatore non risponde. Controlla il terminale.',true);setTimeout(poll,500);}}poll();
 </script></main></body></html>`;
 }
 
@@ -133,6 +143,12 @@ export async function createChoiceServer({ root, state, choose, install, stop, v
   const base = `/${token}`;
   let origin;
   const requests = new Map();
+  let revision = 0;
+  const waiting = new Set();
+  const notify = () => {
+    revision++;
+    for (const wake of waiting) wake();
+  };
   const validId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/u.test(value);
   const remember = (requestId, controller) => {
     if (requests.size >= 256) throw new Error('Navigazione non disponibile.');
@@ -153,7 +169,24 @@ export async function createChoiceServer({ root, state, choose, install, stop, v
       if (req.method === 'GET') {
         if (route === base || route === `${base}/`) return respond(200, launcherPage(base, nonce, { development, version, folder }), 'text/html; charset=utf-8');
         if (route === `${base}/font`) return respond(200, fs.readFileSync(path.join(root, 'app/fonts/Newsreader-Variable.ttf')), 'font/ttf');
-        if (route === `${base}/state`) return respond(200, JSON.stringify(version ? { ...state(), version } : state()), 'application/json');
+        if (route === `${base}/state`) {
+          if (url.searchParams.get('after') === String(revision)) {
+            await new Promise(resolve => {
+              const wake = () => {
+                clearTimeout(timer);
+                waiting.delete(wake);
+                res.off('close', wake);
+                resolve();
+              };
+              const timer = setTimeout(wake, 500);
+              waiting.add(wake);
+              res.once('close', wake);
+            });
+            if (res.destroyed) return;
+          }
+          res.setHeader('X-Launcher-Revision', String(revision));
+          return respond(200, JSON.stringify(version ? { ...state(), version } : state()), 'application/json');
+        }
         if (route === `${base}/go`) {
           const current = state();
           if (!current.ready || !current.url) return respond(409, 'Avvio non ancora completato.');
@@ -232,7 +265,7 @@ export async function createChoiceServer({ root, state, choose, install, stop, v
     }
   } catch (error) { await close(server); throw error; }
   origin = `http://127.0.0.1:${server.address().port}`;
-  return { server, url: `${origin}${base}/`, close: () => new Promise(resolve => {
+  return { server, notify, url: `${origin}${base}/`, close: () => new Promise(resolve => {
     for (const { controller, timer } of requests.values()) { controller.abort(); clearTimeout(timer); }
     requests.clear(); server.close(resolve); server.closeAllConnections();
   }) };

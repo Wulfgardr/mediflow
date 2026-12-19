@@ -28,7 +28,8 @@ test('the card ships one inline style and one inline script behind a hash-only p
     const html = readDesktopCard();
     const policy = html.match(/<head><meta http-equiv="Content-Security-Policy" content="([^"]+)">/u)?.[1];
     assert.ok(policy);
-    const script = html.match(/<script type="module">([\s\S]*)<\/script>/u)![1], style = html.match(/<style>([\s\S]*)<\/style>/u)![1];
+    const script = html.match(/<script type="module">([\s\S]*)<\/script>/u)?.[1], style = html.match(/<style>([\s\S]*)<\/style>/u)?.[1];
+    assert.ok(script && style);
     const hash = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
     assert.equal(policy, `default-src 'none'; script-src ${hash(script)}; style-src ${hash(style)}; img-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`);
     assert.equal(script, source('card.mjs'));
@@ -45,11 +46,13 @@ test('the card palette is the Lume register for day and graphite', () => {
     const css = source('card.html');
     const declared = (block: string) => Object.fromEntries([...block.matchAll(/--lume-([a-z]+)-([a-z]+): (#[0-9a-f]{6});/gu)].map(([, group, name, value]) => [group + '.' + name, value]));
     const [day, graphite] = [css.slice(css.indexOf(':root {'), css.indexOf('[data-theme="grafite"]')), css.slice(css.indexOf('[data-theme="grafite"]'), css.indexOf('* {'))].map(declared);
+    assert.ok(day && graphite);
     assert.equal(Object.keys(day).length, 8);
     assert.deepEqual(Object.keys(graphite), Object.keys(day));
     for (const [theme, colors] of [['giorno', day], ['grafite', graphite]] as const) {
         for (const [token, value] of Object.entries(colors)) {
             const [group, name] = token.split('.');
+            assert.ok(group && name);
             assert.equal(value, tokens[theme][group][name].$value, `${theme} ${token}`);
         }
     }
@@ -65,6 +68,7 @@ test('the card renders only the closed tool results of the desktop chat contract
     assert.deepEqual(parseResult(result(draftReceipt.parse({ draftRevision: 1, status: 'refined' }))), { kind: 'receipt', draftRevision: 1, status: 'refined', items: null });
     assert.deepEqual(parseResult(result(proposalReceipt.parse({ draftRevision: 2, status: 'deposited', items: 4 }))), { kind: 'receipt', draftRevision: 2, status: 'deposited', items: 4 });
     const markup = '<img src=x onerror=alert(1)>';
+    assert.ok(released.facts[0] && released.facts[2]);
     for (const refused of [
         null, 'text', { ...result(start), isError: true }, { content: [...result(start).content, ...result(start).content] },
         result('not json'), result(markup), result({ ...start, note: markup }), result({ ...start, request: markup }), result({ status: 'continue_in_mediflow' }),
@@ -81,6 +85,13 @@ test('the card renders only the closed tool results of the desktop chat contract
 test('the card words every fact as the consent preview in the Web does', () => {
     for (const { value } of released.facts) assert.equal(cardFact(value), describeFact(value));
     for (const days of [-3650, -2, -1, 0, 1, 2, 365]) assert.equal(cardDay(days), describeDay(days));
+    assert.ok(values[6] && values[10]);
+    for (const render of [describeFact, cardFact]) {
+        assert.match(render(values[6]), /125 mmHg$/u);
+        assert.match(render(values[10]), /36,5 °C$/u);
+        assert.match(render({ kind: 'therapy', status: 'active', atc: 'A10BA02', dose: 75, unit: 'ug' }), /75 microgrammi$/u);
+        assert.match(render({ kind: 'therapy', status: 'active', atc: 'A10BA02', dose: 12, unit: '[iU]' }), /12 UI$/u);
+    }
 });
 
 test('every routing offered by the card builds a return the release owner contract accepts', () => {
@@ -127,10 +138,21 @@ function card() {
     mount(view, host);
     const notify = (method: string, params: unknown = {}) => listeners.get('message')!({ source: host, data: { jsonrpc: '2.0', method, params } });
     const pending = () => [...timers.keys()].filter(id => id !== 1);
-    return { elements, notify, pending, hide: () => listeners.get('pagehide')!({}) };
+    const expire = () => {
+        const [id] = pending();
+        assert.ok(id);
+        const timer = timers.get(id);
+        assert.ok(timer);
+        timer();
+    };
+    return { elements, notify, pending, expire, hide: () => listeners.get('pagehide')!({}) };
 }
 
-const facts = (shown: ReturnType<typeof card>) => shown.elements.content.text.includes(cardFact(released.facts[0].value));
+const facts = (shown: ReturnType<typeof card>) => {
+    const [item] = released.facts;
+    assert.ok(item);
+    return shown.elements.content.text.includes(cardFact(item.value));
+};
 
 test('the card shows the facts of a tool result that follows its tool input', () => {
     const shown = card();
@@ -138,6 +160,20 @@ test('the card shows the facts of a tool result that follows its tool input', ()
     shown.notify('ui/notifications/tool-result', result(released));
     assert.ok(facts(shown));
     assert.equal(shown.pending().length, 1);
+});
+
+test('anche una pagina senza fatti distingue copertura parziale e risultato vuoto', () => {
+    for (const coverage of ['partial', 'complete']) {
+        const shown = card();
+        shown.notify('ui/notifications/tool-input', { arguments: { request: alias(9) } });
+        shown.notify('ui/notifications/tool-result', result({ ...released, coverage, facts: [] }));
+        const rendered = shown.elements.status.text + shown.elements.content.text;
+        assert.match(rendered, /Nessun fatto/u);
+        assert.equal(rendered.includes('Lettura parziale'), coverage === 'partial');
+        assert.equal(rendered.includes('Apri MediFlow'), true);
+        assert.doesNotMatch(rendered, /Deposita|Aggiorna bozza/u);
+        assert.deepEqual(shown.pending(), []);
+    }
 });
 
 test('the card discards a tool result that arrives after the tool was cancelled', () => {
@@ -175,4 +211,81 @@ test('the card clears the rendered facts and the idle timer when the page is hid
     assert.deepEqual(shown.elements.content.children, []);
     assert.equal(shown.elements.status.textContent, '');
     assert.deepEqual(shown.pending(), []);
+});
+
+test('una nuova richiesta toglie dalla vista i dati precedenti prima dell’arrivo della risposta', () => {
+    const shown = card();
+    const begin = (n: number) => shown.notify('ui/notifications/tool-input', { arguments: { request: alias(n) } });
+    begin(1);
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(facts(shown));
+    begin(2);
+    assert.ok(!facts(shown));
+    assert.deepEqual(shown.pending(), []);
+    shown.notify('ui/notifications/tool-result', result({ ...released, facts: [] }));
+    assert.match(shown.elements.status.textContent, /Nessun fatto/);
+    assert.ok(!shown.elements.content.text.includes('Deposita'));
+});
+
+test('dopo la chiusura un risultato in ritardo non può riaprire la vista', () => {
+    const shown = card();
+    shown.notify('ui/notifications/tool-input', { arguments: { request: alias(1) } });
+    shown.notify('ui/notifications/tool-result', result(released));
+    shown.hide();
+    shown.notify('ui/notifications/tool-result', result(released));
+    assert.ok(!facts(shown));
+    assert.deepEqual(shown.pending(), []);
+    const timed = card();
+    timed.notify('ui/notifications/tool-input', { arguments: { request: alias(8) } });
+    timed.notify('ui/notifications/tool-result', result(released));
+    timed.expire();
+    timed.notify('ui/notifications/tool-result', result(released));
+    assert.ok(!facts(timed));
+});
+
+test('la vista non accetta due destinazioni dello stesso fatto o un codice mascherato da elenco', () => {
+    const duplicate = { ...released, facts: [released.facts[0], released.facts[0]] };
+    for (const input of [duplicate, { ...released, source: [alias(2)] }, { ...released, facts: [
+        { ...released.facts[0], value: { kind: 'therapy', atc: 'A10BA02', status: 'active', dose: 10, unit: null } },
+    ] }]) assert.deepEqual(parseResult(result(input)), { kind: 'unavailable' });
+});
+
+test('il codice e i dati spariscono alla scadenza anche se la chat rinvia lo stesso risultato', () => {
+    const shown = card();
+    const code = result(startReceipt.parse({ request: alias(9), status: 'awaiting_web_consent' }));
+    shown.notify('ui/notifications/tool-result', code);
+    assert.equal(shown.elements.title.text, 'Codice per MediFlow');
+    assert.match(shown.elements.status.text, /Collega questa chat.*trascrizione/u);
+    assert.equal(shown.pending().length, 1);
+    shown.expire();
+    shown.notify('ui/notifications/tool-result', code);
+    assert.equal(shown.elements.title.text, 'Codice scaduto');
+    assert.equal(shown.elements.content.children.length, 0);
+});
+
+test('la scheda non mostra quantità, unità o tipi incoerenti con i fatti condivisibili', () => {
+    const [diagnosis, , treatment, , , , pressure, , , oxygen] = released.facts;
+    assert.ok(diagnosis && treatment && pressure && oxygen);
+    for (const entry of [
+        { ...pressure.value, unit: 'kg' }, { ...oxygen.value, value: 101 },
+        { ...pressure.value, loinc: ['8480-6'] }, { ...diagnosis.value, status: ['present'] },
+        { ...treatment.value, dose: 0 }, { ...treatment.value, dose: 0.0001 },
+    ]) {
+        const projection: unknown = { ...released, facts: [{ ...diagnosis, value: entry }] };
+        assert.deepEqual(parseResult(result(projection)), { kind: 'unavailable' });
+        assert.equal(clinicalProjection.safeParse(projection).success, false);
+    }
+});
+
+test('la chat e il Web rifiutano riferimenti doppi, dosi senza unità e fatti di un’altra sezione', () => {
+    const therapy = released.facts[2];
+    assert.ok(therapy);
+    for (const projection of [
+        { ...released, facts: [therapy, therapy] },
+        { ...released, facts: [{ ...therapy, value: { ...therapy.value, unit: null } }] },
+        { ...released, operation: 'diagnoses', facts: [therapy] },
+    ]) {
+        assert.equal(clinicalProjection.safeParse(projection).success, false);
+        assert.deepEqual(parseResult(result(projection)), { kind: 'unavailable' });
+    }
 });

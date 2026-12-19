@@ -5,7 +5,8 @@ import Link from 'next/link';
 import type { AgentRegistration } from '@/lib/agent-registration-store';
 import type { AgentPairingRequest } from '@/lib/agent-pairing-store';
 import type { AgentLocalKitStatus } from '@/lib/agent-local-kit-store';
-import { AGENT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput } from '@/lib/agent-mandate-contract';
+import { AGENT_OPERATIONS, compatibleMandate, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput, type AgentOperation } from '@/lib/agent-mandate-contract';
+import { desktopChannels, desktopChannelFor, desktopOperations, type DesktopRecipient } from '@/packages/aip/src/desktop-chat-channel';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { generateMandateKeys } from '@/lib/agent-mandate-client';
 import { useAgentSettingsLoad } from '@/lib/hooks/effects/use-agent-settings-load';
@@ -54,6 +55,16 @@ function ActionOutcome({ outcome, section }: { outcome: Outcome | null; section:
     return outcome.tone === 'error' ? <p role="alert">{outcome.text}</p> : <p role="status">{outcome.text}</p>;
 }
 
+const operationLabels: Record<AgentOperation, string> = {
+    'visita.apri': 'Aprire una visita', 'visita.allega': 'Allegare PDF', 'visita.trascrizione': 'Depositare trascrizioni',
+    'visita.nota': 'Depositare note', 'visita.proponi.terapia': 'Proporre terapie', 'visita.proponi.prestazione': 'Proporre prestazioni',
+    'visita.proponi.diagnosi': 'Proporre diagnosi', 'visita.proponi.esenzione': 'Proporre esenzioni',
+    'visita.proponi.osservazione': 'Proporre osservazioni', 'visita.chiudi': 'Chiudere una visita', 'visita.proponi.controllo': 'Proporre controlli',
+    'chat.claude': 'Chat con Claude Desktop', 'chat.codex': 'Chat con Codex in ChatGPT',
+};
+const headlessOptions = [...AGENT_OPERATIONS, 'visita.proponi.controllo'] as const;
+const channels = [{ label: 'Agente per le visite', recipient: null }, ...desktopChannels];
+
 export default function AgentSettingsPage() {
     const confirm = useConfirm();
     const [mandates, setMandates] = useState<AgentMandate[]>([]);
@@ -73,13 +84,23 @@ export default function AgentSettingsPage() {
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const busy = pending !== null;
     const label = (key: ActionKey, idle: string, waiting: string) => pending === key ? waiting : idle;
-    const operationLabels = ['Aprire una visita', 'Allegare PDF', 'Depositare trascrizioni', 'Depositare note', 'Proporre terapie', 'Proporre prestazioni', 'Proporre diagnosi', 'Proporre esenzioni', 'Proporre osservazioni', 'Chiudere una visita', 'Chat desktop Claude', 'Chat desktop Codex', 'Proporre controlli'];
     const [operations, setOperations] = useState<AgentMandateInput['operations']>([...AGENT_OPERATIONS]);
+    const desktop = desktopChannelFor(operations);
+    const port = desktop && typeof location !== 'undefined' && location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname) ? location.port || '80' : null;
+    const choose = (channel: DesktopRecipient | null) => {
+        const target = desktopChannels.find(item => item.recipient === channel);
+        setProvider(channel?.provider ?? 'openai');
+        setOperations(target ? [...desktopOperations(target)] : [...AGENT_OPERATIONS]);
+        setEgress(false);
+        setPin('');
+        setPinSubmitError(null);
+        setOutcome(null);
+    };
     const [pinSubmitError, setPinSubmitError] = useState<string | null>(null);
     const [approvalPinSubmitError, setApprovalPinSubmitError] = useState<string | null>(null);
     const [localKit, setLocalKit] = useState<AgentLocalKitStatus | null>(null);
     const [localKitContextCount, setLocalKitContextCount] = useState<number | null>(null);
-    const [kitPathDraft, setKitPathDraft] = useState('');
+    const [kitPathDraft, setKitPathDraft] = useState<string | null>(null);
     const [localKitConfirming, setLocalKitConfirming] = useState(false);
     const localKitPinEntry = useConfirmationPin('numeric');
     const { pin: localKitPin, setPin: setLocalKitPin } = localKitPinEntry;
@@ -116,7 +137,6 @@ export default function AgentSettingsPage() {
         setRegistrations(await clients.json());
         const nextKit = await kitResponse.json() as AgentLocalKitStatus;
         setLocalKit(nextKit);
-        setKitPathDraft(nextKit.kitPath);
         if (contextResponse.ok) {
             const contextPayload = await contextResponse.json() as { count?: unknown };
             setLocalKitContextCount(typeof contextPayload?.count === 'number' ? contextPayload.count : null);
@@ -172,6 +192,7 @@ export default function AgentSettingsPage() {
         : localKitActive && localKit.expiresAt
             ? `Collegato · attivo ${formatMandateExpiry(localKit.expiresAt, readAt)}`
             : 'Collegato · mandato da rinnovare';
+    const kitPathValue = kitPathDraft ?? localKit?.kitPath ?? '';
     const hideKitOutcome = contextUnavailable && outcome?.text === CONTEXT_UNAVAILABLE_MESSAGE;
     return <section aria-labelledby="agenti-title" className="grid min-w-0 gap-[10px]">
         <header className="flex flex-wrap items-center justify-between gap-2 px-1.5">
@@ -195,11 +216,7 @@ export default function AgentSettingsPage() {
                 <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                         <h3 id="codex-ambulatorio-title" className="[font:var(--type-record-island)]">Codex · Ambulatorio</h3>
-                        {localKit !== null && !localKitCleanupPending ? (
-                            <span className={localKitActive ? surface.pillSuccess : localKitConnected ? surface.pillWarning : surface.pillNeutral}>
-                                {localKitActive ? 'Attivo' : localKitConnected ? 'Da rinnovare' : 'Non collegato'}
-                            </span>
-                        ) : null}
+                        {localKitConnected ? localKitActive ? <span className={surface.pillSuccess}>Attivo</span> : <span className={surface.pillWarning}>Da rinnovare</span> : null}
                     </div>
                     <p>{localKitStatusText}</p>
                     {localKitConnected ? (
@@ -273,7 +290,7 @@ export default function AgentSettingsPage() {
                                 ...keys,
                             },
                         };
-                        if (kitPathDraft.trim()) payload.kitPath = kitPathDraft.trim();
+                        if (kitPathValue.trim()) payload.kitPath = kitPathValue.trim();
                         const response = await fetch('/api/agent-mandates/local-kit', {
                             method: 'POST',
                             headers: { ...localKitPinEntry.headers, 'Content-Type': 'application/json' },
@@ -287,7 +304,7 @@ export default function AgentSettingsPage() {
                 }}>
                     <p>OpenAI (Codex) con passaggio di documenti e trascrizioni. Registrazione permanente con mandato di 24 ore rinnovato a ogni sblocco.</p>
                     <ul className="list-disc pl-5 text-sm">
-                        {AGENT_OPERATIONS.map(operation => <li key={operation}>{operationLabels[MANDATE_OPERATIONS.indexOf(operation)]}</li>)}
+                        {AGENT_OPERATIONS.map(operation => <li key={operation}>{operationLabels[operation]}</li>)}
                     </ul>
                     <label className="block">
                         PIN per collegare Codex
@@ -340,14 +357,16 @@ export default function AgentSettingsPage() {
                 <summary className="cursor-pointer font-semibold">Cartella del kit</summary>
                 <form className="mt-3 space-y-3" onSubmit={event => {
                     event.preventDefault();
+                    const sent = kitPathValue;
                     void run('kit:path', async () => {
                         const response = await fetch('/api/agent-mandates/local-kit', {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ kitPath: kitPathDraft.trim() }),
+                            body: JSON.stringify({ kitPath: sent.trim() }),
                         });
                         if (!response.ok) throw new Error(await readFailureMessage(response));
                         await refresh();
+                        setKitPathDraft(current => current === sent ? null : current);
                         return 'Percorso salvato.';
                     });
                 }}>
@@ -356,18 +375,19 @@ export default function AgentSettingsPage() {
                         <input
                             className={SETTINGS_INPUT_CLASS}
                             type="text"
-                            value={kitPathDraft}
+                            value={kitPathValue}
                             placeholder={localKit?.kitPath ?? '/Users/<utente>/Antigravity/mf-ambulatorio-kit'}
                             onChange={event => setKitPathDraft(event.target.value)}
                         />
                     </label>
                     {localKitConnected ? <p>Scollega Codex per cambiare cartella.</p> : null}
-                    <button type="submit" className="mf-button-text" disabled={busy || !kitPathDraft.trim() || localKitConnected || localKitCleanupPending}>{label('kit:path', 'Salva percorso', 'Salvataggio…')}</button>
+                    <button type="submit" className="mf-button-text" disabled={busy || !kitPathValue.trim() || localKitConnected || localKitCleanupPending}>{label('kit:path', 'Salva percorso', 'Salvataggio…')}</button>
                 </form>
             </details>
         </section>
         <form id="mandato-nuovo" aria-labelledby="mandato-nuovo-title" className={`${SETTINGS_CARD_CLASS} space-y-4`} onSubmit={event => {
             event.preventDefault();
+            if (desktop && !egress) return;
             const pinProblem = pinEntry.submissionError;
             if (pinProblem) { setPinSubmitError(pinProblem); return; }
             void run('mandate:create', async () => {
@@ -377,19 +397,45 @@ export default function AgentSettingsPage() {
                         operations, provider, allowsClinicalEgress: provider !== 'local' && egress, ...keys } }) });
                 if (!response.ok) throw new Error('denied');
                 await refresh();
-                return 'Mandato creato.';
+                setEgress(false);
+                return desktop ? `Mandato creato per ${desktop.label}. Per collegare l’app, apri «Collega ${desktop.label}.command» nel pacchetto.` : 'Mandato creato.';
             });
         }}>
             <h3 id="mandato-nuovo-title" className="[font:var(--type-record-island)]">Nuovo mandato</h3>
+            <fieldset disabled={busy} className="space-y-2">
+                <legend>Quale assistente usi?</legend>
+                <div className="flex flex-wrap gap-2">
+                    {channels.map(({ label, recipient }) => {
+                        const selected = (desktop?.recipient ?? null) === recipient;
+                        return <button key={label} type="button" aria-pressed={selected} className={SETTINGS_SECONDARY_BUTTON_CLASS}
+                            onClick={() => { if (!selected) choose(recipient); }}>{label}</button>;
+                    })}
+                </div>
+            </fieldset>
+            {desktop && <div role="status" className="space-y-2">
+                <p>La chat può preparare una nota e proporre terapie, diagnosi e controlli. Audio e PDF restano sul Mac.</p>
+                <ol className="list-decimal space-y-1 pl-5">
+                    <li>Se non hai il pacchetto, sul Mac apri <strong>Prepara le chat.command</strong> accanto a MediFlow.command.</li>
+                    <li>{desktop.recipient.host === 'claude_desktop' ? 'In Claude Desktop installa il file .mcpb del pacchetto MediFlow.' : 'Nel pacchetto MediFlow apri «Installa in ChatGPT.command» e conferma con 1.'}</li>
+                    <li>Scegli la durata, autorizza gli invii e crea il mandato con il PIN.</li>
+                    <li>{port ? <>Con l’estensione installata, apri <strong>Collega {desktop.label}.command</strong> nel pacchetto e inserisci la porta <strong>{port}</strong>.</>
+                        : 'Per abbinare la chat apri MediFlow sul Mac che ospita l’archivio.'}</li>
+                    <li>In <a href="#abbinamenti" className="underline">Richieste di abbinamento</a> aggiorna l’elenco. Approva solo se app e codice coincidono.</li>
+                </ol>
+                <p>Dalla scheda scegli «Collega questa chat» e controlla ogni anteprima. Quello che scrivi o detti nella chat arriva direttamente al fornitore.</p>
+            </div>}
             <label className="block">Durata in ore<input className={SETTINGS_INPUT_CLASS} type="number" min="1" max="24" required value={hours} onChange={event => setHours(event.target.value)} /></label>
+            {desktop ? <label className="flex gap-2"><input type="checkbox" required checked={egress} onChange={event => setEgress(event.target.checked)} />
+                Autorizzo gli invii che confermerò a {provider === 'openai' ? 'OpenAI' : 'Anthropic'} tramite {desktop.label}</label> : <>
             <label className="block">Fornitore<select className={SETTINGS_INPUT_CLASS} value={provider} onChange={event => { setProvider(event.target.value as typeof provider); setEgress(false); }}>
                 <option value="openai">OpenAI (Codex)</option><option value="anthropic">Anthropic</option><option value="local">Locale</option>
             </select></label>
             {provider !== 'local' && <label className="flex gap-2"><input type="checkbox" checked={egress} onChange={event => setEgress(event.target.checked)} />Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto</label>}
-            <fieldset><legend>Operazioni consentite</legend>{MANDATE_OPERATIONS.map((operation, index) => <label className="flex gap-2" key={operation}>
-                <input type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[index]}
+            <fieldset><legend>Operazioni consentite</legend>{headlessOptions.map(operation => <label className="flex gap-2" key={operation}>
+                <input type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[operation]}
             </label>)}</fieldset>
-            <p>Nota, trascrizione, PDF e proposte attendono la tua conferma in «Da decidere».</p>
+            </>}
+            <p>Rivedi le proposte in «Da decidere» prima di inserirle in scheda.</p>
             <label className="block">PIN di conferma<input className={SETTINGS_INPUT_CLASS} type="password" inputMode="text" autoComplete="off" required aria-invalid={Boolean(pinError)} aria-describedby={pinError ? 'agent-mandate-pin-error' : undefined} value={pin} onChange={event => {
                 setPin(event.target.value); setPinSubmitError(null);
             }} /></label>
@@ -398,22 +444,31 @@ export default function AgentSettingsPage() {
             <ActionOutcome outcome={outcome} section="mandate" />
             <div className="flex justify-end">
                 <button className={showLocalKitConfirmation ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
-                    disabled={busy || !operations.length || !pinEntry.valid}>{label('mandate:create', 'Crea mandato', 'Creazione…')}</button>
+                    disabled={busy || !operations.length || !pinEntry.valid || Boolean(desktop && !egress)}>{label('mandate:create', 'Crea mandato', 'Creazione…')}</button>
             </div>
         </form>
-        <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
+        <section id="abbinamenti" className={`${SETTINGS_CARD_CLASS} space-y-3`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="[font:var(--type-record-island)]">Richieste di abbinamento</h3>
+                <button type="button" className="mf-button-text" disabled={busy} onClick={() => { void run('pairings:refresh', reread, false); }}>
+                    {label('pairings:refresh', 'Aggiorna richieste', 'Aggiornamento…')}
+                </button>
+            </div>
             {pairings.length > 0 ? <p>Confronta il codice con quello mostrato dall’agente prima di approvare.</p>
                 : readAt > 0 && <p className="type-meta">Nessuna richiesta di abbinamento.</p>}
             <ActionOutcome outcome={outcome} section="pairings" />
             <ul>{pairings.map(pairing => {
                 const compatible = mandates.filter(mandate => mandate.revokedAt === null && mandate.expiresAt > readAt
-                    && pairing.operations.every(operation => mandate.operations.includes(operation)));
+                    && compatibleMandate(mandate, pairing.operations));
+                const app = desktopChannelFor(pairing.operations);
                 const selected = compatible.find(mandate => mandate.id === selectedMandates[pairing.id])?.id ?? compatible[0]?.id ?? '';
                 const renewOnUnlock = renewing === pairing.id;
                 const approveKey: ActionKey = `pairings:${pairing.id}`;
                 return <li className="space-y-3 border-t border-[var(--lume-record-island-rule)] py-4" key={pairing.id}>
                     <h3 className="type-section-heading">{pairing.name} <strong>{pairing.code}</strong></h3>
-                    <p>{pairing.operations.map(operation => operationLabels[MANDATE_OPERATIONS.indexOf(operation)]).join(', ')}</p>
+                    <p>{pairing.operations.map(operation => operationLabels[operation]).join(', ')}</p>
+                    {!compatible.length && app ? <a className="mf-button-text" href="#mandato-nuovo"
+                        onClick={() => choose(app.recipient)}>Prepara il mandato per {app.label}</a> : null}
                     <label className="block">Mandato per {pairing.name}<select className={SETTINGS_INPUT_CLASS} value={selected}
                         onChange={event => setSelectedMandates(current => ({ ...current, [pairing.id]: event.target.value }))}>
                         {!compatible.length && <option value="">Crea un mandato con queste operazioni</option>}
@@ -464,7 +519,7 @@ export default function AgentSettingsPage() {
             {readAt > 0 && mandates.length === 0 && <p className="type-meta">Nessun mandato registrato.</p>}
             <ActionOutcome outcome={outcome} section="mandates" />
             <ul>{mandates.map(mandate => <li key={mandate.id} className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lume-record-island-rule)] py-2">
-                <span>{mandate.provider} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : formatMandateExpiry(mandate.expiresAt, readAt)}</span>
+                <span>{desktopChannelFor(mandate.operations)?.label ?? mandate.provider} · {mandate.revokedAt !== null ? 'Revocato' : mandate.expiresAt <= readAt ? 'Scaduto' : formatMandateExpiry(mandate.expiresAt, readAt)}</span>
                 {mandate.revokedAt === null && <button type="button" className="mf-button-text" disabled={busy} onClick={() => void revokeMandate(mandate)}>{label(`mandates:${mandate.id}`, 'Revoca', 'Revoca…')}</button>}
             </li>)}</ul>
         </section>

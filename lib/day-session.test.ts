@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { daySessionCandidates, readDaySession } from './day-session';
+import { daySessionCandidates, indexDaySessionPatients, readDaySession } from './day-session';
 import { openDaySession, recordDaySessionDecision, replaceDaySession } from './day-session-storage';
 
 const taxCode = 'RSSMRA80A01F205X';
@@ -78,4 +78,16 @@ test('retains only decisions for unchanged evidence on reimport and rejects stal
     const cipher = { sealLocalDraft: async () => '', openLocalDraft: async () => ({ archive: 'original', user: 'operator', entries: linked }) };
     assert.deepEqual(await openDaySession({ archive: 'original', user: 'operator' }, 'ciphertext', cipher), linked);
     await assert.rejects(openDaySession({ archive: 'different', user: 'operator' }, 'ciphertext', cipher), /scope mismatch/u);
+});
+
+test('l’indice di seduta conserva l’ordine, le omonimie, i nomi composti e i soli indizi di codice', async () => {
+    const patients = [correct, homonym, { ...correct, id: 'multi', firstName: 'Lìna Maria' }, { ...correct, id: 'deleted', deletedAt: start }];
+    const find = indexDaySessionPatients(patients);
+    const pdf = { origine: '/synthetic/ricetta.pdf', mtime: start, esito: 'candidato', cf_presenti: [taxCode], promemoria: true };
+    for (const files of [visitFiles({}, 'Esempia Lina Maria'), visitFiles({}, 'Paziente Lina'), visitFiles({}, 'Lina Esempia, nata il 01/01/1980'),
+        visitFiles({ cf_dettato_parziale: 'RSSM' }, ''), visitFiles({ pdf: [pdf] }, ''), visitFiles({}, 'Nessun riscontro')]) {
+        const [row] = await readDaySession(files);
+        assert.ok(row);
+        assert.deepEqual(find(row), daySessionCandidates(row, patients));
+    }
 });

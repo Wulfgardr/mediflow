@@ -16,7 +16,8 @@ import type { ProstheticsCatalogSelection, ProstheticsSnapshot } from './referen
 import { encryptData, decryptData } from './security/security';
 import type { WhoReference } from './reference-data/icd11-reference';
 import { notifyDbChange } from './live-query';
-import { AttachmentCollectionChangedError, AttachmentLegalHoldError, isAttachmentCollectionChangedPayload, isLegalHoldPayload, type AttachmentCollectionView } from './attachment-collection-client';
+import { isRecord } from './is-record';
+import { validCurrentness, AttachmentCollectionChangedError, AttachmentLegalHoldError, isAttachmentCollectionChangedPayload, isLegalHoldPayload, type AttachmentCollectionView } from './attachment-collection-client';
 import {
     LOCKED_DATA_PLACEHOLDER,
     isLockedDataPlaceholder,
@@ -42,6 +43,10 @@ import {
     notifyApiAuthUnavailable,
 } from './api-table-response';
 
+function checkReconciliationConflict(response: Response, payload: unknown) {
+    if (response.status === 409 && isRecord(payload) && payload.code === 'RECONCILIATION_CHANGED') throw new ApiWriteRejectedError(409);
+}
+
 export class ApiWriteRejectedError extends Error {
     constructor(readonly status: number) { super('Therapy update rejected'); }
 }
@@ -50,9 +55,6 @@ export type ApiVersionConflictPayload =
     | PatientVersionConflictPayload
     | VersionConflictPayload;
 
-function isApiVersionConflictPayload(value: unknown): value is ApiVersionConflictPayload {
-    return isVersionConflictPayload(value);
-}
 // Historical document insight persisted from local extraction and review-only synthesis
 export type DocumentQualityLevel = 'green' | 'yellow' | 'red';
 
@@ -214,6 +216,7 @@ export interface SissHandoffEvent {
 const ENCRYPTED_FIELDS: Record<string, string[]> = backupEncryptedFields;
 
 export interface ApiTableQuery {
+    entryId?: string;
     patientId?: string;
     conversationId?: string;
     limit?: number;
@@ -241,10 +244,7 @@ export type AttachmentWritePrecondition = Readonly<{ attachmentId: string; patie
 /** Capture the displayed record, never refresh a precondition while dispatching a write. */
 export function captureAttachmentWritePrecondition(record: Pick<Attachment, 'id' | 'patientId' | 'currentness'>): AttachmentWritePrecondition {
     const value = record.currentness;
-    if (!record.id || !record.patientId || !value || !/^[a-f0-9]{64}$/u.test(value.sourceRef)
-        || !Number.isSafeInteger(value.revision) || value.revision < 1
-        || !Number.isSafeInteger(value.freshnessEpoch) || value.freshnessEpoch < 1
-        || Object.keys(value).length !== 3) throw new Error('Attachment precondition unavailable');
+    if (!record.id || !record.patientId || !validCurrentness(value)) throw new Error('Attachment precondition unavailable');
     return Object.freeze({ attachmentId: record.id, patientId: record.patientId, expected: Object.freeze({ ...value }) });
 }
 
@@ -298,10 +298,23 @@ type ApiDeleteOptions = {
     deletionReason?: string;
     deleteContext?: TherapyDeleteClientContext;
 };
-type ApiAddOptions = { suppressNotify?: boolean; attachmentCollection?: AttachmentCollectionView };
+type ApiAddOptions = { suppressNotify?: boolean; attachmentCollection?: AttachmentCollectionView; signal?: AbortSignal };
 export type PatientAddOptions = ApiAddOptions & { createContext?: PatientCreateClientContext };
 
+const rowDateFields = [
+    'createdAt', 'updatedAt', 'birthDate', 'date', 'deletedAt', 'startDate',
+    'endDate', 'observedAt', 'prescribedAt', 'collaudoAt', 'startedAt', 'completedAt',
+    'scheduledAt', 'performedAt', 'reportReceivedAt', 'importedAt',
+];
+
+const versionedEntities = new Map([
+    ['patients', 'patient'], ['ambulatories', 'ambulatory'], ['entries', 'entry'], ['checkups', 'checkup'],
+    ['therapies', 'therapy'], ['observations', 'observation'], ['service_prescriptions', 'service prescription'],
+    ['service_prescription_items', 'service prescription item'], ['prosthetic_prescriptions', 'prosthetic prescription'],
+]);
+
 class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
+    private readonly versionedEntity: string | undefined;
     private endpoint: string;
     private tableName: string;
     private getMasterKey: () => CryptoKey | null;
@@ -310,6 +323,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     constructor(endpoint: string, tableName: string, getMasterKey: () => CryptoKey | null, getReadSession: () => AbortSignal | null) {
         this.endpoint = endpoint;
         this.tableName = tableName;
+        this.versionedEntity = versionedEntities.get(tableName);
         this.getMasterKey = getMasterKey;
         this.getReadSession = getReadSession;
     }
@@ -362,7 +376,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const decode = async (response: Response): Promise<T[]> => {
             const rawJson: unknown[] = await response.json();
             assertCurrent();
-            const rows = await Promise.all(rawJson.map(item => this.decryptItem(this.reviveDates(item))));
+            const rows = await Promise.all(rawJson.map(item => this.decryptItem(this.reviveRow(item))));
             assertCurrent();
             return rows;
         };
@@ -370,7 +384,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const res = workspace ? await workspace.fetch(signal, decode) : await fetch(url, { cache: 'no-store', signal });
         assertCurrent();
         let data: T[];
-        if (Array.isArray(res)) data = res.map(row => this.reviveDates(row));
+        if (Array.isArray(res)) data = res.map(row => this.reviveRow(row));
         else if (isApiTableAuthUnavailableStatus(res.status)) {
             notifyApiAuthUnavailable(res.status, sessionSignal);
             assertCurrent();
@@ -393,6 +407,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const q = this._serverQuery;
         if (q) {
             if (q.patientId) search.set('patientId', q.patientId);
+            if (q.entryId !== undefined) search.set('entryId', q.entryId);
             if (q.conversationId) search.set('conversationId', q.conversationId);
             if (typeof q.limit === 'number') search.set('limit', String(q.limit));
             if (typeof q.offset === 'number') search.set('offset', String(q.offset));
@@ -422,13 +437,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         if (!res.ok) throw new Error(buildApiTableFetchErrorMessage(this.endpoint, id, res.status, res.statusText));
         const raw = await res.json();
         assertCurrent();
-        const item = await this.decryptItem(this.reviveDates(raw));
+        const item = await this.decryptItem(this.reviveRow(raw));
         assertCurrent();
         return item;
-    }
-
-    private buildVersionConflictError(payload: ApiVersionConflictPayload): ApiConflictError {
-        return new ApiConflictError(payload);
     }
 
     // STREAM B: scope the notification to this table so useLiveQuery subscribers
@@ -441,8 +452,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const fenced = options != null && 'createContext' in options;
         const context = fenced ? (options as PatientAddOptions).createContext : undefined;
         const key = fenced ? this.getMasterKey() : null;
+        const signal = context?.signal ?? options?.signal;
         const assertCurrent = () => {
-            if (!fenced) return;
+            if (!fenced) { signal?.throwIfAborted(); return; }
             if (this.tableName !== 'patients' || !context || !/^[a-f0-9]{64}$/u.test(context.nonce)
                 || typeof context.ambulatoryId !== 'string' || !context.ambulatoryId || context.ambulatoryId.length > 128
                 || /[\u0000-\u0020\u007f]/u.test(context.ambulatoryId)
@@ -469,7 +481,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 'X-MediFlow-Patient-Create-Context': context.nonce,
                 'X-MediFlow-Patient-Create-Target': context.ambulatoryId,
             } : {}) },
-            ...(context ? { signal: context.signal } : {}),
+            ...(signal ? { signal } : {}),
             body: JSON.stringify(collection ? { ...encryptedItem, expectedCollection: collection.expected() } : encryptedItem)
         });
         const res = await (collection ? retireOnFailure(request, collection) : request);
@@ -487,6 +499,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             }
             const errorText = await res.text();
             const payload = parseJsonOrNull(errorText);
+            checkReconciliationConflict(res, payload);
             if (collection) {
                 if (res.status === 409 && isAttachmentCollectionChangedPayload(payload)) throw new AttachmentCollectionChangedError();
                 collection.invalidate();
@@ -523,8 +536,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     }): Promise<void> {
         const precondition = this.sissWritePayload(id, options?.sissPrecondition) ?? this.attachmentWritePayload(id, options?.attachmentPrecondition);
         const maybeVersion = (changes as Record<string, unknown> | undefined)?.version;
-        if (this.requiresVersionedWrite() && typeof maybeVersion !== 'number') {
-            throw new Error(`Missing required version for ${this.versionedEntityLabel()} update`);
+        if (this.versionedEntity && typeof maybeVersion !== 'number') {
+            throw new Error(`Missing required version for ${this.versionedEntity} update`);
         }
 
         const key = this.getMasterKey();
@@ -541,8 +554,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         });
         if (!res.ok) {
             const payload = await res.json().catch(() => null);
-            if (res.status === 409 && isApiVersionConflictPayload(payload)) {
-                throw this.buildVersionConflictError(payload);
+            checkReconciliationConflict(res, payload);
+            if (res.status === 409 && isVersionConflictPayload(payload)) {
+                throw new ApiConflictError(payload);
             }
             if (this.tableName === 'entries' && res.status === 409 && payload?.code === LEGACY_REVISION_REQUIRED) {
                 throw new Error(LEGACY_REVISION_MESSAGE);
@@ -578,8 +592,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         };
         try {
             assertCurrent();
-            if (this.requiresVersionedWrite() && typeof options?.version !== 'number') {
-                throw new Error(`Missing required version for ${this.versionedEntityLabel()} delete`);
+            if (this.versionedEntity && typeof options?.version !== 'number') {
+                throw new Error(`Missing required version for ${this.versionedEntity} delete`);
             }
 
             const init: RequestInit = { method: 'DELETE', ...(fenced ? { signal } : {}) };
@@ -613,8 +627,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                     // A 409 or 404 on the row itself is a definite refusal; anything else may hide a commit.
                     if (res.status !== 404 && res.status !== 409) collection.invalidate();
                 }
-                if (res.status === 409 && isApiVersionConflictPayload(payload)) {
-                    throw this.buildVersionConflictError(payload);
+                if (res.status === 409 && isVersionConflictPayload(payload)) {
+                    throw new ApiConflictError(payload);
                 }
                 const rejected = lockedFieldWriteRejection(payload);
                 if (rejected) throw rejected;
@@ -637,7 +651,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         if (ids.length === 0) return;
         const attachmentPreconditions = new Map(options?.attachmentRecords?.map(record => [record.id, captureAttachmentWritePrecondition(record)]));
         if (this.tableName === 'attachments' && ids.some(id => !attachmentPreconditions.has(id))) throw new Error('Attachment precondition unavailable');
-        const versionsById = this.requiresVersionedWrite()
+        const versionsById = this.versionedEntity
             ? await this.getVersionsByIdForDelete(ids)
             : new Map<string, number>();
         await Promise.all(ids.map(id => this.delete(id, {
@@ -702,9 +716,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             if (!id) {
                 throw new Error(`Failed to clear table ${this.tableName}: some records do not expose a supported identifier`);
             }
-            const version = this.requiresVersionedWrite()
-                ? this.getRecordVersion(item)
-                : undefined;
+            const version = this.getRecordVersion(item);
             return this.delete(id, { suppressNotify: true, version,
                 ...(this.tableName === 'attachments' ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Attachment) } : {}),
                 ...(this.tableName === 'siss_handoff_events' ? { sissPrecondition: captureSissHandoffWritePrecondition(item as SissHandoffEvent) } : {}) });
@@ -738,42 +750,13 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     }
 
     private getItemIdentifier(item: unknown): string | null {
-        if (!item || typeof item !== 'object') return null;
-
-        const record = item as Record<string, unknown>;
-        const candidate = record.id ?? record.key ?? record.code ?? record.aic;
+        if (!isRecord(item)) return null;
+        const candidate = item.id ?? item.key ?? item.code ?? item.aic;
         return typeof candidate === 'string' && candidate.trim().length > 0 ? candidate : null;
     }
 
     private getRecordVersion(item: unknown): number | undefined {
-        if (!this.requiresVersionedWrite() || !item || typeof item !== 'object') return undefined;
-        const record = item as Record<string, unknown>;
-        return typeof record.version === 'number' ? record.version : undefined;
-    }
-
-    private requiresVersionedWrite(): boolean {
-        return this.tableName === 'patients'
-            || this.tableName === 'ambulatories'
-            || this.tableName === 'entries'
-            || this.tableName === 'checkups'
-            || this.tableName === 'therapies'
-            || this.tableName === 'observations'
-            || this.tableName === 'service_prescriptions'
-            || this.tableName === 'service_prescription_items'
-            || this.tableName === 'prosthetic_prescriptions';
-    }
-
-    private versionedEntityLabel(): string {
-        if (this.tableName === 'patients') return 'patient';
-        if (this.tableName === 'ambulatories') return 'ambulatory';
-        if (this.tableName === 'entries') return 'entry';
-        if (this.tableName === 'checkups') return 'checkup';
-        if (this.tableName === 'therapies') return 'therapy';
-        if (this.tableName === 'observations') return 'observation';
-        if (this.tableName === 'service_prescriptions') return 'service prescription';
-        if (this.tableName === 'service_prescription_items') return 'service prescription item';
-        if (this.tableName === 'prosthetic_prescriptions') return 'prosthetic prescription';
-        return this.tableName;
+        return this.versionedEntity && isRecord(item) && typeof item.version === 'number' ? item.version : undefined;
     }
 
     private async getVersionsByIdForDelete(ids: string[]): Promise<Map<string, number>> {
@@ -787,39 +770,29 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
 
             const version = this.getRecordVersion(item);
             if (typeof version !== 'number') {
-                throw new Error(`Missing required version for ${this.versionedEntityLabel()} delete`);
+                throw new Error(`Missing required version for ${this.versionedEntity} delete`);
             }
             versionsById.set(id, version);
         }
 
         const missingIds = ids.filter((id) => !versionsById.has(id));
         if (missingIds.length > 0) {
-            throw new Error(`Missing required version for ${missingIds.length} ${this.versionedEntityLabel()} delete(s)`);
+            throw new Error(`Missing required version for ${missingIds.length} ${this.versionedEntity} delete(s)`);
         }
 
         return versionsById;
     }
 
-    // Helper to fix JSON date strings back to Date objects
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    private reviveDates(obj: any): T {
+    private reviveRow(obj: any): T {
         if (!obj) return obj;
-        if (obj.createdAt) obj.createdAt = new Date(obj.createdAt);
-        if (obj.updatedAt) obj.updatedAt = new Date(obj.updatedAt);
-        if (obj.birthDate) obj.birthDate = new Date(obj.birthDate);
-        if (obj.date) obj.date = new Date(obj.date);
-        if (obj.deletedAt) obj.deletedAt = new Date(obj.deletedAt);
-        if (obj.startDate) obj.startDate = new Date(obj.startDate);
-        if (obj.endDate) obj.endDate = new Date(obj.endDate);
-        if (obj.observedAt) obj.observedAt = new Date(obj.observedAt);
-        if (obj.prescribedAt) obj.prescribedAt = new Date(obj.prescribedAt);
-        if (obj.collaudoAt) obj.collaudoAt = new Date(obj.collaudoAt);
-        if (obj.startedAt) obj.startedAt = new Date(obj.startedAt);
-        if (obj.completedAt) obj.completedAt = new Date(obj.completedAt);
-        if (obj.scheduledAt) obj.scheduledAt = new Date(obj.scheduledAt);
-        if (obj.performedAt) obj.performedAt = new Date(obj.performedAt);
-        if (obj.reportReceivedAt) obj.reportReceivedAt = new Date(obj.reportReceivedAt);
-        if (obj.importedAt) obj.importedAt = new Date(obj.importedAt);
+        for (const field of rowDateFields) {
+            if (obj[field] && !(obj[field] instanceof Date)) obj[field] = new Date(obj[field]);
+        }
+        if (this.tableName === 'entries' && typeof obj.attachments === 'string' && obj.attachments.trimStart().startsWith('[')) {
+            const ids = parseJsonOrNull(obj.attachments);
+            if (Array.isArray(ids) && ids.every(id => typeof id === 'string')) obj.attachments = ids;
+        }
         return obj;
     }
 
@@ -841,6 +814,10 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     private async encryptItem(item: any, isPartial = false): Promise<any> {
         if (!item) return item;
 
+        if (this.tableName === 'therapies' && /^(?:suspended|paused)$/iu.test(String(item.status).trim()) && typeof item.dosage === 'string'
+            && /\bsospes[ao]\s+(?:in\s+\w+\s+)?(?:in attesa di (?:chiarimento|verifica(?:re)?|conferma)|per (?:riconciliazione|posologia incompleta))\b/iu.test(item.dosage)) {
+            throw new Error('Assunzione incerta. Inserisci la terapia tra quelle da verificare.');
+        }
         const fields = ENCRYPTED_FIELDS[this.tableName];
         if (!fields) return item;
 
@@ -901,9 +878,9 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         const fields = ENCRYPTED_FIELDS[this.tableName];
         if (!fields) return item;
 
-        await Promise.all(fields.map(async field => {
+        const encrypted = fields.filter(field => isEncryptedFieldValue(item[field]));
+        if (encrypted.length) await Promise.all(encrypted.map(async field => {
             const value = item[field];
-            if (!isEncryptedFieldValue(value)) return;
             try {
                 if (value.startsWith('ENC2:')) {
                     if (this.tableName !== 'attachments' || field !== 'data') throw new Error('Invalid file field');
@@ -1042,42 +1019,6 @@ class MedicalApiClient {
         const command = await prepareVisitCommit(snapshot, patient, value => this.sealLocalDraft(value));
         signal.throwIfAborted();
         return command;
-    }
-
-    async applyPatientSmartImport(
-        patientId: string,
-        input: {
-            version: number;
-            diagnoses?: Diagnosis[];
-            therapies: Therapy[];
-        },
-    ): Promise<void> {
-        const patientPayload = input.diagnoses === undefined
-            ? undefined
-            : await this.patients.prepareWritePayload({ diagnoses: input.diagnoses }, true);
-        const therapyPayloads = await Promise.all(
-            input.therapies.map((therapy) => this.therapies.prepareWritePayload(therapy)),
-        );
-
-        const response = await fetch(`/api/patients/${encodeURIComponent(patientId)}/smart-import`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                version: input.version,
-                ...(patientPayload?.diagnoses !== undefined ? { diagnoses: patientPayload.diagnoses } : {}),
-                therapies: therapyPayloads,
-            }),
-        });
-        if (!response.ok) {
-            const payload = await response.json().catch(() => null);
-            if (response.status === 409 && isApiVersionConflictPayload(payload)) {
-                throw new ApiConflictError(payload);
-            }
-            throw new Error('Failed to apply Smart Import selection');
-        }
-
-        if (input.diagnoses !== undefined) notifyDbChange('patients');
-        if (input.therapies.length > 0) notifyDbChange('therapies');
     }
 
     async sealLocalDraft(value: unknown): Promise<string> {
@@ -1567,8 +1508,10 @@ export interface Therapy {
     motivation?: string;
     diagnosisCode?: string;
     diagnosisName?: string;
-    status: 'active' | 'suspended' | 'completed';
-    startDate: Date;
+    status: 'active' | 'unverified' | 'suspended' | 'completed';
+    startDate: Date | null;
+    reportedOn?: string | null;
+    reportSource?: string | null;
     endDate?: Date | null;
     createdAt: Date;
     updatedAt?: Date;

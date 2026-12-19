@@ -14,17 +14,18 @@ export function FabricLoadingState() {
     );
 }
 
-export function FabricErrorState({ unauthorized = false }: { unauthorized?: boolean }) {
+export function FabricErrorState({ unauthorized, onReread }: { unauthorized: boolean; onReread: () => void }) {
     return (
         <div className={`${SETTINGS_CARD_CLASS} ${styles.fabricErrorState}`} role="alert" data-testid="fabric-error-state">
             <p className={styles.fabricStateTitle}>
-                {unauthorized ? 'Sessione non valida' : 'Stato della Intelligence Fabric non disponibile'}
+                {unauthorized ? 'Sessione non valida' : 'Registro non disponibile'}
             </p>
             <p>
                 {unauthorized
-                    ? 'Sblocca di nuovo MediFlow. Senza una sessione valida il registro non può essere letto.'
-                    : 'Gli snapshot di capacità e connessioni non sono arrivati. Questo stato non significa che sia tutto operativo.'}
+                    ? 'Sblocca di nuovo MediFlow per leggere il registro.'
+                    : 'Non ho potuto verificare le funzioni del registro e i collegamenti disponibili.'}
             </p>
+            {!unauthorized && <button type="button" className="mf-button-text" onClick={onReread}>Rileggi il registro</button>}
         </div>
     );
 }

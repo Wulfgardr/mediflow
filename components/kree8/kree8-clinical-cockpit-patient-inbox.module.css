@@ -173,7 +173,7 @@ button.directoryAction {
 }
 
 .listState > p { margin: 0; }
-.listState > button { justify-self: start; }
+.listState > :is(button, a) { justify-self: start; }
 
 .patientListViewport {
   height: calc(100dvh - 276px);
@@ -209,9 +209,14 @@ button.directoryAction {
 .patientRow:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: -2px; }
 
 .recordIdentity { min-width: 0; }
-.recordIdentity strong { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.recordIdentity strong { display: inline-flex; width: fit-content; max-width: 100%; min-height: 24px; align-items: center; font-weight: 600; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.recordIdentity strong[data-open-record]:hover { text-decoration-line: underline; }
+.patientRow:has(.homonymBirth) { height: auto; min-height: 54px; padding-block: 6px; }
+.recordIdentity:has(.homonymBirth) strong > span { white-space: normal; overflow-wrap: anywhere; }
+.homonymBirth { display: block; font: var(--type-meta); color: var(--lume-ink-muted); font-variant-numeric: tabular-nums; }
+.recordIdentity strong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recordAge, .patientWhen { color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.recordDiagnosis { min-width: 0; overflow: hidden; color: var(--lume-ink-muted); text-overflow: ellipsis; white-space: nowrap; }
+.recordDiagnosis { min-width: 0; overflow: hidden; color: var(--lume-ink); text-overflow: ellipsis; white-space: nowrap; }
 
 .patientTodo { display: flex; align-items: baseline; gap: 4px; min-width: 0; font: var(--type-meta); }
 .patientTodo > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -247,7 +252,11 @@ button.directoryAction {
 .worklistLensActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 4px; }
 .worklistLensActions > a { flex: 1; justify-content: center; }
 
-.caseLensActionOverflow { position: relative; }
+.caseLensActionOverflow > [role='menu']:global(.mf-popover) {
+  z-index: 1050;
+  width: min(230px, calc(100vw - 40px));
+  border-radius: 12px;
+}
 
 .caseLensOverflowTrigger {
   display: inline-grid;
@@ -266,25 +275,6 @@ button.directoryAction {
 
 .caseLensOverflowTrigger:focus-visible,
 .caseLensMenuItem:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: -2px; }
-
-.caseLensActionMenu {
-  position: fixed;
-  z-index: 1050;
-  top: 0;
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(230px, calc(100vw - 40px));
-  padding: 6px;
-  border: 1px solid var(--lume-record-island-rule);
-  border-radius: 12px;
-  background: var(--lume-record-island);
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--lume-ink) 16%, transparent);
-  visibility: hidden;
-}
-
-.caseLensActionMenu[data-positioned='true'] { visibility: visible; }
 
 .caseLensMenuItem {
   display: flex;

@@ -13,7 +13,7 @@ import { createAgentMandateStore } from '../agent-mandate-store';
 import { createAgentPairingStore } from '../agent-pairing-store';
 import { issueSyntheticWebSessionContext, retireSyntheticWebSession } from '../security/web-auth-lifecycle-owner-test-fixture';
 import { resolve } from '../security/web-auth-lifecycle-owner-adapter';
-import { PROPOSAL_OPERATIONS } from '../../packages/mcp/src/desktop-chat-proposal-tools';
+import { PROPOSAL_OPERATIONS } from '../../packages/aip/src/desktop-chat-channel';
 
 export const SYNTHETIC_CLIENT = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'synthetic', version: '1' } };
 

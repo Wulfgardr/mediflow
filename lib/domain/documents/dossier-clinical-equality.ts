@@ -27,11 +27,12 @@ export function sameClinicalText(left: string | undefined | null, right: string 
 }
 
 export function sameClinicalValue(left: string | number | undefined | null, right: string | number | undefined | null): boolean {
-    const a = parseClinicalQuantity(left === undefined || left === null ? '' : String(left));
-    const b = parseClinicalQuantity(right === undefined || right === null ? '' : String(right));
+    const x = String(left ?? '');
+    const y = String(right ?? '');
+    const a = parseClinicalQuantity(x);
+    const b = parseClinicalQuantity(y);
     if (a && b) return a.qualifier === b.qualifier && a.value === b.value;
-    if (a || b) return false;
-    return sameClinicalText(left === undefined || left === null ? '' : String(left), right === undefined || right === null ? '' : String(right));
+    return !a && !b && sameClinicalText(x, y);
 }
 
 /** Unità: UCUM distingue maiuscole (mg/dL, mmol/L). Assente da un solo lato = diversa. */
@@ -65,7 +66,11 @@ export function identityName(value: string | undefined | null): string {
 }
 
 export function sameOptional(left: unknown, right: unknown): boolean {
-    const a = left === undefined || left === null ? '' : String(left);
-    const b = right === undefined || right === null ? '' : String(right);
-    return collapse(a) === collapse(b);
+    return collapse(String(left ?? '')) === collapse(String(right ?? ''));
+}
+
+type Drug = { drugName?: string; activePrinciple?: string | null | undefined };
+export function sameDrug(left: Drug, right: Drug): boolean {
+    return identityName(left.drugName) === identityName(right.drugName)
+        || identityName(left.activePrinciple || left.drugName) === identityName(right.activePrinciple || right.drugName);
 }

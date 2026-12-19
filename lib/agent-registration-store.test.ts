@@ -98,6 +98,27 @@ for (const cause of ['lock', 'expiry', 'account-lockout', 'revocation', 'replace
     } finally { f.database.close(); }
 });
 
+test('la vista Intelligenza espone solo ambiti e scadenze, anche dopo rinnovi e revoche', () => {
+    const f = fixture();
+    try {
+        const read = () => f.registrations.permissions(f.actor, f.generation);
+        const direct = { provider: 'openai', operations: f.template.operations, allowsClinicalEgress: true, expiresAt: f.template.expiresAt, revokedAt: null };
+        assert.deepEqual(read(), [direct]);
+        assert.deepEqual(f.registrations.permissions('other', f.generation), []);
+        assert.throws(() => f.registrations.permissions(f.actor, 'wrong'));
+        f.register();
+        f.renew('unlock-a');
+        f.advance(1);
+        f.renew('unlock-b');
+        const latest = { ...direct, operations: ['visita.apri', 'visita.chiudi'], expiresAt: f.now() + MANDATE_MAX_DURATION_MS };
+        assert.deepEqual(read(), [direct, latest]);
+        f.advance(f.template.expiresAt - f.now());
+        assert.deepEqual(read(), [latest]);
+        f.revoke();
+        assert.deepEqual(read(), []);
+    } finally { f.database.close(); }
+});
+
 test('deposit authority outlives the Web session that confirmed it until the mandate expires', () => {
     const f = fixture();
     try {
@@ -125,5 +146,61 @@ test('failure to audit the renewal rolls back the mandate and permits a retry', 
         f.database.exec('DROP TRIGGER synthetic_renewal_fault');
         f.renew('unlock-a');
         assert.ok(f.principal(f.retrieve(long).token));
+    } finally { f.database.close(); }
+});
+
+test('la richiesta desktop non si abbina al fornitore sbagliato o senza autorizzazione esterna', () => {
+    for (const [scope, provider, allows] of [
+        ['chat.claude', 'openai', true], ['chat.codex', 'anthropic', true],
+        ['chat.claude', 'anthropic', false], ['chat.codex', 'openai', false],
+    ] as const) {
+        const f = fixture();
+        try {
+            const pairing = createAgentPairingStore(f.database, f.now);
+            const candidate = pairing.request('Synthetic app', [scope, 'visita.apri']);
+            const access = f.mandates.create({ id: randomUUID(), operations: [scope, 'visita.apri'], durationMs: 60_000,
+                provider, allowsClinicalEgress: allows, publicKey: f.template.publicKey, wrappedPrivateKey: f.template.wrappedPrivateKey }, f.actor, f.generation);
+            assert.throws(() => pairing.approve(candidate.request.id, candidate.request.code, access.id, f.actor, f.generation), /AGENT_MANDATE_DENIED/u);
+            assert.ok(pairing.pending().find(row => row.id === candidate.request.id));
+        } finally { f.database.close(); }
+    }
+});
+
+test('il mandato della chat non sostituisce il mandato di un agente per le visite', () => {
+    const f = fixture();
+    try {
+        const pairing = createAgentPairingStore(f.database, f.now);
+        const candidate = pairing.request('Synthetic visit agent', ['visita.apri', 'visita.nota']);
+        const access = f.mandates.create({ id: randomUUID(), operations: ['chat.codex', 'visita.apri', 'visita.nota'], durationMs: 60_000,
+            provider: 'openai', allowsClinicalEgress: true, publicKey: f.template.publicKey, wrappedPrivateKey: f.template.wrappedPrivateKey }, f.actor, f.generation);
+        assert.throws(() => pairing.approve(candidate.request.id, candidate.request.code, access.id, f.actor, f.generation), /AGENT_MANDATE_DENIED/u);
+    } finally { f.database.close(); }
+});
+
+test('un elenco di operazioni incoerente rende inutilizzabile anche un permesso rinnovato', () => {
+    const f = fixture();
+    try {
+        const registration = f.register();
+        f.renew('apertura');
+        const issued = f.retrieve(registration);
+        assert.ok(f.principal(issued.token));
+        f.database.prepare('UPDATE agent_pairing_requests SET operations=? WHERE id=?')
+            .run(JSON.stringify(['visita.apri', 'visita.apri']), f.id);
+        assert.equal(f.principal(issued.token), null);
+        assert.throws(() => f.retrieve(registration), /AGENT_MANDATE_DENIED/u);
+        f.renew('riapertura');
+        assert.equal(f.database.prepare('SELECT count(*) FROM agent_unlock_grants').pluck().get(), 1);
+    } finally { f.database.close(); }
+});
+
+test('lo sblocco salta un abbinamento precedente incompatibile con il canale, senza rinnovare il permesso', () => {
+    const f = fixture();
+    try {
+        const token = f.register();
+        f.database.prepare('UPDATE agent_mandates SET operations=? WHERE id=?')
+            .run(JSON.stringify([...f.template.operations, 'chat.claude']), f.template.id);
+        f.renew('arrivo-da-versione-precedente');
+        assert.equal(f.database.prepare('SELECT count(*) FROM agent_unlock_grants').pluck().get(), 0);
+        assert.throws(() => f.retrieve(token), /AGENT_MANDATE_DENIED/u);
     } finally { f.database.close(); }
 });

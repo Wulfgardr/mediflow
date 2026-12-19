@@ -1,5 +1,7 @@
 'use client';
 
+import { proposalData, proposalModel, proposalSteps } from '@/lib/ai-labels';
+
 import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import { InkState } from '@/components/ui/ink-state';
@@ -89,7 +91,7 @@ export function PatientSmartImportFabricPreviewCard({ patientId, captureInput, e
                             <>
                                 <div className={styles.proposal} data-testid="smart-import-review-proposal">
                                     <h4><InkState state="pencil">Proposta · da rivedere</InkState></h4>
-                                    <p>0 scritture · applicazione non consentita</p>
+                                    <p>La proposta non è stata inserita in scheda.</p>
                                     <PrivacyBlur intensity="sm">{preview.proposal.summary}</PrivacyBlur>
                                     <p>{preview.proposal.diagnoses.length} diagnosi · {formatCountLabel(preview.proposal.therapies.length, 'terapia', 'terapie')} · {formatCountLabel(preview.proposal.servicePrescriptions.length, 'prestazione', 'prestazioni')}</p>
                                 </div>
@@ -102,16 +104,14 @@ export function PatientSmartImportFabricPreviewCard({ patientId, captureInput, e
                                     </ul>
                                     <p>Confronta la proposta con le fonti prima di registrare dati nella cartella.</p>
                                 </div>
-                                <p>Modello usato: {preview.receipt.provider} · {preview.receipt.model}</p>
+                                <p className="break-words">{proposalModel(preview.receipt)}</p>
                                 <Disclosure className={disclosure.disclosure} title="Dettagli di verifica">
                                 <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_1fr]" data-testid="smart-import-fabric-disclosure">
-                                    <dt>Esecuzione</dt>
-                                    <dd>{preview.receipt.provider} · {preview.receipt.model} · {preview.receipt.venue}</dd>
-                                    <dt>Egress</dt>
-                                    <dd>{preview.receipt.provider === 'chatgpt_subscription' ? 'Testo redatto inviato a OpenAI con consenso · nessun provider alternativo' : <>{preview.receipt.egressProfile.egress} · fallback {preview.receipt.fallbackCount}</>}</dd>
+                                    <dt>Invio dei dati</dt>
+                                    <dd>{proposalData(preview.receipt.provider)}</dd>
                                     <dt>Provenienza</dt>
-                                    <dd>{preview.provenance.preprocessing.join(' → ')}</dd>
-                                    <dt>Review</dt>
+                                    <dd>{proposalSteps(preview.provenance.preprocessing)}</dd>
+                                    <dt>Riferimento della revisione</dt>
                                     <dd className="break-all type-code">{preview.reviewRef}</dd>
                                 </dl>
                                 </Disclosure>

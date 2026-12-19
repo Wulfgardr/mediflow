@@ -1,3 +1,4 @@
+import { apiRecordDates, toApiV1IsoString as toIsoString } from './api-v1-route-helpers';
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import type { TherapySummary } from './api/v1/types';
@@ -14,32 +15,16 @@ type NetworkTherapyListFilters = {
 
 export const NETWORK_THERAPY_READ_CAPABILITY = 'network.replica.readonly-therapies';
 
-function toIsoString(value: unknown): string | null {
-    if (!value) return null;
-    const date = value instanceof Date ? value : new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
 function toTherapySummary(therapy: typeof therapies.$inferSelect): TherapySummary {
+    const { id, patientId, drugName, aic, atc, activePrinciple, dosage, motivation, diagnosisCode,
+        diagnosisName, version, deletionReason } = therapy;
     return {
-        id: therapy.id,
-        patientId: therapy.patientId,
-        drugName: therapy.drugName,
-        aic: therapy.aic ?? null,
-        atc: therapy.atc ?? null,
-        activePrinciple: therapy.activePrinciple ?? null,
-        dosage: therapy.dosage,
-        motivation: therapy.motivation ?? null,
-        diagnosisCode: therapy.diagnosisCode ?? null,
-        diagnosisName: therapy.diagnosisName ?? null,
+        ...apiRecordDates(therapy),
+        id, patientId, drugName, aic, atc, activePrinciple, dosage, motivation, diagnosisCode,
+        diagnosisName, version, deletionReason,
         status: normalizeTherapyStatus(therapy.status),
-        startDate: toIsoString(therapy.startDate) ?? new Date(0).toISOString(),
+        startDate: toIsoString(therapy.startDate),
         endDate: toIsoString(therapy.endDate),
-        version: therapy.version,
-        createdAt: toIsoString(therapy.createdAt),
-        updatedAt: toIsoString(therapy.updatedAt),
-        deletedAt: toIsoString(therapy.deletedAt),
-        deletionReason: therapy.deletionReason ?? null,
     };
 }
 

@@ -67,7 +67,7 @@ export function catalogMatchStatusSignal(status: CatalogMatchStatus): SemanticSi
   return 'neutral';
 }
 
-export type AgendaFilter = 'all' | 'urgent' | 'ai' | 'manual';
+export type AgendaFilter = 'all' | 'overdue' | 'today' | 'upcoming';
 export type AgendaFilterCategory = Exclude<AgendaFilter, 'all'>;
 
 export function agendaFilterMatches(

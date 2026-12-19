@@ -1,5 +1,6 @@
 'use client';
 
+import { clinicalDayInRome } from '@/lib/clinical-date';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { Button } from '@/components/ui/button';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
@@ -9,12 +10,12 @@ import { ViewState } from '@/components/ui/view-state';
 import { formatCountLabel } from '@/lib/format-count';
 import styles from './clinical-register.module.css';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createTherapyDeleteRecovery, type DeleteRecovery } from '@/lib/therapy-delete-recovery';
-import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
+import type { useTherapyRegister } from '@/lib/hooks/use-patient-registers';
 import { ApiConflictError, db, Therapy } from '@/lib/db';
 import { notifyDbChange } from '@/lib/live-query';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { v4 as uuidv4 } from 'uuid';
@@ -38,6 +39,15 @@ type PatientDiagnosis = NonNullable<Patient['diagnoses']>[number];
 const ICDAutocomplete = dynamic(() => import('./icd-autocomplete'), { loading: () => null });
 const DrugAutocomplete = dynamic(() => import('./drug-autocomplete'), { loading: () => null });
 
+const statusLabels = { active: 'Attiva', unverified: 'Da verificare', suspended: 'Sospesa', completed: 'Conclusa' };
+const stageLabels = {
+    registered: 'Registrata', writing: 'Registrazione in corso', reading: 'Rilettura in corso',
+    conflict: 'Conflitto', rejected: 'Modifica non registrata', reviewed: 'Terapia riletta',
+};
+const reportLabels: Record<string, string> = {
+    patient: 'Riferita dal paziente', caregiver: 'Riferita dal caregiver', document: 'Da documento', clinician: 'Confermata dal medico',
+};
+
 const therapySchema = z.object({
     drugName: z.string().min(2, "Il nome del farmaco è richiesto"),
 
@@ -47,11 +57,14 @@ const therapySchema = z.object({
     activePrinciple: z.string().optional(),
     dosage: z.string().min(1, "La posologia è richiesta"),
     motivation: z.string().optional(),
-    status: z.enum(['active', 'suspended', 'completed']).default('active'),
+    started: z.string().optional(),
+    reportedOn: z.string().optional(),
+    reportSource: z.string().optional(),
+    status: z.enum(['active', 'unverified']).default('active'),
 });
 
 type TherapyFormValues = z.infer<typeof therapySchema>;
-type TherapyDraft = { patientId: string; id: string; version?: number; editing: boolean };
+type TherapyDraft = { patientId: string; id: string; version?: number; editing: boolean; hasStart?: boolean };
 type TherapyRecovery = {
     title: string;
     message: string;
@@ -59,14 +72,12 @@ type TherapyRecovery = {
     readComplete?: boolean;
 };
 
-const fieldLabelClassName = 'section-kicker flex items-center justify-between gap-2 text-xs';
-const inputClassName = 'w-full rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] px-3 py-2.5 text-sm text-[color:var(--lume-ink)] outline-none transition-colors placeholder:text-[color:var(--lume-ink-muted)] focus-visible:border-[color:color-mix(in_srgb,var(--lume-ink)_28%,transparent)] focus-visible:shadow-[var(--lume-focus-ring)] read-only:bg-[color:var(--lume-surface-focal)]';
-const textareaClassName = `${inputClassName} min-h-[88px] resize-y`;
+const fieldLabelClassName = 'mf-field-label';
 const quietButtonClassName = 'mf-button-secondary';
 const recoveryButtonClassName = `${quietButtonClassName} whitespace-normal text-left`;
 const chipClassName = 'mf-button-secondary';
 
-export default function TherapyManager({ patientId, embedded = false, before, surfaceClassName = '' }: { patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
+export default function TherapyManager({ patientId, patient, register: therapyRegister, embedded = false, before, surfaceClassName = '' }: { patient: Patient | undefined; register: ReturnType<typeof useTherapyRegister>; patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
     const [isAdding, setIsAdding] = useState(false);
     const formRef = useRef<HTMLFormElement>(null);
     const [editingId, setEditingId] = useState<string | null>(null);
@@ -155,23 +166,9 @@ export default function TherapyManager({ patientId, embedded = false, before, su
     useRuntimeTwinPendingForm(isAdding || !!deleteRecovery || !!statusConfirmation);
     useEffect(() => { if (deleteRecovery && !deleteBusy) deleteRef.current?.focus(); }, [deleteRecovery, deleteBusy]);
 
-    const { data: therapies, error: therapiesError, refresh: refreshTherapies } = useLiveQueryState(
-        async () => {
-            const items = await db.therapies.query({ patientId }).toArray();
-            return items
-                .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
-        },
-        [patientId],
-        undefined,
-        ['therapies'],
-    );
-
-    const patient = useLiveQuery(
-        () => db.patients.get(patientId),
-        [patientId],
-        undefined,
-        ['patients'],
-    );
+    const { data, error: therapiesError, refresh: refreshTherapies } = therapyRegister;
+    const therapies = useMemo(() => data?.records.slice()
+        .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()), [data]);
 
     const visibleTherapies = therapies || [];
     useEffect(() => {
@@ -189,28 +186,53 @@ export default function TherapyManager({ patientId, embedded = false, before, su
     }, []);
 
     const activeTherapies = visibleTherapies.filter(t => t.status === 'active');
+    const unverified = visibleTherapies.filter(t => t.status === 'unverified');
     const suspendedTherapies = visibleTherapies.filter(t => t.status === 'suspended');
     const endedTherapies = visibleTherapies.filter(t => t.status === 'completed');
 
-    const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm<TherapyFormValues>({
+    const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<TherapyFormValues>({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        resolver: zodResolver(therapySchema) as any
+        resolver: zodResolver(therapySchema) as any,
     });
 
+    const invalidateDrugSelection = () => {
+        setValue('drugName', '');
+        setValue('aic', '');
+        setValue('atc', '');
+        setValue('activePrinciple', '');
+    };
+
+    const focusFirstInvalidField = (fieldErrors: Partial<Record<keyof TherapyFormValues, unknown>>) => {
+        if (fieldErrors.drugName) document.getElementById(`therapy-drug-${patientId}`)?.focus();
+    };
+
+    const submitWithKeyboard = (event: KeyboardEvent<HTMLFormElement>) => {
+        if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || isSaving) return;
+        event.preventDefault();
+        event.currentTarget.requestSubmit();
+    };
+
     useLayoutEffect(() => {
-        if (isAdding) formRef.current?.querySelector<HTMLInputElement>('input:not([type="hidden"]):not([readonly]):not(:disabled)')?.focus();
+        if (isAdding) formRef.current?.querySelector<HTMLInputElement>('input:not([type="hidden"]):not([type="checkbox"]):not([readonly]):not(:disabled)')?.focus();
     }, [isAdding, editingId]);
 
+    const awaitingReview = useWatch({ control, name: 'status' }) === 'unverified';
+    const primaryAction = isAdding ? 'mf-button-secondary' : 'mf-button-primary';
+    const cannotReread = isReading || draft?.patientId !== patientId;
+    const actionsDisabled = !!deleteRecovery || statusChange.blocked;
+    const busy = () => deletion.blocked || statusChange.blocked || saving.current || isReading;
     const startEditing = (therapy: Therapy) => {
-        if (deletion.blocked || statusChange.blocked || isSaving || isReading || therapy.patientId !== patientId) return;
+        if (busy() || isSaving || therapy.patientId !== patientId) return;
         statusChange.cancel();
-        const context = { patientId, id: therapy.id, version: therapy.version, editing: true };
+        const context = { patientId, id: therapy.id, version: therapy.version, editing: true, hasStart: !!therapy.startDate };
         activeDraft.current = context;
         setDraft(context);
         setRecovery(null);
         setEditingId(therapy.id);
         setIsAdding(true);
         setEditingDrugName(therapy.drugName);
+        setValue('started', '');
         setValue('drugName', therapy.drugName);
 
         setValue('aic', therapy.aic || '');
@@ -240,12 +262,15 @@ export default function TherapyManager({ patientId, embedded = false, before, su
     };
 
     const startAdding = () => {
-        if (deletion.blocked || statusChange.blocked || saving.current || isReading) return;
+        if (busy()) return;
         statusChange.cancel();
         cancelEditing();
         const context = { patientId, id: uuidv4(), editing: false };
         activeDraft.current = context;
         setDraft(context);
+        setValue('status', 'active');
+        setValue('reportedOn', clinicalDayInRome());
+        setValue('reportSource', 'clinician');
         setIsAdding(true);
     };
 
@@ -305,12 +330,13 @@ export default function TherapyManager({ patientId, embedded = false, before, su
         document.getElementById(`therapy-dosage-${patientId}`)?.focus();
     };
 
-    const onSubmit = async (data: TherapyFormValues) => {
+    const onSubmit = async ({ started, reportedOn, reportSource, ...data }: TherapyFormValues) => {
         const context = activeDraft.current;
-        if (deletion.blocked || statusChange.blocked || saving.current || recovery || !context || context.patientId !== patientId) return;
+        if (busy() || recovery || !context || context.patientId !== patientId) return;
         statusChange.cancel();
         saving.current = true;
         setIsSaving(true);
+        const diagnosis = { diagnosisCode: selectedDiagnosis?.code, diagnosisName: selectedDiagnosis?.title };
         let therapyCreated = false;
         try {
             if (context.editing) {
@@ -321,13 +347,11 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                 // UPDATE EXISTING
                 await db.therapies.update(context.id, {
                     ...data,
+                    ...(!context.hasStart && started ? { startDate: new Date(started) } : {}),
                     // Status is edited by the separate explicit row actions.
                     // The form must not restore its implicit 'active' default.
                     status: undefined,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisCode: selectedDiagnosis?.code as any,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisName: selectedDiagnosis?.title as any,
+                    ...diagnosis,
                     updatedAt: new Date(),
                     version: context.version,
                 });
@@ -337,11 +361,9 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                     id: context.id,
                     patientId: context.patientId,
                     ...data,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisCode: selectedDiagnosis?.code as any,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    diagnosisName: selectedDiagnosis?.title as any,
-                    startDate: new Date(),
+                    ...diagnosis,
+                    startDate: started ? new Date(started) : null,
+                    ...(data.status === 'active' ? { reportedOn, reportSource } : {}),
                     createdAt: new Date(),
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     updatedAt: new Date() as any
@@ -379,8 +401,8 @@ export default function TherapyManager({ patientId, embedded = false, before, su
         }
     };
 
-    const updateStatus = (id: string, status: Therapy['status']) => {
-        if (deletion.blocked || statusChange.blocked || saving.current || isReading) return;
+    const updateStatus = (id: string, status: Exclude<Therapy['status'], 'unverified'>) => {
+        if (busy()) return;
         const therapy = visibleTherapies.find((item) => item.id === id);
         if (!therapy || !patient || patient.id !== patientId) return;
         const age = patient.birthDate ? ageInYears(new Date(), new Date(patient.birthDate)) : NaN;
@@ -389,7 +411,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
     };
 
     const handleSoftDelete = async (id: string) => {
-        if (deletion.blocked || statusChange.blocked || saving.current || isReading || isAdding) return;
+        if (busy() || isAdding) return;
         const therapy = visibleTherapies.find((item) => item.id === id);
         if (!therapy || therapy.patientId !== patientId || !Number.isSafeInteger(therapy.version) || (therapy.version ?? 0) < 1) {
             showToast({ tone: 'error', title: 'Versione terapia non disponibile', description: 'Ricarica la pagina e riprova.' });
@@ -409,11 +431,13 @@ export default function TherapyManager({ patientId, embedded = false, before, su
 
     const count = therapies === undefined ? undefined : [
         formatCountLabel(activeTherapies.length, 'attiva', 'attive'),
+        ...(unverified.length ? [unverified.length + ' da verificare'] : []),
         ...(suspendedTherapies.length ? [formatCountLabel(suspendedTherapies.length, 'sospesa', 'sospese')] : []),
         ...(endedTherapies.length ? [formatCountLabel(endedTherapies.length, 'conclusa', 'concluse')] : []),
     ].join(' · ');
-    const newButton = <Button variant="text" onClick={startAdding}
-        disabled={isAdding || !!deleteRecovery || statusChange.blocked}>Nuova terapia</Button>;
+    const newButton = <Button variant="text" onClick={startAdding} id="nuova-terapia" data-therapy-new="true"
+        data-tooltip="Aggiungi una nuova terapia farmacologica" data-tooltip-shortcut="T"
+        disabled={isAdding || actionsDisabled}>Nuova terapia</Button>;
 
     const content = (
         <section className={styles.register} data-clinical-register="therapies">
@@ -423,7 +447,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
             </header>}
 
             {deleteRecovery && deleteRecovery.phase !== 'prompt' && (
-                <div ref={deleteRef} role="alert" aria-atomic="true" aria-label="Recupero eliminazione terapia" tabIndex={-1} className="mb-6 rounded-[14px] border border-[color:var(--lume-signal-critical)] p-4 text-sm leading-6 focus-visible:shadow-[var(--lume-focus-ring)]">
+                <div ref={deleteRef} role="alert" aria-atomic="true" aria-label="Recupero eliminazione terapia" tabIndex={-1} className="mf-alert mf-alert-critical mb-6 focus-visible:shadow-[var(--lume-focus-ring)]">
                     <p className="font-semibold">{deleteRecovery.phase === 'conflict' ? 'Eliminazione rifiutata: terapia aggiornata altrove' : 'Eliminazione da verificare'}</p>
                     <p>{deleteRecovery.phase === 'conflict'
                         ? 'La richiesta è stata rifiutata. La motivazione è conservata: rileggi la terapia e confronta i dati prima di decidere.'
@@ -447,7 +471,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                                 <p><strong>Principio attivo:</strong> {therapy.activePrinciple || 'Non indicato'}</p>
                                 {therapy.aic && <p><strong>Codice AIC:</strong> {therapy.aic}</p>}
                                 <p><strong>Posologia:</strong> {therapy.dosage}</p>
-                                <p><strong>Stato:</strong> {therapy.status === 'active' ? 'Attiva' : therapy.status === 'suspended' ? 'Sospesa' : 'Conclusa'}</p>
+                                <p><strong>Stato:</strong> {statusLabels[therapy.status]}</p>
                                 <p><strong>Indicazione o nota:</strong> {therapy.motivation || 'Non indicata'}</p>
                                 <p><strong>Diagnosi:</strong> {therapy.diagnosisName || 'Non collegata'}</p>
                             </div>
@@ -477,47 +501,23 @@ export default function TherapyManager({ patientId, embedded = false, before, su
 
             {isAdding && (
                 <div className={styles.form}>
-                    <div className="mb-5 flex items-start justify-between gap-3 border-b border-[color:color-mix(in_srgb,var(--lume-ink)_11%,transparent)] pb-4">
-                        <div>
-                            <h3 className="mt-1 text-lg font-semibold text-[color:var(--lume-ink)]">
-                                {editingId ? 'Modifica terapia' : 'Nuova terapia'}
-                            </h3>
-                        </div>
+                    <div className="mb-5 flex items-start justify-between gap-3 border-b border-[color:var(--lume-rule)] pb-4">
+                        <h3 className="type-section-heading">
+                            {editingId ? 'Modifica terapia' : 'Nuova terapia'}
+                        </h3>
                         <button
                             type="button"
                             onClick={cancelEditing}
                             disabled={isSaving || isReading}
                             aria-label="Chiudi scheda terapia"
+                            data-tooltip="Chiudi il modulo terapia"
                             className="mf-button-icon"
                         >
                             <X className="w-4 h-4" />
                         </button>
                     </div>
 
-                    <div className="mb-4">
-                        <label className="mf-choice-target cursor-pointer items-center gap-2 rounded-[13px] border border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]">
-                            <input
-                                type="checkbox"
-                                disabled={isSaving}
-                                checked={isGalenic}
-                                onChange={(e) => {
-                                    const next = e.target.checked;
-                                    setIsGalenic(next);
-                                    if (next) {
-
-                                        setValue('aic', '');
-
-                                        setValue('atc', '');
-                                    }
-                                }}
-                                className="h-4 w-4 rounded border-[color:color-mix(in_srgb,var(--lume-ink)_22%,transparent)] text-[color:var(--lume-ink)] focus:ring-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)]"
-                            />
-                            <Beaker className="w-4 h-4" />
-                            Farmaco manuale o galenico
-                        </label>
-                    </div>
-
-                    <form ref={formRef} onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                    <form ref={formRef} onSubmit={handleSubmit(onSubmit, focusFirstInvalidField)} onKeyDown={submitWithKeyboard} className="space-y-4">
                         {draft?.patientId !== patientId && (
                             <p role="alert">Questa bozza appartiene a un altro paziente. Torna alla sua cartella prima di continuare.</p>
                         )}
@@ -525,11 +525,12 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                             <div className="space-y-1">
                                 <label className={fieldLabelClassName} htmlFor={`therapy-drug-${patientId}`}>
                                     <span>Farmaco</span>
-                                    {!isGalenic && <span className="inline-flex items-center gap-1 text-xs text-[color:var(--lume-ink-muted)]"><Database className="w-3 h-3" /> Banca dati AIFA</span>}
+                                    {!isGalenic && <span className="ml-2 inline-flex items-center gap-1 font-normal"><Database className="w-3 h-3" /> Banca dati AIFA</span>}
                                 </label>
 
                                 {isGalenic ? (
-                                    <input id={`therapy-drug-${patientId}`} {...register('drugName')} className={inputClassName} placeholder="Es. preparazione magistrale..." />
+                                    <input id={`therapy-drug-${patientId}`} {...register('drugName')} className="mf-input" placeholder="Es. preparazione magistrale..."
+                                        aria-invalid={errors.drugName ? true : undefined} aria-describedby={errors.drugName ? `therapy-drug-error-${patientId}` : undefined} />
                                 ) : (
                                     <div className="relative">
                                         <DrugAutocomplete
@@ -540,13 +541,17 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                                                al mount) evitando di mostrare il farmaco della terapia precedente. */
                                             key={editingId ?? 'new'}
                                             onSelect={(drug: AifaDrug) => {
-                                                setValue('drugName', drug.name);
+                                                setValue('drugName', drug.name, { shouldValidate: !!errors.drugName });
 
                                                 setValue('aic', drug.aic);
 
                                                 setValue('atc', drug.atc || '');
                                                 setValue('activePrinciple', drug.activePrinciple);
+                                                if (!editingId) requestAnimationFrame(() => document.getElementById(`therapy-dosage-${patientId}`)?.focus());
                                             }}
+                                            onInvalidate={invalidateDrugSelection}
+                                            invalid={!!errors.drugName}
+                                            describedBy={errors.drugName ? `therapy-drug-error-${patientId}` : undefined}
                                             placeholder="Cerca per nome o principio attivo..."
                                             autoFocus
                                             defaultValue={editingDrugName || undefined}
@@ -556,20 +561,63 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                                     </div>
                                 )}
 
-                                {errors.drugName && <p className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.drugName.message}</p>}
+                                {errors.drugName && <p id={`therapy-drug-error-${patientId}`} className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{isGalenic ? errors.drugName.message : 'Scegli un farmaco dall’elenco oppure attiva Farmaco manuale o galenico.'}</p>}
+                                <div className="pt-1">
+                                    <label className="mf-choice-target cursor-pointer items-center gap-2 text-sm text-[color:var(--lume-ink)]">
+                                        <input
+                                            type="checkbox"
+                                            disabled={isSaving}
+                                            checked={isGalenic}
+                                            onChange={(e) => {
+                                                const next = e.target.checked;
+                                                setIsGalenic(next);
+                                                if (next) {
+                                                    setValue('aic', '');
+                                                    setValue('atc', '');
+                                                } else {
+                                                    invalidateDrugSelection();
+                                                    setEditingDrugName('');
+                                                }
+                                            }}
+                                            className="h-4 w-4 rounded border-[color:color-mix(in_srgb,var(--lume-ink)_22%,transparent)] text-[color:var(--lume-ink)] focus:ring-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)]"
+                                        />
+                                        <Beaker className="w-4 h-4" />
+                                        Farmaco manuale o galenico
+                                    </label>
+                                </div>
                             </div>
                             <div className="space-y-1">
                                 <label htmlFor={`therapy-principle-${patientId}`} className={fieldLabelClassName}>Principio attivo</label>
-                                <input id={`therapy-principle-${patientId}`} {...register('activePrinciple')} className={inputClassName} placeholder="Es. Furosemide" readOnly={!isGalenic} />
+                                <input id={`therapy-principle-${patientId}`} {...register('activePrinciple')} className="mf-input read-only:bg-[color:var(--lume-surface-focal)]" placeholder="Es. Furosemide" readOnly={!isGalenic} tabIndex={isGalenic ? 0 : -1} />
                             </div>
                             <div className="col-span-full space-y-1">
                                 <label htmlFor={`therapy-dosage-${patientId}`} className={fieldLabelClassName}>Posologia</label>
-                                <input id={`therapy-dosage-${patientId}`} {...register('dosage')} className={inputClassName} placeholder="Es. 1 cp ore 8:00, 1/2 cp ore 20:00" />
-                                {errors.dosage && <p className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.dosage.message}</p>}
+                                <input id={`therapy-dosage-${patientId}`} {...register('dosage')} className="mf-input" placeholder="Es. 1 cp ore 8:00, 1/2 cp ore 20:00"
+                                    aria-invalid={errors.dosage ? true : undefined} aria-describedby={errors.dosage ? `therapy-dosage-error-${patientId}` : undefined} />
+                                {errors.dosage && <p id={`therapy-dosage-error-${patientId}`} className="text-xs text-[color:color-mix(in_srgb,var(--lume-signal-critical)_60%,var(--lume-ink))]">{errors.dosage.message}</p>}
                             </div>
+                            {!editingId && <label className={fieldLabelClassName}>Assunzione
+                                <select className="mf-input" {...register('status')}>
+                                    <option value="active">Confermata</option>
+                                    <option value="unverified">Da verificare</option>
+                                </select>
+                            </label>}
+                            {!draft?.hasStart && <label className={fieldLabelClassName}>Inizio, se noto
+                                <input type="date" className="mf-input" {...register('started')} />
+                            </label>}
+                            {!editingId && !awaitingReview && <>
+                                <label className={fieldLabelClassName}>Data del riscontro
+                                    <input type="date" required className="mf-input" {...register('reportedOn')} />
+                                </label>
+                                <label className={fieldLabelClassName}>Fonte
+                                    <select className="mf-input" required {...register('reportSource')}>
+                                        {Object.entries(reportLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                                    </select>
+                                </label>
+                            </>}
                             <div className="col-span-full space-y-1">
                                 <label htmlFor={`therapy-motivation-${patientId}`} className={fieldLabelClassName}>Indicazione o nota clinica</label>
-                                <textarea id={`therapy-motivation-${patientId}`} {...register('motivation')} className={textareaClassName} placeholder="Es. scompenso cardiaco, dolore cronico, prevenzione..." />
+                                <textarea id={`therapy-motivation-${patientId}`} {...register('motivation')} className="mf-textarea" placeholder="Es. scompenso cardiaco, dolore cronico, prevenzione..." />
                             </div>
 
                             <div className="col-span-full space-y-1">
@@ -621,7 +669,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
 
                         <input type="hidden" {...register('atc')} />
                         {recovery && (
-                            <div ref={recoveryRef} role="alert" aria-atomic="true" tabIndex={-1} className="rounded-[14px] border border-[color:var(--lume-signal-critical)] p-4 text-sm leading-6 focus-visible:shadow-[var(--lume-focus-ring)]">
+                            <div ref={recoveryRef} role="alert" aria-atomic="true" tabIndex={-1} className="mf-alert mf-alert-critical focus-visible:shadow-[var(--lume-focus-ring)]">
                                 <p className="font-semibold">{recovery.title}</p>
                                 <p>{recovery.message}</p>
                                 {recovery.current && (
@@ -630,17 +678,17 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                                         <p><strong>Principio attivo:</strong> {recovery.current.activePrinciple || 'Non indicato'}</p>
                                         {recovery.current.aic && <p><strong>Codice AIC:</strong> {recovery.current.aic}</p>}
                                         <p><strong>Posologia:</strong> {recovery.current.dosage}</p>
-                                        <p><strong>Stato:</strong> {recovery.current.status === 'active' ? 'Attiva' : recovery.current.status === 'suspended' ? 'Sospesa' : 'Conclusa'}</p>
+                                        <p><strong>Stato:</strong> {statusLabels[recovery.current.status]}</p>
                                         <p><strong>Indicazione o nota:</strong> {recovery.current.motivation || 'Non indicata'}</p>
                                         <p><strong>Diagnosi:</strong> {recovery.current.diagnosisName || 'Non collegata'}</p>
                                     </div>
                                 )}
                                 <div className="mt-3 flex flex-wrap gap-2">
-                                    <button type="button" onClick={rereadTherapy} disabled={isReading || draft?.patientId !== patientId} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
+                                    <button type="button" onClick={rereadTherapy} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
                                         {isReading ? 'Rilettura...' : 'Rileggi terapia'}
                                     </button>
                                     {recovery.readComplete && (draft?.editing ? !!recovery.current : !recovery.current) && (
-                                        <button type="button" onClick={keepReviewedDraft} disabled={isReading || draft?.patientId !== patientId} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
+                                        <button type="button" onClick={keepReviewedDraft} disabled={cannotReread} className={`${quietButtonClassName} h-auto min-h-11 whitespace-normal text-left`}>
                                             {draft?.editing ? 'Ho confrontato i dati: mantieni la bozza' : 'Ho verificato: continua con la bozza'}
                                         </button>
                                     )}
@@ -649,7 +697,8 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                         )}
                         <div className="flex justify-end pt-2 gap-3">
                             <button type="button" onClick={cancelEditing} disabled={isSaving || isReading} className={quietButtonClassName}>Annulla</button>
-                            <Button type="submit" disabled={isSaving || !!recovery || draft?.patientId !== patientId}>
+                            <Button type="submit" disabled={isSaving || !!recovery || draft?.patientId !== patientId}
+                                data-tooltip="Registra questa terapia in cartella" data-tooltip-shortcut="⌘↵">
                                 {isSaving ? 'Salvataggio...' : editingId ? 'Aggiorna terapia' : 'Salva terapia'}
                             </Button>
                         </div>
@@ -664,6 +713,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                 {visibleTherapies.length === 0 && <ViewState state="empty" title="Nessuna terapia registrata." />}
                 {[
                     { title: 'Attive', rows: activeTherapies, status: 'active' },
+                    { title: 'Da verificare', rows: unverified, status: 'unverified' },
                     { title: 'Sospese', rows: suspendedTherapies, status: 'suspended' },
                     { title: 'Concluse', rows: endedTherapies, status: 'completed' },
                 ].filter(group => group.rows.length > 0).map((group) => <section key={group.status}>
@@ -676,18 +726,20 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                             <td className="lume-registro">{t.dosage}</td>
                             <td data-therapy-cell="indication" data-empty={!t.motivation && !t.diagnosisCode}>{t.motivation && <span>{t.motivation}</span>}{t.diagnosisCode && <small><span className="lume-code">{t.diagnosisCode}</span> {t.diagnosisName}</small>}{!t.motivation && !t.diagnosisCode && <span className={styles.muted}>–</span>}</td>
                             <td data-therapy-cell="period" className={styles.muted}>
-                                {t.startDate && <div>Dal {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
+                                {t.startDate && <div>{group.status === 'unverified' ? 'Data registrata' : 'Dal'} {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
                                 {group.status === 'completed' && <div>Conclusa il {formatCalendarDate(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy')}</div>}
-                                {!t.startDate && group.status !== 'completed' && '–'}
+                                {!t.startDate && <div>Inizio non noto</div>}
+                                {t.reportedOn && t.reportSource && <small>{reportLabels[t.reportSource]} · Riscontro del {t.reportedOn.split('-').reverse().join('/')}</small>}
                             </td>
                             <td><div className={styles.therapyActions}>
-                                {group.status === 'active' ? <Button variant="text" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => startEditing(t)}>Modifica</Button>
-                                    : <Button variant="text" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => updateStatus(t.id, 'active')}>Riattiva</Button>}
+                                {group.status === 'active' ? <Button variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>
+                                    : <Button variant="text" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'active')}>{group.status === 'unverified' ? 'Conferma assunzione' : 'Riattiva'}</Button>}
+                                {group.status === 'unverified' && <Button variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>}
                                 {group.status !== 'completed' && <PatientSheetMenu label={`Azioni terapia ${t.drugName}`}
                                     trigger={props => <Button {...props} variant="icon" aria-label={`Altre azioni per ${t.drugName}`}>⋯</Button>}>
-                                    {group.status === 'active' && <button type="button" role="menuitem" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => updateStatus(t.id, 'suspended')}>Sospendi</button>}
-                                    <button type="button" role="menuitem" disabled={!!deleteRecovery || statusChange.blocked} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
-                                    {group.status === 'active' && <button type="button" role="menuitem" disabled={!!deleteRecovery || statusChange.blocked || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
+                                    {(group.status === 'active' || group.status === 'unverified') && <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'suspended')}>{group.status === 'unverified' ? 'Conferma sospensione' : 'Sospendi'}</button>}
+                                    <button type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
+                                    {['active', 'unverified'].includes(group.status) && <button type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
                                 </PatientSheetMenu>}
                             </div></td>
                         </tr>)}
@@ -710,14 +762,14 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                             <p className="type-body">Ricontrolla dopo il ripristino della disponibilità. Il controllo non invia richieste di modifica e non cancella tentativi precedenti. Se il registro resta illeggibile, serve assistenza per ripristinarlo: non cancellare i dati del browser.</p>
                         </div>
                         <div className={styles.statusActions}>
-                            <button type="button" className={isAdding ? 'mf-button-secondary' : 'mf-button-primary'} disabled={statusConfirmation.checking} onClick={() => statusChange.recheck()}>{statusConfirmation.checking ? 'Controllo in corso' : 'Ricontrolla disponibilità'}</button>
+                            <button type="button" className={primaryAction} disabled={statusConfirmation.checking} onClick={() => statusChange.recheck()}>{statusConfirmation.checking ? 'Controllo in corso' : 'Ricontrolla disponibilità'}</button>
                         </div>
                     </> : <>
                     <div className={styles.statusSummary}>
                         {statusConfirmation.phase === 'confirm' ? <>
-                            <h3 className="type-threshold">{`${statusConfirmation.target === 'suspended' ? 'Sospendere' : statusConfirmation.target === 'completed' ? 'Concludere' : 'Riattivare'} ${statusConfirmation.original?.drugName ?? 'Terapia'}, ${statusConfirmation.original?.dosage}?`}</h3>
+                            <h3 className="type-threshold">{`${statusConfirmation.target === 'suspended' ? 'Sospendere' : statusConfirmation.target === 'completed' ? 'Concludere' : statusConfirmation.original?.status === 'unverified' ? 'Confermare l’assunzione di' : 'Riattivare'} ${statusConfirmation.original?.drugName ?? 'Terapia'}, ${statusConfirmation.original?.dosage}?`}</h3>
                             <p className="type-body">{statusConfirmation.patientLabel}</p>
-                            <p className="type-body">Stato: {statusConfirmation.original?.status === 'active' ? 'attiva' : statusConfirmation.original?.status === 'suspended' ? 'sospesa' : 'conclusa'} → {statusConfirmation.target === 'active' ? 'attiva' : statusConfirmation.target === 'suspended' ? 'sospesa' : 'conclusa'}. {statusConfirmation.target === 'completed' ? 'Data di conclusione' : 'Data della modifica'}: {formatCalendarDate(new Date(), 'dd/MM/yyyy')} (alla registrazione).</p>
+                            <p className="type-body">Stato: {statusConfirmation.original && statusLabels[statusConfirmation.original.status].toLowerCase()} → {statusConfirmation.target && statusLabels[statusConfirmation.target].toLowerCase()}. {statusConfirmation.target === 'completed' ? 'Data di conclusione' : 'Data della modifica'}: {formatCalendarDate(new Date(), 'dd/MM/yyyy')} (alla registrazione).</p>
                         </> : statusConfirmation.phase === 'uncertain' ? <>
                             <h3 className={`type-threshold ${styles.statusWarning}`}><span aria-hidden="true">▲</span> Esito da verificare</h3>
                             <p className="type-body">{statusConfirmation.legacy
@@ -727,12 +779,7 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                             <p className="type-body">{statusConfirmation.patientLabel}</p>
                         </> : <>
                             <InkState state={statusConfirmation.phase === 'registered' ? 'dry' : 'fresh'}>
-                                {statusConfirmation.phase === 'registered' ? 'Registrata'
-                                    : statusConfirmation.phase === 'writing' ? 'Registrazione in corso'
-                                        : statusConfirmation.phase === 'reading' ? 'Rilettura in corso'
-                                            : statusConfirmation.phase === 'conflict' ? 'Conflitto'
-                                                : statusConfirmation.phase === 'rejected' ? 'Modifica non registrata'
-                                                : 'Terapia riletta'}
+                                {stageLabels[statusConfirmation.phase]}
                             </InkState>
                             <p className="type-strong">{statusConfirmation.patientLabel}</p>
                             <p className="type-body">{statusConfirmation.original?.drugName ?? 'Terapia'} · {statusConfirmation.original?.dosage}</p>
@@ -748,14 +795,14 @@ export default function TherapyManager({ patientId, embedded = false, before, su
                         {statusConfirmation.receipt?.outcome === 'rejected' && <p className="type-body">La richiesta è stata rifiutata per una modifica concorrente. Nessun effetto da questo comando.</p>}
                         {statusConfirmation.readFailed && <p className="type-body">Rilettura non riuscita. Il nuovo invio resta bloccato.</p>}
                         {statusConfirmation.phase === 'writing' && <p className="type-body">Attendi la conferma prima di chiudere.</p>}
-                        {statusConfirmation.current && <p className="type-body">Stato attuale: {statusConfirmation.current.status === 'active' ? 'Attiva' : statusConfirmation.current.status === 'suspended' ? 'Sospesa' : 'Conclusa'} · {statusConfirmation.current.drugName} · {statusConfirmation.current.dosage}</p>}
+                        {statusConfirmation.current && <p className="type-body">Stato attuale: {statusLabels[statusConfirmation.current.status]} · {statusConfirmation.current.drugName} · {statusConfirmation.current.dosage}</p>}
                         {statusConfirmation.phase === 'reviewed' && <p className="type-body">Controlla i dati riletti. Per cambiare lo stato, scegli di nuovo l’azione nella scheda e confermala.</p>}
                     </div>
                     <div className={styles.statusActions}>
-                        {['confirm', 'registered', 'reviewed'].includes(statusConfirmation.phase) && <button type="button" className="mf-btn-secondary" onClick={() => statusChange.cancel()}>Torna alla scheda</button>}
-                        {statusConfirmation.phase === 'confirm' && <button type="button" className={isAdding ? 'mf-button-secondary' : 'mf-button-primary'} onClick={() => statusChange.confirm()}>{statusConfirmation.target === 'completed' ? 'Concludi' : statusConfirmation.target === 'suspended' ? 'Sospendi' : 'Riattiva'} {statusConfirmation.original?.drugName ?? 'terapia'}</button>}
-                        {statusConfirmation.phase === 'uncertain' && !statusConfirmation.legacy && <button type="button" className="mf-btn-secondary" disabled={statusConfirmation.writePending} onClick={() => statusChange.close()}>Ritira richiesta e verifica</button>}
-                        {['conflict', 'rejected', 'uncertain'].includes(statusConfirmation.phase) && <button type="button" className={isAdding ? 'mf-button-secondary' : 'mf-button-primary'} disabled={statusConfirmation.writePending} onClick={() => statusChange.reread()}>{statusConfirmation.conflict ? 'Rileggi la terapia' : 'Rileggi e verifica'}</button>}
+                        {['confirm', 'registered', 'reviewed'].includes(statusConfirmation.phase) && <button type="button" className="mf-button-secondary" onClick={() => statusChange.cancel()}>Torna alla scheda</button>}
+                        {statusConfirmation.phase === 'confirm' && <button type="button" className={primaryAction} onClick={() => statusChange.confirm()}>{statusConfirmation.target === 'completed' ? 'Concludi' : statusConfirmation.target === 'suspended' ? 'Sospendi' : statusConfirmation.original?.status === 'unverified' ? 'Conferma assunzione di' : 'Riattiva'} {statusConfirmation.original?.drugName ?? 'terapia'}</button>}
+                        {statusConfirmation.phase === 'uncertain' && !statusConfirmation.legacy && <button type="button" className="mf-button-secondary" disabled={statusConfirmation.writePending} onClick={() => statusChange.close()}>Ritira richiesta e verifica</button>}
+                        {['conflict', 'rejected', 'uncertain'].includes(statusConfirmation.phase) && <button type="button" className={primaryAction} disabled={statusConfirmation.writePending} onClick={() => statusChange.reread()}>{statusConfirmation.conflict ? 'Rileggi la terapia' : 'Rileggi e verifica'}</button>}
                     </div>
                     </>}
                 </div>

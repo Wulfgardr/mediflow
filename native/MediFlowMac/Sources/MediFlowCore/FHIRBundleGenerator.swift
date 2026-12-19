@@ -171,7 +171,7 @@ public struct FHIRTherapyInput: Decodable, Equatable {
     public let dosage: String
     public let motivation: String?
     public let status: String
-    public let startDate: String
+    public let startDate: String?
     public let endDate: String?
 
     public init(
@@ -181,7 +181,7 @@ public struct FHIRTherapyInput: Decodable, Equatable {
         dosage: String,
         motivation: String? = nil,
         status: String,
-        startDate: String,
+        startDate: String?,
         endDate: String? = nil
     ) {
         self.id = id
@@ -407,11 +407,11 @@ public enum FHIRBundleGenerator {
         object([
             "resourceType": .string("MedicationStatement"),
             "id": .string(therapy.id),
-            "status": .string(therapy.status == "active" ? "active" : (therapy.status == "suspended" ? "on-hold" : "completed")),
+            "status": .string(therapy.status == "unverified" ? "unknown" : therapy.status == "active" ? "active" : (therapy.status == "suspended" ? "on-hold" : "completed")),
             "medicationCodeableConcept": object(["text": .string(therapy.drugName)]),
             "subject": object(["reference": .string("Patient/\(patientId)")]),
-            "effectivePeriod": object([
-                "start": .string(iso(therapy.startDate)),
+            "effectivePeriod": therapy.status == "unverified" ? nil : object([
+                "start": therapy.startDate.map { .string(iso($0)) },
                 "end": therapy.endDate.map { .string(iso($0)) },
             ]),
             "dosage": .array([object(["text": .string(therapy.dosage)])]),

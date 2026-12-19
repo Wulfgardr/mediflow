@@ -39,7 +39,7 @@ function harness(id: OrdinaryFunction) {
         return Response.json(state());
     }) as typeof fetch;
     const client=createOrdinaryBrowser(id,transport,()=>{});
-    return {client,history,expected,settings:()=>policy,setPolicy:(s:ReturnType<typeof settings>)=>{policy=s;},fail:(c:string)=>{failure=c;},url:(u:string)=>{loginURL=u;},suspend:()=>{suspendGenerate=true;},release:()=>release?.(),isSuspended:()=>!!release,pending:()=>{pendingOnce=true;}};
+    return {client,transport,history,expected,settings:()=>policy,setPolicy:(s:ReturnType<typeof settings>)=>{policy=s;},fail:(c:string)=>{failure=c;},url:(u:string)=>{loginURL=u;},suspend:()=>{suspendGenerate=true;},release:()=>release?.(),isSuspended:()=>!!release,pending:()=>{pendingOnce=true;}};
 }
 async function prepare(h:ReturnType<typeof harness>,id:OrdinaryFunction,signal=new AbortController().signal){
     await h.client.read();const final=h.client.execute(`/api/ai/${id.replaceAll('_','-')}/preview`,{method:'POST',body:JSON.stringify({opaqueHandle:'owned-selection'})},signal);
@@ -67,7 +67,7 @@ test('saved model missing in new catalog is not replaced by first available choi
 for(const error of ['model_unavailable','catalog_stale','quota_exhausted','limits_unavailable','revoked'])test(`${error}: no provider fallback and no automatic turn retry`,async t=>{
     const h=harness('smart_import');t.after(()=>h.client.cancel());const {final}=await prepare(h,'smart_import');await ready(h);h.client.choose('current-1');h.fail(error);await h.client.action('generate');
     await assert.rejects(final);assert.equal(h.history.filter(x=>x.path.endsWith('/generate')).length,1);assert.equal(h.history.some(x=>/ollama|athena/.test(x.path)),false);
-    assert.match(h.client.getSnapshot().error??'',/Nessun fallback/);
+    assert.match(h.client.getSnapshot().error ?? '', /Nessun altro modello è stato usato/);
 });
 test('cancel while generation ignores browser abort still suppresses late response',async t=>{
     const h=harness('document_synthesis');t.after(()=>h.client.cancel());const {final}=await prepare(h,'document_synthesis');await ready(h);h.client.choose('current-1');h.suspend();
@@ -81,6 +81,27 @@ test('source/patient abort while waiting login cancels owned attempt and discard
 for(const url of [loginFixtureURL('evil.invalid'),loginFixtureURL('auth.openai.com', 'http:'),loginFixtureURL('auth.openai.com', 'https:', '', true),loginFixtureURL('auth.openai.com', 'https:', '8443')])test(`official login URL rejects ${url}`,async t=>{
     const h=harness('patient_insight');t.after(()=>h.client.cancel());const {final}=await prepare(h,'patient_insight');await h.client.action('consent');h.url(url);await h.client.action('login/start');await assert.rejects(final);
 });
+test('un errore non riconosciuto del servizio non diventa testo per la visita', async t => {
+    const h = harness('smart_import'); t.after(() => h.client.cancel());
+    const { final } = await prepare(h, 'smart_import'); await ready(h);
+    h.client.choose('current-1'); h.fail('PRIVATE_ERROR_SENTINEL'); await h.client.action('generate');
+    await assert.rejects(final, error => !JSON.stringify(error).includes('PRIVATE_ERROR_SENTINEL'));
+    assert.doesNotMatch(JSON.stringify(h.client.getSnapshot()), /PRIVATE_ERROR_SENTINEL/);
+    assert.match(h.client.getSnapshot().error ?? '', /nuova preparazione/i);
+});
+test('una risposta al consenso non può esporre la generazione o saltare l’accesso', async t => {
+    const h = harness('patient_insight');
+    const client = createOrdinaryBrowser('patient_insight', async (input, init) => {
+        const reply = await h.transport(input, init);
+        return String(input).endsWith('/consent') ? Response.json({ ...await reply.json(), phase: 'ready' }) : reply;
+    }, () => {});
+    t.after(() => client.cancel());
+    const { final } = await prepare({ ...h, client }, 'patient_insight');
+    await client.action('consent');
+    assert.equal(client.getSnapshot().state, null);
+    await assert.rejects(final);
+    assert.equal(h.history.filter(item => item.path.endsWith('/cancel')).length, 1);
+});
 test('bad settings and catalog contracts fail closed; ephemeral options cannot enter preference record',()=>{
     assert.throws(()=>parseOrdinaryBrowserSettings({...settings(),approved:true}));
     assert.throws(()=>parseOrdinaryBrowserSettings({...settings(),retention:'zero'}));
@@ -93,6 +114,53 @@ test('official login still pending preserves the same owned attempt and permits 
     const h=harness('patient_insight');t.after(()=>h.client.cancel());const {final}=await prepare(h,'patient_insight');
     await h.client.action('consent');await h.client.action('login/start');h.pending();await h.client.action('login/complete');
     assert.equal(h.client.getSnapshot().state?.phase,'awaiting_login');assert.equal(h.history.some(x=>x.path.endsWith('/cancel')),false);
-    await h.client.action('login/complete');await h.client.action('models');h.client.choose('current-1');await h.client.action('generate');
+    await h.client.action('login/complete'); assert.equal(h.client.getSnapshot().challenge, null);
+    await h.client.action('models'); h.client.choose('current-1'); await h.client.action('generate');
     assert.deepEqual(await (await final).json(),h.expected);assert.equal(h.history.filter(x=>x.path.endsWith('/login/start')).length,1);
+});
+
+test('le preferenze delle funzioni escludono oggetti ereditati, valori non testuali e proprietà calcolate', () => {
+    const valid = settings();
+    const invalid = { ...valid.preferences.smart_import, use: 'chatgpt_subscription', model: '  ', effort: 'minimal' };
+    assert.throws(() => parseOrdinaryBrowserSettings({ ...valid, preferences: { ...valid.preferences, smart_import: invalid } }));
+    let read = false;
+    const lanes = Object.defineProperty({}, 'smart_import', { enumerable: true, get: () => { read = true; return 'enabled'; } });
+    for (const bad of [lanes, Object.create({ smart_import: 'enabled' }), { [Symbol('hidden')]: true }, { other: 'enabled' }, { ['__proto__']: {} }, { smart_import: true }]) {
+        assert.throws(() => parseOrdinaryBrowserSettings({ ...valid, lanes: bad }));
+    }
+    assert.equal(read, false);
+    assert.deepEqual(parseOrdinaryBrowserSettings({ ...valid, lanes: { smart_import: 'enabled' } }).lanes, { smart_import: 'enabled' });
+});
+
+for (const stage of ['preview', 'consent']) test('una risposta già iniziata non riapre la preparazione dopo il cambio paziente durante ' + stage, async t => {
+    const id = ids[0], deferred = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+    assert.ok(id);
+    const source = harness(id);
+    const client = createOrdinaryBrowser(id, async (input, init) => {
+        const response = await source.transport(input, init);
+        if (String(input).endsWith('/' + stage)) {
+            const json = response.json.bind(response);
+            response.json = async () => { started.resolve(); await deferred.promise; return json(); };
+        }
+        return response;
+    }, () => {});
+    t.after(() => client.cancel());
+    await client.read();
+    const controller = new AbortController();
+    const result = client.execute('/api/ai/patient-insight/preview', { method: 'POST' }, controller.signal);
+    void result.catch(() => {});
+    let action;
+    if (stage === 'consent') {
+        await until(() => client.getSnapshot().state?.phase === 'needs_consent');
+        action = client.action('consent');
+    }
+    await started.promise;
+    controller.abort(); deferred.resolve();
+    await action;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(client.getSnapshot().state, null);
+    assert.equal(client.getSnapshot().disclosure, null);
+    await assert.rejects(result, { code: 'revoked' });
+    assert.equal(source.history.filter(call => call.path.endsWith('/generate')).length, 0);
+    assert.deepEqual(source.history.filter(call => call.path.endsWith('/cancel')).map(call => call.body), [{ attemptId: 'attempt-original' }]);
 });

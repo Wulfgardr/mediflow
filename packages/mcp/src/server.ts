@@ -12,129 +12,95 @@ import {
 } from './contracts.ts';
 import { OperationClientError, createOperationClient } from './operation-client.ts';
 
-const annotations = Object.freeze({
-  readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
-});
+import { workflow, workflowText, type WorkflowStep } from './workflow.ts';
+
+const annotations = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 const proposalAnnotations = Object.freeze({ ...annotations, idempotentHint: false });
+const failures = {
+  host_unbound: 'host_unbound', protocol_invalid: 'protocol_invalid', operation_denied: 'denied',
+  cancelled: 'cancelled', timeout: 'timeout', service_failed: 'unavailable', operation_unavailable: 'unavailable',
+} as const;
 const toolError = (error: unknown) => {
   const code = error instanceof OperationClientError ? error.denialCode ?? error.code : 'operation_unavailable';
-  const safe = /^(?:host_unbound|protocol_invalid|operation_denied|cancelled|timeout|service_failed)$/u.test(code)
-    ? code : 'operation_unavailable';
-  return { isError: true as const, content: [{ type: 'text' as const, text: `MediFlow operation denied: ${safe}.` }] };
+  const [safe, step] = Object.entries(failures).find(([key]) => key === code) ?? ['operation_unavailable', failures.operation_unavailable];
+  return { isError: true as const, ...workflowText('headless', step, `MediFlow operation denied: ${safe}.`) };
 };
 
+const read = (output: { items: readonly unknown[]; truncated?: boolean }): WorkflowStep =>
+  output.truncated ? 'partial' : output.items.length ? 'read' : 'empty';
+
 export async function createUsefulMcpServer() {
-  const server = new McpServer({ name: 'mediflow-intelligent-host', version: '0.8.5' });
-  let client: ReturnType<typeof createOperationClient> | null = null;
+  const server = new McpServer({ name: 'mediflow-intelligent-host', version: '0.8.5' }, {
+    instructions: 'Usa le funzioni del catalogo. Riporta le letture parziali come tali. Le proposte attendono la decisione del medico in MediFlow. Se manca il collegamento, chiedi di aprire e sbloccare MediFlow.',
+  });
+  type Client = ReturnType<typeof createOperationClient>;
+  let client: Client | null = null;
   try { client = createOperationClient(); } catch { client = null; }
-  const bound = () => {
-    if (!client) throw new OperationClientError('host_unbound');
-    return client;
+  const run = async <T extends Record<string, unknown>>(execute: (client: Client) => Promise<T>, present: (output: T) => [WorkflowStep, string]) => {
+    try {
+      if (!client) throw new OperationClientError('host_unbound');
+      const output = await execute(client);
+      const [state, text] = present(output);
+      return { ...workflow('headless', state), content: [{ type: 'text' as const, text }], structuredContent: output };
+    } catch (error) { return toolError(error); }
   };
   server.registerTool(HEADLESS_STATUS_TOOL_ID, {
-    title: 'MediFlow headless status',
-    description: 'Returns bounded non-PHI status after checking the inherited host RPC binding.',
+    title: 'Verifica il collegamento a MediFlow', description: 'Controlla la connessione locale senza leggere schede cliniche.',
     inputSchema: systemArgumentsSchema, outputSchema: headlessStatusOutputSchema, annotations,
     _meta: { 'mediflow/maximumStage': 'read_only', 'mediflow/surfaceKind': 'rpc_status' },
-  }, async (_args, context) => {
-    try {
-      const output = await bound().status(context.mcpReq.signal);
-      return { content: [{ type: 'text', text: 'MediFlow 0.8.5 MCP status: non-PHI, writes 0, apply none.' }],
-        structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+  }, (_, ctx) => run(c => c.status(ctx.mcpReq.signal), () => ['ready', 'MediFlow è collegato. Consulta le funzioni disponibili.']));
   server.registerTool(CAPABILITIES_TOOL_ID, {
-    title: 'List governed capabilities',
-    description: 'Lists the exact bounded operations bound by the trusted host RPC catalog.',
+    title: 'Funzioni disponibili', description: 'Elenca le operazioni consentite in questa sessione e i rispettivi limiti.',
     inputSchema: systemArgumentsSchema, outputSchema: capabilitiesOutputSchema, annotations,
     _meta: { 'mediflow/maximumStage': 'read_only', 'mediflow/surfaceKind': 'rpc_catalog' },
-  }, async (_args, context) => {
-    try {
-      const output = await bound().publicCatalog(context.mcpReq.signal);
-      return { content: [{ type: 'text', text: `MediFlow exposes ${output.operations.length} operation(s).` }],
-        structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+  }, (_, ctx) => run(c => c.publicCatalog(ctx.mcpReq.signal), out => ['ready', `Funzioni disponibili · ${out.operations.length}`]));
   server.registerTool(TERMINOLOGY_OPERATION_ID, {
-    title: 'Search local terminology',
-    description: 'Searches the bounded local LOINC or UCUM catalog. No patient context or writes.',
+    title: 'Cerca un codice', description: 'Cerca nei cataloghi locali LOINC e UCUM, senza aprire una scheda.',
     inputSchema: terminologyArgumentsSchema, outputSchema: terminologyOutputSchema, annotations,
     _meta: { 'mediflow/capabilityId': TERMINOLOGY_OPERATION_ID, 'mediflow/maximumStage': 'read_only' },
-  }, async (args, context) => {
-    try {
-      const output = await bound().searchTerminology(args, context.mcpReq.signal);
-      return { content: [{ type: 'text', text: `Terminology search returned ${output.items.length} item(s).` }],
-        structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+  }, (args, ctx) => run(c => c.searchTerminology(args, ctx.mcpReq.signal), out => [read(out),
+    out.items.length ? `Codici trovati · ${out.items.length}` : 'Nessun codice trovato. Prova un altro termine.']));
   server.registerTool(OPEN_LOOPS_OPERATION_ID, {
-    title: 'Read selected patient open loops',
-    description: 'Reads minimized open-loop references for the patient selected by the trusted host.',
+    title: 'Cosa resta da seguire', description: 'Leggi attività aperte e scadenze del paziente selezionato in MediFlow.',
     inputSchema: openLoopsArgumentsSchema, outputSchema: openLoopsOutputSchema, annotations,
     _meta: { 'mediflow/capabilityId': OPEN_LOOPS_OPERATION_ID, 'mediflow/maximumStage': 'read_only' },
-  }, async (_args, context) => {
-    try {
-      const output = await bound().readOpenLoops(context.mcpReq.signal);
-      return { content: [{ type: 'text', text: `Open-loops read returned ${output.items.length} item(s).` }],
-        structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+  }, (_, ctx) => run(c => c.readOpenLoops(ctx.mcpReq.signal), out => [read(out), out.truncated
+    ? `Attività aperte · ${out.items.length} (elenco parziale). Controlla la scheda completa in MediFlow.`
+    : out.items.length ? `Attività aperte · ${out.items.length}` : 'Nessuna attività aperta nella selezione.']));
   server.registerTool(FOLLOW_UP_PROPOSAL_OPERATION_ID, {
-    title: 'Propose selected patient follow-up reviews',
-    description: 'Maps trusted-host Open Loops to bounded review actions. Proposal only; no apply or clinical writes.',
-    inputSchema: followUpProposalArgumentsSchema, outputSchema: followUpProposalOutputSchema,
-    annotations: proposalAnnotations,
-    _meta: { 'mediflow/capabilityId': FOLLOW_UP_PROPOSAL_OPERATION_ID,
-      'mediflow/maximumStage': 'proposal_only' },
-  }, async (args, context) => {
-    try {
-      const output = await bound().proposeOpenLoopsFollowUp(args, context.mcpReq.signal);
-      return { content: [{ type: 'text',
-        text: `Follow-up proposal returned ${output.items.length} review item(s); apply none.` }],
-      structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+    title: 'Prepara il riesame delle attività aperte', description: 'Prepara proposte per il medico. La scheda resta invariata.',
+    inputSchema: followUpProposalArgumentsSchema, outputSchema: followUpProposalOutputSchema, annotations: proposalAnnotations,
+    _meta: { 'mediflow/capabilityId': FOLLOW_UP_PROPOSAL_OPERATION_ID, 'mediflow/maximumStage': 'proposal_only' },
+  }, (args, ctx) => run(c => c.proposeOpenLoopsFollowUp(args, ctx.mcpReq.signal), out => [
+    out.receipt.truncated ? 'partial' : out.items.length ? 'preview' : 'empty',
+    `Proposte da rivedere · ${out.items.length}${out.receipt.truncated ? ' (elenco parziale)' : ''}. Nessuna modifica alla scheda.`]));
   server.registerTool(SEMANTIC_QUERY_OPERATION_ID, {
-    title: 'Execute bounded semantic query',
-    description: 'Runs one strict read-only plan over two allowlisted local operations. No writes.',
+    title: 'Leggi codici e attività insieme', description: 'Esegui al massimo due letture tra terminologia e attività aperte.',
     inputSchema: semanticQueryArgumentsSchema, outputSchema: semanticQueryOutputSchema, annotations,
     _meta: { 'mediflow/capabilityId': SEMANTIC_QUERY_OPERATION_ID,
       'mediflow/maximumStage': 'read_only', 'mediflow/surfaceKind': 'bounded_orchestration' },
-  }, async (args, context) => {
-    try {
-      const output = await bound().executeSemanticQuery(args, context.mcpReq.signal);
-      return { content: [{ type: 'text',
-        text: `Semantic query completed ${output.steps.length} read step(s); writes 0, apply none.` }],
-      structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+  }, (args, ctx) => run(c => c.executeSemanticQuery(args, ctx.mcpReq.signal), out => {
+    const results = out.steps.map(step => read(step.output));
+    const partial = results.includes('partial');
+    return [partial ? 'partial' : results.includes('read') ? 'read' : 'empty',
+      `Letture completate · ${out.steps.length}${partial ? ' (elenco parziale)' : ''}. Nessuna modifica alla scheda.`];
+  }));
   server.registerTool(CHECKUP_STATUS_TRANSITION_OPERATION_ID, {
-    title: 'Preview a selected checkup status transition',
-    description: 'Creates a bounded preview only. A physician must confirm separately in trusted MediFlow UI.',
-    inputSchema: checkupStatusTransitionArgumentsSchema, outputSchema: checkupStatusTransitionOutputSchema,
-    annotations: proposalAnnotations,
+    title: 'Prepara la modifica di un controllo', description: 'Crea un’anteprima. Il medico conferma separatamente in MediFlow.',
+    inputSchema: checkupStatusTransitionArgumentsSchema, outputSchema: checkupStatusTransitionOutputSchema, annotations: proposalAnnotations,
     _meta: { 'mediflow/capabilityId': CHECKUP_STATUS_TRANSITION_OPERATION_ID,
       'mediflow/maximumStage': 'proposal_only', 'mediflow/surfaceKind': 'trusted_ui_confirmation_required' },
-  }, async (args, context) => {
-    try {
-      const output = await bound().previewCheckupStatusTransition(args, context.mcpReq.signal);
-      const text = output.outcome === 'proposed'
-        ? 'Checkup transition preview created; trusted MediFlow UI confirmation is required.'
-        : `Checkup transition preview denied: ${output.denialCode}.`;
-      return { content: [{ type: 'text', text }], structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+  }, (args, ctx) => run(c => c.previewCheckupStatusTransition(args, ctx.mcpReq.signal), out => out.outcome === 'proposed'
+    ? ['confirm', 'Anteprima pronta. Conferma la modifica del controllo in MediFlow.']
+    : ['denied', 'Anteprima non disponibile. Verifica il controllo in MediFlow.']));
   server.registerTool(PATIENT_PROFILE_QUERY_OPERATION_ID, {
-    title: 'Read the admitted patient profile projection',
-    description: 'Uses the host-admitted projection and current selection or opaque handle. Refer to the patient using patientAlias. No clinical writes.',
+    title: 'Leggi il profilo o le note', description: 'Usa solo la selezione e la parte di scheda autorizzate. Indica il paziente con patientAlias.',
     inputSchema: patientProfileQueryArgumentsSchema, outputSchema: patientProfileQueryOutputSchema, annotations,
     _meta: { 'mediflow/capabilityId': PATIENT_PROFILE_QUERY_OPERATION_ID, 'mediflow/maximumStage': 'read_only' },
-  }, async (args, context) => {
-    try {
-      const output = await bound().readPatientProfile(args, context.mcpReq.signal);
-      const text = output.patientAlias ? `Patient pseudonym: ${output.patientAlias}.` : 'Admitted patient projection read.';
-      return { content: [{ type: 'text', text }], structuredContent: output };
-    } catch (error) { return toolError(error); }
-  });
+  }, (args, ctx) => run(c => c.readPatientProfile(args, ctx.mcpReq.signal), out => {
+    const empty = out.projection === 'notes' && !out.profile.notes?.trim();
+    const label = empty ? 'Nessuna nota nella selezione.' : out.projection === 'notes' ? 'Note lette.' : 'Profilo letto.';
+    return [empty ? 'empty' : 'read', out.patientAlias ? `${out.patientAlias} · ${label}` : label];
+  }));
   return Object.freeze({ server, close: () => client?.close() });
 }

@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,8 +14,8 @@ import { isValidItalianTaxCode } from '../lib/patient-identity.ts';
 const PIN = '271828';
 const OPERATORE = path.resolve(__dirname, '..', 'scripts', 'mediflow-operatore.mjs');
 
-function syntheticPerson() {
-    const letters = Array.from({ length: 6 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+function syntheticPerson(initials?: string) {
+    const letters = initials ?? Array.from({ length: 6 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
     const day = 1 + Math.floor(Math.random() * 28);
     const prefix = `${letters}80A${String(day).padStart(2, '0')}Z${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
     const check = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(letter => isValidItalianTaxCode(prefix + letter));
@@ -31,11 +32,11 @@ async function textPdf(lines: string[]): Promise<Uint8Array> {
     return document.save();
 }
 
-function operatore(url: string, stato: string, args: string[], credenziali: object | null) {
+function operatore(url: string, stato: string, args: string[], credenziali: object | null, preload: string[] = []) {
     return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
         const env: NodeJS.ProcessEnv = { ...process.env, MEDIFLOW_OPERATORE_STATO: stato, MEDIFLOW_OPERATORE_DIAGNOSI: '1' };
         delete env.PORT;
-        const child = spawn(process.execPath, [OPERATORE, ...args, '--url', url, ...(credenziali ? ['--credenziali-stdin'] : [])],
+        const child = spawn(process.execPath, [...preload, OPERATORE, ...args, '--url', url, ...(credenziali ? ['--credenziali-stdin'] : [])],
             { env, stdio: ['pipe', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
@@ -74,7 +75,7 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         const diagnosisQuote = (code: string) => `Diagnosi: ${code === P ? 'I10 ' : ''}Ipertensione arteriosa essenziale`;
         const letter = (person: { code: string; birth: string }, name: string, drug: string) => textPdf(['Lettera di dimissione sintetica',
             `Paziente: ${name}`, `Nato il ${person.birth}`, `Codice fiscale paziente: ${person.code}`, `Data referto: ${day}`,
-            diagnosisQuote(person.code), `Terapia: ${drug}`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
+            diagnosisQuote(person.code), `Terapia: ${drug} inizio 01/09/2026`, 'Il paziente riferisce dispnea da sforzo da circa due mesi.']);
         const a = await letter(personP, 'Inventata Prima', 'Ramipril 5 mg 1 cp al mattino');
         const b = await letter(personQ, 'Inventato Secondo', 'Bisoprololo 2,5 mg 1 cp');
         writeFileSync(path.join(inbox, 'lettera-a.pdf'), a);
@@ -89,7 +90,7 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
                 { kind: 'diagnosis', values: { description: 'Ipertensione arteriosa essenziale',
                     ...(person.code === P ? { code: 'I10', system: 'ICD-10', proposedCode: 'BA00', proposedSystem: 'ICD-11', codeStatus: 'proposto' } : {}) },
                     quote: diagnosisQuote(person.code) },
-                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active' }, quote },
+                { kind: 'therapy', values: { drugName: drug, activePrinciple: drug.toLowerCase(), dosage, status: 'active', startDate: '2026-09-01' }, quote },
                 { kind: 'therapy', values: { drugName: 'Metformina', dosage: '500 mg' }, quote: 'Metformina 500 mg due volte al giorno' },
             ],
         });
@@ -116,12 +117,12 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
         const created = (code: string) => patients.find(patient => patient.taxCode === code);
         expect(created(P)).toBeTruthy();
         expect(created(Q)).toBeTruthy();
-        for (const [code, drug] of [[P, 'Ramipril'], [Q, 'Bisoprololo']] as const) {
+        for (const code of [P, Q]) {
             const id = String(created(code)!.id);
             const attachments = (await rows(page, 'attachments', id)).filter(row => row.patientId === id);
             expect(attachments).toHaveLength(1);
             const therapies = (await rows(page, 'therapies', id)).filter(row => row.patientId === id && !row.deletedAt);
-            expect(therapies.map(row => row.drugName)).toEqual([drug]);
+            expect(therapies).toEqual([]);
             const entries = (await rows(page, 'entries', id)).filter(row => row.patientId === id && !row.deletedAt);
             expect(entries.map(row => row.type)).toEqual(['exam']);
         }
@@ -188,4 +189,269 @@ test('Operatore locale: crea le schede di un lotto con un PIN dal Portachiavi, s
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('anagrafica-singola: verifica, crea una volta, rilegge e blocca identità discordanti', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-anagrafica-'));
+    try {
+        const person = syntheticPerson('NVNPRM');
+        const paziente = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso,
+            fonti: [{ portale: 'FSE', riferimento: 'Visita sintetica', data: '2025-02-01', consultazione: '2025-02-02', lettura: 'estratto' },
+                { portale: 'SGDT', riferimento: 'Progetto sintetico', data: '2025-01-01', consultazione: '2025-02-02', lettura: 'scheda' }] };
+        const run = async (crea: boolean, dati = paziente) => {
+            const result = await operatore(isolatedRuntime.url, stato, ['anagrafica', ...(crea ? ['--crea'] : [])],
+                { segreto: onboardingPassphrase(PIN), paziente: dati });
+            for (const value of Object.values(dati).filter(v => typeof v === 'string')) expect(result.stdout + result.stderr).not.toContain(value);
+            return result;
+        };
+        const before = await rows(page, 'patients');
+        const preview = await run(false);
+        expect(preview.code, preview.stderr).toBe(0);
+        expect(JSON.parse(preview.stdout).scheda).toBe('assente');
+        expect((await run(true, { ...paziente, nascita: '1981-02-02' })).code).not.toBe(0);
+        expect((await run(true, { ...paziente, fonti: [] })).code).not.toBe(0);
+        expect(await rows(page, 'patients')).toHaveLength(before.length);
+        const saved = await run(true);
+        expect(saved.code, saved.stderr + saved.stdout).toBe(0);
+        expect(JSON.parse(saved.stdout).scheda).toBe('creata');
+        expect(JSON.parse((await run(true)).stdout).scheda).toBe('esistente');
+        expect((await run(true, { ...paziente, nome: 'Primia' })).code).not.toBe(0);
+        const after = await rows(page, 'patients');
+        expect(after).toHaveLength(before.length + 1);
+        const patient = after.find(row => row.taxCode === person.code);
+        expect(patient?.notes).not.toContain('Visita sintetica');
+        await openUnlockedDocument(page, `/patients/${patient?.id}/edit`, PIN);
+        await expect(page.locator('#patient-notes')).toHaveValue([
+            'Fonti dell’anagrafica · documenti non allegati in questo inserimento',
+            'FSE · Visita sintetica del 2025-02-01 (estratto, consultazione del 2025-02-02)',
+            'SGDT · Progetto sintetico del 2025-01-01 (scheda, consultazione del 2025-02-02)',
+        ].join('\n'));
+    } finally { rmSync(stato, { recursive: true, force: true }); }
+});
+
+for (const caso of ['sede', 'nota', 'pin']) test(`anagrafica rifiuta la conferma con ${caso} discordante`, async ({ page, isolatedRuntime }) => {
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-anagrafica-'));
+    const file = path.join(isolatedRuntime.dataDirectory, 'medical.db');
+    const db = new Database(file, { fileMustExist: true });
+    try {
+        const person = syntheticPerson('NVNPRM');
+        const paziente = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso,
+            fonti: [{ portale: 'FSE', riferimento: 'Sintesi', data: '2025-02-01', consultazione: '2025-02-02', lettura: 'estratto' }] };
+        const preload = path.join(stato, 'cambio.mjs');
+        writeFileSync(preload, `
+            import { DatabaseSync } from 'node:sqlite';
+            const fetchOriginale = globalThis.fetch;
+            let letture = 0;
+            globalThis.fetch = async (url, init) => {
+                const response = await fetchOriginale(url, init);
+                if (url.pathname !== '/api/patients') return response;
+                if (init.method === 'POST') {
+                    if (init.headers.get('X-MediFlow-Patient-Create-Mode') === 'fixed-preview-v1') {
+                        const { writeFileSync } = await import('node:fs');
+                        writeFileSync(${JSON.stringify(path.join(stato, 'destinazione'))}, init.headers.get('X-MediFlow-Patient-Create-Target'));
+                    }
+                    return response;
+                }
+                letture++;
+                if (letture === 1 && '${caso}' === 'sede') {
+                    const db = new DatabaseSync(${JSON.stringify(file)});
+                    db.exec("BEGIN IMMEDIATE; UPDATE ambulatories SET is_default=0; INSERT INTO ambulatories(id,name,is_default) VALUES ('B','Seconda',1); COMMIT");
+                    db.close();
+                }
+                if (letture === 2 && '${caso}' === 'nota') {
+                    const rows = await response.json();
+                    for (const row of rows) row.notes = null;
+                    return Response.json(rows);
+                }
+                return response;
+            };
+        `);
+        const result = await operatore(isolatedRuntime.url, stato, ['anagrafica', '--crea'],
+            { segreto: onboardingPassphrase(PIN), ...(caso === 'pin' ? { pin: '123456' } : {}), paziente }, ['--import', preload]);
+        const records = db.prepare('SELECT ambulatory_id FROM patients WHERE tax_code = ?').all(person.code);
+        if (caso === 'sede') expect(db.prepare("SELECT id FROM ambulatories WHERE is_default=1").get()).toEqual({ id: 'B' });
+        expect.soft(records).toHaveLength(caso === 'nota' ? 1 : 0);
+        expect(result.code, result.stdout + result.stderr).toBe(caso === 'pin' ? 1 : 4);
+        if (caso === 'nota') {
+            expect(JSON.parse(result.stdout).scheda).toBe('incerta');
+            expect(records).toEqual([{ ambulatory_id: readFileSync(path.join(stato, 'destinazione'), 'utf8') }]);
+        }
+        if (caso === 'pin') expect(result.stderr).toContain('PIN');
+    } finally {
+        db.close();
+        rmSync(stato, { recursive: true, force: true });
+    }
+});
+
+test('recapiti: anteprima, vincolo alla fonte e scrittura unica dei tre campi vuoti', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-recapiti-'));
+    try {
+        const person = syntheticPerson('NVNPRM');
+        const segreto = onboardingPassphrase(PIN);
+        const identita = { nome: 'Prima', cognome: 'Inventata', cf: person.code, nascita: person.iso };
+        const cartella = path.join(stato, 'docs');
+        mkdirSync(cartella);
+        const telefono = '0001234567', indirizzo = 'Via Esempio 4', caregiver = 'Persona Sintetica 0005551212';
+        const text = `Telefono personale: ${telefono} | Residenza: ${indirizzo} | Caregiver: ${caregiver}`;
+        const pdf = await textPdf(['Visita sintetica', 'Paziente: Inventata Prima', 'Nato il ' + person.birth,
+            'Codice fiscale paziente: ' + person.code, 'Data referto: 01/02/2025', text]);
+        writeFileSync(path.join(cartella, 'visita.pdf'), pdf);
+        const sha256 = createHash('sha256').update(pdf).digest('hex');
+        const estrazione = path.join(stato, 'fonte.json');
+        writeFileSync(estrazione, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources: [{
+            sha256, fileName: 'visita.pdf', documentDate: '2025-02-01', documentType: 'altro',
+            patient: { taxCode: person.code, firstName: identita.nome, lastName: identita.cognome, birthDate: person.iso },
+            coverage: { pages: 1, complete: true, unreadablePages: [] },
+            facts: [{ kind: 'care_context', values: { text }, quote: text }],
+        }] }));
+        const imported = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', cartella, '--estrazione', estrazione], { segreto, pin: PIN });
+        expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 1, schedeAggiornate: 1, vociDaDecidere: 0 });
+        const input = { ...identita, sha256, telefono, indirizzo, caregiver };
+        const run = async (extra: object = {}) => {
+            const result = await operatore(isolatedRuntime.url, stato, ['recapiti'], { segreto, paziente: { ...input, ...extra } });
+            for (const value of [person.code, telefono, indirizzo, caregiver, sha256]) expect(result.stdout + result.stderr).not.toContain(value);
+            return result;
+        };
+        const patient = async () => (await rows(page, 'patients')).find(row => row.taxCode === person.code)!;
+        const before = await patient();
+        const preview = await run();
+        expect(preview.code, preview.stderr + preview.stdout).toBe(0);
+        expect(JSON.parse(preview.stdout)).toMatchObject({ esito: 'anteprima', campi: ['telefono', 'indirizzo', 'caregiver'] });
+        const { conferma } = JSON.parse(preview.stdout);
+        expect(conferma).toMatch(/^[a-f0-9]{64}$/);
+        for (const change of [{ telefono: '0005551212' }, { sha256: '0'.repeat(64) }, { nome: 'Primia' }, { conferma: 'a'.repeat(64) }]) {
+            expect((await run(change)).code).toBe(4);
+        }
+        expect((await run({ conferma, telefono: '0005551212' })).code).toBe(4);
+        expect((await patient()).version).toBe(before.version);
+        const audit = () => {
+            const db = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true });
+            try {
+                return db.prepare("SELECT event_id FROM audit_events WHERE event_type = 'patient.updated' AND subject_ref = ? AND outcome = 'success' AND request_id LIKE 'mfop-%'").all(String(before.id)).length;
+            } finally { db.close(); }
+        };
+        const iniziale = audit();
+        const saved = await run({ conferma });
+        expect(JSON.parse(saved.stdout), saved.stderr).toMatchObject({ esito: 'verificato', compilati: 3 });
+        expect(JSON.parse((await run({ conferma })).stdout)).toMatchObject({ esito: 'invariato' });
+        expect(audit()).toBe(iniziale + 1);
+        const after = await patient();
+        expect(after.version).toBe(Number(before.version) + 1);
+        for (const value of [telefono, indirizzo, caregiver]) expect(JSON.stringify(after)).not.toContain(value);
+        await openUnlockedDocument(page, `/patients/${before.id}/edit`, PIN);
+        for (const [field, value] of Object.entries({ phone: telefono, address: indirizzo, caregiver })) {
+            await expect(page.locator('#patient-' + field)).toHaveValue(value);
+        }
+    } finally { rmSync(stato, { recursive: true, force: true }); }
+});
+
+test('riconcilia codici e verifica recapiti in prosa senza trasferire dati tra schede', async ({ page, isolatedRuntime }) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const stato = mkdtempSync(path.join(tmpdir(), 'mf-confronto-'));
+    const segreto = onboardingPassphrase(PIN);
+    const diagnosi = [{ descrizione: 'Emicrania', codice: '8A80.Z', titolo: 'Migraine, unspecified' }];
+    const telefono = '000111222', indirizzo = 'Via Fittizia 7', caregiver = 'Esempio 000333444';
+    const canonico = `Telefono personale: ${telefono} | Residenza: ${indirizzo} | Caregiver: ${caregiver}`;
+    const narrativo = `${indirizzo}, ingresso A. Telefono in cartella ${telefono}, da verificare. Caregiver ${caregiver}.`;
+    const terapia = { farmaco: 'Preparato A', principio: 'Prova', atc: 'Z99XX00', posologia: '7 mg al giorno', fonte: 'Riferito al controllo.' };
+    const dichiarazione = 'Assunzione da verificare. Preparato A, 7 mg al giorno. Riferito al controllo. Prova (ATC Z99XX00).';
+    const chiama = async (comando: string, paziente: object) => {
+        const result = await operatore(isolatedRuntime.url, stato, [comando], { segreto, paziente });
+        for (const value of [telefono, caregiver, indirizzo, 'Emicrania', '8A80.Z', 'Preparato A', 'Z99XX00', ...Object.values(paziente).filter(x => typeof x === 'string' && x.length === 16)]) {
+            expect(result.stdout + result.stderr).not.toContain(value);
+        }
+        return JSON.parse(result.stdout || '{}');
+    };
+    const carica = async (nome: string, prefisso: string) => {
+        const person = syntheticPerson(prefisso);
+        const identita = { nome, cognome: 'Inventata', cf: person.code, nascita: person.iso };
+        const cartella = path.join(stato, nome);
+        mkdirSync(cartella);
+        const sources = [];
+        for (const [index, text] of [canonico, narrativo].entries()) {
+            const fileName = 'esempio-' + index + '.pdf';
+            const pdf = await textPdf(['Visita sintetica', 'Paziente: Inventata ' + nome, 'Nato il ' + person.birth,
+                'Codice fiscale paziente: ' + person.code, 'Data referto: 01/02/2025', text, ...(index ? ['Emicrania documentata al controllo del 01/02/2025.', dichiarazione] : [])]);
+            writeFileSync(path.join(cartella, fileName), pdf);
+            sources.push({
+                sha256: createHash('sha256').update(pdf).digest('hex'), fileName, documentDate: '2025-02-01', documentType: 'altro',
+                patient: { taxCode: person.code, firstName: nome, lastName: identita.cognome, birthDate: person.iso },
+                coverage: { pages: 1, complete: true, unreadablePages: [] },
+                facts: [{ kind: 'care_context', values: { text }, quote: index ? text.slice(0, -1) : text },
+                    ...(index ? [{ kind: 'diagnosis', values: { description: 'Emicrania', date: '2025-02-01' }, quote: 'Emicrania documentata al controllo del 01/02/2025.' },
+                        { kind: 'anamnesis', values: { title: 'Riferito', date: '2025-02-01', text: dichiarazione }, quote: dichiarazione }] : [])],
+            });
+        }
+        const estrazione = path.join(stato, nome + '.json');
+        writeFileSync(estrazione, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources }));
+        const imported = await operatore(isolatedRuntime.url, stato, ['dossier', '--cartella', cartella, '--estrazione', estrazione], { segreto, pin: PIN });
+        expect(JSON.parse(imported.stdout), imported.stderr).toMatchObject({ schedeCreate: 1, schedeAggiornate: 1 });
+        const [fonte, referto] = sources;
+        if (!fonte || !referto) throw new Error('Mancano i documenti sintetici');
+        const recapiti = { ...identita, telefono, indirizzo, caregiver };
+        const tipico = { ...recapiti, sha256: fonte.sha256 };
+        const prosa = { ...recapiti, sha256: referto.sha256 };
+        const richiesta = { ...identita, sha256: prosa.sha256, diagnosi };
+        const riga = async () => (await rows(page, 'patients')).find(row => row.taxCode === person.code)!;
+        return { tipico, prosa, richiesta, riga };
+    };
+    try {
+        const a = await carica('Prima', 'NVNPRM');
+        const b = await carica('Seconda', 'NVNSND');
+        const iniziale = await b.riga();
+        expect(await chiama('recapiti', a.prosa)).toEqual({ esito: 'da verificare' });
+        const anteprima = await chiama('recapiti', a.tipico);
+        expect(await chiama('recapiti', { ...a.tipico, conferma: anteprima.conferma })).toMatchObject({ esito: 'verificato' });
+        const prima = await a.riga();
+        expect.soft(await chiama('recapiti', a.prosa)).toMatchObject({ esito: 'invariato', riscontro: 'testo libero' });
+        const { diagnosi: elenco, ...base } = a.richiesta;
+        const farmaco = { ...base, terapia };
+        const lettura = { ...base, riepilogo: true };
+        const riepilogo = (atteso: object) => chiama('riconcilia', { ...atteso, riepilogo: true });
+        expect.soft(await riepilogo(base)).toMatchObject({ esito: 'riepilogo', fonte: { diagnosis: { already_present: 1 } },
+            scheda: { diagnoses: 1, therapies: 0 }, senzaCodice: { diagnosi: 1 }, terapieDaVerificare: 0 });
+        expect(await riepilogo({ ...base, sha256: b.prosa.sha256 })).toEqual({ esito: 'da verificare' });
+        expect(await chiama('riconcilia', { ...lettura, conferma: 'a'.repeat(64) })).toEqual({});
+        const attesa = await chiama('riconcilia', farmaco);
+        expect.soft(attesa).toMatchObject({ esito: 'anteprima', campi: ['terapia da verificare'] });
+        const proposta = await chiama('riconcilia', { ...base, diagnosi: elenco });
+        expect(proposta).toMatchObject({ esito: 'anteprima', campi: ['diagnosi'] });
+        expect(proposta.conferma).toMatch(/^[a-f0-9]{64}$/);
+        for (const diff of [{ sha256: a.tipico.sha256 }, { sha256: b.prosa.sha256 }, { conferma: '0'.repeat(64) },
+            { diagnosi: [...diagnosi, ...diagnosi] }, ...[{ codice: 'ZZ00.Z' }, { titolo: 'Altro' }, { descrizione: 'Altro' }].map(d => ({ diagnosi: [{ ...diagnosi[0], ...d }] }))]) {
+            expect((await chiama('riconcilia', { ...a.richiesta, ...diff })).esito).toBe('da verificare');
+        }
+        expect((await chiama('riconcilia', { ...b.richiesta, conferma: proposta.conferma })).esito).toBe('da verificare');
+        expect((await a.riga()).version).toBe(prima.version);
+        expect((await b.riga()).version).toBe(iniziale.version);
+        expect(await chiama('riconcilia', { ...a.richiesta, conferma: proposta.conferma })).toEqual({ esito: 'verificato', compilati: 1 });
+        expect(await chiama('riconcilia', a.richiesta)).toEqual({ esito: 'invariato' });
+        expect((await a.riga()).version).toBe(Number(prima.version) + 1);
+        expect((await b.riga()).version).toBe(iniziale.version);
+        const trattamenti = (id: unknown) => rows(page, 'therapies', String(id));
+        expect((await chiama('riconcilia', { ...farmaco, conferma: attesa.conferma })).esito).toBe('da verificare');
+        const nuovo = await chiama('riconcilia', farmaco);
+        for (const diff of [{ posologia: '70 mg al giorno' }, { atc: 'Z99XX01' }, { farmaco: 'Preparato B' }, { fonte: 'Altro.' }]) {
+            expect((await chiama('riconcilia', { ...base, terapia: { ...terapia, ...diff }, conferma: nuovo.conferma })).esito).toBe('da verificare');
+        }
+        expect(await trattamenti(prima.id)).toHaveLength(0);
+        expect(await chiama('riconcilia', { ...farmaco, conferma: nuovo.conferma })).toEqual({ esito: 'verificato', compilati: 1 });
+        expect(await chiama('riconcilia', { ...farmaco, conferma: nuovo.conferma })).toEqual({ esito: 'invariato' });
+        expect(await trattamenti(prima.id)).toMatchObject([{ patientId: prima.id, status: 'unverified', startDate: null, endDate: null }]);
+        expect(await trattamenti(iniziale.id)).toHaveLength(0);
+        expect(await riepilogo(base)).toMatchObject({ esito: 'riepilogo', fonte: { diagnosis: { already_present: 1 } },
+            scheda: { diagnoses: 1, therapies: 1 }, senzaCodice: { diagnosi: 0, terapie: 0 }, terapieDaVerificare: 1 });
+        expect((await a.riga()).version).toBe(Number(prima.version) + 1);
+        expect(await trattamenti(prima.id)).toHaveLength(1);
+        const altra = await chiama('riconcilia', b.richiesta);
+        expect(altra.conferma).not.toBe(proposta.conferma);
+        expect((await chiama('riconcilia', { ...b.richiesta, conferma: altra.conferma })).esito).toBe('verificato');
+        expect((await b.riga()).version).toBe(Number(iniziale.version) + 1);
+    } finally { rmSync(stato, { recursive: true, force: true }); }
 });

@@ -5,6 +5,7 @@ import { hasAttestedLoopbackIngress } from './loopback-ingress.mjs';
 import { agentBearerHash, createAgentPairingStore, type AgentPrincipal } from '../agent-pairing-store';
 import { registrationTokenHash, createAgentRegistrationStore } from '../agent-registration-store';
 import { clinicalContentAllowed, type AgentOperation } from '../agent-mandate-contract';
+import { desktopChannelFor } from '../../packages/aip/src/desktop-chat-channel';
 
 export class AgentChannelDenied extends Error {
     constructor(readonly status: 401 | 403 | 404) { super('AGENT_CHANNEL_DENIED'); }
@@ -47,7 +48,7 @@ export function withAuthenticatedAgentTransaction<T>(database: Database.Database
             if (operation) auditRevokedAgentAttempt(database, match[1]!, operation);
             return { admitted: false } as const;
         }
-        const desktop = principal.operations.includes('chat.claude') || principal.operations.includes('chat.codex');
+        const desktop = desktopChannelFor(principal.operations);
         if (operation && (desktop && operation.startsWith('visita.') || !principal.operations.includes(operation)
             || !clinicalContentAllowed(principal.modelProvider, principal.allowsClinicalEgress))) throw new AgentChannelDenied(403);
         return { admitted: true, value: consume(principal) } as const;

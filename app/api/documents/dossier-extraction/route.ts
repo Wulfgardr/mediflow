@@ -15,6 +15,7 @@ export async function POST(request: Request): Promise<Response> {
         return reply({ status: 'denied' }, 403);
     }
     try {
+        if (request.headers.has('X-Dossier-Starts')) return reply({ status: 'denied' }, 400);
         const outcome = await extractDossierSource(request);
         if (outcome.status === 'busy') return reply({ status: 'busy' }, 503);
         if (outcome.status === 'unreadable') return reply({ status: 'denied' }, 400);

@@ -3,14 +3,18 @@ import { readFileSync } from 'node:fs';
 import test, { type TestContext } from 'node:test';
 import { ollamaLocalityErrorResponse } from './ollama-locality-response';
 import { attestLocalOllamaModel, OllamaLocalityError, ollamaLocalityRule, SUPPORTED_OLLAMA_LOCALITY_VERSIONS } from './ollama-locality.ts';
-import type { OllamaSchemaEndpoint } from './ollama-response-schema.ts';
+import { OLLAMA_LICENSE_LAYERS_MAX, type OllamaSchemaEndpoint } from './ollama-response-schema.ts';
 
 type Json = Record<string, unknown>;
 type Recorded = Readonly<Record<OllamaSchemaEndpoint, Json>>;
 const MODEL = 'qwen3.5:35b-a3b';
-const recorded = (version: string): Recorded => Object.freeze(Object.fromEntries((['tags', 'show', 'ps'] as const).map((endpoint) => [endpoint,
-    JSON.parse(readFileSync(new URL(`./fixtures/ollama/${version}/${endpoint}.json`, import.meta.url), 'utf8')) as Json])) as Recorded);
-const REAL = { '0.40.16': recorded('0.40.16'), '0.40.18': recorded('0.40.18') } as const;
+const recorded = (version: string, recordedWith: Partial<Record<OllamaSchemaEndpoint, string>> = {}): Recorded => Object.freeze(Object.fromEntries((['tags', 'show', 'ps'] as const).map((endpoint) => [endpoint,
+    JSON.parse(readFileSync(new URL(`./fixtures/ollama/${recordedWith[endpoint] ?? version}/${endpoint}.json`, import.meta.url), 'utf8')) as Json])) as Recorded);
+const REAL = {
+    '0.40.16': recorded('0.40.16'),
+    '0.40.18': recorded('0.40.18'),
+    '0.40.22': recorded('0.40.22', { ps: '0.40.18' }),
+} as const;
 const clone = (responses: Recorded): Record<OllamaSchemaEndpoint, Json> => structuredClone(responses) as Record<OllamaSchemaEndpoint, Json>;
 
 function serve(t: TestContext, serverVersion: string, responses: Recorded) {
@@ -41,7 +45,7 @@ for (const [version, responses] of Object.entries(REAL)) test(`le risposte reali
     assert.equal(attestation.serverVersion, version);
     assert.equal(attestation.digest, '26025611beeb3fe9e4850b1fdae686bebba7cdfa7f13ddb04955f19872ee022a');
     assert.equal(calls.length, 5);
-    assert.equal(ollamaLocalityRule(version), 'closed_schema');
+    assert.equal(ollamaLocalityRule(version), version === '0.40.22' ? '0.40.20' : '0.40.16');
 });
 
 type Injection = Readonly<{ endpoint: OllamaSchemaEndpoint; field: string; inject(responses: Record<OllamaSchemaEndpoint, Json>): void }>;
@@ -155,4 +159,85 @@ test('il nome del campo riportato è ripulito e limitato', async (t) => {
         assert.equal(error.unknownField.field, `?img?src?x?${'a'.repeat(37)}`);
         return true;
     });
+});
+
+test('la show registrata di Ollama 0.40.22 porta i livelli di licenza coerenti con license', () => {
+    const show = REAL['0.40.22'].show;
+    const layers = show.licenses;
+    assert.ok(Array.isArray(layers) && layers.length > 0);
+    assert.equal(layers.join('\n'), show.license);
+    assert.equal(Object.hasOwn(REAL['0.40.18'].show, 'licenses'), false);
+});
+
+for (const version of ['0.40.20', '0.40.21', '0.40.22', '0.40.23', '0.41.0', '1.0.0']) test(`${version} ammette licenses e serving_context_length validi in /api/show`, async (t) => {
+    assert.equal(ollamaLocalityRule(version), '0.40.20');
+    const responses = clone(REAL['0.40.22']); responses.show.serving_context_length = 32768;
+    serve(t, version, responses);
+    assert.equal((await attestLocalOllamaModel('http://127.0.0.1:11434', MODEL)).serverVersion, version);
+});
+
+for (const version of ['0.40.16', '0.40.17', '0.40.18', '0.40.19']) for (const field of ['licenses', 'serving_context_length'] as const) test(`${version} nega ${field}, che il suo formato non prevede`, async (t) => {
+    assert.equal(ollamaLocalityRule(version), '0.40.16');
+    const responses = clone(REAL['0.40.22']);
+    if (field === 'licenses') delete responses.show.serving_context_length; else { delete responses.show.licenses; responses.show.serving_context_length = 32768; }
+    const calls = serve(t, version, responses);
+    await assert.rejects(attestLocalOllamaModel('http://127.0.0.1:11434', MODEL), deniedFor(version, 'show', field));
+    assert.equal(calls.some((url) => url.endsWith('/api/generate')), false);
+});
+
+for (const [version, rule] of [['0.32.5', 'observed_version'], ['0.40.6', 'observed_version'], ['0.40.15', null], ['0.40.18-rc0', null], ['0.40.22+build', null], ['0.40.160', '0.40.20'], ['0.41.19', '0.40.20'], ['1.40.17', '0.40.20']] as const) test(`${version} non ha il formato di show della 0.40.16`, () => {
+    assert.equal(ollamaLocalityRule(version), rule);
+});
+
+const LICENSE = String(REAL['0.40.22'].show.license);
+const INVALID_SHOW_VALUES: readonly Readonly<{ name: string; field: 'licenses' | 'serving_context_length'; alter(show: Json): void }>[] = [
+    { name: 'licenses non lista', field: 'licenses', alter: (show) => { show.licenses = LICENSE; } },
+    { name: 'licenses nulla', field: 'licenses', alter: (show) => { show.licenses = null; } },
+    { name: 'licenses vuota', field: 'licenses', alter: (show) => { show.licenses = []; } },
+    { name: 'licenses con un numero', field: 'licenses', alter: (show) => { show.licenses = [1]; show.license = '1'; } },
+    { name: 'licenses con un oggetto', field: 'licenses', alter: (show) => { show.licenses = [{ routing: 'remote' }]; } },
+    { name: 'licenses diversa da license', field: 'licenses', alter: (show) => { show.licenses = ['MIT License']; } },
+    { name: 'licenses con un livello in più', field: 'licenses', alter: (show) => { show.licenses = [LICENSE, 'remote']; } },
+    { name: 'licenses senza license', field: 'licenses', alter: (show) => { delete show.license; } },
+    { name: 'licenses vuota senza license', field: 'licenses', alter: (show) => {
+        show.licenses = ['']; delete show.license;
+    } },
+    { name: 'licenses oltre il limite di livelli', field: 'licenses', alter: (show) => {
+        const layers = Array.from({ length: OLLAMA_LICENSE_LAYERS_MAX + 1 }, () => 'MIT');
+        show.licenses = layers; show.license = layers.join('\n');
+    } },
+    { name: 'serving_context_length testo', field: 'serving_context_length', alter: (show) => { show.serving_context_length = '32768'; } },
+    { name: 'serving_context_length nullo', field: 'serving_context_length', alter: (show) => { show.serving_context_length = null; } },
+    { name: 'serving_context_length zero', field: 'serving_context_length', alter: (show) => { show.serving_context_length = 0; } },
+    { name: 'serving_context_length sotto 4', field: 'serving_context_length', alter: (show) => { show.serving_context_length = 3; } },
+    { name: 'serving_context_length negativo', field: 'serving_context_length', alter: (show) => { show.serving_context_length = -32768; } },
+    { name: 'serving_context_length decimale', field: 'serving_context_length', alter: (show) => { show.serving_context_length = 32768.5; } },
+    { name: 'serving_context_length oltre il massimo del modello', field: 'serving_context_length', alter: (show) => { show.serving_context_length = 262145; } },
+    { name: 'serving_context_length non intero sicuro', field: 'serving_context_length', alter: (show) => { show.serving_context_length = 2 ** 53; } },
+    { name: 'serving_context_length oggetto', field: 'serving_context_length', alter: (show) => { show.serving_context_length = { routing: 'remote' }; } },
+    { name: 'serving_context_length senza massimo del modello', field: 'serving_context_length', alter: (show) => {
+        show.serving_context_length = 32768; delete Object(show.model_info)['qwen3_5_moe.context_length'];
+    } },
+    { name: 'serving_context_length con architettura in una lista', field: 'serving_context_length', alter: (show) => {
+        show.serving_context_length = 32768; Object(show.model_info)['general.architecture'] = ['qwen3_5_moe'];
+    } },
+    { name: 'serving_context_length senza architettura', field: 'serving_context_length', alter: (show) => {
+        show.serving_context_length = 32768; delete Object(show.model_info)['general.architecture'];
+    } },
+];
+
+for (const version of ['0.40.20', '0.40.22', '1.0.0']) for (const invalid of INVALID_SHOW_VALUES) test(`${version} nega ${invalid.name} prima del precaricamento`, async (t) => {
+    const responses = clone(REAL['0.40.22']); invalid.alter(responses.show);
+    const calls = serve(t, version, responses);
+    await assert.rejects(attestLocalOllamaModel('http://127.0.0.1:11434', MODEL), deniedFor(version, 'show', `${invalid.field}:invalid`));
+    assert.equal(calls.length, 3);
+});
+
+test('serving_context_length uguale al massimo del modello e il minimo di 4 sono ammessi', async (t) => {
+    for (const value of [4, 262144]) {
+        const responses = clone(REAL['0.40.22']); responses.show.serving_context_length = value;
+        serve(t, '0.40.22', responses);
+        assert.equal((await attestLocalOllamaModel('http://127.0.0.1:11434', MODEL)).serverVersion, '0.40.22');
+        t.mock.restoreAll();
+    }
 });

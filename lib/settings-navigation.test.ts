@@ -95,6 +95,7 @@ test('technical words removed from titles still lead to their page', () => {
     const expectations: Array<[string, string]> = [
         ['fabric', '/settings/intelligenza'], ['repertori', '/settings/repertori'], ['governance', '/settings/ai/governance'],
         ['zona pericolo', '/settings/zona-pericolo'], ['home-base', `/settings/accesso#${DEVICES_ANCHOR}`], ['agenti', '/settings/agenti'],
+        ['Claude', '/settings/agenti'], ['Claude.app', '/settings/agenti'], ['ChatGPT.app', '/settings/agenti'], ['Codex in ChatGPT', '/settings/agenti'],
         ['mandato', '/settings/agenti'], ['diagnostica', '/settings/diagnostica'], ['sviluppo', '/settings/sviluppo'],
         ['compliance', '/settings/compliance'],
     ];
@@ -173,6 +174,8 @@ test('every keyword of the proposal opens its page, and the block inside it when
         ['sede predefinita', '/settings/ambulatories'], ['copia dell’archivio', '/settings/backup'], ['copia dell\'archivio', '/settings/backup'],
         ['spegnere l’intelligenza', '/settings/intelligenza'], ['esce dal mac', '/settings/intelligenza'],
         ['iphone', `/settings/accesso#${DEVICES_ANCHOR}`], ['ipad', `/settings/accesso#${DEVICES_ANCHOR}`], ['home-base', `/settings/accesso#${DEVICES_ANCHOR}`],
+        ['file audio', `/settings/intelligenza#${DICTATION_ANCHOR}`], ['trascrivi un file', `/settings/intelligenza#${DICTATION_ANCHOR}`],
+        ['microfono', `/settings/intelligenza#${DICTATION_ANCHOR}`], ['registrazione', `/settings/intelligenza#${DICTATION_ANCHOR}`],
         ['collega un dispositivo', `/settings/accesso#${DEVICES_ANCHOR}`], ['dettatura', `/settings/intelligenza#${DICTATION_ANCHOR}`],
         ['voce locale', `/settings/intelligenza#${DICTATION_ANCHOR}`], ['ollama', '/settings/ai/modelli'], ['fabric', '/settings/intelligenza'],
         ['repertori', '/settings/repertori'], ['zona pericolo', '/settings/zona-pericolo'], ['accesso', '/settings/accesso'],

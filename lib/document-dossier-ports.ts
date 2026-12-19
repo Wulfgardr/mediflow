@@ -4,7 +4,7 @@ import { ApiConflictError, captureAttachmentWritePrecondition, db, type Attachme
 import { parseClinicalDate } from './clinical-date';
 import { AttachmentCollectionChangedError, AttachmentCollectionView } from './attachment-collection-client';
 import { decodeBase64, encodeBase64 } from './security/attachment-file-envelope';
-import { isLockedDataPlaceholder } from './locked-field-guard';
+import { isLockedDataPlaceholder, LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { readEncryptedList } from './encrypted-list';
 import { checkWhoCode } from './icd-code-check-client';
 import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
@@ -14,7 +14,7 @@ import { dossierCdaSchema } from './domain/documents/pdf-cda-source';
 import { ATTACHMENT_EXTRACTION_MAX_SOURCE_BYTES } from './domain/documents/attachment-extraction-projection-protocol';
 import { readDossierStepMap } from './domain/documents/dossier-step-map';
 import { acquireVerifiedDocument, loadAcquisition, withdrawAcquisition } from './dossier-acquisition-client';
-import type { DossierHostExtraction } from './domain/documents/dossier-import';
+import { unreadableClinicalRow, type DossierHostExtraction } from './domain/documents/dossier-import';
 import { readDossierPrescriptionProfiles } from './domain/documents/dossier-prescription';
 
 const EXTRACTION_ENDPOINT = '/api/documents/dossier-extraction';
@@ -27,16 +27,10 @@ const day = (value: unknown) => {
     return date && Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
 };
 
-function tableFor(name: DossierRecordTable) {
-    switch (name) {
-        case 'therapies': return db.therapies;
-        case 'observations': return db.observations;
-        case 'entries': return db.entries;
-        case 'service_prescriptions': return db.servicePrescriptions;
-        case 'service_prescription_items': return db.servicePrescriptionItems;
-        case 'prosthetic_prescriptions': return db.prostheticPrescriptions;
-    }
-}
+const tableFor = (name: DossierRecordTable) => ({
+    therapies: db.therapies, observations: db.observations, entries: db.entries, service_prescriptions: db.servicePrescriptions,
+    service_prescription_items: db.servicePrescriptionItems, prosthetic_prescriptions: db.prostheticPrescriptions,
+})[name];
 
 function patientView(patient: Patient): DossierPatient {
     const diagnoses = readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses);
@@ -195,10 +189,16 @@ export function createDossierPorts(): DossierPorts {
             const record = (rows as unknown as Array<Record<string, unknown>>).find((row) => row.id === id);
             return record && record.patientId === patientId ? record : undefined;
         },
+        async confirmTherapy({ patientId, drugName, activePrinciple, dosage, startDate, endDate, status, reportedOn, reportSource }, signal) {
+            const response = await fetch('/api/therapies', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dossierReview: true, patientId, drugName, activePrinciple, dosage, startDate, endDate, status, reportedOn, reportSource }) });
+            if (!response.ok) throw new DossierWriteRejected(response.status);
+            return (await response.json()).id;
+        },
         async createRecord(table, record) {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await (tableFor(table) as any).add(record);
+                await (tableFor(table) as any).add(table === 'therapies' ? { ...record, dossierReview: 'commit' } : record);
             } catch (error) {
                 const status = /: (\d{3}) /u.exec(error instanceof Error ? error.message : '')?.[1];
                 throw new DossierWriteRejected(status ? Number(status) : null);
@@ -206,24 +206,33 @@ export function createDossierPorts(): DossierPorts {
         },
         async currentRecords(patientId, signal) {
             const options = { signal, rejectAuthUnavailable: true };
-            const [patient, therapies, observations, entries, servicePrescriptions, prosthetic] = await Promise.all([
+            const [patient, therapies, observations, entries, servicePrescriptions, items, prosthetic] = await Promise.all([
                 db.patients.get(patientId, { signal }),
                 db.therapies.query({ patientId }).toArray(options),
                 db.observations.query({ patientId }).toArray(options),
                 db.entries.query({ patientId }).toArray(options),
                 db.servicePrescriptions.query({ patientId }).toArray(options),
+                db.servicePrescriptionItems.query({ patientId }).toArray(options),
                 db.prostheticPrescriptions.query({ patientId }).toArray(options),
             ]);
             const view = patient ? patientView(patient) : null;
+            const byOrder = Map.groupBy(items.filter(item => item.patientId === patientId), item => item.prescriptionId);
             const own = <T extends { patientId?: string; deletedAt?: Date | null }>(rows: T[]) => rows.filter((row) => row.patientId === patientId && !row.deletedAt);
             return {
                 diagnoses: view?.diagnoses?.map((item) => ({ ...item, date: item.date.slice(0, 10) })) ?? [],
                 exemptions: view?.exemptions ? [...view.exemptions] : [],
-                therapies: own(therapies).map((item) => ({ id: item.id, drugName: item.drugName, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
-                observations: own(observations).map((item) => ({ id: item.id, code: item.code, display: item.display, value: String(item.value), unitCode: item.unitCode, observedAt: day(item.observedAt) })),
-                entries: own(entries).map((item) => ({ id: item.id, dossierFactRef: entryFactRef(item.metadata) })),
+                therapies: own(therapies).map((item) => ({ id: item.id, version: item.version, drugName: item.drugName, activePrinciple: item.activePrinciple, atc: item.atc, aic: item.aic, dosage: item.dosage, status: item.status, startDate: day(item.startDate), endDate: day(item.endDate) })),
+                observations: own(observations).map((item) => ({ id: item.id, code: item.code, display: item.display, value: String(item.value), unitCode: item.unitCode, observedAt: day(item.observedAt),
+                    refLow: item.refLow, refHigh: item.refHigh, refText: item.refText })),
+                entries: own(entries).map(({ id, version, metadata, title, date }) => {
+                    const dossierFactRef = entryFactRef(metadata);
+                    const scale = dossierFactRef ? /^Scala riportata: (.+) = ([^/]+)(?:\/(.+))?$/u.exec(title) : null;
+                    return { id, version, dossierFactRef, date: day(date),
+                        scaleName: unreadableClinicalRow({ title }) ? LOCKED_DATA_PLACEHOLDER : scale?.[1], scaleTotal: scale?.[2], scaleMax: scale?.[3] };
+                }),
                 servicePrescriptions: servicePrescriptions.filter((item) => item.patientId === patientId).map((item) => ({ id: item.id, serviceName: item.serviceName,
-                    prescribedAt: day(item.prescribedAt), requestReference: item.requestReference, priority: item.priority })),
+                    prescribedAt: day(item.prescribedAt), requestReference: item.requestReference, priority: item.priority, clinicalQuestion: item.clinicalQuestion,
+                    items: (byOrder.get(item.id) ?? []).map(i => i.serviceName).join('\n') })),
                 prostheticPrescriptions: prosthetic.filter((item) => item.patientId === patientId).map((item) => ({ id: item.id, description: item.description, prescribedAt: day(item.prescribedAt), status: item.status, isoCode: item.isoCode })),
             };
         },

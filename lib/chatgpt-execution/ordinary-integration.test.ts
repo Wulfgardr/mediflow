@@ -92,10 +92,11 @@ class Peer implements ExecutionTransport {
         this.emit('turn/completed', { threadId: 'thread-fixture', turn: { id: 'turn-fixture', status: 'completed', items: [] } });
     }
 }
+const ordinaryConsentLifetimeMs = 50_000;
 async function context(index = 0, grant = true) {
     const profile = profiles()[index], session = owner.issue(), job = prep.createOrdinaryPreparation(profile, configuration);
     const handle = await job.ready, read = prep.readPreparedOrdinaryProfile(handle);
-    const consent = await consents.createOrdinaryProductConsent(session as never, handle, { contextRevision: 'synthetic-original-owner-revision', attemptRevision: 'synthetic-attempt', qualificationRevision: 'synthetic-qualification', remainingMs: 50_000 });
+    const consent = await consents.createOrdinaryProductConsent(session as never, handle, { contextRevision: 'synthetic-original-owner-revision', attemptRevision: 'synthetic-attempt', qualificationRevision: 'synthetic-qualification', remainingMs: ordinaryConsentLifetimeMs });
     if (grant) consent.grant({ operation: read.functionId, expectedDisclosureRevision: consent.disclosure().revision });
     return { profile, session, job, handle, read, consent };
 }
@@ -204,6 +205,27 @@ for (const index of [0, 1, 2]) test(`TEST-ONLY admitted peer roundtrip profile $
     } finally { await service.dispose(); await value.job.close(); testOnlyAllowContent = false; }
 });
 
+test('ordinary consent expiry denies generation before content frames and allowed audit', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+    const value = await context(), { service, peer } = engine(value);
+    const offset = rows().length;
+    testOnlyAllowContent = true;
+    try {
+        const request = await selection(service);
+        const [input] = value.read.content.input;
+        assert.ok(input);
+        peer.pendingOutput = JSON.stringify(outputs()[0]).replaceAll('Bea Riva', tokenFrom(input.text));
+        t.mock.timers.tick(ordinaryConsentLifetimeMs);
+        await assert.rejects(service.generate(request), (error: unknown) => error instanceof ExecutionError && error.code === 'revoked');
+        assert.equal(peer.calls.some(call => call.method === 'thread/start' || call.method === 'turn/start'), false);
+        assert.equal(rows().slice(offset).some(row => row.status === 'allowed'), false);
+    } finally {
+        testOnlyAllowContent = false;
+        await service.dispose();
+        await value.job.close();
+    }
+});
+
 test('consent authenticates before session getters; copied/proxy/native-like sessions and fake grants denied', async () => {
     const value = await context(0, false); let reads = 0;
     const getter = Object.defineProperty({}, 'expiresAt', { get() { reads++; return Date.now() + 300000; } });
@@ -273,15 +295,22 @@ function platform(peer: Peer) {
     return { value, stats };
 }
 
+async function disconnectedAttempt() {
+    const peer = new Peer(); peer.connected = false;
+    const session = owner.issue(), p = platform(peer);
+    const attempt = await createOrdinaryProductAttempt(session as never, p.value as never);
+    return { peer, attempt, stats: p.stats };
+}
+
 test('ordinary lifecycle uses one prepared host and existing login/catalogue; actual gate still blocks content', async () => {
-    testOnlyAllowContent = false; const session = owner.issue(), peer = new Peer(); peer.connected = false;
-    const p = platform(peer), attempt = await createOrdinaryProductAttempt(session as never, p.value as never), selection = new AbortController();
+    testOnlyAllowContent = false;
+    const { peer, attempt, stats } = await disconnectedAttempt(), selection = new AbortController();
     try {
         const disclosure = await attempt.prepare(profiles()[0], 'source-selection-revision', configuration, selection.signal);
-        assert.equal(p.stats.prepares, 1); assert.equal(p.stats.transfers, 0); assert.equal(peer.calls.length, 0);
+        assert.equal(stats.prepares, 1); assert.equal(stats.transfers, 0); assert.equal(peer.calls.length, 0);
         assert.ok(!JSON.stringify(attempt.snapshot()).includes('Bea Riva'));
         await attempt.consent({ operation: disclosure.operation, expectedDisclosureRevision: disclosure.revision });
-        await attempt.loginStart(); assert.equal(p.stats.transfers, 1);
+        await attempt.loginStart(); assert.equal(stats.transfers, 1);
         await assert.rejects(attempt.loginComplete(), (error: unknown) => error instanceof ProductError && error.code === 'login_pending');
         assert.equal(attempt.snapshot().state, 'awaiting_login'); // nonterminal pending
         peer.login(); await attempt.loginComplete(); const catalog = await attempt.models();
@@ -290,6 +319,53 @@ test('ordinary lifecycle uses one prepared host and existing login/catalogue; ac
         assert.equal(peer.calls.some(call => call.method === 'thread/start'), false);
         assert.equal((await attempt.dispose()).cleanupConfirmed, true);
     } finally { await attempt.dispose(); }
+});
+
+test('ordinary attempt requires consent before login and rejects every command after one successful turn', async () => {
+    const [profile] = profiles();
+    assert.ok(profile);
+    const { peer, attempt, stats } = await disconnectedAttempt();
+    const selection = new AbortController();
+    const prepare = () => attempt.prepare(profile, 'source-selection-revision', configuration, selection.signal);
+    const invalidState = (error: unknown) => error instanceof ProductError && error.code === 'invalid_state';
+    const offset = rows().length;
+    testOnlyAllowContent = true;
+    try {
+        const disclosure = await prepare();
+        const consent = () => attempt.consent({ operation: disclosure.operation, expectedDisclosureRevision: disclosure.revision });
+        await assert.rejects(attempt.loginStart(), invalidState, 'login before consent');
+        assert.equal(stats.transfers, 0);
+        assert.equal(peer.calls.length, 0);
+        await consent();
+        await attempt.loginStart();
+        peer.login();
+        await attempt.loginComplete();
+        const catalog = await attempt.models();
+        const [choice] = catalog.choices;
+        assert.ok(choice);
+        const generate = () => attempt.generate({ modelOptionId: choice.optionId, expectedCatalogRevision: catalog.revision });
+        peer.pendingOutput = JSON.stringify(outputs()[0]).replaceAll('Bea Riva', 'MF_PERSON_1');
+        assert.equal((await generate()).status, 'completed');
+        assert.equal(attempt.snapshot().state, 'completed');
+        const methods = peer.calls.map(call => call.method);
+        assert.deepEqual(methods.filter(method => method === 'thread/start' || method === 'turn/start'), ['thread/start', 'turn/start']);
+        const allowed = rows().slice(offset).filter(row => row.status === 'allowed');
+        assert.deepEqual(allowed.map(row => row.payloadSha256), [disclosure.payloadSha256, disclosure.payloadSha256]);
+        peer.onRequest = method => {
+            if (method === 'turn/start') throw new ExecutionError('protocol_error');
+        };
+        await assert.rejects(generate(), invalidState, 'second generation on the same attempt');
+        await assert.rejects(attempt.models(), invalidState);
+        await assert.rejects(attempt.loginComplete(), invalidState);
+        await assert.rejects(attempt.loginStart(), invalidState);
+        await assert.rejects(consent(), invalidState);
+        await assert.rejects(prepare(), invalidState);
+        assert.deepEqual(peer.calls.map(call => call.method), methods);
+        assert.deepEqual(rows().slice(offset).filter(row => row.status === 'allowed'), allowed);
+    } finally {
+        testOnlyAllowContent = false;
+        await attempt.dispose();
+    }
 });
 
 test('generic local preparation failure is bounded without changing typed execution failures', async () => {

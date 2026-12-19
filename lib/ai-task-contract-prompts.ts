@@ -11,7 +11,7 @@ type PromptTaskKind = 'patient_insight' | 'smart_import' | 'document_synthesis';
 export function buildExtractionPrompt(
     task: PromptTaskKind,
     taskObjective: string,
-    dataShape: string,
+    dataShape: Record<string, unknown>,
     rules: string[],
     contextLabel: string,
     contextBody: string
@@ -20,15 +20,12 @@ export function buildExtractionPrompt(
         taskObjective,
         '',
         'Restituisci SOLO JSON valido, senza testo extra, senza backticks, senza commenti.',
-        'Usa esattamente questo envelope:',
-        '{',
-        `  "schemaVersion": "${AI_TASK_EXTRACTION_SCHEMA_VERSION}",`,
-        `  "task": "${task}",`,
-        task === 'patient_insight'
-            ? '  "summary": "una frase breve in plain text con [S2] o [DATI-INCOMPLETI]",'
-            : '  "summary": "stringa breve in plain text, oppure vuota",',
-        `  "data": ${dataShape}`,
-        '}',
+        'Scrivi JSON compatto su una riga, senza spazi superflui. Usa esattamente questo envelope:',
+        JSON.stringify({
+            schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION, task,
+            summary: task === 'patient_insight' ? 'una frase breve in plain text con [S2] o [DATI-INCOMPLETI]' : 'stringa breve in plain text, oppure vuota',
+            data: dataShape,
+        }),
         '',
         'Regole comuni:',
         '- usa solo doppi apici JSON standard',
@@ -52,12 +49,12 @@ export function buildPatientInsightExtractionPlan(contextPlan: EmissionPlan): Em
             'Sei un assistente medico locale.',
             'Obiettivo: estrarre un insight clinico breve, concreto, neutro e orientato al follow-up attuale, senza produrre markdown finale.',
         ].join('\n'),
-        `{
-    "currentState": ["frase breve con [S2] o [DATI-INCOMPLETI]"],
-    "alerts": ["bullet breve con [S2] o [DATI-INCOMPLETI]"],
-    "nextSteps": ["bullet operativo con [S2] o [DATI-INCOMPLETI]"],
-    "gaps": ["bullet breve con [S2] o [DATI-INCOMPLETI]"]
-  }`,
+        {
+          "currentState": ["frase breve con [S2] o [DATI-INCOMPLETI]"],
+          "alerts": ["bullet breve con [S2] o [DATI-INCOMPLETI]"],
+          "nextSteps": ["bullet operativo con [S2] o [DATI-INCOMPLETI]"],
+          "gaps": ["bullet breve con [S2] o [DATI-INCOMPLETI]"]
+        },
         [
             'currentState massimo 2 frasi brevi',
             'alerts massimo 2 elementi',
@@ -119,57 +116,57 @@ export function buildSmartImportExtractionPlan(contextPlan: EmissionPlan): Emiss
             'Sei un assistente clinico locale per MediFlow.',
             'Obiettivo: proporre suggerimenti reviewable da importare nel profilo paziente, senza testo discorsivo fuori dal JSON.',
         ].join('\n'),
-        `{
-    "diagnoses": [
-      {
-        "label": "patologia in italiano",
-        "icdQuery": "query breve per ICD-11",
-        "confidence": "high|medium|low",
-        "evidence": "breve evidenza testuale locale",
-        "sourceId": "id della fonte usata",
-        "explicitCode": "solo se la fonte contiene gia un codice esplicito"
-      }
-    ],
-    "therapies": [
-      {
-        "drugMention": "farmaco o principio attivo menzionato",
-        "drugQuery": "query breve per catalogo farmaci/AIFA",
-        "activePrinciple": "principio attivo se disponibile",
-        "dosage": "posologia se disponibile",
-        "motivation": "indicazione/contesto clinico se disponibile",
-        "therapyState": "active|transition|uncertain|inactive",
-        "reviewNote": "motivo breve se non immediatamente applicabile",
-        "confidence": "high|medium|low",
-        "evidence": "breve evidenza testuale locale",
-        "sourceId": "id della fonte usata"
-      }
-    ],
-    "servicePrescriptions": [
-      {
-        "serviceName": "contenitore prescrittivo non farmacologico",
-        "category": "lab|imaging|visit|rehab|screening|procedure|other",
-        "priority": "priorita se esplicita",
-        "codeSystem": "sistema di codifica se esplicito",
-        "serviceCode": "codice contenitore se esplicito",
-        "clinicalQuestion": "quesito o motivazione se esplicita",
-        "requestReference": "riferimento impegnativa se esplicito",
-        "confidence": "high|medium|low",
-        "evidence": "breve evidenza testuale locale",
-        "sourceId": "id della fonte usata",
-        "items": [
-          {
-            "serviceName": "singola prestazione o analita esplicito",
-            "category": "lab|imaging|visit|rehab|screening|procedure|other",
-            "codeSystem": "sistema di codifica se esplicito",
-            "serviceCode": "codice se esplicito",
-            "confidence": "high|medium|low",
-            "evidence": "evidenza atomica del singolo atto",
-            "sourceId": "id della fonte usata"
-          }
-        ]
-      }
-    ]
-  }`,
+        {
+          "diagnoses": [
+            {
+              "label": "patologia in italiano",
+              "icdQuery": "query breve per ICD-11",
+              "confidence": "high|medium|low",
+              "evidence": "breve evidenza testuale locale",
+              "sourceId": "id della fonte usata",
+              "explicitCode": "solo se la fonte contiene gia un codice esplicito"
+            }
+          ],
+          "therapies": [
+            {
+              "drugMention": "farmaco o principio attivo menzionato",
+              "drugQuery": "query breve per catalogo farmaci/AIFA",
+              "activePrinciple": "principio attivo se disponibile",
+              "dosage": "posologia se disponibile",
+              "motivation": "indicazione/contesto clinico se disponibile",
+              "therapyState": "active|transition|uncertain|inactive",
+              "reviewNote": "motivo breve se non immediatamente applicabile",
+              "confidence": "high|medium|low",
+              "evidence": "breve evidenza testuale locale",
+              "sourceId": "id della fonte usata"
+            }
+          ],
+          "servicePrescriptions": [
+            {
+              "serviceName": "contenitore prescrittivo non farmacologico",
+              "category": "lab|imaging|visit|rehab|screening|procedure|other",
+              "priority": "priorita se esplicita",
+              "codeSystem": "sistema di codifica se esplicito",
+              "serviceCode": "codice contenitore se esplicito",
+              "clinicalQuestion": "quesito o motivazione se esplicita",
+              "requestReference": "riferimento impegnativa se esplicito",
+              "confidence": "high|medium|low",
+              "evidence": "breve evidenza testuale locale",
+              "sourceId": "id della fonte usata",
+              "items": [
+                {
+                  "serviceName": "singola prestazione o analita esplicito",
+                  "category": "lab|imaging|visit|rehab|screening|procedure|other",
+                  "codeSystem": "sistema di codifica se esplicito",
+                  "serviceCode": "codice se esplicito",
+                  "confidence": "high|medium|low",
+                  "evidence": "evidenza atomica del singolo atto",
+                  "sourceId": "id della fonte usata"
+                }
+              ]
+            }
+          ]
+        },
         [
             'non inventare dati non supportati dalle fonti',
             'per le diagnosi free-text non inventare codici ICD',
@@ -209,68 +206,68 @@ export function buildDocumentSynthesisExtractionPrompt(rawText: string): string 
             'Sei un assistente clinico locale.',
             'Ricevi testo OCR grezzo di un documento medico italiano e devi estrarre solo dati supportati dal testo.',
         ].join('\n'),
-        `{
-    "qualityLevel": "green|yellow|red",
-    "qualityReason": "motivo sintetico della valutazione",
-    "medications": [
-      "farmaco o principio attivo esplicitamente presente nel documento, con posologia se esplicita"
-    ],
-    "diagnoses": [
-      {
-        "code": "codice ICD esplicito nel documento",
-        "description": "descrizione clinica associata",
-        "system": "ICD-9|ICD-10|ICD-11",
-        "evidence": "breve citazione/parafrasi locale del passaggio rilevante",
-        "confidence": "high|medium|low"
-      }
-    ],
-    "problemStatements": [
-      {
-        "label": "problema clinico in italiano",
-        "icdQuery": "query breve in inglese per ICD-11",
-        "confidence": "high|medium|low",
-        "evidence": "breve evidenza testuale locale"
-      }
-    ],
-    "therapyCandidates": [
-      {
-        "drugMention": "farmaco o principio attivo menzionato",
-        "drugQuery": "chiave breve per catalogo AIFA",
-        "activePrinciple": "principio attivo se disponibile",
-        "dosage": "posologia se disponibile",
-        "motivation": "indicazione o contesto clinico se disponibile",
-        "therapyState": "active|transition|uncertain|inactive",
-        "reviewNote": "motivo breve se non immediatamente applicabile",
-        "confidence": "high|medium|low",
-        "evidence": "breve evidenza testuale locale"
-      }
-    ],
-    "servicePrescriptions": [
-      {
-        "serviceName": "visita, esame, imaging, riabilitazione, screening o procedura prescritta",
-        "category": "lab|imaging|visit|rehab|screening|procedure|other",
-        "priority": "priorita se esplicita",
-        "codeSystem": "sistema di codifica se esplicito",
-        "serviceCode": "codice prestazione se esplicito",
-        "clinicalQuestion": "quesito o motivazione se esplicita",
-        "provider": "struttura o specialita se esplicita",
-        "prescribedAt": "data prescrizione se esplicita",
-        "requestReference": "riferimento impegnativa se esplicito",
-        "confidence": "high|medium|low",
-        "evidence": "breve evidenza testuale locale",
-        "items": [
-          {
-            "serviceName": "singolo atto richiesto, es. EMOCROMO o AST",
-            "category": "lab|imaging|visit|rehab|screening|procedure|other",
-            "codeSystem": "sistema di codifica se esplicito",
-            "serviceCode": "codice del singolo atto se esplicito",
-            "confidence": "high|medium|low",
-            "evidence": "evidenza atomica del singolo atto"
-          }
-        ]
-      }
-    ]
-  }`,
+        {
+          "qualityLevel": "green|yellow|red",
+          "qualityReason": "motivo sintetico della valutazione",
+          "medications": [
+            "farmaco o principio attivo esplicitamente presente nel documento, con posologia se esplicita"
+          ],
+          "diagnoses": [
+            {
+              "code": "codice ICD esplicito nel documento",
+              "description": "descrizione clinica associata",
+              "system": "ICD-9|ICD-10|ICD-11",
+              "evidence": "breve citazione/parafrasi locale del passaggio rilevante",
+              "confidence": "high|medium|low"
+            }
+          ],
+          "problemStatements": [
+            {
+              "label": "problema clinico in italiano",
+              "icdQuery": "query breve in inglese per ICD-11",
+              "confidence": "high|medium|low",
+              "evidence": "breve evidenza testuale locale"
+            }
+          ],
+          "therapyCandidates": [
+            {
+              "drugMention": "farmaco o principio attivo menzionato",
+              "drugQuery": "chiave breve per catalogo AIFA",
+              "activePrinciple": "principio attivo se disponibile",
+              "dosage": "posologia se disponibile",
+              "motivation": "indicazione o contesto clinico se disponibile",
+              "therapyState": "active|transition|uncertain|inactive",
+              "reviewNote": "motivo breve se non immediatamente applicabile",
+              "confidence": "high|medium|low",
+              "evidence": "breve evidenza testuale locale"
+            }
+          ],
+          "servicePrescriptions": [
+            {
+              "serviceName": "visita, esame, imaging, riabilitazione, screening o procedura prescritta",
+              "category": "lab|imaging|visit|rehab|screening|procedure|other",
+              "priority": "priorita se esplicita",
+              "codeSystem": "sistema di codifica se esplicito",
+              "serviceCode": "codice prestazione se esplicito",
+              "clinicalQuestion": "quesito o motivazione se esplicita",
+              "provider": "struttura o specialita se esplicita",
+              "prescribedAt": "data prescrizione se esplicita",
+              "requestReference": "riferimento impegnativa se esplicito",
+              "confidence": "high|medium|low",
+              "evidence": "breve evidenza testuale locale",
+              "items": [
+                {
+                  "serviceName": "singolo atto richiesto, es. EMOCROMO o AST",
+                  "category": "lab|imaging|visit|rehab|screening|procedure|other",
+                  "codeSystem": "sistema di codifica se esplicito",
+                  "serviceCode": "codice del singolo atto se esplicito",
+                  "confidence": "high|medium|low",
+                  "evidence": "evidenza atomica del singolo atto"
+                }
+              ]
+            }
+          ]
+        },
         [
             'qualityLevel usa green se il contenuto OCR e chiaro, yellow se ambiguo o parziale, red se insufficiente o rumoroso',
             'summary deve essere un riassunto clinico conciso in plain text, senza markdown',

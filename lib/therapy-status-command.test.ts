@@ -129,6 +129,17 @@ test('patient purge and orphan cleanup preserve applied, rejected and closed his
     }
     assert.deepEqual(sql.pragma('foreign_key_check'), []);
 });
+test('la conferma di assunzione conserva l’inizio ignoto e registra il riscontro una volta sola', () => {
+    const command = { ...fixture(), target: 'active' as const };
+    sql.prepare("UPDATE therapies SET status='unverified', start_date=NULL, end_date=NULL WHERE id=?").run(command.therapyId);
+    const result = executeTherapyStatusCommand(session, command);
+    assert.equal(result.outcome, 'applied');
+    assert.deepEqual(executeTherapyStatusCommand(session, command), result);
+    const row = sql.prepare('SELECT start_date, reported_on, report_source, status, version FROM therapies WHERE id=?').get(command.therapyId);
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date(result.committedAt * 1000));
+    assert.deepEqual(row, { start_date: null, reported_on: day, report_source: 'clinician', status: 'active', version: 4 });
+});
+
 test('retired real owner projection cannot use a delayed request after lock', () => {
     const command = fixture(), before = counts(command);
     retireSyntheticWebSession(session);

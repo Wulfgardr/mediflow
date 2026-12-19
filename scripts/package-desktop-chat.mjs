@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { desktopChannels } from '../packages/aip/src/desktop-chat-channel.ts';
 import { unzipSync, zipSync } from 'fflate';
 import { verifySourceRuntime } from './source-runtime.mjs';
 import { launcherSystemEnvironment } from './launcher-child-env.mjs';
@@ -30,15 +31,15 @@ async function bundle(entry) {
 }
 
 function files(directory, prefix = '') {
-  return fs.readdirSync(directory, { withFileTypes: true }).sort((left, right) => left.name < right.name ? -1 : 1).flatMap(entry => {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     if (entry.isDirectory()) return files(path.join(directory, entry.name), prefix + entry.name + '/');
     if (!entry.isFile()) throw new Error('Package contains a special file');
     return [prefix + entry.name];
   });
 }
 
-export async function packageDesktopChat(destination, dataDir, { sourceRoot = root, admit = admittedDesktopRevision } = {}) {
-  if (!path.isAbsolute(destination) || fs.existsSync(destination) || !path.isAbsolute(dataDir)
+export async function packageDesktopChat(destination, dataDir, { sourceRoot = root, admit = admittedDesktopRevision, finder = false } = {}) {
+  if (!path.isAbsolute(destination) || (!finder && fs.existsSync(destination)) || !path.isAbsolute(dataDir)
     || fs.realpathSync(dataDir) !== dataDir || !fs.statSync(dataDir).isDirectory()) throw new Error('Package paths unavailable');
   if (Number(process.versions.node.split('.')[0]) !== 24 || process.platform === 'win32') throw new Error('Node 24.x on a POSIX system required');
   const revision = admit(sourceRoot);
@@ -47,11 +48,9 @@ export async function packageDesktopChat(destination, dataDir, { sourceRoot = ro
   const portable = readJson(path.join(plugin, 'plugin.json')), claude = readJson(path.join(plugin, 'claude/manifest.json'));
   const { name, version, description, author } = portable;
   const server = new Map([
-    ['launch.mjs', fs.readFileSync(path.join(plugin, 'src/launch.mjs'))],
+    ...['launch.mjs', 'card.html', 'card.mjs'].map(file => [file, fs.readFileSync(path.join(plugin, 'src', file))]),
     ['transport.mjs', await bundle('plugins/mediflow-desktop/src/transport.mjs')],
     ['desktop-chat-child.mjs', await bundle('scripts/desktop-chat-child.mjs')],
-    ['card.html', fs.readFileSync(path.join(plugin, 'src/card.html'))],
-    ['card.mjs', fs.readFileSync(path.join(plugin, 'src/card.mjs'))],
     [RUNTIME, Buffer.from(JSON.stringify({ schemaVersion: 1, nodePath, sourceRoot: fs.realpathSync(sourceRoot), revision, dataDir }) + '\n')],
   ]);
   const ledger = Buffer.from(createDesktopLedger({ version, revision }, server));
@@ -71,17 +70,43 @@ export async function packageDesktopChat(destination, dataDir, { sourceRoot = ro
   const delivery = new Map([[mcpb, Buffer.from(zipSync(Object.fromEntries([...archive].sort(([left], [right]) => left < right ? -1 : 1)
     .map(([file, bytes]) => [file, [new Uint8Array(bytes), { level: 9, mtime: ARCHIVE_TIME, os: 3, attrs: 0o100644 * 65536 }]]))))],
     ...[...codex].map(([file, bytes]) => ['codex/' + file, bytes])]);
+  delivery.set('Installa in ChatGPT.command', fs.readFileSync(path.join(plugin, 'bin/installa-chatgpt')));
   const fingerprint = sha256(ledger);
+  if (finder) destination = path.join(fs.realpathSync(destination), 'Chat MediFlow ' + fingerprint.slice(0, 12));
+  const guides = desktopChannels.map(({ label, recipient }) => {
+    const file = `Collega ${label}.command`;
+    delivery.set(file, Buffer.from(`#!/bin/sh
+cd -P "\${0%/*}" || exit 1
+exec "./codex/plugins/${name}/bin/${name}" abbina ${recipient.host}
+`));
+    return path.join(destination, file);
+  });
   delivery.set(DELIVERY_LEDGER, json({ schemaVersion: 1, name, version, revision, fingerprint,
     files: Object.fromEntries([...delivery].sort(([left], [right]) => left < right ? -1 : 1).map(([file, bytes]) => [file, sha256(bytes)])) }));
+  const result = { version, revision, fingerprint, guides, mcpb: path.join(destination, mcpb), codexMarketplace: path.join(destination, 'codex'),
+    launcher: path.join(destination, 'codex/plugins', name, 'server/launch.mjs') };
+  const executable = file => file.endsWith('/bin/' + name) || file.endsWith('.command');
+  if (finder && fs.existsSync(destination)) {
+    const stat = fs.lstatSync(destination);
+    const matches = !stat.isSymbolicLink() && stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o077)
+      && files(destination).every(file => path.basename(file) === '.DS_Store' || delivery.has(file))
+      && [...delivery].every(([file, bytes]) => {
+        const target = path.join(destination, file);
+        if (!fs.existsSync(target)) return false;
+        const entry = fs.lstatSync(target);
+        return entry.isFile() && entry.size === bytes.length && (!executable(file) || !!(entry.mode & 0o100))
+          && fs.readFileSync(target).equals(bytes);
+      });
+    if (!matches) throw new Error('Pacchetto modificato o incompleto. Nel Finder sposta «' + path.basename(destination) + '» fuori da ~/Library/Application Support e riprova.');
+    return result;
+  }
   fs.mkdirSync(destination, { mode: 0o700 });
   for (const [file, bytes] of delivery) {
     const target = path.join(destination, file);
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(target, bytes, { flag: 'wx', mode: file.endsWith('/bin/' + name) ? 0o755 : 0o644 });
+    fs.writeFileSync(target, bytes, { flag: 'wx', mode: executable(file) ? 0o755 : 0o644 });
   }
-  return { version, revision, fingerprint, mcpb: path.join(destination, mcpb), codexMarketplace: path.join(destination, 'codex'),
-    launcher: path.join(destination, 'codex/plugins', name, 'server/launch.mjs') };
+  return result;
 }
 
 export function verifyDesktopChatDelivery(location) {
@@ -92,7 +117,7 @@ export function verifyDesktopChatDelivery(location) {
   }
   const delivery = readJson(path.join(directory, DELIVERY_LEDGER));
   if (Object.keys(delivery).join() !== 'schemaVersion,name,version,revision,fingerprint,files' || delivery.schemaVersion !== 1 || delivery.name !== PACKAGE_NAME
-    || files(directory).join() !== [...Object.keys(delivery.files), DELIVERY_LEDGER].sort().join()) throw new Error('package_unavailable');
+    || files(directory).sort().join() !== [...Object.keys(delivery.files), DELIVERY_LEDGER].sort().join()) throw new Error('package_unavailable');
   for (const [file, digest] of Object.entries(delivery.files)) if (sha256(fs.readFileSync(path.join(directory, file))) !== digest) throw new Error('package_unavailable');
   const installed = verifyDesktopPackage(path.join(directory, 'codex/plugins', PACKAGE_NAME, 'server'));
   const archive = unzipSync(fs.readFileSync(path.join(directory, `${PACKAGE_NAME}-${delivery.version}.mcpb`)));

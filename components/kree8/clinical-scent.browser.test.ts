@@ -25,8 +25,11 @@ before(async () => {
         import { RepertoriArea } from './components/kree8/areas/repertori-area';
         import Services from './components/service-prescription-manager';
         import Prosthetics from './components/prosthetic-prescription-manager';
-        const views = { '/analytics': <Analytics />, '/repertori': <RepertoriArea isReview={false} />,
-            '/prestazioni': <Services patientId="synthetic" />, '/protesica': <Prosthetics patientId="synthetic" /> };
+        import { useServiceRegister, useProstheticRegister } from './lib/hooks/use-patient-registers';
+        const ServicePanel = () => <Services patientId="synthetic" register={useServiceRegister('synthetic')} />;
+        const ProstheticPanel = () => <Prosthetics patientId="synthetic" register={useProstheticRegister('synthetic')} />;
+        const views = { '/analytics': <Analytics />, '/repertori': <RepertoriArea />,
+            '/prestazioni': <ServicePanel />, '/protesica': <ProstheticPanel /> };
         async function render() {
             db.setKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
             await checkAuthHealthRequest();
@@ -126,10 +129,14 @@ test('Analisi mostra gli esiti e il limite del conteggio prima di aprire la prov
     await expect(eventCode).toBeHidden();
 });
 
-for (const [path, name] of [['/prestazioni', 'Nuova prestazione'], ['/protesica', 'Nuova voce protesica']]) {
+for (const [path, name, details] of [
+    ['/prestazioni', 'Nuova prestazione', 'Codifica, prenotazione, referto e note'],
+    ['/protesica', 'Nuova voce protesica', 'Misure, fornitore, collaudo e note'],
+]) {
     test(`${name} indica i tre riferimenti accettati`, async t => {
         const page = await open(t, path);
         await page.getByRole('button', { name, exact: true }).click();
+        await page.getByRole('button', { name: details, exact: true }).click();
         const field = page.getByPlaceholder('Nome del file, codice dell’allegato o riferimento della pratica');
         await field.fill('allegato-sintetico.pdf');
         assert.equal(await field.inputValue(), 'allegato-sintetico.pdf');

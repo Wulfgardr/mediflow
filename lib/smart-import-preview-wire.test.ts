@@ -32,6 +32,11 @@ test('serializes and parses detached frozen available, denied, and failed Smart 
     assert.throws(() => { (available as { status: string }).status = 'denied'; }, TypeError);
 });
 
+test('la proposta contiene solo campi presenti anche nel messaggio JSON', () => {
+    const root = Object.defineProperty({}, 'preview', { value: AVAILABLE, enumerable: false });
+    assert.equal(serializeSmartImportPreviewWireRoot(root), null);
+});
+
 test('does not retain mutable domain references in a preview wire snapshot', () => {
     const diagnosis: Record<string, unknown> = { ...PROPOSAL.diagnoses[0] }; const proposal = { ...PROPOSAL, diagnoses: [diagnosis] };
     const providerReceipt: Record<string, unknown> = { ...PROVIDER_RECEIPT }; const receipt = { ...RECEIPT, egressProfile: { ...RECEIPT.egressProfile }, providerReceipt };

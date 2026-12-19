@@ -17,12 +17,8 @@
 .providerLabel { font-size: 0.8125rem; line-height: 1.5; }
 .provider strong { font-size: 0.875rem; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
 .footer { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: auto; }
-.footer summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 0.875rem; font-weight: 600; }
-.footer summary::before { content: '+'; margin-right: 8px; }
-.footer details[open] summary::before { content: '−'; }
-.footer summary:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: 3px; border-radius: var(--lume-control-radius); }
 .footer a { max-width: 100%; white-space: normal; text-align: center; overflow-wrap: anywhere; }
-.header > div, .cardHeader > *, .footer, .footer details { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.header > div, .cardHeader > *, .footer { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .advancedSummary { display: flex; align-items: center; min-height: 44px; font-size: 0.9375rem; font-weight: 600; cursor: pointer; }
 .advancedSummary::before { content: '+'; margin-right: 12px; }
 details[open] > .advancedSummary::before { content: '−'; }

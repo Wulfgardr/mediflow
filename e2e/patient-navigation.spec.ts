@@ -7,8 +7,8 @@ import { secureLaunch } from './fixtures/secure-browser';
 import { currentPreset } from './fixtures/territorial-preset';
 
 const wideHrefs = ['#quadro', '#diario', '#terapie', '#documenti', '#parametri', '#follow-up'];
-const compactHrefs = ['#quadro', '#terapie', '#parametri', '#documenti'];
-const compactMenuHrefs = ['#attenzione', '#identita', '#clinica', '#amministrazione', '#prestazioni', '#protesica', '#scale', '#siss', '#timeline', '#diario', '#follow-up'];
+const compactHrefs = ['#quadro', '#diario', '#terapie', '#documenti'];
+const compactMenuHrefs = ['#attenzione', '#identita', '#clinica', '#amministrazione', '#parametri', '#prestazioni', '#protesica', '#scale', '#siss', '#timeline', '#diario', '#follow-up'];
 const navigation = (page: Page) => page.getByRole('navigation', { name: 'Sezioni della vista', exact: true });
 
 async function seed(page: Page, count: number) {
@@ -62,7 +62,7 @@ test('Azioni restituisce il fuoco dopo Report PDF e lo cede ai dialoghi', async 
     }
     await trigger.click();
     await menu.getByRole('menuitem', { name: 'Archivia', exact: true }).click();
-    await expect(page).toHaveURL(/\/edit$/);
+    await expect(page).toHaveURL(/\/edit#azioni$/);
     await page.getByRole('button', { name: 'Archivia', exact: true }).click();
     const archive = page.getByRole('dialog', { name: 'Archivia scheda', exact: true });
     await expect(archive).toBeVisible();
@@ -83,7 +83,7 @@ for (const [width, count] of [[1320, 0], [1320, 12], [390, 1], [1001, 1], [1000,
     const primary = nav.getByRole('link');
     await expect(primary).toHaveText(wide
         ? ['Riepilogo', 'Diario', `Terapie${suffix}`, `Documenti${suffix}`, `Parametri${suffix}`, 'Controlli']
-        : ['Riepilogo', `Terapie${suffix}`, `Parametri${suffix}`, `Documenti${suffix}`]);
+        : ['Riepilogo', 'Diario', `Terapie${suffix}`, `Documenti${suffix}`]);
     expect(await primary.evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual(primaryHrefs);
     const trigger = nav.getByRole('button', { name: 'Altro', exact: true });
     await trigger.click();

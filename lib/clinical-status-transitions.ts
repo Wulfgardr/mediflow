@@ -65,12 +65,13 @@ export function isCheckupTransitionAllowed(from: string, to: string): boolean {
     return CHECKUP_TRANSITIONS[from as CheckupStatus].includes(to as CheckupStatus);
 }
 
-export type TherapyStatus = 'active' | 'suspended' | 'completed';
+export type TherapyStatus = 'active' | 'unverified' | 'suspended' | 'completed';
 
 /* Mai da conclusa a sospesa: una terapia conclusa si riattiva. */
 export const THERAPY_TRANSITIONS: Readonly<Record<TherapyStatus, readonly TherapyStatus[]>> = {
     active: ['suspended', 'completed'],
-    suspended: ['active', 'completed'],
+    suspended: ['active', 'completed', 'unverified'],
+    unverified: ['active', 'suspended', 'completed'],
     completed: ['active'],
 };
 

@@ -118,3 +118,20 @@ test('treatment_reasoning: enabled salvato nega begin e preview senza trasporto'
     assert.equal(calls.length, before);
     assert.ok(calls.every(call => call.path.includes('/settings/')));
 });
+
+test('una preferenza di modello accetta solo la coppia ordinata di azioni e quattro funzioni valide senza coercizioni', () => {
+    const value = dto();
+    for (const presets of [['host_defaults,all_off'], [['host_defaults'], 'all_off'], ['all_off', 'host_defaults']]) {
+        assert.throws(() => parsePreferences({ ...value, presets }), /invalid/);
+    }
+    const [first, ...others] = value.functions;
+    assert.ok(first?.options[0] && others[0]);
+    for (const row of [{ ...first, id: ['patient_insight'] }, { ...first, options: [...first.options, first.options[0]] },
+        { ...first, id: others[0].id }, { ...first, enabled: 1 }, { ...first, model: 'extra' }]) {
+        assert.throws(() => parsePreferences({ ...value, functions: [row, ...others] }), /invalid/);
+    }
+    let getter = false;
+    const entry = Object.defineProperty({ ...first.options[0] }, 'provider', { enumerable: true, get() { getter = true; return 'ollama'; } });
+    assert.throws(() => parsePreferences({ ...value, functions: [{ ...first, options: [entry] }, ...others] }), /invalid/);
+    assert.equal(getter, false);
+});

@@ -388,6 +388,9 @@
       "service_prescription_items": 3,
       "service_prescriptions": 4
     },
+    "lib/sqlite-schema-open.ts": {
+      "therapies": 1
+    },
     "lib/sqlite-schema.ts": {
       "attachments": 1,
       "patients": 2,

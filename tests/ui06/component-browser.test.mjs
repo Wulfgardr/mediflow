@@ -237,22 +237,32 @@ test('disabled synthesis is truthful and does not read context or execute', asyn
 test('synthesis requires explicit context, leaves summary readable and disclosures keyboard-accessible', async t => {
     const page = await pageFor(t, '/synthesis'); const expect = harness.expect;
     await confirmSynthesis(page);
-    await expect(page.getByTestId('document-synthesis-fabric-result')).toBeVisible();
+    const result = page.getByTestId('document-synthesis-fabric-result');
+    await expect(result).toBeVisible();
     assert.deepEqual(await page.evaluate(() => [window.ui06.document.runs, window.ui06.document.runConfirmed, window.ui06.document.selectedAmbulatory]), [1, true, 'ui06-ambulatory']);
     await expect(page.getByText('Riepilogo interamente inventato UI06.', { exact: true })).toBeVisible();
+    const notice = result.getByText('Questa proposta non aggiunge né modifica informazioni nella cartella.', { exact: true });
+    await expect(notice).toBeVisible();
     const citations = page.getByRole('button', { name: /^Citazioni dal documento/ });
     const source = page.getByText('Passaggio interamente inventato UI06.', { exact: true });
     await expect(citations).toHaveAttribute('aria-expanded', 'false');
     await expect(source).toBeHidden(); await citations.focus(); await citations.press('Enter');
     await expect(citations).toHaveAttribute('aria-expanded', 'true');
     await expect(source).toBeVisible();
-    const verification = page.getByRole('button', { name: 'Dettagli di verifica', exact: true });
-    await expect(page.getByText('0 scritture · applicazione non consentita', { exact: true })).toBeHidden();
+    const verification = result.getByRole('button', { name: 'Dettagli di verifica', exact: true });
+    const unchanged = result.getByText('La proposta non è stata inserita in scheda.', { exact: true });
+    const limit = result.getByText('Le citazioni da sole non dimostrano come il modello sia arrivato alla sintesi.', { exact: true });
+    await expect(unchanged).toBeHidden();
+    await expect(limit).toBeHidden();
     await expect(verification).toHaveAttribute('aria-expanded', 'false');
     await verification.focus(); await verification.press('Space');
     await expect(verification).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByText('0 scritture · applicazione non consentita', { exact: true })).toBeVisible();
-    await expect(page.getByText('not_established', { exact: true })).toBeVisible();
+    await expect(unchanged).toBeVisible();
+    await expect(limit).toBeVisible();
+    await expect(result).not.toContainText('not_established');
+    await verification.press('Enter');
+    await expect(unchanged).toBeHidden();
+    await expect(notice).toBeVisible();
 });
 
 test('choosing the ambulatory keeps the model chosen for this proposal', async t => {

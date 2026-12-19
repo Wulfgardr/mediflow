@@ -6,7 +6,7 @@
 import Foundation
 
 public enum TherapyPlanDocument {
-    private static let statusOrder = ["active", "suspended", "completed"]
+    private static let statusOrder = ["active", "unverified", "suspended", "completed"]
 
     public static func plainText(
         patientName: String,
@@ -52,6 +52,7 @@ public enum TherapyPlanDocument {
     static func statusHeader(_ status: String) -> String {
         switch status {
         case "active": return "In corso"
+        case "unverified": return "Da verificare"
         case "suspended": return "Sospese"
         case "completed": return "Concluse"
         default: return status

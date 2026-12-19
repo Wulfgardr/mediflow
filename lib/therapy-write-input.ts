@@ -42,7 +42,7 @@ function allowedFields(surface: TherapySurface, operation: TherapyMutation): Set
     if (operation === 'delete') return DELETE_FIELDS;
     const fields = new Set(operation === 'create' ? CREATE_FIELDS : UPDATE_FIELDS);
     if (operation === 'create') {
-        if (surface === 'web') fields.add('patientId');
+        if (surface === 'web') { fields.add('patientId'); fields.add('reportedOn'); fields.add('reportSource'); }
         if (surface !== 'network') { fields.add('createdAt'); fields.add('updatedAt'); }
     } else {
         if (surface !== 'web') { fields.add('deletedAt'); fields.add('deletionReason'); }
@@ -58,8 +58,9 @@ export function validateTherapyInput(body: Record<string, unknown>, surface: The
     if (operation === 'delete') return null;
     for (const name of ['startDate', 'endDate', 'updatedAt', 'createdAt', 'deletedAt'] as const) {
         if (!hasOwn(body, name)) continue;
-        if (!dateValue(body[name], name === 'endDate' || name === 'deletedAt')) {
-            if (surface === 'web' && name !== 'updatedAt' && name !== 'createdAt') return invalid('Payload non valido');
+        if (surface === 'web' && (operation === 'create' || (operation === 'update' && body.status === 'unverified')) && name === 'startDate' && body[name] === null) continue;
+        if (!dateValue(body[name], ['endDate', 'deletedAt'].includes(name))) {
+            if (surface === 'web' && !['updatedAt', 'createdAt'].includes(name)) return invalid('Payload non valido');
             return invalid(`Invalid ${name}`);
         }
     }
@@ -78,7 +79,7 @@ export function safeTherapyExpectedVersion(value: unknown): number | null {
 export function parseTherapyDeleteInput(body: Record<string, unknown>, defaultReason: string) {
     const shape = validateTherapyInput(body, 'web', 'delete');
     if (shape) return shape;
-    if (hasOwn(body, 'deletedAt') && (body.deletedAt === null || body.deletedAt === '' || !dateValue(body.deletedAt))) {
+    if (hasOwn(body, 'deletedAt') && !dateValue(body.deletedAt)) {
         return invalid('Invalid deletedAt');
     }
     const deletionReason = hasOwn(body, 'deletionReason') ? body.deletionReason : defaultReason;

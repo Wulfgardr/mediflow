@@ -1,5 +1,6 @@
 'use client';
 import { TREATMENT_REASONING_UNAVAILABLE_LABEL, TREATMENT_REASONING_UNAVAILABLE_REASON } from '@/lib/ai-function-availability';
+import { executionQuotaMessage } from '@/lib/chatgpt-execution/quota-view';
 import { Disclosure } from '@/components/disclosure';
 import { ChoiceField } from '@/components/choice-field';
 import { isAiLaneEnabledValue } from '@/lib/ai-lane-kill-switch';
@@ -97,26 +98,26 @@ function OrdinaryFunctionControls({ client, view, needsReprepare = false, canRep
     const phase = view.state?.phase;
     return <fieldset aria-label="OpenAI per questa proposta" style={{ border: 0, padding: 0 }}>
         {view.loading && <p role="status">Verifica in corso…</p>}
-        {view.state?.quota && <p role="status">{view.state.quota.includedUsage === 'exhausted'
-            ? 'Quota inclusa esaurita; crediti potenzialmente disponibili.' : 'Quota inclusa osservata disponibile.'} Il singolo tentativo richiede il tuo gesto e resta soggetto alla verifica di OpenAI; non garantisce accesso o disponibilità.</p>}
+        {view.state?.quota && <p role="status">{executionQuotaMessage(view.state.quota)}</p>}
         {!view.state && !view.completed && !needsReprepare && <>
-            <p>Il contesto scelto viene minimizzato ed oscurato sull’home-base. OpenAI riceve il testo redatto solo dopo il consenso. Restano applicabili le condizioni e la conservazione del servizio ChatGPT; non è garantita conservazione zero.</p>
-            {view.settings && <label><input type="checkbox" disabled={view.loading} checked={view.settings.enabled} onChange={e => void client.remote.policy(e.target.checked)} /> Abilita OpenAI su questo home-base (disattivato per default)</label>}
+            <p>MediFlow seleziona il testo necessario e oscura i dati identificativi sul Mac. OpenAI riceve il testo solo con il tuo consenso e può conservarlo secondo le condizioni di ChatGPT.</p>
+            {view.settings && <label><input type="checkbox" disabled={view.loading} checked={view.settings.enabled} onChange={e => void client.remote.policy(e.target.checked)} /> Abilita OpenAI su questo Mac</label>}
             <button type="button" disabled={view.loading} onClick={() => void client.remote.read()}>Rileggi configurazione OpenAI</button>
-            {view.settings?.enabled && <p>Usa l’azione di proposta della funzione per preparare questo contesto. Nessun accesso o invio automatico.</p>}
+            {view.settings?.enabled && <p>Prepara la proposta per decidere se inviare il testo. L’accesso e l’invio richiedono la tua conferma.</p>}
         </>}
         {phase === 'needs_consent' && view.disclosure && <>
+            <p>Il testo è pronto. Dopo il consenso, accedi a ChatGPT e scegli il modello. Solo «Genera proposta» invia il testo a OpenAI. Il risultato resta da rivedere.</p>
             <Disclosure title="Dettagli">
-                <p>Contesto preparato ed oscurato: {view.disclosure.payloadBytes} byte.</p>
+                <p>Testo preparato con dati oscurati · {view.disclosure.payloadBytes} byte</p>
                 <p>Impronta del contesto</p><code style={{ overflowWrap: 'anywhere' }}>{view.disclosure.payloadSha256}</code>
             </Disclosure>
-            <button type="button" disabled={view.loading} onClick={() => void client.remote.action('consent')}>Consenti invio a OpenAI per questo contesto</button>
+            <button type="button" disabled={view.loading} onClick={() => void client.remote.action('consent')}>Consenti l’invio di questo testo a OpenAI</button>
         </>}
-        {phase === 'consented' && <button type="button" disabled={view.loading} onClick={() => void client.remote.action('login/start')}>Avvia accesso dedicato ChatGPT</button>}
+        {phase === 'consented' && <button type="button" disabled={view.loading} onClick={() => void client.remote.action('login/start')}>Avvia l’accesso a ChatGPT</button>}
         {phase === 'awaiting_login' && view.challenge && <>
             <p>Completa l’accesso sulla pagina ufficiale con il codice <strong>{view.challenge.userCode}</strong>.</p>
             <a href={view.challenge.verificationUrl} target="_blank" rel="noopener noreferrer">Apri accesso ufficiale</a>
-            <button type="button" disabled={view.loading} onClick={() => void client.remote.action('login/complete')}>Ho completato: verifica accesso</button>
+            <button type="button" disabled={view.loading} onClick={() => void client.remote.action('login/complete')}>Ho completato l’accesso, verifica</button>
         </>}
         {phase === 'connected' && <button type="button" disabled={view.loading} onClick={() => void client.remote.action('models')}>Leggi i modelli disponibili</button>}
         {phase === 'ready' && view.catalog && <>
@@ -126,11 +127,11 @@ function OrdinaryFunctionControls({ client, view, needsReprepare = false, canRep
             </ChoiceField>
             <button type="button" disabled={view.loading || !view.choice} onClick={() => void client.remote.action('generate')}>Genera proposta</button>
             <button type="button" disabled={view.loading || !view.choice} onClick={() => void client.remote.action('preference')}>Salva modello e ragionamento preferiti</button>
-            <p>La preferenza non conserva accesso, consenso o disponibilità del modello.</p>
+            <p>MediFlow ricorda solo il modello e il livello di ragionamento. Ogni nuova proposta richiede il tuo consenso e l’accesso.</p>
         </>}
         {(view.state || view.loading) && <button type="button" onClick={() => client.cancel()}>Annulla e chiudi preparazione</button>}
         {needsReprepare && <div>
-            <p>Riparti verificando la chiusura precedente e le impostazioni correnti. Contesto, consenso, accesso e modello saranno verificati di nuovo; nessun invio automatico.</p>
+            <p>Con «Nuova preparazione» MediFlow verifica che la richiesta precedente sia chiusa e rilegge le impostazioni. Nessun testo viene inviato.</p>
             <button type="button" disabled={!canReprepare} onClick={() => void client.reprepareRemote()}>Nuova preparazione</button>
         </div>}
         {view.error && <p role="alert">{view.error}</p>}

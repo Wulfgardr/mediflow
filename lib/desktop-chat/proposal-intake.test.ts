@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { clinicalDayInRome } from '../clinical-date';
 import { openAgentItemNode, sealAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
-import { PROPOSAL_OPERATIONS } from '../../packages/mcp/src/desktop-chat-proposal-tools';
+import { PROPOSAL_OPERATIONS } from '../../packages/aip/src/desktop-chat-channel';
 import type { AgentOperation } from '../agent-mandate-contract';
 import { readSqliteArchiveGeneration } from '../archive-generation';
 import { resolve } from '../security/web-auth-lifecycle-owner-adapter';
@@ -26,15 +27,15 @@ const database = openDbServer();
 const generation = readSqliteArchiveGeneration(database);
 const actor = 'synthetic-proposal-doctor', patientId = 'local-proposal-subject', otherPatientId = 'local-other-subject';
 const fiscalCode = 'RSSMRA80A01H501U';
-const day = Math.floor(Date.now() / 86_400_000);
+const day = Date.parse(clinicalDayInRome()) / 86_400_000;
 const isoDay = (offset = 0) => new Date((day + offset) * 86_400_000).toISOString().slice(0, 10);
 database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_master_key,salt) VALUES (?,?,?,?,?,?)')
     .run(actor, actor, 'admin', 'synthetic', 'synthetic', 'synthetic');
 for (const [id, code] of [[patientId, fiscalCode], [otherPatientId, 'VRDLGU85B02F205Y']]) {
     database.prepare('INSERT INTO patients(id,tax_code,first_name,last_name,address) VALUES (?,?,?,?,?)').run(id, code, 'PrivateGiven', 'PrivateFamily', 'PrivateAddress');
 }
-database.prepare("INSERT INTO observations(id,patient_id,code_system,code,display,unit_system,unit_code,value,observed_at,notes) VALUES ('pressure',?,'LOINC','8480-6','PrivateLabel','UCUM','mm[Hg]','125',unixepoch(),'PrivateNote')").run(patientId);
-database.prepare("INSERT INTO therapies(id,patient_id,drug_name,atc,dosage,status,start_date) VALUES ('rx',?,'PrivateDrug','A10BA02','500 mg','active',unixepoch())").run(patientId);
+database.prepare("INSERT INTO observations(id,patient_id,code_system,code,display,unit_system,unit_code,value,observed_at,notes) VALUES ('pressure',?,'LOINC','8480-6','PrivateLabel','UCUM','mm[Hg]','125',?,'PrivateNote')").run(patientId, day * 86400 - 43200);
+database.prepare("INSERT INTO therapies(id,patient_id,drug_name,atc,dosage,status,start_date) VALUES ('rx',?,'PrivateDrug','A10BA02','500 mg','active',?)").run(patientId, day * 86400 - 1800);
 database.prepare("INSERT INTO checkups(id,patient_id,date,title,status) VALUES ('existing',?,unixepoch(),'PrivateTitle','pending')").run(patientId);
 test.after(() => { dbServer.$client.close(); rmSync(root, { force: true, recursive: true }); });
 
@@ -125,7 +126,7 @@ test('one deposit seals a note and three typed proposals with their origin, chan
     for (const item of items.slice(1)) assert.equal(desktopProposalItem.safeParse(item).success, true);
     assert.deepEqual(items[1].values, { drugName: 'LocalDrugName', atc: 'A10BA02', dosage: '0.5 g', status: 'active', startDate: isoDay() });
     assert.equal(items[1].origin.basis, 'chart');
-    assert.deepEqual(items[1].origin.evidence, ['ATC A10BA02, in corso, 500 mg · ' + isoDay(), 'Pressione arteriosa sistolica, 125 mm[Hg] · ' + isoDay()]);
+    assert.deepEqual(items[1].origin.evidence, ['ATC A10BA02, in corso, 500 mg · ' + isoDay(), 'Pressione arteriosa sistolica, 125 mmHg · ' + isoDay(-1)]);
     assert.deepEqual([items[2].values, items[2].origin.basis, items[2].origin.evidence], [{ title: 'Controllo', date: isoDay(30) }, 'model', []]);
     assert.deepEqual([items[3].values, items[3].origin.basis], [{ description: 'LocalDiagnosisName', code: 'BA00', system: 'ICD-11', date: isoDay() }, 'model']);
     const audit = database.prepare("SELECT event_type AS type,redacted_metadata AS metadata FROM audit_events WHERE subject_ref=? AND source_surface='agent' ORDER BY rowid")

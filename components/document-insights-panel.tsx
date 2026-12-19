@@ -1,5 +1,7 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
+
 import { Disclosure, DisclosureControl } from '@/components/disclosure';
 import styles from './clinical-register.module.css';
 import { useState } from 'react';
@@ -144,7 +146,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
                                         <span className={disclosure.hint}>{documentClassLabel(insight.routedClass.classification)}</span>
                                     )}
                                     {insight.routedClass?.synthesis?.kind === 'deterministic' && (
-                                        <span className={disclosure.hint} title={insight.routedClass.synthesis.rationale}>Sintesi senza modello</span>
+                                        <span className={disclosure.hint} {...tooltipProps(insight.routedClass.synthesis.rationale)}>Sintesi senza modello</span>
                                     )}
                                 </span>
                             </span>

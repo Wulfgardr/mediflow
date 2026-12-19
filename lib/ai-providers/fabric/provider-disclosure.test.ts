@@ -34,6 +34,7 @@ test('separa dichiarazione provider e stato effettivo senza inventare osservazio
         () => { ollamaReads += 1; return lifecycle('ollama', 'available_unqualified'); },
     ));
 
+    assert.equal(ollamaReads, 1);
     assert.equal(snapshot.schemaVersion, 'mediflow.ai.provider-disclosure.v1');
     assert.deepEqual(snapshot.providers.map(({ id }) => id), [
         'ollama',
@@ -64,6 +65,27 @@ test('separa dichiarazione provider e stato effettivo senza inventare osservazio
     });
 });
 
+function localProvider(read: () => unknown) {
+    const row = buildProviderDisclosureSnapshot(sources(read)).providers[0];
+    assert.ok(row);
+    assert.equal(row.id, 'ollama');
+    return row;
+}
+
+test('la lettura dello stato locale rifiuta i getter senza eseguirli', () => {
+    let reads = 0;
+    for (const key of ['status', 'record', 'lifecycle', 'reason']) {
+        const available = lifecycle('ollama', 'available_unqualified');
+        const value = key === 'reason' ? { status: 'denied', reason: 'missing' } : available;
+        const target = key === 'lifecycle' ? available.record : value;
+        const original = Object.getOwnPropertyDescriptor(target, key)?.value;
+        Object.defineProperty(target, key, { enumerable: true, get() { reads++; return original; } });
+        const row = localProvider(() => value);
+        assert.equal(row.effective.lifecycle, 'invalid', key);
+        assert.equal(reads, 0, key);
+    }
+});
+
 test('missing, corrupt, unavailable, degraded, revoked e malformed falliscono chiusi', () => {
     const cases: ReadonlyArray<readonly [string, () => unknown, string]> = [
         ['missing', () => ({ status: 'denied', reason: 'missing' }), 'missing'],
@@ -85,7 +107,7 @@ test('missing, corrupt, unavailable, degraded, revoked e malformed falliscono ch
     ];
 
     for (const [name, read, expectedLifecycle] of cases) {
-        const provider = buildProviderDisclosureSnapshot(sources(read)).providers[0];
+        const provider = localProvider(read);
         assert.equal(provider.effective.lifecycle, expectedLifecycle, name);
         assert.equal(provider.effective.runtimeObservation, 'not_observed', name);
         assert.equal(provider.effective.executionDisposition, 'denied_by_contract', name);
@@ -98,7 +120,8 @@ test('missing, corrupt, unavailable, degraded, revoked e malformed falliscono ch
 });
 
 test('OpenAI e Anthropic restano righe informative senza accesso o esecuzione', () => {
-    const cloud = buildProviderDisclosureSnapshot(sources()).providers.slice(2);
+    const cloud = buildProviderDisclosureSnapshot(sources()).providers.slice(1);
+    assert.deepEqual(cloud.map(row => row.id), ['openai', 'anthropic']);
     for (const provider of cloud) {
         assert.deepEqual(provider.declared, {
             lifecycle: 'informational_only',

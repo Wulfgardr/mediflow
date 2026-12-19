@@ -1365,3 +1365,24 @@ Il modello assume lo stesso paziente, operatore ed archivio. I valori del conten
 `updateTherapyOperationInTransaction` rifiuta, prima di leggere la riga, la sostituzione di un campo cifrato classificato senza l’impronta dell’involucro letto (`lib/locked-field-read-proof.ts`). È un diniego prima del commit già previsto dal modello. La PUT Web delle terapie normalizza con `normalizeTherapyUpdateInput`, la stessa funzione della v1 e della rete: con gli input già ammessi da `therapyUpdateSchema` produce gli stessi valori e gli stessi errori 400; la PUT Web conserva la compatibilità di `startDate: 0` (epoca), come prima. `lib/db.ts` e `lib/security/client-auth-api.ts` registrano e inviano le impronte. Stati, transizioni, CAS, audit e ricevute non cambiano.
 
 Il registro delle impronte tiene una sola impronta per campo e record e si svuota quando la chiave viene tolta, al blocco e al logout: il client manda solo prove di ciò che ha letto nella sessione in corso. Il modello resta invariato.
+
+## Data di inizio nella creazione Web (WUL-896)
+
+La POST Web ordinaria accetta una data di inizio futura. Il Dossier la rifiuta al momento della conferma. La POST Web rifiuta con HTTP 400 le richieste con intestazioni `X-Dossier-*` prima di generare l’ID e chiamare `createTherapyOperation`. Il test in `lib/therapy-required-audit.test.ts` confronta l’archivio sintetico prima e dopo il rifiuto. Il controllo precede la transazione e lascia invariati i comandi di stato, la creazione da dispositivo abbinato e le regole per i reinvii e per l’audit.
+
+Con `dossierReview: true` la POST Web restituisce un identificativo firmato senza scrivere in cartella. La firma lega una componente casuale a paziente, farmaco, principio attivo, posologia, stato e date. Quando il Dossier applica la terapia, la POST verifica la firma prima della transazione. Dopo il riavvio del processo la chiave cambia e una conferma ancora da applicare va ripetuta. Il test in `lib/therapy-required-audit.test.ts` verifica il rifiuto di una proposta alterata a parità di identificativo, l’assenza di effetti su terapia e audit e la creazione con i valori confermati.
+
+Due conferme Dossier possono avere firme diverse per la stessa terapia. Nella transazione IMMEDIATE di creazione, prima di inserire la riga e l’audit, la POST firmata verifica le terapie non eliminate del paziente. A parità di farmaco o principio attivo, posologia e giorno di inizio restituisce 409 anche se la terapia è sospesa. Il controllo riguarda solo la creazione da Dossier. I comandi di cambio stato e i reinvii dei dispositivi abbinati conservano le transizioni già modellate.
+
+## Riconciliazione dal Dossier (WUL-847)
+
+La POST di creazione accetta una fonte per una terapia da verificare senza
+data di inizio. Il controllo precede inserimento e audit nella stessa
+transazione. In `lib/db.ts` l’aggiunta tiene conto della chiusura della
+sessione e distingue un conflitto sulla fonte. La tabella delle entità
+soggette a controllo di versione conserva le terapie. La PUT di cambio stato,
+le transizioni, il controllo di versione sul server e le ricevute restano
+invariati. Le prove su creazione e fonte sono in
+[`lib/therapy-required-audit.test.ts`](../../../lib/therapy-required-audit.test.ts)
+e [`e2e/operatore-locale.spec.ts`](../../../e2e/operatore-locale.spec.ts).
+Il modello riguarda i cambi di stato successivi alla creazione.

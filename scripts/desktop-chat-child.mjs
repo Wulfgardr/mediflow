@@ -1,7 +1,7 @@
 import { Transform } from 'node:stream';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { parseStrictJson } from '../lib/bounded-request-body.ts';
-import { createDesktopChatMcpServer, unavailable } from '../packages/mcp/src/desktop-chat-server.ts';
+import { createDesktopChatMcpServer, desktopFailure, unavailable } from '../packages/mcp/src/desktop-chat-server.ts';
 import { desktopIpcRequest } from '../packages/mcp/src/desktop-chat-ipc.ts';
 import { CARD_META, CARD_MIME_TYPE, CARD_URI, readDesktopCard } from '../plugins/mediflow-desktop/src/card-resource.mjs';
 
@@ -31,7 +31,7 @@ const send = transport.send.bind(transport);
 transport.send = frame => {
     if ('error' in frame) return send({ jsonrpc: '2.0', id: frame.id, error: { code: frame.error.code, message: unavailable } });
     if (frame.result?.isError) return send({ jsonrpc: '2.0', id: frame.id,
-        result: { isError: true, content: [{ type: 'text', text: unavailable }] } });
+        result: desktopFailure() });
     return send(frame);
 };
 const handle = serveStdio(async () => {

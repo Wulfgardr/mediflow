@@ -55,7 +55,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
 const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('../lib/db-server.ts');
 const archiveGeneration = bindSyntheticArchiveSessions('synthetic-web', 'synthetic-local', 'synthetic-native');
 openDbServer();
-const { ambulatories, patients, patientsToAmbulatories, therapies } = load('./schema.ts') as typeof import('../lib/schema.ts');
+const { ambulatories, patients, patientsToAmbulatories, therapies, attachments, entries } = load('./schema.ts') as typeof import('../lib/schema.ts');
 const { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } = load('./network-patient-authority-test-fixture.ts') as typeof import('./network-patient-authority-test-fixture');
 const networkCookies = { cookies: new Map<string, string>() };
 const cleanupCookies = installNetworkPatientCookieFixture(dataDir, networkCookies);
@@ -770,4 +770,245 @@ test('the therapy writer enforces every status pair and clears a completed date 
             }
         }
     }
+});
+
+test('ordinary web therapy creation accepts a scheduled start', async () => {
+    const result = await capture('future-start', 'web', 'POST', { change: body => ({ ...body, startDate: '2099-09-01T00:00:00.000Z' }) });
+    assert.equal(result.status, 201);
+});
+
+test('direct Web creation refuses Dossier proposals without writing', async () => {
+    for (const source of [{}, { startDateSource: 'proposed' }]) {
+        const result = await capture('proposal-' + Object.keys(source).length, 'web', 'POST', { change: body => ({
+            ...body, ...source, proposedStartDate: '2026-09-01', startDate: '2026-09-01T00:00:00.000Z',
+        }) });
+        assert.equal(result.status, 400);
+        assert.deepEqual(result.after, result.before);
+    }
+});
+
+for (const header of ['X-Dossier-Starts', 'X-Dossier-Page-Partition']) {
+    test(`direct Web creation rejects ${header} alone`, async () => {
+        const result = await capture('legacy-' + header, 'web', 'POST', {
+            headers: { [header]: JSON.stringify([[0, 13, '2026-09-01']]) },
+            change: body => ({ ...body, drugName: 'Ramipril', dosage: '5 mg', startDate: '2026-09-01T00:00:00.000Z' }),
+        });
+        assert.equal(result.status, 400);
+        assert.deepEqual(result.after, result.before);
+    });
+}
+
+test('Dossier confirmation cannot authorize a different therapy at the Web write boundary', async () => {
+    const ids = seed('bound-review', false);
+    const before = readBack(ids.patientId, ids.therapyId);
+    const body = { patientId: ids.patientId, drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg', startDate: '2026-08-15T00:00:00.000Z' };
+    const review = await webCreate.POST(request('POST', { ...body, dossierReview: true }, 'web'));
+    assert.equal(review.status, 200);
+    const { id } = await review.json();
+    assert.match(id, /^dossier-/);
+    for (const unsigned of [{}, { id: 'dossier-123' }, { id: 'client-123' }]) {
+        const denied = await webCreate.POST(request('POST', { ...body, ...unsigned, dossierReview: 'commit' }, 'web'));
+        assert.equal(denied.status, 400);
+    }
+    for (const changed of [{ drugName: 'Bisoprololo' }, { activePrinciple: 'bisoprololo' }, { dosage: '10 mg' }, { startDate: '2026-09-01' }]) {
+        const denied = await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit', ...changed }, 'web'));
+        assert.equal(denied.status, 400);
+    }
+    assert.deepEqual(readBack(ids.patientId, ids.therapyId), before);
+    assert.equal((await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit' }, 'web'))).status, 201);
+});
+
+for (const scenario of ['concurrent', 'manual', 'suspended', 'ordinary']) {
+    test(`Dossier therapy admission at commit: ${scenario}`, async () => {
+        const { patientId, therapyId } = seed(scenario, false);
+        const body = { patientId, drugName: 'Ramipril', activePrinciple: 'ramipril', dosage: '5 mg', startDate: '2026-08-15' };
+        const post = (fields = {}) => webCreate.POST(request('POST', { ...body, ...fields }, 'web'));
+        const confirm = async () => {
+            const review = await post({ dossierReview: true });
+            assert.equal(review.status, 200);
+            const { id } = await review.json();
+            assert.match(id, /^dossier-/);
+            return id;
+        };
+        if (scenario === 'ordinary') {
+            assert.equal((await post()).status, 201);
+            assert.equal((await post({ id: 'dossier-123' })).status, 201);
+            assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 2);
+            return;
+        }
+        if (scenario === 'suspended') assert.equal((await post({ status: 'suspended' })).status, 201);
+        const id = await confirm();
+        if (scenario === 'concurrent') {
+            const second = await confirm();
+            assert.notEqual(id, second);
+            const results = await Promise.all([post({ id, dossierReview: 'commit' }), post({ id: second, dossierReview: 'commit' })]);
+            assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
+        } else {
+            if (scenario === 'manual') assert.equal((await post({ drugName: 'Marca', activePrinciple: 'RAMIPRIL', dosage: '5mg' })).status, 201);
+            const before = readBack(patientId, id);
+            assert.equal((await post({ id, dossierReview: 'commit' })).status, 409);
+            assert.deepEqual(readBack(patientId, id), before);
+        }
+        const after = readBack(patientId, id);
+        assert.equal(after.allPatientTherapies.length, 1);
+        assert.equal(after.audit.length, 1);
+    });
+}
+
+test('Dossier admits a different dosage, start day or drug for the same patient', async () => {
+    const { patientId, therapyId } = seed('distinct', false);
+    const original = { patientId, drugName: 'Ramipril', dosage: '5 mg', startDate: '2026-08-15' };
+    for (const change of [{}, { dosage: '10 mg' }, { startDate: '2026-08-16' }, { drugName: 'Bisoprololo' }]) {
+        const body = { ...original, ...change };
+        const review = await webCreate.POST(request('POST', { ...body, dossierReview: true }, 'web'));
+        assert.equal(review.status, 200);
+        const { id } = await review.json();
+        assert.equal((await webCreate.POST(request('POST', { ...body, id, dossierReview: 'commit' }, 'web'))).status, 201);
+    }
+    assert.equal(readBack(patientId, therapyId).allPatientTherapies.length, 4);
+});
+test('reported therapy stays active without start until explicitly dated', async () => {
+    const ids = seed('unknown-start', false);
+    const body = { ...validBody('web', 'POST', ids), startDate: null };
+    assert.equal((await invoke('web', 'POST', ids, body)).status, 400);
+    const reported = { ...body, reportSource: 'patient', reportedOn: '2026-03-01' };
+    for (const changes of [{ status: 'completed' }, { endDate: '2026-03-02' }, { reportedOn: '2026-02-29' }, { reportedOn: '2999-01-01' }, { reportSource: 'unknown' }]) {
+        assert.equal((await invoke('web', 'POST', ids, { ...reported, ...changes })).status, 400);
+    }
+    assert.equal((await invoke('web', 'POST', ids, reported)).status, 201);
+    const read = () => {
+        const row = readBack(ids.patientId, ids.therapyId).therapy;
+        assert.ok(row && typeof row === 'object');
+        return Object.fromEntries(Object.entries(row));
+    };
+    assert.equal(read().status, 'active');
+    assert.equal(read().start_date, null);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 1, status: 'suspended' })).status, 200);
+    assert.equal(read().start_date, null);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 2, startDate: '2026-03-02' })).status, 400);
+    assert.equal(read().start_date, null);
+    assert.equal((await invoke('web', 'PUT', ids, { version: 2, startDate: '2025-12-01' })).status, 200);
+    assert.equal(read().start_date, Date.parse('2025-12-01') / 1000);
+    assert.equal(read().reported_on, '2026-03-01');
+    assert.equal(read().report_source, 'patient');
+    assert.equal(readBack(ids.patientId, ids.therapyId).allPatientTherapies.length, 1);
+    assert.equal(readBack(ids.patientId, ids.therapyId).audit.length, 3);
+});
+
+test('Dossier binds an unknown start to the evidence and rejects a second signed submission', async () => {
+    const ids = seed('reported-dossier', false);
+    const body = { patientId: ids.patientId, drugName: 'Ramipril', dosage: '5 mg', startDate: null, reportedOn: '2026-03-01', reportSource: 'document' };
+    const post = (fields: Record<string, unknown>) => webCreate.POST(request('POST', { ...body, ...fields }, 'web'));
+    const first = await post({ dossierReview: true });
+    assert.equal(first.status, 200);
+    const { id } = await first.json();
+    const second = await (await post({ dossierReview: true })).json();
+    const commit = { id, dossierReview: 'commit' };
+    for (const change of [{ reportedOn: '2026-03-02' }, { reportSource: 'patient' }, { dosage: '10 mg' }, { startDate: '2026-02-01' }]) {
+        assert.equal((await post({ ...commit, ...change })).status, 400);
+    }
+    assert.equal((await post(commit)).status, 201);
+    assert.equal((await post({ ...commit, id: second.id })).status, 409);
+    assert.equal(readBack(ids.patientId, ids.therapyId).allPatientTherapies.length, 1);
+});
+
+test('la riconciliazione in sospeso non equivale a una sospensione terapeutica', async () => {
+    for (const dosage of ['Sospesa in attesa di verifica', 'Sospeso per riconciliazione', 'Sospesa in attesa di verificare lo schema']) {
+        await assert.rejects(clientDb.therapies.prepareWritePayload({ status: 'suspended', dosage }), /Assunzione incerta/);
+    }
+});
+
+test('rettifica web di una sospensione impropria senza duplicare la terapia o inventare date', async () => {
+    const ids = seed('web-reconciliation', false);
+    const original = { ...validBody('web', 'POST', ids), status: 'suspended' };
+    assert.equal((await invoke('web', 'POST', ids, original)).status, 201);
+    const change = { version: 1, status: 'unverified', startDate: null, dosage: 'ENC:synthetic:review', updatedAt: new Date().toISOString() };
+    assert.equal((await invoke('web', 'PUT', ids, change)).status, 200);
+    assert.equal((await invoke('web', 'PUT', ids, change)).status, 409);
+    const after = readBack(ids.patientId, ids.therapyId);
+    assert.equal(after.allPatientTherapies.length, 1);
+    assert.equal(after.audit.length, 2);
+    assert.ok(after.therapy && typeof after.therapy === 'object');
+    const saved = Object.fromEntries(Object.entries(after.therapy));
+    assert.equal(saved.status, 'unverified');
+    assert.equal(saved.dosage, change.dosage);
+    assert.equal(saved.motivation, 'ENC:synthetic:motivation');
+    for (const key of ['start_date', 'end_date', 'reported_on', 'report_source']) assert.equal(saved[key], null);
+});
+
+function reconciliationFixture() {
+    const ids = seed('reconciliation', false);
+    const { patientId } = ids;
+    const attachmentId = nextId('document');
+    const currentness = { sourceRef: createHash('sha256').update(attachmentId).digest('hex'), revision: 4, freshnessEpoch: 7 };
+    const entry = { id: nextId('entry'), version: 2 };
+    dbServer.insert(attachments).values({ id: attachmentId, patientId, name: 'fixture.pdf', type: 'application/pdf', size: 1,
+        path: '', documentSourceRef: currentness.sourceRef, documentRevision: 4, documentFreshnessEpoch: 7 }).run();
+    dbServer.insert(entries).values({ ...entry, patientId, type: 'note', date: new Date(), content: 'Synthetic' }).run();
+    const proof = { ambulatoryId: state.scopeAmbulatoryId, patientVersion: 1, attachmentId, currentness, entry };
+    return { ...ids, proof };
+}
+
+test('Reconciliation rejects a changed patient, document, diary entry or therapy collection before insert and audit', async () => {
+    const { patientId, therapyId, proof } = reconciliationFixture();
+    const reconciliation = { ...proof, therapies: [] };
+    const body = { id: therapyId, patientId, drugName: 'Synthetic A', dosage: 'Synthetic dose', startDate: null, status: 'unverified', reconciliation };
+    const post = (data: unknown) => webCreate.POST(request('POST', data, 'web'));
+    const before = readBack(patientId, therapyId);
+    const { entry, currentness } = proof;
+    for (const diff of [{ patientVersion: 2 }, { ambulatoryId: 'c05-therapy-other' }, { entry: { ...entry, version: 1 } },
+        { currentness: { ...currentness, revision: 3 } }, { currentness: { ...currentness, freshnessEpoch: 6 } },
+        { currentness: { ...currentness, sourceRef: '0'.repeat(64) } }, { attachmentId: nextId('unrelated') },
+        { entry: undefined }, { therapies: undefined }, { therapies: [{ id: nextId('absent'), version: 1 }] }]) {
+        assert.equal((await post({ ...body, reconciliation: { ...reconciliation, ...diff } })).status, 409, JSON.stringify(diff));
+        assert.deepEqual(readBack(patientId, therapyId), before);
+    }
+    assert.equal((await post({ ...body, status: 'active', startDate: '2025-01-01' })).status, 400);
+    assert.equal((await post({ ...body, dossierReview: true })).status, 400);
+    assert.deepEqual(readBack(patientId, therapyId), before);
+    const id = nextId('concurrent');
+    assert.equal((await post({ ...body, id, reconciliation: undefined, status: 'active', startDate: '2025-01-02' })).status, 201);
+    const current = readBack(patientId, therapyId);
+    for (const expected of [[], [{ id, version: 2 }], [{ id: nextId('other'), version: 1 }]]) {
+        assert.equal((await post({ ...body, reconciliation: { ...proof, therapies: expected } })).status, 409);
+        assert.deepEqual(readBack(patientId, therapyId), current);
+    }
+    const updated = { ...body, drugName: 'Synthetic B', reconciliation: { ...proof, therapies: [{ id, version: 1 }] } };
+    assert.equal((await post(updated)).status, 201);
+    const saved = readBack(patientId, therapyId);
+    assert.equal(saved.audit.length, 2);
+    assert.deepEqual(sql.prepare('SELECT source_entry_id, status FROM therapies WHERE id=?').get(therapyId), { source_entry_id: entry.id, status: 'unverified' });
+    assert.equal((await post(updated)).status, 409);
+    assert.deepEqual(readBack(patientId, therapyId), saved);
+});
+
+test('Reconciliation refuses stale evidence on the real profile route without changing the profile or its audit', async () => {
+    const { patientId, therapyId, proof } = reconciliationFixture();
+    const route = await import('../app/api/patients/[id]/route.ts');
+    const put = (reconciliation: unknown) => route.PUT(request('PUT', { version: 1, phone: 'ENC:synthetic:phone', reconciliation }, 'web'),
+        { params: Promise.resolve({ id: patientId }) });
+    const read = () => [readBack(patientId, therapyId), sql.prepare('SELECT * FROM audit_events WHERE subject_ref=?').all(patientId)];
+    const before = read();
+    const other = reconciliationFixture();
+    for (const stale of [{ ...proof, entry: { ...proof.entry, version: 3 } }, { ...proof, currentness: { ...proof.currentness, revision: 3 } },
+        { ...proof, entry: other.proof.entry }, other.proof, null]) {
+        assert.equal((await put(stale)).status, 409);
+        assert.deepEqual(read(), before);
+    }
+    assert.equal((await put(proof)).status, 200);
+    assert.deepEqual(sql.prepare('SELECT version, phone FROM patients WHERE id=?').get(patientId), { version: 2, phone: 'ENC:synthetic:phone' });
+    assert.equal(sql.prepare('SELECT * FROM audit_events WHERE subject_ref=?').all(patientId).length, 1);
+});
+
+test('retiring the session while encrypting the therapy prevents the POST', async t => {
+    clientDb.setKey(await generateMasterKey());
+    t.after(() => clientDb.setKey(null));
+    const signal = clientDb.getSessionReadSignal();
+    const dispatch = t.mock.method(globalThis, 'fetch', async () => Response.json({ id: 'unexpected' }));
+    const pending = clientDb.therapies.add({ id: 'held', patientId: 'synthetic', drugName: 'A', dosage: '5 mg',
+        status: 'unverified', startDate: null, createdAt: new Date() }, { signal });
+    clientDb.setKey(null);
+    assert.equal(signal.aborted, true);
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.equal(dispatch.mock.callCount(), 0);
 });
