@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const patientAllergySchema = z.object({
+    id: z.string().min(1).max(256).optional(),
     substance: z.string().trim().min(1, 'Indica la sostanza.').max(200, 'Usa al massimo 200 caratteri.'),
     reaction: z.string().max(500, 'Usa al massimo 500 caratteri.').optional(),
     severity: z.enum(['mild', 'moderate', 'severe']).optional(),

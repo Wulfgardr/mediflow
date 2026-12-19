@@ -265,3 +265,12 @@ test('Le fonti richiedono paziente, tipo, ID e conservazione corrente. Nessuna a
     assert.ok(row?.sources.some(s => s.kind === 'record' && s.assessmentLabel === 'Valutazione per atti · FSE'));
     assert.ok(!JSON.stringify(summary).includes(portal.riferimento));
 });
+
+test('La fonte della prescrizione distingue le righe dello stesso paziente', () => {
+    const line = { id: 'r1', patientId: P, prescriptionId: 'prestazione-1', ordinal: 1, status: 'booked' as const,
+        serviceName: 'Sintetica', matchStatus: 'manual' as const, version: 1, createdAt: day(15) };
+    const summary = projectPatientSummary(baseInput({ servicePrescriptionItems: [line, { ...line, id: 'r2', patientId: 'altro' },
+        { ...line, id: 'r3', prescriptionId: 'altra' }] }));
+    assert.deepEqual(summarySection(summary, 'in_sospeso').rows.find(row => row.kind === 'service_awaiting_report')?.sources[0],
+        { kind: 'record', table: 'service_prescriptions', id: 'prestazione-1', itemIds: ['r1'] });
+});

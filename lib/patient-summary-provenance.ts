@@ -12,7 +12,7 @@ export type SummaryRecordTable =
     | 'patients' | 'entries' | 'therapies' | 'observations' | 'checkups' | 'service_prescriptions' | 'prosthetic_prescriptions' | 'attachments';
 
 export type SummaryPatientField = 'allergies' | 'diagnoses' | 'exemptions';
-export type SummaryRecordSource = Readonly<{ kind: 'record'; table: SummaryRecordTable; id: string; field?: SummaryPatientField; assessmentLabel?: string }>;
+export type SummaryRecordSource = Readonly<{ kind: 'record'; table: SummaryRecordTable; id: string; field?: SummaryPatientField; itemIds?: readonly string[]; assessmentLabel?: string }>;
 export type SummaryCollectionSource = Readonly<{ kind: 'collection'; table: SummaryRecordTable; patientId: string }>;
 export type SummaryDocumentSource = Readonly<{ kind: 'document'; attachmentId: string; name: string; page: number | null; step: string | null }>;
 export type SummarySource = SummaryRecordSource | SummaryCollectionSource | SummaryDocumentSource;
