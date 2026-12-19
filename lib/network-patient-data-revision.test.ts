@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -100,7 +101,22 @@ test('the revision view returns only an opaque private fingerprint and leaves th
 
     const list = await networkGet('/api/v1/network/patients');
     assert.equal(list.status, 200);
-    assert.deepEqual((await list.json()).map((patient: { id: string }) => patient.id).sort(), ['in-1', 'in-2']);
+    const summaries = await list.json();
+    assert.deepEqual(summaries.map((patient: { id: string }) => patient.id).sort(), ['in-1', 'in-2']);
+    const loadPackage = createRequire(import.meta.url);
+    const spec = loadPackage('js-yaml').load(readFileSync(new URL('../docs/openapi/mediflow-v1.yaml', import.meta.url), 'utf8'));
+    const operation = spec.paths['/api/v1/network/patients'].get;
+    const Ajv = loadPackage('ajv');
+    const validate = new Ajv({ logger: false }).compile({
+        ...operation.responses[200].content['application/json'].schema, components: spec.components,
+    });
+    assert.equal(validate(summaries), true, JSON.stringify(validate.errors));
+    assert.equal(validate(body), true, JSON.stringify(validate.errors));
+    assert.equal(validate({ ...body, patients: summaries }), false);
+    assert.equal(validate({ dataRevision: 'invalid' }), false);
+    assert.deepEqual(operation.parameters.find((p: { name: string }) => p.name === 'view')?.schema.enum, ['revision']);
+    assert.equal(operation.parameters.find((p: { name: string }) => p.name === 'patientId')?.schema.maxLength, 160);
+    assert.ok(operation.responses[400]);
 });
 
 test('the list fingerprint follows membership, demographics, archive, deletion and restore in scope', async () => {
