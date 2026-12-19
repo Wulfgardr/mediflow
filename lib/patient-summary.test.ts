@@ -228,3 +228,9 @@ test('il contesto numera le righe, lega le voci ricavate al documento e conserva
     assert.match(context.text, /## Da sapere subito\n\[1\] Allergia: Sostanza A · Orticaria\n {4}fonte: scheda paziente \(allergie\): paziente-sintetico/);
     assert.match(context.text, new RegExp(`\\[${children[0].number}\\] \\(da \\[${document.number}\\]\\) Farmaco: Farmaco dal documento`));
 });
+
+test('I riferimenti espliciti ignorano elementi illeggibili senza scartare quelli validi', async () => {
+    const { readDocumentRefs } = await import('./patient-summary-provenance.ts');
+    for (const raw of [null, undefined, '', '{', '{}', 'null']) assert.deepEqual(readDocumentRefs(raw), []);
+    assert.deepEqual(readDocumentRefs('[null,1,{},{"attachmentId":1},{"attachmentId":"a"},{"attachmentId":"a"}]'), ['a', 'a']);
+});

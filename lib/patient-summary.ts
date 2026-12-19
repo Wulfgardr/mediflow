@@ -144,12 +144,7 @@ function observationValue(observation: Observation): { text: string; flag?: 'alt
 }
 
 function bySeries(observations: readonly Observation[]): Map<string, Observation[]> {
-    const series = new Map<string, Observation[]>();
-    for (const observation of observations) {
-        if (!recordDate(observation.observedAt)) continue;
-        const key = observationSeriesKey(observation);
-        series.set(key, [...(series.get(key) ?? []), observation]);
-    }
+    const series = Map.groupBy(observations.filter(item => recordDate(item.observedAt)), observationSeriesKey);
     for (const list of series.values()) list.sort((left, right) => time(recordDate(right.observedAt)) - time(recordDate(left.observedAt)) || compareText(left.id, right.id));
     return series;
 }
@@ -158,7 +153,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
     const { patient } = input;
     const rows: SummaryRow[] = [];
     const absent: MissingRow[] = [];
-    const allergies = patient.allergies == null ? { success: true as const, data: [] } : patientAllergiesSchema.safeParse(patient.allergies);
+    const allergies = patientAllergiesSchema.safeParse(patient.allergies ?? []);
     if (!allergies.success) absent.push(missing('allergies', 'allergies', 'Allergie non leggibili', record('patients', patient.id, 'allergies')));
     else if (allergies.data.length === 0) absent.push(missing('allergies', 'allergies', 'Allergie non registrate', record('patients', patient.id, 'allergies')));
     else {
@@ -270,8 +265,7 @@ function derivedRows(input: PatientSummaryInput, document: DocumentProvenance): 
 }
 
 function tableOf(target: DocumentProvenance['derived'][number]['target']): SummaryRecordTable {
-    if (target === 'patient_diagnoses' || target === 'patient_exemptions') return 'patients';
-    return target;
+    return target === 'patient_diagnoses' || target === 'patient_exemptions' ? 'patients' : target;
 }
 
 function documentRow(input: PatientSummaryInput, document: DocumentProvenance): SummaryRow {
