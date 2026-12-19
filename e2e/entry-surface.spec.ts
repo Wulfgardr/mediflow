@@ -248,7 +248,7 @@ test('Valutazione diagnostica, originale distinto, revoca e rimozione confermata
     const edit = () => openUnlockedDocument(page, '/patients/' + patientId + '/edit', PIN);
     await edit();
     await click('Valuta la diagnosi');
-    await page.getByLabel('Modalità', { exact: true }).selectOption('per_atti');
+    await page.getByRole('combobox', { name: 'Modalità', exact: true }).selectOption('per_atti');
     await page.getByLabel('Interpretazione facoltativa').fill('Lettura sintetica');
     await page.getByLabel('Codifica ICD-11 dal catalogo incorporato').fill('CA23');
     await page.getByRole('option').filter({ hasText: 'CA23' }).first().click();
@@ -261,7 +261,7 @@ test('Valutazione diagnostica, originale distinto, revoca e rimozione confermata
     await edit();
     await click('Valuta la diagnosi');
     await expect(page.getByText(/Lettura sintetica/u)).toBeVisible();
-    await page.getByLabel('Modalità', { exact: true }).selectOption('per_atti');
+    await page.getByRole('combobox', { name: 'Modalità', exact: true }).selectOption('per_atti');
     await click('Revoca codifica');
     await click('Revoca');
     await expect.poll(() => rows(patientId).entries.length).toBe(3);
