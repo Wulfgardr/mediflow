@@ -99,8 +99,6 @@ function snapshotCandidateRoutingInput(input: CandidateRoutingInput): CandidateR
     if (!isRecord(input)) {
         throw new FabricPolicyError('policy_invalid');
     }
-    // Snapshot every top-level caller-owned value once. Admission and receipt
-    // checks must observe the same onboarding and lifecycle objects.
     return Object.freeze({
         policy: input.policy,
         request: input.request,
@@ -126,9 +124,6 @@ function snapshotHostRoutingInput<
 }
 
 function snapshotCandidateDecisionContext(input: CandidateRoutingGateInput): CandidateDecisionContext {
-    // Copy each caller-owned input before inspecting it. This denies getters
-    // that change identifiers after validation and keeps invalid values out of
-    // the observable decision shape.
     const rawPolicy = input.policy;
     const rawRequest = input.request;
     if (!isRecord(rawPolicy) || !isRecord(rawRequest)) {

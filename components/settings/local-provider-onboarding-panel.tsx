@@ -1,4 +1,5 @@
 'use client';
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
 import { FUNCTION_META, FUNCTION_STATE_LABELS } from '@/lib/function-status';
 import { createLocalProviderOnboardingWorkflow, INITIAL_LOCAL_ONBOARDING_VIEW } from './local-provider-onboarding-workflow';
@@ -84,19 +85,19 @@ export function LocalProviderOnboardingPanel({ configurationRevision = 0 }: { co
                 ? `Ollama ${view.unknownField.serverVersion} ha restituito il campo sconosciuto «${view.unknownField.field}» in /api/${view.unknownField.endpoint}. Le funzioni locali restano spente.`
                 : explain(view.messageCode)}</p>
         <div className="flex flex-wrap gap-3">
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canActivate}
+            <button {...tooltipProps("Controlla i requisiti per il modello")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canActivate}
                 onClick={() => void workflow.current?.activate()}>
                 {phase === 'verifying' ? 'Verifica in corso…' : status?.state === 'available_unqualified' ? 'Verifica e carica il modello in memoria'
                     : status?.state === 'degraded' ? 'Verifica e recupera locale' : 'Verifica e attiva locale'}
             </button>
-            <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
+            <button {...tooltipProps("Avvia o riprendi l’installazione")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
                 onClick={() => void workflow.current?.refresh()}>{needsResume ? 'Riprendi dalla lettura dello stato' : 'Aggiorna stato'}</button>
-            {busy && <button type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => workflow.current?.cancel()}>Annulla operazione</button>}
+            {busy && <button {...tooltipProps("Ferma l’installazione")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => workflow.current?.cancel()}>Annulla operazione</button>}
         </div>
         {needsResume && <p className="text-sm">Riprendere legge soltanto lo stato attuale. Un nuovo comando richiede una conferma separata.</p>}
         {status?.receipt && !busy && <details><summary>Ricevuta del collegamento · versione {status.version}</summary><code className="break-all">{status.receipt}</code></details>}
         {functions && <div className="space-y-2">
-            <p>Stato delle funzioni riletto. <a href="/settings/intelligenza#chi-fa-cosa" className="underline">Apri Funzioni</a> per controllarne le abilitazioni.</p>
+            <p>Stato delle funzioni riletto. <a {...tooltipProps("Gestisci le funzioni cliniche")} href="/settings/intelligenza#chi-fa-cosa" className="underline">Apri Funzioni</a> per controllarne le abilitazioni.</p>
             <ul className="space-y-2">{functions.functions.filter(row => row.provider === 'Ollama').map(row => <li key={row.id}>
                 <strong>{FUNCTION_META[row.id].title}: {FUNCTION_STATE_LABELS[row.state]}</strong><p>{row.reason}</p>
             </li>)}</ul>

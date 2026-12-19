@@ -26,7 +26,7 @@ export function visitFailure(failure: { error: string; visitId?: string | undefi
 
 export function registerAgentMandateTool(server: McpServer, retrieve: (agentRef: string, signal: AbortSignal) => Promise<CallToolResult>) {
     server.registerTool('mediflow_ritira_mandato', {
-        title: 'Ritira il mandato', description: 'Conserva il mandato emesso all’ultimo sblocco per un client già registrato.',
+        title: 'Ritira il mandato', description: 'Recupera le autorizzazioni concesse all’app già collegata all’ultimo sblocco.',
         inputSchema: z.object({ agentRef: z.string().uuid() }).strict(),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, ({ agentRef }, context) => retrieve(agentRef, context.mcpReq.signal));
@@ -51,11 +51,11 @@ export function createAgentVisitMcpServer(directory?: string) {
     }, (args, context) => run({ command: 'completa', ...args }, context.mcpReq.signal));
     registerAgentMandateTool(server, (agentRef, signal) => run({ command: 'ritira', agentRef }, signal));
     server.registerTool('mediflow_deposita_visita', {
-        title: 'Deposita la visita', description: 'Deposita l’estrazione preparata, i PDF e la trascrizione. Lo stato closed indica solo che il deposito è completo. Apri la conferma in MediFlow.',
+        title: 'Deposita la visita', description: 'Invia i dati preparati, i PDF e la trascrizione a «Da decidere». La scheda cambia solo dopo la conferma in MediFlow.',
         inputSchema: z.object({ agentRef: z.string().uuid(), extraction: z.string().min(1), fiscalCode: z.string().length(16), visitId: z.string().uuid(), transcription: z.string().optional() }).strict(), annotations,
     }, (args, context) => run({ command: 'deposita', ...args }, context.mcpReq.signal));
     server.registerTool('mediflow_riprendi_visita', {
-        title: 'Riprendi un deposito', description: 'Ritenta le stesse buste cifrate della visita dopo un’interruzione.',
+        title: 'Riprendi un deposito', description: 'Riprendi l’invio degli stessi dati cifrati dopo un’interruzione.',
         inputSchema: z.object({ agentRef: z.string().uuid(), visitId: z.string().uuid() }).strict(), annotations: { ...annotations, idempotentHint: true },
     }, (args, context) => run({ command: 'riprendi', ...args }, context.mcpReq.signal));
     server.registerTool('mediflow_apri_conferma_visita', {

@@ -25,25 +25,23 @@ export function collectPlaywrightTestFiles(root) {
   return files;
 }
 
-export const PLAYWRIGHT_SHARD_COUNT = 4;
+export const PLAYWRIGHT_SHARD_COUNT = 6;
 export const PLAYWRIGHT_SHARD_ENV = 'MEDIFLOW_E2E_SHARD';
 
-export const PLAYWRIGHT_KNOWN_SECONDS = Object.freeze({
-  'e2e/lume-sistema-web.spec.ts': 382,
-  'e2e/dossier-import.spec.ts': 301,
-  'e2e/type-scale.spec.ts': 79,
-  'e2e/agent-auto-apply.spec.ts': 73,
-  'e2e/prosthetic-write-integrity.spec.ts': 66,
-  'e2e/desktop-chat-voice.spec.ts': 47,
-  'e2e/plugin-local-ui-history.spec.ts': 47,
-  'e2e/navigation-semantics.spec.ts': 31,
-  'e2e/entry-attachment-label.spec.ts': 31,
-  'e2e/backup-verify.spec.ts': 27,
-  'e2e/backup-restore-transport.spec.ts': 23,
-});
+export const PLAYWRIGHT_UNMEASURED_ESTIMATE = Object.freeze({ baseSeconds: 1, bytesPerSecond: 380 });
+
+export const PLAYWRIGHT_MEASURED_SECONDS_FILE = 'scripts/playwright-measured-seconds.json';
+
+export function playwrightMeasuredSeconds(root) {
+  return JSON.parse(fs.readFileSync(path.join(root, PLAYWRIGHT_MEASURED_SECONDS_FILE), 'utf8'));
+}
 
 export function playwrightTestWeight(root) {
-  return file => estimatedSeconds(root, file, { knownSeconds: PLAYWRIGHT_KNOWN_SECONDS, baseSeconds: 4, bytesPerSecond: 1000 });
+  const measured = playwrightMeasuredSeconds(root);
+  return file => ({
+    [file]: estimatedSeconds(root, file, { knownSeconds: {}, ...PLAYWRIGHT_UNMEASURED_ESTIMATE }),
+    ...measured,
+  })[file];
 }
 
 export function playwrightTestShards(root, total = PLAYWRIGHT_SHARD_COUNT, files = collectPlaywrightTestFiles(root)) {

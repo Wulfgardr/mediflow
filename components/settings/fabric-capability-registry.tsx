@@ -1,3 +1,4 @@
+import { tooltipProps } from '@/lib/ui/tooltip';
 import Link from 'next/link';
 import {
     FABRIC_CAPABILITY_LABELS,
@@ -16,7 +17,7 @@ export function FabricCapabilityRegistry({ snapshot }: { snapshot: FabricStatusS
     return (
         <section className={SETTINGS_CARD_CLASS} data-testid="fabric-capability-registry">
             <header className={styles.fabricBlockHeader}>
-                <h2>Registro delle capacità</h2>
+                <h2>Funzioni disponibili</h2>
                 <p>Per ogni funzione vedi dove può essere eseguita e quando serve la tua conferma.</p>
             </header>
 
@@ -46,20 +47,13 @@ export function FabricCapabilityRegistry({ snapshot }: { snapshot: FabricStatusS
                                     >
                                     <div className={styles.fabricCapabilityName}>
                                         <strong>{FABRIC_CAPABILITY_LABELS[capability.id]}</strong>
-                                        <code className="type-code">{capability.id}</code>
                                     </div>
 
                                     <dl className={styles.fabricCapabilityFacts}>
+                                        <div><dt>Operazione</dt><dd>{FABRIC_OPERATION_LABELS[capability.operation]}</dd></div>
+                                        <div><dt>Revisione</dt><dd>{FABRIC_REVIEW_LABELS[capability.review]}</dd></div>
                                         <div>
-                                            <dt>Operazione</dt>
-                                            <dd>{FABRIC_OPERATION_LABELS[capability.operation]}</dd>
-                                        </div>
-                                        <div>
-                                            <dt>Revisione</dt>
-                                            <dd>{FABRIC_REVIEW_LABELS[capability.review]}</dd>
-                                        </div>
-                                        <div>
-                                            <dt>Disponibilità applicativa</dt>
+                                            <dt>Disponibilità</dt>
                                             <dd
                                                 data-disposition={capability.availabilityDisposition}
                                                 data-testid={`fabric-availability-${capability.id}`}
@@ -68,23 +62,16 @@ export function FabricCapabilityRegistry({ snapshot }: { snapshot: FabricStatusS
                                                 <small className="block">{availability.status.description}</small>
                                             </dd>
                                         </div>
-                                        <div>
-                                            <dt>Sedi ammesse</dt>
-                                            <dd>{availability.venues}</dd>
-                                        </div>
-                                        <div>
-                                            <dt>Uscita dati</dt>
-                                            <dd>{availability.egress}</dd>
-                                        </div>
+                                        <div><dt>Sedi ammesse</dt><dd>{availability.venues}</dd></div>
+                                        <div><dt>Uscita dati</dt><dd>{availability.egress}</dd></div>
                                     </dl>
 
                                     <div className={styles.fabricKillSwitch}>
                                         {availability.terminalUnavailable ? (
-                                            <span>{capability.id === 'ocr' ? 'Il registro non esegue il riconoscimento del testo. La lettura PDF con AnyDoc e Apple Vision usa il percorso documentale separato.' : 'Stato terminale: nessun interruttore può riattivarla'}</span>
+                                            <span>{capability.id === 'ocr' ? 'Il registro non esegue il riconoscimento del testo. La lettura PDF con AnyDoc e Apple Vision usa il percorso documentale separato.' : 'Questa funzione non può essere attivata'}</span>
                                         ) : capability.killSwitch ? (
                                             <>
-                                                <Link href="/settings/intelligenza#chi-fa-cosa">Vai agli interruttori delle funzioni</Link>
-                                                <code className="type-code">{capability.killSwitch}</code>
+                                                <Link {...tooltipProps("Scegli quali funzioni attivare")} href="/settings/intelligenza#chi-fa-cosa">Vai agli interruttori delle funzioni</Link>
                                             </>
                                         ) : (
                                             <span>Nessun interruttore dedicato</span>

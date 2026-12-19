@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -29,7 +30,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
                 <div className={navigation.content} data-testid="settings-subroute-content">
                     {isSubroute ? (
                         <>
-                            <Link href={returnTarget.href} className={navigation.returnLink} data-priority={pathname === '/settings/zona-pericolo' ? 'return' : undefined}>
+                            <Link {...tooltipProps("Torna alla pagina precedente")} href={returnTarget.href} className={navigation.returnLink} data-priority={pathname === '/settings/zona-pericolo' ? 'return' : undefined}>
                                 <ArrowLeft size={16} aria-hidden="true" />
                                 {returnTarget.label}
                             </Link>

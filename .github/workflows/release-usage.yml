@@ -9,6 +9,7 @@ permissions:
 jobs:
   release-usage:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       MEDIFLOW_RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
     steps:

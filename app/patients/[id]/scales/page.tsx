@@ -16,6 +16,7 @@ import { db } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
 import { SCALES } from '@/lib/scale-definitions';
 import { scaleDisplayTitle } from '@/lib/scale-history';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 function getScaleArea(scaleId: string): string {
     if (scaleId === 'tinetti-poma28-v1') return 'Equilibrio';
@@ -92,7 +93,7 @@ export default function ScalesPage() {
                             {items.map(scale => {
                                 const Icon = getScaleIcon(scale.id);
                                 return (
-                                    <Link key={scale.id} href={`/patients/${id}/scales/${scale.id}`} onClick={event => { if (!currentRead?.isCurrent()) event.preventDefault(); }} className={styles.catalogLink}>
+                                    <Link {...tooltipProps('Apre la scala da compilare per questa scheda')} key={scale.id} href={`/patients/${id}/scales/${scale.id}`} onClick={event => { if (!currentRead?.isCurrent()) event.preventDefault(); }} className={styles.catalogLink}>
                                         <span className={surface.islandIcon} aria-hidden="true"><Icon size={16} /></span>
                                         <span>
                                             <span className={styles.catalogTitle}>{scaleDisplayTitle(scale)}</span>

@@ -3,6 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { SurfaceChip } from '@/lib/entry-surface/draft-items';
 import styles from './entry-surface.module.css';
+import { tooltipProps } from '@/lib/ui/tooltip';
 
 const VISIBLE = 4;
 
@@ -48,11 +49,11 @@ export function RecognizedChips({ chips, status, onActivate, onDismiss }: {
                                 {chip.code ? <span className="lume-code">{chip.code}</span> : null}
                                 <span>{chip.note}</span>
                             </button>
-                            {chip.state !== 'accepted' && chip.state !== 'present' ? <button type="button" className={styles.chipDismiss} tabIndex={-1}
+                            {chip.state !== 'accepted' && chip.state !== 'present' ? <button {...tooltipProps('Scarta questa proposta riconosciuta')} type="button" className={styles.chipDismiss} tabIndex={-1}
                                 aria-label={`Scarta la proposta ${chip.label}`} onClick={() => onDismiss(chip)}>×</button> : null}
                         </li>)}
                         {chips.length > VISIBLE ? <li className={styles.more}>
-                            <button type="button" className="mf-button-text" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+                            <button {...tooltipProps('Mostra o riduce l’elenco delle proposte riconosciute')} type="button" className="mf-button-text" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
                                 {expanded ? 'Mostra meno' : `altri ${chips.length - VISIBLE}`}
                             </button>
                         </li> : null}

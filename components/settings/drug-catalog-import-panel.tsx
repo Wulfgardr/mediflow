@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
 import { Disclosure } from '@/components/disclosure';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -107,7 +108,7 @@ export default function DrugCatalogImportPanel({ expanded, onExpandedChange }: {
                 {file && mapping && <fieldset className="space-y-3" disabled={busy} aria-label="Associazione delle colonne">
                     <legend className="text-sm font-semibold">Colonne di {file.name}</legend>
                     <label className="block text-sm">Separatore
-                        <select className="mf-input mt-1 block min-h-11" value={mapping.delimiter}
+                        <select {...tooltipProps("Indica il separatore dei campi")} className="mf-input mt-1 block min-h-11" value={mapping.delimiter}
                             onChange={e => { setMapping({ ...mapping, delimiter: e.target.value as DrugCatalogMapping['delimiter'] }); resetPreview(); }}>
                             {Object.entries(DELIMITER_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                         </select>
@@ -115,13 +116,13 @@ export default function DrugCatalogImportPanel({ expanded, onExpandedChange }: {
                     <div className="grid gap-3 sm:grid-cols-2">
                         {DRUG_CATALOG_FIELDS.map(field => <label key={field} className="text-sm">
                             {DRUG_CATALOG_FIELD_LABELS[field]}{DRUG_CATALOG_REQUIRED_FIELDS.includes(field) ? ' (obbligatorio)' : ''}
-                            <select className="mf-input mt-1 block w-full min-h-11" value={mapping.columns[field] ?? ''} onChange={e => choose(field, e.target.value)}>
+                            <select {...tooltipProps("Associa la colonna del file")} className="mf-input mt-1 block w-full min-h-11" value={mapping.columns[field] ?? ''} onChange={e => choose(field, e.target.value)}>
                                 <option value="">Non presente</option>
                                 {header.map((name, index) => <option key={index} value={index}>{name || `Colonna ${index + 1}`}</option>)}
                             </select>
                         </label>)}
                     </div>
-                    <button type="button" className="border px-4 text-sm font-semibold" style={control} disabled={busy || !mappingReady}
+                    <button {...tooltipProps("Controlla le righe prima di importarle")} type="button" className="border px-4 text-sm font-semibold" style={control} disabled={busy || !mappingReady}
                         onClick={() => void run(async signal => { resetPreview(); setPreview(await previewDrugCatalog(file, mapping, signal)); })}>
                         Genera anteprima
                     </button>
@@ -147,10 +148,10 @@ export default function DrugCatalogImportPanel({ expanded, onExpandedChange }: {
                         <ul className="text-sm">{preview.diagnostics.map(item => <li key={`${item.row}-${item.reason}`}>Riga {item.row}: {item.reason}</li>)}</ul>
                     </Disclosure>}
                     <label className="flex items-start gap-2 text-sm">
-                        <input type="checkbox" checked={accepted} disabled={busy} onChange={e => setAccepted(e.target.checked)} />
+                        <input {...tooltipProps("Conferma il controllo dell’anteprima")} type="checkbox" checked={accepted} disabled={busy} onChange={e => setAccepted(e.target.checked)} />
                         <span>Ho controllato fonte, colonne e anteprima.</span>
                     </label>
-                    <button type="button" className="border px-4 text-sm font-semibold" style={control} disabled={busy || !accepted || !sourceReady}
+                    <button {...tooltipProps("Carica le voci verificate")} type="button" className="border px-4 text-sm font-semibold" style={control} disabled={busy || !accepted || !sourceReady}
                         onClick={() => void run(signal => commit(signal))}>Importa catalogo</button>
                     {!sourceReady && <p className="text-sm">Completa agenzia, codifica, versione e data della fonte.</p>}
                 </div>}

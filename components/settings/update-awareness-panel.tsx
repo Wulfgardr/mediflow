@@ -1,5 +1,6 @@
 'use client';
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { useEffect, useState } from 'react';
 import { Bell, CheckCircle, CircleAlert, ExternalLink, RefreshCw } from 'lucide-react';
 import { ViewState } from '@/components/ui/view-state';
@@ -67,13 +68,13 @@ export default function UpdateAwarenessPanel() {
             {error ? <ViewState state="error" title={status ? 'Impossibile aggiornare lo stato. È mostrato l’ultimo valore letto.' : `Errore: ${error}`}
                 detail={status ? `Errore: ${error}` : undefined} /> : null}
             <div className={styles.actions}>
-                <button onClick={loadStatus} disabled={loading} className={SETTINGS_SECONDARY_BUTTON_CLASS}>
+                <button {...tooltipProps("Controlla la disponibilità di aggiornamenti")} onClick={loadStatus} disabled={loading} className={SETTINGS_SECONDARY_BUTTON_CLASS}>
                     <RefreshCw aria-hidden="true" /> Aggiorna stato
                 </button>
-                {status?.updateAvailable && status.updateUrl ? <a href={status.updateUrl} target="_blank" rel="noreferrer" className={SETTINGS_SECONDARY_BUTTON_CLASS}>
+                {status?.updateAvailable && status.updateUrl ? <a {...tooltipProps("Consulta l’aggiornamento disponibile")} href={status.updateUrl} target="_blank" rel="noreferrer" className={SETTINGS_SECONDARY_BUTTON_CLASS}>
                     Apri aggiornamento <ExternalLink aria-hidden="true" />
                 </a> : null}
-                {status?.updateAvailable && !isDismissed ? <button onClick={dismiss} className={SETTINGS_SECONDARY_BUTTON_CLASS}>Piu tardi</button> : null}
+                {status?.updateAvailable && !isDismissed ? <button {...tooltipProps("Rimanda l’avviso")} onClick={dismiss} className={SETTINGS_SECONDARY_BUTTON_CLASS}>Piu tardi</button> : null}
             </div>
         </section>
     );

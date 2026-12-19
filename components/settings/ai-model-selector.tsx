@@ -1,6 +1,7 @@
 'use client';
 
 
+import { tooltipProps } from '@/lib/ui/tooltip';
 import { ChoiceField } from '@/components/choice-field';
 import { formatCountLabel } from '@/lib/format-count';
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
@@ -90,14 +91,14 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
             </div>
 
             <div className={styles.stack}>
-                <ChoiceField label={`Modelli installati · ${label}`} id={`installed-model-${selectorId}`}
+                <ChoiceField {...tooltipProps("Scegli un modello installato sul Mac")} label={`Modelli installati · ${label}`} id={`installed-model-${selectorId}`}
                     value={installedSelection ?? ''} disabled={loading || Boolean(error) || installedModels.length === 0}
                     onChange={event => { if (event.target.value) onChange(event.target.value); }}
                     aria-describedby={`installed-status-${selectorId}`}>
                     <option value="">{value && !installedSelection ? `${value} · non installato` : 'Scegli un modello installato'}</option>
                     {installedModels.map(model => <option key={model} value={model}>{model}</option>)}
                 </ChoiceField>
-                <button type="button" onClick={checkInstalled} disabled={loading || !targetUrl}
+                <button {...tooltipProps("Aggiorna l’elenco dei modelli")} type="button" onClick={checkInstalled} disabled={loading || !targetUrl}
                     className={cn(SETTINGS_SECONDARY_BUTTON_CLASS, 'justify-self-start')}>
                     <RefreshCw aria-hidden="true" className="h-4 w-4" />
                     {loading ? 'Lettura modelli…' : 'Aggiorna modelli installati'}
@@ -130,7 +131,7 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
                                             className={cn('mf-option-card relative flex flex-wrap items-center justify-between gap-2 !p-4', selected && 'is-active z-10')}
                                             style={selected ? c.selectedCardStyle : undefined}
                                         >
-                                            <button type="button" onClick={() => onChange(model.name)} aria-pressed={selected}
+                                            <button {...tooltipProps("Usa questo modello nella configurazione")} type="button" onClick={() => onChange(model.name)} aria-pressed={selected}
                                                 className={styles.recommendation}>
                                                 <div
                                                     className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
@@ -167,7 +168,7 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
                             </div>
                         </details>
 
-                        <button
+                        <button {...tooltipProps("Indica un modello diverso")}
                             type="button"
                             onClick={() => setShowCustom(true)}
                             className={cn(SETTINGS_SECONDARY_BUTTON_CLASS, 'justify-self-start border-dashed')}
@@ -186,7 +187,7 @@ export function ModelSelector({ selectorId, label, description, icon, value, onC
                             placeholder="es. llama3"
                             autoFocus
                         />
-                        <button
+                        <button {...tooltipProps("Mostra i modelli consigliati")}
                             type="button"
                             onClick={() => setShowCustom(false)}
                             className={SETTINGS_SECONDARY_BUTTON_CLASS}

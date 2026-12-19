@@ -33,8 +33,8 @@ on:
 # saltare il lavoro inutile e cancellare le run superate — ma per la latenza, non
 # per la fattura. Chi le rivede sappia su quale grandezza sta ottimizzando.
 concurrency:
-  group: apple-native-${{ github.ref }}
-  cancel-in-progress: true
+  group: apple-native-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -51,6 +51,7 @@ jobs:
     # domani si rendesse required anche questo.
     name: apple-native-changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       apple: ${{ steps.filter.outputs.apple }}
     steps:
@@ -182,6 +183,7 @@ jobs:
   # coverage di quanto risparmi.
   structure-guard:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Structure guard (no SPM app executables / dead roots)
@@ -191,6 +193,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.apple == 'true' }}
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # @Codex: native ciphertext tests exercise the repository TypeScript host
@@ -286,6 +289,7 @@ jobs:
     if: ${{ needs.changes.outputs.apple == 'true' && github.event_name != 'pull_request' }}
     name: ui-tests (${{ matrix.idiom }})
     runs-on: macos-15
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -393,6 +397,7 @@ jobs:
     needs: [changes, structure-guard, native-build-test, ui-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Verdetto
         env:
