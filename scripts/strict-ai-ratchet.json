@@ -3776,11 +3776,10 @@
     "type-assertion": 1
   },
   "lib/gliner-redaction-runner.test.ts": {
-    "no-unchecked-indexed-access": 9,
     "type-assertion": 2
   },
   "lib/gliner-redaction-runner.ts": {
-    "catch-discards-error": 5,
+    "catch-discards-error": 3,
     "no-unchecked-indexed-access": 2,
     "type-assertion": 2
   },
