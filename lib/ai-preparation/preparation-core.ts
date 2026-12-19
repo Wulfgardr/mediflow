@@ -128,10 +128,7 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
         assertNoClearIdentifiers(text);
         const tokens = text.match(PLACEHOLDER_PATTERN);
         if (!tokens || /\[\[\[|\]\]\]/u.test(text) || hasPlaceholderSyntax(text.replace(PLACEHOLDER_PATTERN, ''))) return fail();
-        if (policy && tokens.length > 1) {
-            const sequence = tokens.join('');
-            if (policy.singleValue || !work.some(batch => batch.slots.some(slot => slot.sequence.includes(sequence)))) return fail();
-        }
+        if (policy && tokens.length > 1 && (policy.singleValue || !work.some(batch => batch.slots.some(slot => slot.sequence.includes(tokens.join('')))))) return fail();
         return text.replace(PLACEHOLDER_PATTERN, placeholder => {
             let resolved: ReturnType<typeof session.resolve>;
             try { resolved = session.resolve(placeholder); } catch { return fail(); }
@@ -156,7 +153,7 @@ export function createContentPreparation(plan: EmissionPlan, configuration: Prep
                     slot.redactedLength += span.replacement.length - (span.end - span.start);
                     const value = batch.text.slice(span.start, span.end).toLowerCase();
                     const prior = sensitiveValues.get(value);
-                    sensitiveValues.set(value, prior && prior !== span.type ? 'other' : span.type);
+                    sensitiveValues.set(value, [undefined, span.type].includes(prior) ? span.type : 'other');
                     expansion = Math.max(expansion, span.replacement.length / (span.end - span.start));
                 }
                 for (const [key, count] of Object.entries(prepared.entityCounts)) {

@@ -75,6 +75,7 @@ test('Mac runner invalidates wrong greeting, correlation, extra frames, oversize
     const greeting = `print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}'}),flush=True)`;
     for (const body of [
         "print(json.dumps({'ready':'wrong'}),flush=True)",
+        `print(json.dumps({'ready':'${GLINER_REDACTION_REVISION}','extra':1}),flush=True)\nfor line in sys.stdin:\n print(json.dumps({'id':json.loads(line)['id'],'entities':{}}),flush=True)`,
         `${greeting}\nsys.stdin.readline()\nprint(json.dumps({'id':999,'entities':{}}),flush=True)`,
         `${greeting}\nsys.stdin.readline()\nprint(json.dumps({'id':1,'entities':{}}) + '\\n{}',flush=True)\nsys.stdin.readline()`,
         `${greeting}\nsys.stdin.readline()\nprint('x'*300000,flush=True)`,
