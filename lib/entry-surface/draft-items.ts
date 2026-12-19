@@ -3,7 +3,9 @@ import type { ClinicalCandidate, UnavailableScale } from '../clinical-entry-matc
 import type { VisitDraft } from '../visit-commit-prepare';
 import { readEncryptedList } from '../encrypted-list';
 
-type ItemBase = { id: string; included: boolean; chip?: string; label: string };
+const portalSchema = z.object({ portale: z.enum(['FSE', 'SGDT']), consultazione: z.string(), riferimento: z.string().max(180) });
+type Portal = z.infer<typeof portalSchema>;
+type ItemBase = { portal?: Portal | undefined; id: string; included: boolean; chip?: string; label: string };
 export type DiagnosisItem = ItemBase & { kind: 'diagnosis'; code: string; description: string; canonicalUri: string; datasetSnapshotId: string };
 export type TherapyItem = ItemBase & { kind: 'therapy'; reported?: boolean; aic: string; drugName: string; atc?: string; packaging?: string; catalogVersion: string; catalogSha256: string; dosage: string };
 export type ExemptionItem = ItemBase & { kind: 'exemption'; code: string; description: string; catalogUpdatedAt: string | null; startDate: string };
@@ -33,6 +35,7 @@ export type DraftItemsState = { items: SurfaceItem[]; dismissed: string[] };
 export type DraftItemsAction =
     | { type: 'accept'; item: SurfaceItem }
     | { type: 'remove'; id: string }
+    | { type: 'portal'; id: string; portal?: Portal | undefined }
     | { type: 'toggle'; id: string }
     | { type: 'dismiss'; chip: string }
     | { type: 'restore'; state: DraftItemsState }
@@ -55,6 +58,8 @@ export function draftItemsReducer(state: DraftItemsState, action: DraftItemsActi
             return { ...state, items: [...state.items, action.item] };
         case 'remove':
             return { ...state, items: state.items.filter(item => item.id !== action.id) };
+        case 'portal':
+            return { ...state, items: state.items.map(item => item.id === action.id ? { ...item, portal: action.portal } : item) };
         case 'toggle':
             return { ...state, items: state.items.map(item => item.id === action.id ? { ...item, included: !item.included } : item) };
         case 'dismiss':
@@ -195,7 +200,7 @@ export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const text = z.string().min(1).max(4096);
-const base = { id: z.string().regex(uuid), included: z.boolean(), label: text, chip: text.optional() };
+const base = { portal: portalSchema.optional(), id: z.string().regex(uuid), included: z.boolean(), label: text, chip: text.optional() };
 const itemsSchema = z.array(z.discriminatedUnion('kind', [
     z.object({ ...base, kind: z.literal('diagnosis'), code: text, description: text, canonicalUri: text, datasetSnapshotId: text }),
     z.object({ ...base, kind: z.literal('therapy'), aic: text, drugName: text, catalogVersion: text, catalogSha256: text,

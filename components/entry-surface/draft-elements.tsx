@@ -119,15 +119,30 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
     </div>;
 }
 
-export function ReviewElements({ items, dispatch }: { items: SurfaceItem[]; dispatch: Dispatch<DraftItemsAction> }) {
+export function ReviewElements({ items, dispatch, assessment }: { assessment: boolean; items: SurfaceItem[]; dispatch: Dispatch<DraftItemsAction> }) {
     if (!items.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
     return <ul className={styles.reviewItems} aria-label="Elementi della visita">
-        {items.map(item => <li key={item.id} data-included={item.included}>
-            <label>
-                <input type="checkbox" checked={item.included} onChange={() => dispatch({ type: 'toggle', id: item.id })} />
-                <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
-                    <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
-            </label>
-        </li>)}
+        {items.map(item => {
+            const { portal } = item;
+            return <li key={item.id} data-included={item.included}>
+                <label>
+                    <input type="checkbox" checked={item.included} onChange={() => dispatch({ type: 'toggle', id: item.id })} />
+                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
+                        <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
+                </label>
+                {assessment && item.included && <div className={styles.consultation}>
+                    <label>Portale<select value={portal?.portale ?? ''} onChange={({ target }) => dispatch({ type: 'portal', id: item.id,
+                        portal: target.value ? { portale: target.value as 'FSE' | 'SGDT', consultazione: '', riferimento: '' } : undefined })}>
+                        <option value="">Nessuno</option><option>FSE</option><option>SGDT</option>
+                    </select></label>
+                    {portal && <>
+                        <label>Data consultazione<input type="date" required value={portal.consultazione}
+                            onChange={({ target }) => dispatch({ type: 'portal', id: item.id, portal: { ...portal, consultazione: target.value } })} /></label>
+                        <label>Riferimento<input required pattern=".*\S.*" maxLength={180} value={portal.riferimento}
+                            onChange={({ target }) => dispatch({ type: 'portal', id: item.id, portal: { ...portal, riferimento: target.value } })} /></label>
+                    </>}
+                </div>}
+            </li>;
+        })}
     </ul>;
 }
