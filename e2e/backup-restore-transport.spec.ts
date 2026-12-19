@@ -41,5 +41,12 @@ test('HTTP ripristina un backup oltre 35 MiB con allegati paziente e conserva i 
         expect(restored.status(), await restored.text()).toBe(200);
         expect((await restored.json()).success).toBe(true);
         expect(db.prepare('SELECT * FROM attachments WHERE id=?').get(attachmentId)).toEqual(before);
-    } finally { db.close(); }
+    } finally {
+        try {
+            db.transaction(() => {
+                db.prepare('DELETE FROM attachments WHERE id=?').run(attachmentId);
+                db.prepare('DELETE FROM patients WHERE id=?').run(patientId);
+            })();
+        } finally { db.close(); }
+    }
 });

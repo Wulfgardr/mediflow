@@ -141,44 +141,52 @@ test('HTTP attraverso il proxy conserva originali protesici da 8 e 25 MiB', asyn
     const sources = await sourcesResponse.json();
     const sourceId = sources.sources.find((source: { name: string }) => source.name === 'Fonte trasporto sintetica').id;
     const originals: Array<{ id: string; sha256: string; size: number }> = [];
-    for (const mib of [8, 25]) {
-        const bytes = Buffer.alloc(mib * 1024 * 1024, mib);
-        const status = await documentRequests(page).get('/api/prosthetics/catalog/status'); expect(status.status()).toBe(200);
-        const upload = await documentRequests(page).post('/api/prosthetics/catalog/documents', { data: { sourceId, revision: (await status.json()).revision, name: `originale-${mib}.bin`, base64: bytes.toString('base64'), page: null } });
-        expect(upload.status(), await upload.text()).toBe(200);
-        const doc = await upload.json(); expect(doc.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
-        originals.push({ id: doc.id, sha256: doc.sha256, size: bytes.length });
-        const download = await documentRequests(page).get(`/api/prosthetics/catalog/documents?id=${doc.id}&sha256=${doc.sha256}`, { binary: true }); expect(download.status()).toBe(200);
-        expect(await download.body()).toEqual(bytes);
-        const db = new Database(join(dir, 'medical.db'), { readonly: true, fileMustExist: true });
-        try { expect(db.prepare('SELECT typeof(bytes) AS type,length(bytes) AS size FROM prosthetics_catalog_documents WHERE id=?').get(doc.id)).toEqual({ type: 'blob', size: bytes.length }); }
-        finally { db.close(); }
-    }
-    const exported = await documentRequests(page).get('/api/system/backup-restore'); expect(exported.status()).toBe(200);
-    const artifact = await exported.body(); expect(artifact.length).toBeGreaterThan(35 * 1024 * 1024);
-    const verified = await documentRequests(page).post('/api/system/backup-restore/verify', { data: artifact });
-    expect(verified.status(), await verified.text()).toBe(200);
-    expect((await verified.json()).success).toBe(true);
-    const db = new Database(join(dir, 'medical.db'), { fileMustExist: true });
     try {
-        for (const original of originals) db.prepare('DELETE FROM prosthetics_catalog_documents WHERE id=?').run(original.id);
-        const intent = await reviewedRestoreHeaders(page, artifact);
-        const restored = await documentRequests(page).post('/api/system/backup-restore', { headers: { ...intent, 'Content-Type': 'application/json', 'x-mediflow-restore-credential': JSON.stringify({ pin: process.env.E2E_PIN || '1234' }) }, data: artifact });
-        expect(restored.status(), await restored.text()).toBe(200);
-        expect((await restored.json()).success).toBe(true);
-        for (const original of originals) {
-            const row = db.prepare('SELECT bytes FROM prosthetics_catalog_documents WHERE id=?').get(original.id) as { bytes: Buffer } | undefined;
-            expect(row, `Originale ripristinato assente nella connessione SQLite: ${original.id}`).toBeDefined();
-            expect(row!.bytes.length).toBe(original.size);
-            expect(createHash('sha256').update(row!.bytes).digest('hex')).toBe(original.sha256);
+        for (const mib of [8, 25]) {
+            const bytes = Buffer.alloc(mib * 1024 * 1024, mib);
+            const status = await documentRequests(page).get('/api/prosthetics/catalog/status'); expect(status.status()).toBe(200);
+            const upload = await documentRequests(page).post('/api/prosthetics/catalog/documents', { data: { sourceId, revision: (await status.json()).revision, name: `originale-${mib}.bin`, base64: bytes.toString('base64'), page: null } });
+            expect(upload.status(), await upload.text()).toBe(200);
+            const doc = await upload.json(); expect(doc.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+            originals.push({ id: doc.id, sha256: doc.sha256, size: bytes.length });
+            const download = await documentRequests(page).get(`/api/prosthetics/catalog/documents?id=${doc.id}&sha256=${doc.sha256}`, { binary: true }); expect(download.status()).toBe(200);
+            expect(await download.body()).toEqual(bytes);
+            const db = new Database(join(dir, 'medical.db'), { readonly: true, fileMustExist: true });
+            try { expect(db.prepare('SELECT typeof(bytes) AS type,length(bytes) AS size FROM prosthetics_catalog_documents WHERE id=?').get(doc.id)).toEqual({ type: 'blob', size: bytes.length }); }
+            finally { db.close(); }
         }
-    } finally { db.close(); }
-    await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    for (const original of originals) {
-        const download = await documentRequests(page).get(`/api/prosthetics/catalog/documents?id=${original.id}&sha256=${original.sha256}`, { binary: true });
-        expect(download.status()).toBe(200);
-        const bytes = await download.body();
-        expect(bytes.length).toBe(original.size);
-        expect(createHash('sha256').update(bytes).digest('hex')).toBe(original.sha256);
+        const exported = await documentRequests(page).get('/api/system/backup-restore'); expect(exported.status()).toBe(200);
+        const artifact = await exported.body(); expect(artifact.length).toBeGreaterThan(35 * 1024 * 1024);
+        const verified = await documentRequests(page).post('/api/system/backup-restore/verify', { data: artifact });
+        expect(verified.status(), await verified.text()).toBe(200);
+        expect((await verified.json()).success).toBe(true);
+        const db = new Database(join(dir, 'medical.db'), { fileMustExist: true });
+        try {
+            for (const original of originals) db.prepare('DELETE FROM prosthetics_catalog_documents WHERE id=?').run(original.id);
+            const intent = await reviewedRestoreHeaders(page, artifact);
+            const restored = await documentRequests(page).post('/api/system/backup-restore', { headers: { ...intent, 'Content-Type': 'application/json', 'x-mediflow-restore-credential': JSON.stringify({ pin: process.env.E2E_PIN || '1234' }) }, data: artifact });
+            expect(restored.status(), await restored.text()).toBe(200);
+            expect((await restored.json()).success).toBe(true);
+            for (const original of originals) {
+                const row = db.prepare('SELECT bytes FROM prosthetics_catalog_documents WHERE id=?').get(original.id) as { bytes: Buffer } | undefined;
+                expect(row, `Originale ripristinato assente nella connessione SQLite: ${original.id}`).toBeDefined();
+                expect(row!.bytes.length).toBe(original.size);
+                expect(createHash('sha256').update(row!.bytes).digest('hex')).toBe(original.sha256);
+            }
+        } finally { db.close(); }
+        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+        for (const original of originals) {
+            const download = await documentRequests(page).get(`/api/prosthetics/catalog/documents?id=${original.id}&sha256=${original.sha256}`, { binary: true });
+            expect(download.status()).toBe(200);
+            const bytes = await download.body();
+            expect(bytes.length).toBe(original.size);
+            expect(createHash('sha256').update(bytes).digest('hex')).toBe(original.sha256);
+        }
+    } finally {
+        if (originals.length > 0) {
+            const cleanup = new Database(join(dir, 'medical.db'), { fileMustExist: true });
+            try { for (const original of originals) cleanup.prepare('DELETE FROM prosthetics_catalog_documents WHERE id=?').run(original.id); }
+            finally { cleanup.close(); }
+        }
     }
 });
