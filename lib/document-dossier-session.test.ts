@@ -5,7 +5,7 @@ import fs from 'node:fs';
 
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
-    DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
+    DossierWriteInFlight, canReopenDossierFact, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
     readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
@@ -2361,4 +2361,75 @@ test('una ripresa senza autorizzazione conserva la prenotazione della scrittura 
     assert.equal(resumed.stopped, 'stale');
     assert.deepEqual((await read()).record.pendingWrites, before.record.pendingWrites);
     assert.equal(records.size, 0);
+});
+
+test('la riapertura richiede la ricevuta incerta della stessa prenotazione e dello stesso fatto', async () => {
+    const x = await interruptedDiagnosis();
+    await x.apply();
+    const record = x.record();
+    const fact = record.facts.find(item => item.factId === x.factId);
+    const [claim] = record.pendingWrites ?? [];
+    const [receipt] = record.applied;
+    assert.ok(fact && claim && receipt);
+    assert.ok(canReopenDossierFact(record, fact));
+    assert.equal(canReopenDossierFact({ ...record, applied: [{ ...receipt, outcome: 'failed' }] }, fact), false);
+    assert.equal(canReopenDossierFact(record, { ...fact, negated: !fact.negated }), false);
+    for (const change of [{ at: '2026-11-03T11:00:00.000Z' }, { recordId: randomUUID() }]) {
+        const changed = { ...record, pendingWrites: [{ ...claim, ...change }] };
+        assert.equal(canReopenDossierFact(changed, fact), false);
+        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify({ ...JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!), dossier: changed });
+        await assert.rejects(x.review('pending'), DossierWriteInFlight);
+        assert.deepEqual(x.record().pendingWrites, changed.pendingWrites);
+    }
+});
+
+test('un codice discordante prima o dopo la scrittura non conferma la diagnosi', async () => {
+    for (const before of [true, false]) {
+        const x = await diagnosisDocument('Confermata ICD-10 G62.9 neuropatia sensitiva distale');
+        const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
+        const fact = x.target(snapshot.dossier);
+        fact.decision = 'accepted';
+        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        const other = { code: 'G62.9', description: 'polineuropatia diabetica', system: 'ICD-10', date: '2026-11-03T00:00:00.000Z' };
+        if (before) x.patient.diagnoses = [other];
+        const append = x.ports.appendPatientCode;
+        let writes = 0;
+        x.ports.appendPatientCode = async (id, version) => {
+            writes++;
+            return append(id, version, { diagnosis: other });
+        };
+        const result = await x.apply();
+        assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['conflict']);
+        assert.equal(writes, before ? 0 : 1);
+    }
+});
+
+test('un conflitto in sola ispezione conserva la prenotazione incerta', async () => {
+    const x = await interruptedDiagnosis();
+    const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
+    const fact = snapshot.dossier.facts.find(item => item.factId === x.factId);
+    const [claim] = snapshot.dossier.pendingWrites ?? [];
+    assert.ok(fact && claim);
+    fact.values.code = 'G62.9';
+    fact.values.system = 'ICD-10';
+    claim.factFingerprint = dossierFactFingerprint(fact);
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    x.patient.diagnoses = [{ code: 'G62.9', description: 'polineuropatia diabetica', system: 'ICD-10', date: '2026-11-03T00:00:00.000Z' }];
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['uncertain']);
+    assert.deepEqual(x.record().pendingWrites, [claim]);
+});
+
+test('la sola ispezione non avvia una nuova autorizzazione di scrittura', async () => {
+    const x = await interruptedDiagnosis();
+    const read = x.ports.getPatient;
+    let calls = 0;
+    x.ports.getPatient = async (...args) => {
+        calls++;
+        return read(...args);
+    };
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['uncertain']);
+    assert.equal(calls, 2);
+    assert.deepEqual(x.patient.diagnoses, []);
 });
