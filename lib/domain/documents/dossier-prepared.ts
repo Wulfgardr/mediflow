@@ -84,6 +84,13 @@ const str = (value: unknown, max = 20000): string => (typeof value === 'string' 
 
 const validIso = (value: string) => value.length === 10 && parseClinicalDate(value) !== null;
 
+function preparedDate(raw: unknown) {
+    const value = str(raw, 10);
+    return validIso(value) ? value : undefined;
+}
+
+const positivePage = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
+
 export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-and-proposal' | 'document-only' = 'document-and-proposal'): PreparedParseResult {
     let parsed: unknown;
     try { parsed = JSON.parse(json); } catch { return { ok: false, error: 'Il file non è JSON valido.' }; }
@@ -104,13 +111,13 @@ export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-
             taxCode: str(patientRaw.taxCode, 16).toUpperCase() || undefined,
             lastName: str(patientRaw.lastName, 120) || undefined,
             firstName: str(patientRaw.firstName, 120) || undefined,
-            birthDate: validIso(str(patientRaw.birthDate, 10)) ? str(patientRaw.birthDate, 10) : undefined,
+            birthDate: preparedDate(patientRaw.birthDate),
         } : null;
-        const documentDate = validIso(str(raw.documentDate, 10)) ? str(raw.documentDate, 10) : null;
+        const documentDate = preparedDate(raw.documentDate) ?? null;
         const summaryRaw = isRecord(raw.summary) ? raw.summary : null;
-        const summaryText = summaryRaw ? str(summaryRaw.text) : '';
-        const summary = summaryText ? { title: str(summaryRaw!.title, 200) || 'Sintesi del documento', text: summaryText,
-            date: validIso(str(summaryRaw!.date, 10)) ? str(summaryRaw!.date, 10) : documentDate ?? '' } : null;
+        const summaryText = str(summaryRaw?.text);
+        const summary = summaryText ? { title: str(summaryRaw?.title, 200) || 'Sintesi del documento', text: summaryText,
+            date: preparedDate(summaryRaw?.date) ?? documentDate ?? '' } : null;
         const facts: PreparedFactInput[] = [];
         (Array.isArray(raw.facts) ? raw.facts : []).forEach((item, factIndex) => {
             if (!isRecord(item) || typeof item.kind !== 'string' || !Object.hasOwn(DOSSIER_FACT_TARGET, item.kind) || !isRecord(item.values)) {
@@ -140,9 +147,9 @@ export function parsePreparedExtraction(json: string, diagnosisCodes: 'document-
             facts.push({ kind, values, quote: str(item.quote, 600) || undefined, ...(hasDiagnosisCodeProposal ? { hasDiagnosisCodeProposal: true } : {}) });
         });
         const coverageRaw = isRecord(raw.coverage) ? raw.coverage : {};
-        const pages = Number.isSafeInteger(coverageRaw.pages) && (coverageRaw.pages as number) > 0 ? coverageRaw.pages as number : null;
+        const pages = positivePage(coverageRaw.pages) ? coverageRaw.pages : null;
         const unreadablePages = Array.isArray(coverageRaw.unreadablePages)
-            ? coverageRaw.unreadablePages.filter((page): page is number => Number.isSafeInteger(page) && (page as number) > 0) : [];
+            ? coverageRaw.unreadablePages.filter(positivePage) : [];
         sources.push({
             sha256, fileName: str(raw.fileName, 400), patient, documentDate, documentType: str(raw.documentType, 80), summary, facts,
             coverage: { pages, unreadablePages, complete: coverageRaw.complete === true && unreadablePages.length === 0, note: str(coverageRaw.note, 2000) },
@@ -278,12 +285,12 @@ export function dossierObservationFieldsWritten(values: Readonly<Record<string, 
     const printed = tail.replace(/^[ \t]*(?:\*{1,2}(?=\s))?[ \t|]*/u, '');
     const unit = values.unit?.trim();
     if (unit && (!printed.startsWith(unit) || /^[\p{L}\p{N}/^*%]/u.test(printed.slice(unit.length)))) return false;
-    const afterUnit = printed.slice(unit?.length ?? 0);
+    const afterUnit = printed.slice(unit?.length);
     const range = REFERENCE_RANGE.exec(afterUnit);
-    if (!range?.groups) return !RANGE_LABEL.test(afterUnit) && !values.refLow && !values.refHigh && !values.refText;
+    if (!range?.groups) return !RANGE_LABEL.test(afterUnit) && ![values.refLow, values.refHigh, values.refText].some(Boolean);
     const { low, high, operator, bound, range: written } = range.groups;
-    const sourceLow = low ?? (operator?.startsWith('>') || operator === '≥' ? bound : undefined);
-    const sourceHigh = high ?? (operator?.startsWith('<') || operator === '≤' ? bound : undefined);
+    const sourceLow = low ?? (/^[>≥]/u.test(operator) ? bound : undefined);
+    const sourceHigh = high ?? (/^[<≤]/u.test(operator) ? bound : undefined);
     const rangeEnd = start + quantity.end + tail.length - afterUnit.length + range[0].length;
     return rangeEnd <= end
         && sameClinicalValue(values.refLow, sourceLow) && sameClinicalValue(values.refHigh, sourceHigh)
@@ -373,7 +380,7 @@ function recheckPrepared(fact: DossierFact, text: string | null, units: readonly
     if (text !== null && unit && evidence) {
         const body = unitText(text, unit);
         const { start, end } = evidence;
-        if (kind === 'diagnosis' && (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > body.length))
+        if (kind === 'diagnosis' && (![start, end].every(Number.isSafeInteger) || start < 0 || start >= end || end > body.length))
             return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
         const context = contextAcrossPage(kind, values, text, units, unit, start, end);
         const tokens = preparedTokens(body.slice(start, end));
@@ -452,7 +459,7 @@ function diagnosisPassage(values: Readonly<Record<string, string>>, body: string
     if (last - first > after.length || /[;•|]/u.test(body.slice(first, last))) return null;
     const left = passage.slice(0, passage.length - after.length).split(DIAGNOSIS_BREAK).at(-1) ?? '';
     const right = after.slice(last - first).split(DIAGNOSIS_BREAK, 1)[0] ?? '';
-    if (LATERALITY.test(left) || LATERALITY.test(right)) return null;
+    if ([left, right].some(side => LATERALITY.test(side))) return null;
     const phrase = left + body.slice(first, last) + right;
     const code = values.code?.toUpperCase();
     if (code) {
@@ -583,7 +590,6 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
         case 'anamnesis':
             if (values.subject !== 'familiare' && passage.some(word => legacyPreparedFamily.test(word))) return fail('subject_conflict');
             break;
-        case 'assessment': case 'care_context': case 'document_entry': case 'imaging_report': break;
         case 'invalidity':
             if (invalidityNegations(clinicalSentencesAround(body.replaceAll(';', '\n'), quoteStart, quoteEnd)) !== invalidityNegations(values.text ?? quote)) return fail('value_missing');
             if (values.percentage && !percentageWritten(values.percentage, quote)) return fail('value_missing');
@@ -652,13 +658,14 @@ function notFuture(value: string | null | undefined, now: Date): string | null {
 }
 
 export function stableFactId(sha: string, item: PreparedFactInput, evidence: DossierEvidence | null, text: string | null, units: readonly DossierUnit[]): string {
-    if (item.kind !== 'therapy') return `p-${dossierFactId(item.kind, 0, 0, { ...item.values, quote: item.quote ?? '', source: sha })}`;
+    const { quote = '' } = item;
+    if (item.kind !== 'therapy') return `p-${dossierFactId(item.kind, 0, 0, { ...item.values, quote, source: sha })}`;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     const line = text && unit && evidence ? unitText(text, unit).slice(0, evidence.start).split(/\r\n?|\n/).length - 1 : 0;
     const name = identityName(item.values.drugName);
     const drug = identityName(item.values.activePrinciple || item.values.drugName);
     return `p-${dossierFactId(item.kind, evidence?.unit ?? 0, line, {
-        source: sha, ...(!evidence && { passage: JSON.stringify(item.quote ?? '') }),
+        source: sha, ...(!evidence && { passage: JSON.stringify(quote) }),
         drug, ...(name !== drug && { name }),
         dosage: normalizeDosage(item.values.dosage || DOSAGE_NOT_STATED),
     })}`;
@@ -681,6 +688,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
     const representedParserFacts = new Set<string>();
     const uncoded = new Set<string>();
     for (const item of source.facts) {
+        const { quote: originalQuote = '' } = item;
         const values: Record<string, string> = { ...item.values };
         if (structuredContextApplies(item.kind)) {
             delete values.contextReview;
@@ -696,7 +704,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 if (values.startDate) values.proposedStartDate = values.startDate;
                 values.startDate = '';
                 values.dosage ||= DOSAGE_NOT_STATED;
-                if (!['active', 'suspended', 'completed'].includes(values.status ?? '')) values.status = 'completed';
+                if (!['active', 'suspended', 'completed'].includes(values.status)) values.status = 'completed';
                 if (values.status === 'active' && (!date || daysBetween(date, now) > PREPARED_ACTIVE_THERAPY_MAX_AGE_DAYS)) {
                     values.status = 'completed';
                     derivedTemporality.push('indicata in corso dal documento, non recente');
@@ -706,12 +714,13 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
             case 'observation': {
                 values.observedAt ||= date;
                 delete values.code; delete values.unitCode;
-                const quantity = parseClinicalQuantity(values.value);
+                const { value = '', display = '', unit = '' } = values;
+                const quantity = parseClinicalQuantity(value);
                 const catalogValue = quantity && quantity.qualifier !== '='
-                    ? values.value.replace(/^(?:[<>]=?|[≤≥])\s*/u, '') : values.value ?? '';
-                const coded = catalogObservationCode(values.display ?? '', values.unit ?? '', catalogValue);
+                    ? value.replace(/^(?:[<>]=?|[≤≥])\s*/u, '') : value;
+                const coded = catalogObservationCode(display, unit, catalogValue);
                 if (!coded) {
-                    uncoded.add(values.display?.trim() || 'Esame senza nome');
+                    uncoded.add(display.trim() || 'Esame senza nome');
                     continue;
                 }
                 values.code = coded.code; values.unitCode = coded.unitCode; values.codeSource = 'catalogo locale: nome e unità coincidenti';
@@ -736,10 +745,10 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
         else {
             const narrative = NARRATIVE.has(item.kind);
             if (narrative) values.title = NARRATIVE_TITLES[item.kind]!;
-            const quote = narrative ? values.text : item.quote;
+            const quote = narrative ? values.text : originalQuote;
             const anchor = anchorPreparedQuote(text, units, quote ?? '');
             if (narrative && anchor?.words.length !== words(quote).length) {
-                evidence = anchorPreparedQuote(text, units, item.quote ?? '')?.evidence ?? null;
+                evidence = anchorPreparedQuote(text, units, originalQuote)?.evidence ?? null;
                 check = 'paraphrase';
             } else if (!anchor) check = !quote ? 'no_quote' : quoteLongEnough(quote) ? 'not_found' : 'short_quote';
             else {
@@ -925,7 +934,7 @@ export function preparedBulkDecisions(input: PreparedBulkInput): PreparedBulkRes
     const supersedableHere = new Set(record.facts.filter((fact) => SUPERSEDABLE.has(fact.origin) && fact.decision === 'pending').map(refOf));
     const heldForPhysician = (fact: DossierFact) => fact.negated || fact.values.preparedCheck === 'value_missing' || latestAppliedOutcome(record, fact.factId)?.outcome === 'uncertain'
         || input.conflicted.has(refOf(fact)) || input.assessment(refOf(fact))?.status === 'conflict'
-        || fact.kind === 'diagnosis' && (fact.origin === 'parser:icd' || fact.origin === 'prepared') && !preparedFactEligible(fact, input.exemptionCodes);
+        || fact.kind === 'diagnosis' && (['parser:icd', 'prepared'].includes(fact.origin)) && !preparedFactEligible(fact, input.exemptionCodes);
     const decide = (fact: DossierFact, decision: DossierFact['decision'], note?: string): DossierFact =>
         ({ ...fact, decision, decidedBy: 'accept_verified', ...(note ? { note } : {}) });
     const accept = (fact: DossierFact) => { counts.accepted += 1; accepted.push(refOf(fact)); acceptedNow.add(refOf(fact)); return decide(fact, 'accepted'); };
