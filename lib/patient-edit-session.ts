@@ -73,30 +73,23 @@ function diagnosisFormValue(diagnosis: DiagnosisInput) {
 
 /** Preserve opaque snapshot fields, never schema-stripped metadata from the draft. */
 function diagnosesForWrite(initial: DiagnosisInput[], next: ReturnType<typeof diagnosisFormValue>[], newId: () => string) {
-    const byValue = new Map<string, DiagnosisInput[]>();
-    for (const original of initial) {
-        // Known optional nulls mean absence, not opaque metadata. Keep other fields.
+    const byValue = Map.groupBy(initial.map(original => {
         const row = { ...original };
         if (row.canonicalUri == null) delete row.canonicalUri;
         if (row.reference == null) delete row.reference;
-        const key = JSON.stringify(diagnosisFormValue(row));
-        const rows = byValue.get(key) ?? [];
-        rows.push(row);
-        byValue.set(key, rows);
-    }
+        return row;
+    }), row => JSON.stringify(diagnosisFormValue(row)));
     const remaining = new Set(initial.map(row => row.id));
-    const nextCounts = new Map<string, number>();
-    for (const row of next) {
+    const changes = Map.groupBy(next, row => {
         if (row.id && !remaining.delete(row.id)) throw new Error('ID diagnosi duplicato o estraneo alla scheda.');
-        const key = JSON.stringify(row);
-        nextCounts.set(key, (nextCounts.get(key) ?? 0) + 1);
-    }
+        return JSON.stringify(row);
+    });
     for (const [key, rows] of byValue) {
         const hasOpaqueFields = rows.some(row => {
             const editable = diagnosisFormValue(row);
             return Object.keys(row).some(field => !Object.prototype.hasOwnProperty.call(editable, field));
         });
-        if (hasOpaqueFields && nextCounts.get(key) !== rows.length) {
+        if (hasOpaqueFields && !rows.every(row => row.id && remaining.has(row.id)) && changes.get(key)?.length !== rows.length) {
             throw new Error('La modifica delle diagnosi coinvolge metadati non gestiti dal modulo. '
                 + 'Impossibile conservarne con certezza l’associazione: nessuna scrittura eseguita.');
         }
@@ -211,6 +204,7 @@ export class PatientEditSession {
         return structuredClone(this.defaults);
     }
 
+    get version() { return this.initial.version; }
     get locked(): boolean { return this.operations !== null; }
 
     async submit(draft: PatientFormSeed, port: PatientEditPort, newId: () => string): Promise<PatientEditResult> {

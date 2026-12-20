@@ -109,12 +109,17 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toContainText('BPCO stabile, inizia tiotropio');
     await expect(page.getByTestId('entry-draft-item')).toHaveCount(3);
 
+    await page.getByLabel('Tipo di voce', { exact: true }).selectOption('per_atti', { timeout: 4000 });
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     const review = page.getByRole('region', { name: 'Riepilogo della voce' });
     await expect(review.getByRole('heading', { name: 'Che cosa verrà registrato' })).toBeVisible();
     await review.getByRole('checkbox', { name: /Esenzione · Insufficienza respiratoria cronica sintetica/u }).uncheck();
     await expect(review.getByRole('listitem').filter({ hasText: 'Insufficienza respiratoria' })).toHaveAttribute('data-included', 'false');
 
+    const problem = review.getByRole('listitem').filter({ hasText: 'CA22' });
+    await problem.getByLabel('Portale').selectOption('FSE');
+    await problem.getByLabel('Data consultazione').fill('2026-01-01');
+    await problem.getByLabel('Riferimento').fill('riferimento-sintetico');
     const bodies: string[] = [];
     let lose = true;
     await page.route('**/api/patients/*/visit-commit', async route => {
@@ -133,6 +138,7 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await expect(receipt).toContainText('Registrata alle');
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toBe(bodies[0]);
+    expect(bodies[0]).not.toMatch(/per_atti|riferimento-sintetico/);
     await expect(receipt.getByTestId('entry-receipt-item')).toHaveCount(2);
     await expect(receipt.getByTestId('entry-receipt-item').filter({ hasText: 'CA22' })).toContainText('In Problemi');
     await expect(receipt.getByTestId('entry-receipt-item').filter({ hasText: 'R03BB04' })).toContainText('In Terapie');
@@ -148,6 +154,7 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await expect(page.locator('#diario article')).toContainText('BPCO stabile, inizia tiotropio');
     await expect(page.getByRole('table', { name: 'Problemi' })).toContainText('CA22');
     await expect(page.getByRole('table', { name: 'Terapie attive' })).toContainText('INALATORE SINTETICO');
+    await expect(page.getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
     await expect(page.getByTestId('lume-scheda-header')).not.toContainText('024');
 });
 
@@ -234,4 +241,42 @@ test('il vecchio indirizzo della nuova voce apre la superficie in cima alla sche
     await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules\\?voce=nuova$`, 'u'));
     await expect(page.getByTestId('entry-surface').getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
     await expect(page.getByTestId('lume-scheda-header')).toContainText('Prova indirizzo');
+});
+
+test('Valutazione diagnostica, originale distinto, revoca e rimozione confermata', async ({ page }) => {
+    const patientId = await createPatient(page, 'Decisione sintetica');
+    const editor = await openSurface(page, patientId);
+    await editor.fill(NOTE);
+    await chip(page, /^Proposta: Broncopneumopatia cronica ostruttiva, ICD-11 CA22/u).click();
+    const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+    await click('Rivedi');
+    await click('Conferma e registra 2 elementi');
+    await expect(page.getByRole('region', { name: 'Esito della registrazione' })).toContainText('Registrata alle');
+    const edit = () => openUnlockedDocument(page, '/patients/' + patientId + '/edit', PIN);
+    await edit();
+    await click('Valuta la diagnosi');
+    await page.getByRole('combobox', { name: 'Modalità', exact: true }).selectOption('per_atti');
+    await page.getByLabel('Interpretazione facoltativa').fill('Lettura sintetica');
+    await page.getByLabel('Codifica ICD-11 dal catalogo incorporato').fill('CA23');
+    await page.getByRole('option').filter({ hasText: 'CA23' }).first().click();
+    await click('Adotta ICD-11');
+    expect(rows(patientId).entries).toHaveLength(1);
+    await click('Adotta');
+    await expect.poll(() => rows(patientId).entries.length).toBe(2);
+    await openUnlockedDocument(page, '/patients/' + patientId + '/modules', PIN);
+    await expect(page.getByRole('table', { name: 'Problemi' })).toContainText('Fonte CA22 · Adottato ICD-11 CA23');
+    await edit();
+    await click('Valuta la diagnosi');
+    await expect(page.getByText(/Lettura sintetica/u)).toBeVisible();
+    await page.getByRole('combobox', { name: 'Modalità', exact: true }).selectOption('per_atti');
+    await click('Revoca codifica');
+    await click('Revoca');
+    await expect.poll(() => rows(patientId).entries.length).toBe(3);
+    await edit();
+    await click('Rimuovi diagnosi');
+    await expect(page.getByText('Le eventuali valutazioni resteranno nel diario.')).toBeVisible();
+    await click('Togli diagnosi');
+    await click('Aggiorna scheda');
+    await expect.poll(() => rows(patientId).version).toBe(5);
+    expect(rows(patientId).entries).toHaveLength(3);
 });

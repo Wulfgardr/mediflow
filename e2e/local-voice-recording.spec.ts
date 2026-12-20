@@ -168,6 +168,9 @@ test('con la registrazione aperta la voce non va in revisione: il testo trascrit
     await editor.click();
     await page.keyboard.type('Nota scritta durante la visita.');
     const held = page.getByTestId('voice-held');
+    await page.getByRole('button', { name: 'Svuota la bozza', exact: true }).click();
+    await expect(held).toContainText('Termina la registrazione');
+    await expect(editor).toContainText('Nota scritta durante la visita.');
 
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     await expect(held).toContainText('Termina la registrazione');
@@ -502,6 +505,11 @@ test('«Scarta ed esci» con allegato e testo scritto: se lo scarto della voce f
         if (route.request().method() !== 'DELETE') return route.fallback();
         await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'failed' }) });
     });
+    await page.getByRole('button', { name: 'Svuota la bozza', exact: true }).click();
+    await expect(recorder.getByTestId('voice-held')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Svuotare la bozza?' })).toHaveCount(0);
+    await expect(recorder.getByTestId('local-voice-review')).toHaveValue(/Continuiamo così/u);
+    expect(await storedDrafts()).toBe(1);
     await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
     await page.getByRole('dialog', { name: 'Scartare la registrazione?' }).getByRole('button', { name: 'Scarta ed esci', exact: true }).click();
     await expect(page.getByText('Bozza non eliminata. La compilazione resta aperta.')).toBeVisible();
@@ -574,7 +582,18 @@ test('file audio, scheda esistente: riascolto, correggo la dose e conservo data 
         if (url.origin !== origin || request.url().includes('registrazione-privata') || request.postDataBuffer()?.includes('registrazione-privata')) sent.push(url.pathname);
     });
     await recorder.getByRole('button', { name: 'Trascrivi un file' }).click();
+    const releaseAudio = Promise.withResolvers<void>();
+    await page.route('**/api/local-voice/*/audio?*', async route => {
+        await releaseAudio.promise;
+        await route.fallback();
+    }, { times: 1 });
     await recorder.getByTestId('recorded-audio').setInputFiles(toneFile(25));
+    try {
+        await expect(recorder.getByRole('button', { name: 'Annulla trascrizione' })).toBeVisible();
+        await page.getByRole('button', { name: 'Svuota la bozza', exact: true }).click();
+        await expect(recorder.getByTestId('voice-held')).toContainText('Attendi la trascrizione');
+        await expect(editor).toContainText('Nota già iniziata.');
+    } finally { releaseAudio.resolve(); }
     const review = recorder.getByTestId('local-voice-review');
     await expect(review).toHaveValue(/75 mg/u);
     await expect(page.locator('html')).not.toHaveAttribute('data-microphone-requested', 'yes');

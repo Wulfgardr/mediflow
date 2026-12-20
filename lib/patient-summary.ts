@@ -1,3 +1,4 @@
+import { diagnosisHistory } from './diagnosis-decision';
 import type {
     Attachment, Checkup, ClinicalEntry, Diagnosis, Observation, Patient, ProstheticPrescription, ServicePrescription, ServicePrescriptionItem, Therapy, VisitExemption,
 } from '@/lib/db';
@@ -144,6 +145,16 @@ function bySeries(observations: readonly Observation[]): Map<string, Observation
     return series;
 }
 
+function problemCode(diagnosis: Diagnosis, input: PatientSummaryInput) {
+    try {
+        const active = diagnosis.id && input.entries && diagnosisHistory(input.patient.id, diagnosis.id, input.entries).active;
+        return active ? [diagnosis.code && 'Fonte ' + diagnosis.code, 'Adottato ICD-11 ' + active.code].filter(Boolean).join(' · ') : diagnosis.code || undefined;
+    } catch (error) {
+        if (error instanceof Error) return 'Valutazione non leggibile';
+        throw error;
+    }
+}
+
 function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
     const { patient } = input;
     const rows: SummaryRow[] = [];
@@ -154,16 +165,16 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
     else {
         const sorted = [...allergies.data].sort((left, right) => compareText(left.substance, right.substance));
         rows.push(...sorted.map((allergy, position) => ({
-            key: `allergy:${position}:${allergy.substance}`, kind: 'allergy' as const, label: 'Allergia', title: allergy.substance,
+            key: `allergy:${allergy.id ?? position + ":" + allergy.substance}`, kind: 'allergy' as const, label: 'Allergia', title: allergy.substance,
             detail: [allergy.reaction?.trim(), allergy.severity ? ALLERGY_SEVERITY_LABELS[allergy.severity] : undefined].filter(Boolean).join(' · ') || undefined,
-            ...NO_DATES, sources: sources(record('patients', patient.id, 'allergies')),
+            ...NO_DATES, sources: sources({ kind: 'record', table: 'patients', id: patient.id, field: 'allergies', ...(allergy.id ? { itemIds: [allergy.id] } : {}) }),
         })));
     }
     const diagnoses: Diagnosis[] = Array.isArray(patient.diagnoses) ? patient.diagnoses : [];
     if (diagnoses.length === 0) absent.push(missing('problems', 'problems', 'Nessun problema registrato', record('patients', patient.id, 'diagnoses')));
     rows.push(...[...diagnoses].sort((left, right) => time(recordDate(right.date)) - time(recordDate(left.date))
         || compareText(left.description, right.description) || compareText(left.code, right.code)).map(diagnosis => ({
-        key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: diagnosis.code || undefined,
+        key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: problemCode(diagnosis, input),
         ...dated([['registrata', diagnosis.date]]),
         sources: sources(record('patients', patient.id, 'diagnoses'), [...entrySource(index, 'diagnosis', diagnosis, input.entries), ...(diagnosis.id ? sourcesForRecord(index, 'diagnosis', diagnosis.id) : [])]),
     })));
@@ -305,6 +316,12 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
         || (CHANGE_RANK[left.label] ?? 9) - (CHANGE_RANK[right.label] ?? 9) || compareText(left.title, right.title) || compareText(left.key, right.key));
 }
 
+function serviceSources(input: PatientSummaryInput, index: ProvenanceIndex, prescription: ServicePrescription) {
+    const itemIds = input.servicePrescriptionItems?.filter(row => row.patientId === input.patient.id && row.prescriptionId === prescription.id).map(row => row.id);
+    return sources({ kind: 'record', table: 'service_prescriptions', id: prescription.id, ...(itemIds ? { itemIds } : {}) },
+        sourcesForRecord(index, 'service_prescription', prescription.id, readDocumentRefs(prescription.documentRefs)));
+}
+
 function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow[] {
     const values: SummaryRow[] = [];
     for (const [key, list] of bySeries(liveObservations(input))) {
@@ -325,7 +342,7 @@ function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): Summ
         .map((item): SummaryRow => ({
             key: `service_report:${item.id}`, kind: 'service_report', label: SERVICE_STATE_LABELS.refertata, title: item.serviceName,
             ...(item.outcomeNote?.trim() ? { detail: item.outcomeNote.trim() } : {}), ...serviceDating(item),
-            sources: sources(record('service_prescriptions', item.id), sourcesForRecord(index, 'service_prescription', item.id, readDocumentRefs(item.documentRefs))),
+            sources: serviceSources(input, index, item),
         }))
         .sort((left, right) => time(reportDate(right)) - time(reportDate(left)) || compareText(left.title, right.title) || compareText(left.key, right.key));
     return [...values, ...reports];
@@ -351,7 +368,7 @@ function pending(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow
         rows.push({
             key: `service:${prescription.id}`, kind: 'service_awaiting_report', label: SERVICE_STATE_LABELS[state], title: prescription.serviceName,
             detail: 'senza referto', ...serviceDating(prescription),
-            sources: sources(record('service_prescriptions', prescription.id), sourcesForRecord(index, 'service_prescription', prescription.id, readDocumentRefs(prescription.documentRefs))),
+            sources: serviceSources(input, index, prescription),
         });
     }
     for (const document of index.documents.values()) {

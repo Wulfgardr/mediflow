@@ -15,7 +15,6 @@ const peer = process.env.MEDIFLOW_SYNTHETIC_PEER_ADDRESS
     || Object.values(os.networkInterfaces()).flat().find(value => value.family === 'IPv4' && !value.internal)?.address;
 assert.ok(peer, 'A non-loopback source address on this host is required');
 const before = process.env.MEDIFLOW_EXPECT_UNRESTRICTED_WEB === '1';
-const local = { Authorization: `Bearer ${process.env.MEDIFLOW_LOCAL_API_TOKEN}` };
 function call(route, { method = 'GET', headers = {}, body, remote = true, direct = false } = {}) {
     const url = new URL(route, direct ? target : base);
     assert.equal(url.hostname, '127.0.0.1', 'Listeners and destinations must stay on loopback');
@@ -70,7 +69,7 @@ test('a genuine non-loopback socket peer cannot issue or consume Web sessions th
         assert.equal((await call('/api/v1/network/pairing-intents', { method: 'POST', body: { deviceName: 'Synthetic TLS peer', clientPlatform: 'ipados', appVersion: 'test', requestedCapabilities: ['network.replica.readonly-patients'] } })).status, 403);
         const intent = await call('/api/v1/network/pairing-intents', { method: 'POST', direct: true, remote: false, body: { deviceName: 'Synthetic TLS peer', clientPlatform: 'ipados', appVersion: 'test', requestedCapabilities: ['network.replica.readonly-patients'] } });
         assert.equal(intent.status, 201);
-        const pairing = await call(`/api/v1/network/pairing-intents/${intent.json.intentId}/confirm`, { method: 'POST', direct: true, remote: false, headers: local });
+        const pairing = await call(`/api/v1/network/pairing-intents/${intent.json.intentId}/confirm`, { method: 'POST', direct: true, remote: false, headers: { ...headers, Origin: new URL(target).origin, 'Sec-Fetch-Site': 'same-origin' }, body: {} });
         assert.equal(pairing.status, 201);
         const pairedHeaders = { 'x-mediflow-paired-client-id': pairing.json.pairedClient.clientId, 'x-mediflow-paired-client-token': pairing.json.pairedClientToken };
         const native = await call('/api/auth/native/login', { method: 'POST', headers: pairedHeaders, body: { username: 'admin', password: '1234' } });

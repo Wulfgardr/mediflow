@@ -1,5 +1,5 @@
 import { clientArchiveGeneration } from './security/client-auth-api';
-import type { VisitCommit, VisitReceipt } from './visit-commit-contract';
+import { decisionId, type VisitCommit, type VisitReceipt } from './visit-commit-contract';
 
 export type VisitCommitOutcome =
     | { outcome: 'committed'; receipt: VisitReceipt }
@@ -9,10 +9,12 @@ export type VisitCommitOutcome =
 
 function isReceipt(value: unknown, command: VisitCommit): value is VisitReceipt {
     const receipt = value as Partial<VisitReceipt> | null;
-    return Boolean(receipt) && receipt!.entryId === command.entryAttempt && typeof receipt!.auditEventId === 'string'
-        && typeof receipt!.patientVersion === 'number' && Array.isArray(receipt!.items)
-        && receipt!.items.length === command.items.length
-        && receipt!.items.every((item, index) => item.id === command.items[index].id && item.kind === command.items[index].kind
+    const { decision, entryAttempt } = command;
+    const expected = decision ? decisionId(decision, Number(decision.previous?.split('.').at(2) ?? 0), entryAttempt) : entryAttempt;
+    return receipt?.entryId === expected && typeof receipt.auditEventId === 'string'
+        && typeof receipt.patientVersion === 'number' && Array.isArray(receipt.items)
+        && receipt.items.length === command.items.length
+        && receipt.items.every((item, index) => item.id === command.items[index].id && item.kind === command.items[index].kind
             && item.sourceEntryId === command.entryAttempt);
 }
 

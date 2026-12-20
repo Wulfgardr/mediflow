@@ -20,7 +20,7 @@ test('allergy labels come only from structured substances; unreadable data stays
 
 test('allergies roundtrip through real facade encryption and failed decrypt cannot become an empty list', async t => {
     const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-    const allergies = [{ substance: 'Amoxicillina sintetica' }];
+    const allergies = [{ id: 'allergy-1', substance: 'Amoxicillina sintetica' }];
     const priorFetch = globalThis.fetch;
     t.after(() => { globalThis.fetch = priorFetch; db.setKey(null); });
     db.setKey(key);

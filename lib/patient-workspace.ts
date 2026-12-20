@@ -89,12 +89,6 @@ export function parseDiagnosisLabels(value: unknown): string[] {
 
 const checkupTime = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 
-export function formatCheckupTime(value: string | Date): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '–';
-  return checkupTime.format(date);
-}
-
 export function isSameCalendarDay(left: Date, right: Date): boolean {
   return left.getFullYear() === right.getFullYear()
     && left.getMonth() === right.getMonth()

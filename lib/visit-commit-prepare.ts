@@ -8,7 +8,7 @@ import { visitCommitSchema, type VisitCommit, type VisitItem } from './visit-com
 type DraftItem = Exclude<VisitItem, { kind: 'prosthetic' | 'scale' }>
     | Omit<Extract<VisitItem, { kind: 'prosthetic' }>, 'description'>
     | Pick<Extract<VisitItem, { kind: 'scale' }>, 'id' | 'kind' | 'scaleId' | 'answers'>;
-export type VisitDraft = Omit<VisitCommit, 'profile' | 'items' | 'entry'> & { assessment?: VisitAssessment; items: DraftItem[]; entry: Omit<VisitCommit['entry'], 'metadata' | 'attachments'> };
+export type VisitDraft = Omit<VisitCommit, 'decision' | 'profile' | 'items' | 'entry'> & { assessment?: VisitAssessment; items: DraftItem[]; entry: Omit<VisitCommit['entry'], 'metadata' | 'attachments'> };
 type Profile = Pick<Patient, 'id' | 'version' | 'diagnoses' | 'exemptions' | 'exemptionDetails'>;
 
 function previous<T>(list: T[] | null | undefined): T[] {
@@ -18,7 +18,7 @@ function previous<T>(list: T[] | null | undefined): T[] {
 }
 
 export async function prepareVisitCommit(draft: VisitDraft, patient: Profile, seal: (value: unknown) => Promise<string>): Promise<VisitCommit> {
-    if (patient.id !== draft.patientId || patient.version !== draft.expectedVersion) throw new Error('Profilo cambiato');
+    if ('decision' in draft || patient.id !== draft.patientId || patient.version !== draft.expectedVersion) throw new Error('Profilo cambiato');
     const sealText = (value: string) => {
         if (!value.trim() || isLockedDataPlaceholder(value.trim())) throw new Error('Campo non leggibile o vuoto');
         return seal(value);

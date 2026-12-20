@@ -1023,9 +1023,50 @@ test('WUL-926: paper prescription physician_stamp and white electronic prescript
     const whiteMatched = evaluateDossierGroupIdentity([{ taxCodes: whiteCodes }], patients, 'pa', null);
     assert.equal(whiteMatched.status, 'matched');
     assert.equal(whiteMatched.blocking, false);
+    const whiteTwoCodes = collectDossierTaxCodes(whitePrescription.replace('Via di Prova 100', `Via di Prova 100 ${CF_A}`));
+    assert.equal(whiteTwoCodes.some((entry) => entry.professionalLabelScope === 'prescriber_block'), false);
     const whiteWrong = evaluateDossierGroupIdentity([{ taxCodes: whiteCodes }], patients, 'pb', null);
     assert.equal(whiteWrong.status, 'discordant');
     assert.equal(whiteWrong.blocking, true);
+});
+
+test('promemoria SSN: assistito tra asterischi dopo PROV e medico con etichetta esplicita', () => {
+    const patients = [{ id: 'pa', taxCode: CF_A }, { id: 'pb', taxCode: CF_B }];
+    const third = 'BNCNNA45H48F205Y';
+    const promemoria = ({ heading = 'SERVIZIO SANITARIO NAZIONALE', doctorLabel = 'CODICE FISCALE DEL MEDICO: ', extra = '' } = {}) => [
+        heading, '', '       REGIONE DI PROVA', '     *00XXXXXXXX*      *0300A*      *0000000000*', '',
+        "COGNOME E NOME/ INIZIALI DELL'ASSISTITO: PAZIENTE SINTETICO", '', '',
+        `INDIRIZZO: VIA DI PROVA, 1     CAP: 00000    CITTA': CITTA DI PROVA     PROV: XX     *${CF_A}*`, '',
+        'ESENZIONE: ---     SIGLA PROVINCIA: XX', '00.00.0 (0000000.00) - PRESTAZIONE DI PROVA     1     ---',
+        `${extra}N.CONFEZIONI/PRESTAZIONI: 1     TIPO RICETTA: Assist. SSN     DATA: 01/12/2026     ${doctorLabel}${CF_B}`,
+        'CODICE AUTENTICAZIONE: 000     COGNOME E NOME DEL MEDICO: MEDICO SINTETICO', '',
+    ].join('\n');
+    const roles = (text: string) => collectDossierTaxCodes(text).map((entry) => [entry.value, entry.role, entry.professionalLabelScope ?? null]);
+    const evaluate = (text: string) => evaluateDossierGroupIdentity([{ taxCodes: collectDossierTaxCodes(text) }], patients, 'pa', null);
+
+    assert.deepEqual(roles(promemoria()), [[CF_A, 'patient_cf', null], [CF_B, 'professional_cf', 'prescriber_block']]);
+    assert.deepEqual(roles(promemoria().replaceAll('\n', '\r\n')), roles(promemoria()));
+    assert.equal(evaluate(promemoria()).status, 'matched');
+    assert.equal(evaluateDossierGroupIdentity([{ taxCodes: collectDossierTaxCodes(promemoria()) }], patients, 'pb', null).blocking, true);
+
+    const fermi = {
+        'medico senza etichetta': promemoria({ doctorLabel: '' }),
+        'terzo codice': promemoria({ extra: `NOTE: ${third}\n` }),
+        'medico anche come assistito': promemoria({ extra: `CF paziente: ${CF_B}\n` }),
+        'senza intestazione SSN': promemoria({ heading: 'DOCUMENTO' }),
+    };
+    for (const [label, text] of Object.entries(fermi)) {
+        const identity = evaluate(text);
+        assert.notEqual(identity.status, 'matched', label);
+    }
+    assert.deepEqual(roles(promemoria().replace(`*${CF_A}*`, `*${CF_B}*`)).filter(([, role]) => role === 'patient_cf'), []);
+    const brokenChecksum = `${CF_A.slice(0, 15)}${CF_A.endsWith('A') ? 'B' : 'A'}`;
+    for (const text of [promemoria().replace("COGNOME E NOME/ INIZIALI DELL'ASSISTITO", 'NOMINATIVO'), promemoria().replace(`*${CF_A}*`, `*${brokenChecksum}*`),
+        promemoria().replace(`MEDICO: ${CF_B}`, `MEDICO: ${CF_B.slice(0, 15)}${CF_B.endsWith('A') ? 'B' : 'A'}`)]) {
+        assert.deepEqual(roles(text).filter(([, role]) => role === 'patient_cf'), []);
+    }
+    assert.deepEqual(roles(promemoria({ extra: `INDIRIZZO: VIA DI PROVA, 2     PROV: XX     *${third}*\n` }))
+        .filter(([, role]) => role === 'patient_cf'), []);
 });
 
 test('diagnosi e ICD separano il nome dalla provenienza e scartano i soli metadati', () => {

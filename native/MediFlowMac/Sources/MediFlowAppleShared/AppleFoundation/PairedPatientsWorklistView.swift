@@ -169,6 +169,7 @@ struct PairedHomeBaseCredentialsSheet: View {
 struct PairedPatientsWorklistView: View {
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private var usesDenseRows: Bool { isTabletList && !dynamicTypeSize.isAccessibilitySize }
     #endif
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -236,9 +237,11 @@ struct PairedPatientsWorklistView: View {
             #if os(iOS)
             .toolbar {
                 if usesToolbarVisitAction && (!isRegional || dynamicTypeSize.isAccessibilitySize) {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: worklistToolsPlacement) {
                         Menu {
                             mobileVisitAction
+                            Divider()
+                            refreshAction
                             if dynamicTypeSize.isAccessibilitySize {
                                 Divider()
                                 patientViewModePicker
@@ -262,8 +265,20 @@ struct PairedPatientsWorklistView: View {
     }
 
     #if os(iOS)
+    private var worklistToolsPlacement: ToolbarItemPlacement {
+        horizontalSizeClass == .compact ? .topBarLeading : .primaryAction
+    }
+
     private var usesToolbarVisitAction: Bool {
         dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
+    }
+
+    private var refreshAction: some View {
+        Button("Aggiorna elenco", systemImage: "arrow.clockwise") {
+            Task { await model.refreshPatientData() }
+        }
+        .disabled(!model.canRequestPatientDataRefresh)
+        .accessibilityIdentifier("patient-worklist-refresh")
     }
 
     private var mobileVisitAction: some View {
@@ -308,6 +323,8 @@ struct PairedPatientsWorklistView: View {
                         patientViewModePicker
                         Menu {
                             mobileVisitAction
+                            Divider()
+                            refreshAction
                             csvImportAction
                         } label: {
                             Image(systemName: "line.3.horizontal.decrease")
@@ -1244,4 +1261,10 @@ struct PairedPatientCreateView: View {
         #endif
     }
 
+}
+
+extension PairedPatientsWorkspaceModel {
+    var canRequestPatientDataRefresh: Bool {
+        navigationAvailability == .ready && !isRefreshingPatientData && !isDiaryComposerOpen
+    }
 }

@@ -7,12 +7,22 @@ struct PairedAttachmentDetailView: View {
     let onClose: () -> Void
     var isEmbedded = false
 
+    private var current: HomeBaseAttachmentSummary? {
+        model.attachments.first { $0.id == summary.id && $0.patientId == summary.patientId }
+    }
+
+    private var displayed: HomeBaseAttachmentDetail? {
+        guard let detail = model.selectedAttachmentDetail, detail.id == summary.id, detail.patientId == summary.patientId else { return nil }
+        return detail
+    }
+
     var body: some View {
+        let title = cleanedPatientWorkspaceValue(displayed?.name ?? current?.name) ?? "Documento"
         Group {
             if isEmbedded {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(summary.name.isEmpty ? "Documento" : summary.name)
+                        Text(title)
                             .font(.headline).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Button("Chiudi", systemImage: "xmark", action: onClose)
@@ -25,7 +35,7 @@ struct PairedAttachmentDetailView: View {
             } else {
                 NavigationStack {
                     document
-                        .navigationTitle(summary.name.isEmpty ? "Documento" : summary.name)
+                        .navigationTitle(title)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Chiudi", action: onClose)
@@ -38,10 +48,15 @@ struct PairedAttachmentDetailView: View {
 
     @ViewBuilder
     private var document: some View {
-        if let detail = model.selectedAttachmentDetail, detail.id == summary.id {
+        if let detail = displayed {
             detailContent(detail)
         } else if model.isWorking {
             ProgressView("Caricamento documento…").padding(20)
+        } else if let current {
+            Button("Riapri documento") {
+                Task { await model.openAttachmentDetail(current) }
+            }
+            .padding(20)
         } else {
             Text("Documento non disponibile.").foregroundStyle(.secondary).padding(20)
         }

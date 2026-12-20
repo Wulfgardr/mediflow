@@ -164,7 +164,7 @@ async function populateSyntheticClinicalFixture(db: Database.Database, actorRef:
 
     insertRow(db, 'ambulatories', { id: 'w7-amb-primary', name: 'Ambulatorio sintetico W7', address: 'fixture locale', type: 'synthetic', is_default: 1, version: 3, created_at: now });
     insertRow(db, 'ambulatories', { id: 'w7-amb-secondary', name: 'Ambulatorio sintetico secondario', type: 'synthetic', is_default: 0, version: 2, created_at: now + 1 });
-    const allergyCipher = await encryptData([{ substance: 'Amoxicillina sintetica', reaction: 'Orticaria sintetica', severity: 'moderate' }], masterKey);
+    const allergyCipher = await encryptData([{ id: 'allergy-1', substance: 'Amoxicillina sintetica', reaction: 'Orticaria sintetica', severity: 'moderate' }], masterKey);
     insertRow(db, 'patients', {
         id: 'w7-patient', first_name: 'Synthetic', last_name: 'Roundtrip', tax_code: 'SYNTHETIC-W7', birth_date: -631_152_000,
         ...(await sealed('patients', ['address', 'phone', 'caregiver', 'exemptions', 'exemption_details', 'diagnoses', 'status_reason', 'notes', 'ai_summary', 'document_insights', 'archive_reason', 'archive_note', 'deletion_reason'])),
@@ -179,6 +179,11 @@ async function populateSyntheticClinicalFixture(db: Database.Database, actorRef:
         id: 'w7-entry', patient_id: 'w7-patient', type: 'note', date: now + 3,
         ...(await sealed('entries', ['title', 'content', 'metadata', 'attachments', 'deletion_reason'])),
         setting: 'ambulatorio', deleted_at: now + 4, version: 4, created_at: now + 3, updated_at: now + 4,
+    });
+    insertRow(db, 'entries', {
+        id: 'dx1.00000000-0000-4000-8000-000000000001.00000001.adozione.00000000-0000-4000-8000-000000000002',
+        patient_id: 'w7-patient', type: 'note', date: now + 3, recorded_by: 'Operatore sintetico',
+        ...(await sealed('entries', ['title', 'content', 'metadata'])),
     });
     insertRow(db, 'entries', {
         id: 'w7-assessment', patient_id: 'w7-patient', source_entry_id: 'w7-entry', type: 'scale', date: now + 3,

@@ -43,12 +43,11 @@ export async function POST(request: Request) {
         }
 
         const archiveGeneration = currentArchiveGeneration();
-        const existingUsers = await dbServer.select().from(users).limit(1);
-        if (existingUsers.length > 0) {
+        const alreadyCompleted = () => {
             abortWebAuthControl(attempt);
-            attempt = null;
-            return setupResponse({ error: "Setup already completed", code: "SETUP_ALREADY_COMPLETED" }, 409, mutation.ifMatch);
-        }
+            return setupResponse({ error: "Setup already completed", code: "SETUP_ALREADY_COMPLETED" }, 409, mutation?.ifMatch);
+        };
+        if (dbServer.select({ id: users.id }).from(users).limit(1).get()) return alreadyCompleted();
 
         const rawBody = await request.json();
         const parsedBody = parseApiBody(authSetupSchema, rawBody);
@@ -65,13 +64,10 @@ export async function POST(request: Request) {
         const unlockVerifierHash = verifier ? await hashAccessVerifier(verifier) : null;
         const recoveryVerifierHash = recovery ? await hashAccessVerifier(recovery.verifier) : null;
 
-        // WUL-268 (STREAM A): the admin user and its seed settings must be created
-        // atomically so a crash can never leave a user without settings (or vice
-        // versa). better-sqlite3 transactions are synchronous, so no awaits inside;
-        // bcrypt.hash already ran above and the values are plain.
         const userId = uuidv4();
-        dbServer.transaction((tx) => {
+        const created = dbServer.transaction((tx) => {
             assertArchiveGeneration(tx, archiveGeneration);
+            if (tx.select({ id: users.id }).from(users).limit(1).get()) return false;
             tx.insert(users).values({
                 id: userId,
                 username,
@@ -107,7 +103,9 @@ export async function POST(request: Request) {
                     }).run();
                 }
             }
-        });
+            return true;
+        }, { behavior: 'immediate' });
+        if (!created) return alreadyCompleted();
 
         const session = issueWebAuthControl(attempt, { id: userId, username, role: 'admin' });
         attempt = null;

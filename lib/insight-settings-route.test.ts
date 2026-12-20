@@ -66,3 +66,8 @@ test('existing out of range settings remain readable and runtime clamps without 
     assert.equal(sanitizeAIInsightManualConfig(JSON.parse(row.value)).maxDocuments, 12);
     assert.deepEqual(f.writes, []); assert.deepEqual(f.audits, []);
 });
+
+for (const key of ['retention.holds', 'backupScheduler']) test(`generic settings hide ${key}`, async () => {
+    const result = await route().GET(new Request('http://localhost'), { params: Promise.resolve({ key }) });
+    assert.equal(result.status, 404);
+});

@@ -149,7 +149,7 @@ async function continueAdmittedLocalOcrDocument(bytes: Buffer, initial: LocalExt
         let text: string;
         if (page.status === 'needsOcr') {
             const raster = rendered.get(page.page); if (!raster) return initial;
-            const pageRecognition = recognized.get(page.page); if (!pageRecognition) return initial;
+            const pageRecognition = recognized.get(page.page); if (!pageRecognition?.text.trim()) return initial;
             if (pageRecognition.receipt.inputSha256 !== raster.receipt.rasterSha256
                 || pageRecognition.receipt.inputByteLength !== raster.receipt.rasterByteLength) return initial;
             ocrReceiptBindings.push(pageReceiptBinding(page.page, pageRecognition, raster.receipt));
@@ -172,7 +172,7 @@ async function continueAdmittedLocalOcrDocument(bytes: Buffer, initial: LocalExt
 
 /* real WASM composition smoke on the development host; no platform impersonation. */
 export async function continueAnyDocWithTesseractForTest(attachmentId: string, input: unknown,
-    initial: LocalExtractionResult): Promise<LocalExtractionResult> {
+    initial: LocalExtractionResult, recognize: Recognizer = runAnyDocTesseractDocument): Promise<LocalExtractionResult> {
     if (!process.execArgv.some((arg) => arg === '--test' || arg.startsWith('--test-'))) return initial;
-    return continueWithRecognizer(attachmentId, input, initial, runAnyDocTesseractDocument);
+    return continueWithRecognizer(attachmentId, input, initial, recognize);
 }

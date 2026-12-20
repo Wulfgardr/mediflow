@@ -66,7 +66,8 @@ function formatEntryDate(value: Date | string | number | null | undefined): stri
 type VisitSessionUiState = VisitSessionState | 'processing' | 'processed';
 
 const NO_ELEMENTS: DraftItemsState = { items: [], dismissed: [] };
-const ENTRY_TITLES: Record<'visit' | 'remote' | 'note', string> = {
+const ENTRY_TITLES: Record<EntryLocalDraft['type'], string> = {
+    per_atti: 'Valutazione per atti',
     visit: 'Visita ambulatoriale',
     remote: 'Contatto remoto',
     note: 'Nota clinica',
@@ -83,7 +84,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const now = new Date();
     const defaultDate = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
 
-    const [type, setType] = useState<'visit' | 'remote' | 'note'>('visit');
+    const [type, setType] = useState<EntryLocalDraft['type']>('visit');
     const [seeded, setSeeded] = useState(seed);
     const [content, setContent] = useState(() => seedDraft(seed).content);
     const [setting, setSetting] = useState<'ambulatory' | 'home'>('ambulatory');
@@ -207,19 +208,20 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setReviewing(false);
         requestAnimationFrame(() => editorFocus.current?.resume());
     };
+    const holdForVoice = useRef<() => boolean>(null);
+    const hasSessionContent = files.length > 0 || visitSessionEvents.length > 0;
     const hasUnsavedChanges = !isClinicalRichTextBlank(content)
         || elements.items.length > 0
         || type !== 'visit'
         || setting !== 'ambulatory'
         || dateSource === 'user'
-        || files.length > 0
         || dictatedDraft.trim().length > 0
-        || visitSessionEvents.length > 0;
+        || hasSessionContent;
 
-    /* WUL-676: keep the workspace guard active during pending saves. */
-    const recoverable = localDraft.saved && files.length === 0 && visitSessionEvents.length === 0;
+    const recoverable = localDraft.saved && !hasSessionContent;
     useRuntimeTwinPendingForm(!savedId && (isSubmitting || (hasUnsavedChanges && !recoverable)), localDraft.clear);
     const discardDraft = async () => {
+        if (holdForVoice.current?.()) return;
         const answer = await confirm({ title: 'Svuotare la bozza?',
             message: entryAttempt ? 'Registrazione precedente non confermata: controlla il diario prima di scrivere di nuovo la voce.' : 'Testo ed elementi non registrati andranno persi.',
             confirmLabel: 'Svuota la bozza', cancelLabel: 'Continua la compilazione', tone: 'danger' });
@@ -372,7 +374,6 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const voiceVocabulary = useMemo(() => buildLocalVoiceVocabulary((activeTherapies.data ?? []).flatMap((therapy) => [therapy.drugName, therapy.activePrinciple ?? ''])
         .filter((name) => !isEncryptedFieldValue(name))), [activeTherapies.data]);
-    const holdForVoice = useRef<() => boolean>(null);
     const voiceRecorder = <LocalVoiceRecorderPanel key={id} reviewGuard={holdForVoice} subject={`paziente:${id}`} vocabulary={voiceVocabulary} patient={patient ?? null}
         title="Registrazione" takeLabel="Porta nella nota" chat={chat} onTake={(text, when) => () => {
             if (when) { setEntryDate(when); setDateSource('user'); }
@@ -389,8 +390,11 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setUploadProgress('Registrazione della visita…');
         const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
         const draft = toVisitDraft({ entryAttempt: entryId, patientId: id, ambulatoryId, expectedVersion: patient.version, attachmentIds,
-            entry: { type, date: new Date(entryDate).toISOString(), setting, title: ENTRY_TITLES[type], content: html } }, elements.items);
-        if (type !== 'note') draft.assessment = { mode: type === 'remote' ? 'remoto' : setting === 'home' ? 'domicilio' : 'presenza' };
+            entry: { ...(type === 'per_atti' ? { type: 'visit' } : { type, setting }), date: new Date(entryDate).toISOString(), title: ENTRY_TITLES[type], content: html } }, elements.items);
+        if (type !== 'note') draft.assessment = {
+            mode: type === 'per_atti' ? type : type === 'remote' ? 'remoto' : setting === 'home' ? 'domicilio' : 'presenza',
+            portals: chosenItems.flatMap(({ id, portal }) => portal ? [{ ...portal, itemId: id }] : []),
+        };
         const result = await runVisitCommit(draft, preparedCommit.current, { prepare: value => db.prepareVisitCommit(value), send: sendVisitCommit });
         preparedCommit.current = result.prepared;
         if (result.outcome.outcome === 'committed') {
@@ -422,7 +426,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         }
         setWriteFailed(false);
         setCommitFailure(null);
-        const structured = chosenItems.length > 0;
+        const structured = chosenItems.length > 0 || type === 'per_atti';
 
         // New files join the documents listed in this page: a list not yet read cannot be the precondition.
         let attachmentCollection: AttachmentCollectionView | undefined;
@@ -520,6 +524,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const types = [
         { id: 'visit', label: 'Visita', icon: Stethoscope },
+        { id: 'per_atti', label: 'Per atti', icon: FileText },
         { id: 'remote', label: 'Remoto', icon: Video },
         { id: 'note', label: 'Nota', icon: FileText },
     ];
@@ -542,6 +547,14 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     /* WUL-676: reuse each field/editor/tool and its handlers. The
        comparison changes wrappers/order, never creates another form state. */
+    const accent = 'border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] text-[color:var(--lume-accent)]';
+    const neutral = 'border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] ';
+    const sessionButton = (action: () => void, Icon: typeof Play, label: string, hint: string, tone = neutral + 'text-[color:var(--lume-ink)]') => (
+        <button {...tooltipProps(hint)} type="button" onClick={action}
+            className={`inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border ${tone} px-3 text-sm font-semibold`}>
+            <Icon className="h-4 w-4" /><span>{label}</span>
+        </button>
+    );
     const metadataFields = (
         <div id="dati" className={composerStyles.metadata}>
             <label className={composerStyles.metadataField}>
@@ -550,13 +563,13 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     {types.map((entryType) => <option key={entryType.id} value={entryType.id}>{entryType.label}</option>)}
                 </select>
             </label>
-            <label className={composerStyles.metadataField}>
+            {type !== 'per_atti' && <label className={composerStyles.metadataField}>
                 <span>Luogo</span>
                 <select value={setting} onChange={(event) => { setEditState('dirty'); setSetting(event.target.value as typeof setting); }} aria-label="Luogo della voce clinica">
                     <option value="ambulatory">Ambulatorio</option>
                     <option value="home">Domicilio</option>
                 </select>
-            </label>
+            </label>}
             <label className={composerStyles.metadataField}>
                 <span>Data e ora</span>
                 <input
@@ -602,56 +615,11 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
                 <div className="space-y-4">
                     <div className={composerStyles.sessionControls}>
-                        {visitSessionState === 'idle' || visitSessionState === 'processed' ? (
-                            <button {...tooltipProps('Inizia a raccogliere la visita in una bozza locale')}
-                                type="button"
-                                onClick={startVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold text-[color:var(--lume-accent)]"
-                            >
-                                <Play className="h-4 w-4" />
-                                <span>Avvia sessione</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'recording' ? (
-                            <button {...tooltipProps('Mette in pausa la raccolta; la bozza resta')}
-                                type="button"
-                                onClick={pauseVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]"
-                            >
-                                <Pause className="h-4 w-4" />
-                                <span>Pausa</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'paused' ? (
-                            <button {...tooltipProps('Riprende la raccolta nella stessa bozza')}
-                                type="button"
-                                onClick={resumeVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-accent)_18%,transparent)] bg-[color:color-mix(in_srgb,var(--lume-accent)_8%,var(--lume-surface-field))] px-3 text-sm font-semibold text-[color:var(--lume-accent)]"
-                            >
-                                <Play className="h-4 w-4" />
-                                <span>Riprendi</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'recording' || visitSessionState === 'paused' ? (
-                            <button {...tooltipProps('Chiude la raccolta; poi puoi elaborare la bozza')}
-                                type="button"
-                                onClick={stopVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink)]"
-                            >
-                                <Square className="h-4 w-4" />
-                                <span>Chiudi sessione</span>
-                            </button>
-                        ) : null}
-                        {visitSessionState === 'stopped' || visitSessionState === 'processed' ? (
-                            <button {...tooltipProps('Svuota la sessione e ricomincia da capo')}
-                                type="button"
-                                onClick={resetVisitSession}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-[color:color-mix(in_srgb,var(--lume-ink)_16%,transparent)] bg-[color:var(--lume-surface-field)] px-3 text-sm font-semibold text-[color:var(--lume-ink-muted)]"
-                            >
-                                <RotateCcw className="h-4 w-4" />
-                                <span>Reimposta sessione</span>
-                            </button>
-                        ) : null}
+                        {(visitSessionState === 'idle' || visitSessionState === 'processed') && sessionButton(startVisitSession, Play, 'Avvia sessione', 'Inizia a raccogliere la visita in una bozza locale', accent)}
+                        {(visitSessionState === 'recording') && sessionButton(pauseVisitSession, Pause, 'Pausa', 'Mette in pausa la raccolta; la bozza resta')}
+                        {(visitSessionState === 'paused') && sessionButton(resumeVisitSession, Play, 'Riprendi', 'Riprende la raccolta nella stessa bozza', accent)}
+                        {(visitSessionState === 'recording' || visitSessionState === 'paused') && sessionButton(stopVisitSession, Square, 'Chiudi sessione', 'Chiude la raccolta; poi puoi elaborare la bozza')}
+                        {(visitSessionState === 'stopped' || visitSessionState === 'processed') && sessionButton(resetVisitSession, RotateCcw, 'Reimposta sessione', 'Svuota la sessione e ricomincia da capo', neutral + 'text-[color:var(--lume-ink-muted)]')}
                         <button {...tooltipProps('Prepara dalla bozza una proposta da rivedere')}
                             type="button"
                             disabled={!canProcessVisitDraft}
@@ -878,14 +846,14 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     <h2 tabIndex={-1} ref={focusReviewHeading} data-review-heading>Che cosa verrà registrato</h2>
                     <dl>
                         <dt>Paziente</dt><dd><PrivacyBlur>{patient ? patientDisplayName(patient) : 'Paziente non disponibile'}</PrivacyBlur></dd>
-                        <dt>Tipo e luogo</dt><dd>{types.find(item => item.id === type)?.label} · {setting === 'home' ? 'Domicilio' : 'Ambulatorio'}</dd>
+                        <dt>Tipo e luogo</dt><dd>{types.find(item => item.id === type)?.label}{type !== 'per_atti' && (setting === 'home' ? ' · Domicilio' : ' · Ambulatorio')}</dd>
                         <dt>Data e ora</dt><dd>{formatEntryDate(entryDate)} · {entryDate.slice(11, 16)}</dd>
                         {files.length > 0 ? <><dt>Allegati</dt><dd><PrivacyBlur>{files.map(file => file.name).join(', ')}</PrivacyBlur></dd></> : null}
                     </dl>
                     <PrivacyBlur><ClinicalRichTextContent content={content} /></PrivacyBlur>
                     <div className={surfaceStyles.reviewGroup}>
                         <h3 className={surfaceStyles.sub}>Elementi della visita</h3>
-                        <ReviewElements items={elements.items} dispatch={editElements} />
+                        <ReviewElements assessment={type !== 'note'} items={elements.items} dispatch={editElements} />
                         {pendingProposals ? <p>Una proposta a matita resta fuori finché non la accetti.</p> : null}
                         {chosenItems.length ? <p>La scrittura è unica: o tutto o niente.</p> : null}
                     </div>
