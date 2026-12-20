@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
     DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
-    readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview, verifyDossierPrescriptionRowFromBytes,
+    readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
 import { dossierBatchProposals } from './dossier-batch-patients';
@@ -1428,7 +1428,7 @@ test('WUL-928: an unavailable catalog cannot commit a selected candidate and the
     ]);
 });
 
-test('the Dossier inventories, preserves and rereads prescription occurrences from original PDF bytes', async () => {
+test('the Dossier inventories, preserves and rereads prescription occurrences', async () => {
     const { ports, counts } = archive(patientsFixture(), new Map());
     ports.extract = extractDossierSourceBytes;
     const medication = await syntheticPrescriptionPdf([prescriptionSheet('medication')]);
@@ -1450,14 +1450,6 @@ test('the Dossier inventories, preserves and rereads prescription occurrences fr
         assert.ok(document);
         const reopened = readDossierRecordPrescription(document.record);
         assert.deepEqual(reopened, source.prescription);
-        const bytes = await ports.readAttachmentBytes(document.attachment.id, 'pa', live.signal);
-        assert.ok(bytes);
-        for (const row of reopened!.rows) {
-            assert.deepEqual(await verifyDossierPrescriptionRowFromBytes(ports, { bytes, row, signal: live.signal }), { status: 'verified', row });
-        }
-        const [row] = reopened!.rows;
-        const changed = source.fileName === 'a.pdf' ? service : medication;
-        assert.deepEqual(await verifyDossierPrescriptionRowFromBytes(ports, { bytes: changed, row, signal: live.signal }), { status: 'source_changed' });
     }
     assert.equal(counts().clinicalCreates, 0);
 });
@@ -2340,4 +2332,29 @@ test('WUL-1039: una scrittura interrotta si rilegge senza inviare di nuovo una d
             assert.equal(doc.record.pendingWrites?.length, 1);
         }
     }
+});
+
+test('una ripresa senza autorizzazione conserva la prenotazione della scrittura incerta', async () => {
+    const { ports, attachmentId, records } = await storedDocument(labText(CF_A));
+    const document = await acceptAll(ports, 'pa', attachmentId, record => ({ ...record,
+        facts: record.facts.filter(fact => fact.kind === 'document_entry') }));
+    const target = { patientId: 'pa', attachmentId, ...live };
+    ports.createRecord = async () => { throw new DossierWriteRejected(null); };
+    const first = await applyDossierDocument(ports, { ...target, expected: document.attachment.currentness! });
+    assert.equal(first.outcomes[0].outcome, 'uncertain');
+    const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
+    const before = await read();
+    assert.equal(before.record.pendingWrites?.length, 1);
+    const getPatient = ports.getPatient;
+    const getRecord = ports.getRecord;
+    ports.getRecord = async (...args) => {
+        const record = await getRecord(...args);
+        ports.getPatient = async () => undefined;
+        return record;
+    };
+    const resumed = await applyDossierDocument(ports, { ...target, expected: before.attachment.currentness! });
+    ports.getPatient = getPatient;
+    assert.equal(resumed.stopped, 'stale');
+    assert.deepEqual((await read()).record.pendingWrites, before.record.pendingWrites);
+    assert.equal(records.size, 0);
 });

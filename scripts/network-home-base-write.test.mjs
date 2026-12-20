@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { storedReadProofs } from '../lib/test-fixtures/read-proofs.ts';
-import { loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
+import { pairingAdminHeaders, loginWithWebAuthControl } from './web-auth-control-test-client.mjs';
 import { createWebPatientFixture, LOCAL_TOKEN_READY_PATH } from './test-support/web-patient-fixture.mjs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3400';
@@ -314,7 +314,7 @@ async function pairClient(requestedCapabilities, deviceName) {
     assert.ok(typeof intentId === 'string' && intentId.length > 0);
 
     const confirmation = await request('POST', `/api/v1/network/pairing-intents/${intentId}/confirm`, {
-        headers: localApiHeaders(),
+        headers: await pairingAdminHeaders(BASE_URL, USERNAME, PIN),
     });
     assert.equal(confirmation.response.status, 201);
     const pairedClientId = confirmation.json?.pairedClient?.clientId;

@@ -1275,3 +1275,37 @@ test('WUL-1039: le date di sessione ammettono la data del documento e quella loc
     assert.equal(check('2026-10-15'), 'verified');
     assert.equal(check('2026-10-16'), 'value_missing');
 });
+
+test('il codice ICD non passa da una diagnosi a quella successiva nella stessa frase', () => {
+    const check = (quote: string) => verdict(quote, { kind: 'diagnosis', quote,
+        values: { description: 'diabete mellito tipo 2', code: 'I10', system: 'ICD-10' } })?.check;
+    assert.equal(check('Ipertensione arteriosa I10 con diabete mellito tipo 2'), 'value_missing');
+});
+
+test('due prescrizioni dello stesso esame con priorità diverse richiedono una citazione univoca', () => {
+    const check = (quote: string) => verdict(quote, { kind: 'service_prescription', quote,
+        values: { serviceName: 'Emocromo', priority: 'B', category: 'lab' } })?.check;
+    assert.equal(check('Emocromo priorita B'), 'verified');
+    assert.equal(check('Emocromo priorita B; Emocromo priorita D'), 'value_missing');
+});
+
+test('il codice di esenzione deve comparire nella citazione', () => {
+    const quote = '031 per ipertensione arteriosa';
+    const check = (code: string) => verdict(quote, { kind: 'exemption', quote, values: { code } })?.check;
+    assert.equal(check('031'), 'verified');
+    assert.equal(check('048'), 'value_missing');
+});
+
+test('la rilettura del parser ICD recupera il dubbio in fondo alla pagina precedente', () => {
+    for (const heading of ['Confermata', 'Sospetta:']) {
+        const text = `## Pagina 1\nReferto del 20/10/2026\n${heading}\n## Pagina 2\nICD-10 G62.9 neuropatia sensitiva distale`;
+        const pages = splitDossierUnits(text, 2).units;
+        const parsed = extractDossierCandidates({ fileName: '', text, units: pages, documentDate: '2026-10-20', exemptionCodes: new Set() })
+            .facts.find(f => f.origin === 'parser:icd' && f.kind === 'diagnosis');
+        assert.ok(parsed && preparedFactEligible(parsed, new Set()), heading);
+        const saved: DossierFact = { ...parsed, decision: 'accepted', decidedBy: 'accept_verified' };
+        const checked = recheckPreparedWrittenFields(saved, text, pages, '2026-10-20');
+        if (heading === 'Confermata') assert.equal(checked, saved);
+        else assert.equal(checked.values.preparedCheck, 'value_missing');
+    }
+});
