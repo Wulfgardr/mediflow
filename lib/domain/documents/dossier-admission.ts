@@ -57,16 +57,19 @@ const INLINE_FIELD = new RegExp(String.raw`(\b${CODE}\b)[ \t|;]+(?=(?:${CF}|(?:$
 const NAMED_SUBJECT = new RegExp(String.raw`^${SUBJECT}$`, 'iu');
 const NAME_ROW = /^\p{Lu}[\p{L}'’.-]+(?:[ \t]+\p{Lu}[\p{L}'’.-]+){1,6}$/u;
 
+const SSN_ADDRESS = new RegExp(String.raw`^indirizzo[ \t]*:[^*\r\n]*\*${CODE}\*$`, 'iu');
+
 function roleText(text: string): string {
     const lines = text.replace(INLINE_FIELD, '$1\n').split(/\r?\n/u)
-        .map(line => line.trim().replace(/^[\s#>*_]+|[*_]+$/gu, '').trim().replace(/\u00a0/gu, ' '));
+        .map(line => line.trim().replace(/\u00a0/gu, ' '))
+        .map(line => SSN_ADDRESS.test(line) ? line : line.replace(/^[\s#>*_]+|[*_]+$/gu, '').trim());
     let role: string | undefined;
     const projected: string[] = [];
     for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index];
+        const next = lines[index + 1] ?? '';
         const barcode = BARCODE_FIELD.exec(line);
         if (barcode) {
-            const next = lines[index + 1] ?? '';
             const followingCode = !barcode[1] && BARE_CODE.test(next);
             const value = barcode[1] ?? (followingCode ? next : '');
             if (value) projected.push(`Barcode: ${value}`);
@@ -84,13 +87,11 @@ function roleText(text: string): string {
         const heading = HEADING.exec(line);
         if (heading) {
             role = heading[1];
-            const next = lines[index + 1]?.trim() ?? '';
             if (!heading[2] && NAMED_SUBJECT.test(role) && NAME_ROW.test(next) && !CODE_FIELD.test(next)) {
                 projected.push(`${role}: ${next}`);
                 index += 1;
             } else projected.push(line);
         } else if (field) {
-            const next = lines[index + 1]?.trim() ?? '';
             const followingCode = !field[2] && BARE_CODE.test(next);
             const value = field[2] ?? (followingCode ? next : '');
             const owner = field[1] ?? role;
@@ -185,7 +186,7 @@ export function dossierIdentityText(host: DossierHostExtraction, sha256: string)
     const raw = roleText(host.markdown);
     const map = readDossierStepMap(host.stepMap, sha256);
     if (map?.kind !== 'paged' || map.coverage === 'partial') return raw;
-    const mapped = map.pages.map(pageIdentityText).join('\n\n');
+    const mapped = map.pages.map(pageIdentityText).join('\n\f\n');
     const mappedCodes = new Set(collectDossierTaxCodes(mapped).map(code => code.value));
     const mappedNames = distinctNames(mapped);
     return collectDossierTaxCodes(raw).every(code => mappedCodes.has(code.value))

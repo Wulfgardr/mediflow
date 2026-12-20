@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { syntheticTaxCode } from '../../patient-identity.test-support.ts';
 import { dossierIdentityText, evaluateDossierAdmission } from './dossier-admission';
-import { collectDossierTaxCodes, type DossierHostExtraction } from './dossier-import';
+import { collectDossierTaxCodes, evaluateDossierGroupIdentity, type DossierHostExtraction } from './dossier-import';
 import { dossierPagedMap, dossierStepId, type DossierStepPage } from './dossier-step-map';
 
 const digest = '2'.repeat(64);
@@ -71,4 +71,27 @@ test('scan, resource limit and incomplete visual map leave the identity to the p
     assert.deepEqual(admit(source(label, [page(1, [[label, 0.1, 0.1]], true)])),
         { status: 'unverified', code: 'identity_unreadable' });
     assert.deepEqual(admit(source(label, [page(1, [[label, 0.1, 0.1]])])), { status: 'admitted' });
+});
+
+test('SSN page layout preserves both barcode delimiters and separates the prescriber from the patient', () => {
+    const rows = ['SERVIZIO SANITARIO NAZIONALE', 'REGIONE DI PROVA',
+        "COGNOME E NOME/ INIZIALI DELL'ASSISTITO: PERSONA SINTETICA",
+        `INDIRIZZO: VIA DI PROVA 1 CAP: 00000 PROV: XX *${first}*`,
+        `DATA: 01/01/2026 CODICE FISCALE DEL MEDICO: ${physician}`];
+    const layout = (n: number, lines: string[]) => page(n, lines.map((line, i) => [line, 0.1, 0.1 + i * 0.08]));
+    const mapped = (lines: string[], split = false) => source(lines.join(' '), split
+        ? [layout(1, lines.slice(0, -1)), layout(2, lines.slice(-1))] : [layout(1, lines)]);
+    const roles = (input: DossierHostExtraction) => collectDossierTaxCodes(dossierIdentityText(input, digest))
+        .map(code => [code.value, code.role]);
+    assert.deepEqual(roles(mapped(rows)), [[first, 'patient_cf'], [physician, 'professional_cf']]);
+    assert.equal(admit(mapped(rows)).status, 'admitted');
+    const patients = [{ id: 'a', taxCode: first }, { id: 'b', taxCode: physician }];
+    const match = (input: DossierHostExtraction, patient = 'a') => evaluateDossierGroupIdentity(
+        [{ taxCodes: collectDossierTaxCodes(dossierIdentityText(input, digest)) }], patients, patient, null);
+    assert.equal(match(mapped(rows)).status, 'matched');
+    assert.equal(match(mapped(rows), 'b').blocking, true);
+    for (const other of [mapped(rows, true), mapped(rows.map(line => line.replace(/\*$/u, ''))),
+        mapped(rows.slice(1)), mapped([...rows, rows[3]])]) {
+        assert.notEqual(match(other).status, 'matched');
+    }
 });
