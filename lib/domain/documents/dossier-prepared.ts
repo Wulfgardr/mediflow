@@ -427,7 +427,7 @@ function inOrder(passage: readonly string[], wanted: readonly string[]): number 
 const DIAGNOSIS_BREAK = /[,;•]|\b(?:e|ed|oppure|mentre)\b/iu;
 const DIAGNOSIS_CODE = /[\p{L}\p{N}]+(?:[./&-][\p{L}\p{N}]+)*/gu;
 const LATERALITY = /\b(?:dx|sx|sn|ds|destr[oaie]|sinistr[oaie]|bilateral[ei])\b/iu;
-const CODE_END = /^(?:\s*(?:$|[).|])|(?: {2,}|\t+)\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\s*$)/u;
+const CODE_END = /^(?:[ \t]+ICD-(?:9|10|11)[ \t]+confermata\.?[ \t]*$|\s*(?:$|[).|])|(?: {2,}|\t+)\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\s*$)/iu;
 
 function layoutColumn(body: string, start: number, end: number) {
     const lineStart = body.lastIndexOf('\n', start - 1) + 1;
@@ -463,8 +463,8 @@ function diagnosisPassage(values: Readonly<Record<string, string>>, body: string
     const phrase = left + body.slice(first, last) + right;
     const code = values.code?.toUpperCase();
     if (code) {
-        const label = /\bICD[- ]?(9|10|11)\b/iu.exec(phrase);
-        if (label && values.system !== 'ICD-' + label[1]) return null;
+        const labels = phrase.matchAll(/\bICD[- ]?(9|10|11)\b/giu);
+        if (Array.from(labels).some(label => values.system !== 'ICD-' + label[1])) return null;
         if (!/\d/u.test(code) || /^ICD[- ]?(?:9|10|11)$/u.test(code)) return null;
         const written = [...phrase.matchAll(DIAGNOSIS_CODE)].some(match => {
             const from = first - left.length + match.index;

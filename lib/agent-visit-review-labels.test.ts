@@ -47,3 +47,12 @@ test('la revisione dell’agente non attribuisce un codice vicino o una diagnosi
         assert.ok(result && result.blockers.length > 0, quote);
     }
 });
+
+test('il sistema ICD dopo il codice deve concordare e chiudere la diagnosi', () => {
+    const values = { description: 'Diabete mellito', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' };
+    const check = (quote: string) => reviewAgentFact('diagnosis', values, 'Diagnosi: ' + quote, quote)?.blockers;
+    assert.deepEqual(check('Diabete mellito E11.9 ICD-10 confermata.'), []);
+    for (const quote of ['ICD-10 Diabete mellito E11.9 ICD-11 confermata.', 'Diabete mellito E11.9 ICD-10 confermata altra diagnosi']) {
+        assert.ok(check(quote)?.length, quote);
+    }
+});
