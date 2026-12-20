@@ -7,7 +7,12 @@ import { emissionPlan, emissionUnit } from './emission-plan';
 mockOrdinaryModule(import.meta.url, '../gliner-redaction-runner', { namedExports: {
     readGlinerRuntimeObservation: () => null,
     createGlinerRedactionRunner: () => ({
-        async extract(text: string) { return [{ type: 'person', start: 0, end: text.length, text, confidence: 1 }]; },
+        async extract(text: string) {
+            return [...text.matchAll(/Bea Riva|Parkinson/giu)].map(({ 0: value, index }) => ({
+                type: value === 'PARKINSON' ? 'organization' : 'person',
+                start: index, end: index + value.length, text: value, confidence: 1,
+            }));
+        },
         async close() {},
     }),
 } });
@@ -47,5 +52,17 @@ test('the serialized envelope rejects a residual identifier in a nested field or
     for (const extra of [{ nested: [email] }, { [email]: true }]) {
         const job = createContentPreparation(emissionPlan([emissionUnit('Bea Riva')]), configuration, text => ({ text, extra }));
         try { await assert.rejects(job.ready, /ai_preparation_invalid/u); } finally { await job.close(); }
+    }
+});
+
+test('a clinical eponym loses its exception when another occurrence identifies an organization', async () => {
+    for (const text of ['Parkinson Parkinson', 'Parkinson PARKINSON', 'PARKINSON Parkinson']) {
+        const job = createContentPreparation(emissionPlan([emissionUnit(text)]), configuration, value => ({ value }));
+        try {
+            const read = readPreparedContent(await job.ready);
+            const check = () => read.assertNoClearIdentifiers('Morbo di Parkinson');
+            if (text === 'Parkinson Parkinson') assert.doesNotThrow(check);
+            else assert.throws(check, /ai_preparation_invalid/u);
+        } finally { await job.close(); }
     }
 });
