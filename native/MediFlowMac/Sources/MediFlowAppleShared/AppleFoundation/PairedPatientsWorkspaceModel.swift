@@ -5975,6 +5975,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             let frozen = try vault.registration(for: binding)
             guard let payload = frozen.payload else { throw MobileVisitError.corrupt }
             let restored = try mobileVisitComposer(from: payload)
+            let text = restored.document.blocks.map { block in
+                block.runs.map(ClinicalInlineEditing.plainText) ?? block.preservedPreviewText ?? ""
+            }.joined(separator: "\n")
+            guard !PatientFieldCrypto.isLockedPlaceholder(restored.title),
+                  !PatientFieldCrypto.isLockedPlaceholder(text) else { throw MobileVisitError.corrupt }
             guard !isWorking, (mobileVisitComposerIsEmpty && mobileVisitDraft == nil)
                     || mobileVisitComposerMatches(restored, binding: binding) else { throw MobileVisitError.occupied }
             try vault.allowExplicitRetry(binding)
