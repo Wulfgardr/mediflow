@@ -29,3 +29,21 @@ test('a blocked visit proposal tells the physician what to do and never names an
     assert.ok(service);
     assert.match(service.blockers.join(' | '), /Data «Prescritta il» non valida: scarta la voce e inseriscila dalla scheda\./u);
 });
+
+for (const [code, description, suffix] of [
+    ['E11.9', 'Diabete mellito', 'tipo 2 in buon compenso'],
+    ['I10', 'Ipertensione arteriosa', 'essenziale'],
+] as const) test(`la revisione dell’agente ritrova il codice ${code} nella citazione originale`, () => {
+    const quote = `ICD-10 ${code} ${description} ${suffix}.`;
+    const pdf = `Data referto: 20/12/2026.\nDiagnosi: ${quote}\nControllo fra sei mesi.`;
+    assert.deepEqual(reviewAgentFact('diagnosis', { description, code, system: 'ICD-10' }, pdf, quote)?.blockers, []);
+    assert.deepEqual(reviewAgentFact('diagnosis', { description }, pdf, quote)?.blockers, []);
+});
+
+test('la revisione dell’agente non attribuisce un codice vicino o una diagnosi dubbia', () => {
+    const values = { description: 'Diabete mellito', code: 'E11.9', system: 'ICD-10' };
+    for (const quote of ['ICD-10 E11.9 altra diagnosi con Diabete mellito', 'ICD-10 E11.9\nDiabete mellito', 'Ipotesi di ICD-10 E11.9 Diabete mellito']) {
+        const result = reviewAgentFact('diagnosis', values, 'Data referto: 20/12/2026.\nDiagnosi: ' + quote, quote);
+        assert.ok(result && result.blockers.length > 0, quote);
+    }
+});

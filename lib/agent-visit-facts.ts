@@ -1,5 +1,5 @@
 import { clinicalFactContext, clinicalSentence, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
-import { dossierFactBlockers, dossierServiceItems } from './domain/documents/dossier-import';
+import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
 import { catalogObservationCode } from './domain/documents/dossier-sections';
 import { SERVICE_PRESCRIPTION_CATEGORIES } from './prescription-domain';
@@ -43,7 +43,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const written = (value: string | undefined) => Boolean(value && normalized(quote).includes(normalized(value)));
     const context = matches.map(match => clinicalFactContext(kind, values, source, match.index, match.index + match[0].length));
     const blockers: string[] = [];
-    const fix = kind === 'therapy' || kind === 'observation' || kind === 'diagnosis' ? 'correggi la voce o scartala' : 'scarta la voce e inseriscila dalla scheda';
+    const fix = ['therapy', 'observation', 'diagnosis'].includes(kind) ? 'correggi la voce o scartala' : 'scarta la voce e inseriscila dalla scheda';
     const label = (field: string) => '«' + (agentReviewFieldLabels[field] ?? field) + '»';
     const phrase = { missing: (field: string) => `Manca ${label(field)}: ${fix}.`, invalidDate: (field: string) => `Data ${label(field)} non valida: ${fix}.` };
     const date = documentDate(source);
@@ -51,11 +51,8 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         const key = factDateFields[kind];
         values[key] ||= date ?? '';
     }
-    if (kind === 'therapy') {
-        if (!values.status && matches.every(match => therapyInUse.test(clinicalSentence(source, match.index, match.index + match[0].length).passage))) {
-            values.status = 'active';
-        }
-    }
+    if (kind === 'therapy' && !values.status && matches.every(match =>
+        therapyInUse.test(clinicalSentence(source, match.index, match.index + match[0].length).passage))) values.status = 'active';
     const { serviceName = '', items = '' } = values;
     if (kind === 'service_prescription') {
         values.category ||= dossierServiceItemCategory(serviceName);
@@ -67,7 +64,8 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         blockers.push('Codice della diagnosi da verificare sulla fonte.');
     }
     if (kind === 'observation') {
-        const coded = catalogObservationCode(values.display ?? '', values.unit ?? '', values.value ?? '');
+        const { display = '', unit = '', value = '' } = values;
+        const coded = catalogObservationCode(display, unit, value);
         if (coded && (!values.code || values.code === coded.code) && (!values.unitCode || values.unitCode === coded.unitCode)) {
             values.code = coded.code;
             values.unitCode = coded.unitCode;
@@ -85,11 +83,12 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
             blockers.push('Codice di esenzione da verificare sulla fonte.');
         }
     }
+    const citation = { body: source, start: match.index, end: match.index + match[0].length, date: date ?? null };
     const verified = kind === 'service_prescription'
-        ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [],
-            { body: source, start: match.index, end: match.index + match[0].length, date: date ?? null })
-        : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text));
-    if (verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
+        ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], citation)
+        : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
+    const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length));
+    if (doubtful || verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
         blockers.push(`Valori o persona diversi dal passaggio citato: ${fix}.`);
     }
     if (kind === 'therapy') values.dosage ||= 'non indicata nel documento';
