@@ -427,7 +427,7 @@ function inOrder(passage: readonly string[], wanted: readonly string[]): number 
 const DIAGNOSIS_BREAK = /[,;•]|\b(?:e|ed|oppure|mentre)\b/iu;
 const DIAGNOSIS_CODE = /[\p{L}\p{N}]+(?:[./&-][\p{L}\p{N}]+)*/gu;
 const LATERALITY = /\b(?:dx|sx|sn|ds|destr[oaie]|sinistr[oaie]|bilateral[ei])\b/iu;
-const CODE_END = /^(?:[ \t]+ICD-(?:9|10|11)[ \t]+confermata\.?[ \t]*$|\s*(?:$|[).|])|(?: {2,}|\t+)\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\s*$)/iu;
+const CODE_END = /^(?:\s*(?:$|[).|])|(?: {2,}|\t+)\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\s*$)/iu;
 
 function layoutColumn(body: string, start: number, end: number) {
     const lineStart = body.lastIndexOf('\n', start - 1) + 1;
@@ -441,6 +441,14 @@ function layoutColumn(body: string, start: number, end: number) {
         cells.push(cell);
     }
     return cells.length > 1 ? cells.join(' ') : null;
+}
+
+function diagnosisCodeEnd(tail: string, date?: string) {
+    if (CODE_END.test(tail)) return true;
+    const label = /^[ \t]+ICD[- ]?(?:9|10|11)(?:[ \t]+(?:confermat[oa]|(\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{4})))?\.?\s*$/iu.exec(tail);
+    if (!label) return false;
+    const dates = writtenIsoDates(label[1] ?? '');
+    return !dates.has(null) && (!date || !dates.size || dates.has(date));
 }
 
 function diagnosisPassage(values: Readonly<Record<string, string>>, body: string, start: number, end: number): string | null {
@@ -470,7 +478,7 @@ function diagnosisPassage(values: Readonly<Record<string, string>>, body: string
             const from = first - left.length + match.index;
             const until = from + match[0].length;
             if (from < start || until > end || match[0].toUpperCase() !== code) return false;
-            if (until > first && (from < last || !CODE_END.test(phrase.slice(match.index + match[0].length)))) return false;
+            if (until > first && (from < last || !diagnosisCodeEnd(phrase.slice(match.index + match[0].length), values.date))) return false;
             const gap = until <= first ? body.slice(until, first) : body.slice(last, from);
             return /^[\s():|–—-]*(?:ICD[- ]?(?:9|10|11)(?:\s*:)?\s*)?$/iu.test(gap);
         });

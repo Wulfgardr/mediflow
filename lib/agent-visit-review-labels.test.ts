@@ -56,3 +56,21 @@ test('il sistema ICD dopo il codice deve concordare e chiudere la diagnosi', () 
         assert.ok(check(quote)?.length, quote);
     }
 });
+
+for (const [suffix, allowed] of [
+    ['E11.9 ICD-10 2026-11-17', true],
+    ['E11.9 ICD-10', true],
+    ['E11.9 ICD-10 confermata', true],
+    ['ICD-10 E11.9', true],
+    ['E11.9 ICD-11', false],
+    ['E11.9 ICD-10 I10', false],
+    ['E11.9 ICD-10 17/11/2026', true],
+    ['E11.9 ICD-10 2026-11-18', false],
+    ['E11.9 ICD-10 2026-02-30', false],
+] as const) test(`revisione della diagnosi sintetica con ${suffix}`, () => {
+    const values = { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' };
+    const quote = `${values.description} ${suffix}`;
+    const result = reviewAgentFact('diagnosis', values, `Referto sintetico\n${quote}\nEsenzione 013`, quote);
+    assert.ok(result);
+    assert.equal(result.blockers.length === 0, allowed, result.blockers.join(', '));
+});
