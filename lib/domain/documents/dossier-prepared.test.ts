@@ -984,6 +984,9 @@ test('WUL-1039: lato, codice intero e data devono riferirsi alla stessa diagnosi
     check('013 - DIABETE MELLITO    E11.9    20/10/2026', { description: 'Diabete mellito', code: 'E11.9' }, true);
     check('G62.91 ' + name, coded, false);
     check('ICD-9 G62.9 ' + name, coded, false);
+    check(name + ' G62.9 ICD-10', coded, true);
+    check(name + ' G62.9 ICD-8', coded, false);
+    check(name + ' G62.9 ICD-12', coded, false);
     check(name + '. Visita il 18/04/2022', dated, false);
     check(name + '; visita il 18/04/2022', dated, false);
     check('In data 18/04/2022 confermata ' + name, dated, true, name);
