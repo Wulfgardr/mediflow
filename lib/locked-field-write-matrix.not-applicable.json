@@ -205,7 +205,6 @@
         "POST system/cloud-provider-probe",
         "POST system/intelligent-host/checkup-active-role",
         "DELETE system/intelligent-host/checkup-active-role",
-        "POST system/native",
         "POST system/recovery-backup",
         "POST system/redaction",
         "PUT system/retention",

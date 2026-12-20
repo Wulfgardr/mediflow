@@ -3176,7 +3176,7 @@
   },
   "lib/document-dossier-session.test.ts": {
     "exact-optional-property-types": 6,
-    "no-unchecked-indexed-access": 282,
+    "no-unchecked-indexed-access": 281,
     "type-assertion": 27
   },
   "lib/document-dossier-session.ts": {
@@ -3338,7 +3338,7 @@
     "no-unchecked-indexed-access": 21
   },
   "lib/domain/documents/document-identity-resolution.ts": {
-    "no-unchecked-indexed-access": 7
+    "no-unchecked-indexed-access": 6
   },
   "lib/domain/documents/document-input-normalization.ts": {
     "no-unchecked-indexed-access": 11
@@ -3366,9 +3366,6 @@
   },
   "lib/domain/documents/dossier-acquisition.ts": {
     "no-unchecked-indexed-access": 4
-  },
-  "lib/domain/documents/dossier-admission.test.ts": {
-    "no-unchecked-indexed-access": 5
   },
   "lib/domain/documents/dossier-admission.ts": {
     "no-unchecked-indexed-access": 18
@@ -3564,7 +3561,7 @@
     "type-assertion": 1
   },
   "lib/dossier-extraction-route.test.ts": {
-    "no-unchecked-indexed-access": 159,
+    "no-unchecked-indexed-access": 157,
     "type-assertion": 10
   },
   "lib/dossier-folder-settlement.test.ts": {
@@ -3634,7 +3631,7 @@
   },
   "lib/entry-surface/draft-items.ts": {
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 12
+    "type-assertion": 6
   },
   "lib/entry-surface/visit-commit-flow.test.ts": {
     "type-assertion": 4
@@ -3776,11 +3773,10 @@
     "type-assertion": 1
   },
   "lib/gliner-redaction-runner.test.ts": {
-    "no-unchecked-indexed-access": 9,
     "type-assertion": 2
   },
   "lib/gliner-redaction-runner.ts": {
-    "catch-discards-error": 5,
+    "catch-discards-error": 3,
     "no-unchecked-indexed-access": 2,
     "type-assertion": 2
   },
@@ -4036,9 +4032,8 @@
     "exact-optional-property-types": 1
   },
   "lib/network-home-base-server.ts": {
-    "await-thenable": 2,
+    "await-thenable": 1,
     "catch-discards-error": 1,
-    "empty-catch": 1,
     "type-assertion": 2
   },
   "lib/network-identity.ts": {
@@ -4594,9 +4589,6 @@
   "lib/reference-data/icd11-catalog-runtime.ts": {
     "catch-discards-error": 2
   },
-  "lib/reference-data/icd11-embedded-contract.ts": {
-    "catch-discards-error": 1
-  },
   "lib/reference-data/icd11-embedded-download.ts": {
     "empty-catch": 2,
     "no-unchecked-indexed-access": 1
@@ -4617,7 +4609,6 @@
     "type-assertion": 6
   },
   "lib/reference-data/icd11-who-code-check-contract.ts": {
-    "catch-discards-error": 1,
     "no-unchecked-indexed-access": 1
   },
   "lib/reference-data/icd11-who-code-check-http.ts": {

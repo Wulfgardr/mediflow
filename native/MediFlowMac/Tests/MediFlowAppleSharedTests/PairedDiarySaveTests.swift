@@ -7,6 +7,20 @@ import XCTest
 /* Actual model/client/sealing, substituted transport; no host or UI. */
 final class PairedDiarySaveTests: XCTestCase {
     @MainActor
+    func testDiagnosticDecisionRemainsReadableAndImmutable() async throws {
+        let (model, transport) = try harness()
+        let entry = DiaryFixture.entry(id: "dx1.abc.00000001.adozione.def", metadata: #"{"original":{"description":"Sintetica"},"previous":null}"#)
+        let decoded = try JSONDecoder().decode(HomeBaseEntrySummary.self, from: JSONEncoder().encode(entry))
+        XCTAssertEqual(decoded, entry)
+        transport.entries = [decoded]
+        XCTAssertFalse(model.canMutateEntry(decoded))
+        model.startEditingEntry(decoded)
+        XCTAssertNil(model.editingEntryId)
+        await model.softDeleteEntry(id: decoded.id, reason: nil)
+        XCTAssertTrue(transport.writes.isEmpty)
+    }
+
+    @MainActor
     func testTitleEditPreservesRemoteAndScaleType() async throws {
         var writes: [String: [String: Any]] = [:]
         for kind in ["note", "remote", "scale", "visit"] {
@@ -117,6 +131,49 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertTrue(model.newEntryEditorDocument.blocks.isEmpty)
         XCTAssertEqual(model.newEntryTitle, "")
         XCTAssertFalse(model.isWorking)
+    }
+
+    @MainActor
+    func testConfirmedUnchangedCreateClosesComposerAndUnblocksRefresh() async throws {
+        let (model, transport) = try harness()
+        model.isDiaryComposerOpen = true
+        model.newEntryTitle = "Bozza Duo sintetica"
+        model.newEntryEditorDocument = .load(html: "<p>Bozza sintetica iniziata prima dell'aggiornamento.</p>")
+        XCTAssertFalse(model.canRequestPatientDataRefresh)
+        await model.createEntryForSelectedPatient()
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        XCTAssertFalse(model.isDiaryComposerOpen)
+        XCTAssertFalse(model.hasNewEntryDraft)
+        XCTAssertTrue(model.canRequestPatientDataRefresh)
+        XCTAssertEqual(transport.entryCreates.count, 1, "Closing must not resubmit or add a write.")
+    }
+
+    @MainActor
+    func testComposerStaysOpenAfterChangeDuringSendFailureOrRetainedTranscript() async throws {
+        for variant in ["edited", "failed", "transcript"] {
+            let (model, transport) = try harness()
+            model.isDiaryComposerOpen = true
+            model.newEntryTitle = "Bozza sintetica"
+            model.newEntryEditorDocument = .load(html: "<p>Snapshot sintetico in invio</p>")
+            if variant == "transcript" { model.newEntryVisitTranscript = "Trascrizione sintetica da conservare" }
+            if variant == "failed" { transport.writeStatus = 503 }
+            if variant == "edited" {
+                let started = transport.holdNext(method: "POST")
+                let save = Task { await model.createEntryForSelectedPatient() }
+                await fulfillment(of: [started], timeout: 3)
+                model.newEntryTitle = "Correzione arrivata durante l'invio"
+                transport.release()
+                await save.value
+                XCTAssertEqual(model.newEntryTitle, "Correzione arrivata durante l'invio", variant)
+            } else {
+                await model.createEntryForSelectedPatient()
+            }
+            XCTAssertEqual(transport.entryCreates.count, 1, variant)
+            XCTAssertTrue(model.isDiaryComposerOpen, variant)
+            XCTAssertTrue(model.hasNewEntryDraft, variant)
+            XCTAssertFalse(model.canRequestPatientDataRefresh, variant)
+        }
     }
 
     @MainActor

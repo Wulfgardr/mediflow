@@ -21,6 +21,7 @@ async function openHeader(page: Page) {
     const header = page.getByTestId('lume-scheda-header');
     await expect(header).toBeVisible();
     await page.mouse.move(0, 0);
+    await expect(page.getByRole('tooltip')).toBeHidden();
     return header;
 }
 

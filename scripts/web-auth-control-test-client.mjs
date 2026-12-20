@@ -69,3 +69,9 @@ export async function loginWithWebAuthControl(baseUrl, credentials, fetchImpleme
     }
     return Object.freeze({ response, json, sessionCookie, controlCookie, cookieHeader, webHeaders, controlEtag: successorEtag });
 }
+
+export async function pairingAdminHeaders(baseUrl, username, password) {
+    const { webHeaders } = await loginWithWebAuthControl(baseUrl, { username, password });
+    if (!webHeaders) throw new Error('Synthetic pairing administrator login failed');
+    return { ...webHeaders, Origin: new URL(baseUrl).origin, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' };
+}

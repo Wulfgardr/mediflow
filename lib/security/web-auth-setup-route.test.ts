@@ -160,3 +160,22 @@ test('keeps the committed setup recoverable through ordinary login when final P3
     );
     assert.equal(logout.status, 204);
 });
+
+test('two independent first setups commit only one account and its settings', async () => {
+    dbServer.delete(users).run();
+    dbServer.delete(ambulatories).run();
+    dbServer.delete(settings).where((await import('drizzle-orm')).eq(settings.key, 'clinicName')).run();
+    const attempts = await Promise.all(['alpha', 'beta'].map(async name => request('/api/auth/setup', {
+        username: name, password: PIN, encryptedMasterKey: 'synthetic-wrapped-key', salt: 'synthetic-salt',
+        ambulatoryName: name, displayName: name,
+    }, await bootstrapControl())));
+    const responses = await Promise.all(attempts.map(setup));
+    assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+    const loser = responses.find(r => r.status === 409)!;
+    assert.equal(cookieId(loser), null);
+    assert.equal((await loser.json()).code, 'SETUP_ALREADY_COMPLETED');
+    const names = dbServer.select().from(users).all().map(row => row.username);
+    assert.equal(names.length, 1);
+    assert.deepEqual(dbServer.select().from(ambulatories).all().map(row => row.name), names);
+    assert.equal(dbServer.select().from(settings).all().find(row => row.key === 'doctorName')?.value, names[0]);
+});

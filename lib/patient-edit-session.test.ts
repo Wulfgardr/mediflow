@@ -464,9 +464,9 @@ test('la sessione di modifica si carica con Node senza loader, come nel confront
 });
 
 test('allergies: form preserves the structured list and records changes and removal on the patient version', async () => {
-    const allergies = [{ substance: 'Amoxicillina sintetica', reaction: 'Orticaria', severity: 'moderate' as const }];
+    const allergies = [{ id: 'allergy-1', substance: 'Amoxicillina sintetica', reaction: 'Orticaria', severity: 'moderate' as const }];
     const seed = { ...fixture(), allergies };
-    for (const next of [[{ substance: 'Lattice sintetico' }], []]) {
+    for (const next of [[{ id: 'allergy-1', substance: 'Lattice sintetico' }], []]) {
         const session = new PatientEditSession(seed);
         const draft = session.getDefaultValues();
         assert.deepEqual(Reflect.get(draft, 'allergies'), allergies);
@@ -498,4 +498,18 @@ test('La diagnosi manuale mantiene il proprio ID alle modifiche successive e rif
     assert.equal(memory.calls.length, 0);
     await session.submit(draft, memory.port, newId);
     assert.deepEqual(memory.patient.diagnoses, [{ ...manual, description: 'Modifica sintetica' }, linked]);
+});
+
+test('Togliere una diagnosi identificata conserva la provenienza delle altre', async () => {
+    const record = fixture();
+    const original = record.diagnoses?.at(0);
+    assert.ok(original);
+    const linked = { ...original, id: 'prima', sourceEntryId: 'visita' };
+    const seed = { ...record, checkups: [], diagnoses: [linked, { ...linked, id: 'seconda' }] };
+    const memory = store(seed);
+    const session = new PatientEditSession(seed);
+    const draft = { ...session.getDefaultValues(), checkups: [] };
+    draft.diagnoses.pop();
+    await session.submit(draft, memory.port, newId);
+    assert.deepEqual(memory.patient.diagnoses, [linked]);
 });

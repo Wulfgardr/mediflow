@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { serializeBackupArtifact } from '../lib/backup-artifact';
 import { bootstrapUnlockedSession, unlockIfNeeded } from './utils';
@@ -38,12 +37,11 @@ test('comando terapia nativo, backup e importazione portabile conservano storico
         db.prepare("INSERT INTO therapies(id,patient_id,drug_name,dosage,status,start_date,version) VALUES (?,?,?,?,'active',unixepoch(),1)").run(therapyId, patientId, 'Farmaco sintetico', 'Dose sintetica');
         const mode = await web.put('/api/settings/network.mode', { data: { value: 'network-home-base' } }); expect(mode.ok()).toBe(true);
         const intent = await call('/api/v1/network/pairing-intents', { deviceName: 'U2 sintetico', clientPlatform: 'macos', appVersion: '0.9.1', requestedCapabilities: ['network.replica.readonly-patients', 'network.replica.readonly-therapies', 'network.replica.write-therapies'] });
-        if (!process.env.MEDIFLOW_LOCAL_API_TOKEN && !existsSync(join(dir, 'local-api-token'))) {
-            const denied = await fetch(baseURL + `/api/v1/network/pairing-intents/${intent.intentId}/confirm`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-            expect(denied.status).toBe(401);
-        }
-        const localToken = process.env.MEDIFLOW_LOCAL_API_TOKEN || readFileSync(join(dir, 'local-api-token'), 'utf8').trim();
-        const paired = await call(`/api/v1/network/pairing-intents/${intent.intentId}/confirm`, {}, { Authorization: `Bearer ${localToken}` });
+        const confirmation = `/api/v1/network/pairing-intents/${intent.intentId}/confirm`;
+        expect((await nativeClient.post(confirmation, { data: {} })).status()).toBe(401);
+        const approved = await web.post(confirmation, { data: {} });
+        expect(approved.status()).toBe(201);
+        const paired = await approved.json();
         const peer = { 'x-mediflow-paired-client-id': paired.pairedClient.clientId, 'x-mediflow-paired-client-token': paired.pairedClientToken };
         const login = await call('/api/auth/native/login', { username: process.env.E2E_USERNAME || 'admin', password: pin }, peer);
         const native = { ...peer, 'x-mediflow-archive-generation': login.archiveGeneration };

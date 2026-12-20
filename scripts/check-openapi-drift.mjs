@@ -159,11 +159,18 @@ function hasRecognizedApiV1AuthGuard(sourcePath, source) {
         && source.includes('const claim = readDevicePairingClaim(payload)')
         && source.includes('if (!claim || signal.aborted) return invalid()')
         && source.includes('await redeemDevicePairingOffer(claim)');
-    const hasLocalTokenGuard = source.includes('requireLocalApiToken(');
-    const hasPairedClientGuard = source.includes('authenticateNetworkPairedClient(')
-        || source.includes('requireNetworkCapabilityContext(')
-        || source.includes('requireNetworkWriteContext(')
-        || source.includes('requireNetworkDiscoveryAuth(');
+    const pairingMethod = new Map([
+        ['app/api/v1/network/pairing-intents/[intentId]/confirm/route.ts', 'POST'],
+        ['app/api/v1/network/pairing-clients/[clientId]/route.ts', 'DELETE'],
+    ]).get(sourcePath);
+    if (pairingMethod) return [
+        extractMethods(source).join(',') === pairingMethod,
+        source.includes("import { requireLocalWebAdminSession } from '@/lib/security/local-web-admin-session'"),
+        /const access = await requireLocalWebAdminSession\(request, true\);\s*if \(!access\) return /u.test(source),
+        !source.includes('requireLocalApiToken'),
+    ].every(Boolean);
+    const hasNetworkGuard = ['requireLocalApiToken', 'authenticateNetworkPairedClient', 'requireNetworkCapabilityContext',
+        'requireNetworkWriteContext', 'requireNetworkDiscoveryAuth'].some(name => source.includes(`${name}(`));
     const nativeConfigurationRoutes = new Set([
         'app/api/v1/network/ai/functions/route.ts',
         'app/api/v1/network/ai/functions/preview/route.ts',
@@ -208,7 +215,7 @@ function hasRecognizedApiV1AuthGuard(sourcePath, source) {
         return ts.isReturnStatement(returned)
             && returned.expression?.getText(file).replace(/\s/gu, '') === 'handleNativeAuthorityRetirementHttp(request)';
     })();
-    return hasPairingOfferAdmission || hasNativeAuthorityRetirementGuard || hasLocalTokenGuard || hasPairedClientGuard || hasNativeConfigurationGuard || hasNativeOrdinaryGuard || hasNativeFabricGuard
+    return hasPairingOfferAdmission || hasNativeAuthorityRetirementGuard || hasNetworkGuard || hasNativeConfigurationGuard || hasNativeOrdinaryGuard || hasNativeFabricGuard
         || hasProfileFseAdmission(sourcePath, source) || hasScopedProfileAdmission(sourcePath, source);
 }
 
@@ -801,6 +808,11 @@ function runSelfTest() {
             run: () => diffOf(parameterSpec([query]), parameterSpec([query], [header, { ...query, required: true }])),
             expect: d => parameterBreaking(d) && d.additive.length === 1,
         },
+        ...['pairing-clients/[clientId]', 'pairing-intents/[intentId]/confirm'].map(route => ({
+            name: `pairing refuses token-only admission on ${route}`,
+            run: () => hasRecognizedApiV1AuthGuard(`app/api/v1/network/${route}/route.ts`, 'requireLocalApiToken(request)'),
+            expect: admitted => !admitted,
+        })),
         ...[
             parameterSpec([headerRef]),
             parameterSpec([headerRef], [], { Scope: headerRef }),

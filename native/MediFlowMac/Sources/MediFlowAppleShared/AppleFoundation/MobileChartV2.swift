@@ -2,21 +2,23 @@
 import SwiftUI
 
 enum MobileChartV2Radius {
-    static let island: CGFloat = 14
-    static let row: CGFloat = 10
+    static let island = LumeGeometry.planeRadius
+    static let row = LumeGeometry.controlRadius
 }
 
 struct MobileChartV2Palette {
     let scheme: ColorScheme
 
-    var canvas: Color { color(0xE4E7EC, 0x0D0F12) }
-    var panel: Color { color(0xFFFFFF, 0x17191E) }
-    var liftedIsland: Color { color(0xFFFFFF, 0x1F2228) }
-    var line: Color { color(0x141828, 0xFFFFFF).opacity(scheme == .dark ? 0.10 : 0.09) }
-    var ink: Color { color(0x14161A, 0xECEEF1) }
-    var secondary: Color { color(0x4D5562, 0xA9AFB9) }
-    var accent: Color { color(0x2450B4, 0x8CABF7) }
-    var onAccent: Color { color(0xFFFFFF, 0x0B1220) }
+    var register: LumeRegisterPalette { LumePalette.palette(for: scheme, isGuardia: false) }
+    var canvas: Color { register.canvas }
+    var panel: Color { register.field }
+    var liftedIsland: Color { register.field }
+    var line: Color { register.rule }
+    var border: Color { register.strongRule }
+    var ink: Color { register.inkPrimary }
+    var secondary: Color { register.inkMuted }
+    var accent: Color { register.minerale }
+    var onAccent: Color { register.thresholdInk }
     var changed: Color { color(0xE3EBFA, 0x1C273D) }
     var changedLine: Color { color(0xBCCBE8, 0x364566) }
     var warning: Color { color(0x8A4A0C, 0xEFA662) }
@@ -25,8 +27,8 @@ struct MobileChartV2Palette {
     var allergyFill: Color { color(0xFBE8E6, 0x3A2321) }
     var care: Color { color(0x1C6A43, 0x74D1A2) }
     var careFill: Color { color(0xE2F1E9, 0x1B2F26) }
-    var draft: Color { color(0x6A7280, 0x8A93A0) }
-    var glassFallback: Color { color(0xF3F4F7, 0x17191D) }
+    var draft: Color { register.pencil }
+    var glassFallback: Color { register.field }
 
     private func color(_ day: UInt32, _ graphite: UInt32) -> Color {
         let rgb = scheme == .dark ? graphite : day
@@ -85,7 +87,7 @@ private struct MobileChartV2Surface: ViewModifier {
             content.background(changed ? palette.changed : palette.liftedIsland, in: shape)
                 .overlay {
                     if contrast == .increased {
-                        shape.strokeBorder(changed ? palette.changedLine : palette.line).allowsHitTesting(false)
+                        shape.strokeBorder(changed ? palette.changedLine : palette.border).allowsHitTesting(false)
                     }
                 }
         case .glass:
@@ -94,7 +96,7 @@ private struct MobileChartV2Surface: ViewModifier {
                 content.glassEffect(.regular, in: shape)
             } else {
                 content.background(palette.glassFallback, in: shape)
-                    .overlay { shape.strokeBorder(palette.line).allowsHitTesting(false) }
+                    .overlay { shape.strokeBorder(palette.border).allowsHitTesting(false) }
             }
         }
     }
@@ -119,6 +121,8 @@ struct MobileChartV2IslandTitle: View {
 }
 
 struct MobileChartV2Rows<Item: Identifiable, Row: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
     let items: [Item]
     @ViewBuilder let row: (Item) -> Row
 
@@ -128,7 +132,9 @@ struct MobileChartV2Rows<Item: Identifiable, Row: View>: View {
                 row(item)
                     .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight, alignment: .leading)
                     .padding(.vertical, 8)
-                if item.id != items.last?.id { Divider() }
+                if item.id != items.last?.id {
+                    Rectangle().fill(MobileChartV2Palette(scheme: scheme).line).frame(height: 1 / displayScale)
+                }
             }
         }
     }

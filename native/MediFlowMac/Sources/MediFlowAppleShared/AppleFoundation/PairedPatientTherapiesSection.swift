@@ -52,7 +52,7 @@ struct PairedPatientTherapiesSection: View {
                     hasEndDate: $model.editTherapyHasEndDate,
                     endDate: $model.editTherapyEndDate,
                     diagnosisCode: $model.editTherapyDiagnosisCode,
-                    diagnosisOptions: model.currentPatientDiagnoses,
+                    diagnosisChoices: model.editTherapyDiagnosisChoices,
                     drugCatalogResults: model.editTherapyDrugCatalogResults,
                     isSearchingDrugCatalog: model.isSearchingEditTherapyDrugCatalog,
                     drugCatalogStatusMessage: model.drugCatalogStatusMessage,
@@ -85,7 +85,7 @@ struct PairedPatientTherapiesSection: View {
                     hasEndDate: $model.newTherapyHasEndDate,
                     endDate: $model.newTherapyEndDate,
                     diagnosisCode: $model.newTherapyDiagnosisCode,
-                    diagnosisOptions: model.currentPatientDiagnoses,
+                    diagnosisChoices: model.newTherapyDiagnosisChoices,
                     drugCatalogResults: model.newTherapyDrugCatalogResults,
                     isSearchingDrugCatalog: model.isSearchingNewTherapyDrugCatalog,
                     drugCatalogStatusMessage: model.drugCatalogStatusMessage,
@@ -296,7 +296,7 @@ struct PairedPatientTherapiesSection: View {
         hasEndDate: Binding<Bool>,
         endDate: Binding<Date>,
         diagnosisCode: Binding<String>,
-        diagnosisOptions: [ClinicalDiagnosis],
+        diagnosisChoices: [PairedTherapyDiagnosisChoice],
         drugCatalogResults: [HomeBaseDrugSummary],
         isSearchingDrugCatalog: Bool,
         drugCatalogStatusMessage: String?,
@@ -347,11 +347,11 @@ struct PairedPatientTherapiesSection: View {
                         TextField("Motivazione (opzionale)", text: motivation)
                             .accessibilityIdentifier("\(primaryIdentifier)-motivation")
                     }
-                    if !diagnosisOptions.isEmpty {
+                    if !diagnosisChoices.isEmpty {
                         Picker("Diagnosi collegata", selection: diagnosisCode) {
                             Text("Nessuna").tag("")
-                            ForEach(diagnosisOptions, id: \.code) { diagnosis in
-                                Text(diagnosis.displayText).tag(diagnosis.code)
+                            ForEach(diagnosisChoices, id: \.tag) { choice in
+                                Text(choice.label).tag(choice.tag)
                             }
                         }
                         .pickerStyle(.menu)

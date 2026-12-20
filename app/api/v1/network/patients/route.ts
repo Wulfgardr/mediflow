@@ -10,6 +10,8 @@ import {
     NETWORK_PATIENT_LIFECYCLE_CAPABILITY,
 } from '@/lib/network-patient-lifecycle';
 import { listNetworkScopedPatients } from '@/lib/network-patient-read';
+import { computeNetworkPatientDataRevision, NETWORK_PATIENT_DATA_REVISION_VIEW,
+    parseNetworkPatientDataRevisionPatientId } from '@/lib/network-patient-data-revision';
 import { getNetworkModeGateResponse, requireNetworkCapabilityContext, resolveNetworkScope } from '@/lib/network-write-context';
 import { forbiddenResponse, unauthorizedResponse } from '@/lib/security/server-auth';
 import { requireAccountSession } from '@/lib/security/paired-native-session';
@@ -26,8 +28,12 @@ export async function GET(request: Request) {
         return forbiddenResponse();
     }
 
-    const includeDeleted = new URL(request.url).searchParams.get('includeDeleted') === 'true';
-    const includeDiagnoses = new URL(request.url).searchParams.get('include') === 'diagnoses';
+    const searchParams = new URL(request.url).searchParams;
+    const revision = searchParams.get('view') === NETWORK_PATIENT_DATA_REVISION_VIEW
+        ? parseNetworkPatientDataRevisionPatientId(searchParams.get('patientId')) : null;
+    if (revision && !revision.ok) return NextResponse.json({ error: 'Richiesta non valida.' }, { status: 400 });
+    const includeDeleted = searchParams.get('includeDeleted') === 'true';
+    const includeDiagnoses = searchParams.get('include') === 'diagnoses';
     if (includeDeleted && !pairedClient.grantedCapabilities.includes(NETWORK_PATIENT_LIFECYCLE_CAPABILITY)) {
         return forbiddenResponse();
     }
@@ -39,6 +45,15 @@ export async function GET(request: Request) {
         const scopeAmbulatoryId = await resolveNetworkScope(session, request);
         if (!scopeAmbulatoryId) {
             return NextResponse.json({ error: 'Network scope unavailable' }, { status: 403 });
+        }
+
+        if (revision?.ok) {
+            const dataRevision = computeNetworkPatientDataRevision({ scopeAmbulatoryId, patientId: revision.patientId,
+                grantedCapabilities: pairedClient.grantedCapabilities,
+                principal: { userId: session.userId, clientId: pairedClient.clientId } });
+            const response = NextResponse.json({ dataRevision });
+            response.headers.set('Cache-Control', 'private, no-store');
+            return response;
         }
 
         const result = await listNetworkScopedPatients(scopeAmbulatoryId, { includeDeleted, includeDiagnoses });

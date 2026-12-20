@@ -112,7 +112,8 @@ test('Dossier e diario mostrano la fonte, i dubbi con il motivo e conservano la 
     await page.reload();
     await unlockIfNeeded(page, PIN);
     await openPatientSection(page, 'diario');
-    const corrected = diary.filter({ hasText: secondary });
+    const corrected = diary.filter({ has: page.getByRole('heading', { name: 'Sezione interna', exact: true }) });
+    await expect(corrected).toContainText(secondary);
     await corrected.getByRole('button', { name: 'Acquisita dal documento' }).click();
     const viewer = page.getByRole('dialog', { name: 'relazione-sintetica.pdf' });
     await assertHighlightedInk(viewer, 'title');
@@ -127,6 +128,7 @@ test('Dossier e diario mostrano la fonte, i dubbi con il motivo e conservano la 
     await corrected.getByRole('button', { name: 'Rettifica', exact: true }).click();
     await corrected.getByRole('textbox', { name: 'Testo della rettifica' }).fill('Rettifica sintetica successiva.');
     await corrected.getByRole('button', { name: 'Salva rettifica', exact: true }).click();
+    await expect(corrected.getByRole('form', { name: 'Rettifica voce' })).toBeHidden();
     await expect(corrected).toContainText('Rettifica sintetica successiva.');
 
     await openUnlockedDocument(page, `/patients/import/dossier?patientId=${encodeURIComponent(patientId)}`, PIN);

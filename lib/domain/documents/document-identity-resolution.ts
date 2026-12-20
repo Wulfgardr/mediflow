@@ -180,19 +180,32 @@ const WHITE_ELECTRONIC_PRESCRIBER_BLOCK = new RegExp(
     'gimu',
 );
 
-export function whiteElectronicPrescriberEvidence(text: string): ReadonlyMap<number, string> {
-    const evidence = new Map<number, string>();
+const SSN_PRESCRIPTION_HEADER = /^servizio sanitario nazionale[ \t]*\r?\n/iu;
+const SSN_PRESCRIPTION_SUBJECT_FIELD = /^[ \t]*cognome e nome\/[ \t]*iniziali dell['’][ \t]*assistit[oa][ \t]*:/gimu;
+const SSN_PRESCRIPTION_SUBJECT = new RegExp(String.raw`(?<=^[ \t]*indirizzo[ \t]*:[^\r\n*]*\bprov[ \t]*:[ \t]*[a-z]{2}[ \t]+\*)${ITALIAN_TAX_CODE_REGEX.source}(?=\*[ \t]*\r?$)`, 'gimu');
+const SSN_PRESCRIPTION_PRESCRIBER = new RegExp(String.raw`(?<=[ \t]codice fiscale del medico[ \t]*:[ \t]*)${ITALIAN_TAX_CODE_REGEX.source}(?=[ \t]*\r?$)`, 'gimu');
+
+function singleMatch(page: string, pattern: RegExp) {
+    const [match, other] = page.matchAll(pattern);
+    return other ? undefined : match;
+}
+
+export type PrescriptionRoleEvidence = Readonly<{ role: 'patient_cf' | 'prescriber_cf'; snippet?: string }>;
+
+export function prescriptionRoleEvidence(text: string): ReadonlyMap<number, PrescriptionRoleEvidence> {
+    const evidence = new Map<number, PrescriptionRoleEvidence>();
     let pageOffset = 0;
     for (const page of text.split('\f')) {
-        if (WHITE_ELECTRONIC_PRESCRIPTION_HEADER.test(page.trimStart())) {
-            const [block, secondBlock] = page.matchAll(WHITE_ELECTRONIC_PRESCRIBER_BLOCK);
-            if (block && !secondBlock) {
-                const [snippet, value] = block;
-                const [code, secondCode] = snippet.matchAll(ITALIAN_TAX_CODE_REGEX);
-                if (code && !secondCode && isValidItalianTaxCode(value)) {
-                    evidence.set(pageOffset + block.index + code.index, normalizeText(snippet));
-                }
-            }
+        const block = WHITE_ELECTRONIC_PRESCRIPTION_HEADER.test(page.trimStart()) ? singleMatch(page, WHITE_ELECTRONIC_PRESCRIBER_BLOCK) : undefined;
+        const [snippet = '', value = ''] = block ?? [];
+        const code = singleMatch(snippet, ITALIAN_TAX_CODE_REGEX);
+        if (block && code && isValidItalianTaxCode(value)) evidence.set(pageOffset + block.index + code.index, { role: 'prescriber_cf', snippet: normalizeText(snippet) });
+        const subject = singleMatch(page, SSN_PRESCRIPTION_SUBJECT);
+        const prescriber = singleMatch(page, SSN_PRESCRIPTION_PRESCRIBER);
+        if (subject && prescriber && subject[0].toUpperCase() !== prescriber[0].toUpperCase()
+            && isValidItalianTaxCode(subject[0]) && isValidItalianTaxCode(prescriber[0])
+            && SSN_PRESCRIPTION_HEADER.test(page.trimStart()) && singleMatch(page, SSN_PRESCRIPTION_SUBJECT_FIELD)) {
+            evidence.set(pageOffset + subject.index, { role: 'patient_cf' }).set(pageOffset + prescriber.index, { role: 'prescriber_cf' });
         }
         pageOffset += page.length + 1;
     }
@@ -241,7 +254,7 @@ export function resolveDocumentTaxCodeRoles(
     const sourceId = input.sourceId ?? 'document';
     const contextWindow = input.contextWindow ?? 90;
     const matches = Array.from(input.text.matchAll(ITALIAN_TAX_CODE_REGEX));
-    const whitePrescriptionEvidence = whiteElectronicPrescriberEvidence(input.text);
+    const prescriptionEvidence = prescriptionRoleEvidence(input.text);
     const evidenceRefs: DocumentDecisionEvidenceRef[] = [];
     const taxCodes: DocumentDecisionTaxCodeRole[] = [];
     const seen = new Set<string>();
@@ -260,8 +273,8 @@ export function resolveDocumentTaxCodeRoles(
         const evidenceId = `tax-code:${taxCodes.length + 1}`;
         const inferred = inferRole(context.snippet, context.taxCodeStart, context.taxCodeEnd);
         const stamp = inferred.confidence !== 'high' && hasPhysicianTaxCodeStamp(input.text.slice(Math.max(0, minLeft - 1), start));
-        const prescriberEvidence = inferred.confidence !== 'high' ? whitePrescriptionEvidence.get(start) : undefined;
-        const role = prescriberEvidence ? { role: 'prescriber_cf', confidence: 'high' } as const
+        const prescription = inferred.confidence !== 'high' ? prescriptionEvidence.get(start) : undefined;
+        const role = prescription ? { role: prescription.role, confidence: 'high' } as const
             : stamp ? { role: 'physician_cf', confidence: 'high' } as const
             : inferred.role === 'unknown_cf' ? (inferPatientSectionFallback(input.text, start, minLeft) ?? inferred)
                 : inferred;
@@ -275,7 +288,7 @@ export function resolveDocumentTaxCodeRoles(
 
         if (seen.has(`${value}:${role.role}`)) continue;
         seen.add(`${value}:${role.role}`);
-        evidenceRefs.push(createDocumentDecisionEvidenceRef(evidenceId, prescriberEvidence ?? context.snippet, sourceId));
+        evidenceRefs.push(createDocumentDecisionEvidenceRef(evidenceId, prescription?.snippet ?? context.snippet, sourceId));
         taxCodes.push({
             value,
             identifierType,

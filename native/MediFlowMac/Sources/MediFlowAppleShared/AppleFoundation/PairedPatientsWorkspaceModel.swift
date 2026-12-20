@@ -283,6 +283,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     var editTherapySavedEndDate: Date?
     /// Stato salvato della terapia in modifica: limita le scelte ai passaggi ammessi.
     @Published var editTherapySavedStatus: PairedTherapyStatus?
+    private(set) var editTherapySavedDiagnosisCode: String?
+    private(set) var editTherapySavedDiagnosisName: String?
     var editTherapyStatusOptions: [PairedTherapyStatus] {
         editTherapySavedStatus?.allowedTargets ?? PairedTherapyStatus.allCases
     }
@@ -377,6 +379,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     @Published private(set) var attachmentsLoadState: ClinicalWorkspaceLoadState = .idle
     private var activeAttachmentsLoadID: UUID?
     private var attachmentsLoadingPatientID: String?
+    private var attachmentPreviewRequest = UUID()
     @Published private(set) var selectedAttachmentDetail: HomeBaseAttachmentDetail?
     @Published private(set) var attachmentShareURL: URL?
     @Published private(set) var fseDocumentValidationResult: HomeBaseFseDocumentValidationResponse?
@@ -443,7 +446,30 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var isDrugCatalogAvailable = true
     private var isExemptionCatalogAvailable = true
     private var isTerminologySearchAvailable = true
-    private var lastSeenNetworkFingerprint: String?
+    private struct PatientDataRevisionKey: Equatable {
+        let patientID: String?
+        let loginGeneration: UInt
+        let sessionCookie: String
+        let credentials: HomeBasePairedCredentials
+        let ambulatoryID: String?
+        let serverURL: String
+        let tlsPin: String
+        var list: PatientDataRevisionKey {
+            PatientDataRevisionKey(patientID: nil, loginGeneration: loginGeneration, sessionCookie: sessionCookie,
+                credentials: credentials, ambulatoryID: ambulatoryID, serverURL: serverURL, tlsPin: tlsPin)
+        }
+    }
+    private enum PatientDataTrigger { case manual, foreground, automatic }
+    private enum PatientDataCheck { case unchanged, refreshed, deferred, unsupported, failed, revoked }
+    private var patientDataListBaseline: (key: PatientDataRevisionKey, revision: String)?
+    private var patientDataCardBaseline: (key: PatientDataRevisionKey, revision: String)?
+    private var patientDataRevisionUnsupported: PatientDataRevisionKey?
+    private var patientDataRefreshPending = false
+    private var patientDataRefreshID: UUID?
+    private var patientListIncludesDeleted = false
+    @Published private(set) var isRefreshingPatientData = false
+    var patientDataPollInterval: TimeInterval = 5
+    var patientDataMaxBackoff: TimeInterval = 60
     private let dataSourceFactory: (@MainActor (PairedPatientsWorkspaceModel) -> any HomeBasePatientsDataSource)?
     private struct PatientLoadContext {
         let requestID: UUID
@@ -1213,6 +1239,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             guard canPublishList() else { return }
             self.discardCachedPatientPresentation()
             self.patients = summaries.map { PatientFieldCrypto.decryptSummary($0, masterKey: self.masterKey) }
+            self.patientListIncludesDeleted = includeDeleted
             self.reconcilePatientSelection(selectionBeforeRefresh, in: self.patients)
             do {
                 let ambulatories = try await client.fetchNetworkAmbulatories(
@@ -1285,8 +1312,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             patientReportURL = nil
             patientFHIRExportURL = nil
             attachments = []
-            selectedAttachmentDetail = nil
-            attachmentShareURL = nil
+            dismissAttachmentDetail()
             fseDocumentValidationResult = nil
             fseDocumentValidationTargetLabel = nil
             return
@@ -1602,6 +1628,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 self.newEntryEditorDocument = ClinicalRichTextEditorDocument()
                 self.newEntryAttachmentIds = []
                 self.newEntryVisitDraftPatientId = nil
+                if self.mobileVisitComposerIsEmpty, self.mobileVisitDraft == nil {
+                    self.isDiaryComposerOpen = false
+                }
             }
             // The acknowledged ID belongs to the saved entry. Any later local
             // text remains an explicitly unsaved new draft, never auto-submitted.
@@ -3041,6 +3070,24 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         return DiagnosesCodec.decode(detail.diagnoses)
     }
 
+    static let storedTherapyDiagnosisNameTag = "#diagnosi-storica"
+
+    var newTherapyDiagnosisChoices: [PairedTherapyDiagnosisChoice] {
+        currentPatientDiagnoses.map { PairedTherapyDiagnosisChoice(tag: $0.code, label: $0.displayText) }
+    }
+
+    var editTherapyDiagnosisChoices: [PairedTherapyDiagnosisChoice] {
+        let listed = newTherapyDiagnosisChoices
+        let name = editTherapySavedDiagnosisName
+        guard let code = editTherapySavedDiagnosisCode else {
+            guard let name else { return listed }
+            return [PairedTherapyDiagnosisChoice(tag: Self.storedTherapyDiagnosisNameTag, label: name)] + listed
+        }
+        if listed.contains(where: { $0.tag == code }) { return listed }
+        let label = ClinicalDiagnosis(code: code, description: name ?? "", system: nil).displayText
+        return [PairedTherapyDiagnosisChoice(tag: code, label: label)] + listed
+    }
+
     // Resolve the display name for a linked diagnosis code from the patient's diagnoses.
     // diagnosisCode/diagnosisName are PLAINTEXT on therapy (only motivation/deletion_reason
     // are encrypted), so no sealing here.
@@ -3151,7 +3198,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editTherapyStartDate = therapy.startDate ?? Date()
         editTherapyHasEndDate = therapy.endDate != nil
         editTherapyEndDate = therapy.endDate ?? Date()
-        editTherapyDiagnosisCode = therapy.diagnosisCode ?? ""
+        editTherapySavedDiagnosisCode = therapy.diagnosisCode?.trimmedOrNil
+        editTherapySavedDiagnosisName = therapy.diagnosisName?.trimmedOrNil
+        editTherapyDiagnosisCode = editTherapySavedDiagnosisCode
+            ?? (editTherapySavedDiagnosisName == nil ? "" : Self.storedTherapyDiagnosisNameTag)
         resetEditTherapyDrugCatalogSearch(clearAvailability: false)
         statusMessage = "Modifica terapia pronta."
     }
@@ -3172,6 +3222,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         editTherapyHasEndDate = false
         editTherapyEndDate = Date()
         editTherapyDiagnosisCode = ""
+        editTherapySavedDiagnosisCode = nil
+        editTherapySavedDiagnosisName = nil
         resetEditTherapyDrugCatalogSearch(clearAvailability: false)
     }
 
@@ -3192,8 +3244,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let dosage = editTherapyDosage.trimmingCharacters(in: .whitespacesAndNewlines)
         let motivation = editTherapyMotivation.trimmingCharacters(in: .whitespacesAndNewlines)
         let locked = editingTherapyLockedFields
-        let diagnosisCode = editTherapyDiagnosisCode.trimmedOrNil
+        let selectedDiagnosis = editTherapyDiagnosisCode.trimmedOrNil
+        let diagnosisCode = selectedDiagnosis == Self.storedTherapyDiagnosisNameTag ? nil : selectedDiagnosis
         let diagnosisName = therapyDiagnosisName(forCode: diagnosisCode)
+        let clearsDiagnosis = selectedDiagnosis == nil
+            && (editTherapySavedDiagnosisCode != nil || editTherapySavedDiagnosisName != nil)
         await runTask {
             let acknowledgement = try await self.makeClient().updateTherapy(
                 patientId: patientId,
@@ -3206,6 +3261,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     activePrinciple: activePrinciple,
                     diagnosisCode: diagnosisCode,
                     diagnosisName: diagnosisName,
+                    clearsDiagnosis: clearsDiagnosis,
                     dosage: dosage,
                     status: self.editTherapyStatus.rawValue,
                     startDate: self.editTherapyHasStart ? self.editTherapyStartDate : nil,
@@ -4035,8 +4091,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             attachments = AppleFoundationDemoMode.isDemoDataset ? [AppleFoundationDemoMode.documentSummary(patientId: patientId)] : []
             attachmentsPatientId = patientId
             attachmentsLoadState = .loaded
-            selectedAttachmentDetail = nil
-            attachmentShareURL = nil
+            dismissAttachmentDetail()
             errorMessage = nil
             if reportStatus { statusMessage = attachments.isEmpty ? "Nessun documento caricato per questo paziente." : "Documento sintetico di esempio caricato." }
             return
@@ -4089,8 +4144,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 self.attachments = fetchedAttachments
                 self.attachmentsPatientId = patientId
                 self.attachmentsLoadState = .loaded
-                self.selectedAttachmentDetail = nil
-                self.attachmentShareURL = nil
+                self.dismissAttachmentDetail()
                 if reportStatus {
                     self.statusMessage = self.attachments.isEmpty
                         ? "Nessun documento caricato per questo paziente."
@@ -4107,18 +4161,18 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     /// stays in memory: the decrypted data URL is decoded straight into PDFKit /
     /// UIImage-NSImage without ever writing the bytes to disk (D12).
     func openAttachmentDetail(_ summary: HomeBaseAttachmentSummary) async {
+        guard let patientId = selectedPatient?.id, summary.patientId == patientId else { return }
+        dismissAttachmentDetail()
         #if DEBUG
-        if AppleFoundationDemoMode.isDemoDataset, summary.id == "demo-document", summary.patientId == selectedPatient?.id {
-            attachmentShareURL = nil
+        if AppleFoundationDemoMode.isDemoDataset, summary.id == "demo-document" {
             selectedAttachmentDetail = AppleFoundationDemoMode.document(patientId: summary.patientId)
             return
         }
         #endif
-        guard let patientId = selectedPatient?.id, let sessionCookie, let credentials = pairedCredentials else { return }
-        guard summary.patientId == patientId else { return }
-        attachmentShareURL = nil
+        guard let sessionCookie, let credentials = pairedCredentials else { return }
+        let request = attachmentPreviewRequest
         let scope = ambulatoryId.trimmedOrNil
-        await runTask {
+        await runTask({
             let validate = self.patientReadValidator(patientId: patientId, credentials: credentials,
                 sessionCookie: sessionCookie, ambulatoryId: scope)
             try validate()
@@ -4130,12 +4184,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 ambulatoryId: scope
             )
             try validate()
-            guard self.selectedPatient?.id == patientId else { return }
+            guard self.attachmentPreviewRequest == request else { return }
+            guard detail.patientId == patientId, detail.id == summary.id else { throw HomeBaseClientError.contract }
             self.selectedAttachmentDetail = ClinicalFieldCrypto.decryptAttachmentDetail(detail, masterKey: self.masterKey)
-        }
+        }, canApplyFailure: { self.attachmentPreviewRequest == request })
     }
 
     func dismissAttachmentDetail() {
+        attachmentPreviewRequest = UUID()
         selectedAttachmentDetail = nil
         attachmentShareURL = nil
     }
@@ -4294,8 +4350,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         newEntryAttachmentIds = []
         editEntryAttachmentIds = []
         editingEntryOriginalAttachmentIds = nil
-        selectedAttachmentDetail = nil
-        attachmentShareURL = nil
+        dismissAttachmentDetail()
         fseDocumentValidationResult = nil
         fseDocumentValidationTargetLabel = nil
     }
@@ -4390,8 +4445,32 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    func checkNetworkRevisionOnForeground() async {
-        await checkNetworkRevision(refreshOnChange: true)
+    func refreshPatientData() async {
+        guard !patientDataRefreshBlocked else {
+            if connectionState == .pairedOnline, sessionCookie != nil {
+                statusMessage = "Salva o chiudi la modifica in corso, poi aggiorna."
+            }
+            return
+        }
+        _ = await checkPatientData(.manual)
+    }
+
+    @discardableResult
+    func checkNetworkRevisionOnForeground() async -> Bool {
+        switch await checkPatientData(.foreground) {
+        case .unchanged, .refreshed, .revoked: return true
+        case .failed: return false
+        case .deferred, .unsupported: return await verifyPatientSession()
+        }
+    }
+
+    func observePatientData() async {
+        var delay = patientDataPollInterval
+        while !Task.isCancelled {
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            let outcome = await checkPatientData(.automatic)
+            delay = [.failed, .revoked].contains(outcome) ? min(delay * 2, patientDataMaxBackoff) : patientDataPollInterval
+        }
     }
 
     func savePairing() async {
@@ -4433,8 +4512,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             observations = []
             patientReportURL = nil
             attachments = []
-            selectedAttachmentDetail = nil
-            attachmentShareURL = nil
+            dismissAttachmentDetail()
             fseDocumentValidationResult = nil
             fseDocumentValidationTargetLabel = nil
             newEntryTitle = ""
@@ -4481,6 +4559,13 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private func invalidateLoginGeneration() {
         invalidateMobileVisitAuthority()
         loginGeneration &+= 1
+        patientDataListBaseline = nil
+        patientDataCardBaseline = nil
+        patientDataRevisionUnsupported = nil
+        patientDataRefreshPending = false
+        patientDataRefreshID = nil
+        isRefreshingPatientData = false
+        patientListIncludesDeleted = false
         patientCSVImport?.invalidate()
         clinicalSessionInvalidations.send() // clear retained cross-patient models synchronously.
     }
@@ -5177,64 +5262,186 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    private func checkNetworkRevision(refreshOnChange: Bool) async {
-        guard activePatientLoadRequestID == nil,
-              connectionState == .pairedOnline,
-              let context = beginPatientLoad(
-                patientID: selectedPatientID, clearingWorkspace: false
-              ) else { return }
+    private var patientDataRevisionKey: PatientDataRevisionKey? {
+        guard connectionState == .pairedOnline, let sessionCookie, let credentials = pairedCredentials else { return nil }
+        return PatientDataRevisionKey(patientID: selectedPatientID, loginGeneration: loginGeneration,
+            sessionCookie: sessionCookie, credentials: credentials, ambulatoryID: ambulatoryId.trimmedOrNil,
+            serverURL: serverURL, tlsPin: tlsPin)
+    }
+
+    private var patientDataRefreshBlocked: Bool {
+        activePatientLoadRequestID != nil || navigationLoadRequestID != nil || !exclusiveOperationIDs.isEmpty
+            || pendingConflict != nil || hasNavigationBlockingDraft || isDiaryComposerOpen
+            || hasMobileVisitBlockingComposer || patientCSVImport?.busy == true
+            || (selectedPatientID != nil && selectedPatient?.id != selectedPatientID)
+    }
+
+    private func verifyPatientSession() async -> Bool {
+        for _ in 0..<2 {
+            guard let key = patientDataRevisionKey?.list else { return true }
+            let client = makeClient()
+            do {
+                var revision: String?
+                if patientDataRevisionUnsupported != key {
+                    revision = try await client.fetchPatientDataRevision(patientId: nil, credentials: key.credentials,
+                        sessionCookie: key.sessionCookie, ambulatoryId: key.ambulatoryID)
+                }
+                if revision == nil {
+                    _ = try await client.fetchPatients(credentials: key.credentials, sessionCookie: key.sessionCookie,
+                        ambulatoryId: key.ambulatoryID, includeDiagnoses: false)
+                }
+                guard !Task.isCancelled else { return false }
+                guard patientDataRevisionKey?.list == key else { continue }
+                if revision == nil { patientDataRevisionUnsupported = key }
+                patientDataRefreshPending = true
+                return true
+            } catch {
+                guard !Task.isCancelled else { return false }
+                guard patientDataRevisionKey?.list == key else { continue }
+                return revokePatientData(after: error)
+            }
+        }
+        return false
+    }
+
+    private func revokePatientData(after error: Error) -> Bool {
+        guard case HomeBaseClientError.httpStatus(let status, _) = error, status == 401 || status == 403 else { return false }
+        patientDataRefreshID = nil
+        isRefreshingPatientData = false
+        invalidatePatientLoadContext()
+        invalidateCacheAfterReadFailure(error)
+        applyPatientLoadFailure(error)
+        if status == 403 {
+            patients = []
+            clearSelectedPatientWorkspace()
+        }
+        return true
+    }
+
+    private func checkPatientData(_ trigger: PatientDataTrigger) async -> PatientDataCheck {
+        let outcome = await readPatientData(trigger == .automatic && patientDataRefreshPending ? .foreground : trigger)
+        if outcome == .unchanged || outcome == .refreshed { patientDataRefreshPending = false }
+        return outcome
+    }
+
+    private func readPatientData(_ trigger: PatientDataTrigger) async -> PatientDataCheck {
+        guard trigger == .manual || patientDataRefreshID == nil, !patientDataRefreshBlocked,
+              let key = patientDataRevisionKey else { return .deferred }
+        let unsupported = patientDataRevisionUnsupported == key.list
+        if unsupported, trigger == .automatic { return .unsupported }
+        let requestID = UUID()
+        patientDataRefreshID = requestID
+        if trigger == .manual { isRefreshingPatientData = true }
+        defer {
+            if patientDataRefreshID == requestID {
+                patientDataRefreshID = nil
+                isRefreshingPatientData = false
+            }
+        }
+        let generation = workspaceGeneration
+        let client = makeClient()
+        let masterKey = self.masterKey
+        let isCurrent = {
+            !Task.isCancelled && self.patientDataRefreshID == requestID && self.workspaceGeneration == generation
+                && self.patientDataRevisionKey == key && !self.patientDataRefreshBlocked
+        }
+        func signal(_ patientID: String?) async throws -> String? {
+            let value = try await client.fetchPatientDataRevision(patientId: patientID, credentials: key.credentials,
+                sessionCookie: key.sessionCookie, ambulatoryId: key.ambulatoryID)
+            guard isCurrent() else { throw CancellationError() }
+            return value
+        }
         do {
-            let revision = try await context.client.fetchNetworkRevision(
-                credentials: context.credentials,
-                sessionCookie: context.sessionCookie,
-                ambulatoryId: context.ambulatoryID
-            )
-            guard let previousFingerprint = lastSeenNetworkFingerprint else {
-                guard canPublishPatientLoad(context) else { return }
-                lastSeenNetworkFingerprint = revision.fingerprint
-                finishCurrentPatientLoad()
-                return
+            var listRevision: String?
+            var cardRevision: String?
+            var refreshesList = true
+            if !unsupported {
+                var cardGone = false
+                var first: String?
+                do { first = try await signal(key.patientID) } catch HomeBaseClientError.httpStatus(let status, _)
+                    where status == 404 && key.patientID != nil { cardGone = true }
+                if first == nil && !cardGone {
+                    patientDataRevisionUnsupported = key.list
+                    if trigger == .automatic { return .unsupported }
+                } else if key.patientID == nil {
+                    listRevision = first
+                    if trigger != .manual, patientDataListBaseline?.key == key.list,
+                       patientDataListBaseline?.revision == first { return .unchanged }
+                } else {
+                    cardRevision = first
+                    if trigger != .manual, let first, patientDataCardBaseline?.key == key,
+                       patientDataCardBaseline?.revision == first { return .unchanged }
+                    listRevision = try await signal(nil)
+                    refreshesList = trigger == .manual || listRevision == nil || cardGone
+                        || patientDataListBaseline?.key != key.list || patientDataListBaseline?.revision != listRevision
+                }
             }
-            guard refreshOnChange, previousFingerprint != revision.fingerprint else {
-                guard canPublishPatientLoad(context) else { return }
-                finishCurrentPatientLoad()
-                return
+            var refreshedList: (raw: [HomeBasePatientSummary], decrypted: [HomeBasePatientSummary])?
+            let includesDeleted = patientListIncludesDeleted
+            if refreshesList {
+                let raw = try await includesDeleted
+                    ? client.fetchPatients(credentials: key.credentials, sessionCookie: key.sessionCookie,
+                        ambulatoryId: key.ambulatoryID, includeDeleted: true)
+                    : client.fetchPatients(credentials: key.credentials, sessionCookie: key.sessionCookie,
+                        ambulatoryId: key.ambulatoryID, includeDiagnoses: true)
+                guard isCurrent() else { return .deferred }
+                refreshedList = (raw: raw, decrypted: raw.map { PatientFieldCrypto.decryptSummary($0, masterKey: masterKey) })
             }
-            let refreshed = try await fetchRevisionWorkspace(context)
-            guard canPublishPatientLoad(context) else { return }
-            patients = refreshed.patients
-            if let workspace = refreshed.workspace {
+            let cardID = refreshedList.map {
+                Self.reconciledPatientSelectionID(key.patientID, in: $0.decrypted.filter { $0.deletedAt == nil })
+            } ?? key.patientID
+            let context = PatientLoadContext(
+                requestID: requestID, patientID: cardID, workspaceGeneration: generation,
+                sessionCookie: key.sessionCookie, credentials: key.credentials, ambulatoryID: key.ambulatoryID,
+                serverURL: key.serverURL, tlsPin: key.tlsPin, connectionState: .pairedOnline,
+                client: client, masterKey: masterKey)
+            let workspace = cardID == nil ? nil : try await fetchPatientWorkspace(context, isCurrent: isCurrent)
+            var refreshedAttachments: [HomeBaseAttachmentSummary]?
+            if let cardID, attachmentsPatientId == cardID, attachmentsLoadState == .loaded {
+                refreshedAttachments = try await fetchDecryptedAttachments(patientId: cardID, credentials: key.credentials,
+                    sessionCookie: key.sessionCookie, ambulatoryId: key.ambulatoryID)
+            }
+            guard isCurrent() else { return .deferred }
+            if let refreshedList {
+                patients = refreshedList.decrypted
+                if !includesDeleted { saveRefreshedPatientList(refreshedList.raw) }
+            }
+            if let workspace {
                 publishPatientWorkspace(workspace, context: context)
-            } else {
+                if let refreshedAttachments, attachmentsPatientId == cardID {
+                    if let detail = selectedAttachmentDetail {
+                        let previous = attachments.first { $0.id == detail.id && $0.patientId == detail.patientId }
+                        let current = refreshedAttachments.first { $0.id == detail.id && $0.patientId == detail.patientId }
+                        if previous?.currentness == nil || previous?.currentness != current?.currentness {
+                            dismissAttachmentDetail()
+                        }
+                    }
+                    attachments = refreshedAttachments
+                }
+            } else if key.patientID != nil {
                 clearSelectedPatientWorkspace()
             }
-            lastSeenNetworkFingerprint = revision.fingerprint
-            statusMessage = "Computer aggiornato, dati ricaricati."
-            finishCurrentPatientLoad()
+            patientDataListBaseline = listRevision.map { (key: key.list, revision: $0) }
+            patientDataCardBaseline = workspace == nil ? nil : cardRevision.map { (key: key, revision: $0) }
+            statusMessage = trigger == .manual ? "Dati aggiornati." : "Dati aggiornati dal computer."
+            return .refreshed
         } catch {
-            guard canPublishPatientLoad(context) else { return }
-            finishCurrentPatientLoad()
-            if case HomeBaseClientError.httpStatus(let status, _) = error, status == 401 {
-                applyPatientLoadFailure(error)
-            }
+            guard !(error is CancellationError), patientDataRefreshID == requestID,
+                  workspaceGeneration == generation, patientDataRevisionKey == key else { return .deferred }
+            if revokePatientData(after: error) { return .revoked }
+            if trigger == .manual { errorMessage = error.localizedDescription }
+            return .failed
         }
     }
 
-    private func fetchRevisionWorkspace(
-        _ context: PatientLoadContext
-    ) async throws -> (patients: [HomeBasePatientSummary], workspace: PatientWorkspacePayload?) {
-        let summaries = try await context.client.fetchPatients(
-            credentials: context.credentials,
-            sessionCookie: context.sessionCookie,
-            ambulatoryId: context.ambulatoryID,
-            includeDiagnoses: true
-        )
-        guard canPublishPatientLoad(context) else { throw CancellationError() }
-        let refreshedPatients = summaries.map { PatientFieldCrypto.decryptSummary($0, masterKey: context.masterKey) }
-        guard Self.reconciledPatientSelectionID(context.patientID, in: refreshedPatients) != nil else {
-            return (refreshedPatients, nil)
+    private func saveRefreshedPatientList(_ summaries: [HomeBasePatientSummary]) {
+        guard let cacheContext = patientCacheContext, patientCacheStorageEnabled else { return }
+        do {
+            try cacheStore.savePatientList(summaries, context: cacheContext)
+            cacheReadsInvalidated = false
+        } catch {
+            errorMessage = "Pazienti aggiornati, ma il salvataggio locale non è riuscito: \(error.localizedDescription)"
         }
-        return (refreshedPatients, try await fetchPatientWorkspace(context, isCurrent: { self.canPublishPatientLoad(context) }))
     }
 
     private func applyLaunchOverrides(_ launchOverrides: AppleFoundationLaunchOverrides) {
@@ -5949,7 +6156,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func canMutateEntry(_ entry: HomeBaseEntrySummary) -> Bool {
-        entry.deletedAt == nil
+        !entry.id.hasPrefix("dx1.") && entry.deletedAt == nil
             && selectedPatient?.id == entry.patientId
             && sessionCookie != nil
             && pairedCredentials != nil
@@ -6037,6 +6244,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             && (PairedProstheticPrescriptionStatus(rawValue: prescription.status).map { $0.allowedTargets.contains(.tested) } ?? true)
             && !isWorking
     }
+}
+
+struct PairedTherapyDiagnosisChoice: Hashable {
+    let tag: String
+    let label: String
 }
 
 /// Field-crypto failures surfaced to the operator when a write cannot be sealed.

@@ -2,6 +2,26 @@
   "undocumentedOperations": [],
   "breakingOverrides": [
     {
+      "change": "POST /api/v1/network/pairing-intents/{intentId}/confirm changed parameters",
+      "trackingIssue": "WUL-948",
+      "reason": "Same-origin Web mutation headers and the current archive generation are required by ADR 0010. Existing paired devices keep their credentials."
+    },
+    {
+      "change": "DELETE /api/v1/network/pairing-clients/{clientId} changed parameters",
+      "trackingIssue": "WUL-948",
+      "reason": "Same-origin Web mutation headers and the current archive generation are required by ADR 0010. Existing paired devices keep their credentials."
+    },
+    {
+      "change": "POST /api/v1/network/pairing-intents/{intentId}/confirm changed auth requirements",
+      "trackingIssue": "WUL-948",
+      "reason": "Device approval requires a local Web administrator session with same-origin and archive generation checks. Local API clients must defer approval to the administrator."
+    },
+    {
+      "change": "DELETE /api/v1/network/pairing-clients/{clientId} changed auth requirements",
+      "trackingIssue": "WUL-948",
+      "reason": "Revocation requires a local Web administrator session. The host Web interface supplies the administrator identity and current archive generation."
+    },
+    {
       "change": "GET /api/v1/network/patients/{id}/therapies response 200[].startDate changed",
       "trackingIssue": "WUL-1039",
       "reason": "An active therapy may have no documented start. Clients must accept null and display an unknown start without synthesizing a date."
@@ -83,8 +103,8 @@
     },
     {
       "change": "GET /api/v1/network/patients response 200 changed",
-      "trackingIssue": "WUL-194",
-      "reason": "Wave 2b extends network patient summaries with optional tombstone metadata for includeDeleted=true. Existing default list clients can ignore the additive fields."
+      "trackingIssue": "WUL-1001",
+      "reason": "Only view=revision returns the closed dataRevision object. Existing requests keep the PatientSummary array, including optional tombstones with includeDeleted=true (WUL-194). The route test validates both payloads against the published schema."
     },
     {
       "change": "GET /api/v1/network/patients/{id} response 200 changed",

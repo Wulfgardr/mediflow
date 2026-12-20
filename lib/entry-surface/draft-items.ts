@@ -1,8 +1,11 @@
+import { z } from 'zod';
 import type { ClinicalCandidate, UnavailableScale } from '../clinical-entry-matcher';
 import type { VisitDraft } from '../visit-commit-prepare';
 import { readEncryptedList } from '../encrypted-list';
 
-type ItemBase = { id: string; included: boolean; chip?: string; label: string };
+const portalSchema = z.object({ portale: z.enum(['FSE', 'SGDT']), consultazione: z.string(), riferimento: z.string().max(180) });
+type Portal = z.infer<typeof portalSchema>;
+type ItemBase = { portal?: Portal | undefined; id: string; included: boolean; chip?: string; label: string };
 export type DiagnosisItem = ItemBase & { kind: 'diagnosis'; code: string; description: string; canonicalUri: string; datasetSnapshotId: string };
 export type TherapyItem = ItemBase & { kind: 'therapy'; reported?: boolean; aic: string; drugName: string; atc?: string; packaging?: string; catalogVersion: string; catalogSha256: string; dosage: string };
 export type ExemptionItem = ItemBase & { kind: 'exemption'; code: string; description: string; catalogUpdatedAt: string | null; startDate: string };
@@ -32,6 +35,7 @@ export type DraftItemsState = { items: SurfaceItem[]; dismissed: string[] };
 export type DraftItemsAction =
     | { type: 'accept'; item: SurfaceItem }
     | { type: 'remove'; id: string }
+    | { type: 'portal'; id: string; portal?: Portal | undefined }
     | { type: 'toggle'; id: string }
     | { type: 'dismiss'; chip: string }
     | { type: 'restore'; state: DraftItemsState }
@@ -54,6 +58,8 @@ export function draftItemsReducer(state: DraftItemsState, action: DraftItemsActi
             return { ...state, items: [...state.items, action.item] };
         case 'remove':
             return { ...state, items: state.items.filter(item => item.id !== action.id) };
+        case 'portal':
+            return { ...state, items: state.items.map(item => item.id === action.id ? { ...item, portal: action.portal } : item) };
         case 'toggle':
             return { ...state, items: state.items.map(item => item.id === action.id ? { ...item, included: !item.included } : item) };
         case 'dismiss':
@@ -193,35 +199,20 @@ export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-const str = (value: unknown, max = 4096): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
+const text = z.string().min(1).max(4096);
+const base = { portal: portalSchema.optional(), id: z.string().regex(uuid), included: z.boolean(), label: text, chip: text.optional() };
+const itemsSchema = z.array(z.discriminatedUnion('kind', [
+    z.object({ ...base, kind: z.literal('diagnosis'), code: text, description: text, canonicalUri: text, datasetSnapshotId: text }),
+    z.object({ ...base, kind: z.literal('therapy'), aic: text, drugName: text, catalogVersion: text, catalogSha256: text,
+        dosage: z.string(), reported: z.boolean().optional(), atc: text.optional(), packaging: text.optional() }),
+    z.object({ ...base, kind: z.literal('exemption'), code: text, description: text, catalogUpdatedAt: text.nullable(),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u) }),
+    z.object({ ...base, kind: z.literal('prosthetic'), code: text, selection: z.object({ entryId: text, revision: text }),
+        catalogDescription: text, clinicalReason: z.string() }),
+])).max(100);
+const dismissedSchema = z.array(text.max(1024)).max(500);
 
-function parseItem(value: unknown): SurfaceItem | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const item = value as Record<string, unknown>;
-    if (!str(item.id) || !uuid.test(item.id) || typeof item.included !== 'boolean' || !str(item.label)
-        || (item.chip !== undefined && !str(item.chip))) return null;
-    switch (item.kind) {
-        case 'diagnosis':
-            return str(item.code) && str(item.description) && str(item.canonicalUri) && str(item.datasetSnapshotId) ? item as SurfaceItem : null;
-        case 'therapy':
-            return str(item.aic) && str(item.drugName) && str(item.catalogVersion) && str(item.catalogSha256) && typeof item.dosage === 'string'
-                && (item.reported === undefined || typeof item.reported === 'boolean') && (item.atc === undefined || str(item.atc)) && (item.packaging === undefined || str(item.packaging)) ? item as SurfaceItem : null;
-        case 'exemption':
-            return str(item.code) && str(item.description) && (item.catalogUpdatedAt === null || str(item.catalogUpdatedAt))
-                && str(item.startDate) && /^\d{4}-\d{2}-\d{2}$/u.test(item.startDate) ? item as SurfaceItem : null;
-        case 'prosthetic': {
-            const selection = item.selection as Record<string, unknown> | undefined;
-            return str(item.code) && selection && str(selection.entryId) && str(selection.revision) && str(item.catalogDescription)
-                && typeof item.clinicalReason === 'string' ? item as SurfaceItem : null;
-        }
-        default:
-            return null;
-    }
-}
-
-export function parseDraftItems(items: unknown, dismissed: unknown): DraftItemsState {
-    const parsedItems = items === undefined ? [] : Array.isArray(items) && items.length <= 100 ? items.map(parseItem) : [null];
-    const parsedDismissed = dismissed === undefined ? [] : Array.isArray(dismissed) && dismissed.length <= 500 && dismissed.every(value => str(value, 1024)) ? dismissed as string[] : null;
-    if (parsedItems.some(item => item === null) || parsedDismissed === null) throw new Error('Bozza non riconosciuta.');
-    return { items: parsedItems as SurfaceItem[], dismissed: parsedDismissed };
+export function parseDraftItems(items: unknown = [], dismissed: unknown = []): DraftItemsState {
+    if (!itemsSchema.safeParse(items).success || !dismissedSchema.safeParse(dismissed).success) throw new Error('Bozza non riconosciuta.');
+    return { items: items as SurfaceItem[], dismissed: dismissed as string[] };
 }
