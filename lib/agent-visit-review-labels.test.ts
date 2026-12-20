@@ -63,6 +63,7 @@ for (const [suffix, allowed] of [
     ['E11.9 ICD-10 confermata', true],
     ['ICD-10 E11.9', true],
     ['E11.9 ICD-11', false],
+    ['E11.9 ICD-10 confermativa', false],
     ['E11.9 ICD-10 I10', false],
     ['E11.9 ICD-10 17/11/2026', true],
     ['E11.9 ICD-10 2026-11-18', false],

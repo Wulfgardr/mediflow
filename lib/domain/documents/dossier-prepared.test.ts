@@ -529,6 +529,7 @@ test('prepared prescriptions require an explicit priority and every complete ite
     const check = (overrides = {}, source = line) =>
         verdict(source, { kind: 'service_prescription', quote: source, values: { ...values, ...overrides } })?.check;
     assert.equal(check(), 'verified');
+    assert.equal(check({}, line.replace('priorità B', 'priorità b')), 'verified');
     assert.equal(check({ priority: 'U' }), 'value_missing');
     assert.equal(check({}, `${line} Altra priorità U.`), 'value_missing');
     assert.equal(check({}, line.replace('priorità B', 'priorità B oppure D')), 'value_missing');
@@ -1328,4 +1329,14 @@ test('la selezione in blocco conserva un esame nominato senza inventarne la cate
     assert.equal(eligible('Esame audiometrico', 'U', 'lab', 'esame emocromo'), false);
     assert.equal(eligible('prova aggiuntiva'), false);
     assert.equal(eligible('Esame ECG e radiografia'), false);
+});
+
+test('anche senza data proposta il verificatore distingue una data valida da una impossibile dopo il sistema ICD', () => {
+    const values = { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10' };
+    const check = (date: string) => {
+        const body = `Diagnosi sintetica E11.9 ICD-10 ${date}`;
+        return verifyPreparedFields('diagnosis', values, preparedTokens(body).map(token => token.text), { body, start: 0, end: body.length }).check;
+    };
+    assert.equal(check('2026-02-28'), 'ok');
+    assert.equal(check('2026-02-30'), 'value_missing');
 });
