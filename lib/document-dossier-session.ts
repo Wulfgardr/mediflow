@@ -9,8 +9,7 @@ import {
     type DossierSourceClassification, type DossierTaxCodeEvidence, type DossierWriteClaim,
 } from './domain/documents/dossier-import';
 import { cdaDossierFacts, cdaFactIsSupported, dossierCdaReferences } from './domain/documents/dossier-cda-facts';
-import { readDossierPrescription, verifyDossierPrescriptionRow, type DossierPrescriptionRead,
-    type DossierPrescriptionRow } from './domain/documents/dossier-prescription';
+import { readDossierPrescription, type DossierPrescriptionRead } from './domain/documents/dossier-prescription';
 import { cdaIdentityBlock, withCdaTaxCodes } from './domain/documents/dossier-cda-identity';
 import { cdaFactEvidenceSchema, cdaForDossier, cdaSupersedes, type DossierCda } from './domain/documents/pdf-cda-source';
 import { DOSSIER_ADMISSION_LABEL, dossierIdentityText, dossierSeparatedPageMatches, evaluateDossierAdmission, type DossierAdmission, type DossierSeparationReceipt } from './domain/documents/dossier-admission';
@@ -455,30 +454,6 @@ function prescriptionFromExtraction(extraction: DossierExtraction): DossierPresc
 export function readDossierRecordPrescription(record: DossierRecord): DossierPrescriptionRead | undefined {
     if (record.source.kind !== 'pdf' || record.cda) return undefined;
     return readDossierPrescription(readDossierStepMap(record.extraction.stepMap, record.source.sha256), record.extraction.prescriptionProfiles);
-}
-
-export type DossierPrescriptionVerification =
-    | { status: 'verified'; row: DossierPrescriptionRow }
-    | { status: 'source_changed' | 'unsupported' | 'unavailable' | 'unverified' };
-
-export async function verifyDossierPrescriptionRowFromBytes(
-    ports: Pick<DossierPorts, 'extract' | 'sha256'>,
-    input: { bytes: Uint8Array; row: DossierPrescriptionRow; signal: AbortSignal },
-): Promise<DossierPrescriptionVerification> {
-    const bytes = new Uint8Array(input.bytes);
-    try {
-        if (input.signal.aborted) return { status: 'unavailable' };
-        const sha256 = await ports.sha256(bytes);
-        if (sha256 !== input.row.sourceSha256) return { status: 'source_changed' };
-        if (classifyDossierSource({ name: '', size: bytes.length, head: bytes.subarray(0, 16) }).kind !== 'pdf')
-            return { status: 'unsupported' };
-        const host = await extractWithRetry(ports, bytes, input.signal);
-        if (input.signal.aborted || host.status !== 'extracted') return { status: 'unavailable' };
-        if (host.cda) return { status: 'unsupported' };
-        const map = readDossierStepMap(host.stepMap, sha256);
-        const row = verifyDossierPrescriptionRow(readDossierPrescription(map, host.prescriptionProfiles), input.row);
-        return row ? { status: 'verified', row } : { status: 'unverified' };
-    } finally { bytes.fill(0); }
 }
 
 export function evaluateDraftGroupIdentity(group: DossierDraftGroup, patients: readonly DossierPatient[], linkedPatientId: string | null): DossierIdentityEvaluation {
