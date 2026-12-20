@@ -915,7 +915,7 @@ export function preparedFactEligible(fact: DossierFact, exemptionCodes: Readonly
     if (fact.origin === 'prepared') {
         if (isPreparedSummary(fact)) return includeSummaries;
         if (fact.kind === 'service_prescription' && dossierServiceItems(fact.values.items).some(name =>
-            dossierServiceItemCategory(name) === 'other' && !(fact.values.category === 'other' && /^esame\s+\p{L}/iu.test(name) && !SERVICE_SEPARATOR.test(name)))) return false;
+            dossierServiceItemCategory(name) === 'other' && !(fact.values.category === 'other' && /^esame\s+(?!obiettivo\b)\p{L}/iu.test(name) && !SERVICE_SEPARATOR.test(name)))) return false;
         return Boolean(fact.evidence) && VERIFIED_CHECKS.has(fact.values.preparedCheck) && (QUALIFIERS_WRITTEN.has(fact.kind) || !declaresDoubt(fact.values.certainty));
     }
     return !fact.values.preparedCheck && PARSER_ELIGIBLE.has(fact.origin) && PARSER_ELIGIBLE_KINDS.has(fact.kind) && Boolean(fact.evidence);
