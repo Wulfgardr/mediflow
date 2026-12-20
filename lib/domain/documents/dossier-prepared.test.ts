@@ -1309,3 +1309,20 @@ test('la rilettura del parser ICD recupera il dubbio in fondo alla pagina preced
         else assert.equal(checked.values.preparedCheck, 'value_missing');
     }
 });
+
+test('la selezione in blocco conserva un esame nominato senza inventarne la categoria', () => {
+    const serviceName = 'visita specialistica di controllo';
+    const eligible = (second: string, priority = 'U') => {
+        const quote = `Si richiede una ${serviceName} e un ${second}, entrambe con priorità U.`;
+        const [fact] = onLine(quote, { kind: 'service_prescription', quote,
+            values: { serviceName, category: 'other', priority, items: `${serviceName}\n${second}` } });
+        assert.ok(fact);
+        return preparedFactEligible(fact, new Set());
+    };
+    assert.equal(eligible('Esame sintetico aggiuntivo'), true);
+    assert.equal(eligible('Esame audiometrico'), true);
+    assert.equal(eligible('Esame audiometrico', 'B'), false);
+    assert.equal(eligible('Esame'), false);
+    assert.equal(eligible('prova aggiuntiva'), false);
+    assert.equal(eligible('Esame ECG e radiografia'), false);
+});

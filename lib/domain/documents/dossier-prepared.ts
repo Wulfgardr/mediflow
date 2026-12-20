@@ -297,8 +297,10 @@ export function dossierObservationFieldsWritten(values: Readonly<Record<string, 
         && (!values.refText || sameClinicalText(values.refText, written));
 }
 
+const SERVICE_SEPARATOR = /\s+(?:ed?|o|con)\s+|[+,/;]/iu;
+
 export function dossierServiceItemCategory(name: string) {
-    const [category = 'other', second] = new Set(name.split(/\s+(?:ed?|o|con)\s+|[+,/;]/iu).map(inferServicePrescriptionCategory).filter(value => value !== 'other'));
+    const [category = 'other', second] = new Set(name.split(SERVICE_SEPARATOR).map(inferServicePrescriptionCategory).filter(value => value !== 'other'));
     return second ? 'other' : category;
 }
 
@@ -912,7 +914,8 @@ export function preparedFactEligible(fact: DossierFact, exemptionCodes: Readonly
         && !declaresDoubt(fact.values.certainty) && fact.values.preparedCheck === undefined;
     if (fact.origin === 'prepared') {
         if (isPreparedSummary(fact)) return includeSummaries;
-        if (fact.kind === 'service_prescription' && dossierServiceItems(fact.values.items).some(name => dossierServiceItemCategory(name) === 'other')) return false;
+        if (fact.kind === 'service_prescription' && dossierServiceItems(fact.values.items).some(name =>
+            dossierServiceItemCategory(name) === 'other' && !(fact.values.category === 'other' && /^esame\s+\p{L}/iu.test(name) && !SERVICE_SEPARATOR.test(name)))) return false;
         return Boolean(fact.evidence) && VERIFIED_CHECKS.has(fact.values.preparedCheck) && (QUALIFIERS_WRITTEN.has(fact.kind) || !declaresDoubt(fact.values.certainty));
     }
     return !fact.values.preparedCheck && PARSER_ELIGIBLE.has(fact.origin) && PARSER_ELIGIBLE_KINDS.has(fact.kind) && Boolean(fact.evidence);
