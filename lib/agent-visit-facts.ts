@@ -83,9 +83,9 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
             blockers.push('Codice di esenzione da verificare sulla fonte.');
         }
     }
-    const citation = { body: source, start: match.index, end: match.index + match[0].length, date: date ?? null };
+    const citation = { body: source, start: match.index, end: match.index + match[0].length, date };
     const verified = kind === 'service_prescription'
-        ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], citation)
+        ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], { ...citation, date: date ?? null })
         : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
     const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length));
     if (doubtful || verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
