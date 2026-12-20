@@ -641,17 +641,80 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
+    func testMobileVisit404RejectsFrozenPlaceholdersBeforeRetry() async throws {
+        for (title, content) in [
+            ("[LOCKED DATA]", "<p>Testo sintetico da conservare</p>"),
+            ("Titolo sintetico", " \tContenuto cifrato non leggibile con la chiave di questa sessione.\n"),
+            ("Titolo sintetico", "<p><strong>[LOCKED</strong> DATA]</p>")
+        ] {
+            let (model, transport, binding) = try await mobileUncertainRestart(title: title, content: content)
+            let store = MobileVisitStore(directory: try XCTUnwrap(transport.mobileDirectory))
+            let saved = try Data(contentsOf: store.fileURL)
+            let first = try XCTUnwrap(transport.entryCreates.first)
+            XCTAssertEqual(try decrypted(first, "title"), title)
+            XCTAssertEqual(try decrypted(first, "content"), content)
+            do {
+                try await model.reconcileMobileVisit(binding)
+                XCTFail("Restored a frozen placeholder in \(model.newEntryTitle) / \(model.newEntryEditorDocument.renderedHTML)")
+            } catch { XCTAssertEqual(error as? MobileVisitError, .corrupt) }
+            XCTAssertNil(model.mobileVisitDraft)
+            XCTAssertTrue(model.newEntryTitle.isEmpty)
+            XCTAssertTrue(model.newEntryEditorDocument.blocks.isEmpty)
+            XCTAssertFalse(model.canCreateEntry)
+            await model.createEntryForSelectedPatient()
+            XCTAssertEqual(transport.entryCreates.count, 1)
+            XCTAssertEqual(try model.mobileVisit!.vault.registration(for: binding).phase, .uncertain)
+            XCTAssertEqual(try Data(contentsOf: store.fileURL), saved)
+        }
+    }
+
+    @MainActor
+    func testMobileVisit404PreservesQuotedPlaceholdersOnExplicitRetry() async throws {
+        let title = "Citazione di [LOCKED DATA]"
+        let content = "<p>[LOCKED DATA]</p><p>Segue un altro paragrafo sintetico.</p>"
+        let (model, transport, binding) = try await mobileUncertainRestart(title: title, content: content)
+        try await model.reconcileMobileVisit(binding)
+        XCTAssertEqual(model.newEntryTitle, title)
+        XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, content)
+        XCTAssertTrue(model.canCreateEntry)
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 2)
+        XCTAssertEqual(try json(XCTUnwrap(transport.entryCreates.first)) as NSDictionary,
+                       try json(XCTUnwrap(transport.entryCreates.last)) as NSDictionary)
+        XCTAssertEqual(try model.mobileVisit!.vault.registration(for: binding).phase, .registered)
+    }
+
+    @MainActor
+    func testMobileVisitConfirmedPlaceholderDoesNotBecomeANewDraft() async throws {
+        let (model, transport, _) = try await mobileScenario()
+        let binding = try XCTUnwrap(model.mobileVisitDraft)
+        model.newEntryTitle = "[LOCKED DATA]"
+        transport.loseNextCreateAcknowledgement = true
+        await model.createEntryForSelectedPatient()
+        try await model.reconcileMobileVisit(binding)
+        XCTAssertEqual(try model.mobileVisit!.vault.registration(for: binding).phase, .registered)
+        XCTAssertNil(model.mobileVisitDraft)
+        XCTAssertFalse(model.canCreateEntry)
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 1)
+    }
+
+    @MainActor
     func testMobileVisit404DecodesEveryFrozenFieldBeforeEnablingRetry() async throws {
-        for field in ["title", "content", "attachments"] {
+        for (field, value) in [
+            ("title", "ENC:unreadable"), ("content", "ENC:unreadable"), ("attachments", "ENC:unreadable"),
+            ("title", " [LOCKED DATA]\n"), ("content", "[LOCKED DATA]")
+        ] {
             let (model, transport, binding) = try await mobileUncertainRestart()
             let store = MobileVisitStore(directory: try XCTUnwrap(transport.mobileDirectory))
             let original = try store.read(key: DiaryFixture.key)
             var unreadable = original
             let frozen = try XCTUnwrap(original.first?.registrations?.first?.payload)
             unreadable[0].registrations![0].payload = MobileVisitEntryPayload(.init(
-                id: frozen.id, type: frozen.type, title: field == "title" ? "ENC:unreadable" : frozen.title,
-                date: frozen.date, content: field == "content" ? "ENC:unreadable" : frozen.content,
-                attachmentReferences: HomeBaseSealedEntryAttachmentReferences(encodedValue: field == "attachments" ? "ENC:unreadable" : frozen.attachments)))
+                id: frozen.id, type: frozen.type, title: field == "title" ? value : frozen.title,
+                date: frozen.date, content: field == "content" ? value : frozen.content,
+                attachmentReferences: HomeBaseSealedEntryAttachmentReferences(encodedValue: field == "attachments" ? value : frozen.attachments)))
             model.mobileVisit!.vault.lock()
             try store.write(unreadable, key: DiaryFixture.key)
             await model.mobileVisit!.vault.unlock()
@@ -926,9 +989,13 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
-    private func mobileUncertainRestart(acknowledged: Bool = false) async throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport, MobileVisitImport) {
+    private func mobileUncertainRestart(
+        acknowledged: Bool = false, title: String? = nil, content: String? = nil
+    ) async throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport, MobileVisitImport) {
         let (original, transport, id) = try await mobileScenario()
         let binding = try XCTUnwrap(original.mobileVisitDraft)
+        if let title { original.newEntryTitle = title }
+        if let content { original.newEntryEditorDocument = .load(html: content) }
         if acknowledged { transport.loseNextCreateAcknowledgement = true }
         else { transport.writeStatus = 503 }
         await original.createEntryForSelectedPatient()

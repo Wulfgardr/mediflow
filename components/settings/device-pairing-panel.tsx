@@ -25,13 +25,16 @@ const offerErrors: Record<string, string> = {
 
 export async function readDevicePairingList(): Promise<DevicePairingList | null> {
     const response = await fetch(route, { cache: 'no-store' });
-    return response.ok ? response.json() as Promise<DevicePairingList> : null;
+    if ([401, 403].includes(response.status)) return null;
+    const list: DevicePairingList | null = response.ok ? await response.json() : null;
+    if (!Array.isArray(list?.clients)) throw new Error('Elenco dei dispositivi non disponibile.');
+    return list;
 }
 
-export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }: {
+export function DevicePairingPanel({ networkEnabled, clients, onPairingsChange }: {
     networkEnabled: boolean;
     clients: NetworkPairedClientSummary[];
-    onClientsChange: (clients: NetworkPairedClientSummary[]) => void;
+    onPairingsChange: (list: DevicePairingList | null) => void;
 }) {
     const [confirmingOffer, setConfirmingOffer] = useState(false);
     const [revokeId, setRevokeId] = useState<string | null>(null);
@@ -79,8 +82,10 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
                 method: 'DELETE', headers: mutationHeaders(),
             });
             if (!response.ok && response.status !== 404) throw new Error('Revocation unconfirmed');
-            const list = await readDevicePairingList().catch(() => null);
-            onClientsChange(list?.clients ?? clients.filter(client => client.clientId !== clientId));
+            const list = await readDevicePairingList().catch(() => ({
+                clients: clients.filter(client => client.clientId !== clientId),
+            }));
+            onPairingsChange(list);
             setRevokeId(null);
         } catch {
             setMessage('Scollegamento non confermato. Aggiorna l’elenco e riprova.');
@@ -93,9 +98,7 @@ export function DevicePairingPanel({ networkEnabled, clients, onClientsChange }:
         setMessage('');
         setPending(true);
         try {
-            const list = await readDevicePairingList();
-            if (list) onClientsChange(list.clients);
-            else setMessage('Elenco dei dispositivi non disponibile.');
+            onPairingsChange(await readDevicePairingList());
         } catch {
             setMessage('Elenco dei dispositivi non disponibile.');
         } finally {

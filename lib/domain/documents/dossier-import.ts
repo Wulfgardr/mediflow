@@ -19,14 +19,14 @@ import { firstExplicitDossierDate, isoDate } from './dossier-explicit-date';
 import type { DossierOriginEvidence, DossierSeparationReceipt } from './dossier-admission';
 import { DOSSIER_MAP_MAX_PAGES, readDossierStepMap, type DossierStepMap } from './dossier-step-map';
 import { readDossierPrescriptionProfiles, type DossierPrescriptionProfile } from './dossier-prescription';
-import { clinicalFactContext, contextHeading, contextReview, isHistoricalTherapy, legacyIcdPattern, legacySectionNegation, negationCues, structuredContextApplies, suspensionHeadings } from './clinical-context-lexicon';
+import { clinicalFactContext, clinicalSentencesAround, contextHeading, contextReview, isHistoricalTherapy, legacyIcdPattern, legacySectionNegation, negationCues, structuredContextApplies, suspensionHeadings } from './clinical-context-lexicon';
 import { routeDocumentClass, parseFileNameHints } from './document-class-router';
 import type { DocumentDecisionClassification } from './document-decision';
 import { hasPhysicianTaxCodeStamp, isValidItalianTaxCodeChecksum, prescriptionRoleEvidence, resolveDocumentTaxCodeRoles } from './document-identity-resolution';
 import { cdaFactEvidenceSchema, dossierCdaSchema, type CdaFactEvidence, type DossierCda } from './pdf-cda-source';
 import { parseItalianLabReport } from './lab-report-parser';
 import {
-    REPORT_UNITS, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
+    REPORT_UNITS, SOURCE_DOUBT, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
     legacyQualifiersOf, parseMedicationItem, prostheticStatusOf, qualifiersOf, reportedObservationCode, segmentDossierSections, splitSectionItems, type DossierSection,
 } from './dossier-sections';
 import { clinicalDay, identityName, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './dossier-clinical-equality';
@@ -610,6 +610,16 @@ function negatedBefore(text: string, start: number, boundary = 0): boolean {
     return legacySectionNegation.test(sentence);
 }
 
+const WRAPPED_DOUBT = new RegExp('(?:' + SOURCE_DOUBT.source + ')(?:[ \\t]+di)?$', 'iu');
+
+export function doubtfulDiagnosis(text: string, start: number, end: number): boolean {
+    if (SOURCE_DOUBT.test(clinicalSentencesAround(text, start, end)) || SOURCE_DOUBT.test(contextHeading(text, start))) return true;
+    const line = text.lastIndexOf('\n', start - 1);
+    if (line < 1) return false;
+    const previous = text.slice(text.lastIndexOf('\n', line - 1) + 1, line).trimEnd();
+    return WRAPPED_DOUBT.test(previous.replace(/\?$/u, '').trimEnd());
+}
+
 function icdContextText(text: string, matches: readonly RegExpMatchArray[], sections: readonly DossierSection[]): string {
     const breaks = new Set<number>();
     for (let index = 1; index < sections.length; index += 1) {
@@ -760,6 +770,7 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
         for (const fact of facts.slice(unitFactStart)) {
             if (!fact.evidence || !structuredContextApplies(fact.kind)) continue;
             const { start, end } = fact.evidence;
+            if (fact.origin === 'parser:icd' && fact.kind === 'diagnosis' && doubtfulDiagnosis(text, start, end)) fact.values.certainty = 'incerta';
             const context = fact.origin === 'parser:icd'
                 ? clinicalFactContext(fact.kind, fact.values, icdContext, start, start + 1)
                 : clinicalFactContext(fact.kind, fact.values, text, start, end);
@@ -1191,6 +1202,7 @@ export interface DossierAppliedEntry {
     recordId: string | null;
     outcome: DossierAppliedOutcome;
     at: string;
+    reviewClaimAt?: string;
     detail?: string;
     /** Impronta del fatto (decisione e valori) per cui è avvenuta la scrittura. */
     factFingerprint?: string;

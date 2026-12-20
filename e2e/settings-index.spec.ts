@@ -11,7 +11,7 @@ function requireSynthetic(baseURL?: string) {
 }
 async function protect(page: Page, baseURL: string) {
     await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'fixture', checkpoints: [] } }));
-    await page.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL).origin ? route.continue() : route.abort());
+    await page.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL).origin ? route.fallback() : route.abort());
 }
 async function setTheme(page: Page, theme: 'giorno' | 'grafite') {
     await page.evaluate((selected) => {
@@ -91,6 +91,7 @@ test('Indice Impostazioni: gerarchia, stati e risposta persa dopo PUT reale', as
         } else {
             await expect(page.getByText('Esito del cambio non verificato. Rileggo lo stato del collegamento.', { exact: true })).toBeVisible();
             await expect(value).toContainText('Non letto'); await expect(value).not.toContainText('Collegamento spento'); await expect(action).toBeDisabled();
+            await expect(value.getByRole('button', { name: 'Riprova' })).toHaveCount(0);
         }
         const readback = await documentRequests(page).get(networkOverviewReadback); expect(readback.ok()).toBe(true);
         const actualMode = (await readback.json()).session.operatingMode;
@@ -173,7 +174,13 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
         expect((await readback.json()).session.operatingMode).toBe('local-only');
         await capture('riconciliazione-indisponibile');
         if (directory) await writeFile(`${directory}/update-states-receipt.json`, JSON.stringify({ denials, writes, overviewReads, errors, actualMode: 'local-only' }, null, 2));
-        await page.unroute('**/api/system/network-overview'); await page.unroute('**/api/settings/network.mode');
+        await page.unroute('**/api/system/network-overview');
+        const retry = value.getByRole('button', { name: 'Riprova' });
+        await expect(retry).toBeVisible();
+        await retry.click();
+        await expect(value).toContainText('Collegamento spento');
+        await expect(action).toBeEnabled(); expect(writes).toHaveLength(1);
+        await page.unroute('**/api/settings/network.mode');
         await page.reload(); await unlockIfNeeded(page, process.env.E2E_PIN || '1234'); await expect(value).toContainText('Collegamento spento');
         const devices = page.getByTestId('settings-devices-section');
         await expect(devices.getByRole('heading', { level: 1 })).toHaveCount(0);
@@ -184,6 +191,109 @@ test('Indice Impostazioni: diniego reale, ricevuta positiva e riconciliazione no
         const profile = page.locator('a[href="/settings/profilo"]:visible'); await profile.focus(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(/\/settings\/profilo$/u);
         expect(errors).toEqual([]);
     } finally { responseGate.release(); await zoom.close(); }
+});
+
+type DeviceRead = 'ok' | 'interrotta' | 'incompleta' | 403 | 503;
+
+async function openDevices(page: Page, baseURL: string | undefined, list: DeviceRead, overview: DeviceRead = 'ok') {
+    requireSynthetic(baseURL);
+    await protect(page, baseURL!);
+    await bootstrapUnlockedSession(page, '1234');
+    const calls: string[] = [];
+    const server = { list, overview, calls };
+    const client = { clientId: 'ipad-prova', deviceName: 'iPad di prova', clientPlatform: 'ipados',
+        appVersion: null, grantedCapabilities: [], pairedAt: '2026-12-01T09:00:00Z', lastSeenAt: null };
+    await page.route(/\/api\/(device-pairing|system\/network-overview|settings\/network\.mode|v1\/network\/pairing-clients\/.*)$/u, route => {
+        const request = route.request(), path = new URL(request.url()).pathname;
+        calls.push(`${request.method()} ${path}`);
+        if (request.method() !== 'GET') return route.abort();
+        const isList = path === '/api/device-pairing';
+        const reply = isList ? server.list : server.overview;
+        if (reply === 'interrotta') return route.abort('connectionreset');
+        if (reply === 'incompleta') return route.fulfill({ json: isList ? null : { session: { operatingMode: 'unknown' } } });
+        if (reply === 403) return route.fulfill({ status: 403, json: { code: 'LOCAL_ADMIN_REQUIRED' } });
+        if (reply === 503) return route.fulfill({ status: 503, json: isList ? { code: 'PAIRING_UNAVAILABLE' } : { error: 'Lettura non disponibile' } });
+        return route.fulfill({ json: isList ? { clients: [client] } : { session: { operatingMode: 'network-home-base' } } });
+    });
+    await openUnlockedDocument(page, '/settings/accesso');
+    const devices = page.getByTestId('settings-devices-section');
+    await expect(devices.getByTestId('settings-network-mode-value')).toContainText(overview === 'ok' ? 'Collegamento attivo' : 'Non letto');
+    return { devices, server };
+}
+
+for (const failure of [503, 'interrotta'] as const) test(`iPhone e iPad, lettura elenco ${failure}: riprova solo la lettura`, async ({ page, baseURL }) => {
+    const { devices, server } = await openDevices(page, baseURL, failure);
+    const alert = devices.getByRole('alert').filter({ hasText: 'Elenco dei dispositivi non disponibile.' });
+    await expect(alert).toBeVisible();
+    await expect(devices).not.toContainText('Nessun dispositivo collegato');
+    await expect(devices.getByRole('button', { name: /Collega un dispositivo|Scollega|Aggiorna elenco/u })).toHaveCount(0);
+    server.calls.length = 0;
+    server.list = 'ok';
+    await alert.getByRole('button', { name: 'Riprova' }).click();
+    const disconnect = devices.getByRole('button', { name: 'Scollega iPad di prova' });
+    await expect(disconnect).toHaveAttribute('data-tooltip', 'Controlla il dispositivo da scollegare');
+    await disconnect.click();
+    await expect(devices.getByRole('button', { name: 'Conferma scollegamento' })).toBeEnabled();
+    await expect(devices.getByRole('button', { name: 'Collega un dispositivo' })).toBeEnabled();
+    expect(server.calls).toEqual(['GET /api/device-pairing']);
+});
+
+test('iPhone e iPad, 403 all’apertura e dopo l’aggiornamento nasconde elenco e comandi', async ({ page, baseURL }) => {
+    const denied = page.waitForResponse('**/api/device-pairing');
+    const { devices, server } = await openDevices(page, baseURL, 403);
+    const controls = devices.getByRole('button', { name: /Collega un dispositivo|Scollega|Aggiorna elenco|Riprova|Mostra QR/u });
+    expect((await denied).status()).toBe(403);
+    await expect(devices.getByText('Lettura dei dispositivi…')).toHaveCount(0);
+    await expect(controls).toHaveCount(0);
+    await expect(devices).not.toContainText('Elenco dei dispositivi non disponibile.');
+    server.list = 'ok';
+    await openUnlockedDocument(page, '/settings/accesso');
+    await expect(devices.getByText('iPad di prova')).toBeVisible();
+    await devices.getByRole('button', { name: 'Collega un dispositivo' }).click();
+    await expect(devices.getByLabel('PIN di conferma')).toBeVisible();
+    server.calls.length = 0;
+    server.list = 403;
+    await devices.getByRole('button', { name: 'Aggiorna elenco' }).click();
+    await expect(controls).toHaveCount(0);
+    await expect(devices.getByLabel('PIN di conferma')).toHaveCount(0);
+    await expect(devices).not.toContainText('iPad di prova');
+    expect(server.calls).toEqual(['GET /api/device-pairing']);
+});
+
+test('iPhone e iPad, stato non letto: riprova senza cambiare la modalità', async ({ page, baseURL }) => {
+    const { devices, server } = await openDevices(page, baseURL, 'ok', 503);
+    const retry = devices.getByTestId('settings-network-mode-value').getByRole('button', { name: 'Riprova' });
+    const action = devices.getByTestId('settings-network-mode-action');
+    await expect(action).toBeDisabled();
+    await expect(devices.getByRole('button', { name: 'Scollega iPad di prova' })).toBeEnabled();
+    await expect(retry).toBeVisible();
+    server.calls.length = 0;
+    server.overview = 'interrotta';
+    await retry.click();
+    await expect.poll(() => server.calls).toEqual(['GET /api/system/network-overview']);
+    await expect(retry).toBeVisible();
+    await expect(action).toBeDisabled();
+    server.overview = 'ok';
+    await retry.click();
+    await expect(action).toHaveText('Spegni il collegamento');
+    await expect(action).toBeEnabled();
+    expect(server.calls).toEqual(['GET /api/system/network-overview', 'GET /api/system/network-overview']);
+});
+
+test('iPhone e iPad, risposte incomplete: le due letture si recuperano separatamente', async ({ page, baseURL }) => {
+    const { devices, server } = await openDevices(page, baseURL, 'incompleta', 'incompleta');
+    await expect(devices.getByTestId('settings-network-mode-action')).toBeDisabled();
+    await expect(devices.getByRole('button', { name: 'Riprova' })).toHaveCount(2);
+    server.calls.length = 0;
+    server.list = 'ok';
+    await devices.getByRole('alert').filter({ hasText: 'Elenco dei dispositivi' }).getByRole('button', { name: 'Riprova' }).click();
+    await expect(devices.getByRole('button', { name: 'Scollega iPad di prova' })).toBeEnabled();
+    await expect(devices.getByRole('button', { name: 'Collega un dispositivo' })).toHaveCount(0);
+    expect(server.calls).toEqual(['GET /api/device-pairing']);
+    server.overview = 'ok';
+    await devices.getByRole('button', { name: 'Riprova' }).click();
+    await expect(devices.getByRole('button', { name: 'Collega un dispositivo' })).toBeEnabled();
+    expect(server.calls).toEqual(['GET /api/device-pairing', 'GET /api/system/network-overview']);
 });
 
 test('Indice Impostazioni: tastiera e bersagli in compatto e zoom reale', async ({ baseURL }) => {

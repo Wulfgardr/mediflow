@@ -5,12 +5,13 @@ import { projectQuadroMeasures } from '../../patient-quadro';
 
 import {
     BULK_NOTE, DOSSIER_PREPARED_SCHEMA, anchorPreparedQuote, parsePreparedExtraction, preparedBulkDecisions, preparedDossierFacts, preparedFactEligible, preparedPatientKey, verifyPreparedFields,
-    preparedTokens, recheckPreparedWrittenFields, type PreparedFactInput, type PreparedSource,
+    preparedTokens, dossierFieldRecheck, type PreparedFactInput, type PreparedSource,
 } from './dossier-prepared';
 import { loincLabTableCode, readLoincLabTable } from '../../../scripts/loinc-lab-table';
 import { extractDossierCandidates, splitDossierUnits, type DossierFact, type DossierFactAssessment, type DossierRecord } from './dossier-import';
 
 // Dati sintetici. CF con carattere di controllo valido calcolato per i test del dossier.
+const recheckPreparedWrittenFields = dossierFieldRecheck(new Set());
 const CF_A = 'CF_TEST_00000007';
 const SHA = 'a'.repeat(64);
 const now = new Date('2026-11-03T10:00:00.000Z');
@@ -208,6 +209,52 @@ test('narrative facts are verified only when their text is a passage of the docu
     assert.deepEqual(checkOf([{ kind: 'assessment', values: { title: 'Sintomi', text: 'riferisce dispnea da sforzo da circa due mesi' } }]), ['verified']);
 });
 
+const scale = (quote: string, scaleTotal: string, scaleMax = '', certainty = ''): PreparedFactInput =>
+    ({ kind: 'reported_scale', quote, values: { scaleName: 'Scala di prova', scaleTotal, scaleMax, certainty } });
+const uncertain = (text: string, certainty = 'incerta'): PreparedFactInput => ({ kind: 'assessment', values: { text, certainty } });
+const diaryCases: [PreparedFactInput, Record<string, string>, string?][] = [
+    [scale('Scala di prova 60, controllo tra 100 giorni', '60'), { scaleMax: '100' }],
+    [scale('Scala di prova: 2/10', '2', '10'), { scaleTotal: '-2' }],
+    [scale('Scala di prova: +2/10', '2', '10'), { scaleTotal: '-2' }],
+    [scale('Scala di prova, punteggio −2,5 su 10', '-2,5', '10'), { scaleTotal: '2,5' }],
+    [scale('Scala di prova 2/10', '2', '10'), { scaleMax: '-10' }],
+    [scale('Scala di prova 2/10', '2', '10'), { scaleMax: '10 giorni' }],
+    [scale('Scala di prova 2/10', '2', '10'), { text: 'Scala di prova -2/10' }],
+    [scale('Scala di prova: - 2/10', '-2', '10'), { text: '2/10' }],
+    [scale('Scala di prova 2 punti su 10', '2', '10'), { scaleMax: '11' }],
+    [scale('Scala di prova 2\nControllo a 10 giorni', '2'), { scaleMax: '10' }],
+    [scale('Scala di prova 2/10 da confermare', '2', '10', 'incerta'), { certainty: 'certo' }],
+    [uncertain('Possibile alterazione del passo'), { certainty: 'confermata' }],
+    [uncertain('Possibile alterazione del passo', ''), { certainty: 'definitiva' }],
+    [uncertain('Alterazione del passo'), { certainty: 'certa' }, 'Alterazione del passo da confermare.'],
+    [uncertain('Alterazione del passo'), { certainty: '' }, 'Alterazione del passo?'],
+];
+for (const [item, change, sourceText] of diaryCases) {
+    const body = sourceText ?? item.quote ?? item.values.text;
+    assert.ok(body);
+    const label = `${body} · ${JSON.stringify(change)}`;
+    test(`WUL-1039: in blocco passa solo la voce fedele · ${label}`, () => {
+        const facts = preparedOn(body, [item, { ...item, values: { ...item.values, ...change } }]);
+        const decide = (items: DossierFact[]) => preparedBulkDecisions({ ...bulkContext, record: record(items), documentKey: 'doc',
+            assessment: () => undefined, exemptionCodes: new Set(), acceptedElsewhere: new Set(), includeSummaries: false }).facts;
+        assert.deepEqual(decide(facts).map(f => [f.values.preparedCheck, f.decision]), [['verified', 'accepted'], ['value_missing', 'pending']]);
+        for (const decision of ['accepted', 'rejected'] as const) {
+            const chosen = { ...only(facts, 1), decision };
+            assert.equal(only(decide([chosen])), chosen);
+        }
+    });
+    test(`WUL-1039: rilettura della conferma automatica · ${label}`, () => {
+        const fact = only(preparedOn(body, [item]));
+        const read = (saved: DossierFact) => recheckPreparedWrittenFields(saved, body, splitDossierUnits(body, null).units, '2026-10-20');
+        for (const preparedCheck of ['verified', 'approximate']) {
+            const saved: DossierFact = { ...fact, decision: 'accepted', decidedBy: 'accept_verified', values: { ...fact.values, preparedCheck } };
+            assert.equal(read(saved), saved);
+            const changed = { ...saved, values: { ...saved.values, ...change } };
+            assert.equal(read(changed).values.preparedCheck, 'value_missing');
+        }
+    });
+}
+
 test('dates: the app date wins, future dates are dropped, an old or undated active therapy is historical', () => {
     const quote = 'Terapia: Ramipril 5 mg 1 cp al mattino';
     const therapy = (extra: Partial<PreparedSource>, appDate: string | null) =>
@@ -238,7 +285,7 @@ test('the document dates the observation, not the start of treatment', () => {
     const [original] = preparedOn(quote, [fact]);
     assert.ok(original);
     const saved = { ...original, values: { ...original.values, startDate: '2026-09-01', preparedCheck: 'verified' } };
-    assert.equal(recheckPreparedWrittenFields(saved, quote, splitDossierUnits(quote, null).units).values.preparedCheck, 'verified');
+    assert.equal(recheckPreparedWrittenFields(saved, quote, splitDossierUnits(quote, null).units, '2026-10-20').values.preparedCheck, 'verified');
     assert.equal(preparedOn('Dal 01/09/2026 in terapia Ramipril 5 mg 1 cp al mattino', [
         ramipril('Ramipril 5 mg 1 cp al mattino', { startDate: '2026-09-01' }),
     ])[0]?.values.startDate, '');
@@ -415,9 +462,9 @@ test('WUL-927 accept verified: one class per voce, nothing in doubt is decided',
     assert.equal(withSummaries.facts.find((item) => item.factId === 'document')!.decision, 'pending', 'la voce col testo intero aspetta la sintesi scritta');
 });
 
-test('patients group by valid tax code, otherwise by name and birth date', () => {
+test('patients group by valid tax code, otherwise by name and only the documented birth date', () => {
     assert.equal(preparedPatientKey({ taxCode: CF_A }, letter), `cf:${CF_A}`);
-    assert.equal(preparedPatientKey({ taxCode: 'CF_TEST_00000008', lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' }, letter), 'nome:zcase|xdemo|1980-01-01');
+    assert.equal(preparedPatientKey({ taxCode: 'CF_TEST_00000008', lastName: 'Zcase', firstName: 'Xdemo', birthDate: '1980-01-01' }, letter), null);
     assert.equal(preparedPatientKey({ lastName: 'Zcase' }, letter), null);
     assert.equal(preparedPatientKey(null, letter), null);
 });
@@ -482,6 +529,7 @@ test('prepared prescriptions require an explicit priority and every complete ite
     const check = (overrides = {}, source = line) =>
         verdict(source, { kind: 'service_prescription', quote: source, values: { ...values, ...overrides } })?.check;
     assert.equal(check(), 'verified');
+    assert.equal(check({}, line.replace('priorità B', 'priorità b')), 'verified');
     assert.equal(check({ priority: 'U' }), 'value_missing');
     assert.equal(check({}, `${line} Altra priorità U.`), 'value_missing');
     assert.equal(check({}, line.replace('priorità B', 'priorità B oppure D')), 'value_missing');
@@ -548,8 +596,12 @@ test('ICD codes match as a whole, never assembled from pieces of other codes', (
 
 test('scales and invalidity: the total follows the scale name, the percentage is written as such', () => {
     const line = 'MMSE 24/30, Barthel 60/100';
-    assert.equal(verifyPreparedFields('reported_scale', { scaleName: 'Barthel', scaleTotal: '24', scaleMax: '30' }, preparedTokens(line).map((t) => t.text)).check, 'value_missing');
-    assert.equal(verifyPreparedFields('reported_scale', { scaleName: 'Barthel', scaleTotal: '60', scaleMax: '100' }, preparedTokens(line).map((t) => t.text)).check, 'ok');
+    const score = (scaleTotal: string, scaleMax: string, source?: { body: string; start: number; end: number }) =>
+        verifyPreparedFields('reported_scale', { scaleName: 'Barthel', scaleTotal, scaleMax }, preparedTokens(line).map(t => t.text), source).check;
+    const original = { body: line, start: 0, end: line.length };
+    assert.equal(score('24', '30', original), 'value_missing');
+    assert.equal(score('60', '100', original), 'ok');
+    assert.equal(score('60', '100'), 'value_missing', 'le sole parole non conservano segno e separatore');
     const text = 'Riconosciuta invalidità civile 75% con revisione nel 2028.';
     const { units: u } = splitDossierUnits(text, null);
     const pass = (percentage: string) => preparedDossierFacts({ source: source([{ kind: 'invalidity', values: { text: 'Riconosciuta invalidità civile 75% con revisione nel 2028', percentage } }], { summary: null }),
@@ -902,6 +954,93 @@ test('WUL-1039: a doubt declared or written in the source keeps the diagnosis ou
     assert.equal(preparedFactEligible(entry, new Set()), true, 'la voce di diario scrive la certezza nel testo');
 });
 
+test('WUL-1039: lato, codice intero e data devono riferirsi alla stessa diagnosi', () => {
+    const name = 'neuropatia sensitiva distale';
+    const dated = { description: name, date: '2022-04-18' };
+    const coded = { description: name, code: 'G62.9', system: 'ICD-10' };
+    const check = (body: string, values: Record<string, string>, expected: boolean, quote = body) => {
+        const fact = only(preparedOn(body, [{ kind: 'diagnosis', quote, values }]));
+        assert.equal(preparedFactEligible(fact, new Set()), expected, body);
+        const saved: DossierFact = { ...fact, decision: 'accepted', decidedBy: 'accept_verified',
+            values: { ...fact.values, certainty: 'confermata', preparedCheck: 'verified' } };
+        const checked = recheckPreparedWrittenFields(saved, body, splitDossierUnits(body, null).units, '2026-10-20');
+        assert.equal(checked === saved, expected, body);
+    };
+    check(name + ' sx', { description: name + ' dx' }, false);
+    check(name + ' sx', { description: name }, false, name);
+    check(name, { description: name + ' dx' }, false);
+    check(name + ' sx. Dolore dx', { description: name + ' dx' }, false);
+    check(name + '; dx', { description: name + ' dx' }, false);
+    check(name + ' sx', { description: name + ' sx' }, true);
+    check('Sospetta:\n' + name, { description: name }, false, name);
+    check('Si sospetta\n' + name, { description: name }, false, name);
+    check('Sospetta:\nAltra diagnosi.\n\nConfermata ' + name, { description: name }, true, name);
+    check('G62.9 ' + name + '. I10 ipertensione', coded, true);
+    check('G62.9 ' + name + '. I10 ipertensione', { ...coded, code: 'I10' }, false);
+    check('G62.9 ' + name + ' e I10 ipertensione', { ...coded, code: 'I10' }, false);
+    check('G62.9 ' + name + ' I10 ipertensione', { ...coded, code: 'I10' }, false);
+    check(name + ' (G62.9)', coded, true);
+    check('| 013 - DIABETE MELLITO | E11.9 | 20/10/2026 |', { description: 'Diabete mellito', code: 'E11.9' }, true);
+    check('013 - DIABETE MELLITO    E11.9    20/10/2026', { description: 'Diabete mellito', code: 'E11.9' }, true);
+    check('G62.91 ' + name, coded, false);
+    check('ICD-9 G62.9 ' + name, coded, false);
+    check(name + ' G62.9 ICD-10', coded, true);
+    check(name + ' G62.9 ICD-8', coded, false);
+    check(name + ' G62.9 ICD-12', coded, false);
+    check(name + '. Visita il 18/04/2022', dated, false);
+    check(name + '; visita il 18/04/2022', dated, false);
+    check('In data 18/04/2022 confermata ' + name, dated, true, name);
+    const cell = (left: string, right: string, indent = 19) => `048 - ESENZIONE    ${left}    Classe P\n${' '.repeat(indent)}${right}    20/11/2026`;
+    const inCell = (body: string, values: Record<string, string>, expected: boolean) => check(body, values, expected, body.slice(body.indexOf(' ', 16) + 4));
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia'), { description: name }, true);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale sx in terapia'), { description: name }, false);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia'), { description: name + ' dx' }, false);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia'), { ...coded }, false);
+    inCell(cell('Sospetta neuropatia sensitiva', 'distale in terapia'), { description: name }, false);
+    inCell(cell('Controllo neuropatia sensitiva', 'distale in terapia', 14), { description: name }, false);
+});
+
+test('WUL-1039: il dubbio del parser ICD vale anche a capo e si ferma alla nuova sezione', () => {
+    const label = 'ICD-10 G62.9 neuropatia sensitiva distale';
+    const date = '2026-10-20';
+    for (const [prefix, certain] of [
+        ['Sospetta ', false], ['Sospetta:\n', false], ['Si sospetta\n', false], ['Sospetto di\r\n', false],
+        ['Sospetta:\n\nConfermata ', true], ['Sospetta:\n## Diagnosi\n', true], ['Confermata ', true],
+    ] as const) {
+        const text = prefix + label;
+        const units = splitDossierUnits(text, null).units;
+        const parsed = extractDossierCandidates({ fileName: 'prova.pdf', text, units, documentDate: date, exemptionCodes: new Set() })
+            .facts.find(f => f.origin === 'parser:icd');
+        assert.ok(parsed);
+        assert.equal(preparedFactEligible(parsed, new Set()), certain, prefix);
+        const legacy: DossierFact = { ...parsed, decision: 'accepted', decidedBy: 'accept_verified', values: { ...parsed.values, certainty: '' } };
+        const checked = recheckPreparedWrittenFields(legacy, text, units, date);
+        assert.equal(checked === legacy, certain, prefix);
+        assert.equal(preparedFactEligible(checked, new Set()), certain, prefix);
+    }
+});
+
+test('WUL-1039: la fonte del parser ICD resta necessaria per ogni conferma automatica', () => {
+    const description = 'neuropatia sensitiva distale sx';
+    const date = '2026-10-20';
+    const text = 'Confermata ICD-10 G62.9 ' + description;
+    const units = splitDossierUnits(text, null).units;
+    const input = { fileName: 'prova.pdf', text, units, documentDate: date, exemptionCodes: new Set<string>() };
+    const parsed = extractDossierCandidates(input).facts.find(f => f.origin === 'parser:icd');
+    assert.ok(parsed);
+    const saved: DossierFact = { ...parsed, decision: 'accepted', decidedBy: 'accept_verified' };
+    assert.equal(recheckPreparedWrittenFields(saved, text, units, date), saved);
+    assert.notEqual(recheckPreparedWrittenFields(saved, null, units, date), saved);
+    const changes: DossierFact['values'][] = [{ description: 'neuropatia sensitiva distale dx' }, { code: 'I10' },
+        { system: 'ICD-9' }, { date: '2026-10-19' }, { certainty: 'incerta' }];
+    for (const change of changes) {
+        const altered = { ...saved, values: { ...saved.values, ...change } };
+        const checked = recheckPreparedWrittenFields(altered, text, units, date);
+        assert.notEqual(checked, altered);
+        assert.equal(preparedFactEligible(checked, new Set()), false);
+    }
+});
+
 test('WUL-1039: a therapy proposed as suspended needs a suspension in the source, an aid its written quantities', () => {
     assert.equal(onLetter(ramiprilFact({ status: 'suspended' })).values.preparedCheck, 'value_missing');
     const aid = (description: string) => onLetter({ kind: 'prosthetic', quote: 'siringhe tipo schizzettoni 3 die 90 pz mese', values: { description } }).values.preparedCheck;
@@ -1037,4 +1176,170 @@ test('WUL-888: a family heading at the bottom of a page qualifies a lab result o
     const declared = paged('Esenzioni del convivente:', '048 per patologia cronica', exemption({ subject: 'familiare' }));
     assert.equal(declared.values.preparedCheck, 'verified', 'dichiarato familiare: nessun conflitto');
     assert.equal(preparedFactEligible(declared, codes), false);
+});
+
+test('WUL-1039: ECG e radiografia conservano la categoria nella verifica della prestazione', () => {
+    for (const [serviceName, category, wrong] of [
+        ['ECG a riposo', 'procedure', 'imaging'],
+        ['Elettrocardiogramma basale', 'procedure', 'imaging'],
+        ['RX torace', 'imaging', 'procedure'],
+    ] as const) {
+        const quote = 'Si richiede ' + serviceName;
+        const fact = only(preparedOn(quote, [{ kind: 'service_prescription', quote, values: { serviceName, category } }]));
+        assert.equal(fact.values.preparedCheck, 'verified', serviceName);
+        const altered = { ...fact, values: { ...fact.values, category: wrong } };
+        assert.equal(recheckPreparedWrittenFields(altered, quote, splitDossierUnits(quote, null).units, '2026-10-20')
+            .values.preparedCheck, 'value_missing', serviceName);
+    }
+});
+
+for (const phrase of ['ipotesi di ipertensione arteriosa', 'ipertensione arteriosa in diagnosi differenziale', 'ipertensione arteriosa improbabile',
+    'compatibile con ipertensione arteriosa', 'ipertensione arteriosa (da definire)', 'ipertensione arteriosa, ipotizzata']) {
+    test('WUL-1039: la diagnosi scritta come ipotesi non diventa certa · ' + phrase, () => {
+        const body = 'Data visita: 20/10/2026\nDiagnosi: ' + phrase;
+        const fact = only(preparedOn(body, [{ kind: 'diagnosis', quote: phrase, values: { description: 'ipertensione arteriosa' } }]));
+        assert.equal(preparedFactEligible(fact, new Set()), false);
+        const saved: DossierFact = { ...fact, decision: 'accepted', decidedBy: 'accept_verified', values: { ...fact.values, preparedCheck: 'verified' } };
+        assert.notEqual(recheckPreparedWrittenFields(saved, body, splitDossierUnits(body, null).units, '2026-10-20'), saved);
+        const declared = only(preparedOn(body, [{ kind: 'diagnosis', quote: phrase, values: { description: 'ipertensione arteriosa', certainty: 'incerta' } }]));
+        assert.equal(declared.values.preparedCheck, 'verified');
+    });
+}
+
+test('WUL-1039: una prestazione attaccata al quesito resta non verificata senza interrompere la verifica', () => {
+    const body = 'Si richiede ecografia tiroide\u00e0quesito: nodulo palpabile\nSi richiede ecografia tiroidea.';
+    const fact = only(preparedOn(body, [{ kind: 'service_prescription', quote: body, values: { serviceName: 'ecografia tiroidea', category: 'imaging' } }]));
+    assert.equal(fact.values.preparedCheck, 'value_missing');
+    assert.equal(preparedFactEligible(fact, new Set()), false);
+});
+
+test('WUL-1039: il quesito sulla riga seguente appartiene alla sola seconda prescrizione', () => {
+    const first = 'Si richiede ecografia addome completo';
+    const second = 'Si richiede ecografia tiroidea bilaterale';
+    const clinicalQuestion = 'nodulo tiroideo palpabile';
+    const body = [first, second, 'Quesito: ' + clinicalQuestion].join('\n');
+    const [a, b] = preparedOn(body, [first, second].map(quote => ({ kind: 'service_prescription', quote,
+        values: { serviceName: quote.slice(12), clinicalQuestion, category: 'imaging' } })));
+    assert.ok(a && b);
+    assert.equal(b.values.clinicalQuestion, clinicalQuestion);
+    assert.equal(a.values.clinicalQuestion, undefined);
+    assert.match(a.values.preparedNotes ?? '', /Quesito/u);
+    assert.equal(recheckPreparedWrittenFields({ ...a, values: { ...a.values, clinicalQuestion } }, body,
+        splitDossierUnits(body, null).units, '2026-10-20').values.preparedCheck, 'value_missing');
+});
+
+const aids = 'Carrozzina manuale 2 pezzi; Deambulatore pieghevole 4 pezzi';
+const invalidity = 'Invalidità civile 80%, indennità di accompagnamento non riconosciuta';
+const matrix: [PreparedFactInput, Record<string, string>][] = [
+    [{ kind: 'prosthetic', quote: aids, values: { description: 'Carrozzina manuale 2 pezzi', category: 'standard' } }, { description: 'Carrozzina manuale 4 pezzi' }],
+    [{ kind: 'prosthetic', quote: aids, values: { description: 'Deambulatore pieghevole 4 pezzi', category: 'standard' } }, { category: 'oxygen' }],
+    [{ kind: 'prosthetic', quote: aids, values: { description: 'Carrozzina manuale 2 pezzi' } }, { status: 'delivered' }],
+    [{ kind: 'service_prescription', quote: 'Si prescrive ecografia addome completo', values: { serviceName: 'ecografia addome completo', category: 'imaging' } }, { category: 'lab' }],
+    [{ kind: 'invalidity', values: { text: invalidity, percentage: '80' } }, { allowance: 'riconosciuta' }],
+    [{ kind: 'reported_scale', quote: 'Scala Barthel 60/100', values: { scaleName: 'Barthel', scaleTotal: '60', scaleMax: '100' } }, { scaleTotal: '70' }],
+];
+for (const [item, change] of matrix) {
+    const body = item.quote ?? item.values.text;
+    assert.ok(body);
+    const pages = splitDossierUnits(body, null).units;
+    const label = item.kind + JSON.stringify(change);
+    test('WUL-1039: rivalidazione ' + label, () => {
+        const fact = only(preparedOn(body, [item]));
+        assert.equal(fact.values.preparedCheck, 'verified');
+        assert.equal(recheckPreparedWrittenFields(fact, body, pages, '2026-10-20'), fact);
+        for (const preparedCheck of ['verified', 'approximate']) {
+            const saved = { ...fact, values: { ...fact.values, ...change, preparedCheck } };
+            assert.equal(recheckPreparedWrittenFields(saved, body, pages, '2026-10-20').values.preparedCheck, 'value_missing');
+        }
+    });
+    test('WUL-1039: preparazione ' + label, () => {
+        const fact = only(preparedOn(body, [{ ...item, values: { ...item.values, ...change } }]));
+        assert.equal(fact.values.preparedCheck, 'value_missing');
+        assert.equal(preparedFactEligible(fact, new Set()), false);
+    });
+}
+
+test('WUL-1039: indennità esplicita, negata o assente dal verbale', () => {
+    const check = (phrase: string, allowance: string) => only(preparedOn(phrase, [
+        { kind: 'invalidity', values: { text: phrase, allowance } },
+    ])).values.preparedCheck;
+    const denial = 'Non è riconosciuta indennità di accompagnamento.';
+    assert.equal(check(denial, 'non riconosciuta'), 'verified');
+    assert.equal(check(denial, 'riconosciuta'), 'value_missing');
+    assert.equal(check('Indennità di accompagnamento riconosciuta.', 'riconosciuta'), 'verified');
+    assert.equal(check('Invalidità civile riconosciuta nella misura del 70%.', 'riconosciuta'), 'value_missing');
+});
+
+test('WUL-1039: le date di sessione ammettono la data del documento e quella locale', () => {
+    const quote = 'Si richiede visita di controllo il 15/10/2026';
+    const fact = only(preparedOn(quote, [{ kind: 'service_prescription', quote, values: { serviceName: 'visita di controllo', category: 'visit' } }]));
+    const check = (prescribedAt: string) => recheckPreparedWrittenFields({ ...fact, values: { ...fact.values, prescribedAt } },
+        quote, splitDossierUnits(quote, null).units, '2026-10-20').values.preparedCheck;
+    assert.equal(check('2026-10-20'), 'verified');
+    assert.equal(check('2026-10-15'), 'verified');
+    assert.equal(check('2026-10-16'), 'value_missing');
+});
+
+test('il codice ICD non passa da una diagnosi a quella successiva nella stessa frase', () => {
+    const check = (quote: string) => verdict(quote, { kind: 'diagnosis', quote,
+        values: { description: 'diabete mellito tipo 2', code: 'I10', system: 'ICD-10' } })?.check;
+    assert.equal(check('Ipertensione arteriosa I10 con diabete mellito tipo 2'), 'value_missing');
+});
+
+test('due prescrizioni dello stesso esame con priorità diverse richiedono una citazione univoca', () => {
+    const check = (quote: string) => verdict(quote, { kind: 'service_prescription', quote,
+        values: { serviceName: 'Emocromo', priority: 'B', category: 'lab' } })?.check;
+    assert.equal(check('Emocromo priorita B'), 'verified');
+    assert.equal(check('Emocromo priorita B; Emocromo priorita D'), 'value_missing');
+});
+
+test('il codice di esenzione deve comparire nella citazione', () => {
+    const quote = '031 per ipertensione arteriosa';
+    const check = (code: string) => verdict(quote, { kind: 'exemption', quote, values: { code } })?.check;
+    assert.equal(check('031'), 'verified');
+    assert.equal(check('048'), 'value_missing');
+});
+
+test('la rilettura del parser ICD recupera il dubbio in fondo alla pagina precedente', () => {
+    for (const heading of ['Confermata', 'Sospetta:']) {
+        const text = `## Pagina 1\nReferto del 20/10/2026\n${heading}\n## Pagina 2\nICD-10 G62.9 neuropatia sensitiva distale`;
+        const pages = splitDossierUnits(text, 2).units;
+        const parsed = extractDossierCandidates({ fileName: '', text, units: pages, documentDate: '2026-10-20', exemptionCodes: new Set() })
+            .facts.find(f => f.origin === 'parser:icd' && f.kind === 'diagnosis');
+        assert.ok(parsed && preparedFactEligible(parsed, new Set()), heading);
+        const saved: DossierFact = { ...parsed, decision: 'accepted', decidedBy: 'accept_verified' };
+        const checked = recheckPreparedWrittenFields(saved, text, pages, '2026-10-20');
+        if (heading === 'Confermata') assert.equal(checked, saved);
+        else assert.equal(checked.values.preparedCheck, 'value_missing');
+    }
+});
+
+test('la selezione in blocco conserva un esame nominato senza inventarne la categoria', () => {
+    const serviceName = 'visita specialistica di controllo';
+    const eligible = (second: string, priority = 'U', category = 'other', first = serviceName) => {
+        const quote = `Si richiede una ${first} e un ${second}, entrambe con priorità U.`;
+        const [fact] = onLine(quote, { kind: 'service_prescription', quote,
+            values: { serviceName: first, category, priority, items: `${first}\n${second}` } });
+        assert.ok(fact);
+        return preparedFactEligible(fact, new Set());
+    };
+    assert.equal(eligible('Esame sintetico aggiuntivo'), true);
+    assert.equal(eligible('Esame audiometrico'), true);
+    assert.equal(eligible('Esame audiometrico', 'B'), false);
+    assert.equal(eligible('Esame'), false);
+    assert.equal(eligible('Esame obiettivo'), false);
+    assert.equal(eligible('prova esame audiometrico'), false);
+    assert.equal(eligible('Esame audiometrico', 'U', 'lab', 'esame emocromo'), false);
+    assert.equal(eligible('prova aggiuntiva'), false);
+    assert.equal(eligible('Esame ECG e radiografia'), false);
+});
+
+test('anche senza data proposta il verificatore distingue una data valida da una impossibile dopo il sistema ICD', () => {
+    const values = { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10' };
+    const check = (date: string) => {
+        const body = `Diagnosi sintetica E11.9 ICD-10 ${date}`;
+        return verifyPreparedFields('diagnosis', values, preparedTokens(body).map(token => token.text), { body, start: 0, end: body.length }).check;
+    };
+    assert.equal(check('2026-02-28'), 'ok');
+    assert.equal(check('2026-02-30'), 'value_missing');
 });
