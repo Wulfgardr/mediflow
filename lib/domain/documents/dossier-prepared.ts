@@ -288,7 +288,7 @@ export function dossierObservationFieldsWritten(values: Readonly<Record<string, 
     const afterUnit = printed.slice(unit?.length);
     const range = REFERENCE_RANGE.exec(afterUnit);
     if (!range?.groups) return !RANGE_LABEL.test(afterUnit) && ![values.refLow, values.refHigh, values.refText].some(Boolean);
-    const { low, high, operator, bound, range: written } = range.groups;
+    const { low, high, operator = '', bound, range: written } = range.groups;
     const sourceLow = low ?? (/^[>≥]/u.test(operator) ? bound : undefined);
     const sourceHigh = high ?? (/^[<≤]/u.test(operator) ? bound : undefined);
     const rangeEnd = start + quantity.end + tail.length - afterUnit.length + range[0].length;
@@ -590,6 +590,7 @@ export function verifyPreparedFields(kind: DossierFactKind, values: Readonly<Rec
         case 'anamnesis':
             if (values.subject !== 'familiare' && passage.some(word => legacyPreparedFamily.test(word))) return fail('subject_conflict');
             break;
+        case 'assessment': case 'care_context': case 'document_entry': case 'imaging_report': break;
         case 'invalidity':
             if (invalidityNegations(clinicalSentencesAround(body.replaceAll(';', '\n'), quoteStart, quoteEnd)) !== invalidityNegations(values.text ?? quote)) return fail('value_missing');
             if (values.percentage && !percentageWritten(values.percentage, quote)) return fail('value_missing');
@@ -704,7 +705,7 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 if (values.startDate) values.proposedStartDate = values.startDate;
                 values.startDate = '';
                 values.dosage ||= DOSAGE_NOT_STATED;
-                if (!['active', 'suspended', 'completed'].includes(values.status)) values.status = 'completed';
+                if (!['active', 'suspended', 'completed'].includes(values.status ?? '')) values.status = 'completed';
                 if (values.status === 'active' && (!date || daysBetween(date, now) > PREPARED_ACTIVE_THERAPY_MAX_AGE_DAYS)) {
                     values.status = 'completed';
                     derivedTemporality.push('indicata in corso dal documento, non recente');
