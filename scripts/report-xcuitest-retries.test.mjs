@@ -147,3 +147,23 @@ test('extraction and schema errors are written to the summary and stay red', t =
     assert.match(readFileSync(`${bundle}.retries.md`, 'utf8'), /Impossibile verificare/);
   }
 });
+
+const spreadTests = [
+  'MobilePatientSpreadUITests/testOpenSpreadExposesConnectionAndSectionsAtAX5()',
+  'MobilePatientSpreadUITests/testOpenSpreadSplitsListAndChartWhenTheFoldIsNotReported()',
+];
+
+for (const name of spreadTests) test(`accepts the model-specific skip from xcresult for ${name}`, () => {
+  assert.equal(retryReport(tree(testCase([failure('Test skipped')], 'Skipped', name))).failed, false);
+});
+
+test('a bare skip is not sufficient for another test or a different result', () => {
+  const skip = failure('Test skipped');
+  assert.equal(retryReport(tree(testCase([skip], 'Skipped'))).failed, true);
+  assert.equal(retryReport(tree(testCase([skip], 'Failed', spreadTests[0]))).failed, true);
+  assert.equal(retryReport(tree(testCase([skip, failure('XCTAssertEqual failed')], 'Skipped', spreadTests[1]))).failed, true);
+  assert.equal(retryReport(tree(testCase([failure('Test skipped unexpectedly')], 'Skipped', spreadTests[0]))).failed, true);
+  assert.equal(retryReport(tree(testCase([
+    attempt('Failed', ['XCTFail']), attempt('Skipped', ['Test skipped']),
+  ], 'Skipped', spreadTests[1]))).failed, true);
+});
