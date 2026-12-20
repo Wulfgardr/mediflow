@@ -5,17 +5,19 @@ import fs from 'node:fs';
 
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
-    DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
+    DossierWriteInFlight, canReopenDossierFact, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
     readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
+import { dossierBatchProposals } from './dossier-batch-patients';
+import { groupIdentityProposals, newPatientDossierStart, sourceConfirmsBatchIdentity } from './dossier-new-patient-entry';
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
 import { CDA_CF, CDA_SIGNED_FIRST_VERSION, CDA_XML, syntheticCdaPdf } from './domain/documents/fixtures/pdf-cda-fixture';
-import { decideByPhysician, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
+import { decideByPhysician, dossierFactFingerprint, readDossierRecord, type DossierFact, type DossierHostExtraction, type DossierRecord } from './domain/documents/dossier-import';
 import { dossierPagedMap, dossierStepId } from './domain/documents/dossier-step-map';
 import { parseDocumentParseEvidenceArtifactSnapshot } from './domain/documents/document-parse-evidence-artifact';
-import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedExtraction } from './domain/documents/dossier-prepared';
+import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, preparedFactEligible, type PreparedExtraction } from './domain/documents/dossier-prepared';
 
 // Archivio sintetico: stessa semantica dei writer (CAS currentness, collezione osservata,
 // id duplicato 409, versione paziente). Nessun dato reale.
@@ -788,10 +790,10 @@ function letterText(cf: string, drug = 'Ramipril 5 mg 1 cp al mattino inizio 01/
     return `%PDF-1.4 sintetico\nLettera di dimissione\nPaziente: Mario Rossi codice fiscale ${cf}\nData: 20/10/2026\nDiagnosi: Ipertensione arteriosa essenziale\nTerapia: ${drug}\nIl paziente riferisce dispnea da sforzo da circa due mesi.`;
 }
 
-function preparedFor(entries: Array<{ text: string; cf: string; facts?: unknown[]; complete?: boolean }>): PreparedExtraction {
+function preparedFor(entries: Array<{ text: string; cf: string; birthDate?: string; facts?: unknown[]; complete?: boolean }>): PreparedExtraction {
     const parsed = parsePreparedExtraction(JSON.stringify({ schema: DOSSIER_PREPARED_SCHEMA, preparedAt: '2026-11-03T09:00:00Z', preparedBy: 'test',
         sources: entries.map((entry) => ({ sha256: sha(enc.encode(entry.text)), fileName: 'x.pdf', documentDate: '2026-10-20',
-            patient: { taxCode: entry.cf, lastName: 'Rossi', firstName: 'Mario' },
+            patient: { taxCode: entry.cf, lastName: 'Rossi', firstName: 'Mario', birthDate: entry.birthDate },
             summary: { title: 'Dimissione', text: 'Ricovero per ipertensione; dispnea da sforzo da due mesi.' },
             coverage: { pages: 1, unreadablePages: [], complete: entry.complete ?? true },
             facts: entry.facts ?? [
@@ -819,6 +821,97 @@ test('a mixed inbox folder groups by the prepared patient, and identity is still
     // Un'estrazione che attribuisce il documento al paziente sbagliato non supera il CF letto da MediFlow.
     const wrong = await buildDossierInventory(ports, [files[0]], { ...live, prepared: preparedFor([{ text: a, cf: CF_B }]) });
     assert.equal(evaluateDraftGroupIdentity(wrong[0], patientsFixture(), 'pb').status, 'discordant');
+});
+
+function defined<T>(value: T | undefined): T {
+    assert.ok(value !== undefined);
+    return value;
+}
+
+async function inventoryOfNamesakes() {
+    const a = '%PDF-1.4 sintetico\nPaziente: Mario Rossi\nData di nascita: 01/01/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Mario Rossi, nato il 10 dicembre 1985\nData referto: 01/01/1980';
+    const fixture = setup([['lotto/a.pdf', a], ['lotto/b.pdf', b]]);
+    const prepared = preparedFor([a, b].map(text => ({ text, cf: '', birthDate: '1980-01-01', facts: [] })));
+    const groups = await buildDossierInventory(fixture.ports, fixture.files, { ...live, prepared });
+    return { ...fixture, groups };
+}
+
+test('omonimi senza CF: la stessa nascita proposta non riunisce due nascite documentate diverse', async () => {
+    const { groups, patients } = await inventoryOfNamesakes();
+    assert.deepEqual(groups.map(group => [group.key, group.sources.map(source => source.fileName)]), [
+        ['nome:rossi|mario|1980-01-01', ['a.pdf']], ['nome:rossi|mario|1985-12-10', ['b.pdf']],
+    ]);
+    const group = defined(groups[1]);
+    const second = defined(group.sources[0]);
+    assert.equal(second.prepared?.patient?.birthDate, '1980-01-01');
+    assert.deepEqual(groups.map(group => group.sources[0]?.prepared?.groupLabel), ['Rossi Mario · 1980-01-01', 'Rossi Mario · 1985-12-10']);
+    assert.equal(second.prepared?.patientLabel, 'Rossi Mario · 1980-01-01');
+    const birth = groupIdentityProposals(group, second.key).find(proposal => proposal.field === 'birthDate');
+    assert.equal(birth?.excerpt, 'nato il 10 dicembre 1985');
+    const batch = dossierBatchProposals(groups, patients, {});
+    assert.deepEqual(batch.map(row => row.identity.birthDate), ['1980-01-01', '1985-12-10']);
+    assert.deepEqual(newPatientDossierStart(groups, patients), { kind: 'review', reason: 'several_groups' });
+});
+
+test('omonimi senza CF: una conferma del medico acquisisce soltanto il gruppo scelto', async () => {
+    const { ports, patients, attachments, groups } = await inventoryOfNamesakes();
+    for (const group of groups) {
+        assert.equal(dossierGroupDestination(group, patients, undefined), '');
+        assert.equal(evaluateDraftGroupIdentity(group, patients, null).status, 'no_document_cf');
+    }
+    const chosen = defined(groups[0]);
+    await assert.rejects(acquireDossierGroup(ports, { group: chosen, patientId: 'pa', confirmed: false, ...live }), /non confermato/u);
+    assert.equal(attachments.size, 0);
+    await acquireDossierGroup(ports, { group: chosen, patientId: 'pa', confirmed: true, ...live });
+    assert.deepEqual([...attachments.values()].map(({ meta }) => [meta.name, meta.patientId]), [['a.pdf', 'pa']]);
+});
+
+test('senza CF le nascite concordi raggruppano gli originali anche se il JSON non indica la data', async () => {
+    const a = '%PDF-1.4 sintetico\nPaziente: Mario Rossi, nato il 1/1/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Mario Rossi\nData di nascita: 01.01.1980';
+    const { ports, files } = setup([['lotto/uno/a.pdf', a], ['lotto/due/b.pdf', b]]);
+    const prepared = preparedFor([{ text: a, cf: '', birthDate: '1980-01-01' }, { text: b, cf: 'RSSMRA80A01F205Z' }]);
+    const groups = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.deepEqual(groups.map(group => [group.key, group.sources.length]), [['nome:rossi|mario|1980-01-01', 2]]);
+});
+
+test('omonimi senza CF: se la nascita è solo proposta, ogni originale resta da confermare a parte', async () => {
+    const a = '%PDF-1.4 sintetico\nPaziente: Mario Rossi\nData referto: 01/01/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Mario Rossi\nData visita: 01/01/1980';
+    const { ports, files } = setup([['lotto/a.pdf', a], ['lotto/b.pdf', b]]);
+    const prepared = preparedFor([a, b].map(text => ({ text, cf: '', birthDate: '1980-01-01', facts: [] })));
+    const groups = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.deepEqual(groups.map(group => group.sources.map(source => source.fileName)), [['a.pdf'], ['b.pdf']]);
+    for (const group of groups) {
+        const source = defined(group.sources[0]);
+        assert.equal(source.prepared?.groupLabel, 'Rossi Mario');
+        const birth = groupIdentityProposals(group, source.key).find(proposal => proposal.field === 'birthDate');
+        assert.equal(birth?.excerpt, 'Dall’estrazione preparata: 1980-01-01');
+    }
+});
+
+test('il CF scritto prevale sulla nascita proposta e il CF del solo JSON non conferma il paziente', async () => {
+    const a = letterText(CF_A) + '\nData di nascita: 01/01/1980';
+    const b = '%PDF-1.4 sintetico\nPaziente: Mario Rossi\nData di nascita: 01/01/1980';
+    const { ports, files, patients } = setup([['lotto/a.pdf', a], ['lotto/b.pdf', b]]);
+    const prepared = preparedFor([a, b].map(text => ({ text, cf: CF_A, birthDate: '1985-12-10', facts: [] })));
+    const groups = await buildDossierInventory(ports, files, { ...live, prepared });
+    const coded = defined(groups[0]);
+    const named = defined(groups[1]);
+    assert.equal(coded.key, `cf:${CF_A}`);
+    assert.equal(dossierGroupDestination(coded, patients, undefined), 'pa');
+    assert.equal(evaluateDraftGroupIdentity(coded, patients, 'pb').status, 'discordant');
+    assert.equal(named.key, 'nome:rossi|mario|1980-01-01');
+    assert.equal(named.sources[0]?.prepared?.groupLabel, 'Rossi Mario · 1980-01-01');
+    assert.equal(dossierGroupDestination(named, patients, undefined), '');
+    const batch = dossierBatchProposals([coded, named], [], {});
+    const documented = defined(batch[0]);
+    const proposed = defined(batch[1]);
+    assert.deepEqual(documented.identity, { taxCode: CF_A, lastName: 'Rossi', firstName: 'Mario', birthDate: '1980-01-01' });
+    assert.deepEqual(proposed.identity, documented.identity);
+    assert.equal(sourceConfirmsBatchIdentity(documented.source, documented.identity), true);
+    assert.equal(sourceConfirmsBatchIdentity(proposed.source, proposed.identity), false);
 });
 
 test('a prepared patient that the document does not name does not group the source', async () => {
@@ -1691,3 +1784,652 @@ for (const separate of [false, true]) {
         assert.equal([...records.keys()].some(key => key.startsWith('therapies:')), false);
     });
 }
+
+async function preparedOrder(body: string, values: Record<string, string>, legacy: boolean, quote = body) {
+    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${body}`;
+    const { ports, files, records, attachments, knobs, counts } = setup([['lettera-sintetica.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'service_prescription', quote, values }] }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    const fact = group?.sources[0]?.facts.find(f => f.kind === 'service_prescription' && f.origin === 'prepared');
+    assert.ok(group && fact);
+    if (legacy) {
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        fact.negated = false;
+        fact.values = { ...fact.values, ...values, preparedCheck: 'verified' };
+    }
+    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(stored?.status, 'stored');
+    const [item] = attachments.values();
+    assert.ok(item);
+    const params = () => ({ patientId: 'pa', attachmentId: item.meta.id, expected: item.meta.currentness!, ...live });
+    const apply = (verifiedOnly = false) => applyDossierDocument(ports, { ...params(), verifiedOnly });
+    const bulk = () => acceptVerifiedAndApply(ports, { patientId: 'pa', ...live });
+    const view = async () => (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0]?.record.facts.find(f => f.factId === fact.factId);
+    const rows = () => [...records].filter(([key]) => key.startsWith('service_prescription')).map(([, row]) => row);
+    return { ports, fact, params, apply, bulk, view, rows, knobs, counts, item };
+}
+
+const ecgOrder = { serviceName: 'ECG a riposo', category: 'procedure' };
+const chestXray = 'Radiografia del torace';
+const twoOrders = `Si richiede ECG a riposo.\nSi richiede ${chestXray}. Priorità U. Riferimento R777. Quesito: tosse persistente.`;
+const renal = 'ecografia renale bilaterale', thyroid = 'ecografia tiroidea completa';
+const datedOrders = `Si prescrive ${renal}\nSi prescrive ${thyroid} il 16/10/2026`;
+
+for (const [label, body, values, quote] of [
+    ['data vicina', datedOrders, { serviceName: renal, category: 'imaging', prescribedAt: '2026-10-16' }],
+    ['priorità vicina', twoOrders, { ...ecgOrder, priority: 'U' }],
+    ['richieste senza spazio', `Si richiede ECG a riposo;Si richiede ${chestXray}. Priorità U.`, { ...ecgOrder, priority: 'U' }],
+    ['priorità alternativa', 'Si richiede ECG a riposo. Priorità U oppure B', { ...ecgOrder, priority: 'U' }, 'Si richiede ECG a riposo. Priorità U'],
+    ['riferimento vicino', twoOrders.replace(' Priorità U.', ''), { ...ecgOrder, requestReference: 'R777' }],
+    ['riferimento incompleto', 'Si richiede ECG a riposo. Riferimento R777X', { ...ecgOrder, requestReference: 'R777' }],
+    ['voce di altra richiesta', `Si richiede ECG a riposo. Si prescrive ${chestXray}.`, { ...ecgOrder, items: chestXray }],
+    ['categoria errata', 'Si prescrive ecografia addome completo', { serviceName: 'ecografia addome completo', category: 'lab' }],
+    ['prestazione negata', 'Non si richiede ECG a riposo. Si richiede radiografia del torace.', ecgOrder],
+    ['negazione prima della citazione', 'Non si richiede ECG a riposo.', ecgOrder, 'si richiede ECG a riposo'],
+    ['seconda voce negata', `Si richiede ECG a riposo ma non ${chestXray}`, { ...ecgOrder, items: `ECG a riposo\n${chestXray}` }],
+    ['voci alternative', `Si richiede ECG a riposo oppure ${chestXray}`, { ...ecgOrder, items: `ECG a riposo\n${chestXray}` }],
+    ['voce senza categoria certa', 'Si richiedono ECG a riposo e prova aggiuntiva', { ...ecgOrder, items: 'ECG a riposo\nprova aggiuntiva' }],
+    ['due categorie in una voce', `Si richiedono ECG a riposo e ${chestXray}`, { ...ecgOrder, items: `ECG a riposo e ${chestXray}` }],
+    ['voce incerta con categoria generica', 'Si richiedono ECG a riposo e prova aggiuntiva', { ...ecgOrder, category: 'other', items: 'ECG a riposo\nprova aggiuntiva' }],
+    ['nome ripetuto', 'Si richiede ECG a riposo. Si richiede ECG a riposo. Priorità U.', { ...ecgOrder, priority: 'U' }],
+] as const) {
+    test('WUL-1039: la prescrizione resta da verificare per ' + label, async () => {
+        for (const mode of ['nuova', 'diretta', 'verificata', 'in blocco']) {
+            const x = await preparedOrder(body, values, mode !== 'nuova', quote);
+            if (mode === 'nuova') assert.equal(preparedFactEligible(x.fact, new Set()), false);
+            if (mode === 'in blocco') assert.equal((await x.view())?.decision, 'pending');
+            if (mode === 'nuova' || mode === 'in blocco') await x.bulk();
+            else await x.apply(mode === 'verificata');
+            assert.deepEqual(x.rows(), [], mode);
+        }
+    });
+}
+
+test('WUL-1039: restano valide le richieste di imaging anche senza contrasto', async () => {
+    for (const serviceName of ['ecografia addome completo', 'TC encefalo senza contrasto']) {
+        const x = await preparedOrder('Si prescrive ' + serviceName, { serviceName, category: 'imaging' }, true);
+        assert.equal((await x.view())?.decision, 'accepted');
+        await x.apply();
+        assert.deepEqual(x.rows().map(row => row.category), ['imaging']);
+    }
+});
+
+test('WUL-1039: la negazione della prima prestazione non blocca la seconda', async () => {
+    const body = `Non si richiede ${chestXray}. Si richiede ECG a riposo. Priorità. U.`;
+    for (const legacy of [false, true]) {
+        const x = await preparedOrder(body, { ...ecgOrder, priority: 'U' }, legacy);
+        if (legacy) await x.apply();
+        else await x.bulk();
+        assert.deepEqual(x.rows().map(row => [row.serviceName, row.priority]), [[ecgOrder.serviceName, 'U']]);
+    }
+});
+
+test('WUL-1039: priorità, quesito e riferimento restano sulla prescrizione pertinente', async () => {
+    const clinicalQuestion = 'tosse persistente';
+    for (const legacy of [false, true]) {
+        const first = await preparedOrder(twoOrders, { ...ecgOrder, clinicalQuestion }, legacy);
+        if (legacy) await first.apply();
+        else await first.bulk();
+        assert.deepEqual(first.rows().map(row => [row.serviceName, row.priority, row.clinicalQuestion, row.requestReference]),
+            legacy ? [] : [[ecgOrder.serviceName, undefined, null, null]]);
+        const second = await preparedOrder(twoOrders, { serviceName: chestXray, category: 'imaging', priority: 'U', clinicalQuestion, requestReference: 'R777' }, legacy);
+        if (legacy) {
+            assert.equal((await second.view())?.decision, 'accepted');
+            await second.apply();
+        } else await second.bulk();
+        assert.deepEqual(second.rows().map(row => [row.serviceName, row.category, row.priority, row.clinicalQuestion, row.requestReference]),
+            [[chestXray, 'imaging', 'U', clinicalQuestion, 'R777']]);
+    }
+});
+
+for (const [body, serviceName, own, other] of [
+    [`Prescrizione 1: ${renal}. Quesito: colica renale. Prescrizione 2: ${thyroid}. Quesito: nodulo tiroideo palpabile`, renal, 'colica renale', 'nodulo tiroideo palpabile'],
+    [`1) ${renal} - Quesito: colica renale 2) ${thyroid} - Quesito: nodulo tiroideo palpabile`, thyroid, 'nodulo tiroideo palpabile', 'colica renale'],
+    ['Si prescrive ecografia addome completo. Quesito: colica renale.\nSi prescrive ecografia addome. Quesito: dolore addominale.', 'ecografia addome', 'dolore addominale', 'colica renale'],
+] as const) {
+    test('WUL-1039: quesito della richiesta esatta per ' + serviceName, async () => {
+        for (const legacy of [false, true]) {
+            for (const clinicalQuestion of [own, other]) {
+                const x = await preparedOrder(body, { serviceName, category: 'imaging', clinicalQuestion }, legacy);
+                if (legacy) await x.apply();
+                else await x.bulk();
+                assert.deepEqual(x.rows().map(row => row.clinicalQuestion), clinicalQuestion === own ? [own] : legacy ? [] : [null]);
+            }
+        }
+    });
+}
+
+test('WUL-1039: data e voci miste rimangono distinte anche alla ripresa', async () => {
+    const glucose = 'glicemia a digiuno';
+    for (const legacy of [false, true]) {
+        const dated = await preparedOrder(datedOrders, { serviceName: thyroid, category: 'imaging', prescribedAt: '2026-10-16' }, legacy);
+        if (legacy) await dated.apply();
+        else await dated.bulk();
+        assert.deepEqual(dated.rows().map(row => String(row.prescribedAt).slice(0, 10)), ['2026-10-16']);
+        const x = await preparedOrder(`Si richiedono ${renal} e ${glucose}`, { serviceName: renal, category: 'imaging', items: renal + '\n' + glucose }, legacy);
+        if (legacy) await x.apply();
+        else await x.bulk();
+        assert.deepEqual(x.rows().map(row => row.category), ['imaging', 'imaging', 'lab']);
+    }
+});
+
+test('WUL-1039: alla ripresa riconcilia solo la voce già scritta con la categoria del padre', async () => {
+    for (const [changed, outcome] of [[{}, 'applied'], [{ category: 'visit' }, 'conflict'], [{ serviceName: 'altra voce' }, 'conflict'],
+        [{ ordinal: 2 }, 'conflict'], [{ deletedAt: '2026-12-01' }, 'conflict']] as const) {
+        const x = await preparedOrder(`Si richiedono ECG a riposo e ${chestXray}`, { ...ecgOrder, items: chestXray }, true);
+        x.knobs.failArtifactUpdatesAfter = x.counts().artifactUpdates + 1;
+        assert.equal((await x.apply()).partial, true);
+        const [, child] = x.rows();
+        assert.ok(child);
+        Object.assign(child, { category: 'procedure' }, changed);
+        delete x.knobs.failArtifactUpdatesAfter;
+        assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), [outcome]);
+        assert.equal(x.rows().length, 2);
+    }
+});
+
+test('WUL-1039: alla ripresa di un ECG storico chiude la prenotazione già eseguita senza riscrivere le voci', async () => {
+    const x = await preparedOrder('Si richiedono ECG a riposo ed ECG da sforzo', { ...ecgOrder, items: 'ECG a riposo\nECG da sforzo' }, true);
+    x.knobs.failArtifactUpdatesAfter = x.counts().artifactUpdates + 1;
+    assert.equal((await x.apply()).partial, true);
+    delete x.knobs.failArtifactUpdatesAfter;
+    const read = readDossierRecord(x.item.meta.parseEvidenceArtifactSnapshot);
+    assert.ok(read.status === 'present');
+    const fact = defined(read.record.facts.find(f => f.factId === x.fact.factId));
+    fact.values.category = 'imaging';
+    defined(read.record.pendingWrites?.[0]).factFingerprint = dossierFactFingerprint(fact);
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify({ ...JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot ?? ''), dossier: read.record });
+    for (const row of x.rows()) row.category = 'imaging';
+    assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), ['applied']);
+    assert.deepEqual((await x.apply()).outcomes, []);
+    assert.equal(x.counts().clinicalCreates, 3);
+});
+
+test('WUL-1039: alla ripresa una voce ancora da scrivere richiede la propria categoria', async () => {
+    const x = await preparedOrder(`Si richiedono ECG a riposo e ${chestXray}`, { ...ecgOrder, items: chestXray }, true);
+    const create = x.ports.createRecord;
+    x.ports.createRecord = async (table, row) => {
+        if (table === 'service_prescription_items') throw new Error('network');
+        await create(table, row);
+    };
+    assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), ['uncertain']);
+    x.ports.createRecord = (table, row) => create(table, { ...row, category: ecgOrder.category });
+    assert.deepEqual((await x.apply()).outcomes.map(row => row.outcome), ['conflict']);
+});
+
+test('WUL-1039: ogni voce conserva la propria categoria anche dopo la scelta individuale', async () => {
+    for (const [name, category] of [[chestXray, 'imaging'], ['ECG da sforzo', 'procedure'], ['prova aggiuntiva', 'other']] as const) {
+        for (const mode of category === 'other' ? ['individuale'] : ['nuova', 'ereditata', 'individuale']) {
+            const x = await preparedOrder(`Si richiedono ECG a riposo e ${name}`, { ...ecgOrder, items: `ECG a riposo\n${name}` }, mode !== 'nuova');
+            if (category === 'other') assert.equal((await x.view())?.decision, 'pending');
+            if (mode === 'individuale') await saveDossierReview(x.ports, { ...x.params(), change: record => ({ ...record,
+                facts: record.facts.map(f => f.factId === x.fact.factId ? decideByPhysician(f, 'accepted') : f) }) });
+            if (mode === 'nuova') await x.bulk();
+            else await x.apply();
+            await x.apply();
+            assert.deepEqual(x.rows().map(row => [row.serviceName, row.category, row.ordinal]),
+                [[ecgOrder.serviceName, 'procedure', undefined], [ecgOrder.serviceName, 'procedure', 1], [name, category, 2]], mode);
+        }
+    }
+});
+
+async function diagnosisDocument(body: string, proposal?: Record<string, string>) {
+    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${body}`;
+    const { ports, files, patients, attachments } = setup([['lettera-sintetica.pdf', text]]);
+    const facts = proposal ? [{ kind: 'diagnosis', quote: body, values: proposal }] : [];
+    const prepared = preparedFor([{ text, cf: CF_A, facts }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.ok(group);
+    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(stored?.status, 'stored');
+    const [item] = attachments.values();
+    const [patient] = patients;
+    assert.ok(item && patient);
+    const target = (record: DossierRecord) => {
+        const fact = record.facts.find(f => f.kind === 'diagnosis' && f.origin === (proposal ? 'prepared' : 'parser:icd'));
+        assert.ok(fact);
+        return fact;
+    };
+    const view = async () => {
+        const doc = (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0];
+        assert.ok(doc?.textVerified);
+        return target(doc.record);
+    };
+    const params = () => {
+        assert.ok(item.meta.currentness);
+        return { ...live, patientId: 'pa', attachmentId: item.meta.id, expected: item.meta.currentness };
+    };
+    return { ports, patient, item, target, params, view, bulk: () => acceptVerifiedAndApply(ports, { ...live, patientId: 'pa' }),
+        apply: (verifiedOnly = false) => applyDossierDocument(ports, { ...params(), verifiedOnly }) };
+}
+
+test('WUL-1039: il blocco e il rientro vincolano la diagnosi alla propria frase', async () => {
+    const description = 'neuropatia sensitiva distale';
+    const icd = 'ICD-10 G62.9 ' + description;
+    const cases: [string, Record<string, string> | undefined, boolean][] = [
+        ['Sospetta ' + icd, undefined, false],
+        ['Sospetta:\n' + icd, undefined, false],
+        ['Confermata ' + icd, undefined, true],
+        [description + ' sx', { description: description + ' dx' }, false],
+        [description + ' sx', { description: description + ' sx' }, true],
+        [description + '. I10 ipertensione arteriosa', { description, code: 'I10' }, false],
+        [description + '. Visita il 18/04/2022', { description, date: '2022-04-18' }, false],
+        ['In data 18/04/2022 confermata ' + description, { description, date: '2022-04-18' }, true],
+    ];
+    for (const [body, proposal, valid] of cases) {
+        for (const mode of ['nuovo', 'rientro', 'diretta', 'verificata']) {
+            const x = await diagnosisDocument(body, proposal);
+            if (mode !== 'nuovo') await saveDossierReview(x.ports, { ...x.params(), change(record) {
+                const fact = x.target(record);
+                fact.decision = 'accepted';
+                fact.decidedBy = 'accept_verified';
+                fact.values.certainty = '';
+                if (proposal) fact.values.preparedCheck = 'verified';
+                return record;
+            } });
+            if (mode === 'nuovo' || mode === 'rientro') await x.bulk();
+            else await x.apply(mode === 'verificata');
+            const label = `${mode} · ${body}`;
+            const viewed = await x.view();
+            assert.equal(viewed.decision, valid ? 'accepted' : 'pending', label);
+            assert.equal(viewed.decidedBy, valid ? 'accept_verified' : undefined, label);
+            assert.deepEqual(x.patient.diagnoses, valid ? [{
+                code: proposal ? '' : 'G62.9', system: proposal ? '' : 'ICD-10',
+                description: proposal?.description ?? description, date: (proposal?.date ?? '2026-11-03') + 'T00:00:00.000Z',
+            }] : [], label);
+            assert.deepEqual((await x.apply()).outcomes, [], label);
+        }
+    }
+});
+
+test('WUL-1039: la scelta individuale su una diagnosi ICD incerta resta tale anche dopo la scrittura', async () => {
+    const x = await diagnosisDocument('Sospetta:\nICD-10 G62.9 neuropatia sensitiva distale');
+    await x.bulk();
+    assert.equal((await x.view()).decision, 'pending');
+    assert.deepEqual(x.patient.diagnoses, []);
+    await saveDossierReview(x.ports, { ...x.params(), change(record) {
+        const target = x.target(record);
+        return { ...record, facts: record.facts.map(fact => fact === target ? decideByPhysician(fact, 'accepted') : fact) };
+    } });
+    assert.deepEqual((await x.apply()).outcomes.map(entry => entry.outcome), ['applied']);
+    await x.bulk();
+    const written = await x.view();
+    assert.equal(written.decision, 'accepted');
+    assert.equal(written.decidedBy, undefined);
+    assert.equal(x.patient.diagnoses?.length, 1);
+    assert.deepEqual((await x.apply()).outcomes, []);
+});
+
+test('WUL-1039: il rientro su una diagnosi ICD dubbia conserva le ricevute e non ripete la scrittura', async () => {
+    for (const written of [false, true]) {
+        const x = await diagnosisDocument('Sospetta:\nICD-10 G62.9 neuropatia sensitiva distale');
+        const snapshot = x.item.meta.parseEvidenceArtifactSnapshot;
+        assert.ok(snapshot);
+        const artifact: { dossier: DossierRecord } = JSON.parse(snapshot);
+        const fact = x.target(artifact.dossier);
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        fact.values.certainty = '';
+        const claim = { factId: fact.factId, recordId: null, at: x.ports.now().toISOString(), factFingerprint: dossierFactFingerprint(fact) };
+        if (written) {
+            artifact.dossier.applied.push({ ...claim, target: 'patient_diagnoses', outcome: 'applied' });
+            x.patient.diagnoses = [{ code: 'G62.9', description: 'neuropatia sensitiva distale', system: 'ICD-10', date: '2026-11-03T00:00:00.000Z' }];
+        } else artifact.dossier.pendingWrites = [claim];
+        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(artifact);
+        const before = structuredClone(x.patient);
+        const result = await x.apply();
+        assert.deepEqual(x.patient, before);
+        assert.equal(result.partial, !written);
+        assert.deepEqual(await x.view(), fact);
+        const saved = readDossierRecord(x.item.meta.parseEvidenceArtifactSnapshot);
+        assert.equal(saved.status, 'present');
+        if (written) assert.deepEqual(saved.record.applied, artifact.dossier.applied);
+        else {
+            assert.deepEqual(saved.record.applied.map(entry => entry.outcome), ['uncertain']);
+            assert.equal(saved.record.applied[0]?.reviewClaimAt, claim.at);
+            assert.equal(saved.record.applied[0]?.factFingerprint, claim.factFingerprint);
+        }
+        assert.deepEqual(saved.record.pendingWrites, artifact.dossier.pendingWrites);
+    }
+});
+
+test('WUL-1039: il dubbio e la negazione escludono una conferma precedente anche prima della rilettura', async () => {
+    const description = 'neuropatia sensitiva distale';
+    for (const [prefix, certainty, check, admitted] of [
+        ['Resta il sospetto di', 'confermata', 'verified', false],
+        ['Quadro compatibile con', 'probabile', 'verified', false],
+        ['Si sospetta', 'confermata', '', false],
+        ['Si esclude', 'confermata', 'verified', false],
+        ['Si esclude', 'confermata', 'value_missing', false],
+        ['Si esclude', 'confermata', 'summary', false],
+        ['Diagnosi confermata di', 'confermata', 'verified', true],
+    ] as const) {
+        for (const mode of ['diretta', 'in blocco', 'rilettura']) {
+            const x = await savedDiagnosis(prefix, description, certainty, check);
+            if (mode === 'rilettura') {
+                const doc = (await loadPatientDossier(x.ports, 'pa', live.signal))?.documents[0];
+                const fact = doc?.record.facts.find(f => f.kind === 'diagnosis' && f.origin === 'prepared');
+                assert.equal(fact?.decision, admitted ? 'accepted' : 'pending', prefix);
+                assert.equal(fact?.decidedBy, admitted ? 'accept_verified' : undefined, prefix);
+                continue;
+            }
+            if (mode === 'diretta') await x.apply();
+            else await acceptVerifiedAndApply(x.ports, { patientId: 'pa', ...live });
+            assert.equal(x.patient.diagnoses?.some(d => d.description === description), admitted, `${mode} · ${prefix} · ${check}`);
+        }
+    }
+});
+
+async function savedDiagnosis(prefix: string, description: string, certainty: string, check: string) {
+    const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData referto: 03/11/2026\n${prefix} ${description}`;
+    const { ports, patients, files, attachments } = setup([['lettera-sintetica.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'diagnosis', quote: description, values: { description } }] }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    const source = group?.sources[0];
+    assert.ok(source && group);
+    const target = source.facts.find(f => f.kind === 'diagnosis' && f.origin === 'prepared');
+    assert.ok(target);
+    target.decision = 'accepted';
+    target.decidedBy = 'accept_verified';
+    target.negated = false;
+    target.values = { description, date: '2026-11-03', certainty, ...(check ? { preparedCheck: check } : {}) };
+    const [stored] = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.equal(stored?.status, 'stored');
+    const [item] = attachments.values();
+    const [patient] = patients;
+    assert.ok(item && patient);
+    const apply = () => applyDossierDocument(ports, { patientId: 'pa', attachmentId: item.meta.id, expected: item.meta.currentness!, ...live });
+    return { ports, patient, apply, item, factId: target.factId };
+}
+
+async function interruptedDiagnosis() {
+    const description = 'neuropatia sensitiva distale';
+    const x = await savedDiagnosis('Sospetta', description, 'confermata', 'verified');
+    const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
+    const fact = snapshot.dossier.facts.find(item => item.factId === x.factId);
+    assert.ok(fact);
+    snapshot.dossier.pendingWrites = [{ factId: x.factId, recordId: null, at: x.ports.now().toISOString(),
+        factFingerprint: dossierFactFingerprint(fact) }];
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    const record = (): DossierRecord => JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!).dossier;
+    const review = (decision: DossierFact['decision'], edit = false) => saveDossierReview(x.ports, {
+        patientId: 'pa', attachmentId: x.item.meta.id, expected: x.item.meta.currentness!, ...live, change: current => ({ ...current,
+            facts: current.facts.map(f => f.factId === x.factId ? decideByPhysician(edit ? { ...f, negated: !f.negated } : f, decision) : f) }),
+    });
+    const present = [{ code: '', description, system: '', date: '2026-11-03T00:00:00.000Z' }];
+    return { ...x, record, review, present };
+}
+
+test('WUL-1039: la rilettura concorrente registra una sola conferma per lo stesso invio', async () => {
+    const x = await interruptedDiagnosis();
+    x.patient.diagnoses = x.present;
+    const write = x.ports.updateArtifact;
+    const both = Promise.withResolvers<void>();
+    let arrivals = 0;
+    x.ports.updateArtifact = async (meta, snapshot) => {
+        if (++arrivals === 2) both.resolve();
+        await both.promise;
+        return write(meta, snapshot);
+    };
+    const results = await Promise.all([x.apply(), x.apply()]);
+    assert.ok(results.every(result => !result.partial));
+    assert.equal(arrivals, 2);
+    assert.deepEqual(x.record().applied.map(receipt => receipt.outcome), ['already_present']);
+    assert.deepEqual(x.record().pendingWrites, []);
+});
+
+test('WUL-1039: un errore tardivo non sostituisce una conferma già letta', async () => {
+    const x = await interruptedDiagnosis();
+    x.patient.diagnoses = x.present;
+    const read = x.ports.getPatient;
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let calls = 0;
+    x.ports.getPatient = async (...args) => {
+        const patient = await read(...args);
+        if (++calls !== 2) return patient;
+        started.resolve();
+        await resume.promise;
+        return { ...patient!, diagnoses: null };
+    };
+    const delayed = x.apply();
+    await started.promise;
+    try { assert.equal((await x.apply()).outcomes[0]?.outcome, 'already_present'); }
+    finally { resume.resolve(); }
+    const late = await delayed;
+    assert.equal(late.stopped, 'registry');
+    assert.deepEqual(late.outcomes.map(entry => entry.outcome), ['uncertain']);
+    assert.deepEqual(x.record().applied.map(entry => entry.outcome), ['already_present']);
+    assert.deepEqual(x.record().pendingWrites, []);
+});
+
+test('WUL-1039: una prenotazione esclusa dal giro lascia l’esito parziale', async () => {
+    const x = await interruptedDiagnosis();
+    const snapshot = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot ?? '');
+    snapshot.dossier.facts = snapshot.dossier.facts.map((f: DossierFact) => f.factId === x.factId ? { ...f, decision: 'rejected' } : f);
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes, []);
+    assert.equal(result.partial, true);
+    assert.equal(x.record().pendingWrites?.length, 1);
+    assert.deepEqual(x.patient.diagnoses, []);
+});
+
+test('WUL-1039: un errore dopo l’invio con una diagnosi discordante resta un conflitto', async () => {
+    const x = await diagnosisDocument('Confermata ICD-10 G62.9 neuropatia sensitiva distale');
+    const append = x.ports.appendPatientCode;
+    x.ports.appendPatientCode = async (id, version, code) => {
+        await append(id, version, 'diagnosis' in code ? { diagnosis: { ...code.diagnosis, description: 'polineuropatia diabetica' } } : code);
+        throw new Error('connection reset after commit');
+    };
+    await x.bulk();
+    const applied: DossierRecord['applied'] = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot ?? '').dossier.applied;
+    assert.deepEqual(applied.filter(entry => entry.target === 'patient_diagnoses').map(entry => entry.outcome), ['conflict']);
+});
+
+test('WUL-1039: se la scheda non è leggibile, una nuova scelta aspetta la verifica dell’invio', async () => {
+    const x = await interruptedDiagnosis();
+    x.patient.diagnoses = null;
+    assert.ok((await x.apply()).partial);
+    await assert.rejects(x.review('pending'), DossierWriteInFlight);
+    assert.equal(x.record().pendingWrites?.length, 1);
+    x.patient.diagnoses = x.present;
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['already_present']);
+    assert.deepEqual(x.record().pendingWrites, []);
+    assert.deepEqual(x.patient.diagnoses, x.present);
+});
+
+test('WUL-1039: dopo la verifica della scheda si riapre solo la scelta, senza cancellare la ricevuta o approvare la voce in blocco', async () => {
+    const x = await interruptedDiagnosis();
+    await assert.rejects(x.review('pending'), DossierWriteInFlight);
+    assert.ok((await x.apply()).partial);
+    assert.ok((await x.apply()).partial);
+    const previous = x.record().applied;
+    assert.deepEqual(previous.map(entry => entry.outcome), ['uncertain']);
+    await assert.rejects(x.review('accepted'), DossierWriteInFlight);
+    await assert.rejects(x.review('pending', true), DossierWriteInFlight);
+    await x.review('pending');
+    await acceptVerifiedAndApply(x.ports, { patientId: 'pa', ...live });
+    const reopened = x.record();
+    assert.deepEqual(reopened.applied.filter(entry => entry.factId === x.factId), previous);
+    assert.ok(reopened.applied.some(entry => entry.target === 'entries' && entry.outcome === 'applied'));
+    assert.deepEqual(reopened.pendingWrites, []);
+    assert.equal(reopened.facts.find(f => f.factId === x.factId)?.decision, 'pending');
+    assert.deepEqual(x.patient.diagnoses, []);
+    await x.review('rejected');
+    assert.equal(x.record().facts.find(f => f.factId === x.factId)?.decision, 'rejected');
+});
+
+test('WUL-1039: una modifica in memoria non può ritirare una scrittura prenotata', async () => {
+    const x = await interruptedDiagnosis();
+    const before = x.record();
+    await assert.rejects(saveDossierReview(x.ports, { patientId: 'pa', attachmentId: x.item.meta.id,
+        expected: x.item.meta.currentness!, ...live, change: record => {
+            record.pendingWrites?.pop();
+            return record;
+        } }), /registro/u);
+    assert.deepEqual(x.record(), before);
+});
+
+test('WUL-1039: il catalogo non basta se il codice di esenzione accettato non è nella riga', async () => {
+    for (const edit of ['unchanged', 'other-code', 'other-line', 'missing-line']) {
+        const { ports, patients, attachments, attachmentId } = await storedDocument(labText(CF_A));
+        const { meta } = attachments.get(attachmentId)!;
+        const snapshot: { dossier: DossierRecord } = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+        const fact = snapshot.dossier.facts.find(f => f.origin === 'parser:exemption');
+        assert.ok(fact?.evidence);
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        if (edit === 'other-code') fact.values.code = '048';
+        if (edit === 'other-line') fact.evidence.start = 0;
+        if (edit === 'missing-line') fact.evidence = null;
+        meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: meta.currentness!, ...live });
+        assert.deepEqual(patients[0]?.exemptions, edit === 'unchanged' ? ['031'] : [], edit);
+    }
+});
+
+test('WUL-1039: una misura già accettata dal parser richiede ancora valore, unità e riga della fonte', async () => {
+    for (const field of ['value', 'unitCode', 'evidence', 'intact']) {
+        const { ports, attachments, attachmentId, records } = await storedDocument(labText(CF_A));
+        const { meta } = attachments.get(attachmentId)!;
+        const snapshot: { dossier: DossierRecord } = JSON.parse(meta.parseEvidenceArtifactSnapshot!);
+        const fact = snapshot.dossier.facts.find(f => f.origin === 'parser:lab');
+        assert.ok(fact);
+        fact.decision = 'accepted';
+        fact.decidedBy = 'accept_verified';
+        if (field === 'evidence') fact.evidence = null;
+        if (field === 'value') fact.values.value = '1100';
+        if (field === 'unitCode') fact.values.unitCode = 'g/dL';
+        meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        await applyDossierDocument(ports, { patientId: 'pa', attachmentId, expected: meta.currentness!, ...live });
+        assert.equal(records.size, field === 'intact' ? 1 : 0, field);
+    }
+});
+
+test('WUL-1039: una scrittura interrotta si rilegge senza inviare di nuovo una diagnosi dubbia', async () => {
+    for (const present of [true, false]) {
+        const x = await interruptedDiagnosis();
+        if (present) x.patient.diagnoses = x.present;
+        const before = structuredClone(x.patient);
+        let writes = 0;
+        x.ports.appendPatientCode = async () => { writes += 1; };
+        const first = await x.apply();
+        const second = await x.apply();
+        assert.equal(writes, 0);
+        assert.deepEqual(x.patient, before);
+        const doc = (await loadPatientDossier(x.ports, 'pa', live.signal))?.documents[0];
+        assert.ok(doc);
+        if (present) {
+            assert.deepEqual(first.outcomes.map(entry => entry.outcome), ['already_present']);
+            assert.equal(doc.record.pendingWrites?.length, 0);
+            assert.equal(second.outcomes.length, 0);
+        } else {
+            assert.ok(first.partial && second.partial);
+            assert.ok(doc.coverage.gaps.includes('apply_uncertain'));
+            assert.equal(doc.record.pendingWrites?.length, 1);
+        }
+    }
+});
+
+test('una ripresa senza autorizzazione conserva la prenotazione della scrittura incerta', async () => {
+    const { ports, attachmentId, records } = await storedDocument(labText(CF_A));
+    const document = await acceptAll(ports, 'pa', attachmentId, record => ({ ...record,
+        facts: record.facts.filter(fact => fact.kind === 'document_entry') }));
+    const target = { patientId: 'pa', attachmentId, ...live };
+    ports.createRecord = async () => { throw new DossierWriteRejected(null); };
+    const first = await applyDossierDocument(ports, { ...target, expected: document.attachment.currentness! });
+    assert.equal(first.outcomes[0]?.outcome, 'uncertain');
+    const read = async () => {
+        const saved = (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0];
+        assert.ok(saved);
+        return saved;
+    };
+    const before = await read();
+    assert.equal(before.record.pendingWrites?.length, 1);
+    const getPatient = ports.getPatient;
+    const getRecord = ports.getRecord;
+    ports.getRecord = async (...args) => {
+        const record = await getRecord(...args);
+        ports.getPatient = async () => undefined;
+        return record;
+    };
+    const resumed = await applyDossierDocument(ports, { ...target, expected: before.attachment.currentness! });
+    ports.getPatient = getPatient;
+    assert.equal(resumed.stopped, 'stale');
+    assert.deepEqual((await read()).record.pendingWrites, before.record.pendingWrites);
+    assert.equal(records.size, 0);
+});
+
+test('la riapertura richiede la ricevuta incerta della stessa prenotazione e dello stesso fatto', async () => {
+    const x = await interruptedDiagnosis();
+    await x.apply();
+    const record = x.record();
+    const fact = record.facts.find(item => item.factId === x.factId);
+    const [claim] = record.pendingWrites ?? [];
+    const [receipt] = record.applied;
+    assert.ok(fact && claim && receipt);
+    assert.ok(canReopenDossierFact(record, fact));
+    assert.equal(canReopenDossierFact({ ...record, applied: [{ ...receipt, outcome: 'failed' }] }, fact), false);
+    assert.equal(canReopenDossierFact(record, { ...fact, negated: !fact.negated }), false);
+    for (const change of [{ at: '2026-11-03T11:00:00.000Z' }, { recordId: randomUUID() }]) {
+        const changed: DossierRecord = { ...record, pendingWrites: [{ ...claim, ...change }] };
+        assert.equal(canReopenDossierFact(changed, fact), false);
+        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify({ ...JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!), dossier: changed });
+        await assert.rejects(x.review('pending'), DossierWriteInFlight);
+        assert.deepEqual(x.record().pendingWrites, changed.pendingWrites);
+    }
+});
+
+test('un codice discordante prima o dopo la scrittura non conferma la diagnosi', async () => {
+    for (const before of [true, false]) {
+        const x = await diagnosisDocument('Confermata ICD-10 G62.9 neuropatia sensitiva distale');
+        const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
+        const fact = x.target(snapshot.dossier);
+        fact.decision = 'accepted';
+        x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+        const other = { code: 'G62.9', description: 'polineuropatia diabetica', system: 'ICD-10', date: '2026-11-03T00:00:00.000Z' };
+        if (before) x.patient.diagnoses = [other];
+        const append = x.ports.appendPatientCode;
+        let writes = 0;
+        x.ports.appendPatientCode = async (id, version) => {
+            writes++;
+            return append(id, version, { diagnosis: other });
+        };
+        const result = await x.apply();
+        assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['conflict']);
+        assert.equal(writes, before ? 0 : 1);
+    }
+});
+
+test('un conflitto in sola ispezione conserva la prenotazione incerta', async () => {
+    const x = await interruptedDiagnosis();
+    const snapshot: { dossier: DossierRecord } = JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!);
+    const fact = snapshot.dossier.facts.find(item => item.factId === x.factId);
+    const [claim] = snapshot.dossier.pendingWrites ?? [];
+    assert.ok(fact && claim);
+    fact.values.code = 'G62.9';
+    fact.values.system = 'ICD-10';
+    claim.factFingerprint = dossierFactFingerprint(fact);
+    x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify(snapshot);
+    x.patient.diagnoses = [{ code: 'G62.9', description: 'polineuropatia diabetica', system: 'ICD-10', date: '2026-11-03T00:00:00.000Z' }];
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['uncertain']);
+    assert.deepEqual(x.record().pendingWrites, [claim]);
+});
+
+test('la sola ispezione non avvia una nuova autorizzazione di scrittura', async () => {
+    const x = await interruptedDiagnosis();
+    const read = x.ports.getPatient;
+    let calls = 0;
+    x.ports.getPatient = async (...args) => {
+        calls++;
+        return read(...args);
+    };
+    const result = await x.apply();
+    assert.deepEqual(result.outcomes.map(entry => entry.outcome), ['uncertain']);
+    assert.equal(calls, 2);
+    assert.deepEqual(x.patient.diagnoses, []);
+});

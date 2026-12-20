@@ -44,7 +44,9 @@ async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service'
             envelope: value.envelope, byteLength: value.bytes.length, documentHash: null }));
     }
     f.run(() => f.store.close(f.principal, visitId, receipt.revision));
-    return { row: { ...f.rows()[0], appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
+    const [row] = f.rows();
+    assert.ok(row);
+    return { row: { ...row, appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
 }
 
 test('a PDF with another patient tax code blocks the whole cassette and produces no automatic application', async () => {
@@ -268,6 +270,24 @@ test('a deposited note normalizes rich text and preserves the original provenanc
         assert.deepEqual(metadata.value?.provenance, { visitId: f.row.id, source, quote });
     } finally { get.mock.restore(); f.close(); }
 });
+
+for (const [serviceName, category] of [
+    ['colonscopia', 'procedure'], ['mammografia bilaterale', 'imaging'], ['RX polso-mano', 'imaging'], ['ecografia dell’addome', 'imaging'],
+] as const) {
+    test('WUL-1039: la cassetta conserva la prescrizione letterale di ' + serviceName, async () => {
+        const quote = 'Si prescrive ' + serviceName;
+        const f = await fixture(cfA, false, { kind: 'service', quote, values: { serviceName, prescribedAt: '2026-10-20' } });
+        const query = mock.method(db.servicePrescriptions, 'query', () => ({ toArray: async () => [] }));
+        const get = mock.method(db.patients, 'get', async () => patient(cfA));
+        try {
+            const signal = new AbortController().signal;
+            const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA + '\nData referto: 20/10/2026\n' + quote));
+            assert.deepEqual(review.proposalBlockers, []);
+            const service = (await prepareAgentApplication(review, signal))?.items.find(item => item.kind === 'service');
+            assert.equal(service?.values.category, category);
+        } finally { get.mock.restore(); query.mock.restore(); f.close(); }
+    });
+}
 
 test('service line items absent from the cited PDF cannot enter the no-doubts batch', async () => {
     const quote = 'Prestazione Sintetica prescritta il 2026-11-17';

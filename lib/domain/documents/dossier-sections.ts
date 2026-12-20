@@ -89,7 +89,7 @@ export function splitSectionItems(text: string, start: number, end: number): Dos
     return items;
 }
 
-export const SOURCE_DOUBT = /\b(?:sospett[oaie]?|probabil[ei]|possibil[ei]|verosimil[ei]|da\s+escludere|in\s+corso\s+di\s+accertamento|da\s+confermare|dubbi[oa])\b|\?/iu;
+export const SOURCE_DOUBT = /\b(?:sospett[oaie]?|(?:im)?probabil[ei]|possibil[ei]|verosimil[ei]|da\s+escludere|in\s+corso\s+di\s+accertamento|da\s+(?:confermare|definire)|dubbi[oa]|ipotes[ie]|ipotizzat[oaie]|diagnosi\s+differenziale|compatibil[ei]\s+con)\b|\?/iu;
 
 export interface DossierQualifiers { negated: boolean; subject: 'paziente' | 'familiare'; certainty: '' | 'incerta'; temporality: string }
 
@@ -142,14 +142,11 @@ export function findPriority(text: string): { value: string; start: number; end:
 }
 export function findIsoCode(item: string): string { return ISO_CODE.exec(item)?.[1].replace(/\s/gu, '.') ?? ''; }
 
-export function prostheticStatusOf(text: string): string {
-    if (/collaudat/iu.test(text)) return 'tested';
-    if (/consegnat|fornit/iu.test(text)) return 'delivered';
-    if (/autorizzat/iu.test(text)) return 'authorized';
-    if (/presentat|inoltrat/iu.test(text)) return 'submitted';
-    if (/prescri/iu.test(text)) return 'prescribed';
-    return '';
-}
+const PROSTHETIC_STATUS = Object.entries({
+    tested: /collaudat/iu, delivered: /\b(?:consegnat|fornit)[oaie]\b/iu, authorized: /autorizzat/iu,
+    submitted: /presentat|inoltrat/iu, prescribed: /prescri/iu,
+});
+export const prostheticStatusOf = (text: string) => PROSTHETIC_STATUS.find(([, pattern]) => pattern.test(text))?.[0] ?? '';
 
 const SCALE_NAMES = String.raw`Barthel|MMSE|Mini[- ]?Mental(?:\s+State)?|IADL|ADL|Tinetti|Braden|Norton|NRS|VAS|GDS|CIRS|MNA|CDR|Karnofsky|ECOG`;
 const SCALE_DATE = String.raw`(?:\d{1,2}/)?\d{1,2}/\d{4}`;

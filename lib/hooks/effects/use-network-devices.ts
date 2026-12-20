@@ -3,57 +3,59 @@
 import { useEffect, useState } from 'react';
 
 import { readDevicePairingList } from '@/components/settings/device-pairing-panel';
+import type { NetworkOperatingMode } from '@/lib/api/v1/types';
 import type { NetworkOverviewPayload } from '@/lib/network-operating-mode';
 import type { DevicePairingList } from '@/lib/network-pairing-offer-contract';
 
 async function readNetworkOverview(): Promise<NetworkOverviewPayload> {
     const response = await fetch('/api/system/network-overview', { cache: 'no-store' });
     if (!response.ok) throw new Error('network overview failed');
-    return response.json() as Promise<NetworkOverviewPayload>;
+    const overview: NetworkOverviewPayload = await response.json();
+    if (!['local-only', 'network-home-base'].includes(overview?.session?.operatingMode)) throw new Error('Unknown network mode');
+    return overview;
 }
 
+const readInitialPairings = () => readDevicePairingList().catch(() => 'unavailable' as const);
+
 export function useNetworkDevices() {
-    const [pairings, setPairings] = useState<DevicePairingList | null>(null);
+    const [pairings, setPairings] = useState<DevicePairingList | 'loading' | 'unavailable' | null>('loading');
     const [networkOverview, setNetworkOverview] = useState<NetworkOverviewPayload | null>(null);
-    const [confirmedNetworkMode, setConfirmedNetworkMode] = useState<
-        NetworkOverviewPayload['session']['operatingMode'] | null
-    >(null);
-    const [isNetworkLoading, setIsNetworkLoading] = useState(true);
+    const [confirmedNetworkMode, setConfirmedNetworkMode] = useState<NetworkOperatingMode | null>(null);
     const [isNetworkSaving, setIsNetworkSaving] = useState(false);
     const [networkError, setNetworkError] = useState<string | null>(null);
-    const [isNetworkUnverified, setIsNetworkUnverified] = useState(false);
+    const currentNetworkMode = networkOverview?.session.operatingMode ?? confirmedNetworkMode;
 
     useEffect(() => {
         let cancelled = false;
-        void readDevicePairingList().then(list => {
+        void readInitialPairings().then(list => {
             if (!cancelled) setPairings(list);
-        }).catch(() => {});
+        });
         void readNetworkOverview()
-            .then((overview) => {
-                if (!cancelled) {
-                    setNetworkOverview(overview);
-                    setConfirmedNetworkMode(overview.session.operatingMode);
-                }
+            .then(overview => {
+                if (!cancelled) setNetworkOverview(overview);
             })
             .catch(() => {
                 if (!cancelled) setNetworkError('Stato del collegamento non letto. Controlla in Stato del sistema.');
-            })
-            .finally(() => {
-                if (!cancelled) setIsNetworkLoading(false);
             });
         return () => {
             cancelled = true;
         };
     }, []);
 
+    function retryPairings() {
+        setPairings('loading');
+        void readInitialPairings().then(setPairings);
+    }
+
+    function retryNetworkRead() {
+        setNetworkError(null);
+        void readNetworkOverview().then(setNetworkOverview, () => setNetworkError(networkError));
+    }
+
     const updateNetworkMode = async () => {
-        const activeMode = networkOverview?.session.operatingMode ?? confirmedNetworkMode;
-        if (!activeMode || isNetworkSaving) return;
-        const nextMode = activeMode === 'network-home-base'
-            ? 'local-only'
-            : 'network-home-base';
+        if (!currentNetworkMode || isNetworkSaving) return;
+        const nextMode = currentNetworkMode === 'network-home-base' ? 'local-only' : 'network-home-base';
         setIsNetworkSaving(true);
-        setIsNetworkUnverified(false);
         setNetworkError(null);
         try {
             const response = await fetch('/api/settings/network.mode', {
@@ -71,9 +73,7 @@ export function useNetworkDevices() {
             if (!response.ok) throw new Error('network mode update not confirmed');
             setConfirmedNetworkMode(nextMode);
             try {
-                const refreshedOverview = await readNetworkOverview();
-                setNetworkOverview(refreshedOverview);
-                setConfirmedNetworkMode(refreshedOverview.session.operatingMode);
+                setNetworkOverview(await readNetworkOverview());
             } catch {
                 setNetworkOverview(null);
                 setNetworkError('Collegamento aggiornato. I dettagli non sono ancora stati letti.');
@@ -81,19 +81,12 @@ export function useNetworkDevices() {
         } catch {
             setNetworkOverview(null);
             setConfirmedNetworkMode(null);
-            setIsNetworkUnverified(true);
-            setIsNetworkLoading(true);
             setNetworkError('Esito del cambio non verificato. Rileggo lo stato del collegamento.');
             try {
-                const refreshedOverview = await readNetworkOverview();
-                setNetworkOverview(refreshedOverview);
-                setConfirmedNetworkMode(refreshedOverview.session.operatingMode);
-                setIsNetworkUnverified(false);
+                setNetworkOverview(await readNetworkOverview());
                 setNetworkError('La risposta al cambio si è interrotta. Lo stato mostrato è stato riletto.');
             } catch {
                 setNetworkError('Esito del cambio non verificato e stato del collegamento non letto. Controlla in Stato del sistema.');
-            } finally {
-                setIsNetworkLoading(false);
             }
         } finally {
             setIsNetworkSaving(false);
@@ -101,7 +94,7 @@ export function useNetworkDevices() {
     };
 
     return {
-        pairings, setPairings, networkOverview, confirmedNetworkMode,
-        isNetworkLoading, isNetworkSaving, networkError, isNetworkUnverified, updateNetworkMode,
+        pairings, setPairings, retryPairings, networkOverview, currentNetworkMode,
+        isNetworkSaving, networkError, retryNetworkRead, updateNetworkMode,
     };
 }
