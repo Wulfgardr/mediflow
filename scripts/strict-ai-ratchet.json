@@ -3367,9 +3367,6 @@
   "lib/domain/documents/dossier-acquisition.ts": {
     "no-unchecked-indexed-access": 4
   },
-  "lib/domain/documents/dossier-admission.test.ts": {
-    "no-unchecked-indexed-access": 5
-  },
   "lib/domain/documents/dossier-admission.ts": {
     "no-unchecked-indexed-access": 18
   },
