@@ -1312,10 +1312,10 @@ test('la rilettura del parser ICD recupera il dubbio in fondo alla pagina preced
 
 test('la selezione in blocco conserva un esame nominato senza inventarne la categoria', () => {
     const serviceName = 'visita specialistica di controllo';
-    const eligible = (second: string, priority = 'U') => {
-        const quote = `Si richiede una ${serviceName} e un ${second}, entrambe con priorità U.`;
+    const eligible = (second: string, priority = 'U', category = 'other', first = serviceName) => {
+        const quote = `Si richiede una ${first} e un ${second}, entrambe con priorità U.`;
         const [fact] = onLine(quote, { kind: 'service_prescription', quote,
-            values: { serviceName, category: 'other', priority, items: `${serviceName}\n${second}` } });
+            values: { serviceName: first, category, priority, items: `${first}\n${second}` } });
         assert.ok(fact);
         return preparedFactEligible(fact, new Set());
     };
@@ -1323,6 +1323,9 @@ test('la selezione in blocco conserva un esame nominato senza inventarne la cate
     assert.equal(eligible('Esame audiometrico'), true);
     assert.equal(eligible('Esame audiometrico', 'B'), false);
     assert.equal(eligible('Esame'), false);
+    assert.equal(eligible('Esame obiettivo'), false);
+    assert.equal(eligible('prova esame audiometrico'), false);
+    assert.equal(eligible('Esame audiometrico', 'U', 'lab', 'esame emocromo'), false);
     assert.equal(eligible('prova aggiuntiva'), false);
     assert.equal(eligible('Esame ECG e radiografia'), false);
 });

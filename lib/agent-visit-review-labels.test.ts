@@ -67,6 +67,7 @@ for (const [suffix, allowed] of [
     ['E11.9 ICD-10 17/11/2026', true],
     ['E11.9 ICD-10 2026-11-18', false],
     ['E11.9 ICD-10 2026-02-30', false],
+    ['E11.9 ICD-10 2026-11-17 2026-11-17', false],
 ] as const) test(`revisione della diagnosi sintetica con ${suffix}`, () => {
     const values = { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' };
     const quote = `${values.description} ${suffix}`;
