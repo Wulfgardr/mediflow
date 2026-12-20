@@ -3176,7 +3176,7 @@
   },
   "lib/document-dossier-session.test.ts": {
     "exact-optional-property-types": 6,
-    "no-unchecked-indexed-access": 282,
+    "no-unchecked-indexed-access": 281,
     "type-assertion": 27
   },
   "lib/document-dossier-session.ts": {
@@ -3338,7 +3338,7 @@
     "no-unchecked-indexed-access": 21
   },
   "lib/domain/documents/document-identity-resolution.ts": {
-    "no-unchecked-indexed-access": 7
+    "no-unchecked-indexed-access": 6
   },
   "lib/domain/documents/document-input-normalization.ts": {
     "no-unchecked-indexed-access": 11
@@ -3564,7 +3564,7 @@
     "type-assertion": 1
   },
   "lib/dossier-extraction-route.test.ts": {
-    "no-unchecked-indexed-access": 159,
+    "no-unchecked-indexed-access": 157,
     "type-assertion": 10
   },
   "lib/dossier-folder-settlement.test.ts": {
