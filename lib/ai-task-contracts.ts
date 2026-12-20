@@ -746,12 +746,7 @@ export interface PatientInsightExtractionData {
 
 export type PatientInsightExtraction = AITaskEnvelope<'patient_insight', PatientInsightExtractionData>;
 
-export interface PatientInsightRenderContract {
-    currentState: string[];
-    alerts: string[];
-    nextSteps: string[];
-    gaps: string[];
-}
+export type PatientInsightRenderContract = PatientInsightExtractionData;
 
 interface SmartImportSource {
     confidence: SmartImportConfidence;
@@ -860,38 +855,36 @@ function normalizeConfidence(value: unknown): SmartImportConfidence {
 
 function normalizeDiagnosisSystem(value: unknown): DocumentDiagnosisSuggestionContract['system'] | null {
     if (typeof value !== 'string') return null;
-    const normalized = value.trim().toUpperCase().replace(/\s+/g, '');
-    if (normalized === 'ICD-9' || normalized === 'ICD9') return 'ICD-9';
-    if (normalized === 'ICD-10' || normalized === 'ICD10') return 'ICD-10';
-    if (normalized === 'ICD-11' || normalized === 'ICD11') return 'ICD-11';
-    return null;
+    const code = value.replace(/\s+/g, '').toUpperCase();
+    return (['ICD-9', 'ICD-10', 'ICD-11'] as const)
+        .find(system => code === system || code === system.replace('-', '')) ?? null;
 }
 
+const QUALITY_LEVELS = ['green', 'yellow', 'red'] as const;
 function normalizeQualityLevel(value: unknown): DocumentQualityLevel {
-    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (normalized === 'green' || normalized === 'yellow' || normalized === 'red') {
-        return normalized;
-    }
-    return 'yellow';
+    const token = normalizeToken(value);
+    return QUALITY_LEVELS.find(level => level === token) ?? 'yellow';
 }
 
 function normalizeTaskData(value: unknown): Record<string, unknown> {
     return isRecord(value) ? value : {};
 }
 
-function parseLegacyDocumentSynthesisPayload(response: string): {
-    rawJson: string | null;
-    validJson: boolean;
-    repairedTruncation: boolean;
-    summary: string;
-    qualityLevel: DocumentQualityLevel;
-    qualityReason: string;
-    medications: string[];
-    diagnoses: DocumentDiagnosisSuggestionContract[];
-    problemStatements: SmartImportDiagnosisExtraction[];
-    therapyCandidates: SmartImportTherapyExtraction[];
-    servicePrescriptions: SmartImportServicePrescriptionExtraction[];
-} | null {
+function normalizedList<T>(input: unknown, normalize: (item: unknown) => T | null): T[] {
+    return Array.isArray(input) ? input.map(normalize).filter((item): item is T => item !== null) : [];
+}
+
+function synthesisFields(data: Record<string, unknown>) {
+    return {
+        medications: [...new Set(normalizedList(data.medications, normalizeMedication))],
+        diagnoses: normalizedList(data.diagnoses, normalizeDocumentDiagnosis),
+        problemStatements: normalizedList(data.problemStatements, normalizeSmartImportDiagnosis),
+        therapyCandidates: normalizedList(data.therapyCandidates, normalizeSmartImportTherapy),
+        servicePrescriptions: normalizedList(data.servicePrescriptions, normalizeServicePrescription),
+    };
+}
+
+function parseLegacyDocumentSynthesisPayload(response: string) {
     if (detectModernEnvelopeEvidence(response) !== 'absent') return null;
     const extraction = extractJsonObject(response);
     if (!extraction) return null;
@@ -900,108 +893,33 @@ function parseLegacyDocumentSynthesisPayload(response: string): {
 
     try {
         const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-        const hasLegacySummary = Boolean(normalizeCompactText(parsed.summary_markdown ?? parsed.summary, MAX_DOCUMENT_SUMMARY_CHARS));
+        const summary = normalizeCompactText(parsed.summary_markdown ?? parsed.summary, MAX_DOCUMENT_SUMMARY_CHARS);
         const hasLegacyFields = ['quality', 'qualityLevel', 'medications', 'diagnoses', 'problemStatements', 'therapyCandidates', 'servicePrescriptions']
             .some((key) => Object.prototype.hasOwnProperty.call(parsed, key));
-        if (!hasLegacySummary || !hasLegacyFields) return null;
+        if (!summary || !hasLegacyFields) return null;
         const quality = normalizeTaskData(parsed.quality);
-        const medications = Array.isArray(parsed.medications)
-            ? Array.from(
-                new Set(
-                    parsed.medications
-                        .map(normalizeMedication)
-                        .filter((item): item is string => Boolean(item)),
-                ),
-            )
-            : [];
-        const diagnoses = Array.isArray(parsed.diagnoses)
-            ? parsed.diagnoses
-                .map(normalizeDocumentDiagnosis)
-                .filter((item): item is DocumentDiagnosisSuggestionContract => Boolean(item))
-            : [];
-        const problemStatements = Array.isArray(parsed.problemStatements)
-            ? parsed.problemStatements
-                .map(normalizeSmartImportDiagnosis)
-                .filter((item): item is SmartImportDiagnosisExtraction => Boolean(item))
-            : [];
-        const therapyCandidates = Array.isArray(parsed.therapyCandidates)
-            ? parsed.therapyCandidates
-                .map(normalizeSmartImportTherapy)
-                .filter((item): item is SmartImportTherapyExtraction => Boolean(item))
-            : [];
-        const servicePrescriptions = Array.isArray(parsed.servicePrescriptions)
-            ? parsed.servicePrescriptions
-                .map(normalizeServicePrescription)
-                .filter((item): item is SmartImportServicePrescriptionExtraction => Boolean(item))
-            : [];
-
         return {
-            rawJson,
-            validJson: true,
-            repairedTruncation,
-            summary: normalizeCompactText(parsed.summary_markdown ?? parsed.summary, MAX_DOCUMENT_SUMMARY_CHARS),
+            ...synthesisFields(parsed), rawJson, validJson: true, repairedTruncation,
+            summary,
             qualityLevel: normalizeQualityLevel(quality.level),
             qualityReason: normalizeCompactText(quality.reason, MAX_SHARED_SUMMARY_CHARS),
-            medications,
-            diagnoses,
-            problemStatements,
-            therapyCandidates,
-            servicePrescriptions,
         };
     } catch {
         return null;
     }
 }
 
-function parseEnvelope(
-    response: string,
-    expectedTask: AITaskKind
-): {
-    rawJson: string | null;
-    validJson: boolean;
-    validTask: boolean;
-    repairedTruncation: boolean;
-    summary: string;
-    data: Record<string, unknown>;
-} {
+function parseEnvelope(response: string, expectedTask: AITaskKind) {
     const extraction = extractJsonObject(response);
-    if (!extraction) {
-        return {
-            rawJson: null,
-            validJson: false,
-            validTask: false,
-            repairedTruncation: false,
-            summary: '',
-            data: {},
-        };
-    }
-
-    const { rawJson, repairedTruncation } = extraction;
-
-    if (extraction.hasAmbiguousLeadingJsonRoot || hasAmbiguousTrailingJsonRoot(extraction.trailingContent)) {
-        return {
-            rawJson,
-            validJson: true,
-            validTask: false,
-            repairedTruncation,
-            summary: '',
-            data: {},
-        };
-    }
-
+    const { rawJson = null, repairedTruncation = false } = extraction ?? {};
+    const invalid = { rawJson, repairedTruncation, validJson: false, validTask: false, summary: '', data: normalizeTaskData(null) };
+    if (!extraction) return invalid;
+    const ambiguous = { ...invalid, validJson: true };
+    if (extraction.hasAmbiguousLeadingJsonRoot || hasAmbiguousTrailingJsonRoot(extraction.trailingContent)) return ambiguous;
     try {
-        const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-        const keyEvidence = scanJsonDocumentKeyEvidence(rawJson);
-        if (keyEvidence.status === 'unknown' || keyEvidence.hasAmbiguousKeys) {
-            return {
-                rawJson,
-                validJson: true,
-                validTask: false,
-                repairedTruncation,
-                summary: '',
-                data: {},
-            };
-        }
+        const parsed = JSON.parse(extraction.rawJson) as Record<string, unknown>;
+        const keyEvidence = scanJsonDocumentKeyEvidence(extraction.rawJson);
+        if (keyEvidence.status === 'unknown' || keyEvidence.hasAmbiguousKeys) return ambiguous;
         const schemaVersion = parsed?.schemaVersion === AI_TASK_EXTRACTION_SCHEMA_VERSION;
         const taskMatches = parsed?.task === expectedTask;
         const data = normalizeTaskData(parsed?.data);
@@ -1015,14 +933,7 @@ function parseEnvelope(
             data,
         };
     } catch {
-        return {
-            rawJson,
-            validJson: false,
-            validTask: false,
-            repairedTruncation,
-            summary: '',
-            data: {},
-        };
+        return invalid;
     }
 }
 
@@ -1060,7 +971,7 @@ function normalizeDocumentDiagnosis(record: unknown): DocumentDiagnosisSuggestio
     const description = normalizeClinicalStatement(record.description, 160);
     const system = normalizeDiagnosisSystem(record.system);
 
-    if (!code || !description || !system) return null;
+    if (!system || ![code, description].every(Boolean)) return null;
 
     return {
         code,
@@ -1121,7 +1032,7 @@ const SERVICE_CATEGORIES = new Map<string, SmartImportServicePrescriptionCategor
 ]);
 
 function serviceIdentity(record: Record<string, unknown>, fallbackName: unknown) {
-    const serviceName = proposalText(record.serviceName ?? record.name ?? record.display ?? fallbackName);
+    const serviceName = proposalText([record.serviceName, record.name, record.display, fallbackName].find(value => value != null));
     if (!serviceName) return null;
     const category = SERVICE_CATEGORIES.get(normalizeToken(record.category)) ?? inferServicePrescriptionCategory(serviceName);
     return { serviceName, category };
@@ -1513,6 +1424,12 @@ export function extractJsonObject(response: string): ExtractedJsonObject | null 
     return null;
 }
 
+function extractionResult<K extends AITaskKind, D>(envelope: ReturnType<typeof parseEnvelope>, task: K, data: D): AITaskParseResult<AITaskEnvelope<K, D>> {
+    const { rawJson, validJson, validTask, repairedTruncation, summary } = envelope;
+    return { rawJson, validJson, validTask, legacyContract: false, repairedTruncation,
+        value: { schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION, task, summary, data } };
+}
+
 export function parsePatientInsightExtractionResponse(response: string): AITaskParseResult<PatientInsightExtraction> {
     const envelope = parseEnvelope(response, 'patient_insight');
     const currentState = normalizeStringArray(envelope.data.currentState, 2, MAX_INSIGHT_CLAIM_CHARS);
@@ -1520,33 +1437,12 @@ export function parsePatientInsightExtractionResponse(response: string): AITaskP
     const nextSteps = normalizeStringArray(envelope.data.nextSteps, 3, MAX_INSIGHT_CLAIM_CHARS);
     const gaps = normalizeStringArray(envelope.data.gaps, 1, MAX_INSIGHT_CLAIM_CHARS);
 
-    return {
-        rawJson: envelope.rawJson,
-        validJson: envelope.validJson,
-        validTask: envelope.validTask,
-        legacyContract: false,
-        repairedTruncation: envelope.repairedTruncation,
-        value: {
-            schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION,
-            task: 'patient_insight',
-            summary: envelope.summary,
-            data: {
-                currentState,
-                alerts,
-                nextSteps,
-                gaps,
-            },
-        },
-    };
+    return extractionResult(envelope, 'patient_insight', { currentState, alerts, nextSteps, gaps });
 }
 
-export function toPatientInsightRenderContract(extraction: PatientInsightExtraction): PatientInsightRenderContract {
-    return {
-        currentState: extraction.data.currentState,
-        alerts: extraction.data.alerts,
-        nextSteps: extraction.data.nextSteps,
-        gaps: extraction.data.gaps,
-    };
+export function toPatientInsightRenderContract({ data }: PatientInsightExtraction): PatientInsightRenderContract {
+    const { currentState, alerts, nextSteps, gaps } = data;
+    return { currentState, alerts, nextSteps, gaps };
 }
 
 export function renderPatientInsightMarkdown(render: PatientInsightRenderContract): string {
@@ -1577,19 +1473,7 @@ export function parseSmartImportExtractionResponse(response: string): AITaskPars
     const servicePrescriptions = normalizeProposals(envelope.data.servicePrescriptions, SMART_IMPORT_PROPOSAL_WIRE_LIMITS.services,
         normalizeServicePrescription, servicePrescriptionDedupeKey, converted);
 
-    return {
-        rawJson: envelope.rawJson,
-        validJson: envelope.validJson,
-        validTask: envelope.validTask,
-        legacyContract: false,
-        repairedTruncation: envelope.repairedTruncation,
-        value: {
-            schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION,
-            task: 'smart_import',
-            summary: envelope.summary,
-            data: { diagnoses, therapies, servicePrescriptions },
-        },
-    };
+    return extractionResult(envelope, 'smart_import', { diagnoses, therapies, servicePrescriptions });
 }
 
 export function parseDocumentSynthesisExtractionResponse(
@@ -1601,52 +1485,15 @@ export function parseDocumentSynthesisExtractionResponse(
         ? parseLegacyDocumentSynthesisPayload(response)
         : null;
 
-    const medications = legacyPayload
-        ? legacyPayload.medications
-        : Array.isArray(envelope.data.medications)
-            ? Array.from(
-                new Set(
-                    envelope.data.medications
-                        .map(normalizeMedication)
-                        .filter((item): item is string => Boolean(item)),
-                ),
-            )
-            : [];
+    const { medications, diagnoses, problemStatements, therapyCandidates, servicePrescriptions: explicitServicePrescriptions } =
+        legacyPayload ?? synthesisFields(envelope.data);
     const filteredMedications = medications.filter((medication) => !isServicePrescriptionLikeTherapy({
         drugMention: medication,
         drugQuery: medication,
         evidence: medication,
     }));
 
-    const diagnoses = legacyPayload
-        ? legacyPayload.diagnoses
-        : Array.isArray(envelope.data.diagnoses)
-            ? envelope.data.diagnoses
-                .map(normalizeDocumentDiagnosis)
-                .filter((item): item is DocumentDiagnosisSuggestionContract => Boolean(item))
-            : [];
-    const problemStatements = legacyPayload
-        ? legacyPayload.problemStatements
-        : Array.isArray(envelope.data.problemStatements)
-            ? envelope.data.problemStatements
-                .map(normalizeSmartImportDiagnosis)
-                .filter((item): item is SmartImportDiagnosisExtraction => Boolean(item))
-            : [];
-    const therapyCandidates = legacyPayload
-        ? legacyPayload.therapyCandidates
-        : Array.isArray(envelope.data.therapyCandidates)
-            ? envelope.data.therapyCandidates
-                .map(normalizeSmartImportTherapy)
-                .filter((item): item is SmartImportTherapyExtraction => Boolean(item))
-            : [];
     const filteredTherapyCandidates = filterServicePrescriptionTherapyCandidates(therapyCandidates);
-    const explicitServicePrescriptions = legacyPayload
-        ? legacyPayload.servicePrescriptions
-        : Array.isArray(envelope.data.servicePrescriptions)
-            ? envelope.data.servicePrescriptions
-                .map(normalizeServicePrescription)
-                .filter((item): item is SmartImportServicePrescriptionExtraction => Boolean(item))
-            : [];
     const medicationServicePrescriptions = medications
         .map((medication) => normalizeServicePrescriptionFromTherapyLike({
             drugMention: medication,
@@ -1655,33 +1502,30 @@ export function parseDocumentSynthesisExtractionResponse(
             confidence: 'medium',
         }))
         .filter((item): item is SmartImportServicePrescriptionExtraction => Boolean(item));
-    const therapyServicePrescriptions = Array.isArray(envelope.data.therapyCandidates)
-        ? envelope.data.therapyCandidates
-            .map(normalizeServicePrescriptionFromTherapyLike)
-            .filter((item): item is SmartImportServicePrescriptionExtraction => Boolean(item))
-        : [];
+    const therapyServicePrescriptions = normalizedList(envelope.data.therapyCandidates, normalizeServicePrescriptionFromTherapyLike);
     const servicePrescriptions = [...explicitServicePrescriptions, ...medicationServicePrescriptions, ...therapyServicePrescriptions]
         .filter((item, index, list) => (
             list.findIndex((candidate) => servicePrescriptionDedupeKey(candidate) === servicePrescriptionDedupeKey(item)) === index
         ))
         .slice(0, 10);
 
-    const summary = (legacyPayload?.summary || envelope.summary) || buildDocumentFallbackSummary(rawText);
+    const parsed = legacyPayload ?? envelope;
+    const summary = parsed.summary || buildDocumentFallbackSummary(rawText);
     const qualityLevel = legacyPayload?.qualityLevel ?? normalizeQualityLevel(envelope.data.qualityLevel);
     const qualityReason = legacyPayload?.qualityReason
         || normalizeCompactText(envelope.data.qualityReason, MAX_SHARED_SUMMARY_CHARS)
-        || ((legacyPayload?.validJson || envelope.validJson)
+        || (parsed.validJson
             ? (diagnoses.length > 0 || filteredMedications.length > 0
                 ? 'Dati clinici strutturati estratti'
                 : 'Analisi completata con dati parziali')
             : 'JSON del modello non valido');
 
     return {
-        rawJson: legacyPayload?.rawJson ?? envelope.rawJson,
-        validJson: legacyPayload?.validJson ?? envelope.validJson,
+        rawJson: parsed.rawJson,
+        validJson: parsed.validJson,
         validTask: legacyPayload ? legacyPayload.validJson : envelope.validTask,
         legacyContract: Boolean(legacyPayload),
-        repairedTruncation: legacyPayload?.repairedTruncation ?? envelope.repairedTruncation,
+        repairedTruncation: parsed.repairedTruncation,
         value: {
             schemaVersion: AI_TASK_EXTRACTION_SCHEMA_VERSION,
             task: 'document_synthesis',
