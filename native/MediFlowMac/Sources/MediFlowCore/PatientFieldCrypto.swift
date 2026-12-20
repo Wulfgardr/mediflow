@@ -35,6 +35,10 @@ public enum PatientFieldCrypto {
         resolveStringField(value, masterKey: masterKey).isLocked
     }
 
+    package static func isLockedPlaceholder(_ text: String) -> Bool {
+        lockedPlaceholders.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     public static func decryptStringField(_ value: String?, masterKey: SymmetricKey?) -> String? {
         resolveStringField(value, masterKey: masterKey).readable
     }
@@ -125,7 +129,6 @@ public enum PatientFieldCrypto {
         } else {
             text = value
         }
-        return lockedPlaceholders.contains(text.trimmingCharacters(in: .whitespacesAndNewlines))
-            ? .locked(ciphertext: value) : .plaintext(text)
+        return isLockedPlaceholder(text) ? .locked(ciphertext: value) : .plaintext(text)
     }
 }
