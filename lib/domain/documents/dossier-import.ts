@@ -22,7 +22,7 @@ import { readDossierPrescriptionProfiles, type DossierPrescriptionProfile } from
 import { clinicalFactContext, clinicalSentencesAround, contextHeading, contextReview, isHistoricalTherapy, legacyIcdPattern, legacySectionNegation, negationCues, structuredContextApplies, suspensionHeadings } from './clinical-context-lexicon';
 import { routeDocumentClass, parseFileNameHints } from './document-class-router';
 import type { DocumentDecisionClassification } from './document-decision';
-import { hasPhysicianTaxCodeStamp, isValidItalianTaxCodeChecksum, resolveDocumentTaxCodeRoles, whiteElectronicPrescriberEvidence } from './document-identity-resolution';
+import { hasPhysicianTaxCodeStamp, isValidItalianTaxCodeChecksum, prescriptionRoleEvidence, resolveDocumentTaxCodeRoles } from './document-identity-resolution';
 import { cdaFactEvidenceSchema, dossierCdaSchema, type CdaFactEvidence, type DossierCda } from './pdf-cda-source';
 import { parseItalianLabReport } from './lab-report-parser';
 import {
@@ -328,7 +328,7 @@ const SECONDARY_PERSON_CF = new RegExp(
 export function collectDossierTaxCodes(text: string): DossierTaxCodeEvidence[] {
     const resolved = resolveDocumentTaxCodeRoles({ text });
     const paperPrescription = PAPER_PRESCRIPTION_HEADING.test(text.trimStart());
-    const whitePrescriptionEvidence = whiteElectronicPrescriberEvidence(text);
+    const prescriptionEvidence = prescriptionRoleEvidence(text);
     const seen = new Set<string>();
     const result: DossierTaxCodeEvidence[] = [];
     for (const code of resolved.taxCodes) {
@@ -347,7 +347,7 @@ export function collectDossierTaxCodes(text: string): DossierTaxCodeEvidence[] {
             continue;
         }
         const scopes = subjectOccurrences.map(match => {
-            if (code.role === 'prescriber_cf' && whitePrescriptionEvidence.has(match.index!)) return 'prescriber_block' as const;
+            if (prescriptionEvidence.get(match.index!)?.role === 'prescriber_cf') return 'prescriber_block' as const;
             const prefix = text.slice(0, match.index!);
             const suffix = text.slice(match.index! + match[0].length);
             return professionalOccurrenceScope(prefix, suffix)

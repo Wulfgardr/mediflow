@@ -240,19 +240,10 @@ export function buildNetworkSessionSummary(input: {
     };
 }
 
-function capability(
-    key: NetworkCapability['key'],
-    status: NetworkCapability['status'],
-    requiresPairing: boolean,
-    description: string
-): NetworkCapability {
-    return {
-        key,
-        status,
-        requiresPairing,
-        description,
-    };
-}
+type CapabilityAvailability = Pick<NetworkCapability, 'status' | 'requiresPairing'>;
+
+const capability = (key: NetworkCapability['key'], { status, requiresPairing }: CapabilityAvailability,
+    description: string): NetworkCapability => ({ key, status, requiresPairing, description });
 
 /**
  * Canonical capability inventory: runtime, NetworkCapabilityKey, and OpenAPI
@@ -268,10 +259,13 @@ export function buildNetworkCapabilitiesResponse(input: {
     territorialPacks?: TerritorialPackCapability;
 }): NetworkCapabilitiesResponse {
     const operatingMode = normalizeNetworkOperatingMode(input.snapshot[NETWORK_MODE_KEY]);
-    const pairingBootstrapStatus = operatingMode === 'network-home-base' ? 'available' : 'disabled';
-    const schedulerStatus = input.platform === 'darwin' ? 'available' : 'unavailable';
-    const aiCentralRuntimeStatus = input.aiCentralRuntimeStatus
-        ?? (operatingMode === 'network-home-base' ? 'unavailable' : 'disabled');
+    const homeBaseStatus = operatingMode === 'network-home-base' ? 'available' : 'disabled';
+    const pairedWhileHomeBase: CapabilityAvailability = { status: homeBaseStatus, requiresPairing: true };
+    const plannedPaired: CapabilityAvailability = { status: 'planned', requiresPairing: true };
+    const aiCentralRuntime: CapabilityAvailability = {
+        status: input.aiCentralRuntimeStatus ?? (operatingMode === 'network-home-base' ? 'unavailable' : 'disabled'),
+        requiresPairing: true,
+    };
 
     return {
         nodeId: input.nodeId,
@@ -280,180 +274,64 @@ export function buildNetworkCapabilitiesResponse(input: {
         territorialPacks: input.territorialPacks ?? createDefaultTerritorialPackCapability(),
         hostPorts: HOST_PORTS_CONTRACT,
         capabilities: [
-            capability(
-                'network.pairing.bootstrap',
-                pairingBootstrapStatus,
-                false,
-                'Explicit pairing bootstrap for trusted LAN clients. Disabled while the node stays in local-only mode.'
-            ),
-            capability(
-                'network.ambulatories.write',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired ambulatory create, update, default promotion, delete, and test-container clear boundary with optimistic concurrency.'
-            ),
-            capability(
-                'network.replica.readonly-patients',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only remote patient access from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.readonly-clinical-diary',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only clinical diary access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.write-patient-profile',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired patient profile/status update boundary with optimistic concurrency; excludes AI, document, child clinical CRUD, and remote delete.'
-            ),
-            capability(
-                'network.replica.write-patient-lifecycle',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired patient lifecycle create, soft-delete, restore, and tombstone listing boundary with optimistic concurrency.'
-            ),
-            capability(
-                'network.replica.write-clinical-diary',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired clinical diary create/update boundary scoped to the active ambulatory; excludes hard delete, AI, and document-derived writes.'
-            ),
-            capability(
-                'network.replica.readonly-therapies',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only therapy access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.write-therapies',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired therapy create/update/soft-delete boundary with optimistic concurrency; excludes hard delete, AI, and document-derived writes.'
-            ),
-            capability(
-                'network.replica.readonly-checkups',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only checkup access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.readonly-agenda',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only cross-patient agenda access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.readonly-clinical-diary-global',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only cross-patient clinical diary access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.write-checkups',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired checkup create/update/soft-delete boundary with optimistic concurrency; excludes hard delete, AI, and document-derived writes.'
-            ),
-            capability(
-                'network.replica.readonly-observations',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only observation access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.write-observations',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired observation create/update/soft-delete boundary with optimistic concurrency; excludes hard delete, AI, and document-derived writes.'
-            ),
-            capability(
-                'network.replica.readonly-service-prescriptions',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only service prescription, service item, and service catalog access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.write-service-prescriptions',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired service prescription and service item create/update boundary with optimistic concurrency; excludes remote hard delete and regional submission.'
-            ),
-            capability(
-                'network.replica.readonly-prosthetic-prescriptions',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only prosthetic prescription access scoped to the active ambulatory from a paired client with a valid operator session.'
-            ),
-            capability(
-                'network.replica.write-prosthetic-prescriptions',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired prosthetic prescription create/update boundary with optimistic concurrency; excludes remote hard delete and regional submission.'
-            ),
-            capability(
-                NETWORK_FSE_VALIDATE_CAPABILITY,
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired FSE validation boundary for patient export pre-checks and single-document validation; performs no regional submission.'
-            ),
-            capability(
-                'network.catalogs.readonly',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only access to local reference catalogs, terminology and active scale descriptors; scale preparation also requires readonly-patients and current profile selection. Excludes catalog sync, offline distribution and clinical writes.'
-            ),
-            capability(
-                'network.replica.readonly-documents',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Read-only attachment metadata and single-document access scoped to the active ambulatory from a paired client with a valid operator session; the list projection omits the payload.'
-            ),
-            capability(
-                'network.replica.write-documents',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired attachment create boundary for sealed manual document content; excludes remote update, remote delete, and every document-derived or AI-produced field.'
-            ),
-            capability(
-                'network.compute.visit-draft',
-                operatingMode === 'network-home-base' ? 'available' : 'disabled',
-                true,
-                'Paired deterministic visit-draft computation with no patient scope, persistence, audit mutation, or AI invocation.'
-            ),
-            capability(
-                'network.replica.sync',
-                'planned',
-                true,
-                'Future replica and reconciliation workstream for paired nodes.'
-            ),
-            capability(
-                'network.ai.central-runtime',
-                aiCentralRuntimeStatus,
-                true,
-                'Optional centralized AI runtime on the paired node, separate from the data plane and still gated by benchmark and rollout governance.'
-            ),
-            capability(
-                'network.catalogs.sync',
-                'planned',
-                true,
-                'Future catalog and terminology distribution over the trusted local network.'
-            ),
-            capability(
-                'local.backup.artifact.v1',
-                'available',
-                false,
-                'Local backup artifact export/import with manifest and restore preflight.'
-            ),
-            capability(
-                'local.backup.scheduler.macos',
-                schedulerStatus,
-                false,
-                'Local macOS launchd-based nightly backup scheduler.'
-            ),
+            capability('network.pairing.bootstrap', { status: homeBaseStatus, requiresPairing: false },
+                'Explicit pairing bootstrap for trusted LAN clients. Disabled while the node stays in local-only mode.'),
+            capability('network.ambulatories.write', pairedWhileHomeBase,
+                'Paired ambulatory create, update, default promotion, delete, and test-container clear boundary with optimistic concurrency.'),
+            capability('network.replica.readonly-patients', pairedWhileHomeBase,
+                'Read-only remote patient access from a paired client with a valid operator session.'),
+            capability('network.replica.readonly-clinical-diary', pairedWhileHomeBase,
+                'Read-only clinical diary access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.write-patient-profile', pairedWhileHomeBase,
+                'Paired patient profile/status update boundary with optimistic concurrency; excludes AI, document, child clinical CRUD, and remote delete.'),
+            capability('network.replica.write-patient-lifecycle', pairedWhileHomeBase,
+                'Paired patient lifecycle create, soft-delete, restore, and tombstone listing boundary with optimistic concurrency.'),
+            capability('network.replica.write-clinical-diary', pairedWhileHomeBase,
+                'Paired clinical diary create/update boundary scoped to the active ambulatory; excludes hard delete, AI, and document-derived writes.'),
+            capability('network.replica.readonly-therapies', pairedWhileHomeBase,
+                'Read-only therapy access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.write-therapies', pairedWhileHomeBase,
+                'Paired therapy create/update/soft-delete boundary with optimistic concurrency; excludes hard delete, AI, and document-derived writes.'),
+            capability('network.replica.readonly-checkups', pairedWhileHomeBase,
+                'Read-only checkup access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.readonly-agenda', pairedWhileHomeBase,
+                'Read-only cross-patient agenda access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.readonly-clinical-diary-global', pairedWhileHomeBase,
+                'Read-only cross-patient clinical diary access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.write-checkups', pairedWhileHomeBase,
+                'Paired checkup create/update/soft-delete boundary with optimistic concurrency; excludes hard delete, AI, and document-derived writes.'),
+            capability('network.replica.readonly-observations', pairedWhileHomeBase,
+                'Read-only observation access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.write-observations', pairedWhileHomeBase,
+                'Paired observation create/update/soft-delete boundary with optimistic concurrency; excludes hard delete, AI, and document-derived writes.'),
+            capability('network.replica.readonly-service-prescriptions', pairedWhileHomeBase,
+                'Read-only service prescription, service item, and service catalog access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.write-service-prescriptions', pairedWhileHomeBase,
+                'Paired service prescription and service item create/update boundary with optimistic concurrency; excludes remote hard delete and regional submission.'),
+            capability('network.replica.readonly-prosthetic-prescriptions', pairedWhileHomeBase,
+                'Read-only prosthetic prescription access scoped to the active ambulatory from a paired client with a valid operator session.'),
+            capability('network.replica.write-prosthetic-prescriptions', pairedWhileHomeBase,
+                'Paired prosthetic prescription create/update boundary with optimistic concurrency; excludes remote hard delete and regional submission.'),
+            capability(NETWORK_FSE_VALIDATE_CAPABILITY, pairedWhileHomeBase,
+                'Paired FSE validation boundary for patient export pre-checks and single-document validation; performs no regional submission.'),
+            capability('network.catalogs.readonly', pairedWhileHomeBase,
+                'Read-only access to local reference catalogs, terminology and active scale descriptors; scale preparation also requires readonly-patients and current profile selection. Excludes catalog sync, offline distribution and clinical writes.'),
+            capability('network.replica.readonly-documents', pairedWhileHomeBase,
+                'Read-only attachment metadata and single-document access scoped to the active ambulatory from a paired client with a valid operator session; the list projection omits the payload.'),
+            capability('network.replica.write-documents', pairedWhileHomeBase,
+                'Paired attachment create boundary for sealed manual document content; excludes remote update, remote delete, and every document-derived or AI-produced field.'),
+            capability('network.compute.visit-draft', pairedWhileHomeBase,
+                'Paired deterministic visit-draft computation with no patient scope, persistence, audit mutation, or AI invocation.'),
+            capability('network.replica.sync', plannedPaired,
+                'Future replica and reconciliation workstream for paired nodes.'),
+            capability('network.ai.central-runtime', aiCentralRuntime,
+                'Optional centralized AI runtime on the paired node, separate from the data plane and still gated by benchmark and rollout governance.'),
+            capability('network.catalogs.sync', plannedPaired,
+                'Future catalog and terminology distribution over the trusted local network.'),
+            capability('local.backup.artifact.v1', { status: 'available', requiresPairing: false },
+                'Local backup artifact export/import with manifest and restore preflight.'),
+            capability('local.backup.scheduler.macos', { status: input.platform === 'darwin' ? 'available' : 'unavailable', requiresPairing: false },
+                'Local macOS launchd-based nightly backup scheduler.'),
         ],
     };
 }

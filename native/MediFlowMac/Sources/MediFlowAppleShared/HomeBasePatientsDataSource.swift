@@ -288,6 +288,10 @@ public protocol HomeBasePatientsDataSource: Sendable {
         credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?
     ) async throws -> NetworkRevisionSummary
 
+    func fetchPatientDataRevision(
+        patientId: String?, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?
+    ) async throws -> String?
+
     func fetchFseValidatePatient(
         patientId: String, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?
     ) async throws -> HomeBaseValidatePatientExportResponse
@@ -310,6 +314,12 @@ public extension HomeBasePatientsDataSource {
     }
     func checkWHOCode(code: String, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?) async throws -> HomeBaseWHOCodeCheckResponse {
         throw HomeBaseWHOError.unsupported
+    }
+
+    func fetchPatientDataRevision(
+        patientId: String?, credentials: HomeBasePairedCredentials, sessionCookie: String, ambulatoryId: String?
+    ) async throws -> String? {
+        nil
     }
 
     func fetchPatients(

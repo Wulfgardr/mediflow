@@ -202,3 +202,17 @@ nel perimetro implementation-only della contract-policy; `EntryCreateRequest`
 descrive invece il writer paired-network, che non cambia in questa correzione.
 L'incompatibilità per i vecchi client che inviano testo in chiaro ripristina il
 confine di cifratura richiesto dal modello dati. Non introduce un nuovo formato.
+
+## WUL-948 · Conferma e revoca dei dispositivi sul computer che ospita l’archivio
+
+19 dicembre 2026 · Contratto 4.0.0, [prova del client Web](./0199-web-session-client-proof.md).
+
+L’amministratore decide quali dispositivi possono leggere l’archivio. Un programma che conosce il token locale poteva confermare una richiesta di abbinamento o revocare un dispositivo. Dalla versione 4.0.0 della specifica, entrambi i comandi richiedono una sessione Web di amministratore sul computer che ospita l’archivio.
+
+La modifica riguarda `POST /api/v1/network/pairing-intents/{intentId}/confirm` e `DELETE /api/v1/network/pairing-clients/{clientId}`. Conserviamo i due percorsi e le risposte di successo. Il server controlla l’origine, la prova del client e la generazione dell’archivio. Il proxy risponde 403 alle richieste dalla rete. Sul computer una richiesta con il solo token, oppure con token e sessione insieme, riceve 401 e lascia invariati gli abbinamenti.
+
+### Passaggio dei client
+
+Prima di aggiornare il server, i programmi che inviano il token devono lasciare conferma e revoca all’amministratore. Per ogni nuovo abbinamento l’amministratore genera sul computer un codice monouso da inserire sul dispositivo. Gli abbinamenti già registrati rimangono validi. Il server va aggiornato insieme ai client di prova. Per le operazioni amministrative, la scheda Web usa i riferimenti di sessione e controllo insieme alla propria prova. Il client locale autenticato usa i due cookie e la prova del client locale.
+
+La transizione si conclude con l’aggiornamento del server. Mantenere in parallelo l’accesso con il token permetterebbe ancora a un programma di autorizzare un altro dispositivo. Per questo motivo la compatibilità riguarda i dispositivi già abbinati, la richiesta iniziale e l’uso del codice. Dopo l’aggiornamento un programma che riceve 401 deve interrompere l’operazione e chiedere l’intervento dell’amministratore.

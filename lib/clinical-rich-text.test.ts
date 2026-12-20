@@ -61,3 +61,10 @@ test('stripMarkdownMarks keeps the words of a Markdown entry for one-line previe
         'Prosa con enfasi e SC00.\nValutazione\nControllo.\npunto uno\ncorsivo, snake_case_name e 2*3*4',
     );
 });
+
+test('compact previews preserve comparisons and literal angle brackets in plain text', () => {
+    for (const plain of ['A < 5 e B > 8', 'A <valore> B', 'A <5 e B >8']) {
+        assert.equal(compactClinicalRichText(plain), plain);
+    }
+    assert.equal(compactClinicalRichText('<p>A &lt; 5 e B &gt; 8</p>'), 'A < 5 e B > 8');
+});

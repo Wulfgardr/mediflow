@@ -60,7 +60,32 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
         XCTAssertEqual(fetchCount, 1)
     }
 
+    func testAttachmentDetailMustMatchBothThePatientAndTheRequestedDocument() async {
+        let patient = detail(id: "p1")
+        let summary = attachmentSummary(id: "a1", name: sealedField("referto.pdf"))
+        for (patientId, documentId) in [("p2", "a1"), ("p1", "a2")] {
+            let response = attachmentDetail(id: documentId, patientId: patientId,
+                name: sealedField("altro.pdf"), data: sealedField("data:text/plain;base64,QQ=="))
+            let source = DocumentsMockDataSource(details: ["p1": patient], attachments: [summary], attachmentDetail: response)
+            let model = await makeModel(source: source)
+            await model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: patient)
+            await model.openAttachmentDetail(summary)
+            let shown = await model.selectedAttachmentDetail
+            let error = await model.errorMessage
+            XCTAssertNil(shown?.id, "Non mostrare un allegato diverso da quello richiesto")
+            XCTAssertNotNil(error, "Segnala la risposta incoerente")
+        }
+    }
+
+    func testInFlightAttachmentDetailDoesNotPublishAfterClosing() async {
+        await checkDiscardedAttachment(closing: true)
+    }
+
     func testInFlightAttachmentDetailDoesNotPublishAfterPatientChanges() async {
+        await checkDiscardedAttachment(closing: false)
+    }
+
+    private func checkDiscardedAttachment(closing: Bool) async {
         let firstPatient = detail(id: "p1")
         let secondPatient = detail(id: "p2")
         let summary = attachmentSummary(id: "a1", name: sealedField("referto.pdf"))
@@ -81,11 +106,15 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
         let startedCalls = await source.fetchAttachmentCount
         XCTAssertEqual(startedCalls, 1)
 
-        await model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: secondPatient)
+        if closing {
+            await model.dismissAttachmentDetail()
+        } else {
+            await model.configurePairedOnlineForTests(masterKey: masterKey, selectedPatient: secondPatient)
+        }
         await loading.value
 
         let detail = await model.selectedAttachmentDetail
-        XCTAssertNil(detail)
+        XCTAssertNil(detail?.id, "La richiesta conclusa in ritardo non deve riaprire il documento")
     }
 
     func testUploadAttachmentSealsPayloadAndExcludesServerControlledFields() async throws {
@@ -524,9 +553,9 @@ final class PairedPatientsWorkspaceModelDocumentsTests: XCTestCase {
         )
     }
 
-    private func attachmentDetail(id: String, name: String, data: String) -> HomeBaseAttachmentDetail {
+    private func attachmentDetail(id: String, patientId: String = "p1", name: String, data: String) -> HomeBaseAttachmentDetail {
         HomeBaseAttachmentDetail(
-            id: id, patientId: "p1", name: name, type: "application/pdf", size: 1024, path: sealedField("uploads/\(id)"),
+            id: id, patientId: patientId, name: name, type: "application/pdf", size: 1024, path: sealedField("uploads/\(id)"),
             summarySnapshot: nil, parseEvidenceArtifactSnapshot: nil, ocrQueueState: nil, ocrQueueReason: nil,
             ocrQueueUpdatedAt: nil, ocrReplayArtifactSnapshot: nil, createdAt: Date(timeIntervalSince1970: 1_750_000_000),
             data: data

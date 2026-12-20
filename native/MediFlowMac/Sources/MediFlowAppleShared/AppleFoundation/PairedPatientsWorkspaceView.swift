@@ -404,7 +404,9 @@ struct PairedPatientsWorkspaceView: View {
         .onChange(of: scenePhase) { newValue in
             guard newValue == .active else { return }
             model.refreshOfflineCacheIfNeeded()
+            #if os(macOS)
             Task { await model.checkNetworkRevisionOnForeground() }
+            #endif
         }
     }
 
@@ -779,6 +781,7 @@ struct PairedPatientsWorkspaceView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .refreshable { await refreshPatientDataIfPossible() }
             .background(PlatformColors.groupedBackground)
             .navigationTitle("Diario clinico")
             .patientBar()
@@ -822,6 +825,7 @@ struct PairedPatientsWorkspaceView: View {
                 .safeAreaPadding(.bottom, 16)
             }
         }
+        .refreshable { await refreshPatientDataIfPossible() }
         .background(PlatformColors.chartCardSurface)
         .inkWorkspaceTitle("Pazienti")
         .toolbar { mobileWorklistToolbar(isRegional: previewsPatient) }
@@ -1010,6 +1014,7 @@ struct PairedPatientsWorkspaceView: View {
                 }
                 .coordinateSpace(name: "patient-chart-scroll")
                 .accessibilityIdentifier("patient-chart-scroll-view")
+                .refreshable { await refreshPatientDataIfPossible() }
                 .onPreferenceChange(PatientChartHeaderHiddenKey.self) { patientChartHeaderHidden = $0 }
                 .onChange(of: chartScrollMemory.resetGeneration) { _ in
                     scroll.scrollTo("mobile-patient-chart-top", anchor: .top)
@@ -1109,6 +1114,11 @@ struct PairedPatientsWorkspaceView: View {
 
     private var mobileSectionNavigation: some View {
         MobilePatientSectionNavigation(selection: mobilePatientSectionSelection, showsMeasuresFirst: $showsMeasuresFirst)
+    }
+
+    private func refreshPatientDataIfPossible() async {
+        guard model.canRequestPatientDataRefresh else { return }
+        await model.refreshPatientData()
     }
 
     @ViewBuilder

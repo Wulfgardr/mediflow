@@ -194,28 +194,52 @@ test('clear identity from the registry or neural preparation cannot be substitut
     } finally { await job.close(); }
 });
 
-test('a provider field accepts its facility and rejects a patient or a date', async () => {
+test('a provider accepts its facility but rejects other roles and nonconsecutive people', async () => {
     const { job, read } = await prepared();
     try {
         const date = token(read.payload, 'ecografia prescritta il ', 'GG');
         const facility = token(read.payload, 'presso ', 'ORG');
         const patient = token(read.payload, '', 'PAZ');
+        const relative = token(read.payload, 'dalla figlia ', 'PER');
+        const doctor = token(read.payload, 'con ', 'PER');
         assert.doesNotThrow(() => read.parseOutput(output(date, 'Sintesi', { provider: facility })));
         for (const swapped of [patient, date]) assert.throws(() => read.parseOutput(output(date, 'Sintesi', { provider: swapped })));
+        assert.throws(() => read.parseOutput(output(date, 'Sintesi', { provider: `${relative} e ${doctor}` })), /ordinary_preparation_invalid/u);
+    } finally { await job.close(); }
+});
+
+test('Smart Import cannot assemble a provider from the last token of one field and the first of another', async () => {
+    const value = projection('Medico Ugo Lenti.');
+    const sources = [{ ...value.sources[0], label: '📄\n\u241e\nReferente Bea Riva', date: null }];
+    const task = createSmartImportOrdinaryTaskProfile({ projection: { ...value, sources }, generatedAt: value.capturedAt });
+    const job = createOrdinaryPreparation(task, configuration);
+    try {
+        const read = readPreparedOrdinaryProfile(await job.ready);
+        const pair = `${token(read.payload, 'Referente ', 'PER')} e ${token(read.payload, 'Medico ', 'PER')}`;
+        assert.equal(summaryOf(read.parseOutput(output('marzo', pair))), 'Bea Riva e Ugo Lenti');
+        assert.throws(() => read.parseOutput(output('marzo', 'Sintesi', { provider: pair })), /ordinary_preparation_invalid/u);
     } finally { await job.close(); }
 });
 
 test('Smart Import restores both provider roles and accepts only one date and one request reference', async () => {
     const reference = 'RIF-DEMO-X';
-    const job = createOrdinaryPreparation(profile(`${SENTINEL} Riferimento ${reference}.`), configuration, undefined,
-        { ...known, identifiers: [reference] });
+    const source = `${SENTINEL} Team Bea Riva e Ugo Lenti. Date 02/03/2026 e 02/03/2026. Riferimento ${reference} e ${reference}.`;
+    const job = createOrdinaryPreparation(profile(source), configuration, undefined, { ...known, identifiers: [reference] });
     try {
         const read = readPreparedOrdinaryProfile(await job.ready);
         const facility = token(read.payload, 'presso ', 'ORG');
         const doctor = token(read.payload, 'con ', 'PER');
         const date = token(read.payload, 'ecografia prescritta il ', 'GG');
         const id = token(read.payload, 'Riferimento ', 'ID');
+        const colleague = token(read.payload, 'Team ', 'PER');
+        assert.ok(read.payload.includes(`${date} e ${date}`) && read.payload.includes(`${id} e ${id}`));
         const fields = { provider: `${facility} con ${doctor}`, requestReference: id };
+        const team = read.parseOutput(output(date, 'Sintesi', { provider: `${colleague} e ${doctor}` }));
+        assert.ok('servicePrescriptions' in team);
+        assert.equal(team.servicePrescriptions[0]?.provider, 'Bea Riva e Ugo Lenti');
+        for (const provider of [`${doctor} e ${colleague}`, `${doctor} e ${doctor}`]) {
+            assert.throws(() => read.parseOutput(output(date, 'Sintesi', { provider })), /ordinary_preparation_invalid/u);
+        }
         const result = read.parseOutput(output(date, 'Sintesi', fields));
         assert.ok('servicePrescriptions' in result);
         const [service] = result.servicePrescriptions;

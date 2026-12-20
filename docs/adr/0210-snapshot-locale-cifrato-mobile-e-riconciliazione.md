@@ -26,6 +26,18 @@ La decisione produce un piano. Per una modifica il piano indica la versione corr
 
 Un `409 VERSION_CONFLICT` definitivo riapre il confronto secondo `APIVersionConflict` e `VersionConflictPresentation`. Se la risposta si perde, l’iPhone conserva il comando esatto e verifica la ricevuta prima di un altro invio o di uno scarto. Soltanto una conferma positiva chiude la bozza come applicata. «Tieni la versione del Mac» e «Scarta la bozza» richiedono una scelta esplicita e conservano il testo originale nello storico locale fino alla revoca. Finché un’altra bozza dello stesso paziente è aperta, la sua base resta disponibile.
 
+## Verifica delle modifiche con il Mac collegato
+
+19 dicembre 2026 · WUL-1001, [contratto OpenAPI](../openapi/mediflow-v1.yaml).
+
+Quando il medico riapre l’app, la versione anagrafica da sola non dice se sul Mac è cambiata una terapia. Per evitare di scaricare ogni volta tutta la scheda, l’app può chiedere `GET /api/v1/network/patients?view=revision`. Senza il parametro `view` il Mac continua a restituire l’elenco dei pazienti.
+
+La risposta contiene solo `dataRevision`, un’impronta dell’elenco nell’ambulatorio attivo. Con `patientId` l’impronta comprende anche le raccolte che il dispositivo può leggere per quel paziente, se attivo e visibile. Un paziente assente, eliminato o fuori dall’ambulatorio non contribuisce con le sue raccolte. Il Mac richiede sia l’abbinamento sia la sessione dell’operatore. La risposta vieta la memorizzazione in cache.
+
+L’app confronta le impronte a parità di collegamento, sessione, ambulatorio e selezione. Al cambio di contesto scarta le risposte ancora in viaggio. Una bozza aperta rinvia l’aggiornamento. Se la scheda viene ricaricata, occorre generare di nuovo il PDF e l’esportazione FHIR. Se una versione precedente del server restituisce l’elenco anche per `view=revision`, l’app riconosce la risposta e rilegge i dati al rientro.
+
+L’impronta serve per decidere se rileggere i dati. Per registrare una bozza rimangono necessari il confronto e le verifiche di versione descritti sopra.
+
 ## Consegna in tre PR
 
 1. **Dominio e vault.** `MediFlowCore` contiene i tipi della copia multi-paziente, il calcolo incrementale, l’outbox e le decisioni pure. `MediFlowAppleShared` protegge il vault sul dispositivo. Questa PR si può ritirare senza migrazioni dell’archivio del Mac.

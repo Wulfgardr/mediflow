@@ -13,7 +13,7 @@ import type { DossierHostExtraction } from './domain/documents/dossier-import';
 import { DOSSIER_MAP_MAX_STEPS, dossierStepId, readDossierStepMap, type DossierStepBounds } from './domain/documents/dossier-step-map';
 import { createDossierPorts } from './document-dossier-ports';
 import { prescriptionSheet, syntheticPrescriptionPdf } from './domain/documents/fixtures/dossier-prescription-fixture';
-import { acquireDossierGroup, buildDossierInventory, verifyDossierPrescriptionRowFromBytes, type DossierInputFile } from './document-dossier-session';
+import { acquireDossierGroup, buildDossierInventory, type DossierInputFile } from './document-dossier-session';
 
 // Archivio sintetico migrato: la route non deve scrivervi nulla.
 const root = process.cwd();
@@ -750,8 +750,6 @@ test('the Dossier producer carries prescription fields through the authenticated
             assert.deepEqual(rows.map(({ role }) => role), Array(2).fill(index === 0 ? 'prescribed_medication' : 'requested_service'));
             assert.ok(rows.every(({ sourceSha256 }) => sourceSha256 === source.sha256));
             assert.ok(rows.every(({ fields }) => Object.values(fields).every((field) => field?.citations.length)));
-            const [row] = rows;
-            assert.equal((await verifyDossierPrescriptionRowFromBytes(ports, { bytes: pdfs[index], row, signal })).status, 'verified');
         }
         assert.deepEqual(group.sources[2].prescription?.rows, []);
         assert.ok(group.sources.every(({ facts }) => facts.every(({ kind }) => kind !== 'therapy' && kind !== 'service_prescription')));

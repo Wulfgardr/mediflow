@@ -149,7 +149,7 @@ Ho separato l’accesso della UI web da quello dei client nativi e dei
 dispositivi abbinati all’host. MediFlow espone tre superfici API:
 
 - `/api/*` (web UI): le operazioni riservate richiedono una sessione attiva e la prova della scheda o del client locale autenticato.
-- `/api/v1/*` (client native): protetta da token, versionata
+- Le API versionate `/api/v1/*` usano credenziali distinte per il client locale, i dispositivi abbinati e le operazioni riservate all’amministratore.
 - `/api/v1/network/*` (home-base opt-in): richiede un dispositivo abbinato, o paired, e parte dalla sola lettura. Le scritture sono limitate a profilo/status paziente, diario, terapie, checkup e osservazioni. La protezione richiede credenziale del dispositivo e sessione dell’operatore
 
 Regole minime:
@@ -178,8 +178,8 @@ non un accesso remoto generale. Restano valide le seguenti condizioni:
 - disattivare la modalità non revoca i pairing salvati: ogni token paired
   diventa inerte e le route del data plane rispondono
   `403 NETWORK_MODE_DISABLED` finché la modalità non viene riattivata
-- `POST /api/v1/network/pairing-intents` è il percorso di avvio privo di PHI del dispositivo
-  paired
+- Il dispositivo può usare il codice monouso dell’amministratore con `POST /api/v1/network/pairing-offers/redeem` sulla rete HTTPS.
+- La richiesta iniziale su `POST /api/v1/network/pairing-intents` resta locale. Per confermare una richiesta o scollegare un dispositivo occorre una sessione Web di amministratore sul computer che ospita l’archivio. Il server verifica la prova del client, l’origine e la generazione dell’archivio. Rifiuta il token locale anche se accompagna una sessione valida.
 - il primo data plane remoto (`/api/v1/network/patients*`) richiede sempre
   device paired + sessione operatore
 - create, profilo, delete e restore del paziente rivalidano device, modalità,
