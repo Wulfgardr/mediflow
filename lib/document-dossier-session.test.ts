@@ -2375,7 +2375,7 @@ test('la riapertura richiede la ricevuta incerta della stessa prenotazione e del
     assert.equal(canReopenDossierFact({ ...record, applied: [{ ...receipt, outcome: 'failed' }] }, fact), false);
     assert.equal(canReopenDossierFact(record, { ...fact, negated: !fact.negated }), false);
     for (const change of [{ at: '2026-11-03T11:00:00.000Z' }, { recordId: randomUUID() }]) {
-        const changed = { ...record, pendingWrites: [{ ...claim, ...change }] };
+        const changed: DossierRecord = { ...record, pendingWrites: [{ ...claim, ...change }] };
         assert.equal(canReopenDossierFact(changed, fact), false);
         x.item.meta.parseEvidenceArtifactSnapshot = JSON.stringify({ ...JSON.parse(x.item.meta.parseEvidenceArtifactSnapshot!), dossier: changed });
         await assert.rejects(x.review('pending'), DossierWriteInFlight);
