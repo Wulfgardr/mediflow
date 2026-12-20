@@ -2341,8 +2341,12 @@ test('una ripresa senza autorizzazione conserva la prenotazione della scrittura 
     const target = { patientId: 'pa', attachmentId, ...live };
     ports.createRecord = async () => { throw new DossierWriteRejected(null); };
     const first = await applyDossierDocument(ports, { ...target, expected: document.attachment.currentness! });
-    assert.equal(first.outcomes[0].outcome, 'uncertain');
-    const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
+    assert.equal(first.outcomes[0]?.outcome, 'uncertain');
+    const read = async () => {
+        const saved = (await loadPatientDossier(ports, 'pa', live.signal))?.documents[0];
+        assert.ok(saved);
+        return saved;
+    };
     const before = await read();
     assert.equal(before.record.pendingWrites?.length, 1);
     const getPatient = ports.getPatient;
