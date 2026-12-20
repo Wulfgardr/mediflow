@@ -15,11 +15,10 @@ import styles from './devices-section.module.css';
 
 export function SettingsDevicesSection() {
     const {
-        pairings, setPairings, networkOverview, confirmedNetworkMode,
-        isNetworkLoading, isNetworkSaving, networkError, isNetworkUnverified, updateNetworkMode,
+        pairings, setPairings, retryPairings, networkOverview, currentNetworkMode,
+        isNetworkSaving, networkError, retryNetworkRead, updateNetworkMode,
     } = useNetworkDevices();
 
-    const currentNetworkMode = networkOverview?.session.operatingMode ?? confirmedNetworkMode;
     const isHomeBase = currentNetworkMode === 'network-home-base';
     const connectionDetail = !currentNetworkMode
         ? 'Lo stato del collegamento non è stato letto.'
@@ -37,9 +36,9 @@ export function SettingsDevicesSection() {
                 <div className={styles.stack}>
                     <div data-testid="settings-network-mode-value" aria-live="polite">
                         {currentNetworkMode ? <p className={styles.status}><strong>{isHomeBase ? 'Collegamento attivo' : 'Collegamento spento'}</strong>: {isHomeBase ? 'iPhone e iPad abbinati possono collegarsi a questo Mac.' : 'resta tutto su questo Mac.'}</p>
-                            : <ViewState state={isNetworkUnverified || networkError ? 'unavailable' : 'loading'}
-                                title={isNetworkUnverified || networkError ? READ_FAILED : READ_PENDING}
-                                detail={networkError ?? undefined} />}
+                            : networkError ? <ViewState state="unavailable" title={READ_FAILED} detail={networkError}
+                                {...(!isNetworkSaving && { action: { label: 'Riprova', onClick: retryNetworkRead } })} />
+                            : <ViewState state="loading" title={READ_PENDING} />}
                     </div>
                     <Disclosure title="Dettagli della connessione">
                         <p>{connectionDetail}</p>
@@ -49,10 +48,10 @@ export function SettingsDevicesSection() {
                 </div>
                 <div className={styles.actions}>
                     <button {...tooltipProps("Modifica l’accesso alla rete")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS}
-                        data-testid="settings-network-mode-action" disabled={isNetworkLoading || isNetworkSaving || !currentNetworkMode}
+                        data-testid="settings-network-mode-action" disabled={isNetworkSaving || !currentNetworkMode}
                         onClick={() => void updateNetworkMode()}>
                         {isNetworkSaving ? 'Aggiornamento' : !currentNetworkMode
-                            ? isNetworkLoading ? READ_PENDING : READ_FAILED
+                            ? networkError ? READ_FAILED : READ_PENDING
                             : isHomeBase ? 'Spegni il collegamento' : 'Attiva il collegamento'}
                     </button>
                     <SettingsSectionLink href="/settings/diagnostica" className="mf-button-text">
@@ -61,8 +60,11 @@ export function SettingsDevicesSection() {
                 </div>
             </div>
             {pairings ? <div className={styles.devices}>
-                <DevicePairingPanel networkEnabled={isHomeBase} clients={pairings.clients}
-                    onClientsChange={clients => setPairings({ clients })} />
+                {pairings === 'unavailable'
+                    ? <ViewState state="unavailable" title="Elenco dei dispositivi non disponibile."
+                        action={{ label: 'Riprova', onClick: retryPairings }} />
+                    : pairings === 'loading' ? <ViewState state="loading" title="Lettura dei dispositivi…" />
+                    : <DevicePairingPanel networkEnabled={isHomeBase} clients={pairings.clients} onPairingsChange={setPairings} />}
             </div> : null}
         </section>
     );
