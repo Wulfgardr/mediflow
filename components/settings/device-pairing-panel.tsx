@@ -27,7 +27,7 @@ export async function readDevicePairingList(): Promise<DevicePairingList | null>
     const response = await fetch(route, { cache: 'no-store' });
     if ([401, 403].includes(response.status)) return null;
     const list: DevicePairingList | null = response.ok ? await response.json() : null;
-    if (!Array.isArray(list?.clients)) throw new Error('Pairing list unavailable');
+    if (!Array.isArray(list?.clients)) throw new Error('Elenco dei dispositivi non disponibile.');
     return list;
 }
 
