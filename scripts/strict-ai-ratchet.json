@@ -863,10 +863,7 @@
   },
   "components/settings/device-pairing-panel.tsx": {
     "catch-discards-error": 3,
-    "type-assertion": 3
-  },
-  "components/settings/devices-section.tsx": {
-    "exact-optional-property-types": 1
+    "type-assertion": 2
   },
   "components/settings/drug-catalog-import-panel.tsx": {
     "exact-optional-property-types": 2,
@@ -3826,7 +3823,7 @@
   },
   "lib/hooks/effects/use-network-devices.ts": {
     "catch-discards-error": 3,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/hooks/use-ai-settings-controller.ts": {
     "catch-discards-error": 1,
