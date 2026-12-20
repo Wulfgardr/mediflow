@@ -6,7 +6,10 @@ import { collectDossierTaxCodes, evaluateDossierGroupIdentity, type DossierHostE
 import { dossierPagedMap, dossierStepId, type DossierStepPage } from './dossier-step-map';
 
 const digest = '2'.repeat(64);
-const [first, second, relative, physician] = [541, 542, 543, 544].map(syntheticTaxCode);
+const first = syntheticTaxCode(541);
+const second = syntheticTaxCode(542);
+const relative = syntheticTaxCode(543);
+const physician = syntheticTaxCode(544);
 const source = (markdown: string, pages?: DossierStepPage[]): DossierHostExtraction => ({
     status: 'extracted', markdown, ocr: null, ...(pages ? { stepMap: dossierPagedMap(digest, pages) } : {}),
 });
@@ -74,9 +77,10 @@ test('scan, resource limit and incomplete visual map leave the identity to the p
 });
 
 test('SSN page layout preserves both barcode delimiters and separates the prescriber from the patient', () => {
+    const address = `INDIRIZZO: VIA DI PROVA 1 CAP: 00000 PROV: XX *${first}*`;
     const rows = ['SERVIZIO SANITARIO NAZIONALE', 'REGIONE DI PROVA',
         "COGNOME E NOME/ INIZIALI DELL'ASSISTITO: PERSONA SINTETICA",
-        `INDIRIZZO: VIA DI PROVA 1 CAP: 00000 PROV: XX *${first}*`,
+        address,
         `DATA: 01/01/2026 CODICE FISCALE DEL MEDICO: ${physician}`];
     const layout = (n: number, lines: string[]) => page(n, lines.map((line, i) => [line, 0.1, 0.1 + i * 0.08]));
     const mapped = (lines: string[], split = false) => source(lines.join(' '), split
@@ -91,7 +95,7 @@ test('SSN page layout preserves both barcode delimiters and separates the prescr
     assert.equal(match(mapped(rows)).status, 'matched');
     assert.equal(match(mapped(rows), 'b').blocking, true);
     for (const other of [mapped(rows, true), mapped(rows.map(line => line.replace(/\*$/u, ''))),
-        mapped(rows.slice(1)), mapped([...rows, rows[3]])]) {
+        mapped(rows.slice(1)), mapped([...rows, address])]) {
         assert.notEqual(match(other).status, 'matched');
     }
 });
