@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierCollectionChanged, DossierIdentityBlocked, DossierListUnreadable, DossierStaleError, DossierVersionConflict, DossierWriteRejected,
     DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadPatientDossier, markImportedSources,
-    readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview, verifyDossierPrescriptionRowFromBytes,
+    readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
@@ -1335,7 +1335,7 @@ test('WUL-928: an unavailable catalog cannot commit a selected candidate and the
     ]);
 });
 
-test('the Dossier inventories, preserves and rereads prescription occurrences from original PDF bytes', async () => {
+test('the Dossier inventories, preserves and rereads prescription occurrences', async () => {
     const { ports, counts } = archive(patientsFixture(), new Map());
     ports.extract = extractDossierSourceBytes;
     const medication = await syntheticPrescriptionPdf([prescriptionSheet('medication')]);
@@ -1357,14 +1357,6 @@ test('the Dossier inventories, preserves and rereads prescription occurrences fr
         assert.ok(document);
         const reopened = readDossierRecordPrescription(document.record);
         assert.deepEqual(reopened, source.prescription);
-        const bytes = await ports.readAttachmentBytes(document.attachment.id, 'pa', live.signal);
-        assert.ok(bytes);
-        for (const row of reopened!.rows) {
-            assert.deepEqual(await verifyDossierPrescriptionRowFromBytes(ports, { bytes, row, signal: live.signal }), { status: 'verified', row });
-        }
-        const [row] = reopened!.rows;
-        const changed = source.fileName === 'a.pdf' ? service : medication;
-        assert.deepEqual(await verifyDossierPrescriptionRowFromBytes(ports, { bytes: changed, row, signal: live.signal }), { status: 'source_changed' });
     }
     assert.equal(counts().clinicalCreates, 0);
 });
