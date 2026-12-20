@@ -5,8 +5,8 @@ import {
     acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, entryFactRef, loadPatientDossier,
     type DossierAttachmentMeta, type DossierPorts,
 } from '../../document-dossier-session';
-import { dossierFactRef } from './dossier-import';
-import { DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedFactInput } from './dossier-prepared';
+import { dossierFactRef, splitDossierUnits } from './dossier-import';
+import { dossierFieldRecheck, dossierServiceItemCategory, preparedTokens, verifyPreparedFields, DOSSIER_PREPARED_SCHEMA, parsePreparedExtraction, type PreparedFactInput } from './dossier-prepared';
 
 const patient = { id: 'pa', firstName: 'Xdemo', lastName: 'Zcase', taxCode: 'CF_TEST_00000007', version: 1, diagnoses: [], exemptions: [] };
 const live = { patientId: patient.id, signal: new AbortController().signal, isCurrent: () => true };
@@ -49,7 +49,7 @@ async function prepare(phrase: string, item: PreparedFactInput) {
     const [group] = await buildDossierInventory(ports, [file], { ...live, prepared: parsed.value });
     const target = group?.sources[0]?.facts.find(f => f.kind === item.kind && f.origin === 'prepared');
     assert.ok(group && target?.evidence);
-    return { group, target, ports, records };
+    return { group, target, ports, records, markdown };
 }
 
 const denial = 'Non è riconosciuta indennità di accompagnamento';
@@ -125,3 +125,34 @@ for (const [phrase, item, valid] of cases) {
         });
     }
 }
+
+test('La rilettura rifiuta un’anamnesi salvata con testo diverso dalla citazione', async () => {
+    const quote = 'Tosse secca persistente da tre giorni';
+    const { target, markdown } = await prepare(quote, { kind: 'anamnesis', quote, values: { text: quote } });
+    const units = splitDossierUnits(markdown, null).units;
+    const check = dossierFieldRecheck(new Set<string>());
+    assert.equal(check(target, markdown, units, '2026-11-03').values.preparedCheck, 'verified');
+    const changed = { ...target, values: { ...target.values, text: 'Il paziente riferisce dolore toracico' } };
+    assert.equal(check(changed, markdown, units, '2026-11-03').values.preparedCheck, 'value_missing');
+});
+
+test('Una diagnosi su due righe richiede una colonna allineata', () => {
+    const check = (prefix: string) => {
+        const body = 'A    Diabete\n' + prefix + 'mellito';
+        const tokens = preparedTokens(body.slice(5)).map(token => token.text);
+        return verifyPreparedFields('diagnosis', { description: 'Diabete mellito' }, tokens, { body, start: 5, end: body.length }).check;
+    };
+    assert.equal(check('B    '), 'ok');
+    assert.equal(check('Voce:'), 'value_missing');
+});
+
+test('Una dose sulla riga successiva separata da ritorno carrello non appartiene al farmaco', () => {
+    const check = (body: string) => verifyPreparedFields('therapy', { drugName: 'Ramipril', dosage: '5 mg' },
+        preparedTokens(body).map(token => token.text), { body, start: 0, end: body.length }).check;
+    assert.equal(check('Ramipril 5 mg'), 'ok');
+    assert.equal(check('Ramipril\r5 mg'), 'value_missing');
+});
+
+test('Un ECG di screening resta una procedura', () => {
+    assert.equal(dossierServiceItemCategory('ECG di screening'), 'procedure');
+});
