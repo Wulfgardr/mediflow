@@ -26,6 +26,7 @@ function banco() {
     const source: Fonti = {
         actor: 'synthetic', key: new Uint8Array(32), revision: 'slot-a', archive_generation: 'g1',
         context: async () => ({ ...scope }), patients: async () => rows, patient: async id => rows.find(p => p.id === id),
+        entries: async () => [],
         summary: async () => ({ care_flags: { adi: true }, allergies: [] }),
         documents: async () => ({ excluded: 1, rows: ['2025-12-31', '2026-01-01', '2026-01-31', '2026-02-01'].map((date, i) =>
             ({ date, id: String(i), sha256: String(i).repeat(64), kind: 'pdf', revision: 1 })) }),
@@ -104,6 +105,51 @@ test('cambio slot, periodo inclusivo, lista chiusa e nessuna modifica delle sche
     assert.deepEqual(rows, before);
 });
 
+test('visits vincola periodo, sede e generazione al riferimento risolto', async () => {
+    const { rows, resolve, run, scope, source } = banco();
+    const caps = await run({ op: 'capabilities' });
+    assert.ok('capabilities' in caps && caps.capabilities.includes('visits'));
+    assert.ok(rows[0]);
+    const found = await resolve(rows[0]);
+    assert.ok('subject_ref' in found);
+    const request = { op: 'visits', subject_ref: found.subject_ref, dal: '2028-03-01', al: '2028-03-31' };
+    assert.partialDeepStrictEqual(await run(request), { visits: [], period_applied: true, coverage: ['visits'] });
+    for (const al of ['2028-02-29', '2028-04-01', '2028-03-32']) assert.throws(() => run({ ...request, al }));
+    assert.throws(() => run({ ...request, fields: ['content'] }));
+    for (const field of ['site_id', 'archive_generation'] as const) {
+        const previous = scope[field];
+        scope[field] = 'other';
+        source.archive_generation = scope.archive_generation;
+        assert.deepEqual(await run(request), { schema, ...scope, status: 'not_found' });
+        scope[field] = previous;
+        source.archive_generation = scope.archive_generation;
+    }
+    source.entries = async () => { scope.site_id = 'other'; return []; };
+    assert.deepEqual(await run(request), { schema, status: 'site_changed' });
+});
+
+test('visits non trasforma una provenienza incerta o una bozza in un accesso', async () => {
+    const { rows, resolve, run, source } = banco();
+    assert.ok(rows[0]);
+    const found = await resolve(rows[0]);
+    assert.ok('subject_ref' in found);
+    const input = { op: 'visits', subject_ref: found.subject_ref, dal: '2028-01-03', al: '2028-01-03' };
+    const date = new Date('2028-01-02T23:30:00Z');
+    const entry = { id: 'synthetic', type: 'visit' as const, patientId: rows[0].id, date, createdAt: date, updatedAt: date,
+        title: 'synthetic', content: 'synthetic' };
+    const hospital = { ...entry, setting: 'hospital' as const };
+    source.entries = async () => Array.from({ length: 12 }, (_, i) => ({ ...hospital, id: String(i) }));
+    const result = await run(input);
+    assert.ok('visits' in result);
+    assert.deepEqual(result.visits, Array.from({ length: 12 }, () => ({ day: input.dal, setting: 'hospital', origin: 'clinician' })));
+    for (const metadata of [undefined, { provenance: { visitId: 'invalid' } }, { status: 'draft' }, { assessment: { mode: 'remoto' } }]) {
+        source.entries = async () => [hospital, metadata ? { ...hospital, metadata } : entry];
+        assert.deepEqual(await run(input), { schema, status: 'unavailable' });
+    }
+    source.entries = async () => [{ ...hospital, metadata: { source: '[LOCKED DATA]' } }];
+    assert.deepEqual(await run(input), { schema, status: 'locked' });
+});
+
 test('una decisione scartata non chiude la seconda attesa e non equivale allo scarto della visita', () => {
     const items: EsitoVisita['items'] = [
         { item_id: '1', kind: 'checkup', decision: 'applied', commitment_ref: 'a', corrected: false, decided_at: null },
@@ -132,6 +178,8 @@ test('il comando autenticato legge con GET e scrive solo login, audit e logout',
     assert.ok(patient);
     const visitId = crypto.randomUUID(), mandateRef = crypto.randomUUID(), agentRef = crypto.randomUUID();
     db.setKey(master);
+    const deposit = await db.sealLocalDraft({ sourceLabel: 'Cassetta della visita', provenance: { visitId, quote: 'synthetic-private' } });
+    const dossier = await db.sealLocalDraft({ dossier: { factRef: 'synthetic-private', kind: 'assessment' } });
     const keys = await generateMandateKeys().finally(() => db.setKey(null));
     const seal = (itemId: string, kind: 'note' | 'anchor', data: object) =>
         sealAgentItem(keys.publicKey, { mandateRef, visitId, itemId, kind }, new TextEncoder().encode(JSON.stringify(data)));
@@ -150,6 +198,19 @@ test('il comando autenticato legge con GET e scrive solo login, audit e logout',
             source: { sha256: 'a'.repeat(64), byteLength: 4, kind: 'pdf' }, documentDate: { value, source: 'text' },
             preservation: { state: 'verified', verifiedSourceRef: 'ref' }, extraction: {}, residualReview: {}, applied: [], facts: [], identity: {} } }),
     }));
+    const entries = [
+        ...Array.from({ length: 11 }, () => ({ date: '2028-03-27T22:00:00Z' })),
+        { date: '2028-03-25T22:59:59Z' },
+        { date: '2028-03-25T23:00:00Z', setting: 'home' },
+        { date: '2028-03-26T10:00:00Z', metadata: deposit },
+        { date: '2028-03-26T10:00:00Z', deletedAt: '2028-03-26T15:00:00Z' },
+        { date: '2028-03-26T10:00:00Z', type: 'note' },
+        { date: '2028-03-26T10:00:00Z', patientId: 'other' },
+        { date: '2028-03-26T22:00:00Z', metadata: dossier },
+        { date: '2028-03-27T12:00:00Z', metadata: JSON.stringify({ assessment: { mode: 'per_atti' } }) },
+        { date: '2028-03-27T21:59:59Z', setting: 'ambulatory' },
+    ].map((row, i) => ({ id: 'entry-' + i, patientId: patient.id, type: 'visit', title: 'synthetic-private', content: 'synthetic-private',
+        recordedBy: 'synthetic-private', attachments: ['synthetic-private'], ...row }));
     const server = createServer((req, res) => {
         const url = new URL(req.url ?? '', 'http://127.0.0.1').pathname;
         if (req.method !== 'GET') writes.push(url);
@@ -159,7 +220,7 @@ test('il comando autenticato legge con GET e scrive solo login, audit e logout',
             '/api/system/revision': { revision: 'synthetic' },
             '/api/patients/create-context': { version: 1, ambulatoryId: 's', nonce: 'n', expiresAt: Date.now() + 30000 },
             '/api/patients': [patient], ['/api/patients/' + patient.id]: patient,
-            '/api/attachments': attachments, '/api/agent-mandates/incoming': cassette,
+            '/api/entries': entries, '/api/attachments': attachments, '/api/agent-mandates/incoming': cassette,
             '/api/system/audit': req.url?.includes('agent.visit.decided') ? [{ subjectRef: visitId, requestId: 'item:decided',
                 mandateRef, proposerRef: agentRef, sourceSurface: 'agent', occurredAt: new Date().toISOString() }] : [],
             '/api/auth/logout': {},
@@ -186,6 +247,18 @@ test('il comando autenticato legge con GET e scrive solo login, audit e logout',
         };
         const found = await run({ op: 'resolve', identity: { nome: patient.firstName, cognome: patient.lastName, nascita: '1980-01-01', identifier_type: 'cf', identifier: patient.taxCode } });
         assert.ok(found && typeof found === 'object' && 'subject_ref' in found);
+        const visits = await run({ op: 'visits', subject_ref: found.subject_ref, dal: '2028-03-26', al: '2028-03-27' });
+        assert.ok(visits && typeof visits === 'object' && 'as_of' in visits && typeof visits.as_of === 'string');
+        assert.equal(new Date(visits.as_of).toISOString(), visits.as_of);
+        assert.deepEqual(visits, { schema, site_id: 's', archive_generation: archiveGeneration, subject_ref: found.subject_ref,
+            identifier_type: 'cf', certainty: 'verified_identifier', source_revision: 'synthetic', coverage: ['visits'],
+            as_of: visits.as_of, period_applied: true, visits: [
+                { day: '2028-03-26', setting: 'home', origin: 'clinician' },
+                { day: '2028-03-26', setting: null, origin: 'agent' },
+                { day: '2028-03-27', setting: null, origin: 'document' },
+                { day: '2028-03-27', setting: null, origin: 'document' },
+                { day: '2028-03-27', setting: 'ambulatory', origin: 'clinician' },
+            ] });
         const result = await run({ op: 'summary', subject_ref: found.subject_ref, fields: ['care_flags'] });
         assert.partialDeepStrictEqual(result, { summary: { care_flags: { adi: null } } });
         const docs = await run({ op: 'documents', subject_ref: found.subject_ref, dal: '2026-01-01', al: '2026-01-31' });
@@ -198,7 +271,7 @@ test('il comando autenticato legge con GET e scrive solo login, audit e logout',
         ] });
         assert.doesNotMatch(JSON.stringify(outcome), /synthetic-private/u);
         const allowed = ['/api/auth/login', '/api/system/audit', '/api/auth/logout'];
-        assert.deepEqual(writes, [...allowed, ...allowed, ...allowed, ...allowed]);
+        assert.deepEqual(writes, Array(5).fill(allowed).flat());
     } finally {
         server.close();
         rmSync(dir, { recursive: true, force: true });

@@ -10,8 +10,13 @@ Comandi
                              {"schema":"mediflow-operatore-raccordo/1","op":"capabilities"}
                              resolve richiede identity con nome, cognome, nascita YYYY-MM-DD, identifier_type
                              (cf, stp, eni, passport, other, none) e identifier salvo none.
-                             Usa subject_ref per summary con fields, documents con dal e al inclusi,
-                             outcome con visit_id. Per vincolare la lettura indica expected_site_id e
+                             Usa subject_ref per summary con fields, outcome con visit_id e
+                             documents o visits con dal e al inclusi (YYYY-MM-DD).
+                             visits copre da 1 a 31 giorni di Roma. Restituisce i metadati comuni,
+                             as_of, source_revision, coverage ["visits"], period_applied true e visits.
+                             Ogni voce contiene solo day, setting (home, ambulatory, hospital o null)
+                             e origin (clinician, agent o document). Le valutazioni per atti sono document.
+                             Per vincolare la lettura indica expected_site_id e
                              expected_archive_generation. Campi ed esiti in ADR 0214.
   scheda                     JSON su stdin con nome, cognome, cf, nascita YYYY-MM-DD.
                              Con --credenziali-stdin usa {"segreto":"…","paziente":{…}}.

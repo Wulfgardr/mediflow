@@ -57,6 +57,7 @@ export function fontiRaccordo(dir: string, actor: string, archive_generation: st
         },
         patients: () => db.patients.query({ metadataOnly: true }).toArray(options),
         patient: id => db.patients.get(id, { signal }),
+        entries: patientId => db.entries.query({ patientId }).toArray(options),
         outcome: (p, id) => esitoVisita(p, id, actor, archive_generation, signal),
         async summary(p, fields) {
             const patientId = p.id;
