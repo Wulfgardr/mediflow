@@ -13,6 +13,8 @@ import {
     fermoPerRifiuto, leggiIngresso, validaCredenziali, leggiCredenzialiDalPortachiavi, rimuoviCredenzialiDalPortachiavi, salvaCredenzialiNelPortachiavi,
 } from './credenziali';
 
+import { protocollo, raccordo, richiestaRaccordo } from './raccordo';
+
 declare const USO: string;
 
 const CARTELLA_STATO = process.env.MEDIFLOW_OPERATORE_STATO
@@ -90,18 +92,22 @@ async function main(argv: string[]): Promise<number> {
         }
         const configurazione = comando === 'configura';
         if (!configurazione && fermo.attivo()) {
+            if (comando === 'raccordo') stampa({ schema: protocollo, status: 'locked' });
             avviso(`Operatore fermo: ${fermo.motivo()}. Ripeti «configura» con le credenziali giuste.`);
             return 3;
         }
         const daStdin = configurazione || Boolean(values['credenziali-stdin']);
         const confronto = ['recapiti', 'riconcilia', 'documenti', 'scheda'].includes(comando);
         const singolo = comando === 'dossier' && !values.lotto;
-        const dati = singolo || daStdin || confronto || comando === 'anagrafica' ? await leggiIngresso() : null;
+        const lettura = comando === 'raccordo' ? await leggiIngresso()
+            .then(dati => leggiRichiesta(richiestaRaccordo, dati, daStdin)).catch(() => null) : null;
+        if (comando === 'raccordo' && !lettura) { stampa({ schema: protocollo, status: 'invalid_request' }); return 2; }
+        const dati = !lettura && (singolo || daStdin || confronto || comando === 'anagrafica') ? await leggiIngresso() : null;
         const ingresso = comando === 'anagrafica' ? leggiRichiesta(schema, dati, daStdin) : null;
         const atteso = singolo ? leggiRichiesta(identita, dati, daStdin, true) : null;
         const richiesta = comando === 'scheda' ? leggiRichiesta(identita, dati, daStdin) : comando === 'documenti' ? leggiRichiesta(documentiRichiesti, dati, daStdin) : confronto ? leggiConfronto(dati, daStdin, comando) : null;
         if (values.lotto && z.object({ paziente: z.json() }).safeParse(dati).success) return 2;
-        const accesso = ingresso ?? richiesta ?? atteso;
+        const accesso = lettura ?? ingresso ?? richiesta ?? atteso;
         const fonte = z.object({ sha256: z.union([z.string(), z.array(z.string())]) }).safeParse(richiesta?.paziente).data;
         if (fonte) impronte = [fonte.sha256].flat();
         const ambiente = installaAmbienteOperatore({ origin, storageFile: path.join(CARTELLA_STATO, 'lavorazioni.json') });
@@ -114,6 +120,7 @@ async function main(argv: string[]): Promise<number> {
         try { sessione = await accedi(credenziali.segreto, ['configura', 'accedi'].includes(comando)); attiva = true; }
         catch (error) {
             if (error instanceof AccessoRifiutato && [400, 401, 403, 423, 429].includes(error.stato)) {
+                if (lettura) stampa({ schema: protocollo, status: 'locked' });
                 if (!configurazione) fermo.imposta(error.message);
                 avviso(`${error.message} L’operatore si ferma per non bloccare l’account.`);
                 return 3;
@@ -132,6 +139,13 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         const versione = { revisione: await revisioneInEsecuzione(origin), generazione: sessione.archivio };
+        if (lettura) {
+            if (!versione.revisione) { stampa({ schema: protocollo, status: 'unavailable' }); return 4; }
+            const { fontiRaccordo } = await import('./raccordo-client');
+            const result = await raccordo(lettura.paziente, fontiRaccordo(CARTELLA_STATO, sessione.utente.id, sessione.archivio, versione.revisione, ambiente.fissaSede));
+            stampa(result);
+            return 'status' in result && result.status !== 'matched' ? 4 : 0;
+        }
         if (configurazione) {
             await salvaCredenzialiNelPortachiavi(credenziali);
             fermo.togli();

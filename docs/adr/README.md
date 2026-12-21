@@ -15,6 +15,7 @@ verifica dello stato successivo.
 ## Decisioni richiamate
 
 - L’[ADR 0213](0213-lettura-sintesi-e-contesto-dei-documenti.md), **proposto** il 06/12/2026, descrive come una voce nasce da un modello che cita i passi, come lo stesso compito si esegue in locale o con un provider esterno, e come il riepilogo porta la fonte per ogni riga.
+- L’[ADR 0214](0214-contratto-operatore-raccordo-clinico.md) propone il contratto di lettura per identità, riepilogo, documenti ed esiti per voce.
 
 - L’[ADR 0212](0212-acquisizione-documentale-verificata.md), **accettato** il 06/12/2026, definisce quali voci il Dossier può acquisire automaticamente, quando coinvolgere il medico e come consultare la fonte o annullare una registrazione.
 
