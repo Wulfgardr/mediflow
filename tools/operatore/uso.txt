@@ -5,6 +5,14 @@ Comandi
                              archivio contiene byteArchivio, allegati, byteAllegati, integrita (ok o errore) e ultimoBackup.
                              ultimoBackup è la data dell’ultima esecuzione programmata se riuscita, altrimenti null.
                              Senza accesso o a server spento archivio è null.
+  raccordo                   JSON su stdin, risposta su stdout. Schema mediflow-operatore-raccordo/1.
+                             Con --credenziali-stdin usa {"segreto":"…","paziente":{…richiesta…}}.
+                             {"schema":"mediflow-operatore-raccordo/1","op":"capabilities"}
+                             resolve richiede identity con nome, cognome, nascita YYYY-MM-DD, identifier_type
+                             (cf, stp, eni, passport, other, none) e identifier salvo none.
+                             Usa subject_ref per summary con fields, documents con dal e al inclusi,
+                             outcome con visit_id. Per vincolare la lettura indica expected_site_id e
+                             expected_archive_generation. Campi ed esiti in ADR 0214.
   scheda                     JSON su stdin con nome, cognome, cf, nascita YYYY-MM-DD.
                              Con --credenziali-stdin usa {"segreto":"…","paziente":{…}}.
                              Solo su stdout restituisce esito, revisione, generazione, diagnosi, terapie, esenzioni,
