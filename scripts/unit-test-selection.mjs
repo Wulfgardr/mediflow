@@ -9,6 +9,7 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'packages/agent-client/src/visit-client.test.ts',
   'packages/agent-client/src/visit-documents.test.ts',
   'tools/operatore/operatore.test.ts',
+  'tools/operatore/raccordo.test.ts',
   'scripts/local-provider-cold-start.test.ts',
   'scripts/measure-cb-redaction.test.ts',
   'scripts/compare-gesture-reports.test.mjs',
