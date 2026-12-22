@@ -11,6 +11,8 @@ struct MobileVisitWorkspaceView: View {
     @State private var confirmsPreparation = false
     @State private var reviewed = false
     @FocusState private var writing: Bool
+    @State private var searchingForMac: UUID?
+    @State private var searchResult: String?
     @State private var moreDiary = false
     @State private var moreTherapies = false
     private let expiryTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -46,8 +48,18 @@ struct MobileVisitWorkspaceView: View {
             moreTherapies = false
             reviewed = false
         }
+        .task(id: searchingForMac) {
+            guard let id = searchingForMac else { return }
+            defer { if searchingForMac == id { searchingForMac = nil } }
+            guard let note = model.retainedNotes.first(where: { $0.id == id }) else { return }
+            await workspace.discoverHomeBase(for: note.context, isCurrent: {
+                model.isUnlocked && model.retainedNotes.contains { $0.id == id }
+            })
+            guard !Task.isCancelled else { return }
+            searchResult = workspace.errorMessage ?? workspace.discoveryMessage
+        }
         .privacySensitive()
-        .disabled(model.isBusy || coordinator.isWorking)
+        .disabled(model.isBusy || coordinator.isWorking || searchingForMac != nil)
         .confirmationDialog("Preparare una copia riservata sul dispositivo?", isPresented: $confirmsPreparation,
                             titleVisibility: .visible) {
             Button("Acconsento e preparo il dossier") { Task { await coordinator.prepare() } }
@@ -83,14 +95,25 @@ struct MobileVisitWorkspaceView: View {
                 } else {
                     preparation
                     ForEach(model.retainedNotes) { note in
-                        Button(note.label) { model.open(note.id) }
-                            .accessibilityIdentifier("mobile-visit-open-note")
+                        Button {
+                            searchResult = nil
+                            model.open(note.id)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(note.label)
+                                Text("Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))").font(.caption)
+                            }
+                        }
+                        .accessibilityIdentifier("mobile-visit-open-note")
                         if model.retainedNoteIDs.contains(note.id) { actions(note) }
                     }
                 }
             }
             if model.isBusy || coordinator.isWorking { ProgressView("Verifica in corso") }
-            if model.selectedNote == nil { messages }
+            if model.selectedNote == nil {
+                if let searchResult { Text(searchResult) }
+                messages
+            }
             if let error = workspace.errorMessage, coordinator.needsAuthentication { Text(error).foregroundStyle(PlatformColors.signal(.critical)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -153,8 +176,16 @@ struct MobileVisitWorkspaceView: View {
             Text(receiptLine(registration)).accessibilityIdentifier("mobile-visit-receipt")
         }
         if model.onlineReview == nil {
-            Button("Rivedi sul Mac") { coordinator.requestOnlineReview(note.id) }
+            Button("Rivedi sul Mac") { searchResult = nil; coordinator.requestOnlineReview(note.id) }
                 .accessibilityIdentifier("mobile-visit-review")
+            Button("Ritrova il Mac abbinato") {
+                writing = false
+                searchResult = nil
+                searchingForMac = note.id
+            }
+            .accessibilityIdentifier("mobile-visit-find-mac")
+            if searchingForMac == note.id { ProgressView("Cerco il Mac…") }
+            if model.selectedNote?.id == note.id, let searchResult { Text(searchResult) }
         }
         if note.registrations.contains(where: { $0.payload != nil && $0.phase != .registered }) {
             Button("Verifica l’esito dell’invio") { Task { await coordinator.reconcile(note.id) } }
