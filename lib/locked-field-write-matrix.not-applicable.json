@@ -16,13 +16,7 @@
     {
       "reason": "Estrazione, proiezione, proposta o trasporto. Non assegna valori del corpo ai campi classificati.",
       "methods": [
-        "POST ai/document-synthesis/capture",
-        "POST ai/document-synthesis/ingest",
-        "POST ai/document-synthesis/preview",
         "POST ai/local-provider/onboarding",
-        "POST ai/patient-insight/preview",
-        "POST ai/smart-import/ingest",
-        "POST ai/smart-import/preview",
         "POST ai/smart-import/selection",
         "POST attachments/[id]/local-extraction",
         "DELETE attachments/[id]/local-extraction",
