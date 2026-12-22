@@ -522,7 +522,7 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     await visit.getByRole('button', { name: 'Correggi', exact: true }).click();
     const correction = visit.getByRole('form', { name: 'Correggi terapia proposta' });
     await correction.getByLabel('Dal', { exact: true }).fill('2026-10-01');
-    await correction.getByLabel('Stato', { exact: true }).selectOption('suspended');
+    await correction.getByRole('combobox').selectOption('suspended');
     await correction.getByRole('button', { name: 'Tieni corretta', exact: true }).click();
     await expect(apply).toBeEnabled();
     await expect(page.getByRole('button', { name: /^Applica (la visita pronta|le \d+ visite pronte)$/u })).toHaveCount(0);
