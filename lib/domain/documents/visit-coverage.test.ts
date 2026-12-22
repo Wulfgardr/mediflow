@@ -99,5 +99,20 @@ const independent: Case[] = [
 test('secondo gruppo indipendente', t => {
     const score = measure(independent);
     t.diagnostic(JSON.stringify(score));
-    assert.deepEqual([score.tp, score.fp, score.fn], [13, 0, 2]);
+    assert.deepEqual(score.errors, []);
+});
+
+test('dose e stato restano associati alla sostanza e alla proposta pendente', () => {
+    const text = 'Assume amoxicillina 1 g e metformina 500 mg';
+    assert.deepEqual(scan(text).map(m => [m.label, m.dosage]), [['amoxicillina', '1 g'], ['metformina','500 mg']]);
+    const proposal = { pending: true, sourceId: 'a', label: 'Farmaco Città', quote: '', kind: 'therapy', dosage: '500mg' };
+    assert.deepEqual(visitCoverage([source(text)], {}, index, [proposal]).map(m => m.label), ['amoxicillina']);
+    assert.equal(visitCoverage([source(text)], {}, index, [{ ...proposal, dosage: '850 mg' }]).length, 2);
+    assert.deepEqual(scan('Passa da metformina 500 mg a amoxicillina 1 g').map(m => [m.dosage, m.suspended]), [['500 mg', true], ['1 g', false]]);
+    assert.equal(scan('Non prende più metformina', { therapies: [{...met, id: 'existing'}] })[0]?.therapyId, 'existing');
+    assert.deepEqual(scan('P: metformina 5 UI e amoxicillina 6 gocce').map(m => m.dosage), ['5 UI','6 gocce']);
+    assert.equal(scan('P: metformina 5 unità')[0]?.dosage, '5 unità');
+    assert.equal(scan('La moglie riferisce che assume metformina')[0]?.reportedBy, 'caregiver');
+    assert.equal(scan('Il paziente nega dolore ma prende metformina')[0]?.label, 'metformina');
+    assert.equal(scan('Il padre è diabetico, il paziente è iperteso')[0]?.label, 'ipertensione');
 });
