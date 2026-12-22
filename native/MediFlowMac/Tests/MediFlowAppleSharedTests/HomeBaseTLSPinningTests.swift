@@ -30,13 +30,35 @@ final class HomeBaseTLSPinningTests: XCTestCase {
         super.tearDown()
     }
 
+    @MainActor func testRediscoveryRejectsInvalidOriginsBeforeReadingCredentials() async throws {
+        let pin = Self.legitimateIdentity.sha256Fingerprint
+        let settings = HomeBasePairedSettings(serverURL: "https://mac.local:3443", tlsPin: pin,
+            pairedClientId: "device", username: "operatore", ambulatoryId: "scope")
+        let saved = HomeBasePairedSnapshot(settings: settings, pairedClientToken: UUID().uuidString)
+        let store = HomeBasePairedStore(keychainReader: { _, _ in
+            XCTFail("Credenziali richieste per un indirizzo non valido")
+            return .success(nil)
+        })
+        for address in ["https://example.invalid:3443", "https://mac.local"] {
+            let candidate = HomeBaseDiscoveryCandidate(serviceName: "Mac", displayName: "Mac", serverURLString: address,
+                tlsPin: pin, nodeId: nil, protocolVersion: nil, operatingMode: nil)
+            do {
+                try await store.recoverAddress(candidate, saved: saved, visit: nil, isCurrent: { true })
+                XCTFail(address)
+            } catch { XCTAssertEqual(error as? HomeBaseDiscoveryError, .browseFailed, address) }
+        }
+    }
+
     @MainActor func testRediscoveryRequiresSavedPairingAndTLSBeforeChangingOnlyAddress() async throws {
         let pin = Self.legitimateIdentity.sha256Fingerprint
         let token = UUID().uuidString
-        for mode in ["valid", "wrong-pin", "copied-pin", "revoked", "different-token", "other-archive", "stale", "cancelled", "changed-during-check", "other-device", "foreign-host"] {
-            let server = try LocalLoopbackTLSServer(identity: mode == "copied-pin" ? Self.impostorIdentity : Self.legitimateIdentity) { _ in
-                .init(statusLine: mode == "revoked" ? "401 Unauthorized" : "200 OK",
-                      body: Data(#"{"status":"ok","isSetup":true,"archiveGeneration":"archive","unlock":{"credential":"pin"}}"#.utf8))
+        for mode in ["valid", "wrong-pin", "copied-pin", "revoked", "different-token", "other-archive", "stale", "cancelled", "changed-during-check", "other-device", "redirect", "not-setup"] {
+            let server = try LocalLoopbackTLSServer(identity: mode == "copied-pin" ? Self.impostorIdentity : Self.legitimateIdentity) { request in
+                if mode == "redirect", request.contains("GET /api/auth/check ") {
+                    return .init(statusLine: "307 Temporary Redirect", body: Data(), location: "/second")
+                }
+                return .init(statusLine: mode == "revoked" ? "401 Unauthorized" : "200 OK",
+                      body: Data(#"{"status":"ok","isSetup":\#(mode != "not-setup"),"archiveGeneration":"archive","unlock":{"credential":"pin"}}"#.utf8))
             }
             defer { server.stop() }
             let name = UUID().uuidString
@@ -64,7 +86,7 @@ final class HomeBaseTLSPinningTests: XCTestCase {
             let key = SymmetricKey(size: .bits256)
             try local.write([MobileVisitRecord(dossier: dossier, note: note, preparationLoginDigest: Data(repeating: 1, count: 32),
                                                lastOpenedAt: now)], key: key)
-            let target = mode == "foreign-host" ? "https://example.invalid:3443" : "https://127.0.0.1:\(server.port)"
+            let target = "https://127.0.0.1:\(server.port)"
             let candidate = HomeBaseDiscoveryCandidate(serviceName: "Mac", displayName: "Mac", serverURLString: target,
                 tlsPin: mode == "wrong-pin" ? String(repeating: "0", count: 64) : pin, nodeId: nil, protocolVersion: nil, operatingMode: nil)
             await workspace.discoverHomeBase(for: visit, isCurrent: {
@@ -79,7 +101,8 @@ final class HomeBaseTLSPinningTests: XCTestCase {
             XCTAssertEqual(try store.loadSnapshot(), HomeBasePairedSnapshot(settings: expected, pairedClientToken: token), mode)
             XCTAssertEqual(workspace.serverURL, expected.serverURL, mode)
             XCTAssertEqual(workspace.tlsPin, pin)
-            if ["valid", "revoked", "other-archive", "changed-during-check"].contains(mode) {
+            XCTAssertEqual(workspace.password, mode == "valid" ? "" : "Riservata", mode)
+            if ["valid", "revoked", "other-archive", "changed-during-check", "redirect", "not-setup"].contains(mode) {
                 let requests = server.snapshotRequests()
                 XCTAssertEqual(requests.count, 1, mode)
                 let check = try XCTUnwrap(requests.first)
@@ -397,6 +420,7 @@ private final class LocalLoopbackTLSServer: @unchecked Sendable {
     struct HTTPResponse {
         let statusLine: String
         let body: Data
+        var location: String? = nil
     }
 
     private(set) var port: UInt16 = 0
@@ -510,7 +534,8 @@ private final class LocalLoopbackTLSServer: @unchecked Sendable {
                 self.lock.unlock()
 
                 let reply = self.responder(rawRequest)
-                let responseHeader = "HTTP/1.1 \(reply.statusLine)\r\nContent-Type: application/json\r\nContent-Length: \(reply.body.count)\r\nConnection: close\r\n\r\n"
+                let location = reply.location.map { "Location: \($0)\r\n" } ?? ""
+                let responseHeader = "HTTP/1.1 \(reply.statusLine)\r\n\(location)Content-Type: application/json\r\nContent-Length: \(reply.body.count)\r\nConnection: close\r\n\r\n"
                 var wireData = Data(responseHeader.utf8)
                 wireData.append(reply.body)
                 connection.send(content: wireData, completion: .contentProcessed { _ in
