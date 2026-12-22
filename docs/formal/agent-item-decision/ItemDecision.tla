@@ -90,6 +90,7 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
+PendingUntouched == \A i \in Pending : writes[i] = 0 /\ audited[i] = "none"
 OnceWritten == \A i \in Items : writes[i] <= 1
 DiscardWritesNothing == \A i \in Items : state[i] = "discarded" => writes[i] = 0
 EveryWriteAudited == \A i \in Items : writes[i] = 1 => audited[i] \in Kept

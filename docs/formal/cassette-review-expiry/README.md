@@ -17,3 +17,7 @@ La cassetta chiusa e ammessa è il punto di partenza di [agent-item-decision](..
 ## Raccordo WUL-1006. Prova di lettura dei campi cifrati
 
 `commitAgentVisit` e `decideAgentVisitItem` rifiutano con 409, nella transazione e dopo il controllo di versione della scheda, una diagnosi o un'esenzione che sostituirebbe un campo cifrato senza l'impronta dell'involucro letto (`lib/locked-field-read-proof.ts`). È un diniego prima del commit, già previsto dal modello, e lascia scheda, cassetta e audit invariati. Scadenza, revoca, sessione medica e revisione esplicita non cambiano.
+
+## Provenienza clinica
+
+La nuova operazione richiede un permesso al deposito. La decisione su un’allergia passa da Review come ogni altra proposta chiusa. La validità della fonte clinica è distinta dalla prova di autorizzazione evidence del modello.
