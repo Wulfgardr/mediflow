@@ -19,7 +19,7 @@ const { dbServer: db, openDbServer } = await import('./db-server.ts');
 const sqlite = openDbServer();
 const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('./security/web-auth-lifecycle-owner-test-fixture.ts');
 const { currentArchiveGeneration } = await import('./security/archive-session-generation.ts');
-const { users, patients, patientsToAmbulatories, ambulatories, entries, therapies, auditEvents, exemptions, prostheticPrescriptions } = await import('./schema.ts');
+const { users, patients, patientsToAmbulatories, ambulatories, entries, therapies, checkups, auditEvents, exemptions, prostheticPrescriptions } = await import('./schema.ts');
 const { POST } = await import('../app/api/patients/[id]/visit-commit/route.ts');
 const { getWhoCatalogStore } = await import('./reference-data/icd11-embedded-production.ts');
 const { createProstheticsCatalog } = await import('./reference-data/prosthetics-catalog-service.ts');
@@ -80,6 +80,7 @@ function snapshot(patientId: string) {
     const rows = <T>(query: string) => sqlite.prepare(query).all(patientId) as T[];
     return { patient: rows('SELECT * FROM patients WHERE id=?'), entries: rows('SELECT * FROM entries WHERE patient_id=?'),
         therapies: rows('SELECT * FROM therapies WHERE patient_id=?'), devices: rows('SELECT * FROM prosthetic_prescriptions WHERE patient_id=?'),
+        checkups: rows('SELECT * FROM checkups WHERE patient_id=?'),
         audits: sqlite.prepare("SELECT * FROM audit_events WHERE event_type='visit.committed' ORDER BY rowid").all() };
 }
 
@@ -359,4 +360,129 @@ test('Decisioni diagnostiche confermate, originali immutati, successione e revoc
     const audit = JSON.stringify(snapshot(patientId).audits);
     for (const action of ['adozione', 'sostituzione', 'revoca']) assert.ok(audit.includes('diagnosis:' + action));
     assert.doesNotMatch(audit, /Formulazione originale|Nuova lettura|CA22|Interpretazione sintetica/);
+});
+
+test('richiamo vaccinale nel salvataggio unico: atomico su guasto, idempotente su ripetizione e protetto su data, cestino e permessi', async () => {
+    const visit = await draft();
+    const checkupId = randomUUID();
+    const followUpIso = '2027-02-28T08:00:00.000Z';
+    visit.entry.content = 'Vaccinazione: herpes zoster; dose 1; lotto PROVA1; sede deltoide sinistro; richiamo dal 28/02/2027';
+    visit.items = [{
+        id: checkupId,
+        kind: 'checkup',
+        date: followUpIso,
+        title: 'Richiamo vaccino: herpes zoster',
+        notes: 'Dopo la dose 1 del 01/02/2026',
+    }];
+    const command = await prepare(visit);
+    const { patientId, entryAttempt } = command;
+    const before = snapshot(patientId);
+
+    for (const badDate of ['2027-02-31T08:00:00.000Z', 'non-valida']) {
+        const invalid = structuredClone(command);
+        const first = invalid.items[0];
+        if (first && first.kind === 'checkup') first.date = badDate;
+        const res = await send(patientId, invalid);
+        assert.equal(res.status, 400);
+        assert.equal((await res.json()).code, 'VISIT_INPUT_INVALID');
+        assert.deepEqual(snapshot(patientId), before);
+    }
+    const unsealedNotes = structuredClone(command);
+    if (unsealedNotes.items[0] && unsealedNotes.items[0].kind === 'checkup') unsealedNotes.items[0].notes = 'Dopo la dose 1';
+    assert.equal((await send(patientId, unsealedNotes)).status, 400);
+    assert.deepEqual(snapshot(patientId), before);
+
+    http.cookies.delete('mediflow_session');
+    try { assert.equal((await send(patientId, command)).status, 401); } finally { login(); }
+    assert.deepEqual(snapshot(patientId), before);
+
+    const reader = { id: randomUUID(), username: randomUUID(), role: 'reader' };
+    db.insert(users).values({ ...reader, passwordHash: 'synthetic', salt: 'synthetic', encryptedMasterKey: 'synthetic' }).run();
+    const readerSession = issueSyntheticWebSessionContext(reader, 'visit-checkup-reader');
+    http.cookies.set('mediflow_session', readerSession.session.id);
+    http.cookies.set('mediflow_auth_control', readerSession.controlId);
+    try { assert.equal((await send(patientId, command)).status, 403); } finally { retireSyntheticWebSession(readerSession.session); login(); }
+    assert.deepEqual(snapshot(patientId), before);
+
+    assert.equal((await send(patientId, command, { origin: 'http://127.0.0.1:38001' })).status, 403);
+    assert.deepEqual(snapshot(patientId), before);
+
+    sqlite.exec("CREATE TRIGGER synthetic_checkup_abort BEFORE INSERT ON checkups BEGIN SELECT RAISE(ABORT, 'checkup_fault'); END");
+    try {
+        assert.equal((await send(patientId, command)).status, 500);
+        assert.deepEqual(snapshot(patientId), before);
+    } finally { sqlite.exec('DROP TRIGGER synthetic_checkup_abort'); }
+
+    sqlite.exec("CREATE TRIGGER synthetic_checkup_ignore BEFORE INSERT ON checkups BEGIN SELECT RAISE(IGNORE); END");
+    try {
+        assert.equal((await send(patientId, command)).status, 500);
+        assert.deepEqual(snapshot(patientId), before);
+    } finally { sqlite.exec('DROP TRIGGER synthetic_checkup_ignore'); }
+
+    const responses = await Promise.all([send(patientId, command), send(patientId, command)]);
+    assert.deepEqual(responses.map(res => res.status), [200, 200]);
+    const [receipt, duplicate] = await Promise.all(responses.map(res => res.json()));
+    assert.deepEqual(duplicate, receipt);
+    assert.deepEqual(receipt.items, [{ kind: 'checkup', id: checkupId, sourceEntryId: entryAttempt }]);
+
+    const savedEntries = db.select().from(entries).where(eq(entries.patientId, patientId)).all();
+    assert.equal(savedEntries.length, 1);
+    assert.equal(await open(savedEntries[0]!.content), visit.entry.content);
+    const savedCheckups = db.select().from(checkups).where(eq(checkups.patientId, patientId)).all();
+    assert.equal(savedCheckups.length, 1);
+    assert.equal(savedCheckups[0]!.id, checkupId);
+    assert.equal(savedCheckups[0]!.title, 'Richiamo vaccino: herpes zoster');
+    assert.equal(savedCheckups[0]!.date.toISOString(), followUpIso);
+    assert.equal(savedCheckups[0]!.status, 'pending');
+    assert.equal(savedCheckups[0]!.source, 'manual');
+    assert.equal(savedCheckups[0]!.version, 1);
+    assert.equal(await open(savedCheckups[0]!.notes!), 'Dopo la dose 1 del 01/02/2026');
+    const metadata = await open(savedEntries[0]!.metadata!);
+    assert.ok(isRecord(metadata));
+    const { documentProvenance } = await import('./patient-summary-provenance.ts');
+    const provenance = documentProvenance(patientId, [], [{
+        type: 'visit', title: visit.entry.title, content: visit.entry.content, date: new Date(date),
+        id: entryAttempt, patientId, metadata, createdAt: new Date(date), updatedAt: new Date(date),
+    }]);
+    assert.equal(provenance.acts.size, 0);
+
+    const audit = db.select().from(auditEvents).where(eq(auditEvents.requestId, entryAttempt)).all();
+    assert.equal(audit.length, 1);
+    assert.ok(audit[0]!.redactedMetadata?.includes('checkup:' + checkupId));
+    assert.doesNotMatch(audit[0]!.redactedMetadata ?? '', /herpes zoster|PROVA1|Dopo la dose/);
+
+    const after = snapshot(patientId);
+    const reusedCheckup = { ...command, expectedVersion: receipt.patientVersion, entryAttempt: randomUUID() };
+    assert.equal((await send(patientId, reusedCheckup)).status, 409);
+    assert.deepEqual(snapshot(patientId), after);
+
+    db.update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, patientId)).run();
+    const trashed = snapshot(patientId);
+    const trashedCommand = await prepareVisitCommit({
+        ...visit,
+        entryAttempt: randomUUID(),
+        expectedVersion: receipt.patientVersion,
+        items: [{ id: randomUUID(), kind: 'checkup', date: followUpIso, title: 'Richiamo vaccino: herpes zoster', notes: 'Dopo la dose 2 del 01/02/2026' }],
+    }, { id: patientId, version: receipt.patientVersion, diagnoses: [legacyDiagnosis], exemptions: ['PRE'] }, seal);
+    assert.equal((await send(patientId, trashedCommand)).status, 404);
+    assert.deepEqual(snapshot(patientId), trashed);
+
+    db.update(patients).set({ deletedAt: null }).where(eq(patients.id, patientId)).run();
+    assert.equal(sqlite.pragma('user_version', { simple: true }), 20);
+    const { GET: exportBackup } = await import('../app/api/system/backup-restore/route.ts');
+    const { parseBackupArtifact } = await import('./backup-artifact.ts');
+    const { restoreBackupArtifact } = await import('./backup-restore-executor.ts');
+    const backupRes = await exportBackup();
+    assert.equal(backupRes.status, 200);
+    const artifact = await parseBackupArtifact(await backupRes.json());
+    db.delete(checkups).where(eq(checkups.patientId, patientId)).run();
+    db.delete(entries).where(eq(entries.patientId, patientId)).run();
+    assert.equal(db.select().from(checkups).where(eq(checkups.patientId, patientId)).all().length, 0);
+    restoreBackupArtifact(artifact, () => true);
+    const restoredCheckup = db.select().from(checkups).where(eq(checkups.id, checkupId)).get();
+    assert.equal(restoredCheckup?.title, 'Richiamo vaccino: herpes zoster');
+    assert.equal(restoredCheckup?.date.toISOString(), followUpIso);
+    assert.equal(await open(restoredCheckup!.notes!), 'Dopo la dose 1 del 01/02/2026');
+    const restoredEntry = db.select().from(entries).where(eq(entries.id, entryAttempt)).get();
+    assert.equal(await open(restoredEntry!.content), visit.entry.content);
 });

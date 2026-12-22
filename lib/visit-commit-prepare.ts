@@ -51,6 +51,11 @@ export async function prepareVisitCommit(draft: VisitDraft, patient: Profile, se
                 items.push({ ...item, title: await sealText(result.title), content: await sealText(result.content), metadata: await seal(result.metadata) });
                 break;
             }
+            case 'checkup': {
+                const { notes, ...rest } = item;
+                items.push(notes === undefined ? rest : { ...rest, notes: await sealText(notes) });
+                break;
+            }
         }
     }
     const profile: VisitCommit['profile'] = {};

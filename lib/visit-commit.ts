@@ -2,7 +2,7 @@ import { clinicalDayInRome } from './clinical-date';
 import { createHash } from 'node:crypto';
 import { and, eq, sql, desc } from 'drizzle-orm';
 import { dbServer } from './db-server';
-import { attachments, auditEvents, entries, patients, patientsToAmbulatories, therapies, prostheticPrescriptions, drugs, exemptions } from './schema';
+import { attachments, auditEvents, checkups, entries, patients, patientsToAmbulatories, therapies, prostheticPrescriptions, drugs, exemptions } from './schema';
 import { assertArchiveGeneration } from './archive-generation';
 import { activePatients } from './patient-lifecycle';
 import { buildPatientVersionConflictPayload } from './patient-concurrency';
@@ -84,6 +84,15 @@ function recordItem(tx: Tx, item: VisitItem, source: VisitSource) {
             requireWrite(tx.insert(entries).values({ ...identity, date, recordedBy, type: 'scale', title: item.title,
                 content: item.content, metadata: item.metadata }).run());
             break;
+        case 'checkup': {
+            const when = new Date(item.date);
+            if (!Number.isFinite(when.getTime())) return deny(400, 'VISIT_INPUT_INVALID');
+            requireWrite(tx.insert(checkups).values({
+                id: item.id, patientId, date: when, title: item.title,
+                notes: item.notes ?? null, status: 'pending', source: 'manual', version: 1,
+            }).run());
+            break;
+        }
     }
 }
 
