@@ -103,11 +103,7 @@ struct MobileVisitWorkspaceView: View {
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(note.label).font(.headline)
-                                if let date = note.visitDate {
-                                    Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: date))")
-                                } else {
-                                    Text("Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))")
-                                }
+                                Text(note.dateLine)
                                 if !note.preview.isEmpty { Text(note.preview).lineLimit(2) }
                                 Text(note.status.title).font(.subheadline.bold())
                             }
@@ -190,21 +186,30 @@ struct MobileVisitWorkspaceView: View {
             Text(receiptLine(registration, revision: note.revision)).accessibilityIdentifier("mobile-visit-receipt")
         }
         if model.onlineReview == nil {
-            Button("Rivedi sul Mac") { searchResult = nil; coordinator.requestOnlineReview(note.id) }
-                .accessibilityIdentifier("mobile-visit-review")
-            Button("Ritrova il Mac abbinato") {
+            action("Rivedi sul Mac", note, "mobile-visit-review") {
+                searchResult = nil
+                coordinator.requestOnlineReview(note.id)
+            }
+            action("Ritrova il Mac abbinato", note, "mobile-visit-find-mac") {
                 writing = false
                 searchResult = nil
                 searchingForMac = note.id
             }
-            .accessibilityIdentifier("mobile-visit-find-mac")
             if searchingForMac == note.id { ProgressView("Cerco il Mac…") }
             if model.selectedNote?.id == note.id, let searchResult { Text(searchResult) }
         }
         if note.registrations.contains(where: \.awaitingReceipt) {
-            Button("Verifica l’esito dell’invio") { Task { await coordinator.reconcile(note.id) } }
-                .accessibilityIdentifier("mobile-visit-reconcile")
+            action("Verifica l’esito dell’invio", note, "mobile-visit-reconcile") {
+                Task { await coordinator.reconcile(note.id) }
+            }
         }
+    }
+
+    private func action(_ title: String, _ note: MobileVisitRetainedNote, _ identifier: String,
+                        perform: @escaping () -> Void) -> some View {
+        Button(title, action: perform)
+            .accessibilityLabel(note.accessibilityLabel(for: title))
+            .accessibilityIdentifier(identifier)
     }
 
     private var authentication: some View {
@@ -320,6 +325,7 @@ struct MobileVisitWorkspaceView: View {
                 showPastTherapies.toggle()
             }
             .buttonStyle(.bordered)
+            .accessibilityValue(showPastTherapies ? "Espanso" : "Compresso")
             if showPastTherapies { ForEach(past) { Text($0.text) } }
         }
     }

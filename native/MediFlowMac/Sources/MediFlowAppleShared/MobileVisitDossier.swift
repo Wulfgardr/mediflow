@@ -200,4 +200,10 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
 
     var submitted: Bool { registrations.contains { $0.noteRevision == revision && ($0.payload != nil || $0.phase == .registered) } }
     var legacySubmission: Bool { submitted && visitDate == nil }
+    var dateLine: String {
+        visitDate.map { "Visita del \(ClinicalDatePresentation.timestamp.string(from: $0))" }
+            ?? "Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: updatedAt))"
+    }
+
+    func accessibilityLabel(for action: String) -> String { "\(action), \(label), \(dateLine)" }
 }
