@@ -39,6 +39,12 @@ function inputInsideLabel(tree: unknown, labelPrefix: string): TestNode {
     return find(label, node => node.type === 'input');
 }
 
+function press(button: TestNode): void {
+    const handler = button.props.onClick;
+    assert.ok(typeof handler === 'function');
+    handler();
+}
+
 function change(input: TestNode, value: string): void {
     (input.props.onChange as (event: { target: { value: string } }) => void)({ target: { value } });
 }
@@ -171,7 +177,7 @@ test('Agenti renewal approval PIN blocks a pasted passphrase with the passphrase
     assert.equal(text(tree).includes(EXPECTED_PASSPHRASE_MESSAGE), false);
     const approveButton = find(tree, node => node.type === 'button' && normalizedText(node).includes('Approva ABCD1234'));
     assert.equal(approveButton.props.disabled, false);
-    (approveButton.props.onClick as () => void)();
+    press(approveButton);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(sent.length, 1);
     assert.equal(sent[0].url, '/api/agent-mandates/pairings');
@@ -348,7 +354,7 @@ test('PatientProfileNotesReview confirmation PIN blocks a pasted passphrase and 
     let tree = mounted.render();
     const prepareButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Prepara la revisione'));
     assert.ok(prepareButton);
-    (prepareButton.props.onClick as () => void)();
+    press(prepareButton);
     await new Promise(resolve => setImmediate(resolve));
     tree = mounted.render();
     const pinField = inputInsideLabel(tree, 'PIN di conferma');
@@ -361,7 +367,7 @@ test('PatientProfileNotesReview confirmation PIN blocks a pasted passphrase and 
     const confirmButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Conferma e salva le note'));
     assert.ok(confirmButton);
     assert.equal(confirmButton.props.disabled, true);
-    (confirmButton.props.onClick as () => void)();
+    press(confirmButton);
     assert.equal(sent.filter(item => item.kind === 'confirm').length, 0);
 
     change(inputInsideLabel(tree, 'PIN di conferma'), ALPHANUMERIC_PIN);
@@ -371,7 +377,7 @@ test('PatientProfileNotesReview confirmation PIN blocks a pasted passphrase and 
     const enabledButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Conferma e salva le note'));
     assert.ok(enabledButton);
     assert.equal(enabledButton.props.disabled, false);
-    (enabledButton.props.onClick as () => void)();
+    press(enabledButton);
     await new Promise(resolve => setImmediate(resolve));
     const confirms = sent.filter(item => item.kind === 'confirm');
     assert.equal(confirms.length, 1);
@@ -432,7 +438,7 @@ test('PatientProfileNotesReview keeps the notes draft intact after a 403 review_
             URL,
             window: { location: { href: 'http://127.0.0.1/patients/p1/notes-review' }, history: { state: null, replaceState: () => {} } },
             fetch: async (_url: string, init?: { body?: string }) => {
-                const payload = init?.body ? JSON.parse(init.body) as Record<string, unknown> : {};
+                const payload: { kind?: string } = init?.body ? JSON.parse(init.body) : {};
                 if (payload.kind === 'prepare') return new Response(JSON.stringify(preparedView), { status: 200 });
                 return new Response(JSON.stringify({ code: 'review_denied', error: 'PIN non valido.' }), { status: 403 });
             },
@@ -441,14 +447,14 @@ test('PatientProfileNotesReview keeps the notes draft intact after a 403 review_
     let tree = mounted.render();
     const prepareButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Prepara la revisione'));
     assert.ok(prepareButton);
-    (prepareButton.props.onClick as () => void)();
+    press(prepareButton);
     await new Promise(resolve => setImmediate(resolve));
     tree = mounted.render();
     change(inputInsideLabel(tree, 'PIN di conferma'), '9999');
     tree = mounted.render();
     const confirmButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Conferma e salva le note'));
     assert.ok(confirmButton);
-    (confirmButton.props.onClick as () => void)();
+    press(confirmButton);
     await new Promise(resolve => setImmediate(resolve));
     tree = mounted.render();
     const alert = find(tree, node => node.props.role === 'alert');

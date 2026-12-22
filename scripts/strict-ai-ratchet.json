@@ -613,7 +613,7 @@
   "components/numeric-pin-fields.test.ts": {
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 5,
-    "type-assertion": 15
+    "type-assertion": 11
   },
   "components/observation-manager.tsx": {
     "exact-optional-property-types": 3,

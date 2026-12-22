@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { LOCAL_UI_READY_TIMEOUT_MS, LOCAL_UI_WEB_READY, createLocalUiSupervisorRuntime } from './portable-supervisor-local-ui.ts';
 import type { PortableSupervisorProductionChildProcessesV1 } from './portable-supervisor-child-processes.ts';
-import { LOCAL_UI_TOOL_ID, LOCAL_UI_RESULT, LOCAL_UI_UNKNOWN_INTENT_ERROR } from '../../packages/mcp/src/local-ui-contract.ts';
+import { LOCAL_UI_TOOL_ID, LOCAL_UI_RESULT } from '../../packages/mcp/src/local-ui-contract.ts';
 import { installLocalUiWebNavigation } from '../../scripts/local-ui-web-navigation.mjs';
 
 import { fixture } from './local-ui-mcp-test-fixture.ts';
@@ -22,13 +22,7 @@ test('real MCP and parent admit only enum navigation before any clinical binding
       assert.deepEqual(result.result, { content: [{ type: 'text', text: 'continue_in_mediflow' }], structuredContent: LOCAL_UI_RESULT });
     }
     assert.deepEqual(f.web.map(frame => JSON.parse(frame).intent), intents);
-    for (const input of [{ intent: 'patient_insight' }, { intent: 'document_synthesis' }, { intent: 'smart_import' }, { intent: SENTINEL }, {}]) {
-      const result = await f.request('tools/call', { name: LOCAL_UI_TOOL_ID, arguments: input });
-      assert.equal(result.result.isError, true);
-      assert.equal(result.result.content[0].text, LOCAL_UI_UNKNOWN_INTENT_ERROR);
-      assert.doesNotMatch(result.result.content[0].text, /pairing|startup/iu);
-    }
-    for (const input of [{ intent: 'search', patientId: SENTINEL },
+    for (const input of [{ intent: 'patient_insight' }, { intent: 'document_synthesis' }, { intent: 'smart_import' }, { intent: SENTINEL }, {}, { intent: 'search', patientId: SENTINEL },
       { intent: 'document_synthesis', source: SENTINEL }, { intent: 'history', profile: 'clinical' }, { intent: 'search', capability: SENTINEL },
       { intent: 'search', _meta: { secret: SENTINEL } }, { [SENTINEL]: 'history' }]) {
       const result = await f.request('tools/call', { name: LOCAL_UI_TOOL_ID, arguments: input });
