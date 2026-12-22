@@ -367,9 +367,14 @@ test('a stale date is accepted only as the exact echo of the previous implicit c
     assert.equal(auditCount(ids), afterCascade);
 });
 
+function itemIdAt(ids: Seeded, index: number) {
+    const id = ids.itemIds[index];
+    assert.ok(id);
+    return id;
+}
 const receivedAt = '2026-08-12T10:00:00Z';
 function report(ids: Seeded, index: number, version: number, reportAction: 'receive' | 'reopen') {
-    return writer.updateHostServicePrescriptionItem({ ...host, id: ids.itemIds[index] }, { version, patientId: ids.patientId, reportAction });
+    return writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, index) }, { version, patientId: ids.patientId, reportAction });
 }
 function dates(ids: Seeded) {
     return [sql.prepare('SELECT report_received_at FROM service_prescriptions WHERE id=?').pluck().get(ids.prescriptionId),
@@ -400,11 +405,11 @@ test('one report at a time closes the prescription only on the last item and res
 
 test('cancelled items do not block receipt, cancelling the last pending item also recalculates the parent', async () => {
     const ids = seed('prescribed', ['prescribed', 'cancelled', 'prescribed']);
-    const first = await writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: ids.itemIds[0] },
+    const first = await writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: itemIdAt(ids, 0) },
         { version: 2, status: 'report_received', reportReceivedAt: receivedAt });
     assert.equal(first.status, 200);
     assert.equal(parentRow(ids).status, 'prescribed');
-    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: ids.itemIds[2] }, { version: 2, status: 'cancelled' })).status, 200);
+    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 2) }, { version: 2, status: 'cancelled' })).status, 200);
     assert.equal(parentRow(ids).status, 'report_received');
     assert.equal(dates(ids)[0], Date.parse(receivedAt) / 1000);
     assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
@@ -412,7 +417,7 @@ test('cancelled items do not block receipt, cancelling the last pending item als
     assert.equal((await report(ids, 0, 4, 'receive')).status, 200);
     assert.equal(parentRow(ids).status, 'report_received');
     const cancelled = seed('prescribed', ['prescribed']);
-    await writer.updateHostServicePrescriptionItem({ ...host, id: cancelled.itemIds[0] }, { version: 2, status: 'cancelled' });
+    await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(cancelled, 0) }, { version: 2, status: 'cancelled' });
     assert.equal(parentRow(cancelled).status, 'cancelled');
 });
 
@@ -421,7 +426,7 @@ test('two attempts on one version commit once and a later edit blocks undo even 
     const results = await Promise.all([report(ids, 0, 2, 'receive'), report(ids, 0, 2, 'receive')]);
     assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
     assert.equal(auditCount(ids), 2);
-    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: ids.itemIds[0] }, { version: 3, ordinal: 5 })).status, 200);
+    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 0) }, { version: 3, ordinal: 5 })).status, 200);
     const before = [parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)];
     for (const version of [3, 4]) assert.equal((await report(ids, 0, version, 'reopen')).status, 409);
     assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)], before);
@@ -430,7 +435,7 @@ test('two attempts on one version commit once and a later edit blocks undo even 
 test('undo requires the matching closure and cannot take a replacement status or cross patients', async () => {
     const ids = seed('report_received', ['report_received']);
     assert.equal((await report(ids, 0, 2, 'reopen')).status, 409);
-    const context = { ...host, id: ids.itemIds[0] };
+    const context = { ...host, id: itemIdAt(ids, 0) };
     const input = { version: 2, reportAction: 'reopen', patientId: ids.patientId };
     assert.equal((await writer.updateHostServicePrescriptionItem(context, { ...input, status: 'prescribed' })).status, 400);
     assert.equal((await writer.updateHostServicePrescriptionItem(context, { ...input, patientId: next('other') })).status, 404);
@@ -458,5 +463,17 @@ test('a whole-prescription action never hides a differently staged item and each
     assert.deepEqual(itemRows(ids).map(row => row.status), ['report_received', 'performed', 'cancelled']);
     assert.equal(dates(ids)[0], null);
     assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
-    assert.equal(itemRows(ids)[0].status, 'prescribed');
+    assert.equal(itemRows(ids)[0]?.status, 'prescribed');
+});
+
+test('a delayed undo cannot reopen a subsequent receipt on the same item', async () => {
+    const ids = seed('prescribed', ['prescribed']);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
+    assert.equal((await report(ids, 0, 4, 'receive')).status, 200);
+    const before = [parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)];
+    const stale = await report(ids, 0, 3, 'reopen');
+    assert.equal(stale.status, 409);
+    assert.equal(stale.value.code, 'VERSION_CONFLICT');
+    assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)], before);
 });

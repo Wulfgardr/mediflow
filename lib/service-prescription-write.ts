@@ -344,17 +344,18 @@ function serviceAuditInput(
     metadata?: AuditRedactedMetadata | null,
 ) {
     const actor = auditContextFromSession(context.session);
+    const provenance = surface === 'host' && (context as HostContext).agentProvenance;
     const flags = surface === 'network'
         ? [...(metadata?.flags ?? []), 'auth:paired-client', `paired-client:${(context as NetworkWriteContext).pairedClient.clientId}`, 'scope:ambulatory']
-        : metadata?.flags;
+        : [];
     return {
         eventType, outcome: 'success' as const,
-        archiveGeneration: actor.archiveGeneration,
+        ...(actor.archiveGeneration !== undefined && { archiveGeneration: actor.archiveGeneration }),
         actorType: surface === 'network' ? 'user' as const : actor.actorType,
         actorRef: surface === 'network' ? context.session.userId : actor.actorRef,
         subjectType, subjectRef,
-        sourceSurface: surface === 'network' ? 'native' as const : (context as HostContext).agentProvenance ? 'agent' as const : actor.sourceSurface,
-        agentProvenance: surface === 'host' ? (context as HostContext).agentProvenance : undefined,
+        sourceSurface: surface === 'network' ? 'native' as const : provenance ? 'agent' as const : actor.sourceSurface,
+        ...(provenance && { agentProvenance: provenance }),
         requestId: requestIdFromRequest(context.request),
         redactedMetadata: surface === 'network'
             ? { ...(metadata ?? {}), flags }
