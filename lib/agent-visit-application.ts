@@ -4,14 +4,15 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
 import { normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { hasPatientIdentifierConflict } from './patient-identifier-conflict';
 import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
 import { createAgentMandateStore } from './agent-mandate-store';
-import { AGENT_CASSETTE_COMPLETE, agentCassetteDiscardReceipt, agentCassetteReviewStatus, readAgentCassette } from './agent-cassette-store';
+import { AGENT_CASSETTE_COMPLETE, agentCassetteEvent, agentCassetteReviewStatus, readAgentCassette, readDepositedCassette } from './agent-cassette-store';
+import { superseded, visitDiscarded } from './agent-cassette-queue';
 import { cassetteItems } from './agent-cassette-contract';
 import { agentApplicationSchema, agentItemDecisionSchema, agentVisitDiscardSchema, reviewedAgentApplicationSchema, type AgentApplication, type AgentApplicationReceipt,
     type AgentItemDecisionReceipt, type AgentVisitDecisionState, type AgentVisitDiscardReceipt } from './agent-visit-application-contract';
@@ -28,7 +29,7 @@ import { writeAuditEventInTransaction, type RequiredAuditContext } from './secur
 import { archiveGenerationForSession, currentArchiveGeneration } from './security/archive-session-generation';
 import type { ServerSession } from './security/server-session';
 import { confirmationDigest, verifyVisitConfirmationProof, type VisitConfirmationChallenge } from './agent-visit-confirmation-proof';
-import type { VisitConfirmationProof } from './agent-visit-confirmation-contract';
+import type { AgentVisitOutcome, VisitConfirmationProof } from './agent-visit-confirmation-contract';
 
 const confirmationAuditFlag = 'confirmation:codex-macos';
 type Transaction = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
@@ -57,21 +58,14 @@ export function agentConfirmationFiscalCode(patientId: string): string {
 export class AgentApplicationDenied extends Error {
     constructor(readonly status: 403 | 404 | 409, readonly refusal?: Readonly<{ code: string; error: string; field: string }>) { super('AGENT_APPLICATION_DENIED'); }
 }
-function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', visitId: string): string[] {
-    return [...new Set(dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.eventType, eventType),
-        eq(auditEvents.requestId, visitId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'))).all().flatMap(row => row.id ? [row.id] : []))];
-}
-export function agentAppliedItemIds(visitId: string): string[] {
-    return itemEventIds('agent.item.applied', visitId);
-}
-export function agentDiscardedItemIds(visitId: string): string[] {
-    return itemEventIds('agent.item.discarded', visitId);
-}
-export function agentCorrectedItemIds(visitId: string): string[] {
-    return [...new Set(dbServer.select({ id: auditEvents.subjectRef, metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(eq(auditEvents.eventType, 'agent.item.applied'),
+function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', visitId: string, flag?: string): string[] {
+    return [...new Set(dbServer.select({ id: auditEvents.subjectRef, metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(eq(auditEvents.eventType, eventType),
         eq(auditEvents.requestId, visitId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'))).all()
-        .flatMap(row => row.id && row.metadata && (JSON.parse(row.metadata).flags ?? []).includes('corrected') ? [row.id] : []))];
+        .flatMap(row => row.id && (!flag || JSON.parse(row.metadata ?? '{}').flags?.includes(flag)) ? [row.id] : []))];
 }
+export const agentAppliedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId);
+export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.item.discarded', visitId);
+export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
 function visitRecipients(visitId: string): string[] {
     return [...new Set(dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.eventType, 'patient.updated'),
         eq(auditEvents.subjectType, 'patient'), eq(auditEvents.requestId, visitId), eq(auditEvents.outcome, 'success'))).all().flatMap(row => row.id ? [row.id] : []))];
@@ -89,7 +83,7 @@ function ownedCassette(session: ServerSession, visitId: string, revision: number
 function admittedCassette(session: ServerSession, visitId: string, revision: number) {
     const owned = ownedCassette(session, visitId, revision);
     const { cassette } = owned;
-    if (cassette.status !== 'closed' || agentCassetteDiscardReceipt(dbServer.$client, cassette)) throw new AgentApplicationDenied(409);
+    if (cassette.status !== 'closed' || agentCassetteEvent(dbServer.$client, cassette, visitDiscarded)) throw new AgentApplicationDenied(409);
     const status = agentCassetteReviewStatus(dbServer.$client, cassette);
     if (status.reviewBlock) throw new AgentApplicationDenied(403);
     return { ...owned, agentDisconnected: status.agentDisconnected };
@@ -298,10 +292,32 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
     }, { behavior: 'immediate' });
 }
 
-function visitDecisionState(cassette: AgentCassette): AgentVisitDecisionState {
+function visitDecisions(cassette: AgentCassette) {
     const applied = agentAppliedItemIds(cassette.id), discarded = agentDiscardedItemIds(cassette.id);
-    if (cassetteItems(cassette).some(item => !applied.includes(item.id) && !discarded.includes(item.id))) return applied.length + discarded.length ? 'partial' : 'pending';
-    return discarded.length ? 'decided' : 'applied';
+    const registrate = applied.length, scartate = discarded.length;
+    const restano = cassetteItems(cassette).filter(item => !applied.includes(item.id) && !discarded.includes(item.id)).length;
+    const stato = restano ? (registrate + scartate ? 'parziale' : 'in_attesa') : (registrate ? 'registrata' : 'scartata');
+    return { stato, registrate, corrette: agentCorrectedItemIds(cassette.id).length, scartate, restano } as const;
+}
+
+function visitDecisionState(cassette: AgentCassette): AgentVisitDecisionState {
+    const { stato, scartate } = visitDecisions(cassette);
+    return ({ in_attesa: 'pending', parziale: 'partial', registrata: scartate ? 'decided' : 'applied', scartata: 'decided' } as const)[stato];
+}
+
+function visitOfConfirmation(reference: string): string {
+    return dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.requestId, reference),
+        inArray(auditEvents.eventType, ['agent.visit.applied', 'agent.visit.confirmation.denied']))).get()?.id ?? '';
+}
+
+export function agentVisitOutcome(agent: { actorRef: string; agentRef: string; archiveGeneration: string }, reference: string): AgentVisitOutcome {
+    const database = dbServer.$client;
+    const cassette = readDepositedCassette(database, reference, agent) ?? readDepositedCassette(database, visitOfConfirmation(reference), agent);
+    if (!cassette) return { stato: 'da_verificare' };
+    const replacement = agentCassetteEvent(database, cassette, superseded);
+    if (replacement) return { stato: 'sostituita', da: replacement.relatedVisitId };
+    if (cassette.status === 'open' && !agentCassetteEvent(database, cassette, visitDiscarded)) return { stato: 'incompleta' };
+    return visitDecisions(cassette);
 }
 
 function closeDecidedVisit(tx: Transaction, cassette: AgentCassette, session: ServerSession, generation: string,
@@ -378,12 +394,11 @@ export function discardAgentVisit(session: ServerSession, value: unknown): Agent
     const { visitId, cassetteRevision } = parsed.data;
     return dbServer.transaction(tx => {
         const { cassette, generation } = ownedCassette(session, visitId, cassetteRevision);
-        const prior = agentCassetteDiscardReceipt(dbServer.$client, cassette);
+        const prior = agentCassetteEvent(dbServer.$client, cassette, visitDiscarded);
         if (prior) return { visitId, status: 'discarded', eventId: prior.eventId };
 
-        const items = cassetteItems(cassette);
         const decided = new Set([...agentAppliedItemIds(visitId), ...agentDiscardedItemIds(visitId)]);
-        const pending = items.filter(item => !decided.has(item.id));
+        const pending = cassetteItems(cassette).filter(item => !decided.has(item.id));
         if (!pending.length && cassette.status === 'closed') throw new AgentApplicationDenied(409);
 
         const flags = ['visit_discarded'];
@@ -395,19 +410,6 @@ export function discardAgentVisit(session: ServerSession, value: unknown): Agent
         return { visitId, status: 'discarded', eventId };
     }, { behavior: 'immediate' });
 }
-
-export function hasAgentVisitConfirmationReceipt(reference: string, principal: { actorRef: string; archiveGeneration: string; agentRef: string; mandateRef: string }): boolean {
-    const row = dbServer.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
-        eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'),
-        eq(auditEvents.requestId, reference), eq(auditEvents.actorRef, principal.actorRef),
-        eq(auditEvents.proposerRef, principal.agentRef),
-        eq(auditEvents.mandateRef, principal.mandateRef),
-    )).get();
-    if (!row?.metadata) return false;
-    const flags: string[] | undefined = JSON.parse(row.metadata).flags;
-    return Boolean(flags?.includes(confirmationAuditFlag) && flags.includes('archive:' + confirmationDigest(principal.archiveGeneration)));
-}
-
 
 export function recordDeniedAgentVisitConfirmation(input: { reference: string; visitId: string; revision: number;
     actorRef: string; agentRef: string; mandateRef: string; archiveGeneration: string; modelProvider: NonNullable<RequiredAuditContext['agentProvenance']>['modelProvider'] }, reasonCode: string): void {

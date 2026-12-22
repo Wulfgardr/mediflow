@@ -16,6 +16,7 @@ passo solo.
 | Voce ancora da decidere, ripetizione con ricevuta | `decideAgentVisitItem`, ricerca di `agent.item.applied` e `agent.item.discarded` |
 | Una sola scheda per visita | `visitRecipients` in `decideAgentVisitItem` e `commitAgentVisit` |
 | Chiusura applicata o decisa | `visitDecisionState`, `closeDecidedVisit` |
+| Esito letto dalla chat, con gli stessi conteggi | `visitDecisions` e `agentVisitOutcome` |
 | Voci scelte e rinviate coprono esattamente le pendenti | `commitAgentVisit`, insieme `pending` |
 
 Le guardie sono costanti del modello. Con TLC 1.7.4, dalla cartella del modello:
@@ -56,6 +57,10 @@ codice fiscale cifrato e la verifica resta nel browser sbloccato (ADR 0190).
 ## Raccordo WUL-1006. Prova di lettura dei campi cifrati
 
 Nella stessa transazione `immediate`, dopo il controllo di versione della scheda, `decideAgentVisitItem` e `applyAgentVisit` rifiutano con 409 una diagnosi o un'esenzione che sostituirebbe un campo cifrato senza l'impronta dell'involucro letto (`lib/locked-field-read-proof.ts`). È un diniego senza effetti, come una scheda cambiata: voci, scheda e audit restano invariati e la consegna successiva vede lo stesso stato.
+
+## Raccordo WUL-973: esito letto dalla chat
+
+`visitDecisionState` ricava lo stato da `visitDecisions`, la stessa conta che `agentVisitOutcome` restituisce all'agente. `pending`, `partial`, `applied` e `decided` mantengono il significato del modello. La lettura non scrive e avviene in una transazione `immediate`, quindi non vede una decisione a metà.
 
 ## Provenienza clinica
 

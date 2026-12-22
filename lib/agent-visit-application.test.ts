@@ -30,7 +30,8 @@ const { withAuthenticatedAgentTransaction, AgentChannelDenied } = await import('
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
-const { AgentApplicationDenied, applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, decideAgentVisitItem, discardAgentVisit, applyConfirmedAgentVisit, agentConfirmationPatientState, hasAgentVisitConfirmationReceipt } = await import('./agent-visit-application.ts');
+const { AgentApplicationDenied, applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, decideAgentVisitItem, discardAgentVisit, applyConfirmedAgentVisit, agentConfirmationPatientState, recordDeniedAgentVisitConfirmation } = await import('./agent-visit-application.ts');
+const { GET: readOutcome, POST: openConfirmation } = await import('../app/api/agent/v1/confirmation/route.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
 const { readBackupAuditRows, canonicalizeBackupAuditRows } = await import('./backup-audit.ts');
 const database = dbServer.$client;
@@ -46,7 +47,7 @@ const snapshot = () => tables.map(table => database.prepare(`SELECT * FROM ${tab
 const version = () => (database.prepare('SELECT version FROM patients WHERE id=?').get(fixture.patientId) as { version: number }).version;
 test.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
 
-async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed', drugName = 'Farmaco sintetico ' + randomUUID()) {
+async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' | 'empty' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed', drugName = 'Farmaco sintetico ' + randomUUID()) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const now = () => depositTime;
@@ -97,23 +98,38 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
         documentHash: item.kind === 'pdf' ? 'a'.repeat(64) : null,
     })).immediate();
     const close = () => database.transaction(() => store.close(principal, id, receipt.revision)).immediate();
-    if (content !== 'open') receipt = close();
-    function prepareCorrection() {
+    if (content !== 'open' && content !== 'empty') receipt = close();
+    function renew() {
+        registrations.renew(fixture.session.userId, generation, randomUUID());
+        const { token } = registrations.retrieve(connection!.registrationToken);
+        return { token, principal: database.transaction(() => registrations.principal(token)!).immediate() };
+    }
+    function prepareCorrection(author = principal) {
         const replacement = randomUUID();
         const bytes = new TextEncoder().encode(JSON.stringify({ text: 'SYNTHETIC_APPLICATION_CORRECTION' }));
         const sealCorrection = (itemId: string, kind: 'anchor' | 'note') =>
-            sealAgentItemNode(publicKey, { mandateRef: mandate.id, visitId: replacement, itemId, kind }, bytes);
-        const opened = database.transaction(() => store.open(principal, replacement, sealCorrection(replacement, 'anchor'), id)).immediate();
+            sealAgentItemNode(publicKey, { mandateRef: author.mandateRef, visitId: replacement, itemId, kind }, bytes);
+        const opened = database.transaction(() => store.open(author, replacement, sealCorrection(replacement, 'anchor'), id)).immediate();
         const itemId = randomUUID();
-        const staged = database.transaction(() => store.add(principal, replacement, opened.revision, {
+        const staged = database.transaction(() => store.add(author, replacement, opened.revision, {
             id: itemId, kind: 'note', envelope: sealCorrection(itemId, 'note'), byteLength: bytes.length, documentHash: null,
         })).immediate();
-        return { replacement, close: () => database.transaction(() => store.close(principal, replacement, staged.revision)).immediate() };
+        return { replacement, close: () => database.transaction(() => store.close(author, replacement, staged.revision)).immediate() };
     }
-    return { id, mandate, mandates, principal, operations, prepareCorrection, close, token, connection, kit, registrations, generation,
+    return { id, mandate, mandates, principal, operations, prepareCorrection, renew, close, token, connection, kit, registrations, generation,
         whole(): AgentApplicationInput { return { visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: receipt.revision, items }; } };
 }
 
+const unverified = { status: 'unavailable', outcome: { stato: 'da_verificare' } };
+async function ask(token: string, id: string, method: 'GET' | 'POST' = 'GET') {
+    const url = 'http://127.0.0.1/api/agent/v1/confirmation', authorization = 'Bearer ' + token;
+    const response = method === 'GET' ? readOutcome(syntheticLoopbackRequest(url + '?reference=' + id, { headers: { authorization } }))
+        : await openConfirmation(syntheticLoopbackRequest(url, { method, headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ visitId: id }) }));
+    assert.equal(response.status, 200);
+    const { reference, ...answer } = await response.json();
+    assert.equal(reference, id);
+    return answer;
+}
 const added = (after: unknown[][], before: unknown[][]) => after.slice(0, 6).map((rows, index) => rows.length - before[index]!.length);
 
 for (const [provider, allowsClinicalEgress] of [['local', false], ['openai', false], ['anthropic', false], ['openai', true]] as const) {
@@ -317,7 +333,7 @@ test('failure of every audit position rolls back the whole review and its consum
 test('native approval commits and audits exactly one plan, and a valid proof cannot be reused or moved', async () => {
     assert.equal(typeof applyConfirmedAgentVisit, 'function');
     const { createVisitConfirmationChallenge } = await import('./agent-visit-confirmation-proof');
-    const f = await visit();
+    const f = await visit(), stranger = await visit();
     const plan = agentApplicationSchema.parse(f.whole());
     const reference = randomUUID();
     const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -348,13 +364,14 @@ test('native approval commits and audits exactly one plan, and a valid proof can
     });
     assert.throws(rollbackProbe, /SYNTHETIC_PROBE_COMPLETE/);
     assert.deepEqual(snapshot(), before);
-    assert.equal(hasAgentVisitConfirmationReceipt(reference, f.principal), false);
+    assert.deepEqual(await ask(f.token, reference), unverified);
 
     const result = applyConfirmedAgentVisit(request, fixture.session, plan, grant);
     const after = snapshot();
     assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 1]);
-    assert.equal(hasAgentVisitConfirmationReceipt(reference, f.principal), true);
-    assert.equal(hasAgentVisitConfirmationReceipt(reference, { ...f.principal, agentRef: randomUUID() }), false);
+    for (const id of [reference, f.id]) assert.deepEqual(await ask(f.token, id),
+        { status: 'applied', outcome: { stato: 'registrata', registrate: 9, corrette: 0, scartate: 0, restano: 0 } });
+    assert.deepEqual(await ask(stranger.token, reference), unverified);
     const record = database.prepare('SELECT * FROM audit_events WHERE event_id=?').get(result.eventId) as Record<string, string>;
     assert.equal(record.actor_type, 'user');
     assert.equal(record.actor_ref, fixture.session.userId);
@@ -682,4 +699,116 @@ for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test
     assert.deepEqual(database.prepare('SELECT dosage,status,version,start_date FROM therapies WHERE id=?').get(id),
         { dosage: outcome === 'same' || !dosage ? stored : dosage, status: 'active', version: outcome === 'same' ? 1 : 3, start_date: 1700000000 });
     assert.equal(database.prepare("SELECT count(*) FROM audit_events WHERE event_type='therapy.updated' AND subject_ref=?").pluck().get(id), Number(outcome === 'update'));
+});
+
+async function decided(...decisions: ('keep' | 'correct' | 'discard')[]) {
+    const f = await visit(), { items, cassetteRevision } = f.whole();
+    decisions.forEach((decision, index) => {
+        const item = items[index]!, target = { visitId: f.id, cassetteRevision };
+        decideAgentVisitItem(request, fixture.session, decision === 'discard' ? { ...target, decision, itemId: item.id, kind: item.kind }
+            : { ...target, decision, item, patientId: fixture.patientId, expectedVersion: version() });
+    });
+    return { ...f, discardVisit: () => discardAgentVisit(fixture.session, { visitId: f.id, cassetteRevision, decision: 'discard_visit' }) };
+}
+const counts = (stato: string, registrate: number, corrette: number, scartate: number, restano: number) => ({ stato, registrate, corrette, scartate, restano });
+
+test('esito: i conteggi vengono dalle decisioni per voce e il client installato non riceve mai un falso esito', async () => {
+    type Decision = Parameters<typeof decided>[number];
+    const nine = (decision: Decision, first = decision) => Array.from({ length: 9 }, (_, index) => index ? decision : first);
+    const cases: [Decision[], string, ReturnType<typeof counts>][] = [
+        [[], 'waiting', counts('in_attesa', 0, 0, 0, 9)],
+        [nine('keep'), 'applied', counts('registrata', 9, 0, 0, 0)],
+        [nine('keep', 'correct'), 'unavailable', counts('registrata', 9, 1, 0, 0)],
+        [nine('keep', 'discard'), 'unavailable', counts('registrata', 8, 0, 1, 0)],
+        [['keep', 'correct', 'keep'], 'unavailable', counts('parziale', 3, 1, 0, 6)],
+        [['discard'], 'unavailable', counts('parziale', 0, 0, 1, 8)],
+        [nine('discard'), 'not_applied', counts('scartata', 0, 0, 9, 0)],
+    ];
+    for (const [decisions, status, outcome] of cases) {
+        const f = await decided(...decisions), before = snapshot();
+        const answer = await ask(f.token, f.id);
+        assert.deepEqual(answer, { status, outcome });
+        assert.deepEqual([outcome.registrate, outcome.corrette, outcome.scartate],
+            [agentAppliedItemIds(f.id).length, agentCorrectedItemIds(f.id).length, agentDiscardedItemIds(f.id).length]);
+        assert.deepEqual(await ask(f.token, f.id, 'POST'), { status: status === 'waiting' ? 'unavailable' : status, outcome });
+        assert.deepEqual(snapshot(), before);
+    }
+});
+
+test('esito: scartare la visita non cancella le voci già registrate', async () => {
+    const partial = await decided('keep');
+    partial.discardVisit();
+    assert.deepEqual(await ask(partial.token, partial.id), { status: 'unavailable', outcome: counts('registrata', 1, 0, 8, 0) });
+    const whole = await decided();
+    whole.discardVisit();
+    assert.deepEqual(await ask(whole.token, whole.id), { status: 'not_applied', outcome: counts('scartata', 0, 0, 9, 0) });
+});
+
+test('esito: una visita aperta è incompleta finché non viene scartata, anche senza voci', async () => {
+    const open = await visit('local', false, 'open');
+    const incomplete = { status: 'unavailable', outcome: { stato: 'incompleta' } };
+    assert.deepEqual(await ask(open.token, open.id), incomplete);
+    discardAgentVisit(fixture.session, { visitId: open.id, cassetteRevision: open.whole().cassetteRevision, decision: 'discard_visit' });
+    assert.deepEqual(await ask(open.token, open.id), { status: 'not_applied', outcome: counts('scartata', 0, 0, 1, 0) });
+    const empty = await visit('local', false, 'empty');
+    assert.deepEqual(await ask(empty.token, empty.id), incomplete);
+    discardAgentVisit(fixture.session, { visitId: empty.id, cassetteRevision: empty.whole().cassetteRevision, decision: 'discard_visit' });
+    assert.deepEqual(await ask(empty.token, empty.id), { status: 'not_applied', outcome: counts('scartata', 0, 0, 0, 0) });
+});
+
+test('esito: la correzione rimasta aperta dopo la decisione sull’originale resta incompleta', async () => {
+    for (const decide of ['discard', 'keep'] as const) {
+        const f = await visit(), correction = f.prepareCorrection();
+        assert.deepEqual(await ask(f.token, f.id), { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, 9) });
+        if (decide === 'keep') applyAgentVisit(request, fixture.session, f.whole());
+        else discardAgentVisit(fixture.session, { visitId: f.id, cassetteRevision: f.whole().cassetteRevision, decision: 'discard_visit' });
+        assert.throws(correction.close, /AGENT_CASSETTE_DENIED/);
+        assert.deepEqual(await ask(f.token, correction.replacement), { status: 'unavailable', outcome: { stato: 'incompleta' } });
+        assert.equal((await ask(f.token, f.id)).outcome.stato, decide === 'keep' ? 'registrata' : 'scartata');
+    }
+});
+
+test('esito: dopo il rinnovo del mandato la chat legge la visita, la sostituzione e i vecchi riferimenti', async () => {
+    database.prepare("UPDATE users SET role='admin' WHERE id=?").run(fixture.session.userId);
+    const f = await visit('openai', true, 'note', Date.now(), 'initial'), denied = randomUUID();
+    recordDeniedAgentVisitConfirmation({ ...f.principal, reference: denied, visitId: f.id, revision: f.whole().cassetteRevision }, 'confirmation_expired');
+    const waiting = { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, 1) };
+    assert.deepEqual(await ask(f.token, denied), waiting);
+    const renewed = f.renew();
+    assert.notEqual(renewed.principal.mandateRef, f.principal.mandateRef);
+    assert.equal(renewed.principal.agentRef, f.principal.agentRef);
+    for (const id of [f.id, denied]) assert.deepEqual(await ask(renewed.token, id), waiting);
+
+    const correction = f.prepareCorrection(renewed.principal);
+    correction.close();
+    assert.deepEqual(database.prepare("SELECT mandate_ref FROM audit_events WHERE event_type='agent.cassette.superseded' AND subject_ref=?").get(f.id),
+        { mandate_ref: renewed.principal.mandateRef });
+    const later = f.renew();
+    for (const id of [f.id, denied]) assert.deepEqual(await ask(later.token, id), { status: 'unavailable', outcome: { stato: 'sostituita', da: correction.replacement } });
+    assert.deepEqual(await ask(later.token, correction.replacement), waiting);
+    const { revision } = readAgentCassette(database, correction.replacement, fixture.session.userId)!;
+    discardAgentVisit(fixture.session, { visitId: correction.replacement, cassetteRevision: revision, decision: 'discard_visit' });
+    assert.deepEqual(await ask(later.token, correction.replacement), { status: 'not_applied', outcome: counts('scartata', 0, 0, 1, 0) });
+    f.kit.disconnect(fixture.session.userId, f.generation, f.principal.agentRef, 0);
+    f.kit.finishDisconnect(f.principal.agentRef, f.generation);
+});
+
+test('esito: visita inesistente, di un altro agente, di un altro medico e di un’altra generazione hanno lo stesso corpo', async () => {
+    const f = await visit(), other = await visit();
+    applyAgentVisit(request, fixture.session, f.whole());
+    const denied = randomUUID();
+    recordDeniedAgentVisitConfirmation({ ...f.principal, reference: denied, visitId: f.id, revision: f.whole().cassetteRevision }, 'confirmation_expired');
+    const expectUnverified = async (token: string, ...ids: string[]) => {
+        for (const id of ids) for (const method of ['GET', 'POST'] as const) assert.deepEqual(await ask(token, id, method), unverified);
+    };
+    await expectUnverified(f.token, randomUUID());
+    await expectUnverified(other.token, f.id, denied);
+    for (const [column, value] of [['actor_ref', 'synthetic-other-doctor'], ['archive_generation', randomUUID()]] as const) {
+        const own = database.prepare(`SELECT ${column} FROM agent_cassettes WHERE id=?`).pluck().get(f.id);
+        const move = database.prepare(`UPDATE agent_cassettes SET ${column}=? WHERE id=?`);
+        move.run(value, f.id);
+        await expectUnverified(f.token, f.id, denied);
+        move.run(own, f.id);
+    }
+    assert.equal((await ask(f.token, denied)).status, 'applied');
 });

@@ -8,6 +8,10 @@ piano mostrato deve impedire il commit. Annullamento, scadenza, revoca e perdita
 del peer ritirano la richiesta. Il modello conta le scritture, l'audit e la
 ricevuta come effetti della stessa transazione.
 
+Il ritiro toglie subito la richiesta dalla memoria. L'esito si legge dalle
+decisioni registrate e una visita già decisa, anche in parte, non apre il
+riquadro. Sono restrizioni prima della prova: consumo e commit non cambiano.
+
 | Passaggio | Codice |
 | --- | --- |
 | Preparazione e ritiro | `prepareVisitConfirmation` e `retire`, in `lib/agent-visit-confirmation.ts` |
