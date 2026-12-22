@@ -141,20 +141,29 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
                Self.detailReads == 2 { return (401, ["error": "Synthetic session expired"], nil) }
             return (200, patient, nil)
         }
-        if environment["MEDIFLOW_APPLE_UITEST_VISIT_LONG"] == "1", request.value(forHTTPHeaderField: "Cache-Control") == "no-store" {
+        if environment["MEDIFLOW_APPLE_UITEST_VISIT_LONG"] != nil, request.value(forHTTPHeaderField: "Cache-Control") == "no-store" {
             if path.hasSuffix("/entries") {
                 let rows = (1...100).map { number -> [String: Any] in
-                    ["id": "entry-\(number)", "patientId": "visit-synthetic-patient", "version": 1, "type": "note",
+                    var entry: [String: Any] = ["id": "entry-\(number)", "patientId": "visit-synthetic-patient", "version": 1, "type": "note",
                      "title": "Visita \(number)", "date": "2026-10-25T09:00:00.000Z",
                      "content": "<p>Paragrafo \(number)</p><ul><li>Prima voce</li><li>Seconda voce</li></ul>"]
+                    if number == 100 { entry["deletedAt"] = "2026-10-26T09:00:00.000Z" }
+                    return entry
                 }
                 return (200, rows, nil)
             }
             if path.hasSuffix("/therapies") {
-                let rows = (1...20).map { number -> [String: Any] in
-                    ["id": "therapy-\(number)", "patientId": "visit-synthetic-patient", "version": 1,
-                     "drugName": "Farmaco \(number)", "dosage": "Una compressa", "status": "active",
-                     "startDate": "2026-10-25T09:00:00.000Z"]
+                let capped = environment["MEDIFLOW_APPLE_UITEST_VISIT_LONG"] == "limit"
+                let rows = (1...(capped ? 100 : 20)).map { number -> [String: Any] in
+                    var row: [String: Any] = ["id": "therapy-\(number)", "patientId": "visit-synthetic-patient", "version": 1,
+                     "drugName": "Farmaco \(number)", "dosage": "Una compressa", "status": number <= 2 ? "suspended" : "active",
+                     "startDate": number <= 2 ? "2026-11-25T09:00:00.000Z" : "2026-10-25T09:00:00.000Z"]
+                    if capped {
+                        if number == 3 { row["status"] = "sperimentale" }
+                        if number == 4 { row["status"] = "completed" }
+                        if number == 100 { row["deletedAt"] = "2026-11-26T09:00:00.000Z" }
+                    }
+                    return row
                 }
                 return (200, rows, nil)
             }
