@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseAifaCsv } from '../../aifa-catalog';
+import { parseWhoTabulation } from '../../reference-data/icd11-embedded-parser';
+import { createClinicalEntryIndex } from '../../clinical-entry-index';
+import { visitCoverage, type VisitChart } from './visit-coverage';
+
+const diagnoses = parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip')).entries;
+const { drugs } = parseAifaCsv(readFileSync('scripts/fixtures/aifa-confezioni-synthetic.csv', 'utf8'));
+const index = createClinicalEntryIndex({ diagnoses, drugs, prosthetics: [], exemptions: [], scales: [] });
+const met = { drugName: 'metformina', dosage: '', status: 'active' };
+const ram = { drugName: 'ramipril', dosage: '5mg', status: 'active' };
+type Case = [string, string[], VisitChart?];
+const examples: Case[] = [
+    ['Assume ramipril 5 mg. Diabete tipo 2', ['therapy','diagnosis']],
+    ['Asma, ipertensione', ['diagnosis','diagnosis'], { therapies: [met] }],
+    ['Nega allergia. Nessun segno di asma', []],
+    ['Padre diabetico, madre in terapia', []],
+    ['Allergia a penicillina, intolleranza a lattosio', ['allergy','allergy']],
+    ['Paracetamolo se febbre, controllo fra 15 giorni', ['therapy','checkup']],
+    ['Somministrazione in PS, sospetta asma', ['therapy','diagnosis']],
+    ['Ramipril sospeso', ['therapy'], { therapies: [ram] }],
+    ['Diabete. Assume metformina', [], { diagnoses: [{ description: 'Diabete' }], therapies: [met] }],
+    ['La figlia riferisce che il paziente assume metformina', ['therapy']],
+    ['IRC G5, rivalutare la funzione renale fra due mesi', ['diagnosis','checkup']],
+    ['Opuscolo sul diabete. Assume Fantasina 20 mg', ['therapy']],
+    ['Non prende più ramipril', ['therapy'], { therapies: [ram] }],
+    ['La madre ha il diabete', []],
+    ['S: Nega asma\nA: Ipertensione\nP: controllo tra un mese', ['diagnosis','checkup']],
+    ['Farmaci: Fantasina 10 mg\nAllergie: nichel', ['therapy','allergy']],
+];
+const source = (text: string, sourceId = 'a') => ({ sourceId, visitId: '1', text });
+const scan = (text: string, chart: VisitChart = {}) => visitCoverage([source(text)], chart, index);
+function measure(cases: Case[]) {
+    let tp = 0, fp = 0, fn = 0;
+    const errors: string[] = [];
+    for (const [text, expected, chart] of cases) {
+        const missing = [...expected];
+        for (const mention of scan(text, chart)) {
+            assert.equal(text.slice(mention.start, mention.end), mention.quote);
+            const i = missing.indexOf(mention.kind);
+            if (i < 0) { fp++; errors.push(text + ' + ' + mention.kind); }
+            else { tp++; missing.splice(i, 1); }
+        }
+        fn += missing.length;
+        if (missing.length) errors.push(text + ' - ' + missing.join(', '));
+    }
+    return { tp, fp, fn, errors };
+}
+test('note di sviluppo', t => {
+    const score = measure(examples);
+    t.diagnostic(JSON.stringify(score));
+    assert.deepEqual(score.errors, []);
+});
+test('stato, posologia, informatore, lettura e riferimenti', () => {
+    assert.equal(scan('Assume ramipril 5 mg', { therapies: [ram] }).length, 0);
+    assert.equal(scan('Assume ramipril 10 mg', { therapies: [ram] })[0]?.reason, 'different');
+    assert.equal(scan('Ramipril sospeso', { therapies: [ram] })[0]?.reason, 'different');
+    assert.equal(scan('Asma', { diagnoses: null })[0]?.reason, 'unreadable');
+    assert.equal(scan(examples[9]![0])[0]?.reportedBy, 'caregiver');
+    assert.equal(scan('Assume Fantasina 5 mg')[0]?.reason, 'uncertain');
+    assert.deepEqual(scan(examples[6]![0]).map(m => m.reason), ['uncertain','uncertain']);
+    const refs = visitCoverage([source('Asma'), source('Asma', 'b')], {}, index);
+    assert.equal(refs.length, 1);
+    assert.equal(refs[0]?.references.length, 2);
+});
+
+test('marca e principio, negazione estesa, stadio e decisioni legate alla fonte', () => {
+    assert.equal(scan('Assume metformina 500 mg', { therapies: [{ ...met, drugName: 'Farmaco Città', dosage: '500mg' }] }).length, 0);
+    assert.equal(scan('Nega asma, ipertensione').length, 0);
+    assert.equal(scan('Madre con asma, ipertensione').length, 0);
+    assert.equal(scan('IRC G5', { diagnoses: [{ description: 'IRC' }] })[0]?.label, 'IRC G5');
+    const decision = { sourceId: 'a', quote: 'Asma', kind: 'diagnosis', label: 'Asma' };
+    assert.equal(visitCoverage([source('Asma')], {}, index, [decision]).length, 0);
+    assert.equal(visitCoverage([source('Asma', 'b')], {}, index, [decision]).length, 1);
+});
+
+const independent: Case[] = [
+    ['Anamnesi: ipotiroidismo', ['diagnosis']],
+    ['Fratello affetto da BPCO', []],
+    ['Non assume metformina', []],
+    ['Terapia: amoxicillina 1 g', ['therapy']],
+    ['Riferita allergia ad amoxicillina', ['allergy']],
+    ['P: programmare una visita cardiologica', ['service']],
+    ['O: PA 145/85', ['observation']],
+    ['A: emicrania. P: controllo in ottobre', ['diagnosis','checkup']],
+    ['Il coniuge assume metformina 500 mg', []],
+    ['Esami: emocromo, creatinina', ['service','service']],
+    ['Nessuna intolleranza a farmaci', []],
+    ['Sospetto scompenso cardiaco', ['diagnosis']],
+    ['Assume Zelunex 2,5 mg ogni sera', ['therapy']],
+    ['Vive sola', ['context']],
+    ['Allergica al lattice', ['allergy']],
+    ['Prosegue metformina 850 mg', [], { therapies: [{ ...met, dosage: '850 mg' }] }],
+    ['BPCO e fibrillazione atriale', ['diagnosis','diagnosis']],
+    ['Consegnato materiale informativo su ipertensione', []],
+];
+test('secondo gruppo indipendente', t => {
+    const score = measure(independent);
+    t.diagnostic(JSON.stringify(score));
+    assert.deepEqual([score.tp, score.fp, score.fn], [13, 0, 2]);
+});
