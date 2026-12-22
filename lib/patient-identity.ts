@@ -88,8 +88,8 @@ export function isPatientNamesake(identity: PatientName & { taxCode: string }, p
     const given = nameWords(identity.firstName), family = nameWords(identity.lastName);
     const storedGiven = nameWords(patient.firstName), storedFamily = nameWords(patient.lastName), stored = [...storedGiven, ...storedFamily];
     if ([given, family, stored].some(words => !words.length)) return false;
-    const [shorter, longer] = [given.join(''), storedGiven.join('')].toSorted((a, b) => a.length - b.length);
-    return sameWords([...given, ...family], stored) || (sameWords(family, storedFamily) && longer.includes(shorter));
+    const name = given.join(''), storedName = storedGiven.join('');
+    return sameWords([...given, ...family], stored) || (sameWords(family, storedFamily) && (name.includes(storedName) || storedName.includes(name)));
 }
 
 export function birthDateMatchesTaxCode(value: string, date: string): boolean {
