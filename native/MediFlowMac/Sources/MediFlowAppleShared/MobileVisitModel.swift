@@ -331,14 +331,18 @@ final class MobileVisitModel: ObservableObject {
             $0.acknowledgedVersion = entry.version
             $0.confirmedAt = now()
         }
-        statusMessage = "Registrazione confermata sul Mac. L’appunto resta sul dispositivo."
+        statusMessage = records.first(where: { $0.id == binding.recordID })?.confirmed == true
+            ? "Registrazione confermata sul Mac. L’appunto resta sul dispositivo."
+            : "Ricevuta della versione precedente. Le modifiche successive non sono registrate."
     }
 
     func allowExplicitRetry(_ binding: MobileVisitImport) throws {
         let registration = try registration(for: binding)
         guard registration.phase != .registered, registration.payload != nil else { throw MobileVisitError.changed }
-        guard registration.phase != .draft else { return }
-        try updateRegistration(binding) { $0.phase = .draft }
+        if registration.phase != .draft {
+            try updateRegistration(binding) { $0.phase = .draft }
+        }
+        statusMessage = "La voce non risulta sul Mac. Puoi riprovare dal diario con «Registra» senza modificare la bozza."
     }
 
     func unresolvedImport(recordID: UUID) throws -> MobileVisitImport {
