@@ -11,8 +11,8 @@ final class DiagnosesCodecTests: XCTestCase {
     }
 
     func testClinicalLabels() {
-        let raw = #"[{"description":"Asma","attestation":{"status":"reported","by":"caregiver"}},{"description":"B"}]"#
-        XCTAssertEqual(DiagnosesCodec.decode(raw).map(\.provenance), ["Riferito · familiare o assistente", nil])
+        let raw = #"[{"description":"Asma","attestation":{"status":"reported","by":"caregiver"}},{"description":"B"},{"description":"C","attestation":{"status":"reported","by":"clinician"}}]"#
+        XCTAssertEqual(DiagnosesCodec.decode(raw).map(\.provenance), ["Riferito · familiare o assistente", nil, "Valutazione del medico"])
         let allergies = #"[{"substance":"A","attestation":{"status":"to_verify"}},{"substance":"B"}]"#
         XCTAssertEqual(PatientAllergiesCodec.decodeResult(allergies).values?.map(\.displayText), ["A · Da accertare", "B"])
     }
