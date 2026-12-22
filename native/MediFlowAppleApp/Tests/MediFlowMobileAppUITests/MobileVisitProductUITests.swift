@@ -76,6 +76,10 @@ final class MobileVisitProductUITests: XCTestCase {
         scrollTo(composer, in: app)
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
         composer.tap()
+        let date = app.staticTexts["mobile-visit-composer-date"]
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        XCTAssertTrue(date.isHittable && date.label.hasPrefix("Visita del "))
+        capture(app, "visita-prima-di-registrare")
         let save = app.buttons["homebase-create-entry-button"]
         scrollTo(save, in: app)
         let title = app.textFields["homebase-new-entry-title-field"]
@@ -98,6 +102,30 @@ final class MobileVisitProductUITests: XCTestCase {
         confirmed.name = "real-app-synthetic-confirmed-receipt"
         confirmed.lifetime = .keepAlways
         add(confirmed)
+    }
+
+    private func savedReceipt(_ mode: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+                                 "MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE": "1", "MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT": mode]
+        openOfflineDossier(app)
+        return app
+    }
+
+    func testEditedNoteDoesNotShowOldReceiptAsCurrent() {
+        let app = savedReceipt("edited")
+        let receipt = app.staticTexts["mobile-visit-receipt"]
+        XCTAssertTrue(receipt.label.contains("modifiche successive non sono registrate"), receipt.label)
+    }
+
+    func testLegacySubmittedNoteExplainsReadOnlyAndOffersReturn() {
+        let app = savedReceipt("legacy")
+        XCTAssertTrue(app.staticTexts["mobile-visit-legacy-submitted"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.textViews["mobile-visit-note"].exists)
+        let back = app.buttons["Torna ai dossier"]
+        scrollTo(back, in: app)
+        back.tap()
+        XCTAssertTrue(app.buttons["mobile-visit-open-note"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testLongDossierKeepsNoteAboveHTMLDiary() {

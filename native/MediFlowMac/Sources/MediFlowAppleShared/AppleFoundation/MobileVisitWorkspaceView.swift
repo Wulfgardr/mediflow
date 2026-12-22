@@ -122,12 +122,16 @@ struct MobileVisitWorkspaceView: View {
     @ViewBuilder private var messages: some View {
         if let error = model.errorMessage { Text(error).foregroundStyle(PlatformColors.signal(.critical)).accessibilityIdentifier("mobile-visit-error") }
         if let status = model.statusMessage, model.onlineReview == nil { Text(status).font(.callout).accessibilityIdentifier("mobile-visit-status") }
-        if let message = coordinator.message { Text(message).font(.callout) }
+        if let message = coordinator.message, message != model.statusMessage { Text(message).font(.callout) }
     }
 
     @ViewBuilder private func editor(_ note: MobileVisitRetainedNote) -> some View {
         Text("Appunto").font(.headline).id("note")
-        if note.submitted {
+        if note.legacySubmission {
+            Text("Appunto già inviato senza una data di visita. Puoi leggerlo e controllare la ricevuta. Per una nuova visita, torna ai dossier.")
+                .accessibilityIdentifier("mobile-visit-legacy-submitted")
+            Button("Torna ai dossier") { coordinator.closeDossier() }
+        } else if note.submitted {
             if let date = note.visitDate {
                 Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: date))")
             }
@@ -145,7 +149,7 @@ struct MobileVisitWorkspaceView: View {
                 Button("Conferma questa data") { model.setVisitDate(note.updatedAt) }
             }
         }
-        if model.onlineReview != nil {
+        if model.onlineReview != nil || note.legacySubmission {
             Text(model.noteText)
             if !note.submitted {
                 Toggle("Ho confrontato le fonti aggiornate e rivisto l’appunto", isOn: $reviewed)
@@ -173,7 +177,7 @@ struct MobileVisitWorkspaceView: View {
 
     @ViewBuilder private func actions(_ note: MobileVisitRetainedNote) -> some View {
         ForEach(note.registrations, id: \.entryID) { registration in
-            Text(receiptLine(registration)).accessibilityIdentifier("mobile-visit-receipt")
+            Text(receiptLine(registration, revision: note.revision)).accessibilityIdentifier("mobile-visit-receipt")
         }
         if model.onlineReview == nil {
             Button("Rivedi sul Mac") { searchResult = nil; coordinator.requestOnlineReview(note.id) }
@@ -187,7 +191,7 @@ struct MobileVisitWorkspaceView: View {
             if searchingForMac == note.id { ProgressView("Cerco il Mac…") }
             if model.selectedNote?.id == note.id, let searchResult { Text(searchResult) }
         }
-        if note.registrations.contains(where: { $0.payload != nil && $0.phase != .registered }) {
+        if note.registrations.contains(where: \.awaitingReceipt) {
             Button("Verifica l’esito dell’invio") { Task { await coordinator.reconcile(note.id) } }
                 .accessibilityIdentifier("mobile-visit-reconcile")
         }
@@ -224,11 +228,14 @@ struct MobileVisitWorkspaceView: View {
         }
     }
 
-    private func receiptLine(_ registration: MobileVisitRegistration) -> String {
+    private func receiptLine(_ registration: MobileVisitRegistration, revision: Int) -> String {
         switch registration.phase {
         case .draft: return "Bozza preparata per il diario."
         case .uncertain: return "Esito incerto. Verifica sul Mac prima di riprovare."
-        case .registered: return "Appunto registrato in cartella e confermato sul Mac."
+        case .registered:
+            return registration.noteRevision == revision
+                ? "Appunto registrato in cartella e confermato sul Mac."
+                : "Ricevuta della versione precedente. Le modifiche successive non sono registrate."
         }
     }
 
@@ -262,7 +269,7 @@ struct MobileVisitWorkspaceView: View {
         }
         editor(note)
         messages
-        if !model.noteText.isEmpty { actions(note) }
+        if model.retainedNoteIDs.contains(note.id) { actions(note) }
         if let dossier {
             Text("Diagnosi e note").font(.headline)
             if let profile = dossier.sections.first(where: { $0.id == "profile" })?.rows.first {
@@ -288,7 +295,7 @@ struct MobileVisitWorkspaceView: View {
             }
             Text("Esclusi dalla copia: documenti, allegati, controlli, osservazioni e prescrizioni.").font(.caption)
         }
-        Button("Torna ai dossier") { model.closeDossier() }
+        if !note.legacySubmission { Button("Torna ai dossier") { coordinator.closeDossier() } }
     }
 
     @ViewBuilder private func entry(_ row: MobileVisitSection.Row) -> some View {
