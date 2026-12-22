@@ -1,5 +1,5 @@
 import type { Attestation } from './clinical-attestation';
-import { patientAllergySchema } from './patient-allergies';
+import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
 import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
 import { therapyEvidence } from './domain/documents/therapy-evidence';
 import { clinicalFactContext, clinicalSentence, visitSubject, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
@@ -60,9 +60,10 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         if (excluded) blockers.push('Controlla a chi si riferisce il passaggio.');
         if (!excluded) context[0]!.family = false;
         if (kind === 'allergy') {
-            if (!patientAllergySchema.safeParse(values).success || !written(values.substance)
+            const allergy = patientAllergySchema.safeParse(values);
+            if (!allergy.success || !written(values.substance) || allergy.data.severity && !written(ALLERGY_SEVERITY_LABELS[allergy.data.severity])
                 || !/\ballergic?[oaie]?\b/iu.test(quote) || values.reaction && !written(values.reaction)) {
-                blockers.push('Controlla sostanza e reazione nella fonte.');
+                blockers.push('Controlla sostanza, reazione e gravità nella fonte.');
             }
             return { values, blockers, reviewBlockers: blockers, askPhysician: [], excluded, attestation };
         }

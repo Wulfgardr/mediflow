@@ -266,7 +266,7 @@ export function visitSubject(source: string, start: number, end: number) {
     const passage = clinicalSentencesAround(source, start, end);
     const speaker = therapyInformant.exec(passage);
     const rest = passage.replace(accompanied, '').replace(therapyInformant, '');
-    const excluded = otherPerson.test(rest) || headingQualifiers(contextHeading(source, start)).family
+    const excluded = otherPerson.test(rest) || headingQualifiers(rest).family || headingQualifiers(contextHeading(source, start)).family
         || /\b(?:un terzo|il vicino(?!\s+al)|la vicina(?!\s+al)|vicin[oa] di casa|familiarità|nega|esclus[oaie])\b/iu.test(rest)
         || Boolean(speaker && /^(?:\s+di\b|\s+che\s+(?!(?:il|la) paziente\b)|\s+(?:sua|suo|propri[oa])\b)/iu.test(passage.slice(speaker.index + speaker[0].length)));
     const by = speaker ? 'caregiver' : /\b(?:riferisce|riferit[oa]|segnala|racconta|dice)\b/iu.test(rest) ? 'patient' : undefined;

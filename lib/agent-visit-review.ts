@@ -373,14 +373,9 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
         if (!planned) return null;
         selected.push(planned);
     }
-    for (const { item } of selected) {
-        const id = item.attestation?.evidence?.attachmentId;
-        if (id && !review.appliedItemIds.includes(id) && !selected.some(row => row.item.id === id)) {
-            if (item.attestation?.status === 'documented') return null;
-            delete item.attestation?.evidence;
-        }
-    }
-    const profile = withProposedProfile(patient, selected.map(({ item }) => item));
+    const items = selected.map(({ item }) => item);
+    if (!sourcesAvailable(review, items)) return null;
+    const profile = withProposedProfile(patient, items);
     const prepared: unknown[] = [];
     for (const { item, corrected, needs } of selected) {
         signal.throwIfAborted();
@@ -393,6 +388,16 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
         ...(newPatient ? { newPatient } : {}),
         ...(decisions.length ? { decisions } : {}),
         cassetteRevision: review.visit.cassette.revision, items: prepared });
+}
+
+function sourcesAvailable(review: AgentVisitReview, items: ReviewItem[]) {
+    const ids = new Set([...review.appliedItemIds, ...items.filter(item => item.kind === 'pdf').map(item => item.id)]);
+    for (const { attestation } of items) {
+        if (!attestation?.evidence || ids.has(attestation.evidence.attachmentId)) continue;
+        if (attestation.status === 'documented') return false;
+        delete attestation.evidence;
+    }
+    return true;
 }
 
 type StoredDiagnosis = NonNullable<Patient['diagnoses']>[number];
@@ -599,11 +604,7 @@ export async function prepareAgentItemDecision(review: AgentVisitReview, itemId:
     if (!patient || patient.deletedAt || patient.isArchived || patient.taxCode.trim().toUpperCase() !== review.visit.anchor.fiscalCode || !patient.version) return null;
     if (patient.version !== review.patient.version) throw new Error('La scheda è cambiata. Rileggi la voce prima di decidere.');
     if (agentItemAlreadyInRecord(patient, item)) throw new Error(AGENT_ITEM_IN_RECORD);
-    const attachment = item.attestation?.evidence?.attachmentId;
-    if (attachment && !review.appliedItemIds.includes(attachment)) {
-        if (item.attestation?.status === 'documented') return null;
-        delete item.attestation?.evidence;
-    }
+    if (!sourcesAvailable(review, [item])) return null;
     const profile = withProposedProfile(patient, [item]);
     const prepared = await prepareAgentItem(review, item, profile, corrected, needs);
     signal.throwIfAborted();

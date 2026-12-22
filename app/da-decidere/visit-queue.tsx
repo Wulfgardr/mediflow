@@ -157,8 +157,8 @@ function StatusChoice({ item, chosen, busy, onChoose }: { item: VisitItem; chose
 
 const draftLabels = { keep: 'Da tenere', correct: 'Correzione da salvare', discard: 'Da scartare' };
 
-function ItemGestures({ review, item, label, busy, missing, therapy, draft, onDecide, onCorrect, onUndo }: {
-    review: AgentVisitReview; item: VisitItem; label: string; busy: boolean; missing: boolean; therapy: ReturnType<typeof visitTherapy>; draft?: DraftAgentItemDecision;
+function ItemGestures({ review, item, label, busy, missing, chosen, therapy, draft, onDecide, onCorrect, onUndo }: {
+    review: AgentVisitReview; item: VisitItem; label: string; busy: boolean; missing: boolean; chosen?: string; therapy: ReturnType<typeof visitTherapy>; draft?: DraftAgentItemDecision;
     onDecide: (decision: AgentItemDecision) => void; onCorrect: () => void; onUndo: () => void;
 }) {
     if (!agentItemAwaitsDecision(review, item.id)) return null;
@@ -170,7 +170,7 @@ function ItemGestures({ review, item, label, busy, missing, therapy, draft, onDe
     const unreadable = agentItemListUnreadable(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
     const source = review.attestations?.get(item.id);
-    const needsPdf = !review.newPatient && source?.status === 'documented' && !review.appliedItemIds.includes(source.evidence?.attachmentId ?? '');
+    const needsPdf = !review.newPatient && source?.status === 'documented' && (!chosen || chosen === source.status) && !review.appliedItemIds.includes(source.evidence?.attachmentId ?? '');
     const cannotKeep = needsPdf || therapy?.reason || Boolean(review.itemBlockers.get(item.id)?.length) || (item.kind !== 'therapy' && review.inRecordItemIds.includes(item.id)) || missing;
     const reasonId = `correggi-${review.visit.cassette.id}-${item.id}`;
     return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label} data-decision-group>
@@ -370,7 +370,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                 const status = chosenStatus[statusKey(item.id)];
                 return <>
                     {itemError?.itemId === item.id ? <p role="alert" className={css.itemAlert}>{itemError.message}</p> : null}
-                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === statusKey(item.id) ? null : <ItemGestures therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={asksStatus && !status || review.attestations?.get(item.id)?.status === 'to_verify' && !labels[statusKey(item.id)]} draft={decisions[item.id]}
+                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === statusKey(item.id) ? null : <ItemGestures chosen={labels[statusKey(item.id)]} therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={asksStatus && !status || review.attestations?.get(item.id)?.status === 'to_verify' && !labels[statusKey(item.id)]} draft={decisions[item.id]}
                         onCorrect={() => setCorrecting({ key: statusKey(item.id), values: itemValues(item) })}
                         onUndo={() => stageNewAgentVisitItem(visit.cassette.id, visit.cassette.revision, item.id, null)}
                         onDecide={decision => { void decide(review, item.id, decision, decision === 'keep' ? physicianChoices[item.id] : undefined); }} />}

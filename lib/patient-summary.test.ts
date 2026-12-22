@@ -288,3 +288,16 @@ test('Il riepilogo distingue la fonte dalla codifica adottata e segnala una stor
     assert.equal(detail(metadata), 'Fonte X01 · Adottato ICD-11 CA22');
     assert.equal(detail({ ...metadata, previous: 'assente' }), 'Valutazione non leggibile');
 });
+
+test('la sintesi distingue voci riferite, sospetti e dati storici', () => {
+    const rows = allRows(projectPatientSummary(baseInput({ patient: { id: P,
+        diagnoses: [{ description: 'Celiachia', code: '', system: '', date: null, attestation: { status: 'to_verify' } },
+            { description: 'Asma', code: '', system: '', date: null }],
+        allergies: [{ substance: 'Polline', attestation: { status: 'reported', by: 'patient' } }, { substance: 'Betulla' }],
+    } })));
+    for (const [title, detail] of [['Celiachia', 'Da accertare'], ['Asma', undefined], ['Polline', 'Riferito · paziente'], ['Betulla', undefined]] as const) {
+        const row = rows.find(item => item.title === title);
+        assert.ok(row, title);
+        assert.equal(row.detail, detail);
+    }
+});

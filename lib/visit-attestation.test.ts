@@ -27,3 +27,19 @@ for (const [kind, name, values] of [
         assert.equal(fact?.attestation?.status, status);
     });
 }
+
+for (const quote of ['Il padre è diabetico', 'Madre con ipertensione', 'Il marito riferisce di essere diabetico', 'Nega allergie']) {
+    test(quote, () => {
+        const allergy = quote === 'Nega allergie';
+        const fact = reviewAgentFact(allergy ? 'allergy' : 'diagnosis', allergy ? { substance: 'allergie' } : { description: quote.split(' ').at(-1)! }, quote, quote, 'nota-visita.pdf');
+        assert.equal(fact?.excluded, true);
+    });
+}
+
+test('la gravità proposta deve comparire nel passaggio', () => {
+    const quote = 'Riferisce allergia alla penicillina';
+    const values = { substance: 'penicillina', severity: 'severe' };
+    assert.ok(reviewAgentFact('allergy', values, quote, quote)?.reviewBlockers.length);
+    const severe = quote + ' con reazione grave';
+    assert.deepEqual(reviewAgentFact('allergy', values, severe, severe)?.reviewBlockers, []);
+});

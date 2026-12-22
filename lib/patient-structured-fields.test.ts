@@ -14,7 +14,7 @@ test('parsePatientExemptions parses JSON strings and arrays into string lists', 
 
 test('parsePatientDatedRecords revives dates from strings and arrays', () => {
     const fromString = parsePatientDatedRecords<{ code: string }>(
-        '[{"code":"A00","date":"2025-03-10T00:00:00.000Z"}]',
+        '[{"code":"A00","date":"2025-03-10T00:00:00.000Z","attestation":{"status":"to_verify"}}]',
     );
     const fromArray = parsePatientDatedRecords<{ id: string; fileName: string }>([
         { id: 'doc-1', fileName: 'referto.pdf', date: '2025-03-11T00:00:00.000Z' },
@@ -34,7 +34,7 @@ test('parsePatientDatedRecords returns an empty array for malformed JSON strings
 test('revivePatientStructuredFields only mutates parsable patient fields', () => {
     const item = {
         exemptions: '["E01","E02"]',
-        diagnoses: '[{"code":"A00","date":"2025-03-10T00:00:00.000Z"}]',
+        diagnoses: '[{"code":"A00","date":"2025-03-10T00:00:00.000Z","attestation":{"status":"to_verify"}}]',
         documentInsights: [
             { id: 'doc-1', fileName: 'eco.pdf', date: '2025-03-09T00:00:00.000Z' },
         ],
@@ -48,6 +48,7 @@ test('revivePatientStructuredFields only mutates parsable patient fields', () =>
     assert.deepEqual(revived.exemptions, ['E01', 'E02']);
     assert.ok(Array.isArray(diagnoses));
     assert.ok(diagnoses?.[0].date instanceof Date);
+    assert.deepEqual(Reflect.get(diagnoses[0], 'attestation'), { status: 'to_verify' });
     assert.ok(Array.isArray(documentInsights));
     assert.ok(documentInsights?.[0].date instanceof Date);
     assert.equal(revived.untouched, 'value');
