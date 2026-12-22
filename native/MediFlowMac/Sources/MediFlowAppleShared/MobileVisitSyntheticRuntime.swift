@@ -33,7 +33,24 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         source = HomeBasePatientsClient(configuration: configuration, session: URLSession(configuration: session))
     }
 
-    func unlock(createIfMissing: Bool) async throws -> SymmetricKey { Self.key }
+    func unlock(createIfMissing: Bool) async throws -> SymmetricKey {
+        if let mode = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT"], !store.exists {
+            let date = Date().addingTimeInterval(-900)
+            let context = MobileVisitContext(serverURL: configuration.serverURLString, tlsPin: configuration.tlsPin,
+                pairedClientID: credentials.clientId, pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
+                archiveGeneration: "synthetic", operatorID: "synthetic-operator", scopeID: "AMB-1", patientID: patient.id)
+            let copy = MobileVisitDossier(id: UUID(), context: context, patientName: "Sintetico Paziente", acquiredAt: date,
+                expiresAt: date.addingTimeInterval(86400), sections: [], omissions: [])
+            let note = MobileVisitNote(id: UUID(), context: context, text: "Appunto sintetico", revision: mode == "edited" ? 2 : 1,
+                updatedAt: date, patientLabel: copy.patientName, visitDate: mode == "edited" ? date : nil)
+            let payload = HomeBaseEntryCreatePayload(id: UUID().uuidString, type: "note", date: date, content: "Sintetico")
+            let receipt = MobileVisitRegistration(entryID: payload.id, noteRevision: 1, phase: .registered,
+                payload: MobileVisitEntryPayload(payload), acknowledgedVersion: 1, confirmedAt: date)
+            try store.write([MobileVisitRecord(dossier: copy, note: note, preparationLoginDigest: Data(repeating: 1, count: 32),
+                lastOpenedAt: date, registrations: [receipt])], key: Self.key)
+        }
+        return Self.key
+    }
     func invalidate() {}
 }
 

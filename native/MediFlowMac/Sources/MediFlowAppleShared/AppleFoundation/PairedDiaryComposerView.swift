@@ -34,6 +34,11 @@ struct PairedDiaryComposerView: View {
             }
 
             if isCreatingEntry {
+                if let visit = model.mobileVisitDraft {
+                    Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: visit.visitDate))")
+                        .font(.headline)
+                        .accessibilityIdentifier("mobile-visit-composer-date")
+                }
                 newEntryForm
             }
         }
