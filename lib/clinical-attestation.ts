@@ -9,6 +9,8 @@ export type Attestation = z.infer<typeof attestationSchema>;
 export const statusLabels = { documented: 'Con riscontro', reported: 'Riferito', to_verify: 'Da accertare' };
 export const informants = { patient: 'paziente', caregiver: 'familiare o assistente', clinician: 'medico' };
 
+export const isDictation = (fileName: string) => /^(?:nota|trascrizione)-visita\.pdf$/iu.test(fileName);
+
 export function attestationLabel(value?: Attestation) {
     if (!value) return '';
     if (value.status === 'reported' && value.by === 'clinician') return 'Valutazione del medico';

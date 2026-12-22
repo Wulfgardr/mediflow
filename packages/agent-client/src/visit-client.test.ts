@@ -692,6 +692,34 @@ for (const lead of ['Il coniuge assume', 'Non assume']) {
     });
 }
 
+test('Ambulatorio deposita allergie, sospetti e fatti riferiti e rifiuta quelli altrui o negati', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const said = {
+            allergy: 'La figlia riferisce allergia alla Penicillina con Orticaria moderata.', doubt: 'Sospetta ipertensione arteriosa da confermare.',
+            asthma: 'La figlia riferisce asma bronchiale nel paziente.', mother: 'La madre è allergica a Ibuprofene da anni.', denied: 'Nega cardiopatia ischemica in passato.',
+        };
+        const visitId = await openAmbulatorio(f, Object.values(said).join(' '));
+        const scheda = syntheticSheet('Rivalutazione al controllo.'), file = 'trascrizione-visita.pdf';
+        for (const fact of [
+            { file, kind: 'allergy', values: { substance: 'Ibuprofene' }, quote: said.mother },
+            { file, kind: 'allergy', values: { substance: 'Penicillina', reaction: 'Anafilassi' }, quote: said.allergy },
+            { file, kind: 'diagnosis', values: { description: 'cardiopatia ischemica' }, quote: said.denied },
+        ]) assert.deepEqual(await f.send('mediflow_prepara_dossier', { visitId, scheda, fatti: [fact] }), { error: 'DOSSIER_VERIFICA_FALLITA' }, fact.quote);
+        const dossier = await f.send('mediflow_prepara_dossier', { visitId, scheda, fatti: [
+            { file, kind: 'allergy', values: { substance: 'Penicillina', reaction: 'Orticaria', severity: 'moderate' }, quote: said.allergy },
+            { file, kind: 'diagnosis', values: { description: 'ipertensione arteriosa' }, quote: said.doubt },
+            { file, kind: 'diagnosis', values: { description: 'asma bronchiale' }, quote: said.asthma },
+        ] });
+        assert.equal(dossier.stato, 'verificato', JSON.stringify(dossier));
+        assert.equal(dossier.verified, 4);
+        const receipt = await f.send('mediflow_deposita_visita', { visitId });
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.deepEqual(receipt.skipped.map((row: { kind: string }) => row.kind), ['allergy']);
+        assert.deepEqual(receipt.proposteInArrivo.elementi.map((row: { tipo: string }) => row.tipo), ['nota', 'diagnosi', 'diagnosi']);
+    } finally { await f.dispose(); }
+});
+
 test('Ambulatorio conserva Unicode nella nota PDF e nella citazione', { skip: process.platform === 'win32' }, async () => {
     const f = await ambulatorioFixture();
     try {
