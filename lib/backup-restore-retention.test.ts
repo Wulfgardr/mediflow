@@ -254,13 +254,14 @@ test('a retired patient stays absent with every clinical dependency excluded and
     assert.deepEqual(await reread.json(), body.receipt);
 });
 
-async function cassetteFixture() {
+async function cassetteFixture(partial = false) {
     const f = await agentCassetteFixture();
     try {
         f.run(() => {
             f.store.open(f.principal, f.visitId, f.anchor);
             f.store.add(f.principal, f.visitId, 1, f.item);
-            f.store.close(f.principal, f.visitId, 2);
+            if (partial) f.store.add(f.principal, f.visitId, 2, { ...f.item, id: randomUUID() });
+            f.store.close(f.principal, f.visitId, partial ? 3 : 2);
         });
         return { ...f.rows()[0], archiveGeneration: readSqliteArchiveGeneration(sqlite) };
     } finally { f.database.close(); }
@@ -325,18 +326,18 @@ test('a backup taken after a retirement restores with the cassettes and history 
     assert.equal(sqlite.prepare('SELECT 1 FROM patients WHERE id=?').get(id), undefined);
 });
 
-function recordAppliedCassette(cassette: Awaited<ReturnType<typeof cassetteFixture>>, patientId: string, imported: boolean) {
+function recordAppliedCassette(cassette: Awaited<ReturnType<typeof cassetteFixture>>, patientId: string, imported: boolean, partial = false) {
     const { id, actorRef, agentRef, mandateRef, modelProvider } = cassette;
     sqlite.prepare('INSERT INTO agent_cassettes(id,mandate_ref,agent_ref,actor_ref,archive_generation,public_key,wrapped_private_key,model_provider,allows_clinical_egress,anchor_ciphertext,items_ciphertext,status,revision,deposited_at,modified_at) VALUES (@id,@mandateRef,@agentRef,@actorRef,@archiveGeneration,@publicKey,@wrappedPrivateKey,@modelProvider,@allowsClinicalEgress,@anchorCiphertext,@itemsCiphertext,@status,@revision,@depositedAt,@modifiedAt)').run(cassette);
     const write = sqlite.prepare("INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,request_id,redacted_metadata,proposer_ref,mandate_ref,model_provider,created_at) VALUES (?,?,?,'success','user',?,?,?,'agent',?,?,?,?,?,?)");
     const patientEvent = randomUUID();
     write.run(patientEvent, 'patient.updated', second, actorRef, 'patient', patientId, id, null, agentRef, mandateRef, modelProvider, second);
-    for (const item of cassetteItems(cassette)) {
+    for (const item of cassetteItems(cassette).slice(0, partial ? 1 : undefined)) {
         write.run(randomUUID(), 'agent.item.applied', second, actorRef, 'agent_operation', item.id, id, null, agentRef, mandateRef, modelProvider, second);
     }
     const receipt = randomUUID();
-    write.run(receipt, 'agent.visit.applied', second, actorRef, 'agent_operation', id, 'review:' + patientId,
-        JSON.stringify({ flags: ['review', AGENT_CASSETTE_COMPLETE] }), agentRef, mandateRef, modelProvider, second);
+    write.run(receipt, 'agent.visit.applied', second, actorRef, 'agent_operation', id, partial ? 'group:' + randomUUID() : 'review:' + patientId,
+        JSON.stringify({ flags: partial ? ['review'] : ['review', AGENT_CASSETTE_COMPLETE] }), agentRef, mandateRef, modelProvider, second);
     if (imported) sqlite.prepare("INSERT INTO portable_import_origins(kind,ref,import_event_id,origin) VALUES ('audit',?,?,'imported')").run(patientEvent, receipt);
 }
 
@@ -375,3 +376,18 @@ for (const change of ['hold', 'purge', 'purge-with-cassette'] as const) {
         await assertDenied(artifact, change === 'hold' ? 'legal_hold' : cassette ? 'retired_patient_material' : 'snapshot', selection.expectedSnapshot);
     });
 }
+
+test('il ripristino conserva una visita parziale e una sola voce applicata', async () => {
+    const patientId = 'synthetic-partial';
+    seedPatient(patientId);
+    const cassette = await cassetteFixture(true);
+    recordAppliedCassette(cassette, patientId, false, true);
+    const artifact = await exported();
+    const response = await preview(artifact);
+    assert.equal(response.status, 200);
+    const selection = await response.json();
+    assert.equal((await execute(artifact, randomUUID(), selection.expectedSnapshot)).status, 200);
+    assert.deepEqual(readAgentCassette(sqlite, cassette.id, cassette.actorRef), cassette);
+    assert.deepEqual(sqlite.prepare("SELECT subject_ref FROM audit_events WHERE request_id=? AND event_type='agent.item.applied'").all(cassette.id),
+        [{ subject_ref: cassetteItems(cassette)[0].id }]);
+});
