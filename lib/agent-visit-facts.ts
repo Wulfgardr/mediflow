@@ -101,10 +101,7 @@ function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: strin
         const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended, isDictation(fileName)));
         const first = evidence[0]!;
         conditional = evidence.some(row => row.conditional);
-        delete values.documentedSuspension;
-        delete values.startDate;
-        delete values.reportedOn;
-        delete values.reportSource;
+        for (const field of ['documentedSuspension', 'startDate', 'reportedOn', 'reportSource']) delete values[field];
         const start = /\b(?:dal|iniziat\w* il)\s+(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/iu.exec(quote);
         if (start && input.startDate && writtenIsoDates(start[1]!).has(input.startDate)) values.startDate = input.startDate;
         values.status = first.status || (!first.conditional && values.startDate && input.status === 'active' && !/\bprescri\w*/iu.test(quote) ? 'active' : '');
