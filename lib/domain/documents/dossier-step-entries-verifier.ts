@@ -142,8 +142,8 @@ const RELATIVE_FORMS: Readonly<Record<DossierStepEntryRelative, RegExp>> = {
     companion: /\b(?:accompagnat(?:ore|rice)|caregiver|badante|amic[oa])\b/u,
 };
 
-const ANY_RELATIVE = new RegExp(Object.values(RELATIVE_FORMS).map((form) => form.source).join('|'), 'u');
-const PATIENT_MARKER = /\b(?:paziente|assistit[oa]|persona)\b/u;
+export const ANY_RELATIVE = new RegExp(Object.values(RELATIVE_FORMS).map((form) => form.source).join('|'), 'u');
+export const PATIENT_MARKER = /\b(?:paziente|assistit[oa]|persona)\b/u;
 const OWNERSHIP = String.raw`[^.;]{0,40}?\b(?:assum\w*|prend\w*|ricev\w*|soffr\w*|affett[oa]|in terapia)\b[^.;]{0,60}?`;
 
 const PATIENT_OWNERSHIP = String.raw`[^.;]{0,30}?\b(?:ha avuto|ha presentato|presenta|assume|soffre|lamenta|(?:e )?affett[oa])\b[^.;]{0,40}?`;
