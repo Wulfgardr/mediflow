@@ -133,6 +133,12 @@ final class MobileVisitProductUITests: XCTestCase {
         let app = savedReceipt("edited")
         let receipt = app.staticTexts["mobile-visit-receipt"]
         XCTAssertTrue(receipt.label.contains("modifiche successive non sono registrate"), receipt.label)
+        let back = app.buttons["Torna ai dossier"]
+        scrollTo(back, in: app)
+        back.tap()
+        let row = app.buttons["mobile-visit-open-note"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Modificato dopo la registrazione"), row.label)
     }
 
     func testLegacySubmittedNoteExplainsReadOnlyAndOffersReturn() {

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import MediFlowCore
 import XCTest
 @testable import MediFlowAppleShared
 
@@ -389,6 +390,62 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertEqual(try store.read(key: key).first?.note.text, "Conservato prima del logout")
     }
 
+    private func submitted(_ mobile: MobileVisitModel, _ id: UUID) throws -> (MobileVisitImport, HomeBaseEntrySummary) {
+        let binding = try mobile.prepareImport(recordID: id)
+        let payload = HomeBaseEntryCreatePayload(id: binding.entryID, type: "note", title: "Visita",
+            date: binding.visitDate, content: "Sintetico")
+        _ = try mobile.beginSubmission(binding, candidate: payload, composerDigest: Data())
+        return (binding, HomeBaseEntrySummary(id: payload.id, patientId: binding.context.patientID, type: payload.type,
+            title: "Visita", date: payload.date, content: payload.content, setting: nil, metadata: nil, attachments: nil,
+            deletedAt: nil, deletionReason: nil, version: 1, createdAt: nil, updatedAt: nil))
+    }
+
+    private func listStatus(_ mobile: MobileVisitModel) -> MobileVisitNoteStatus? {
+        mobile.closeDossier()
+        return mobile.retainedNotes.first?.status
+    }
+
+    func testUncertainSubmissionStaysVisibleInListAfterEditingAndClearing() async throws {
+        let (mobile, id) = try await prepared()
+        XCTAssertEqual(listStatus(mobile), .empty)
+        mobile.open(id)
+        mobile.saveNote("Visita sintetica")
+        XCTAssertEqual(listStatus(mobile), .notRegistered)
+        let (binding, _) = try submitted(mobile, id)
+        XCTAssertEqual(listStatus(mobile), .awaitingReceipt)
+        for text in ["Visita sintetica corretta", ""] {
+            mobile.open(id)
+            mobile.saveNote(text)
+            XCTAssertEqual(listStatus(mobile), .awaitingReceipt, text)
+        }
+        try mobile.allowExplicitRetry(binding)
+        XCTAssertEqual(listStatus(mobile), .awaitingReceipt)
+    }
+
+    func testRegisteredNoteEditedLaterKeepsTheEarlierRegistrationInList() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita sintetica")
+        let (binding, entry) = try submitted(mobile, id)
+        try mobile.confirm(binding, entry: entry)
+        XCTAssertEqual(listStatus(mobile), .registered)
+        for text in ["Visita sintetica corretta", ""] {
+            mobile.open(id)
+            mobile.saveNote(text)
+            XCTAssertEqual(listStatus(mobile), .editedAfterRegistration, text)
+        }
+        mobile.open(id)
+        mobile.saveNote("Visita sintetica corretta")
+        let (next, second) = try submitted(mobile, id)
+        XCTAssertEqual(listStatus(mobile), .awaitingReceipt)
+        try mobile.confirm(next, entry: second)
+        XCTAssertEqual(listStatus(mobile), .registered)
+    }
+
+    func testListStatusTitles() {
+        XCTAssertEqual([MobileVisitNoteStatus.awaitingReceipt, .registered, .editedAfterRegistration, .notRegistered, .empty].map(\.title),
+            ["Invio da verificare", "Registrato", "Modificato dopo la registrazione", "Non registrato", "Nessun appunto"])
+    }
+
     func testPreviewNormalizesSpacesAndStopsAtTheLastWholeWord() async throws {
         let (mobile, _) = try await prepared()
         let ninety = Array(repeating: "parola", count: 12).joined(separator: " ") + " finale"
@@ -403,6 +460,7 @@ final class MobileVisitTests: XCTestCase {
             mobile.saveNote(text)
             XCTAssertEqual(mobile.selectedNote?.preview, expected)
         }
+        XCTAssertEqual(mobile.selectedNote?.status, .empty)
     }
 
     func testPatientSwitchAndRepreparationNeverLoseOrRebaseSavedNote() async throws {

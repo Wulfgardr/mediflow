@@ -109,6 +109,20 @@ struct MobileVisitNote: Codable, Equatable, Sendable {
     private static let previewLimit = 90
 }
 
+enum MobileVisitNoteStatus: Equatable, Sendable {
+    case awaitingReceipt, registered, editedAfterRegistration, notRegistered, empty
+
+    var title: String {
+        switch self {
+        case .awaitingReceipt: return "Invio da verificare"
+        case .registered: return "Registrato"
+        case .editedAfterRegistration: return "Modificato dopo la registrazione"
+        case .notRegistered: return "Non registrato"
+        case .empty: return "Nessun appunto"
+        }
+    }
+}
+
 struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
     var dossier: MobileVisitDossier
     var note: MobileVisitNote
@@ -118,6 +132,12 @@ struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
     var id: UUID { dossier.id }
     var pending: Bool { registrations?.contains(where: \.awaitingReceipt) == true }
     var confirmed: Bool { registrations?.contains { $0.noteRevision == note.revision && $0.phase == .registered } == true }
+    var status: MobileVisitNoteStatus {
+        if pending { return .awaitingReceipt }
+        if confirmed { return .registered }
+        if registrations?.contains(where: { $0.phase == .registered }) == true { return .editedAfterRegistration }
+        return note.preview.isEmpty ? .empty : .notRegistered
+    }
 }
 
 enum MobileVisitError: Error, LocalizedError, Equatable {
@@ -170,7 +190,7 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
     let id: UUID
     let label: String
     let preview: String
-    let confirmed: Bool
+    let status: MobileVisitNoteStatus
     let context: MobileVisitContext
     let revision: Int
     let updatedAt: Date
