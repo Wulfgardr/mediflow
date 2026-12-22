@@ -6,12 +6,13 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { readAgentRegistration, saveAgentCredential, saveAgentRegistration } from './credentials';
-import { agentRequest, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAgentVisit, AgentClientError } from './visit-client';
+import { agentRequest, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAgentVisit, AgentClientError, AgentVisitOpenedUnderPreviousMandate } from './visit-client';
 import { parseAgentCommand, agentCommandFailure } from './commands';
 import { agentBytes, openAgentItem } from '../../../lib/agent-cassette-crypto';
 import { decryptData } from '../../../lib/security/security';
 import { AGENT_OPERATIONS, VISIT_OPERATIONS, MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
 import { createAgentMandateStore } from '../../../lib/agent-mandate-store';
+import { createAgentRegistrationStore } from '../../../lib/agent-registration-store';
 import { readAgentCassetteIndex } from '../../../lib/agent-cassette-store';
 import { ambulatorioFixture, cf, fixture, sentinel, syntheticPdf } from './ambulatorio.test-support.ts';
 import { reviewAgentFact } from '../../../lib/agent-visit-facts';
@@ -926,5 +927,54 @@ for (const allowed of [true, false]) test('allergia, permesso e ripresa ' + allo
         assert.deepEqual('skipped' in resumed ? resumed.skipped : [], allowed ? [] : [{ kind: 'allergy', position: 2, operation: 'visita.proponi.allergia' }]);
         assert.deepEqual(await resumeAgentVisit(f.credentials, f.principal.agentRef, id), resumed);
         assert.equal(f.rows().length, 1);
+    } finally { await f.cleanup(); }
+});
+
+test('dopo il gesto lo stesso client deposita le allergie senza ripetere le visite di prima', async () => {
+    const f = await fixture('openai');
+    const registrations = createAgentRegistrationStore(f.database, () => f.mandate.createdAt);
+    try {
+        const source = f.extraction.sources[0]!;
+        const allergy = { kind: 'allergy', values: { substance: 'Polline' }, quote: 'Allergia al polline' };
+        fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [...source.facts, allergy] }] }));
+        const pair = f.pairings.request('Synthetic registered agent', [...AGENT_OPERATIONS]);
+        f.pairings.approve(pair.request.id, pair.request.code, f.mandate.id, f.actorRef, f.generation, true);
+        const registered = f.run(() => registrations.registrationCredential(pair.request.id, pair.claim)) ?? assert.fail();
+        const serve = () => {
+            const { token, mandateRef } = registrations.retrieve(registered.token);
+            const principal = f.run(() => registrations.principal(token)) ?? assert.fail();
+            Object.assign(f.principal, principal);
+            f.mandate.id = mandateRef;
+            f.scope(principal.operations);
+            f.rotate(token);
+        };
+        registrations.renew(f.actorRef, f.generation, 'sblocco');
+        serve();
+        const agentRef = f.principal.agentRef;
+        saveAgentRegistration(f.credentials, { agentRef, origin: f.origin, token: f.longToken });
+        const kept = readAgentRegistration(f.credentials, agentRef);
+        const deposit = (visitId: string) => prepareAndDepositAgentVisit(f.credentials, agentRef, f.file, cf, undefined, visitId);
+        const omitted = [{ kind: 'allergy', position: 2, operation: 'visita.proponi.allergia' }];
+
+        const closedBefore = randomUUID(), interrupted = randomUUID();
+        const before = await deposit(closedBefore);
+        assert.deepEqual([before.itemCount, 'skipped' in before && before.skipped], [6, omitted]);
+        f.afterNote(() => {
+            f.afterNote(() => {});
+            registrations.extend(agentRef, f.actorRef, f.generation, 'gesto', ['visita.proponi.allergia']);
+            serve();
+        });
+        await assert.rejects(deposit(interrupted), { code: 'AGENT_ACCESS_DENIED', status: 401, visitId: interrupted });
+
+        const earlier = f.rows(), pulls = f.pulls();
+        assert.deepEqual(Object.fromEntries(earlier.map(row => [row.id, row.status])), { [closedBefore]: 'closed', [interrupted]: 'open' });
+        const after = await deposit(randomUUID());
+        assert.equal(f.pulls() - pulls, 1);
+        assert.deepEqual(readAgentRegistration(f.credentials, agentRef), kept);
+        assert.deepEqual([after.agentRef, after.status, after.itemCount, 'skipped' in after], [agentRef, 'closed', 7, false]);
+        assert.notEqual(after.mandateRef, before.mandateRef);
+        for (const visitId of [closedBefore, interrupted]) await assert.rejects(deposit(visitId), AgentVisitOpenedUnderPreviousMandate);
+        assert.deepEqual(f.rows().filter(row => row.id !== after.visitId), earlier);
+        assert.equal(f.rows().length, 3);
     } finally { await f.cleanup(); }
 });
