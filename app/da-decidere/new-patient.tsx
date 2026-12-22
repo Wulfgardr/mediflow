@@ -54,7 +54,7 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
             </li>;
         })}</ul>}
         <p role="status" className={mismatch ? css.itemBlocker : css.identityStatus}>{mismatch ? 'Nome e codice fiscale non coincidono: controlla.'
-            : named && 'Nome e codice sono della stessa persona: verifica che sia il paziente.'}</p>
+            : named && 'Il nome corrisponde al codice: verifica che sia il paziente.'}</p>
     </>;
 }
 

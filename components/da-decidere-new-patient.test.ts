@@ -48,7 +48,7 @@ test('ogni scheda simile si distingue per nascita, anche stimata, e per lettore 
 });
 
 test('nome e codice si dicono della stessa persona solo quando il nome nei campi corrisponde', async () => {
-    const text = 'È qui la figlia Xdema Zcase.', claim = 'Nome e codice sono della stessa persona: verifica che sia il paziente.';
+    const text = 'È qui la figlia Xdema Zcase.', claim = 'Il nome corrisponde al codice: verifica che sia il paziente.';
     assert.match(await draw({ ...unnamed, taxCode: deposited }, [], text), />Zcase Xdema</u);
     assert.ok(!(await draw({ ...unnamed, taxCode: deposited }, [], text)).includes(claim));
     assert.ok((await draw({ ...xdemo, taxCode: deposited }, [], text)).includes(claim));

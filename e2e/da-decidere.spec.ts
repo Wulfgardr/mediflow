@@ -441,8 +441,8 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     await expect(section.getByText('Dal codice: uomo, nato il 10/12/85', { exact: true })).toBeVisible();
     await expect(daughter).toHaveAccessibleDescription(/figlia, la signora Xdema Zcase[\s\S]*familiare o un accompagnatore/u);
     await expect(patientName).toHaveAttribute('aria-pressed', 'false');
-    const samePerson = section.getByText('Nome e codice sono della stessa persona: verifica che sia il paziente.', { exact: true });
-    await expect(samePerson).toHaveCount(0);
+    const matchesCode = section.getByText('Il nome corrisponde al codice: verifica che sia il paziente.', { exact: true });
+    await expect(matchesCode).toHaveCount(0);
     await expect(visit(unnamed).getByRole('status').filter({ hasText: 'Nel dettato e nei documenti non c’è un nome che corrisponde al codice.' })).toBeVisible();
     await layouts('nomi-letti');
 
@@ -457,7 +457,7 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     await expect(patientName).toHaveAttribute('aria-pressed', 'true');
     await expect(field('Nome')).toHaveValue('Xdemo');
     await expect(field('Cognome')).toHaveValue('Zcase');
-    await expect(samePerson).toBeVisible();
+    await expect(matchesCode).toBeVisible();
     await expect(create).toBeDisabled();
     await expect(section.getByText('Controlla le schede con un nome simile.', { exact: true })).toBeVisible();
     const distinct = similar.getByRole('checkbox', { name: 'È un’altra persona', exact: true });
