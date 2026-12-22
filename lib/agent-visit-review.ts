@@ -1,6 +1,6 @@
 'use client';
 
-import { compareTherapies, suspensionTarget } from './domain/documents/therapy-evidence';
+import { compareTherapies, type TherapyRow } from './domain/documents/therapy-evidence';
 import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
 
 import { db, type Patient } from './db';
@@ -22,7 +22,7 @@ import { desktopProposalItem, desktopProposalOriginSchema, type DesktopProposalO
 export type AgentVisitDocument = AgentVisitPdf & { id: string; name: string; hash: string };
 export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
     candidates?: Map<string, CodeCandidate[]>;
-    suspensions?: Map<string, { therapyId: string; expectedVersion: number }>;
+    therapyRows?: TherapyRow[];
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
     itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
@@ -232,7 +232,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const currentSummary = new Map<string, string>();
     const inRecordItemIds = patient ? visit.items.filter(item => !row.appliedItemIds.includes(item.id) && !discardedItemIds.includes(item.id)
         && agentItemAlreadyInRecord(patient, item)).map(item => item.id) : [];
-    const suspensions = new Map<string, { therapyId: string; expectedVersion: number }>();
+    const therapyRows: TherapyRow[] = [];
     if (patient) {
         const [therapies, services, observations, checkups] = await Promise.all([
             visit.items.some(item => item.kind === 'therapy') ? db.therapies.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
@@ -240,23 +240,17 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             visit.items.some(item => item.kind === 'observation') ? db.observations.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
             visit.items.some(item => item.kind === 'checkup') ? db.checkups.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
         ]);
+        for (const { id, drugName, activePrinciple, dosage, status, version, deletedAt } of therapies) {
+            if (!deletedAt) therapyRows.push({ id, drugName, activePrinciple, dosage, status, version });
+        }
         const status = (value: string) => ({ active: 'in corso', suspended: 'sospesa', completed: 'conclusa', prescribed: 'prescritta', booked: 'prenotata', performed: 'eseguita', report_received: 'referto ricevuto', cancelled: 'annullata' }[value] ?? value);
         for (const item of visit.items.filter(item => agentStructuredKind(item.kind))) {
             const value = values(item);
             let before: string[] = [];
-            if (item.kind === 'therapy' && value.documentedSuspension) {
-                const target = suspensionTarget(therapies, { drugName: value.drugName ?? '', activePrinciple: value.activePrinciple ?? null });
-                if (target) suspensions.set(item.id, target);
-            }
             if (item.kind === 'therapy') {
                 const { matches, equivalent } = compareTherapies(therapies, value);
                 before = matches.map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
                 if (equivalent) inRecordItemIds.push(item.id);
-                else if (matches.length && !value.documentedSuspension) {
-                    const reason = 'La dose o lo stato differiscono dalla terapia in scheda.';
-                    itemBlockers.set(item.id, [...itemBlockers.get(item.id) ?? [], reason]);
-                    proposalBlockers.push(reason);
-                }
             }
             if (item.kind === 'service') before = services.filter(stored => normalized(stored.serviceName) === normalized(value.serviceName ?? '')).map(stored => stored.serviceName + ' (' + status(stored.status) + ')');
             if (item.kind === 'observation') before = observations.filter(stored => !stored.deletedAt && stored.code === value.code).map(stored => stored.display + ': ' + stored.value + ' ' + stored.unitCode);
@@ -268,13 +262,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             currentSummary.set(item.id, before.join('; ') || 'Non presente');
         }
     }
-    for (const item of visit.items) {
-        if (item.kind !== 'therapy' || !values(item).documentedSuspension || suspensions.has(item.id)) continue;
-        const reason = 'Non trovo una sola terapia in corso da sospendere.';
-        itemBlockers.set(item.id, [...itemBlockers.get(item.id) ?? [], reason]);
-        proposalBlockers.push(reason);
-    }
-    return { visit, patient, newPatient, candidates, suspensions, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
+    return { visit, patient, newPatient, candidates, therapyRows, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
 }
 export async function reopenReviewedAgentItems(review: AgentVisitReview, row: IncomingAgentCassette): Promise<AgentVisitReview['visit']['items'] | null> {
     const visit = await openAgentVisit(row);
@@ -298,6 +286,12 @@ export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgen
     return clearVisitItems(review, drafts, choices).block;
 }
 
+export function visitTherapy(review: AgentVisitReview, item: ReviewItem, choice?: string) {
+    if (item.kind !== 'therapy') return;
+    const drug = values(item);
+    return compareTherapies(review.therapyRows ?? [], choice ? { ...drug, status: choice } : drug);
+}
+
 export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
     const deferredItemIds: string[] = [];
     let block: string | undefined;
@@ -307,7 +301,8 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
         const draft = review.newPatient && drafts[item.id];
         if (draft?.decision === 'discard') return true;
         const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
-        if (draft?.decision !== 'correct' && (hypothesis || review.itemBlockers.has(item.id)
+        const therapy = visitTherapy(review, item, choices[item.id]?.status);
+        if (draft?.decision !== 'correct' && (therapy?.target || therapy?.reason || hypothesis || review.itemBlockers.has(item.id)
             || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}))) {
             block ??= hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : 'Decidi prima le voci segnate.';
             deferredItemIds.push(item.id);
@@ -463,9 +458,8 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
                 aic: value.aic || undefined, atc: value.atc || undefined, dosage: value.dosage, status, startDate: value.startDate ? new Date(value.startDate) : null,
                 ...(status !== 'unverified' && value.reportedOn ? { reportedOn: value.reportedOn, reportSource: value.reportSource! } : {}),
                 endDate: value.endDate ? new Date(value.endDate) : null, motivation: JSON.stringify(provenance) });
-            const suspension = review.suspensions?.get(item.id);
-            if (status === 'suspended' && value.documentedSuspension && !suspension) throw new Error('Verifica la terapia da sospendere.');
-            return { ...base, values: data, ...(status === 'suspended' && suspension ? { suspension } : {}) };
+            const therapyTarget = visitTherapy(review, item)?.target;
+            return { ...base, values: data, ...(therapyTarget && { therapyTarget }) };
         }
         case 'service': {
             const value = values(item);
@@ -549,7 +543,7 @@ function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, de
     if (!supplied) return null;
     const item = decision === 'correct' ? { ...original, value: { ...original.value, values: correctedValues(original, changed) } }
         : needs.length ? { ...original, value: { ...original.value, values: { ...values(original), ...supplied } } } : original;
-    return { item, corrected: decision === 'correct', needs };
+    return visitTherapy(review, item)?.reason ? null : { item, corrected: decision === 'correct', needs };
 }
 
 export async function prepareAgentItemDecision(review: AgentVisitReview, itemId: string, decision: AgentItemDecision,

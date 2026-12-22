@@ -27,8 +27,8 @@ export const agentApplicationItemSchema = z.discriminatedUnion('kind', [
     z.object({ id, kind: z.literal('pdf'), values: z.object({ name: sealed, size: z.number().int().positive(),
         data: z.string().regex(/^ENC2:/u) }).strict() }).strict(),
     z.object({ id, kind: z.literal('therapy'), values: visitTherapySchema,
-        suspension: z.object({ therapyId: z.string().min(1), expectedVersion: z.number().int().positive() }).strict().optional() }).strict()
-        .refine(item => item.suspension ? item.values.status === 'suspended' : validReport(item.values)),
+        therapyTarget: z.object({ therapyId: z.string().min(1), expectedVersion: z.number().int().positive() }).strict().optional() }).strict()
+        .refine(item => item.therapyTarget && item.values.status === 'suspended' || validReport(item.values)),
     z.object({ id, kind: z.literal('service'), values: servicePrescriptionCreateSchema.omit({ id: true, patientId: true }).extend({
         lineItems: z.array(z.object({ serviceName: sealed }).strict()).max(128).default([]),
     }).strict() }).strict(),

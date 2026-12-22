@@ -7,7 +7,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import type { AgentCassetteIndexEntry, AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
@@ -155,8 +155,8 @@ function StatusChoice({ item, chosen, busy, onChoose }: { item: VisitItem; chose
 
 const draftLabels = { keep: 'Da tenere', correct: 'Correzione da salvare', discard: 'Da scartare' };
 
-function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onCorrect, onUndo }: {
-    review: AgentVisitReview; item: VisitItem; label: string; busy: boolean; missing: boolean; draft?: DraftAgentItemDecision;
+function ItemGestures({ review, item, label, busy, missing, therapy, draft, onDecide, onCorrect, onUndo }: {
+    review: AgentVisitReview; item: VisitItem; label: string; busy: boolean; missing: boolean; therapy: ReturnType<typeof visitTherapy>; draft?: DraftAgentItemDecision;
     onDecide: (decision: AgentItemDecision) => void; onCorrect: () => void; onUndo: () => void;
 }) {
     if (!agentItemAwaitsDecision(review, item.id)) return null;
@@ -167,14 +167,14 @@ function ItemGestures({ review, item, label, busy, missing, draft, onDecide, onC
     const canWrite = agentItemCanWrite(review);
     const unreadable = agentItemListUnreadable(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
-    const cannotKeep = Boolean(review.itemBlockers.get(item.id)?.length) || review.inRecordItemIds.includes(item.id) || missing;
+    const cannotKeep = therapy?.reason || Boolean(review.itemBlockers.get(item.id)?.length) || (item.kind !== 'therapy' && review.inRecordItemIds.includes(item.id)) || missing;
     const reasonId = `correggi-${review.visit.cassette.id}-${item.id}`;
     return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label} data-decision-group>
         {unreadable ? <span id={reasonId} className={css.correctionNote}>{UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions']}</span> : null}
         <Button {...tooltipProps('Esclude questa proposta: non sarà scritta in cartella')} variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
         {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
-        <Button {...tooltipProps('Tiene la proposta così com’è: sarà scritta quando applichi la visita')} variant="secondary" disabled={busy || !canWrite || cannotKeep} onClick={() => onDecide('keep')}>Tieni</Button>
+        <Button {...tooltipProps(therapy?.target ? 'Conferma le modifiche alla terapia esistente' : 'Conferma questa voce')} variant="secondary" disabled={busy || !canWrite || Boolean(cannotKeep)} onClick={() => onDecide('keep')}>{therapy?.target ? 'Aggiorna la terapia in scheda' : 'Tieni'}</Button>
     </div>;
 }
 
@@ -358,12 +358,12 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
             ].filter(Boolean).join(' · ');
             const itemMessages = (item: VisitItem) => (review.itemBlockers.get(item.id) ?? [])
                 .map(message => <p key={message} className={css.itemBlocker}>{message}</p>);
-            const gestures = (item: VisitItem) => {
+            const gestures = (item: VisitItem, therapy?: ReturnType<typeof visitTherapy>) => {
                 const asksStatus = review.itemNeeds.get(item.id)?.includes('status') === true;
                 const status = chosenStatus[statusKey(item.id)];
                 return <>
                     {itemError?.itemId === item.id ? <p role="alert" className={css.itemAlert}>{itemError.message}</p> : null}
-                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === statusKey(item.id) ? null : <ItemGestures review={review} item={item} label={headline(item)} busy={busy} missing={asksStatus && !status} draft={decisions[item.id]}
+                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === statusKey(item.id) ? null : <ItemGestures therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={asksStatus && !status} draft={decisions[item.id]}
                         onCorrect={() => setCorrecting({ key: statusKey(item.id), values: itemValues(item) })}
                         onUndo={() => stageNewAgentVisitItem(visit.cassette.id, visit.cassette.revision, item.id, null)}
                         onDecide={decision => { void decide(review, item.id, decision, decision === 'keep' && asksStatus && status ? { status } : undefined); }} />}
@@ -436,6 +436,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                 const origin = desktopProposalOrigin(review, item);
                                 const committed = active?.itemId === item.id && active.phase === 'committed';
                                 const currentInRecord = committed ? undefined : review.currentSummary.get(item.id);
+                                const therapy = visitTherapy(review, item, chosenStatus[statusKey(item.id)]);
                                 const itemBlockers = review.itemBlockers.get(item.id) ?? [];
                                 const decision = committed ? active : decisions[item.id];
                                 const edit = correcting?.key === statusKey(item.id) ? correcting : null;
@@ -453,8 +454,8 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                 }
                                 const asksStatus = !decision && review.itemNeeds.get(item.id)?.includes('status') === true;
                                 const state = decision ? null
-                                    : review.inRecordItemIds.includes(item.id) ? { label: 'Già in scheda', pill: surface.pillNeutral }
-                                    : itemBlockers.length ? { label: 'Da verificare', pill: surface.pillWarning }
+                                    : therapy?.equivalent || review.inRecordItemIds.includes(item.id) ? { label: 'Già in scheda', pill: surface.pillNeutral }
+                                    : itemBlockers.length || therapy?.reason || therapy?.target ? { label: 'Da verificare', pill: surface.pillWarning }
                                     : asksStatus && !chosenStatus[statusKey(item.id)] ? { label: 'Manca lo stato', pill: surface.pillWarning } : null;
                                 return <article key={item.id} className={`${surface.islandProposal} ${css.proposal}`}>
                                     <div className={`${surface.islandHeader} ${css.proposalHeader}`}>
@@ -512,7 +513,8 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                         {agentItemAwaitsDecision(review, item.id) ? <StatusChoice item={item} chosen={chosenStatus[statusKey(item.id)]} busy={busy}
                                             onChoose={status => setChosenStatus(current => ({ ...current, [statusKey(item.id)]: status }))} /> : null}
                                     </> : null}
-                                    {gestures(item)}
+                                    {!decision && therapy?.reason && <p className={css.itemBlocker}>{therapy.reason}</p>}
+                                    {gestures(item, therapy)}
                                 </article>;
                             })}
                         </div>

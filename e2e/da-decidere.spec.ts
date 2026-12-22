@@ -629,14 +629,21 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
     const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
     const visitId = randomUUID(), directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
+    const therapyId = randomUUID();
+    await page.evaluate(async ({ id, patientId }) => {
+        const response = await fetch('/api/therapies', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, patientId, drugName: 'Ramipril', dosage: '2,5 mg', status: 'active', startDate: '2026-10-01T08:00:00.000Z' }) });
+        if (!response.ok) throw new Error('SYNTHETIC_THERAPY_SETUP_FAILED');
+    }, { id: therapyId, patientId: patient.id });
     const note = 'Controllo sintetico della terapia.';
+    const update = { kind: 'therapy', quote: 'Continua Ramipril 5 mg', values: { drugName: 'Ramipril', dosage: '5 mg' } };
     const diagnosis = (description: string, proposedCode: string) => ({ kind: 'diagnosis', quote: 'Diagnosi: ' + description,
         values: { description, proposedCode, proposedSystem: 'ICD-11', codeStatus: 'proposto' } });
     const clear = diagnosis('insufficienza renale cronica G5', 'GB61.5');
     const unclear = diagnosis('ipertensione arteriosa', 'BA00');
     const therapy = { kind: 'therapy', quote: 'Prescritto Farmaco se febbre', values: { drugName: 'Farmaco', status: 'active' } };
-    const source = await syntheticSources(directory)(['Paziente CF ' + fiscalCode, 'Data visita: 2026-11-23', note, clear.quote, unclear.quote, therapy.quote],
-        '2026-11-23', [{ kind: 'document_entry', values: { text: note, date: '2026-11-23' }, quote: note }, clear, unclear, therapy], true);
+    const source = await syntheticSources(directory)(['Paziente CF ' + fiscalCode, 'Data visita: 2026-11-23', note, clear.quote, unclear.quote, therapy.quote, update.quote],
+        '2026-11-23', [{ kind: 'document_entry', values: { text: note, date: '2026-11-23' }, quote: note }, clear, unclear, therapy, update], true);
     const extraction = path.join(directory, 'estrazione-preparata.json');
     writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1',
         preparedAt: new Date().toISOString(), preparedBy: 'Ambulatorio Codex', sources: [source] }));
@@ -659,6 +666,13 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
         await visit.getByRole('radio', { name: /BA00 · Essential hypertension/u }).check();
         await visit.getByRole('button', { name: 'Conferma diagnosi' }).click();
         await expect.poll(applied).toBe(4);
+        const rows = () => database.prepare('SELECT id, dosage, start_date, version FROM therapies WHERE patient_id=?').all(patient.id);
+        const saved = { id: therapyId, start_date: Date.parse('2026-10-01T08:00:00.000Z') / 1000 };
+        expect(rows()).toEqual([{ ...saved, dosage: '2,5 mg', version: 1 }]);
+        await expect(visit.getByText(/In scheda: Ramipril: 2,5 mg/)).toBeVisible();
+        await visit.getByRole('button', { name: 'Aggiorna la terapia in scheda' }).click();
+        await expect.poll(applied).toBe(5);
+        expect(rows()).toEqual([{ ...saved, dosage: '5 mg', version: 2 }]);
         await expect(visit.getByRole('radio', { name: 'Da verificare' })).toBeVisible();
     } finally { database.close(); }
 });

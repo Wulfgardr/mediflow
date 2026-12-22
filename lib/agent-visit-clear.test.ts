@@ -29,7 +29,7 @@ import { readFileSync } from 'node:fs';
 import { parseWhoTabulation } from './reference-data/icd11-embedded-parser.ts';
 import aliases from '../assets/reference-data/icd11/visit-aliases.json' with { type: 'json' };
 import { normalizeVisitTitle, visitDiagnosisCodes } from './visit-diagnosis-codes.ts';
-import { suspensionTarget } from './domain/documents/therapy-evidence.ts';
+import { compareTherapies } from './domain/documents/therapy-evidence.ts';
 
 const catalog = parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip'));
 const titles = new Map(catalog.entries.map(row => [row.code, row.title]));
@@ -60,9 +60,10 @@ test('certezza incerta e sospensione esplicita', () => {
     assert.deepEqual(fact.blockers, []);
     assert.equal(fact.values.documentedSuspension, 'true');
     const row = { id: 'a', drugName: 'Farmaco', status: 'active', version: 4 };
-    assert.equal(suspensionTarget([], row), null);
-    assert.deepEqual(suspensionTarget([row], row), { therapyId: 'a', expectedVersion: 4 });
-    assert.equal(suspensionTarget([row, { ...row, id: 'b' }], row), null);
+    const stop = { drugName: 'Farmaco', status: 'suspended', documentedSuspension: 'true' };
+    assert.ok(compareTherapies([], stop).reason);
+    assert.deepEqual(compareTherapies([row], stop).target, { therapyId: 'a', expectedVersion: 4 });
+    assert.ok(compareTherapies([row, { ...row, id: 'b' }], stop).reason);
 });
 
 test('i titoli OMS non univoci offrono tutte le alternative', async () => {
@@ -134,4 +135,32 @@ test('una nota sul paziente non attesta che abbia riferito di persona', () => {
     const quote = 'Il paziente assume Farmaco';
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
     assert.equal(fact.values.reportSource, 'clinician');
+});
+
+test('un alias esatto richiede riscontro e soggetto paziente', async () => {
+    const values = { description: 'iperparatiroidismo secondario', proposedCode: '5A51.1' };
+    assert.equal((await visitDiagnosisCodes(values, false, signal, lookup))?.clear, null);
+    assert.equal((await visitDiagnosisCodes({ ...values, subject: 'familiare' }, true, signal, lookup))?.clear, null);
+});
+for (const [quote, description, blocked] of [
+    ['Insufficienza renale cronica stadio 3a al terzo controllo', 'Insufficienza renale cronica stadio 3a', false],
+    ['Blocco AV di terzo grado', 'Blocco AV di terzo grado', false],
+    ['Dolore vicino al ginocchio', 'Dolore vicino al ginocchio', false],
+    ['Un terzo ha ipertensione arteriosa', 'ipertensione arteriosa', true],
+    ['La vicina ha ipertensione arteriosa', 'ipertensione arteriosa', true],
+    ['Vicino di casa con ipertensione arteriosa', 'ipertensione arteriosa', true],
+] as const) test(quote, () => {
+    const fact = reviewAgentFact('diagnosis', { description }, 'Data visita 12/12/2026\n' + quote, description)!;
+    assert.equal(Boolean(fact.blockers.length), blocked);
+});
+test('il familiare che parla di un altro familiare non è il paziente', () => {
+    const quote = 'Il figlio riferisce che la madre assume ramipril';
+    const fact = reviewAgentFact('therapy', { drugName: 'ramipril' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+    assert.ok(fact.blockers.length);
+    assert.equal(fact.values.reportSource, 'caregiver');
+});
+for (const quote of ['Forse assume Farmaco', 'Da domani prende Farmaco', 'Potrebbe essere in cura con Farmaco', 'Dovrebbe essere in trattamento con Farmaco']) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.equal(fact.values.status, '');
+    assert.deepEqual(fact.askPhysician, ['status']);
 });
