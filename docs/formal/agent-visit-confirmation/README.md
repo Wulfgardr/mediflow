@@ -10,7 +10,9 @@ ricevuta come effetti della stessa transazione.
 
 Il ritiro toglie subito la richiesta dalla memoria. L'esito si legge dalle
 decisioni registrate e una visita già decisa, anche in parte, non apre il
-riquadro. Sono restrizioni prima della prova: consumo e commit non cambiano.
+riquadro. Una visita decisa, un mandato revocato o scaduto e un agente
+scollegato ritirano la richiesta alla prima lettura successiva. Sono
+restrizioni prima della prova: consumo e commit non cambiano.
 
 | Passaggio | Codice |
 | --- | --- |

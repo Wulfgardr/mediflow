@@ -62,6 +62,8 @@ Nella stessa transazione `immediate`, dopo il controllo di versione della scheda
 
 `visitDecisionState` ricava lo stato da `visitDecisions`, la stessa conta che `agentVisitOutcome` restituisce all'agente. `pending`, `partial`, `applied` e `decided` mantengono il significato del modello. La lettura non scrive e avviene in una transazione `immediate`, quindi non vede una decisione a metà.
 
+Gli eventi letti sono quelli legati al mandato della cassetta. Dopo il ripristino di una copia, un nuovo deposito con gli stessi identificativi parte da `pending`. Una voce tenuta ma già in scheda resta decisa: lo stato non cambia, solo il conteggio `registrate` la esclude.
+
 ## Provenienza clinica
 
 Le due voci rappresentano una diagnosi e un’allergia. PendingUntouched controlla che una voce rinviata rimanga senza scrittura e senza decisione. La scelta esplicita del sospetto è verificata nel client, prima di SendVisit. Il server riceve solo liste cifrate.
