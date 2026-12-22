@@ -108,13 +108,8 @@ struct MobileVisitWorkspaceView: View {
                                 } else {
                                     Text("Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))")
                                 }
-                                if note.preview.isEmpty {
-                                    Text("Nessun appunto")
-                                } else {
-                                    Text(note.preview).lineLimit(2)
-                                    Text(note.confirmed ? "Registrato" : note.submitted ? "Invio da verificare" : "Non registrato")
-                                        .font(.subheadline.bold())
-                                }
+                                if !note.preview.isEmpty { Text(note.preview).lineLimit(2) }
+                                Text(note.status.title).font(.subheadline.bold())
                             }
                             .multilineTextAlignment(.leading)
                             .privacySensitive()
