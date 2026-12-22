@@ -373,9 +373,6 @@
     "empty-catch": 1,
     "type-assertion": 1
   },
-  "components/attention-group.tsx": {
-    "no-unchecked-indexed-access": 1
-  },
   "components/auth-health-screen.tsx": {
     "type-assertion": 1
   },
@@ -3086,7 +3083,7 @@
     "type-assertion": 9
   },
   "lib/domain/documents/anydoc-local-extraction-client.ts": {
-    "catch-discards-error": 8,
+    "catch-discards-error": 7,
     "empty-catch": 1,
     "type-assertion": 22
   },
@@ -5187,12 +5184,6 @@
   "lib/security/server-session-smart-import-attachment-ingest.ts": {
     "type-assertion": 2
   },
-  "lib/security/server-session-smart-import-ingest-http.test.ts": {
-    "type-assertion": 3
-  },
-  "lib/security/server-session-smart-import-ingest-http.ts": {
-    "catch-discards-error": 2
-  },
   "lib/security/server-session-smart-import-preview-http.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 5
@@ -5354,8 +5345,8 @@
   },
   "lib/service-prescription-write.ts": {
     "await-thenable": 4,
-    "exact-optional-property-types": 12,
-    "type-assertion": 20
+    "exact-optional-property-types": 3,
+    "type-assertion": 17
   },
   "lib/settings-navigation.ts": {
     "no-unchecked-indexed-access": 1
@@ -5402,7 +5393,7 @@
   },
   "lib/smart-import-gpui-contract.test.ts": {
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 7
+    "type-assertion": 6
   },
   "lib/smart-import-preview-wire.test.ts": {
     "no-unchecked-indexed-access": 2,
@@ -6261,9 +6252,6 @@
   },
   "scripts/fixtures/prosthetic-atomic-process.ts": {
     "no-unchecked-indexed-access": 3
-  },
-  "scripts/fixtures/service-atomic-process.ts": {
-    "no-unchecked-indexed-access": 2
   },
   "scripts/function-models/browser.test.ts": {
     "exact-optional-property-types": 1,
