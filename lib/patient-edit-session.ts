@@ -6,7 +6,8 @@ type DateInput = Date | string;
 type CheckupStatus = 'pending' | 'completed' | 'cancelled';
 type CheckupSource = 'manual' | 'ai_suggestion';
 
-type DiagnosisInput = { id?: string; code: string; description: string; system: string; date?: DateInput | null;
+type DiagnosisInput = {
+    attestation?: import('./clinical-attestation').Attestation; id?: string; code: string; description: string; system: string; date?: DateInput | null;
     canonicalUri?: string | null; reference?: WhoReference | null };
 export type CheckupFormInput = {
     id?: string;
@@ -61,6 +62,7 @@ function referenceFormValue(reference: WhoReference): WhoReference {
 
 function diagnosisFormValue(diagnosis: DiagnosisInput) {
     return {
+        ...(diagnosis.attestation ? { attestation: diagnosis.attestation } : {}),
         ...(diagnosis.id ? { id: diagnosis.id } : {}),
         code: diagnosis.code,
         description: diagnosis.description,
@@ -253,6 +255,14 @@ export class PatientEditSession {
             submittedIds.add(row.id);
         }
         const next = patientFormDefaults(draft);
+        for (const row of next.diagnoses) {
+            const previous = this.defaults.diagnoses.find(item => row.id ? item.id === row.id : equal(item.attestation, row.attestation));
+            if (previous && (previous.description !== row.description || previous.code !== row.code || previous.system !== row.system)) delete row.attestation;
+        }
+        for (const row of next.allergies) {
+            const previous = this.defaults.allergies.find(item => row.id && item.id === row.id || equal(item.attestation, row.attestation) && !item.id);
+            if (previous && previous.substance !== row.substance) delete row.attestation;
+        }
         const operations: Operation[] = [];
         const changes: Record<string, unknown> & { version: number } = { version: this.initial.version! };
         for (const key of Object.keys(this.defaults) as Array<keyof typeof this.defaults>) {

@@ -44,6 +44,9 @@ export function toFhirCondition(
             }] } : {}),
             text: diagnosis.description
         },
+        ...(diagnosis.attestation && diagnosis.attestation.status !== 'documented' ? {
+            verificationStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-ver-status', code: 'unconfirmed' }] },
+        } : {}),
         recordedDate,
     };
 }
@@ -107,7 +110,8 @@ export function toFhirObservation(entry: FhirClinicalEntryInput, patientReferenc
 export function toFhirMedicationStatement(therapy: FhirTherapyInput, patientReference: string): MedicationStatement {
     const start = parseClinicalDate(therapy.startDate);
     const end = parseClinicalDate(therapy.endDate);
-    const undatedReview = therapy.status === 'unverified' && therapy.startDate === null && therapy.endDate == null;
+    const asserted = parseClinicalDate(therapy.reportedOn);
+    const undatedReview = (therapy.status === 'unverified' || therapy.status === 'active' && asserted && therapy.reportSource) && therapy.startDate === null && therapy.endDate == null;
     if (!undatedReview && (!start || (therapy.endDate != null && !end) || (end && end < start))) {
         throw new FhirExportPrecheckError('INVALID_DATE', therapy.id, 'therapy');
     }
@@ -119,7 +123,8 @@ export function toFhirMedicationStatement(therapy: FhirTherapyInput, patientRefe
             text: therapy.drugName
         },
         subject: { reference: patientReference },
-        effectivePeriod: therapy.status === 'unverified' ? undefined : {
+        ...(asserted ? { dateAsserted: asserted.toISOString() } : {}),
+        effectivePeriod: !start || therapy.status === 'unverified' ? undefined : {
             start: start?.toISOString(),
             end: end?.toISOString()
         },

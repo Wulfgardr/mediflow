@@ -6,7 +6,10 @@ import { isWhoCanonicalMmsUri } from './reference-data/icd11-who-local-contract'
 
 import { parseClinicalDate } from './clinical-date';
 
+import { attestationSchema } from './clinical-attestation';
+
 export const diagnosisSchema = z.object({
+    attestation: attestationSchema.optional(),
     id: z.string().min(1).optional(),
     code: z.string().trim(),
     description: z.string().trim().min(1, "Descrizione richiesta"),

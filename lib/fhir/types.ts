@@ -1,5 +1,6 @@
 import type { PatientIdentifierType, BirthDatePrecision } from './../patient-identity';
 export interface FhirDiagnosisInput {
+    attestation?: import('../clinical-attestation').Attestation;
     id?: string;
     code: string;
     description: string;
@@ -37,6 +38,8 @@ export interface FhirClinicalEntryInput {
 }
 
 export interface FhirTherapyInput {
+    reportedOn?: string;
+    reportSource?: string;
     id: string;
     patientId: string;
     drugName: string;
