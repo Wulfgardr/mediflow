@@ -45,13 +45,11 @@ struct MobileVisitWorkspaceView: View {
                     }
                     if let dossier = model.onlineReview ?? model.selected { dossierContent(dossier) }
                     if let note = model.selectedNote {
-                        Text(note.label).font(.headline)
                         if note.dossierExpired && model.onlineReview == nil {
-                            Text("Dossier scaduto: i suoi dati non sono disponibili. Puoi continuare a leggere e modificare il tuo appunto, che non è una voce della cartella.")
+                            Text(note.label).font(.headline)
+                            Text("Il dossier è scaduto. Puoi ancora leggere e modificare l’appunto.")
                                 .accessibilityIdentifier("mobile-visit-dossier-expired")
                         }
-                    }
-                    if let note = model.selectedNote {
                         Text("Appunto sul dispositivo").font(.headline)
                         if !model.noteText.isEmpty {
                             DatePicker("Data della visita", selection: Binding(
@@ -60,7 +58,7 @@ struct MobileVisitWorkspaceView: View {
                             ), in: ...Date())
                             .accessibilityIdentifier("mobile-visit-date")
                             if note.visitDate == nil {
-                                Text("Manca la data della visita. È proposta l’ultima modifica dell’appunto.")
+                                Text("Manca la data della visita. Controlla la data proposta, che corrisponde all’ultima modifica.")
                                 Button("Conferma questa data") { model.setVisitDate(note.updatedAt) }
                             }
                         }
@@ -103,7 +101,7 @@ struct MobileVisitWorkspaceView: View {
                 }
                 if model.isBusy || coordinator.isWorking { ProgressView("Verifica in corso") }
                 if let error = model.errorMessage { Text(error).foregroundStyle(PlatformColors.signal(.critical)).accessibilityIdentifier("mobile-visit-error") }
-                if let status = model.statusMessage { Text(status).font(.callout).accessibilityIdentifier("mobile-visit-status") }
+                if let status = model.statusMessage, model.onlineReview == nil { Text(status).font(.callout).accessibilityIdentifier("mobile-visit-status") }
                 if let message = coordinator.message { Text(message).font(.callout) }
                 if let error = workspace.errorMessage, coordinator.needsAuthentication { Text(error).foregroundStyle(PlatformColors.signal(.critical)) }
             }
@@ -171,6 +169,9 @@ struct MobileVisitWorkspaceView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(dossier.patientName).font(.headline)
             Text("Acquisito \(ClinicalDatePresentation.timestamp.string(from: dossier.acquiredAt)) · scade \(ClinicalDatePresentation.timestamp.string(from: dossier.expiresAt))").font(.caption)
+            if let status = model.statusMessage, model.onlineReview != nil {
+                Text(status).font(.callout)
+            }
             Text("Allergie").font(.headline)
             Text(dossier.allergies?.rows.first?.text ?? "Questa copia non include le allergie.")
                 .accessibilityIdentifier("mobile-visit-allergies")
