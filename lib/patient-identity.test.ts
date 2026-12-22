@@ -1,5 +1,5 @@
 import { randomSyntheticTaxCode, syntheticTaxCode } from './patient-identity.test-support.ts';
-import { formatPatientNamePart, patientDisplayName, inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
+import { formatPatientNamePart, isPatientNamesake, nameMatchesTaxCode, patientDisplayName, inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { patientSchema } from './schemas';
@@ -7,6 +7,29 @@ import { normalizePatientCreateInput } from './patient-write-normalization';
 import { toFhirPatient } from './fhir/patient-adapter';
 
 const person = { firstName: 'Qax', lastName: 'Sintetica' };
+test('omonimi: spazi, apostrofi, accenti, secondi nomi e cognomi e stessa sigla chiedono la scelta del medico', () => {
+    const code = 'CF_TEST_00000040';
+    for (const [entered, stored] of [
+        [['Xdemo', 'Zcase'], ['Xdemo Xunit', 'Zcase']], [['Xdemo Xunit', 'Zcase'], ['Xdemo', 'Zcase']],
+        [['Xalphà', 'De Xset'], ['XALPHA', 'DEXSET']], [['Xalphà', 'DeXset'], ['Xalpha’', 'De Xset']],
+        [['Xone', 'Zcase'], ['Xone', 'Zcase Zsample']], [['Xone', 'Zcase-Zsample'], ['Xone', 'Zcase']],
+        [['Xone Xdema', 'D’Ztest'], ['Xonexdema', 'Dztest']], [['Zcase', 'Xdemo'], ['Xdemo', 'Zcase']],
+    ] as const) {
+        assert.equal(isPatientNamesake({ firstName: entered[0], lastName: entered[1], taxCode: code }, { firstName: stored[0], lastName: stored[1] }), true, `${entered} / ${stored}`);
+    }
+    for (const stored of [['Xdemo', 'Casoqay'], ['Xdata', 'Zcase'], ['', '']] as const) {
+        assert.equal(isPatientNamesake({ firstName: 'Xdemo', lastName: 'Zcase', taxCode: code }, { firstName: stored[0], lastName: stored[1] }), false, stored.join(' '));
+    }
+    assert.equal(isPatientNamesake({ firstName: '', lastName: '', taxCode: 'CF_TEST_00000007' }, { firstName: 'Xdema', lastName: 'Zcase' }), true);
+    assert.equal(isPatientNamesake({ firstName: '', lastName: 'Zcase', taxCode: code }, { firstName: 'Xdemo', lastName: 'Zcase' }), false);
+    assert.equal(isPatientNamesake({ firstName: 'a '.repeat(60), lastName: 'aa '.repeat(40), taxCode: code }, { firstName: 'a'.repeat(119), lastName: 'b' }), false);
+});
+test('nome e codice fiscale si confrontano sulle prime sei lettere', () => {
+    assert.equal(nameMatchesTaxCode({ firstName: 'Xalphà', lastName: 'De Xset' }, ' cf_test_00000057 '), true);
+    assert.equal(nameMatchesTaxCode({ firstName: 'Xone Xdema', lastName: 'D’Ztest' }, 'CF_TEST_00000050'), true);
+    assert.equal(nameMatchesTaxCode({ firstName: 'Xdemo Xunit', lastName: 'Zcase' }, 'CF_TEST_00000007'), false);
+    assert.equal(nameMatchesTaxCode({ firstName: '', lastName: '' }, 'CF_TEST_00000007'), false);
+});
 test('a: registra none con solo anno stimato', () => {
     const input = { ...person, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', birthYear: 1982 };
     assert.equal(patientSchema.safeParse(input).success, true);
