@@ -164,8 +164,16 @@ async function untilPreview(fixture: ReturnType<typeof host>, recordSteps: boole
     if (recordSteps) await record('response-selection-epoch', epoch); else stable(await epoch.json());
     const selected = await fixture.select(read('request-selection'));
     assert.equal(selected.status, 200);
-    if (recordSteps) await record('response-selection', selected); else stable(await selected.json());
+    const lease = recordSteps ? (await record('response-selection', selected)).body : stable(await selected.json());
+    if (WRITE && recordSteps) {
+        const selection = lease.selection;
+        assert.ok(selection && typeof selection === 'object');
+        const tuple = Object.fromEntries(Object.entries(selection).filter(([key]) =>
+            ['sessionRef', 'selectionEpoch', 'patientRef', 'ambulatoryRef', 'leaseRef'].includes(key)));
+        writeFixture('request-ingest', { tuple, attachment: read('request-ingest').attachment, requestId: CHART.requestIds[0] });
+    }
     const handle = stableRef(await fixture.ingest(live(read('request-ingest'))), 'prj_', 5);
+    assert.equal(handle, read('response-ingest').body.handle);
     if (WRITE && recordSteps) writeFixture('request-preview', { handle, requestId: CHART.requestIds[1] });
     return fixture.preview(live(read('request-preview')));
 }
@@ -223,15 +231,15 @@ test('controprova: corpi alterati sono rifiutati dagli handler', async (t) => {
     const fixture = host(t, 'valid');
     stable(await (await fixture.select(read('request-selection'))).json());
     const ingest = live(read('request-ingest')) as { tuple: Record<string, unknown>; attachment: Record<string, unknown>; requestId: string };
-    for (const altered of [
-        { ...ingest, extra: true },
-        { ...ingest, requestId: '1' },
-        { ...ingest, attachment: { ...ingest.attachment, sources: [] } },
-        { ...ingest, attachment: { ...ingest.attachment, patientRevision: 0 } },
+    for (const [altered, code] of [
+        [{ ...ingest, extra: true }, 'input_invalid'],
+        [{ ...ingest, requestId: '1' }, 'input_invalid'],
+        [{ ...ingest, attachment: { ...ingest.attachment, sources: [] } }, 'projection_invalid'],
+        [{ ...ingest, attachment: { ...ingest.attachment, patientRevision: 0 } }, 'projection_invalid'],
     ]) {
-        await assert.rejects(() => fixture.ingest(altered));
+        await assert.rejects(() => fixture.ingest(altered), { code });
     }
-    await assert.rejects(() => fixture.ingest({ ...ingest, tuple: { ...ingest.tuple, selectionEpoch: 99 } }));
+    await assert.rejects(() => fixture.ingest({ ...ingest, tuple: { ...ingest.tuple, selectionEpoch: 99 } }), { code: 'stale_selection' });
     assert.equal((await fixture.preview({ handle: 'prj_x', requestId: CHART.requestIds[1] })).status, 400);
     const unknown = await fixture.preview({ handle: `prj_${'0'.repeat(32)}`, requestId: CHART.requestIds[1] });
     assert.equal((await unknown.json()).preview.code, 'projection_unavailable', 'maniglia mai emessa');
