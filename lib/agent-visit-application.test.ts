@@ -47,7 +47,7 @@ const snapshot = () => tables.map(table => database.prepare(`SELECT * FROM ${tab
 const version = () => (database.prepare('SELECT version FROM patients WHERE id=?').get(fixture.patientId) as { version: number }).version;
 test.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
 
-async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' | 'empty' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed', drugName = 'Farmaco sintetico ' + randomUUID()) {
+async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' | 'empty' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed', drugName = 'Farmaco sintetico ' + randomUUID(), again?: AgentApplicationInput, sameItems = true) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const now = () => depositTime;
@@ -72,7 +72,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
     const token = credential();
     const principal = database.transaction(() => pairings.principal(token) ?? registrations.principal(token)!).immediate();
     const mandate = mandates.read(principal.mandateRef)!;
-    const id = randomUUID();
+    const id = again?.visitId ?? randomUUID();
     const seal = (itemId: string, kind: Parameters<typeof sealAgentItemNode>[1]['kind']) => sealAgentItemNode(publicKey,
         { mandateRef: mandate.id, visitId: id, itemId, kind }, new TextEncoder().encode(JSON.stringify({ text: 'SYNTHETIC_APPLICATION' })));
     let receipt = database.transaction(() => store.open(principal, id, seal(id, 'anchor'))).immediate();
@@ -91,7 +91,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
         { id: randomUUID(), kind: 'exemption', values: { exemptions: await field(['SYNTHETIC']) } },
         { id: randomUUID(), kind: 'observation', values: { codeSystem: 'LOINC', code: 'SYNTHETIC', display: 'Osservazione sintetica', unitSystem: 'UCUM', unitCode: '1', value: '1', observedAt: '2026-11-17', notes: await field('Fonte sintetica') } },
     ];
-    const items = content === 'all' ? allItems : allItems.filter(item => item.kind === (content === 'open' ? 'note' : content));
+    const items = again && sameItems ? again.items : content === 'all' ? allItems : allItems.filter(item => item.kind === (content === 'open' ? 'note' : content));
     const operations = { note: 'visita.nota', pdf: 'visita.allega', therapy: 'visita.proponi.terapia', service: 'visita.proponi.prestazione', diagnosis: 'visita.proponi.diagnosi', exemption: 'visita.proponi.esenzione', observation: 'visita.proponi.osservazione', transcription: 'visita.trascrizione' } as const;
     for (const item of items) receipt = database.transaction(() => store.add(principal, id, receipt.revision, {
         id: item.id, kind: item.kind, envelope: seal(item.id, item.kind), byteLength: new TextEncoder().encode(JSON.stringify({ text: 'SYNTHETIC_APPLICATION' })).length,
@@ -825,3 +825,40 @@ test('esito: visita inesistente, di un altro agente, di un altro medico e di unâ
     }
     assert.equal((await ask(f.token, denied)).status, 'applied');
 });
+
+async function restoreEarlierCopy(...patientIds: string[]) {
+    const { restoreBackupArtifact } = await import('./backup-restore-executor.ts');
+    const { createBackupArtifact, createEmptyDataset } = await import('./backup-artifact.ts');
+    const { bindSyntheticArchiveSessions } = await import('./security/web-auth-lifecycle-owner-test-fixture.ts');
+    const payload = createEmptyDataset();
+    payload.ambulatories = [{ id: 'synthetic-restored', name: 'Copia sintetica', type: 'synthetic', version: 1 }];
+    payload.patients = patientIds.map((id, index) => ({ id, firstName: 'Paziente', lastName: 'Ripristinato', taxCode: 'SYNTHETIC-' + index,
+        ambulatoryId: 'synthetic-restored', assignedAmbulatoryIds: ['synthetic-restored'], version: 1 }));
+    restoreBackupArtifact(await createBackupArtifact(payload), () => true);
+    database.prepare('DELETE FROM archive_session_generations').run();
+    bindSyntheticArchiveSessions(fixture.session.id);
+}
+
+for (const [previous, sameItems] of [['keep', true], ['correct', true], ['discard', true], ['keep', false], ['discard', false]] as const) {
+    test(`esito: dopo il ripristino di una copia le decisioni di prima (${previous}, ${sameItems ? 'stesse voci' : 'voci nuove'}) non valgono per il nuovo deposito`, async () => {
+        const before = await decided(...Array.from({ length: 9 }, () => previous)), reference = randomUUID();
+        recordDeniedAgentVisitConfirmation({ ...before.principal, reference, visitId: before.id, revision: before.whole().cassetteRevision }, 'confirmation_expired');
+        const other = randomUUID();
+        await restoreEarlierCopy(fixture.patientId, other);
+        const again = await visit('local', false, 'all', Date.now(), undefined, undefined, before.whole(), sameItems);
+        assert.equal(again.id, before.id);
+        assert.notEqual(again.generation, before.generation);
+        assert.deepEqual(await ask(again.token, again.id), { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, 9) });
+        assert.deepEqual([agentAppliedItemIds(again.id), agentCorrectedItemIds(again.id), agentDiscardedItemIds(again.id)], [[], [], []]);
+        assert.deepEqual(await ask(again.token, reference), unverified);
+        const { items, cassetteRevision } = again.whole(), [first, ...rest] = items;
+        assert.ok(first);
+        const receipt = decideAgentVisitItem(request, fixture.session, { visitId: again.id, cassetteRevision, decision: 'keep', item: first, patientId: other, expectedVersion: 1 });
+        assert.equal(receipt.visitState, 'partial');
+        assert.equal(database.prepare('SELECT patient_id FROM entries WHERE id=?').pluck().get(first.id), other);
+        assert.deepEqual(await ask(again.token, again.id), { status: 'unavailable', outcome: counts('parziale', 1, 0, 0, 8) });
+        applyAgentVisit(request, fixture.session, { ...again.whole(), items: rest, patientId: other, expectedVersion: 2 });
+        assert.deepEqual(await ask(again.token, again.id), { status: 'applied', outcome: counts('registrata', 9, 0, 0, 0) });
+        assert.deepEqual(readAgentCassetteIndex(database, fixture.session.userId, null).visits.filter(entry => entry.id === again.id), []);
+    });
+}

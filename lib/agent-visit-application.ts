@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
 import { and, eq, inArray } from 'drizzle-orm';
 import { dbServer } from './db-server';
-import { patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
+import { agentCassettes, patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { hasPatientIdentifierConflict } from './patient-identifier-conflict';
 import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
@@ -58,9 +58,10 @@ export function agentConfirmationFiscalCode(patientId: string): string {
 export class AgentApplicationDenied extends Error {
     constructor(readonly status: 403 | 404 | 409, readonly refusal?: Readonly<{ code: string; error: string; field: string }>) { super('AGENT_APPLICATION_DENIED'); }
 }
+const depositEvents = (visitId: string) => and(eq(auditEvents.requestId, visitId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'),
+    eq(auditEvents.mandateRef, dbServer.select({ ref: agentCassettes.mandateRef }).from(agentCassettes).where(eq(agentCassettes.id, visitId))));
 function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', visitId: string, flag?: string): string[] {
-    return [...new Set(dbServer.select({ id: auditEvents.subjectRef, metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(eq(auditEvents.eventType, eventType),
-        eq(auditEvents.requestId, visitId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'))).all()
+    return [...new Set(dbServer.select({ id: auditEvents.subjectRef, metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(eq(auditEvents.eventType, eventType), depositEvents(visitId))).all()
         .flatMap(row => row.id && (!flag || JSON.parse(row.metadata ?? '{}').flags?.includes(flag)) ? [row.id] : []))];
 }
 export const agentAppliedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId);
@@ -68,7 +69,7 @@ export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.it
 export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
 function visitRecipients(visitId: string): string[] {
     return [...new Set(dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.eventType, 'patient.updated'),
-        eq(auditEvents.subjectType, 'patient'), eq(auditEvents.requestId, visitId), eq(auditEvents.outcome, 'success'))).all().flatMap(row => row.id ? [row.id] : []))];
+        eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all().flatMap(row => row.id ? [row.id] : []))];
 }
 function ownedCassette(session: ServerSession, visitId: string, revision: number) {
     if (session.role !== 'admin' || session.authChannel !== 'web' || session.expiresAt <= Date.now()) throw new AgentApplicationDenied(403);
@@ -306,8 +307,10 @@ function visitDecisionState(cassette: AgentCassette): AgentVisitDecisionState {
 }
 
 function visitOfConfirmation(reference: string): string {
-    return dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.requestId, reference),
-        inArray(auditEvents.eventType, ['agent.visit.applied', 'agent.visit.confirmation.denied']))).get()?.id ?? '';
+    return dbServer.select({ id: agentCassettes.id }).from(auditEvents)
+        .innerJoin(agentCassettes, and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef)))
+        .where(and(eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.requestId, reference),
+            inArray(auditEvents.eventType, ['agent.visit.applied', 'agent.visit.confirmation.denied']))).get()?.id ?? '';
 }
 
 export function agentVisitOutcome(agent: { actorRef: string; agentRef: string; archiveGeneration: string }, reference: string): AgentVisitOutcome {
@@ -346,9 +349,8 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
         const deposited = cassetteItems(cassette).find(item => item.id === itemId);
         if (!deposited || deposited.kind !== kind) throw new AgentApplicationDenied(409);
         const provenance = { proposerRef: cassette.agentRef, mandateRef: cassette.mandateRef, modelProvider: cassette.modelProvider };
-        const decided = tx.select().from(auditEvents).where(and(eq(auditEvents.subjectRef, itemId), eq(auditEvents.requestId, cassette.id),
-            eq(auditEvents.subjectType, 'agent_operation'), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'))).all()
-            .filter(row => row.eventType === 'agent.item.applied' || row.eventType === 'agent.item.discarded');
+        const decided = tx.select().from(auditEvents).where(and(eq(auditEvents.subjectRef, itemId), depositEvents(cassette.id),
+            inArray(auditEvents.eventType, ['agent.item.applied', 'agent.item.discarded']))).all();
         if (decided.length) {
             const [prior] = decided;
             const metadata = decided.length === 1 && prior!.actorRef === session.userId && prior!.redactedMetadata ? JSON.parse(prior!.redactedMetadata) : null;
