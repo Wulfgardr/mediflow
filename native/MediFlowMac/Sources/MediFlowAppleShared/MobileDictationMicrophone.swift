@@ -11,12 +11,13 @@ final class MobileDictationPCM {
               let converter = AVAudioConverter(from: input, to: output) else { throw MobileDictationInterruption.audioLost }
         self.converter = converter
         self.format = output
+        converter.downmix = true
         converter.primeMethod = .none
     }
 
-    func convert(_ input: AVAudioPCMBuffer) throws -> Data {
+    func convert(_ input: AVAudioPCMBuffer, capacity: AVAudioFrameCount? = nil) throws -> Data {
         let frames = ceil(Double(input.frameLength) * format.sampleRate / input.format.sampleRate)
-        guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames) + 32) else {
+        guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity ?? (AVAudioFrameCount(frames) + 32)) else {
             throw MobileDictationInterruption.audioLost
         }
         var offset: AVAudioFrameCount = 0
@@ -43,10 +44,7 @@ final class MobileDictationPCM {
     }
 }
 
-#if os(iOS)
-import UIKit
-
-private final class MobileDictationTap {
+final class MobileDictationTap {
     private let convert: MobileDictationPCM
     private let lock = NSLock()
     private var buffer = Data()
@@ -85,6 +83,28 @@ private final class MobileDictationTap {
     }
 }
 
+enum MobileDictationEvents {
+    static func lostInput(_ input: [String], current: [String]) -> Bool {
+        current.isEmpty || input != current
+    }
+
+    static func observe(engine: AVAudioEngine, background: Notification.Name, protection: Notification.Name,
+                        receive: @escaping @MainActor (Result<Data, MobileDictationInterruption>) -> Void) -> [NSObjectProtocol] {
+        let events: [(Notification.Name, AnyObject?, MobileDictationInterruption)] = [
+            (.AVAudioEngineConfigurationChange, engine, .audioLost),
+            (background, nil, .locked), (protection, nil, .locked)
+        ]
+        return events.map { name, object, reason in
+            NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { _ in
+                DispatchQueue.main.async { receive(.failure(reason)) }
+            }
+        }
+    }
+}
+
+#if os(iOS)
+import UIKit
+
 @MainActor
 final class MobileDictationMicrophone: MobileDictationSource {
     private let engine = AVAudioEngine()
@@ -98,7 +118,7 @@ final class MobileDictationMicrophone: MobileDictationSource {
     }
 
     func start(_ receive: @escaping @MainActor (Result<Data, MobileDictationInterruption>) -> Void) throws {
-        guard UIApplication.shared.applicationState == .active, UIApplication.shared.isProtectedDataAvailable else {
+        guard UIApplication.shared.applicationState != .background, UIApplication.shared.isProtectedDataAvailable else {
             throw MobileDictationInterruption.locked
         }
         do {
@@ -112,23 +132,29 @@ final class MobileDictationMicrophone: MobileDictationSource {
             input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, time in
                 tap.capture(buffer, at: time)
             }
+            let inputs = session.currentRoute.inputs.map(\.uid)
+            observers = MobileDictationEvents.observe(engine: engine, background: UIApplication.didEnterBackgroundNotification,
+                protection: UIApplication.protectedDataWillBecomeUnavailableNotification, receive: receive)
             let events: [(Notification.Name, MobileDictationInterruption)] = [
                 (AVAudioSession.interruptionNotification, .phoneCall),
                 (AVAudioSession.mediaServicesWereLostNotification, .audioLost),
-                (AVAudioSession.routeChangeNotification, .audioLost),
-                (UIApplication.didEnterBackgroundNotification, .locked),
-                (UIApplication.protectedDataWillBecomeUnavailableNotification, .locked)
+                (AVAudioSession.routeChangeNotification, .audioLost)
             ]
             for (name, reason) in events {
                 observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
                     if name == AVAudioSession.interruptionNotification,
                        note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.ended.rawValue { return }
+                    if name == AVAudioSession.routeChangeNotification,
+                       !MobileDictationEvents.lostInput(inputs, current: AVAudioSession.sharedInstance().currentRoute.inputs.map(\.uid)) { return }
                     MainActor.assumeIsolated { receive(.failure(reason)) }
                 })
             }
             try engine.start()
         } catch {
             stop()
+            let code = (error as NSError).code
+            if code == AVAudioSession.ErrorCode.insufficientPriority.rawValue ||
+               code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue { throw MobileDictationInterruption.busy }
             throw MobileDictationInterruption.audioLost
         }
     }
