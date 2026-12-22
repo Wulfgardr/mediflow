@@ -79,9 +79,9 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
                     ? allergyText(patient.allergies) : "Allergie non ricevute dal Mac")]),
             MobileVisitSection(id: "therapies", source: "GET /api/v1/network/patients/{id}/therapies?limit=100",
                 rows: therapies.filter { $0.deletedAt == nil }.map {
-                    .init(id: $0.id, version: $0.version,
-                          text: "\(field($0.drugName)) — \(field($0.dosage)) · \(TherapyPlanDocument.statusHeader($0.status))",
-                          therapyStatus: $0.status)
+                    let status = $0.status == "active" ? "In corso" : PairedTherapyStatus(rawValue: $0.status)?.title ?? $0.status
+                    return .init(id: $0.id, version: $0.version,
+                                 text: "\(field($0.drugName)) — \(field($0.dosage)) · \(status)", therapyStatus: $0.status)
                 }, receivedCount: therapies.count),
             MobileVisitSection(id: "profile", source: "GET /api/v1/network/patients/{id}",
                 rows: [.init(id: patientID, version: patient.version, text: profileText)]),
