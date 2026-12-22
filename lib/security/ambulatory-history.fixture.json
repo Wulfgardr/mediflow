@@ -1,0 +1,40 @@
+[
+  {
+    "protocol": "ambulatory.destructive.v1",
+    "commandId": "9376fd92-c985-4513-bd9d-7fc1cfddc97f",
+    "originalArchiveGeneration": "3ae4a09e-0a56-4398-98e9-f7abb1ca1518",
+    "originalScopeId": "scope",
+    "ambulatoryId": "target",
+    "expectedVersion": 1,
+    "operation": "ambulatory.clear-test.v1",
+    "planDigest": "067c0f046485948de90f99a0bf350fd83cd0aa9fea6dee54ec18769adb97afa6",
+    "actorRef": "synthetic-patient-operator",
+    "deviceId": "synthetic-patient-device",
+    "devicePlatform": "ipados",
+    "deviceTokenHash": "9fc671a018070602b0b379892b74e29d2de39f76b8b14b802db7470b41cc95f9",
+    "outcome": "applied",
+    "reason": null,
+    "committedAt": 1797948765,
+    "resultJson": "{\"targetVersion\":2,\"affectedAmbulatories\":[{\"id\":\"target\",\"version\":2}],\"clear\":{\"tombstonedPatients\":1,\"unlinkedPatients\":0,\"preservedLivePatients\":0,\"removedMembershipRows\":1}}",
+    "auditSnapshots": "[{\"eventId\":\"58c4cd8a-17bb-49d5-9dac-b70e871e1936\",\"schemaVersion\":1,\"eventType\":\"patient.deleted\",\"occurredAt\":1797948765,\"outcome\":\"success\",\"actorType\":\"user\",\"actorRef\":\"synthetic-patient-operator\",\"subjectType\":\"patient\",\"subjectRef\":\"backup-patient\",\"sourceSurface\":\"web\",\"requestId\":\"9376fd92-c985-4513-bd9d-7fc1cfddc97f\",\"redactedMetadata\":\"{\\\"flags\\\":[\\\"auth:session\\\"],\\\"reasonCode\\\":\\\"test-container-clear\\\",\\\"resourceVersion\\\":1}\",\"createdAt\":1797948765},{\"eventId\":\"a1da8a5f-4629-4844-911a-2c7a362fb120\",\"schemaVersion\":1,\"eventType\":\"ambulatory.cleared\",\"occurredAt\":1797948765,\"outcome\":\"success\",\"actorType\":\"user\",\"actorRef\":\"synthetic-patient-operator\",\"subjectType\":\"ambulatory\",\"subjectRef\":\"target\",\"sourceSurface\":\"web\",\"requestId\":\"9376fd92-c985-4513-bd9d-7fc1cfddc97f\",\"redactedMetadata\":\"{\\\"flags\\\":[\\\"auth:session\\\"],\\\"resourceVersion\\\":2}\",\"createdAt\":1797948765}]"
+  },
+  {
+    "protocol": "ambulatory.destructive.v1",
+    "commandId": "a7c7ecb1-8885-4fdd-96d9-297b78d38e57",
+    "originalArchiveGeneration": "3ae4a09e-0a56-4398-98e9-f7abb1ca1518",
+    "originalScopeId": "scope",
+    "ambulatoryId": "target",
+    "expectedVersion": 1,
+    "operation": "ambulatory.clear-test.v1",
+    "planDigest": "d7bbb7746c2924f33a6f1043bbd0ee0ee6abdec51beca4121a3397959fdb6995",
+    "actorRef": "synthetic-patient-operator",
+    "deviceId": "synthetic-patient-device",
+    "devicePlatform": "ipados",
+    "deviceTokenHash": "9fc671a018070602b0b379892b74e29d2de39f76b8b14b802db7470b41cc95f9",
+    "outcome": "closed",
+    "reason": null,
+    "committedAt": 1797948766,
+    "resultJson": null,
+    "auditSnapshots": null
+  }
+]

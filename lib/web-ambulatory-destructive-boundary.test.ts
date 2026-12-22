@@ -151,6 +151,7 @@ test('WUL-961: the Web page clears and deletes only through the shown plan and a
     assert.equal(executed.status, 200, await executed.clone().text());
     const receipt = await executed.json() as { outcome: string; commandId: string; version: number };
     assert.equal(receipt.outcome, 'applied');
+    assert.doesNotMatch(JSON.stringify(receipt), /synthetic-test-only|synthetic-shared|auditSnapshots|auditEventId|deviceTokenHash|patientId/);
     assert.equal(receipt.version, 2);
     const audits = auditsFor(receipt.commandId);
     assert.deepEqual(audits.map(row => row.event_type).sort(), ['ambulatory.cleared', 'patient.deleted', 'patient.updated']);
@@ -165,13 +166,6 @@ test('WUL-961: the Web page clears and deletes only through the shown plan and a
     assert.equal((await duplicate.json()).code, 'AMBULATORY_COMMAND_UNKNOWN');
     assert.deepEqual(clinical(), after, 'a duplicate confirmation writes nothing');
     assert.deepEqual(auditsFor(receipt.commandId), audits);
-
-    const nativeReceiptPath = '/api/auth/ambulatory-commands/receipt';
-    const nativeReceipt = await (load('../app/api/auth/ambulatory-commands/receipt/route.ts') as RoutePost)
-        .POST(routeRequest(nativeReceiptPath, {}, admin));
-    assert.equal(nativeReceipt.status, 401);
-    assert.equal((await nativeReceipt.json()).code, 'AMBULATORY_COMMAND_DENIED');
-    assert.deepEqual(clinical(), after);
 
     const deletion = await prepareRoute.POST(routeRequest('/api/ambulatories/commands/prepare',
         { operation: 'ambulatory.delete.v1', ambulatoryId: 'other-live', expectedVersion: 1 }, admin));
@@ -297,3 +291,44 @@ test('WUL-961: a clear whose audit cannot be written rolls back entirely and can
     assert.equal(again.status, 200);
     assert.equal((await service.execute(new Request(origin), admin, { reference: again.value.reference, pin: PIN })).status, 200);
 });
+
+for (const [table, operation] of [['audit_events', 'INSERT'], ['patients', 'UPDATE'], ['ambulatories', 'UPDATE'],
+    ['patients_to_ambulatories', 'DELETE'], ['ambulatories', 'DELETE']] as const) {
+    for (const fault of ['ABORT', 'IGNORE']) test(`Web ${operation} on ${table} with ${fault} rolls back effects and audits`, async () => {
+        seed();
+        const service = createWebAmbulatoryDestructiveService(), admin = webSession();
+        const deleting = table === 'ambulatories' && operation === 'DELETE';
+        if (deleting) {
+            dbServer.update(ambulatories).set({ isDefault: false }).where(eq(ambulatories.id, 'scope')).run();
+            dbServer.update(ambulatories).set({ isDefault: true }).where(eq(ambulatories.id, 'other-live')).run();
+        }
+        const prepared = service.prepare(admin, { operation: deleting ? 'ambulatory.delete.v1' : 'ambulatory.clear-test.v1',
+            ambulatoryId: deleting ? 'other-live' : 'other-test', expectedVersion: 1 });
+        assert.equal(prepared.status, 200);
+        const before = clinical();
+        const execute = () => service.execute(new Request(origin), admin, { reference: prepared.value.reference, pin: PIN });
+        sql.exec(`CREATE TEMP TRIGGER synthetic_ambulatory_fault BEFORE ${operation} ON ${table} BEGIN SELECT RAISE(${fault}${fault === 'ABORT' ? ", 'synthetic fault'" : ''}); END`);
+        try { await assert.rejects(execute); } finally { sql.exec('DROP TRIGGER synthetic_ambulatory_fault'); }
+        assert.deepEqual(clinical(), before);
+        assert.equal((await execute()).status, 409);
+    });
+}
+
+for (const mutation of ['different-patient', 'other-type', 'lifecycle'] as const) {
+    test(`Web clear rejects a changed plan with equal counts: ${mutation}`, async () => {
+        seed();
+        const service = createWebAmbulatoryDestructiveService(), admin = webSession();
+        const prepared = service.prepare(admin, { operation: 'ambulatory.clear-test.v1', ambulatoryId: 'other-test', expectedVersion: 1 });
+        assert.equal(prepared.status, 200);
+        if (mutation === 'different-patient') {
+            dbServer.insert(patients).values({ id: 'replacement', firstName: 'Synthetic', lastName: 'Replacement', taxCode: 'replacement' }).run();
+            dbServer.update(patientsToAmbulatories).set({ patientId: 'replacement' }).where(eq(patientsToAmbulatories.patientId, 'synthetic-test-only')).run();
+        }
+        if (mutation === 'other-type') dbServer.update(ambulatories).set({ type: 'test' }).where(eq(ambulatories.id, 'scope')).run();
+        if (mutation === 'lifecycle') dbServer.update(patients).set({ deletedAt: new Date(1000), deletionReason: 'prior' }).run();
+        const before = clinical();
+        const denied = await service.execute(new Request(origin), admin, { reference: prepared.value.reference, pin: PIN });
+        assert.equal(denied.status, 409);
+        assert.deepEqual(clinical(), before);
+    });
+}

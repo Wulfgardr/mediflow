@@ -72,7 +72,6 @@ for (const [handler, mode, operation, route] of cases) {
 }
 
 const DESTRUCTIVE_CORE_CALLERS = new Set([
-    'lib/security/ambulatory-destructive-service.ts',
     'lib/security/web-ambulatory-destructive-service.ts',
     'lib/ambulatory-host-destructive-test-fixture.ts',
 ]);
@@ -86,7 +85,7 @@ export function destructiveAmbulatoryCoreViolations(files, readSource = file => 
         && /\b(?:delete|clear)AmbulatoryInTransaction\b/u.test(readSource(file)));
 }
 
-test('ADR 0201: only the two confirmed commands reach the ambulatory delete and clear Tx cores', () => {
+test('ADR 0201: only the confirmed Web commands reach the ambulatory delete and clear Tx cores', () => {
     const files = [...productSources('app'), ...productSources('lib'), ...productSources('components')];
     assert.deepEqual(destructiveAmbulatoryCoreViolations(files), []);
     assert.deepEqual(destructiveAmbulatoryCoreViolations(['app/api/ambulatories/clear/route.ts'],

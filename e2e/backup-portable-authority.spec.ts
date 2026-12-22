@@ -44,6 +44,15 @@ test('comando terapia Web e storico nativo, backup e importazione portabile cons
         const peer = { 'x-mediflow-paired-client-id': paired.pairedClient.clientId, 'x-mediflow-paired-client-token': paired.pairedClientToken };
         const login = await call('/api/auth/native/login', { username: process.env.E2E_USERNAME || 'admin', password: pin }, peer);
         const native = { ...peer, 'x-mediflow-archive-generation': login.archiveGeneration };
+        const retired = [
+            ...['checkup-booking', 'therapy-status', 'patient-document', 'chat-access-confirmation'].map(name => '/api/auth/native/' + name),
+            ...['begin', 'preview', 'execute', 'receipt', 'close', 'retire'].map(name => '/api/auth/ambulatory-commands/' + name),
+        ];
+        for (const path of retired) {
+            expect((await web.post(path, { data: {} })).status(), path).toBe(404);
+            expect((await nativeClient.post(path, { headers: native, data: {} })).status(), path).toBe(404);
+            expect((await fetch(baseURL + path, { method: 'POST', body: '{}' })).status, path).toBe(404);
+        }
         const command = { commandId: randomUUID(), protocol: 'therapy.status.change.v1', archiveGeneration: login.archiveGeneration, patientId, therapyId, expectedVersion: 1, target: 'suspended' };
         const executed = await web.post(`/api/therapy-status-commands/${command.commandId}/execute`, { data: command });
         const { receipt: execute, origin } = await executed.json();
