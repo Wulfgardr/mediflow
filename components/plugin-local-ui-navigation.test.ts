@@ -16,10 +16,9 @@ function fixture(pluginRuntime = true) {
   const subscriptions: string[] = [];
   const assigned: string[] = [];
   const work = workExports.createLocalUiWork();
-  const workContext = {};
   const hooks = {
-    createContext: (value: boolean) => ({ Provider: 'PluginLocalUiRuntimeProvider', defaultValue: value }),
-    useContext: (context: unknown) => context === workContext ? work : pluginRuntime,
+    createContext: (value: unknown) => ({ Provider: 'PluginLocalUiRuntimeProvider', defaultValue: value }),
+    useContext: (context: { defaultValue?: unknown }) => context.defaultValue === null ? work : pluginRuntime,
     useState(initial: unknown) {
       const key = index++;
       if (!(key in values)) values[key] = initial;
@@ -47,7 +46,6 @@ function fixture(pluginRuntime = true) {
   vm.runInNewContext(compile('./privacy-blur.tsx'), privacyModule, { timeout: 2_000 });
   const environment: any = { exports: {}, require(name: string) {
     if (name === '@/lib/plugin-local-ui-work') return workExports;
-    if (name === './use-plugin-local-ui-work') return { PluginLocalUiWorkContext: workContext };
     if (name === './disclosure') return { Disclosure: ({ children }: { children: unknown }) => jsx('div', { children }) };
     if (name === './security-provider') return { useSecurity: () => ({ user: { id: 'synthetic-user' }, isLocked: false, isAuthenticated: true }) };
     if (name === './privacy-blur' || name === '@/components/privacy-blur') return privacyModule.exports;
