@@ -18,7 +18,7 @@ Le terapie usano lo stato e i campi di segnalazione esistenti. Uno stato non ver
 
 ## Contratto del deposito
 
-Nel vettore facts della fonte PDF il kit può aggiungere `{"kind":"allergy","values":{"substance":"Penicillina","reaction":"Orticaria","severity":"moderate"},"quote":"Riferisce allergia alla Penicillina con Orticaria"}`. Sostanza e citazione letterale di 12–600 caratteri sono obbligatorie. Reazione e gravità (mild, moderate, severe) sono facoltative. Lo stesso nome di sostanza, ignorando maiuscole e spazi ripetuti, non crea una seconda allergia.
+Nel vettore facts della fonte PDF il kit può aggiungere `{"kind":"allergy","values":{"substance":"Penicillina","reaction":"Orticaria","severity":"moderate"},"quote":"Riferisce allergia alla Penicillina con Orticaria moderata"}`. Sostanza e citazione letterale di 12–600 caratteri sono obbligatorie. Reazione e gravità (mild, moderate, severe) sono facoltative. La gravità deve essere esplicita nella citazione (lieve, moderata, grave). Lo stesso nome di sostanza, ignorando maiuscole e spazi ripetuti, non crea una seconda allergia.
 
 Il mandato distingue visita.proponi.allergia e visita.proponi.controllo. Il client conserva nel piano e nella ricevuta skipped, con tipo, posizione nel piano e operazione mancante. CLI e MCP riportano la stessa ricevuta. Il rinnovo richiede una nuova autorizzazione. Le estrazioni precedenti continuano a funzionare. Il client precedente può depositare i tipi che conosce sul server aggiornato e rifiuta un’estrazione contenente il tipo nuovo. Il deposito non registra fatti in scheda.
 
