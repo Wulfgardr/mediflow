@@ -68,8 +68,8 @@ test('buildAgentPatientContextPayload keeps the source tax code outside the kit 
         isAdi: true,
         updatedAt: now,
         createdAt: now,
-        diagnoses: [{ code: 'BA00', description: 'Ipertensione essenziale', system: 'ICD-11', date: now }],
-        allergies: [{ substance: 'FANS', reaction: 'broncospasmo', severity: 'severe' }],
+        diagnoses: [{ code: 'BA00', description: 'Ipertensione essenziale', attestation: { status: 'to_verify' }, system: 'ICD-11', date: now }],
+        allergies: [{ substance: 'FANS', attestation: { status: 'reported', by: 'patient' }, reaction: 'broncospasmo', severity: 'severe' }],
     };
     const entries: ClinicalEntry[] = [
         {
@@ -117,6 +117,8 @@ test('buildAgentPatientContextPayload keeps the source tax code outside the kit 
     assert.ok(draft);
     const payload = draft.context;
     const released = pseudonymizeAgentPatientContext(payload, agentPatientContextIdentity(patient));
+    assert.equal(released.diagnoses[0]?.attestation, 'Da accertare');
+    assert.equal(released.allergies[0]?.attestation, 'Riferito · paziente');
     const serialized = JSON.stringify(released).toUpperCase();
     for (const value of ['NomeSintetico', 'CognomeSintetico', SYNTHETIC_CF, 'Via Sintetica', '0000000000']) {
         assert.equal(serialized.includes(value.toUpperCase()), false, value);

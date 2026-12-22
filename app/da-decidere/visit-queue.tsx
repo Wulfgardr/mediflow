@@ -166,12 +166,15 @@ function ItemGestures({ review, item, label, busy, missing, therapy, draft, onDe
         <span className={surface.pillNeutral}>{draftLabels[draft.decision]}</span>
         <Button {...tooltipProps('Riporta la proposta allo stato da decidere')} variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
     </div>;
-    const canWrite = agentItemCanWrite(review);
+    const canWrite = agentItemCanWrite(review) && !review.excluded?.has(item.id);
     const unreadable = agentItemListUnreadable(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
-    const cannotKeep = therapy?.reason || Boolean(review.itemBlockers.get(item.id)?.length) || (item.kind !== 'therapy' && review.inRecordItemIds.includes(item.id)) || missing;
+    const source = review.attestations?.get(item.id);
+    const needsPdf = !review.newPatient && source?.status === 'documented' && !review.appliedItemIds.includes(source.evidence?.attachmentId ?? '');
+    const cannotKeep = needsPdf || therapy?.reason || Boolean(review.itemBlockers.get(item.id)?.length) || (item.kind !== 'therapy' && review.inRecordItemIds.includes(item.id)) || missing;
     const reasonId = `correggi-${review.visit.cassette.id}-${item.id}`;
     return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label} data-decision-group>
+        {needsPdf && <span className={css.correctionNote}>Per tenere la voce con riscontro, applica la visita o tieni prima il PDF.</span>}
         {unreadable ? <span id={reasonId} className={css.correctionNote}>{UNREADABLE_LIST[item.kind === 'allergy' ? 'allergies' : item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions']}</span> : null}
         <Button {...tooltipProps('Esclude questa proposta: non sarà scritta in cartella')} variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
         {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}

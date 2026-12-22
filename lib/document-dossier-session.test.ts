@@ -1386,7 +1386,8 @@ test('WUL-928: the operator path deposits evidence but leaves an ICD-11 proposal
         { factId: proposal.factId, target: 'patient_diagnoses', outcome: 'applied' },
     ]);
     assert.deepEqual((await ports.getPatient('pa', live.signal))!.diagnoses, [
-        { code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
+        { attestation: { status: 'documented', evidence: { attachmentId, quote: `Diagnosi: ${description}` } },
+            code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
     ]);
 });
 
@@ -1424,7 +1425,8 @@ test('WUL-928: an unavailable catalog cannot commit a selected candidate and the
     assert.deepEqual((await apply()).outcomes.map(item => item.outcome), ['applied']);
     assert.deepEqual((await apply()).outcomes, []);
     assert.deepEqual((await ports.getPatient('pa', live.signal))!.diagnoses, [
-        { code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
+        { attestation: { status: 'documented', evidence: { attachmentId, quote: quote } },
+            code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
     ]);
 });
 
@@ -2035,6 +2037,7 @@ test('WUL-1039: il blocco e il rientro vincolano la diagnosi alla propria frase'
             assert.equal(viewed.decision, valid ? 'accepted' : 'pending', label);
             assert.equal(viewed.decidedBy, valid ? 'accept_verified' : undefined, label);
             assert.deepEqual(x.patient.diagnoses, valid ? [{
+                attestation: { status: 'documented', evidence: { attachmentId: x.item.meta.id, quote: body } },
                 code: proposal ? '' : 'G62.9', system: proposal ? '' : 'ICD-10',
                 description: proposal?.description ?? description, date: (proposal?.date ?? '2026-11-03') + 'T00:00:00.000Z',
             }] : [], label);
