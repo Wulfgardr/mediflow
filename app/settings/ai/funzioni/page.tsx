@@ -62,7 +62,7 @@ export default function SettingsAiFunctionsPage() {
 
             {/* per-proposal access stays separate from local model preferences. */}
             <aside className={styles.notice} aria-label="ChatGPT e modelli delle funzioni">
-                <p>Le preferenze locali valgono per le tre funzioni nell’app iPhone e iPad; la scheda Web non le offre. Per usare OpenAI scegli ChatGPT nell’app iPhone o iPad e confermi il testo redatto prima dell’invio.</p>
+                <p>Le preferenze valgono per Quadro paziente, Sintesi dei documenti e Importazione assistita nell’app per iPhone e iPad. Per usare OpenAI scegli ChatGPT nell’app e conferma il testo prima dell’invio.</p>
                 <Link {...tooltipProps("Verifica il collegamento dell’account OpenAI")} href="/settings/ai/chatgpt" className="underline">Gestisci OpenAI · ChatGPT</Link>
             </aside>
             {aiSettingsLoadState !== 'ready' && <p role="status">
