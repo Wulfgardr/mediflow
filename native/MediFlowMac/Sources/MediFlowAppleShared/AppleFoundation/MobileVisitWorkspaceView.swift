@@ -176,7 +176,7 @@ struct MobileVisitWorkspaceView: View {
     }
 
     @ViewBuilder private func actions(_ note: MobileVisitRetainedNote) -> some View {
-        ForEach(note.registrations, id: \.entryID) { registration in
+        if let registration = note.registrations.first(where: \.awaitingReceipt) ?? note.registrations.last {
             Text(receiptLine(registration, revision: note.revision)).accessibilityIdentifier("mobile-visit-receipt")
         }
         if model.onlineReview == nil {
