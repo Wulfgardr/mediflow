@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { AUDIT_APPEND_ONLY_ERROR, ensureAuditSqliteSchema } from './audit-db';
 import {
-    AUDIT_SOURCE_SURFACE_HEADER,
     AUDIT_EVENT_TYPES,
     auditContextFromRequest,
     auditContextFromSession,
-    auditSourceSurfaceFromRequest,
     buildAuditWriteInputFromRequest,
     sanitizeAuditMetadata,
     summarizeAuditEvents,
@@ -127,23 +125,6 @@ test('auditContextFromSession preserves the human actor for native requests', ()
             archiveGeneration: undefined,
         },
     );
-});
-
-test('auditSourceSurfaceFromRequest falls back to the default surface', () => {
-    assert.equal(
-        auditSourceSurfaceFromRequest(new Request('https://127.0.0.1/api/auth/login'), 'web'),
-        'web',
-    );
-});
-
-test('auditSourceSurfaceFromRequest accepts native surface markers', () => {
-    const request = new Request('https://127.0.0.1/api/auth/login', {
-        headers: {
-            [AUDIT_SOURCE_SURFACE_HEADER]: 'native',
-        },
-    });
-
-    assert.equal(auditSourceSurfaceFromRequest(request, 'web'), 'native');
 });
 
 test('withAuditContextMetadata appends the auth context flag', () => {

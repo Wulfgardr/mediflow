@@ -1,5 +1,10 @@
 'use client';
 
+import { attestationSchema, sameFact, type Attestation } from './clinical-attestation';
+import { ALLERGY_SEVERITY_LABELS, patientAllergySchema, type PatientAllergy } from './patient-allergies';
+import { compareTherapies, type TherapyRow } from './domain/documents/therapy-evidence';
+import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
+
 import { db, type Patient } from './db';
 import { isClinicalRichTextBlank, isClinicalRichTextHtml, sanitizeClinicalRichTextHtml } from './clinical-rich-text';
 import { cassetteItems } from './agent-cassette-contract';
@@ -18,6 +23,10 @@ import { desktopProposalItem, desktopProposalOriginSchema, type DesktopProposalO
 
 export type AgentVisitDocument = AgentVisitPdf & { id: string; name: string; hash: string };
 export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
+    attestations?: Map<string, Attestation>;
+    excluded?: Set<string>;
+    candidates?: Map<string, CodeCandidate[]>;
+    therapyRows?: TherapyRow[];
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
     itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
@@ -47,14 +56,16 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
     return undefined;
 }
 
-export const AGENT_THERAPY_STATUSES = ['active', 'suspended', 'completed'] as const;
+export const AGENT_THERAPY_STATUSES = ['active', 'suspended', 'completed', 'unverified'] as const;
 const AGENT_PHYSICIAN_FIELD_VALUES = { status: AGENT_THERAPY_STATUSES } as const;
 export type AgentPhysicianField = keyof typeof AGENT_PHYSICIAN_FIELD_VALUES;
 export const AGENT_THERAPY_STATUS_NEEDED = 'Il documento non indica lo stato della terapia.';
-type ReviewItem = AgentVisitReview['visit']['items'][number];
+type ReviewItem = AgentVisitReview['visit']['items'][number] & { attestation?: Attestation };
 export const agentItemDecided = (review: Pick<AgentVisitReview, 'appliedItemIds' | 'discardedItemIds'>, itemId: string) =>
     review.appliedItemIds.includes(itemId) || review.discardedItemIds.includes(itemId);
-const proposalLabels: Record<string, string> = { therapy: 'la terapia', service: 'la prestazione', diagnosis: 'la diagnosi', exemption: 'l’esenzione', observation: 'l’osservazione', checkup: 'il controllo' };
+const profileFields = { diagnosis: 'diagnoses', allergy: 'allergies', exemption: 'exemptions' } as const;
+const isProfileKind = (kind: string): kind is keyof typeof profileFields => Object.hasOwn(profileFields, kind);
+const proposalLabels: Record<string, string> = { allergy: 'l’allergia', therapy: 'la terapia', service: 'la prestazione', diagnosis: 'la diagnosi', exemption: 'l’esenzione', observation: 'l’osservazione', checkup: 'il controllo' };
 export const DESKTOP_PROPOSAL_UNREADABLE = 'Proposta della chat non leggibile: scartala.';
 export const CHECKUP_SOURCE_UNVERIFIED = 'Controllo senza fonte verificabile: scarta la proposta.';
 export const MODEL_HYPOTHESIS_NEEDS_DECISION = 'Decidi una per una le ipotesi del modello.';
@@ -159,6 +170,9 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             ambulatoryId, birthDate: dates[0] ?? null, physicianTaxCode: physician, pdfIdentities,
         };
     }
+    const attestations = new Map<string, Attestation>();
+    const excluded = new Set<string>();
+    const candidates = new Map<string, CodeCandidate[]>();
     const itemBlockers = new Map<string, string[]>();
     const itemNeeds = new Map<string, AgentPhysicianField[]>();
     for (const item of visit.items) {
@@ -192,8 +206,29 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         const source = documents.get(sourceHash(item));
         const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
-        const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote));
-        const found = fact ? fact.blockers : ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + (proposalLabels[item.kind] ?? 'la proposta') + ' o scartala.' : 'scarta ' + (proposalLabels[item.kind] ?? 'la proposta') + '.')];
+        const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote), source.name);
+        if (fact?.excluded) excluded.add(item.id);
+        if (fact?.attestation?.status === 'to_verify' && fact.reviewBlockers.length) {
+            attestations.set(item.id, { status: 'to_verify' });
+        }
+        if (fact?.attestation && source && !fact.excluded && !fact.reviewBlockers.length) {
+            const evidence = { attachmentId: source.id, quote: text(item.value.quote) };
+            if (fact.attestation.status === 'to_verify') proposalBlockers.push('Scegli come registrare il sospetto.');
+            attestations.set(item.id, { ...fact.attestation, evidence });
+        }
+        const found = fact ? fact.reviewBlockers : ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + (proposalLabels[item.kind] ?? 'la proposta') + ' o scartala.' : 'scarta ' + (proposalLabels[item.kind] ?? 'la proposta') + '.')];
+        if (fact && item.kind === 'diagnosis' && !found.length) {
+            delete fact.values.proposedTitle;
+            const result = await visitDiagnosisCodes(fact.values, !blockers.length && !found.length && Boolean(patient), signal);
+            if (result) {
+                candidates.set(item.id, result.options);
+                if (result.clear) {
+                    fact.values.code = result.clear.code;
+                    fact.values.system = 'ICD-11';
+                    fact.values.proposedTitle = result.clear.title;
+                } else found.push('Scegli il codice o registra solo la descrizione.');
+            }
+        }
         if (fact) item.value.values = fact.values;
         if (found.length) itemBlockers.set(item.id, found);
         if (fact && fact.askPhysician.length) {
@@ -202,18 +237,17 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         proposalBlockers.push(...found);
     }
-    const unreadable = { diagnosis: Boolean(patient) && readEncryptedList(patient?.diagnoses) === null,
-        exemption: Boolean(patient) && readEncryptedList(patient?.exemptions) === null };
     for (const item of visit.items) {
-        if ((item.kind !== 'diagnosis' && item.kind !== 'exemption') || !unreadable[item.kind]) continue;
+        if (!isProfileKind(item.kind) || !agentItemListUnreadable({ patient }, item)) continue;
         if (row.appliedItemIds.includes(item.id) || discardedItemIds.includes(item.id)) continue;
-        const reason = UNREADABLE_LIST[item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions'];
+        const reason = UNREADABLE_LIST[profileFields[item.kind]];
         itemBlockers.set(item.id, [...(itemBlockers.get(item.id) ?? []), reason]);
         if (!proposalBlockers.includes(reason)) proposalBlockers.push(reason);
     }
     const currentSummary = new Map<string, string>();
     const inRecordItemIds = patient ? visit.items.filter(item => !row.appliedItemIds.includes(item.id) && !discardedItemIds.includes(item.id)
         && agentItemAlreadyInRecord(patient, item)).map(item => item.id) : [];
+    const therapyRows: TherapyRow[] = [];
     if (patient) {
         const [therapies, services, observations, checkups] = await Promise.all([
             visit.items.some(item => item.kind === 'therapy') ? db.therapies.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
@@ -221,22 +255,37 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             visit.items.some(item => item.kind === 'observation') ? db.observations.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
             visit.items.some(item => item.kind === 'checkup') ? db.checkups.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
         ]);
+        for (const { id, drugName, activePrinciple, dosage, status, version, deletedAt } of therapies) {
+            if (!deletedAt) therapyRows.push({ id, drugName, activePrinciple, dosage, status, version });
+        }
         const status = (value: string) => ({ active: 'in corso', suspended: 'sospesa', completed: 'conclusa', prescribed: 'prescritta', booked: 'prenotata', performed: 'eseguita', report_received: 'referto ricevuto', cancelled: 'annullata' }[value] ?? value);
         for (const item of visit.items.filter(item => agentStructuredKind(item.kind))) {
             const value = values(item);
             let before: string[] = [];
-            if (item.kind === 'therapy') before = therapies.filter(stored => !stored.deletedAt && normalized(stored.drugName) === normalized(value.drugName ?? '')).map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
+            if (item.kind === 'therapy') {
+                const { matches, equivalent } = compareTherapies(therapies, value);
+                before = matches.map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
+                if (equivalent) inRecordItemIds.push(item.id);
+            }
             if (item.kind === 'service') before = services.filter(stored => normalized(stored.serviceName) === normalized(value.serviceName ?? '')).map(stored => stored.serviceName + ' (' + status(stored.status) + ')');
             if (item.kind === 'observation') before = observations.filter(stored => !stored.deletedAt && stored.code === value.code).map(stored => stored.display + ': ' + stored.value + ' ' + stored.unitCode);
             if (item.kind === 'checkup') before = checkups.filter(stored => !stored.deletedAt && stored.status === 'pending'
                 && new Date(stored.date).toISOString().slice(0, 10) === value.date).map(stored => stored.title);
-            if ((item.kind === 'diagnosis' || item.kind === 'exemption') && unreadable[item.kind]) { currentSummary.set(item.id, 'Dato protetto'); continue; }
+            if (agentItemListUnreadable({ patient }, item)) { currentSummary.set(item.id, 'Dato protetto'); continue; }
+            const allergies = storedAllergies(patient, item);
+            if (allergies?.length) {
+                before = allergies.map(stored => [stored.substance, stored.reaction, stored.severity && ALLERGY_SEVERITY_LABELS[stored.severity]].filter(Boolean).join(', '));
+                if (![...row.appliedItemIds, ...discardedItemIds, ...inRecordItemIds].includes(item.id)) {
+                    itemBlockers.set(item.id, [...(itemBlockers.get(item.id) ?? []), ALLERGY_DETAILS_DIFFER]);
+                    proposalBlockers.push(ALLERGY_DETAILS_DIFFER);
+                }
+            }
             if (item.kind === 'diagnosis') before = (readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses) ?? []).filter(stored => stored.code === value.code && stored.system === value.system).map(stored => stored.code + ' ' + stored.description);
             if (item.kind === 'exemption') before = (readEncryptedList<string>(patient.exemptions) ?? []).filter(code => code === value.code);
             currentSummary.set(item.id, before.join('; ') || 'Non presente');
         }
     }
-    return { visit, patient, newPatient, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
+    return { visit, patient, newPatient, attestations, excluded, candidates, therapyRows, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
 }
 export async function reopenReviewedAgentItems(review: AgentVisitReview, row: IncomingAgentCassette): Promise<AgentVisitReview['visit']['items'] | null> {
     const visit = await openAgentVisit(row);
@@ -257,19 +306,37 @@ export type DraftAgentVisitDecisions = Partial<Record<string, DraftAgentItemDeci
 export type AgentPhysicianChoices = Partial<Record<string, Record<string, string>>>;
 
 export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgentVisitDecisions, choices: AgentPhysicianChoices): string | undefined {
-    const pendingDrafts = review.newPatient ? drafts : {};
-    const retained = review.visit.items.filter(item => !agentItemDecided(review, item.id) && pendingDrafts[item.id]?.decision !== 'discard');
-    if (review.newPatient && !retained.some(item => !agentStructuredKind(item.kind))) {
-        return 'Tieni una nota, una trascrizione o un PDF per creare la scheda.';
-    }
-    if (retained.some(item => {
-        const draft = pendingDrafts[item.id];
-        if (draft?.decision === 'correct') return false;
-        return review.itemBlockers.has(item.id)
-            || suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}) === null;
-    })) return 'Decidi prima le voci segnate.';
-    if (retained.some(item => !pendingDrafts[item.id] && desktopProposalOrigin(review, item)?.basis === 'model')) return MODEL_HYPOTHESIS_NEEDS_DECISION;
-    return undefined;
+    return clearVisitItems(review, drafts, choices).block;
+}
+
+export function visitTherapy(review: AgentVisitReview, item: ReviewItem, choice?: string) {
+    if (item.kind !== 'therapy') return;
+    const drug = values(item);
+    return compareTherapies(review.therapyRows ?? [], choice ? { ...drug, status: choice } : drug);
+}
+
+export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
+    const deferredItemIds: string[] = [];
+    let block: string | undefined;
+    let hasDocument = false;
+    const items = review.visit.items.filter(item => {
+        if (agentItemDecided(review, item.id)) return false;
+        const draft = review.newPatient && drafts[item.id];
+        if (draft?.decision === 'discard') return true;
+        const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
+        const therapy = visitTherapy(review, item, choices[item.id]?.status);
+        const pending = review.attestations?.get(item.id)?.status === 'to_verify' && !(draft?.correction ?? choices[item.id])?.attestation;
+        if (pending || review.excluded?.has(item.id) || draft?.decision !== 'correct' && (therapy?.target || therapy?.reason || hypothesis || review.itemBlockers.has(item.id)
+            || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}))) {
+            block = hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : block ?? 'Decidi prima le voci segnate.';
+            deferredItemIds.push(item.id);
+            return false;
+        }
+        if (!agentStructuredKind(item.kind)) hasDocument = true;
+        return true;
+    });
+    if (review.newPatient && !hasDocument) block = 'Tieni una nota, una trascrizione o un PDF per creare la scheda.';
+    return { deferredItemIds, block, selected: { ...review, visit: { ...review.visit, items } } };
 }
 
 export function agentVisitAwaitsReview(review: AgentVisitReview, identity?: AgentPatientIdentity, drafts: DraftAgentVisitDecisions = {},
@@ -292,7 +359,9 @@ export function agentItemDiscardAdmitted(review: AgentVisitReview): boolean {
 }
 
 export async function prepareAgentApplication(review: AgentVisitReview, signal: AbortSignal, identity?: AgentPatientIdentity,
-    drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}): Promise<ReviewedAgentApplicationInput | null> {
+    drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}, allowGroups = false): Promise<ReviewedAgentApplicationInput | null> {
+    const { deferredItemIds, selected: group } = clearVisitItems(review, drafts, choices);
+    if (allowGroups && deferredItemIds.length) review = group;
     if (!agentVisitAwaitsReview(review, identity, drafts, choices)) return null;
     const newPatient = identity && review.newPatient && newAgentPatientSchema.parse({
         ...identity, ambulatoryId: review.newPatient.ambulatoryId, birthDate: review.newPatient.birthDate,
@@ -311,7 +380,9 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
         if (!planned) return null;
         selected.push(planned);
     }
-    const profile = withProposedProfile(patient, selected.map(({ item }) => item));
+    const items = selected.map(({ item }) => item);
+    if (!sourcesAvailable(review, items)) return null;
+    const profile = withProposedProfile(patient, items);
     const prepared: unknown[] = [];
     for (const { item, corrected, needs } of selected) {
         signal.throwIfAborted();
@@ -320,30 +391,48 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
     signal.throwIfAborted();
     return reviewedAgentApplicationSchema.parse({ visitId: review.visit.cassette.id, phase: 'review',
         patientId: patient?.id ?? review.visit.cassette.id, expectedVersion: patient?.version ?? 1,
+        ...(deferredItemIds.length ? { applicationId: crypto.randomUUID(), deferredItemIds } : {}),
         ...(newPatient ? { newPatient } : {}),
         ...(decisions.length ? { decisions } : {}),
         cassetteRevision: review.visit.cassette.revision, items: prepared });
 }
 
+function sourcesAvailable(review: AgentVisitReview, items: ReviewItem[]) {
+    const ids = new Set([...review.appliedItemIds, ...items.filter(item => item.kind === 'pdf').map(item => item.id)]);
+    for (const { attestation } of items) {
+        if (!attestation?.evidence || ids.has(attestation.evidence.attachmentId)) continue;
+        if (attestation.status === 'documented') return false;
+        delete attestation.evidence;
+    }
+    return true;
+}
+
 type StoredDiagnosis = NonNullable<Patient['diagnoses']>[number];
-type ProposedProfile = { diagnoses: StoredDiagnosis[] | null; exemptions: string[] | null };
+type ProposedProfile = { allergies: PatientAllergy[] | null; diagnoses: StoredDiagnosis[] | null; exemptions: string[] | null };
 function withProposedProfile(patient: Patient | null | undefined, items: ReviewItem[]): ProposedProfile {
-    const storedDiagnoses = readEncryptedList<StoredDiagnosis>(patient?.diagnoses);
-    const storedExemptions = readEncryptedList<string>(patient?.exemptions);
-    const diagnoses = storedDiagnoses && [...storedDiagnoses], exemptions = storedExemptions && [...storedExemptions];
+    const allergies = readEncryptedList<PatientAllergy>(patient?.allergies)?.slice() ?? null;
+    const diagnoses = readEncryptedList<StoredDiagnosis>(patient?.diagnoses)?.slice() ?? null;
+    const exemptions = readEncryptedList<string>(patient?.exemptions)?.slice() ?? null;
     for (const item of items) {
+        if (item.kind === 'allergy' && allergies) {
+            const value = values(item);
+            if (!allergies.some(row => allergyIncluded(row, value))) {
+                allergies.push(patientAllergySchema.parse({ ...value, id: item.id, attestation: item.attestation }));
+            }
+        }
         if (item.kind === 'diagnosis' && diagnoses) {
             const value = values(item);
             if (!value.description) throw new Error('Manca il nome della diagnosi.');
             const code = value.code ?? '', system = value.system ?? '';
             if (!diagnoses.some(stored => code ? stored.code === code && stored.system === system
                 : !stored.code && normalized(stored.description) === normalized(value.description))) {
-                diagnoses.push({ code, system, description: value.description, date: new Date(value.date) });
+                diagnoses.push({ id: item.id, ...(item.attestation && { attestation: item.attestation }), code, system,
+                    description: value.description, date: value.date ? new Date(value.date) : null });
             }
         }
         if (item.kind === 'exemption' && exemptions) { const value = values(item); if (!exemptions.includes(value.code)) exemptions.push(value.code); }
     }
-    return { diagnoses, exemptions };
+    return { diagnoses, exemptions, allergies };
 }
 
 async function sealProfileList<T>(list: T[] | null, field: keyof typeof UNREADABLE_LIST): Promise<string> {
@@ -352,8 +441,25 @@ async function sealProfileList<T>(list: T[] | null, field: keyof typeof UNREADAB
 }
 
 export function agentItemListUnreadable(review: Pick<AgentVisitReview, 'patient'>, item: Pick<ReviewItem, 'kind'>): boolean {
-    if (!review.patient || (item.kind !== 'diagnosis' && item.kind !== 'exemption')) return false;
-    return readEncryptedList(item.kind === 'diagnosis' ? review.patient.diagnoses : review.patient.exemptions) === null;
+    return isProfileKind(item.kind) && readEncryptedList(review.patient?.[profileFields[item.kind]]) === null;
+}
+
+export function agentVisitSources({ visit, appliedItemIds, discardedItemIds }: AgentVisitReview) {
+    const decided = new Set([...appliedItemIds, ...discardedItemIds]);
+    return visit.items.flatMap(item => item.kind === 'note' || item.kind === 'transcription' ? [{
+        decisions: visit.items.flatMap(other => {
+            const pending = !decided.has(other.id);
+            if (!pending && (!sourceHash(item) || sourceHash(item) !== sourceHash(other))) return [];
+            if (!other.value.values) return [];
+            if (typeof other.value.values !== 'object' || Array.isArray(other.value.values)) return [];
+            const fields = Object.fromEntries(Object.entries(other.value.values));
+            const label = fields.drugName || fields.substance || fields.description || fields.title || fields.serviceName || fields.display;
+            const dosage = text(fields.dosage), status = text(fields.status);
+            return typeof label === 'string' ? [{ sourceId: item.id, kind: other.kind, quote: text(other.value.quote), label, pending, dosage, ...(status && { status }) }] : [];
+        }),
+        sourceId: item.id, visitId: visit.cassette.id, title: item.kind === 'note' ? 'Nota' : 'Trascrizione',
+        date: text(item.value.date) || new Date(visit.cassette.depositedAt).toISOString(), text: visitTextContent(item),
+    }] : []);
 }
 
 function visitTextContent(item: ReviewItem): string {
@@ -389,11 +495,13 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
         case 'therapy': {
             const value = values(item);
             const status = value.status;
-            if (status !== 'active' && status !== 'suspended' && status !== 'completed') throw new Error('Stato della terapia da verificare.');
+            if (status !== 'active' && status !== 'suspended' && status !== 'completed' && status !== 'unverified') throw new Error('Stato della terapia da verificare.');
             const data = await db.therapies.prepareWritePayload({ drugName: value.drugName, activePrinciple: value.activePrinciple || undefined,
-                aic: value.aic || undefined, atc: value.atc || undefined, dosage: value.dosage, status, startDate: new Date(value.startDate),
+                aic: value.aic || undefined, atc: value.atc || undefined, dosage: value.dosage, status, startDate: value.startDate ? new Date(value.startDate) : null,
+                ...(status !== 'unverified' && value.reportedOn ? { reportedOn: value.reportedOn, reportSource: value.reportSource! } : {}),
                 endDate: value.endDate ? new Date(value.endDate) : null, motivation: JSON.stringify(provenance) });
-            return { ...base, values: data };
+            const therapyTarget = visitTherapy(review, item)?.target;
+            return { ...base, values: data, ...(therapyTarget && { therapyTarget }) };
         }
         case 'service': {
             const value = values(item);
@@ -409,6 +517,7 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
             if (!origin || !value.title?.trim() || !/^\d{4}-\d{2}-\d{2}$/u.test(value.date ?? '')) throw new Error(CHECKUP_SOURCE_UNVERIFIED);
             return { ...base, values: { title: value.title.trim(), date: value.date, notes: await db.sealLocalDraft(desktopProvenanceNote(origin)) } };
         }
+        case 'allergy': return { ...base, values: { allergies: await sealProfileList(profile.allergies, 'allergies') } };
         case 'diagnosis': return { ...base, values: { diagnoses: await sealProfileList(profile.diagnoses, 'diagnoses') } };
         case 'exemption': return { ...base, values: { exemptions: await sealProfileList(profile.exemptions, 'exemptions') } };
         case 'observation': {
@@ -439,14 +548,23 @@ export function agentCorrectionDropsDrugCodes(item: ReviewItem, correction: Reco
 }
 function correctedValues(item: ReviewItem, correction: Record<string, string>): Record<string, string> {
     const corrected = { ...values(item), ...correction };
-    if (item.kind === 'diagnosis') corrected.description = diagnosisName(corrected.description);
+    if (item.kind === 'diagnosis') {
+        corrected.description = diagnosisName(corrected.description);
+        if (Boolean(corrected.code) !== Boolean(corrected.system)) throw new Error('Indica codice e sistema oppure lascia entrambi vuoti.');
+    }
     if (agentCorrectionDropsDrugCodes(item, correction)) for (const field of DRUG_CODE_FIELDS) delete corrected[field];
     return corrected;
 }
-export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions'>, item: ReviewItem): boolean {
-    if (item.kind !== 'diagnosis' && item.kind !== 'exemption') return false;
+export const ALLERGY_DETAILS_DIFFER = 'La sostanza è già fra le allergie, ma reazione o gravità sono diverse. Aggiorna la voce nella scheda.';
+const allergyIncluded = (row: PatientAllergy, value: Record<string, string | undefined>) => normalized(row.substance) === normalized(value.substance ?? '')
+    && (!value.reaction || normalized(row.reaction ?? '') === normalized(value.reaction)) && (!value.severity || row.severity === value.severity);
+const storedAllergies = (patient: Pick<Patient, 'allergies'>, item: ReviewItem) => item.kind !== 'allergy' ? undefined
+    : readEncryptedList<PatientAllergy>(patient.allergies)?.filter(row => normalized(row.substance) === normalized(values(item).substance ?? ''));
+export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions' | 'allergies'>, item: ReviewItem): boolean {
+    if (item.kind === 'allergy') return Boolean(storedAllergies(patient, item)?.some(row => allergyIncluded(row, values(item))));
+    if (!isProfileKind(item.kind)) return false;
     if (item.kind === 'diagnosis' && !values(item).description) return false;
-    const field = item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions';
+    const field = profileFields[item.kind];
     const stored = readEncryptedList(patient[field]);
     if (!stored) return false;
     return withProposedProfile(patient as Patient, [item])[field]?.length === stored.length;
@@ -463,7 +581,7 @@ function suppliedPhysicianValues(needs: readonly AgentPhysicianField[], correcti
 export const AGENT_ITEM_IN_RECORD = 'Questa voce è già in scheda: scarta la proposta o modifica la voce dalla scheda.';
 
 function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, decision: 'keep' | 'correct', correction: Record<string, string>) {
-    if (agentItemListUnreadable(review, original)) return null;
+    if (review.excluded?.has(original.id) || agentItemListUnreadable(review, original)) return null;
     if (decision === 'keep' && review.itemBlockers.get(original.id)?.length) return null;
     const fields = agentItemCorrectable(original.kind) ? AGENT_CORRECTABLE_FIELDS[original.kind] : undefined;
     if (decision === 'correct' && !fields) return null;
@@ -474,7 +592,14 @@ function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, de
     if (!supplied) return null;
     const item = decision === 'correct' ? { ...original, value: { ...original.value, values: correctedValues(original, changed) } }
         : needs.length ? { ...original, value: { ...original.value, values: { ...values(original), ...supplied } } } : original;
-    return { item, corrected: decision === 'correct', needs };
+    const proposed = review.attestations?.get(original.id);
+    if (!proposed) return visitTherapy(review, item)?.reason ? null : { item, corrected: decision === 'correct', needs };
+    const chosen = attestationSchema.shape.status.safeParse(correction.attestation).data;
+    const status = chosen ?? (proposed.status === 'to_verify' ? undefined : proposed.status);
+    if (!status || status === 'documented' && proposed.status !== status) return null;
+    const attestation: Attestation | undefined = !sameFact(values(original), values(item)) ? chosen && status !== 'documented' ? { status } : undefined
+        : status === 'reported' && proposed.status === 'to_verify' ? { status, by: 'clinician' } : { ...proposed, status };
+    return { item: { ...item, ...(attestation && { attestation }) }, corrected: decision === 'correct', needs };
 }
 
 export async function prepareAgentItemDecision(review: AgentVisitReview, itemId: string, decision: AgentItemDecision,
@@ -490,7 +615,8 @@ export async function prepareAgentItemDecision(review: AgentVisitReview, itemId:
     const patient = await db.patients.get(review.patient.id, { signal });
     if (!patient || patient.deletedAt || patient.isArchived || patient.taxCode.trim().toUpperCase() !== review.visit.anchor.fiscalCode || !patient.version) return null;
     if (patient.version !== review.patient.version) throw new Error('La scheda è cambiata. Rileggi la voce prima di decidere.');
-    if (agentItemAlreadyInRecord(patient, item)) throw new Error(AGENT_ITEM_IN_RECORD);
+    if (agentItemAlreadyInRecord(patient, item) || storedAllergies(patient, item)?.length) throw new Error(AGENT_ITEM_IN_RECORD);
+    if (!sourcesAvailable(review, [item])) return null;
     const profile = withProposedProfile(patient, [item]);
     const prepared = await prepareAgentItem(review, item, profile, corrected, needs);
     signal.throwIfAborted();

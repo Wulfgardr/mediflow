@@ -328,3 +328,22 @@ test('document decision guardrail keeps partial prosthetics out of structured wr
     const guarded = applyDocumentDecisionGuardrails(decision);
     assert.ok(guarded.negativeAssertions.includes('prosthetic_required_fields_missing'));
 });
+
+test('un esame non autorizza una terapia e un quesito non conferma una diagnosi', () => {
+    const common = { confidence: 'medium' as const, rationale: 'Quesito da verificare', evidenceRefs: ['ev:1'] };
+    const base = { source: baseSource, evidenceRefs: [createDocumentDecisionEvidenceRef('ev:1', 'Emocromo per sospetta anemia')] };
+    const lab = buildDocumentDecision({ ...base,
+        classification: { ...common, type: 'lab_prescription', family: 'prescription' },
+        proposedActions: [action('create_active_therapy')],
+    });
+    const question = buildDocumentDecision({ ...base,
+        classification: { ...common, type: 'specialist_service_prescription', family: 'prescription' },
+        domains: { diagnosticQuestions: [{ ...common, id: 'question', label: 'Sospetta anemia', action: 'create_diagnosis_candidate' }] },
+    });
+    for (const [decision, reason] of [[lab, 'lab_or_imaging_is_not_therapy'], [question, 'diagnostic_question_is_not_diagnosis']] as const) {
+        const guarded = applyDocumentDecisionGuardrails(decision);
+        assert.ok(guarded.negativeAssertions.includes(reason));
+        assert.deepEqual(guarded.writePlan.allowedActions, []);
+        assert.ok(guarded.writePlan.forbiddenActions.length > 0);
+    }
+});

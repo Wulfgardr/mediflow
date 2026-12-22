@@ -34,7 +34,6 @@
       "modelli": [
         "docs/formal/agent-unlock/AgentUnlock.tla",
         "docs/formal/manual-web-lock/ManualWebLock.tla",
-        "docs/formal/ambulatory-destructive-flow/AmbulatoryDestructiveFlow.tla",
         "docs/formal/agent-visit-confirmation/VisitConfirmation.tla",
         "docs/formal/durable-therapy-command/DurableTherapyCommand.tla",
         "docs/formal/cassette-review-expiry/CassetteReviewExpiry.tla",

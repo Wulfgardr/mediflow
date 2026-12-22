@@ -199,3 +199,39 @@ test('reopening and saving a legacy undated diagnosis leaves the archive field u
     assert.equal((await session.submit(submitted, memory.port, newId)).status, 'complete');
     assert.deepEqual(memory.calls, [{ kind: 'patient', id: reread.id, changes: { version: 3, firstName: 'Updated' } }]);
 });
+
+test('salva il profilo senza ridatare un controllo esistente privo di data', async () => {
+    const record = fixture();
+    record.checkups[0]!.date = '';
+    const session = new PatientEditSession(record);
+    const memory = recorder();
+    const draft = session.getDefaultValues();
+    assert.equal(draft.checkups[0]!.date, '');
+    draft.firstName = 'Qakk';
+    const parsed = patientSchema.parse(draft);
+    await session.submit({ ...record, firstName: parsed.firstName, checkups: [{ ...record.checkups[0]!, date: parsed.checkups[0]!.date }] }, memory.port, newId);
+    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, firstName: 'Qakk' } }]);
+});
+
+test('il modulo non cancella una data né crea un nuovo controllo senza data', async () => {
+    for (const id of ['synthetic-schema-checkup', '']) {
+        const record = fixture();
+        const session = new PatientEditSession(record);
+        const memory = recorder();
+        const draft = session.getDefaultValues();
+        Object.assign(draft.checkups[0]!, { id, date: '' });
+        const date = patientSchema.parse(draft).checkups[0]!.date;
+        await assert.rejects(session.submit({ ...record, checkups: [{ ...record.checkups[0]!, id, date }] }, memory.port, newId), /data/i);
+        assert.deepEqual(memory.calls, []);
+    }
+});
+
+test('modificare il telefono lascia intatta la diagnosi descrittiva', async () => {
+    const record = fixture();
+    record.diagnoses = [{ ...record.diagnoses![0]!, code: '', system: '' }];
+    const session = new PatientEditSession(record), memory = recorder();
+    const parsed = patientSchema.parse({ ...session.getDefaultValues(), phone: '1234567' });
+    const { description, code, system } = parsed.diagnoses[0]!;
+    await session.submit({ ...record, phone: parsed.phone!, diagnoses: [{ ...record.diagnoses[0]!, description, code, system }] }, memory.port, newId);
+    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, phone: '1234567' } }]);
+});

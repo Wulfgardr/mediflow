@@ -15,6 +15,8 @@ public struct ClinicalDiagnosis: Equatable, Sendable {
     /* optional additions do not change the encoded shape of legacy rows. */
     public let canonicalUri: String?
     public let reference: HomeBaseJSONValue?
+    fileprivate var original: [String: HomeBaseJSONValue]?
+    public var provenance: String? { clinicalLabel(original?["attestation"]) }
 
     public init(code: String, description: String, system: String?, date: String? = nil,
                 canonicalUri: String? = nil, reference: HomeBaseJSONValue? = nil, id: String? = nil, sourceEntryId: String? = nil) {
@@ -92,15 +94,18 @@ public enum DiagnosesCodec {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return [] }
         guard let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-        return entries.compactMap { entry in
+        guard let originals = try? JSONDecoder().decode([[String: HomeBaseJSONValue]].self, from: data) else { return [] }
+        return zip(entries, originals).compactMap { entry, original in
             let code = (entry.code ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let description = (entry.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !code.isEmpty || !description.isEmpty else { return nil }
-            return ClinicalDiagnosis(
+            var diagnosis = ClinicalDiagnosis(
                 code: code, description: description,
                 system: entry.system?.trimmedOrNil, date: entry.date?.trimmedOrNil,
                 canonicalUri: entry.canonicalUri, reference: entry.reference, id: entry.id, sourceEntryId: entry.sourceEntryId
             )
+            diagnosis.original = original
+            return diagnosis
         }
     }
 
@@ -110,18 +115,24 @@ public enum DiagnosesCodec {
     public static func encode(_ diagnoses: [ClinicalDiagnosis], defaultDate: String) -> String? {
         let cleaned = diagnoses.filter { !$0.code.isEmpty || !$0.description.isEmpty }
         guard !cleaned.isEmpty else { return nil }
-        let entries = cleaned.map { diagnosis in
-            Entry(
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let entries = cleaned.map { diagnosis -> Data? in
+            if var original = diagnosis.original {
+                for key in ["canonicalUri", "reference"] where original[key] == .null { original[key] = nil }
+                if diagnosis.date == nil { original["date"] = .string(defaultDate) }
+                return try? encoder.encode(original)
+            }
+            return try? encoder.encode(Entry(
                 id: diagnosis.id, sourceEntryId: diagnosis.sourceEntryId, code: diagnosis.code,
                 description: diagnosis.description,
                 system: diagnosis.system ?? "",
                 date: diagnosis.date ?? defaultDate,
                 canonicalUri: diagnosis.canonicalUri, reference: diagnosis.reference
-            )
+            ))
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        guard let data = try? encoder.encode(entries) else { return nil }
-        return String(data: data, encoding: .utf8)
+        let rows = entries.compactMap { $0.map { String(decoding: $0, as: UTF8.self) } }
+        guard rows.count == cleaned.count else { return nil }
+        return "[" + rows.joined(separator: ",") + "]"
     }
 }

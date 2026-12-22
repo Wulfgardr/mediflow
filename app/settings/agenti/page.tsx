@@ -6,7 +6,7 @@ import Link from 'next/link';
 import type { AgentRegistration } from '@/lib/agent-registration-store';
 import type { AgentPairingRequest } from '@/lib/agent-pairing-store';
 import type { AgentLocalKitStatus } from '@/lib/agent-local-kit-store';
-import { AGENT_OPERATIONS, compatibleMandate, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput, type AgentOperation } from '@/lib/agent-mandate-contract';
+import { VISIT_OPERATIONS, compatibleMandate, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentMandateInput, type AgentOperation } from '@/lib/agent-mandate-contract';
 import { desktopChannels, desktopChannelFor, desktopOperations, type DesktopRecipient } from '@/packages/aip/src/desktop-chat-channel';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { generateMandateKeys } from '@/lib/agent-mandate-client';
@@ -60,10 +60,10 @@ const operationLabels: Record<AgentOperation, string> = {
     'visita.apri': 'Aprire una visita', 'visita.allega': 'Allegare PDF', 'visita.trascrizione': 'Depositare trascrizioni',
     'visita.nota': 'Depositare note', 'visita.proponi.terapia': 'Proporre terapie', 'visita.proponi.prestazione': 'Proporre prestazioni',
     'visita.proponi.diagnosi': 'Proporre diagnosi', 'visita.proponi.esenzione': 'Proporre esenzioni',
-    'visita.proponi.osservazione': 'Proporre osservazioni', 'visita.chiudi': 'Chiudere una visita', 'visita.proponi.controllo': 'Proporre controlli',
+    'visita.proponi.osservazione': 'Proporre osservazioni', 'visita.chiudi': 'Chiudere una visita', 'visita.proponi.allergia': 'Proporre allergie', 'visita.proponi.controllo': 'Proporre controlli',
     'chat.claude': 'Chat con Claude Desktop', 'chat.codex': 'Chat con Codex in ChatGPT',
 };
-const headlessOptions = [...AGENT_OPERATIONS, 'visita.proponi.controllo'] as const;
+
 const channels = [{ label: 'Agente per le visite', recipient: null }, ...desktopChannels];
 
 export default function AgentSettingsPage() {
@@ -85,13 +85,13 @@ export default function AgentSettingsPage() {
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const busy = pending !== null;
     const label = (key: ActionKey, idle: string, waiting: string) => pending === key ? waiting : idle;
-    const [operations, setOperations] = useState<AgentMandateInput['operations']>([...AGENT_OPERATIONS]);
+    const [operations, setOperations] = useState<AgentMandateInput['operations']>([...VISIT_OPERATIONS]);
     const desktop = desktopChannelFor(operations);
     const port = desktop && typeof location !== 'undefined' && location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname) ? location.port || '80' : null;
     const choose = (channel: DesktopRecipient | null) => {
         const target = desktopChannels.find(item => item.recipient === channel);
         setProvider(channel?.provider ?? 'openai');
-        setOperations(target ? [...desktopOperations(target)] : [...AGENT_OPERATIONS]);
+        setOperations(target ? [...desktopOperations(target)] : [...VISIT_OPERATIONS]);
         setEgress(false);
         setPin('');
         setPinSubmitError(null);
@@ -279,7 +279,7 @@ export default function AgentSettingsPage() {
                             mandate: {
                                 id: crypto.randomUUID(),
                                 durationMs: MANDATE_MAX_DURATION_MS,
-                                operations: [...AGENT_OPERATIONS],
+                                operations: [...VISIT_OPERATIONS],
                                 provider: 'openai',
                                 allowsClinicalEgress: true,
                                 ...keys,
@@ -299,7 +299,7 @@ export default function AgentSettingsPage() {
                 }}>
                     <p>OpenAI (Codex) con passaggio di documenti e trascrizioni. Registrazione permanente con mandato di 24 ore rinnovato a ogni sblocco.</p>
                     <ul className="list-disc pl-5 text-sm">
-                        {AGENT_OPERATIONS.map(operation => <li key={operation}>{operationLabels[operation]}</li>)}
+                        {VISIT_OPERATIONS.map(operation => <li key={operation}>{operationLabels[operation]}</li>)}
                     </ul>
                     <label className="block">
                         PIN per collegare Codex
@@ -426,7 +426,7 @@ export default function AgentSettingsPage() {
                 <option value="openai">OpenAI (Codex) · esterno</option><option value="anthropic">Anthropic · esterno</option><option value="local">Locale · sul Mac</option>
             </select></label>
             {provider !== 'local' && <label className="flex gap-2"><input {...tooltipProps("Consenti il passaggio dei dati al servizio scelto")} type="checkbox" checked={egress} onChange={event => setEgress(event.target.checked)} />Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto</label>}
-            <fieldset><legend>Operazioni consentite</legend>{headlessOptions.map(operation => <label className="flex gap-2" key={operation}>
+            <fieldset><legend>Operazioni consentite</legend>{VISIT_OPERATIONS.map(operation => <label className="flex gap-2" key={operation}>
                 <input {...tooltipProps("Includi questa funzione nel mandato")} type="checkbox" checked={operations.includes(operation)} onChange={event => setOperations(current => event.target.checked ? [...current, operation] : current.filter(value => value !== operation))} />{operationLabels[operation]}
             </label>)}</fieldset>
             </>}

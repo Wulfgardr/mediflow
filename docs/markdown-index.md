@@ -34,6 +34,8 @@ la data di questo indice non rinnova le prove cui rimandano.
 | [ADR 0211](./adr/0211-mappa-dei-passi-ed-estrazione-con-provenienza.md) | Passi, riquadri e sezioni verificabili sulla fonte originale del Dossier. | Per verificare la provenienza delle citazioni e le soglie di copertura. |
 | [ADR 0212](./adr/0212-acquisizione-documentale-verificata.md) | Acquisizione documentale verificata e revisione motivata. | Per verificare criteri di acquisizione, fonte originale e annullamento per voce o documento. |
 | [ADR 0213](./adr/0213-lettura-sintesi-e-contesto-dei-documenti.md) | Proposta: voci dal modello ancorate ai passi, stesso compito in locale o con un provider esterno, riepilogo con la fonte per riga. | Per impostare un lavoro su lettura dei documenti, sintesi, momenti o uscita verso un provider. |
+| [ADR 0216](./adr/0216-provenienza-clinica.md) | Provenienza clinica. | Per distinguere riscontri, segnalazioni e sospetti. |
+| [ADR 0215](./adr/0215-conferma-delle-voci-chiare.md) | Proposta di conferma delle voci chiare in visita. | Per verificare i rinvii e la provenienza delle terapie. |
 | [Analisi CU](./analysis/2026-10-23-computer-use-procedures.md) | Delta, alternative privacy, dipendenze e unità del filone computer use locale. | Per valutare la proposta aggiunta in coda alla 0.9.1 e le sole decisioni sostanziali. |
 | [Contratti CU](./analysis/2026-10-23-computer-use-procedure-contracts.md) | Specialistica, farmaceutica, protesica, esenzioni e introduttivo INPS. | Per implementare simulatori e adapter senza dedurre atti o campi non autorizzati. |
 | [Fonti CU](./analysis/2026-10-23-computer-use-sources.md) | Fonti privacy, client e procedure, con data/versione/stato e limiti. | Per distinguere normativa, consultazioni, conoscenza procedurale e prove runtime. |
@@ -400,7 +402,6 @@ un’autorizzazione aggiuntiva né un’attestazione di runtime.
 | [docs/formal/agent-item-decision/README.md](./formal/agent-item-decision/README.md) | Decisione voce per voce di una visita |
 | [docs/formal/agent-unlock/README.md](./formal/agent-unlock/README.md) | Rinnovo dei mandati allo sblocco |
 | [docs/formal/agent-visit-confirmation/README.md](./formal/agent-visit-confirmation/README.md) | Conferma nativa di una visita |
-| [docs/formal/ambulatory-destructive-flow/README.md](./formal/ambulatory-destructive-flow/README.md) | Potatura dei flow ambulatoriali e sessione web P3 dedicata |
 | [docs/formal/archive-maintenance/README.md](./formal/archive-maintenance/README.md) | Sostituzione in manutenzione esclusiva |
 | [docs/formal/archive-swap-recovery/README.md](./formal/archive-swap-recovery/README.md) | Recupero dopo la sostituzione del file SQLite |
 | [docs/formal/cassette-deposit-revision/README.md](./formal/cassette-deposit-revision/README.md) | Revisione della cassetta durante il deposito |

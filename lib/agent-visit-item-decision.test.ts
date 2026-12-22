@@ -64,7 +64,7 @@ async function visit(proposed: AgentApplicationInput['items'] = [], operations: 
     const items: AgentApplicationInput['items'] = [
         { id: randomUUID(), kind: 'note', values: note },
         { id: randomUUID(), kind: 'pdf', values: { name: await field('referto-sintetico.pdf'), data: file.data, size: 45 } },
-        { id: randomUUID(), kind: 'therapy', values: { drugName: 'Colecalciferolo', dosage: '25.000 UI ogni 15 giorni', startDate: '2026-11-17', status: 'active', motivation: source } },
+        { id: randomUUID(), kind: 'therapy', values: { drugName: 'Farmaco sintetico ' + id, dosage: '25.000 UI ogni 15 giorni', startDate: '2026-11-17', status: 'active', motivation: source } },
         { id: randomUUID(), kind: 'observation', values: { codeSystem: 'LOINC', code: '2160-0', display: 'Creatinina', unitSystem: 'UCUM', unitCode: 'mg/dL', value: '1.1', observedAt: '2026-11-17', notes: source } },
         ...proposed,
     ];
@@ -307,4 +307,14 @@ test('a checkup decision that cannot complete leaves no row, no audit and no ver
     assert.throws(() => decideAgentVisitItem(request, fixture.session, keep), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual([fullSnapshot(), checkupRows()], occupied);
     assert.deepEqual(agentAppliedItemIds(f.id), []);
+});
+
+test('una sola scrittura cifrata per il replay della stessa allergia', async () => {
+    const allergies = await field([{ substance: 'Nichel', attestation: { status: 'reported', by: 'patient' } }]);
+    const f = await visit([{ id: randomUUID(), kind: 'allergy', values: { allergies } }], [...AGENT_OPERATIONS, 'visita.proponi.allergia']);
+    const input = f.keep('allergy');
+    const receipt = decideAgentVisitItem(request, fixture.session, input);
+    assert.deepEqual(decideAgentVisitItem(request, fixture.session, input), receipt);
+    assert.equal(database.prepare('SELECT allergies FROM patients WHERE id=?').pluck().get(fixture.patientId), allergies);
+    assert.equal(version(), input.expectedVersion + 1);
 });

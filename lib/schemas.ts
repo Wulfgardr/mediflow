@@ -6,11 +6,14 @@ import { isWhoCanonicalMmsUri } from './reference-data/icd11-who-local-contract'
 
 import { parseClinicalDate } from './clinical-date';
 
+import { attestationSchema } from './clinical-attestation';
+
 export const diagnosisSchema = z.object({
+    attestation: attestationSchema.optional(),
     id: z.string().min(1).optional(),
-    code: z.string().min(1, "Codice richiesto"),
-    description: z.string().min(1, "Descrizione richiesta"),
-    system: z.enum(['ICD-9', 'ICD-10', 'ICD-11']),
+    code: z.string().trim(),
+    description: z.string().trim().min(1, "Descrizione richiesta"),
+    system: z.enum(['', 'ICD-9', 'ICD-10', 'ICD-11']),
     date: z.union([z.string(), z.date()]).nullish().transform((value, context) => {
         if (value == null || value === '') return null;
         const date = parseClinicalDate(value);
@@ -22,6 +25,9 @@ export const diagnosisSchema = z.object({
     canonicalUri: z.string().refine(isWhoCanonicalMmsUri, 'URI WHO non valido').optional(),
     reference: z.custom<WhoReference>(value => parseWhoReference(value) !== null, 'Riferimento WHO non valido').optional(),
 }).superRefine((row, context) => {
+    if (Boolean(row.code) !== Boolean(row.system)) {
+        context.addIssue({ code: 'custom', path: ['code'], message: 'Indica sia il codice sia il sistema.' });
+    }
     /* never accept a half-linked or non-ICD-11 WHO selection. */
     if ((row.canonicalUri !== undefined) !== (row.reference !== undefined)
         || (row.canonicalUri !== undefined && row.system !== 'ICD-11')) {

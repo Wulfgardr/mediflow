@@ -1,5 +1,25 @@
 [
   {
+    "file": "lib/attachment-ocr-replay-retired-route.test.ts",
+    "sentinel": "/dbServer|attachments|document-ocr|attachmentOcrReplaySchema|request\\.json|await params|fetch\\(|provider|fallback|console\\.|\\.update\\(|\\.insert\\(|\\.delete\\(/iu",
+    "reason": "Il gestore OCR è stato eliminato. check-never-regress vieta anche gestori dinamici sul percorso e backup-portable-authority verifica il 404 con e senza sessione."
+  },
+  {
+    "file": "lib/legacy-ocr-extraction-retired-route.test.ts",
+    "sentinel": "/request\\.(?:json|text|arrayBuffer|formData|body|url|nextUrl|searchParams)/u",
+    "reason": "Il gestore OCR è stato eliminato. check-never-regress vieta anche gestori dinamici sul percorso e backup-portable-authority verifica il 404 con e senza sessione."
+  },
+  {
+    "file": "lib/legacy-ocr-extraction-retired-route.test.ts",
+    "sentinel": "/\\bparams\\b|loadOcrRuntimeSettings|validateLocalTarget|fetch\\(|dbServer|settings|provider|readiness|fs\\.|execFile|extractDocumentWithAI|AIService/iu",
+    "reason": "Il gestore OCR è stato eliminato. check-never-regress vieta anche gestori dinamici sul percorso e backup-portable-authority verifica il 404 con e senza sessione."
+  },
+  {
+    "file": "lib/chat-checkup-booking.test.ts",
+    "sentinel": "Testo libero",
+    "reason": "Il test verificava la proiezione delle sole date e degli stati nella chat GPUI. La rotta e la proiezione sono state rimosse insieme."
+  },
+  {
     "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/RIVALUTAZIONE DIABETOLOGICA/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."

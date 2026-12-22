@@ -1,3 +1,4 @@
+import { attestationLabel, therapyLabel } from './clinical-attestation';
 import { diagnosisHistory } from './diagnosis-decision';
 import type {
     Attachment, Checkup, ClinicalEntry, Diagnosis, Observation, Patient, ProstheticPrescription, ServicePrescription, ServicePrescriptionItem, Therapy, VisitExemption,
@@ -166,7 +167,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
         const sorted = [...allergies.data].sort((left, right) => compareText(left.substance, right.substance));
         rows.push(...sorted.map((allergy, position) => ({
             key: `allergy:${allergy.id ?? position + ":" + allergy.substance}`, kind: 'allergy' as const, label: 'Allergia', title: allergy.substance,
-            detail: [allergy.reaction?.trim(), allergy.severity ? ALLERGY_SEVERITY_LABELS[allergy.severity] : undefined].filter(Boolean).join(' · ') || undefined,
+            detail: [attestationLabel(allergy.attestation), allergy.reaction?.trim(), allergy.severity ? ALLERGY_SEVERITY_LABELS[allergy.severity] : undefined].filter(Boolean).join(' · ') || undefined,
             ...NO_DATES, sources: sources({ kind: 'record', table: 'patients', id: patient.id, field: 'allergies', ...(allergy.id ? { itemIds: [allergy.id] } : {}) }),
         })));
     }
@@ -174,7 +175,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
     if (diagnoses.length === 0) absent.push(missing('problems', 'problems', 'Nessun problema registrato', record('patients', patient.id, 'diagnoses')));
     rows.push(...[...diagnoses].sort((left, right) => time(recordDate(right.date)) - time(recordDate(left.date))
         || compareText(left.description, right.description) || compareText(left.code, right.code)).map(diagnosis => ({
-        key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: problemCode(diagnosis, input),
+        key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: [attestationLabel(diagnosis.attestation), problemCode(diagnosis, input)].filter(Boolean).join(' · ') || undefined,
         ...dated([['registrata', diagnosis.date]]),
         sources: sources(record('patients', patient.id, 'diagnoses'), [...entrySource(index, 'diagnosis', diagnosis, input.entries), ...(diagnosis.id ? sourcesForRecord(index, 'diagnosis', diagnosis.id) : [])]),
     })));
@@ -185,7 +186,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
         rows.push(...active.map(therapy => {
             const documents = sourcesForRecord(index, 'therapy', therapy.id);
             return {
-                key: therapySummaryKey(therapy.id), kind: 'therapy' as const, label: 'In corso', title: therapy.drugName, detail: therapy.dosage?.trim() || undefined,
+                key: therapySummaryKey(therapy.id), kind: 'therapy' as const, label: 'In corso', title: therapy.drugName, detail: [therapy.dosage?.trim(), therapyLabel(therapy)].filter(Boolean).join(' · ') || undefined,
                 ...therapyDating(therapy, documents.length > 0),
                 sources: sources(record('therapies', therapy.id), [...entrySource(index, 'therapy', therapy, input.entries), ...documents]),
             };
