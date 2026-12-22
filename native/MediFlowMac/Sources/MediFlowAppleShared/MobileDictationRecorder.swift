@@ -24,6 +24,7 @@ final class MobileDictationRecorder {
     private let source: any MobileDictationSource
     private let store: Store
     private var pending = Data()
+    private var deadline: Task<Void, Never>?
     private var phase = State.ready
     private(set) var recording: MobileDictation?
     private(set) var confirmedSamples = 0
@@ -38,16 +39,28 @@ final class MobileDictationRecorder {
         self.source = source
     }
 
+    deinit {
+        deadline?.cancel()
+        if phase == .recording, let recording {
+            Task { @MainActor [source, store] in
+                source.stop()
+                store.end(recording)
+            }
+        }
+    }
+
     func recover(_ recording: MobileDictation) throws {
         guard phase == .ready else { throw MobileDictationError.locked }
         do {
             let index = try store.inspect(recording)
             var intact = true
+            var contiguous = 0
             for number in 0..<((index.samples + Store.blockSamples - 1) / Store.blockSamples) {
                 let block = try store.block(number, of: recording)
                 guard block.pcm != nil else { intact = false; break }
-                confirmedSamples = block.samples.upperBound
+                contiguous = block.samples.upperBound
             }
+            confirmedSamples = contiguous
             self.recording = recording
             phase = intact && index.finished ? .saved : .interrupted(.incomplete)
         } catch MobileDictationError.expired { phase = .expired }
@@ -64,6 +77,10 @@ final class MobileDictationRecorder {
         do {
             recording = try store.begin(stop: stop) { [weak self] in self?.interrupt(.locked) }
             phase = .recording
+            deadline = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                self?.stop()
+            }
             try source.start { [weak self] event in
                 guard let self, self.phase == .recording else { return }
                 switch event {
@@ -118,6 +135,7 @@ final class MobileDictationRecorder {
 
     private func finish(_ state: State) {
         phase = state
+        deadline?.cancel()
         if let recording { store.end(recording) }
         pending.removeAll()
         source.stop()
