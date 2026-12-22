@@ -44,7 +44,7 @@ public struct HomeBaseDiscoveryCandidate: Equatable, Sendable {
 public enum HomeBaseBonjourService {
     public static let type = "_mediflow-homebase._tcp"
     public static let domain = "local."
-    public static let localNetworkUsageDescription = "MediFlow cerca il tuo home-base sulla rete locale per collegarsi in modo paired e cifrato."
+    public static let localNetworkUsageDescription = "MediFlow cerca il Mac sulla rete locale per aprire la cartella e registrare gli appunti della visita."
 
     static let txtKeyDisplay = "display"
     static let txtKeyNode = "node"
@@ -118,7 +118,8 @@ public final class HomeBaseBonjourDiscovery: NSObject {
     private var continuation: CheckedContinuation<HomeBaseDiscoveryCandidate, Error>?
     private var timeoutTask: Task<Void, Never>?
     private var didFinish = false
-    private var services: [NetService] = []
+    private var service: NetService?
+    private var resolved: HomeBaseDiscoveryCandidate?
 
     public init(
         serviceType: String = HomeBaseBonjourService.type,
@@ -134,16 +135,15 @@ public final class HomeBaseBonjourDiscovery: NSObject {
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             self.didFinish = false
-            self.services.removeAll()
+            self.resolved = nil
             self.browser.delegate = self
             self.browser.searchForServices(ofType: self.serviceType, inDomain: self.domain)
 
             let timeoutNanoseconds = UInt64(max(timeout, 0.5) * 1_000_000_000)
-            self.timeoutTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
-                await MainActor.run {
-                    self?.finishIfNeeded(.failure(HomeBaseDiscoveryError.noServiceFound))
-                }
+            self.timeoutTask = Task {
+                do { try await Task.sleep(nanoseconds: timeoutNanoseconds) } catch { return }
+                if let resolved { finishIfNeeded(.success(resolved)) }
+                else { finishIfNeeded(.failure(HomeBaseDiscoveryError.noServiceFound)) }
             }
         }
     }
@@ -154,11 +154,9 @@ public final class HomeBaseBonjourDiscovery: NSObject {
         timeoutTask?.cancel()
         timeoutTask = nil
         browser.stop()
-        services.forEach {
-            $0.stop()
-            $0.delegate = nil
-        }
-        services.removeAll()
+        service?.delegate = nil
+        service?.stop()
+        service = nil
 
         guard let continuation else { return }
         self.continuation = nil
@@ -175,7 +173,11 @@ extension HomeBaseBonjourDiscovery: NetServiceBrowserDelegate, NetServiceDelegat
     nonisolated public func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
         Task { @MainActor in
             guard !self.didFinish else { return }
-            self.services.append(service)
+            guard self.service == nil else {
+                self.finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
+                return
+            }
+            self.service = service
             service.delegate = self
             service.resolve(withTimeout: 3)
         }
@@ -200,14 +202,18 @@ extension HomeBaseBonjourDiscovery: NetServiceBrowserDelegate, NetServiceDelegat
             else {
                 return
             }
-            self.finishIfNeeded(.success(candidate))
+            guard self.resolved == nil else {
+                self.finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
+                return
+            }
+            self.resolved = candidate
         }
     }
 
     nonisolated public func netService(_ sender: NetService, didNotResolve errorDict: [String : NSNumber]) {
         Task { @MainActor in
             guard !self.didFinish else { return }
-            self.services.removeAll { $0 == sender }
+            self.finishIfNeeded(.failure(HomeBaseDiscoveryError.noServiceFound))
         }
     }
 }
