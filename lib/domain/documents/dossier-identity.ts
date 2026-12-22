@@ -31,7 +31,7 @@ const NAME_WORD = String.raw`(?!${LABEL_WORD})[A-ZÀ-Ý][A-Za-zÀ-ÿ'’]+`;
 const SPOKEN_CALLED = new RegExp(String.raw`\b[Mm]i\s+chiamo\s+(${NAME_WORD})((?:\s+${NAME_WORD}){0,2})`, 'u');
 const SPOKEN_REFERENT_CALLED = new RegExp(String.raw`(?<=\b(?:[Ll]a\s+(?:signora|paziente)|[Ii]l\s+(?:signore|signor|paziente))\s+)si\s+chiama\s+(${NAME_WORD})((?:\s+${NAME_WORD}){0,2})`, 'u');
 const SPOKEN_INTRO = new RegExp(String.raw`^(?:[Ii]o\s+)?[Ss]ono\s+(?!Dottor(?:e|essa)?\b)(${NAME_WORD})\s+(${NAME_WORD})(?=\s*,|$)`, 'u');
-const RELATIVE = new RegExp(String.raw`${ANY_RELATIVE.source}|\b(?:fidanzat[oa]|genero|nuora|vicin[oa]|parente)\b`, 'u');
+const RELATIVE = new RegExp(String.raw`${ANY_RELATIVE.source}|\b(?:figli|mariti|fidanzat[oa]|genero|nuora|vicin[oa]|parent[ei])\b`, 'u');
 const FIRST_PERSON = /\b(?:mi\s+chiamo|sono\s+nat[oa]|(?:il\s+)?mio\s+(?:cognome|nome)|io)\b/iu;
 const SPEAKER_TURN = /(?:^|\n|\s)(Medico|Paziente):\s*/gu;
 const SENTENCE_END = /[!?;]+|\.(?=\s|$)/u;
@@ -106,7 +106,11 @@ interface NameWord { text: string; start: number; end: number }
 
 const OTHER_PERSON = new RegExp(String.raw`${RELATIVE.source}|\b(?:accompagnat[oaei]|tutore|tutrice)\b`, 'u');
 const SENTENCE_START = /(?<=(?<!\b(?:sig|dott|dr|prof))[.!?]\s|\n)(?=\S)/iu;
-const CODE_SHAPE = /(?<![\p{L}\d])[A-Z]{3}[\s.,-]*[A-Z]{3}[\s.,-]*[\dLMNP-V]{2}[A-EHLMPR-T][\dLMNP-V]{2}/giu;
+const DIGIT_WORDS = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'];
+const ANY_DIGIT = `(?:\\d|${DIGIT_WORDS.join('|')})`;
+const spaced = (...parts: string[]) => parts.join('[\\s.,-]*');
+const writtenCode = (taxCode: string) => spaced(...Array.from(taxCode, part => part.replace(/\d/u, digit => `(?:${digit}|${DIGIT_WORDS[Number(digit)]})`)));
+const CODE_SHAPE = spaced('[A-Z]{3}', '[A-Z]{3}', `(?:[\\dLMNP-V]{2}[A-EHLMPR-T][\\dLMNP-V]{2}|${spaced(ANY_DIGIT, ANY_DIGIT, '[A-EHLMPR-T]', ANY_DIGIT, ANY_DIGIT)})`);
 const CAPITALISED = /(?<![\p{L}\p{M}\d])\p{Lu}[\p{L}\p{M}'’ʼ\p{Pd}]+(?![\p{L}\p{M}\d])/gu;
 const NOT_A_NAME = /^(?:[^aeiouy]+|(?:cog)?nome|nat[oa]|cf|codice|fiscale|data|nascita|eta|sesso|indirizzo|residen(?:te|za)|via|telefono|paziente|signora?)$/u;
 const SAME_LINE = /^[^\S\n]+$/u;
@@ -118,8 +122,9 @@ function identityPassage({ document, text }: IdentitySource, start: number, end:
     return { document, text: (before + text.slice(start, end) + after).trim(), relative: OTHER_PERSON.test(foldPatientName(`${before} ${after}`)) };
 }
 
-function nameRuns(text: string, prefix: string) {
-    const readable = text.replace(CODE_SHAPE, code => '0'.repeat(code.length));
+function nameRuns(text: string, taxCode: string) {
+    const prefix = taxCode.slice(0, 6);
+    const readable = text.replace(new RegExp(`(?<![\\p{L}\\d])(?:${writtenCode(taxCode)}|${CODE_SHAPE})`, 'giu'), code => '0'.repeat(code.length));
     const runs: Array<{ words: NameWord[]; continues: boolean }> = [];
     let end = 0;
     for (const { 0: word, index } of readable.matchAll(CAPITALISED)) {
@@ -135,12 +140,12 @@ function nameRuns(text: string, prefix: string) {
 }
 
 export function findTaxCodeNames(sources: readonly IdentitySource[], taxCode: string): TaxCodeName[] {
-    const prefix = taxCode.trim().toUpperCase().slice(0, 6);
+    const prefix = taxCode.slice(0, 6);
     const found = new Map<string, TaxCodeName>();
     const matches = (words: NameWord[], given: boolean) => [1, 2, 3].some(size => size <= words.length
         && taxCodeNamePart(words.slice(0, size).map(word => word.text).join(''), given) === (given ? prefix.slice(3) : prefix.slice(0, 3)));
     for (const source of sources) {
-        const runs = nameRuns(source.text, prefix);
+        const runs = nameRuns(source.text, taxCode);
         const pair = (head: NameWord[], tail: () => NameWord[]) => {
             for (const given of [false, true]) {
                 if (!matches(head, given)) continue;
@@ -164,7 +169,7 @@ export function findTaxCodeNames(sources: readonly IdentitySource[], taxCode: st
 }
 
 export function findTaxCodePassage(sources: readonly IdentitySource[], taxCode: string): IdentityPassage | undefined {
-    const code = new RegExp(`(?<![\\p{L}\\d])${[...taxCode.trim()].join('[\\s.,-]*')}(?![\\p{L}\\d])`, 'giu');
+    const code = new RegExp(`(?<![\\p{L}\\d])${writtenCode(taxCode)}(?![\\p{L}\\d])`, 'giu');
     const passages = sources.flatMap(source => Array.from(source.text.matchAll(code), ({ 0: text, index }) => identityPassage(source, index, index + text.length)));
     return passages.find(passage => passage.relative) ?? passages[0];
 }
