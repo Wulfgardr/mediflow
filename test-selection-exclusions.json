@@ -66,7 +66,7 @@
   },
   {
     "path": "e2e/fixtures/browser-zoom.ts",
-    "reason": "Isolated Chromium zoom helper consumed by e2e/choice-field.spec.ts; no standalone test registration.",
+    "reason": "Isolated Chromium zoom helper consumed by the composition specs; no standalone test registration.",
     "owner": "@Wulfgardr"
   },
   {
@@ -112,11 +112,6 @@
   {
     "path": "e2e/fixtures/worklist-todo.ts",
     "reason": "WUL-787: Synthetic transport helper consumed by e2e/worklist-todo.spec.ts; no standalone test registration.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "e2e/ordinary-chatgpt-ui-fixture.ts",
-    "reason": "WUL-729: Synthetic transport and UI helper imported by the four-functions spec.",
     "owner": "@Wulfgardr"
   },
   {

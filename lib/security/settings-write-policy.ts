@@ -38,6 +38,7 @@ export const SETTINGS_WRITE_REGISTRY: Record<string, SettingsKeyPolicy> = {
     drugCatalogSource: { write: [], note: 'atomic drug catalog file import writer only (lib/drug-catalog-server.ts)' },
     /* only the named preferences service owns revision CAS. */
     'ai.fabric.chatgptOrdinary': { write: [], note: 'ADR 0077 named authenticated ordinary controller with revision CAS only' },
+    'ai.fabric.chatgptOrdinaryGeneration': { write: [], note: 'host-managed monotonic OpenAI permission revocation; ordinary controller transaction only' },
     'ai.fabric.configurationGeneration': { write: [], note: 'host-managed monotonic configuration revocation; settings owner transaction only' },
     'ai.fabric.functionPreferences': { write: [], note: 'ADR 0129 dedicated authenticated preference service' },
     // --- AI model / provider / endpoint config (written from the web settings

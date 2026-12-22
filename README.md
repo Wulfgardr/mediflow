@@ -30,7 +30,7 @@ Agenda e moduli territoriali servono ad organizzare l'attività, il modulo Lomba
 
 Puoi [registrare la visita o trascrivere un file sul Mac](./docs/visita-a-voce.md), sia per una prima visita sia per un paziente che ha già una scheda.
 
-Quadro del paziente, sintesi dei documenti ed import assistito preparano proposte da rivedere. Per ciascuna il [registro della 0.9.1](./docs/quality/intelligence/registro-0.9.1.json) riporta revisione, modello, misure e stato di qualifica: nelle prove del 14 novembre 2026, su dati sintetici, solo l'import assistito è rientrato nei limiti di tempo e memoria.
+Quadro del paziente, sintesi dei documenti ed import assistito preparano proposte da rivedere nell'app per iPhone e iPad; la scheda Web conserva in lettura i testi già salvati. Per ciascuna il [registro della 0.9.1](./docs/quality/intelligence/registro-0.9.1.json) riporta revisione, modello, misure e stato di qualifica: nelle prove del 14 novembre 2026, su dati sintetici, solo l'import assistito è rientrato nei limiti di tempo e memoria.
 
 I collegamenti a Claude, Codex e ChatGPT hanno perimetri di accesso distinti. Cosa è stato provato e cosa va ancora verificato lo trovi nei [limiti noti](./docs/known-limitations.md).
 

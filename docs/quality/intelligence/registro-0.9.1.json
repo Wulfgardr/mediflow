@@ -22,7 +22,7 @@
         "availabilityDisposition": "proposal_only",
         "killSwitch": "aiPatientInsightKillSwitch",
         "contractSchema": "mediflow.ai.extract.v1",
-        "entryPoint": "app/api/ai/patient-insight/preview/route.ts"
+        "entryPoint": "lib/ai-providers/fabric/patient-insight-authenticated-preview-production.ts"
       },
       "chatCriteria": [
         "C-7",
@@ -51,7 +51,7 @@
         "availabilityDisposition": "proposal_only",
         "killSwitch": "aiSmartImportKillSwitch",
         "contractSchema": "mediflow.ai.extract.v1",
-        "entryPoint": "app/api/ai/smart-import/preview/route.ts"
+        "entryPoint": "lib/security/server-session-authenticated-smart-import-preview-production.ts"
       },
       "chatCriteria": [
         "C-7",
@@ -80,7 +80,7 @@
         "availabilityDisposition": "proposal_only",
         "killSwitch": "aiDocumentSynthesisKillSwitch",
         "contractSchema": "mediflow.ai.extract.v1",
-        "entryPoint": "app/api/ai/document-synthesis/preview/route.ts"
+        "entryPoint": "lib/ai-providers/fabric/document-synthesis-production-operation.ts"
       },
       "chatCriteria": [
         "C-7",

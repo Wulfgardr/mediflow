@@ -3,7 +3,7 @@
   "release": "0.9.1",
   "integrationStatus": "local_source_integrated",
   "applyPolicy": "none",
-  "claimCeiling": "local source runtime crosswalk for three review-only proposals and two review-only proposals without request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply",
+  "claimCeiling": "local source runtime crosswalk for five review-only proposals without web request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply",
   "catalogPath": "lib/ai-providers/fabric/generative-catalog.ts",
   "historicalArtifacts": [
     {
@@ -18,19 +18,14 @@
     {
       "id": "patient_insight",
       "disposition": "proposal_only",
-      "descriptorEntryPoint": "app/api/ai/patient-insight/preview/route.ts",
+      "descriptorEntryPoint": "lib/ai-providers/fabric/patient-insight-authenticated-preview-production.ts",
       "productionRoot": "lib/ai-providers/fabric/patient-insight-authenticated-preview-production.ts",
       "productionRootLiterals": [
         "acquireAuthenticatedPatientInsightPreview",
         "createPatientInsightHostCapability",
         "routeHostResolvedCandidateCapability"
       ],
-      "requestPath": {
-        "caller": "components/ai-patient-insight.tsx",
-        "routes": [
-          "/api/ai/patient-insight/preview"
-        ]
-      },
+      "requestPath": null,
       "wireEvidence": {
         "path": "lib/ai-providers/fabric/patient-insight-preview-contract.ts",
         "requiredLiterals": [
@@ -38,33 +33,19 @@
           "mediflow.ai.fabric-provenance.v1"
         ]
       },
-      "uiEvidence": {
-        "path": "components/ai-patient-insight.tsx",
-        "requestBindingLiteral": "fetch('/api/ai/patient-insight/preview'",
-        "requiredLiterals": [
-          "Ricevuta, provenienza e validità",
-          "preview.receipt",
-          "preview.provenance"
-        ]
-      }
+      "uiEvidence": null
     },
     {
       "id": "smart_import",
       "disposition": "proposal_only",
-      "descriptorEntryPoint": "app/api/ai/smart-import/preview/route.ts",
+      "descriptorEntryPoint": "lib/security/server-session-authenticated-smart-import-preview-production.ts",
       "productionRoot": "lib/security/server-session-authenticated-smart-import-preview-production.ts",
       "productionRootLiterals": [
         "acquireAuthenticatedSmartImportPreview",
         "createPatientSmartImportHostCapability",
         "routeHostResolvedCandidateCapability"
       ],
-      "requestPath": {
-        "caller": "lib/security/smart-import-browser-orchestrator.ts",
-        "routes": [
-          "/api/ai/smart-import/ingest",
-          "/api/ai/smart-import/preview"
-        ]
-      },
+      "requestPath": null,
       "wireEvidence": {
         "path": "lib/smart-import-fabric-wire.ts",
         "requiredLiterals": [
@@ -72,36 +53,19 @@
           "mediflow.ai.fabric-provenance.v1"
         ]
       },
-      "uiEvidence": {
-        "path": "components/patient-smart-import-fabric-preview-card.tsx",
-        "requestBindingLiteral": "createSmartImportReviewBrowserController",
-        "requiredLiterals": [
-          "proposalModel(preview.receipt)",
-          "proposalData(preview.receipt.provider)",
-          "Provenienza",
-          "preview.receipt",
-          "proposalSteps(preview.provenance.preprocessing)"
-        ]
-      }
+      "uiEvidence": null
     },
     {
       "id": "document_synthesis",
       "disposition": "proposal_only",
-      "descriptorEntryPoint": "app/api/ai/document-synthesis/preview/route.ts",
+      "descriptorEntryPoint": "lib/ai-providers/fabric/document-synthesis-production-operation.ts",
       "productionRoot": "lib/ai-providers/fabric/document-synthesis-production-operation.ts",
       "productionRootLiterals": [
         "acquireDocumentSynthesisProductionOperation",
         "composeAnyDocCurrentSelectionClientProjectionExtraction",
         "createDocumentSynthesisFabricProductionComposition"
       ],
-      "requestPath": {
-        "caller": "lib/ai-providers/fabric/document-synthesis-browser-orchestrator.ts",
-        "routes": [
-          "/api/ai/document-synthesis/capture",
-          "/api/ai/document-synthesis/ingest",
-          "/api/ai/document-synthesis/preview"
-        ]
-      },
+      "requestPath": null,
       "wireEvidence": {
         "path": "lib/ai-providers/fabric/document-synthesis-preview-wire.ts",
         "requiredLiterals": [
@@ -109,17 +73,7 @@
           "mediflow.document-synthesis.publication-provenance.v1"
         ]
       },
-      "uiEvidence": {
-        "path": "components/document-synthesis-fabric-review-card.tsx",
-        "requestBindingLiteral": "createDocumentSynthesisReviewBrowserController",
-        "requiredLiterals": [
-          "proposalModel(providerBindingReceipt)",
-          "proposalData(providerBindingReceipt.provider)",
-          "Provenienza",
-          "publication.receipt",
-          "proposalSteps(publication.provenance.fabricProvenance.preprocessing)"
-        ]
-      }
+      "uiEvidence": null
     },
     {
       "id": "ocr",

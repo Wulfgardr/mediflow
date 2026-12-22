@@ -119,7 +119,7 @@ function ArrivedDocument({ row, openSource }: { row: SummaryRow; openSource: Sum
     </div>;
 }
 
-export function PatientSheetActivity({ patientId, reference, now, entries, therapies, measures, summary, proposalDate, unavailable, loading, openDiary, openSource, showFullDiary }: {
+export function PatientSheetActivity({ patientId, reference, now, entries, therapies, measures, summary, unavailable, loading, openDiary, openSource, showFullDiary }: {
     patientId: string;
     reference?: VisitReference;
     now: Date;
@@ -127,14 +127,12 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
     therapies?: Therapy[];
     measures?: Observation[];
     summary?: PatientSummary;
-    proposalDate?: Date | null;
     unavailable: boolean;
     loading: boolean;
     openDiary: (entryId: string) => void;
     openSource: SummarySourceOpener;
     showFullDiary?: () => void;
 }) {
-    const [showProposals, setShowProposals] = useState(false);
     const visit = reference?.latest;
     const patientEntries = (entries ?? []).filter(entry => entry.patientId === patientId);
     const knownStart = (therapyId: string) => summary ? summarySection(summary, 'da_sapere').rows.find(row => row.key === therapySummaryKey(therapyId))?.dates.find(item => item.role === 'iniziata')?.at : undefined;
@@ -143,8 +141,6 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
     const changed = visit ? recent.filter(row => row.date > visit.date) : [];
     const results = visit ? outOfRangeAfter((measures ?? []).filter(item => item.patientId === patientId), visit.date, now) : [];
     const contacts = visit ? diaryContactsAfter(patientEntries, visit.date) : [];
-    const proposed = recordDate(proposalDate);
-    const datedProposal = visit && proposed && proposed > visit.date && proposed <= now ? proposed : null;
     const summaryRows = visit && summary ? summarySection(summary, 'cambiato').rows : [];
     const projected = summaryRows.flatMap((row): ActivityRow[] => {
         const update = row.kind === 'therapy_change' ? changed.find(item => `therapy_change:${item.therapy.id}` === row.key) : undefined;
@@ -162,17 +158,13 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
             content: () => <ArrivedDocument row={row} openSource={openSource} /> }];
         return [];
     });
-    const rows: ActivityRow[] = [
-        ...projected,
-        ...(showProposals && datedProposal ? [{ id: 'proposal', date: datedProposal, status: 'Proposte', tone: 'neutral' as const,
-            content: () => <a href="#patient-insight" className={styles.sourceLink}>Proposta del Quadro paziente</a> }] : []),
-    ].sort((left, right) => right.date.getTime() - left.date.getTime() || (statusRank[left.status] ?? 9) - (statusRank[right.status] ?? 9));
+    const rows: ActivityRow[] = [...projected].sort((left, right) => right.date.getTime() - left.date.getTime() || (statusRank[left.status] ?? 9) - (statusRank[right.status] ?? 9));
     const documentCount = summaryRows.filter(row => row.kind === 'document').length;
     const partial = unavailable || reference?.undated || (visit && (
         patientEntries.some(entry => !entry.deletedAt && !recordDate(entry.createdAt))
         || (therapies ?? []).some(therapy => therapy.patientId === patientId && !therapy.deletedAt && !therapyRecordDate(therapy))
     ));
-    const hasActivity = rows.length > 0 || contacts.length > 0 || datedProposal !== null;
+    const hasActivity = rows.length > 0 || contacts.length > 0;
     const heading = visit ? <>Dall&apos;ultima visita · <SheetDate date={visit.date} />{visit.author ? <> · <PrivacyBlur>{visit.author}</PrivacyBlur></> : null}</> : null;
     const therapyCount = changed.length;
 
@@ -205,7 +197,6 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
                     </div>;
                 })}
             </li>)}</ul>
-            {datedProposal ? <label className={styles.activityToggle}><input type="checkbox" checked={showProposals} onChange={event => setShowProposals(event.target.checked)} />Mostra anche le proposte</label> : null}
         </section> : <p className={styles.noComparison} role="status">{partial ? 'Confronto incompleto. Alcuni dati non sono disponibili.'
             : loading || !reference ? 'Lettura della cartella…'
                 : visit ? <>{heading}: nessuna variazione registrata.</> : 'Nessuna visita registrata.'}</p>}
