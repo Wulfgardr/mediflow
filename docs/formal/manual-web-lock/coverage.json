@@ -10,9 +10,9 @@
     "lib/security/web-auth-application-lock-server.ts": "477f3f1469355cb596f6d6fdfff017e51164ee1f18d6715454f9b4332e8e8829",
     "lib/security/web-auth-control-transport.ts": "f770eaf72bdd695806f799c68494c8ee5a79c09056f28c19172a0527c184c65c",
     "lib/security/web-auth-lifecycle-owner-adapter.ts": "19fd8d0e78fb809887454d159ee66c6daf4c9547ddfd7d4a52adacd41ab30eb3",
-    "lib/therapy-status-command-http.test.ts": "731c46915c0007b581aeeceb83f721b862e9249f0bfa4f4d9f7280d511735cde",
+    "lib/therapy-status-command-http.test.ts": "e06913beed97c1ac2173c7eede4e54369424e1411fa181ba666256e1e6f0bab2",
     "lib/therapy-status-command-http.ts": "7b0a7a7780d5c98973a14f17fba32b722a3cb962cc2787c7e5edcf9789b43423",
     "lib/therapy-status-command-service.ts": "fc071d94218a55de55afa1df1f564534e8142f2a72f12b7c9f3283a7b5eaecea"
   },
-  "filesSha256": "779ee258d0c8615530ab591587a8f47d74589e5ec01ce2ff074bdead3cf4c9a0"
+  "filesSha256": "69d4542117b3bb682e2e1b0c39fbb20718e977e2f7139c01025e6df610b7445c"
 }
