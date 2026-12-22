@@ -70,49 +70,96 @@ final class HomeBaseBonjourDiscoveryTests: XCTestCase {
 }
 
 private final class ResolvedFixtureService: NetService {
-    override var hostName: String? { "127.0.0.1" }
+    private var response = 0
+    override var hostName: String? { response == 1 ? "127.0.0.1" : "localhost" }
     override var port: Int { 3443 }
     override func txtRecordData() -> Data? {
-        NetService.data(fromTXTRecord: [HomeBaseBonjourService.txtKeyPin: Data("synthetic-candidate".utf8)])
+        let changed = response > 1
+        return NetService.data(fromTXTRecord: [
+            "pin": Data((changed && domain == "pin." ? "different" : "synthetic-candidate").utf8),
+            "node": Data((changed && domain == "node." ? "different" : "fixture").utf8)
+        ])
     }
+
+    override func resolve(withTimeout timeout: TimeInterval) {
+        response += 1
+        delegate?.netServiceDidResolveAddress?(self)
+        if response == 1, ["repeated.", "pin.", "node."].contains(domain) {
+            DispatchQueue.main.async { self.resolve(withTimeout: timeout) }
+        }
+    }
+}
+
+private final class SilentFixtureService: NetService {
+    override func resolve(withTimeout timeout: TimeInterval) {}
 }
 
 private extension NetServiceBrowser {
-    @objc func resolveTwoServices(_ type: String, inDomain domain: String) {
-        for name in ["Primo", "Secondo"] {
-            let service = ResolvedFixtureService(domain: domain, type: type, name: name)
-            (delegate as? HomeBaseBonjourDiscovery)?.netServiceDidResolveAddress(service)
-        }
-    }
-
     @objc func resolveFixtureService(_ type: String, inDomain domain: String) {
-        let service = ResolvedFixtureService(domain: domain, type: type, name: "Fixture")
-        (delegate as? HomeBaseBonjourDiscovery)?.netServiceDidResolveAddress(service)
+        let first = ResolvedFixtureService(domain: domain, type: type, name: "Fixture")
+        delegate?.netServiceBrowser?(self, didFind: first, moreComing: domain == "two.")
+        if domain == "interfaces." {
+            let same = ResolvedFixtureService(domain: domain, type: type, name: first.name)
+            delegate?.netServiceBrowser?(self, didFind: same, moreComing: false)
+        }
+        if domain == "two." {
+            let other = SilentFixtureService(domain: domain, type: type, name: "Secondo")
+            delegate?.netServiceBrowser?(self, didFind: other, moreComing: false)
+        }
     }
 }
 
+@MainActor
 extension HomeBaseBonjourDiscoveryTests {
-    @MainActor func testConcurrentBonjourAnswersAreNotAChoice() async throws {
-        let search = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.searchForServices(ofType:inDomain:))))
-        let fixture = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.resolveTwoServices(_:inDomain:))))
-        method_exchangeImplementations(search, fixture)
-        defer { method_exchangeImplementations(search, fixture) }
-        do {
-            _ = try await HomeBaseBonjourDiscovery().discoverFirst(timeout: 0.5)
-            XCTFail("Due risposte non identificano un solo Mac")
-        } catch { XCTAssertTrue(error is HomeBaseDiscoveryError) }
-    }
-
-    @MainActor func testDiscoveryProposesTheNewBaseAndKeepsItsPinPendingReview() async throws {
-        let model = try LockReadHarness(test: self).model
-        model.pairedClientId = ""
-        model.pairedClientToken = ""
-        model.tlsPin = "previously-confirmed"
+    private func withBrowserFixture(_ test: () async throws -> Void) async throws {
         let search = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.searchForServices(ofType:inDomain:))))
         let fixture = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.resolveFixtureService(_:inDomain:))))
         method_exchangeImplementations(search, fixture)
         defer { method_exchangeImplementations(search, fixture) }
-        await model.discoverHomeBase()
+        try await test()
+    }
+
+    func testRepeatedResolutionKeepsOneService() async throws {
+        try await withBrowserFixture {
+            for domain in ["repeated.", "interfaces."] {
+                let found = try await HomeBaseBonjourDiscovery(domain: domain).discoverFirst(timeout: 0.5)
+                XCTAssertEqual(found.nodeId, "fixture")
+                XCTAssertEqual(found.tlsPin, "synthetic-candidate")
+            }
+        }
+    }
+
+    func testConflictingIdentityOrSecondServiceStopsDiscovery() async throws {
+        try await withBrowserFixture {
+            for domain in ["pin.", "node.", "two."] {
+                do {
+                    _ = try await HomeBaseBonjourDiscovery(domain: domain).discoverFirst(timeout: 0.5)
+                    XCTFail(domain)
+                } catch { XCTAssertEqual(error as? HomeBaseDiscoveryError, .browseFailed, domain) }
+            }
+        }
+    }
+
+    func testCancellationStopsDiscoveryBeforeTimeout() async throws {
+        try await withBrowserFixture {
+            let task = Task { try await HomeBaseBonjourDiscovery().discoverFirst(timeout: 2) }
+            try await Task.sleep(for: .milliseconds(50))
+            let start = ContinuousClock.now
+            task.cancel()
+            do {
+                _ = try await task.value
+                XCTFail("Ricerca annullata")
+            } catch { XCTAssertTrue(error is CancellationError) }
+            XCTAssertLessThan(start.duration(to: .now), .seconds(1))
+        }
+    }
+
+    func testDiscoveryProposesTheNewBaseAndKeepsItsPinPendingReview() async throws {
+        let model = try LockReadHarness(test: self).model
+        model.pairedClientId = ""
+        model.pairedClientToken = ""
+        model.tlsPin = "previously-confirmed"
+        try await withBrowserFixture { await model.discoverHomeBase() }
         XCTAssertEqual(model.serverURL, "https://127.0.0.1:3443")
         XCTAssertEqual(model.tlsPin, "")
         XCTAssertTrue(model.discoveryMessage?.contains("synthetic-candidate") == true)

@@ -113,12 +113,12 @@ public enum HomeBaseDiscoveryError: LocalizedError, Equatable {
 public final class HomeBaseBonjourDiscovery: NSObject {
     private let serviceType: String
     private let domain: String
-    private let browser = NetServiceBrowser()
+    private var browser = NetServiceBrowser()
 
     private var continuation: CheckedContinuation<HomeBaseDiscoveryCandidate, Error>?
     private var timeoutTask: Task<Void, Never>?
-    private var didFinish = false
-    private var service: NetService?
+    private var services: [NetService] = []
+    private var pending = Set<ObjectIdentifier>()
     private var resolved: HomeBaseDiscoveryCandidate?
 
     public init(
@@ -131,53 +131,57 @@ public final class HomeBaseBonjourDiscovery: NSObject {
     }
 
     public func discoverFirst(timeout: TimeInterval = 4) async throws -> HomeBaseDiscoveryCandidate {
+        try Task.checkCancellation()
         finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
-        return try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
-            self.didFinish = false
-            self.resolved = nil
-            self.browser.delegate = self
-            self.browser.searchForServices(ofType: self.serviceType, inDomain: self.domain)
-
-            let timeoutNanoseconds = UInt64(max(timeout, 0.5) * 1_000_000_000)
-            self.timeoutTask = Task {
-                do { try await Task.sleep(nanoseconds: timeoutNanoseconds) } catch { return }
-                if let resolved { finishIfNeeded(.success(resolved)) }
-                else { finishIfNeeded(.failure(HomeBaseDiscoveryError.noServiceFound)) }
+        browser = NetServiceBrowser()
+        let search = ObjectIdentifier(browser)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.continuation = continuation
+                browser.delegate = self
+                browser.searchForServices(ofType: serviceType, inDomain: domain)
+                timeoutTask = Task {
+                    do { try await Task.sleep(for: .seconds(max(timeout, 0.5))) } catch { return }
+                    if let resolved, pending.isEmpty { finishIfNeeded(.success(resolved)) }
+                    else { finishIfNeeded(.failure(HomeBaseDiscoveryError.noServiceFound)) }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard ObjectIdentifier(self.browser) == search else { return }
+                self.finishIfNeeded(.failure(CancellationError()))
             }
         }
     }
 
     private func finishIfNeeded(_ result: Result<HomeBaseDiscoveryCandidate, Error>) {
-        guard !didFinish else { return }
-        didFinish = true
-        timeoutTask?.cancel()
-        timeoutTask = nil
-        browser.stop()
-        service?.delegate = nil
-        service?.stop()
-        service = nil
-
         guard let continuation else { return }
         self.continuation = nil
-        switch result {
-        case .success(let candidate):
-            continuation.resume(returning: candidate)
-        case .failure(let error):
-            continuation.resume(throwing: error)
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        browser.delegate = nil
+        browser.stop()
+        for service in services {
+            service.delegate = nil
+            service.stop()
         }
+        services.removeAll()
+        pending.removeAll()
+        resolved = nil
+        continuation.resume(with: result)
     }
 }
 
 extension HomeBaseBonjourDiscovery: NetServiceBrowserDelegate, NetServiceDelegate {
     nonisolated public func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
         Task { @MainActor in
-            guard !self.didFinish else { return }
-            guard self.service == nil else {
-                self.finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
+            guard browser === self.browser, continuation != nil, !services.contains(where: { $0 === service }) else { return }
+            if let first = services.first, first.name != service.name {
+                finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
                 return
             }
-            self.service = service
+            services.append(service)
+            pending.insert(ObjectIdentifier(service))
             service.delegate = self
             service.resolve(withTimeout: 3)
         }
@@ -185,35 +189,29 @@ extension HomeBaseBonjourDiscovery: NetServiceBrowserDelegate, NetServiceDelegat
 
     nonisolated public func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String : NSNumber]) {
         Task { @MainActor in
-            self.finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
+            guard browser === self.browser else { return }
+            finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
         }
     }
 
     nonisolated public func netServiceDidResolveAddress(_ sender: NetService) {
+        let candidate = HomeBaseBonjourService.makeCandidate(serviceName: sender.name, hostName: sender.hostName,
+            port: sender.port, txtRecordData: sender.txtRecordData())
         Task { @MainActor in
-            guard
-                !self.didFinish,
-                let candidate = HomeBaseBonjourService.makeCandidate(
-                    serviceName: sender.name,
-                    hostName: sender.hostName,
-                    port: sender.port,
-                    txtRecordData: sender.txtRecordData()
-                )
-            else {
+            guard services.contains(where: { $0 === sender }), let candidate else { return }
+            if let resolved, resolved.nodeId != candidate.nodeId || resolved.tlsPin != candidate.tlsPin {
+                finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
                 return
             }
-            guard self.resolved == nil else {
-                self.finishIfNeeded(.failure(HomeBaseDiscoveryError.browseFailed))
-                return
-            }
-            self.resolved = candidate
+            pending.remove(ObjectIdentifier(sender))
+            resolved = candidate
         }
     }
 
     nonisolated public func netService(_ sender: NetService, didNotResolve errorDict: [String : NSNumber]) {
         Task { @MainActor in
-            guard !self.didFinish else { return }
-            self.finishIfNeeded(.failure(HomeBaseDiscoveryError.noServiceFound))
+            guard services.contains(where: { $0 === sender }) else { return }
+            finishIfNeeded(.failure(HomeBaseDiscoveryError.noServiceFound))
         }
     }
 }
