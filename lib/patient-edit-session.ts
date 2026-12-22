@@ -123,7 +123,8 @@ export function patientFormDefaults(seed: PatientFormSeed = {}) {
         allergies: patientAllergiesSchema.parse(seed.allergies ?? []),
         checkups: (seed.checkups ?? []).map(checkup => ({
             id: checkup.id,
-            date: isoDate(checkup.date).slice(0, 10),
+            date: checkup.id && (!checkup.date || (checkup.date instanceof Date && Number.isNaN(checkup.date.getTime())))
+                ? '' : isoDate(checkup.date).slice(0, 10),
             title: checkup.title,
             notes: checkup.notes ?? '',
             status: checkup.status ?? 'pending',
@@ -269,6 +270,7 @@ export class PatientEditSession {
             if (original) {
                 const displayed = this.defaults.checkups.find(item => item.id === row.id)!;
                 const patch: CheckupEditPatch = { version: original.version! };
+                if (!row.date && displayed.date) throw new Error('Indica la data del controllo.');
                 if (row.date !== displayed.date) patch.date = new Date(row.date);
                 if (row.title !== displayed.title) patch.title = row.title;
                 if (row.notes !== displayed.notes) patch.notes = row.notes;
