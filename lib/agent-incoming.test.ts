@@ -526,8 +526,8 @@ const diagnosis = (values: Partial<typeof asthma> = {}) => {
 const allergy = (reaction: string) => proposal('allergy', `Allergia a Nichel con ${reaction}`, { substance: 'Nichel', reaction });
 const exemption = proposal('exemption', 'Esenzione 013 riconosciuta', { code: '013' });
 const therapy = (dosage: string) => proposal('therapy', `Continua Farmaco doppio ${dosage}`, { drugName: 'Farmaco doppio', dosage });
-async function depositProposals(t: TestContext, proposals: readonly ReturnType<typeof proposal>[], extra: DepositedItem[] = []) {
-    database.prepare('UPDATE patients SET diagnoses=NULL, allergies=NULL, exemptions=NULL WHERE id=?').run(fixture.patientId);
+async function depositProposals(t: TestContext, proposals: readonly ReturnType<typeof proposal>[], extra: DepositedItem[] = [], diagnoses: string | null = null) {
+    database.prepare('UPDATE patients SET diagnoses=?, allergies=NULL, exemptions=NULL WHERE id=?').run(diagnoses, fixture.patientId);
     database.prepare('DELETE FROM therapies').run();
     t.mock.method(db.patients, 'query', () => ({ toArray: async () => [await chart()] }));
     t.mock.method(db.patients, 'toArray', async () => [await chart()]);
@@ -582,6 +582,17 @@ test('la coda segna subito una voce corretta, la conserva alle decisioni success
     await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
     assert.deepEqual(shownVisit(f.visitId)?.correctedItemIds, [therapyId]);
     assert.deepEqual(agentCorrectedItemIds(f.visitId), [therapyId]);
+});
+
+test('una diagnosi con un codice già in scheda si vede prima di applicare, non si riscrive e non conta fra le registrate', async t => {
+    const sealed = await db.sealLocalDraft([{ ...asthma, description: 'Asma allergica' }]);
+    const f = await depositProposals(t, [diagnosis()], [], sealed), [reportId, diagnosisId] = f.ids;
+    assert.deepEqual(shownVisit(f.visitId)?.inRecordItemIds, [diagnosisId]);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.equal(database.prepare('SELECT diagnoses FROM patients WHERE id=?').pluck().get(fixture.patientId), sealed);
+    assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [reportId, diagnosisId].sort());
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'applied',
+        outcome: { stato: 'registrata', registrate: 1, corrette: 0, scartate: 0, restano: 0 } });
 });
 
 test('due dosi diverse dello stesso farmaco fermano la visita: niente entra in scheda e ogni voce resta da decidere', async t => {
