@@ -6,7 +6,7 @@ import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
 import { clearVisitItems, agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
-    agentVisitItemsBlock, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
+    agentVisitItemsBlock, AGENT_ITEM_IN_RECORD, ALLERGY_DETAILS_DIFFER, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
 import { AGENT_OPERATIONS, type AgentMandateInput } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from './agent-cassette-contract';
@@ -20,9 +20,9 @@ const pdfText = (text: string) => async () => ({ text, beyondText: false });
 const cfA = 'RSSMRA80A01F205X', cfB = 'RSSMRA85T10A562S';
 function patient(cf: string): Patient { return { id: 'synthetic-' + cf, taxCode: cf, firstName: 'Persona', lastName: 'Sintetica',
     address: '', phone: '', updatedAt: new Date(), createdAt: new Date(), version: 1 }; }
-async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service' | 'observation' | 'therapy' | 'diagnosis' | 'exemption'; values: Record<string, string>; quote: string },
+async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service' | 'observation' | 'therapy' | 'diagnosis' | 'exemption' | 'allergy'; values: Record<string, string>; quote: string },
     provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = provider !== 'local') {
-    const f = await agentCassetteFixture(undefined, provider, allowsClinicalEgress);
+    const f = await agentCassetteFixture(proposal?.kind === 'allergy' ? [...AGENT_OPERATIONS, 'visita.proponi.allergia'] : undefined, provider, allowsClinicalEgress);
     db.setKey(f.masterKey);
     const visitId = randomUUID();
     const seal = (id: string, kind: AgentItemKind, value: unknown) => {
@@ -238,6 +238,41 @@ for (const [name, quote, correction, expected] of [
         const written = seal.mock.calls.map(call => call.arguments[0]).find(Array.isArray)?.[0];
         const { evidence, ...label } = expected && 'evidence' in expected ? expected : { ...expected, evidence: false };
         assert.deepEqual(written.attestation, expected && { ...label, ...(evidence && { evidence: { attachmentId: pdf!.id, quote } }) });
+    } finally { seal.mock.restore(); get.mock.restore(); f.close(); }
+});
+
+for (const [name, stored, proposed, outcome] of [
+    ['allergia nuova', [], { reaction: 'orticaria' }, 'new'],
+    ['allergia senza dettagli già presente', [{ reaction: 'orticaria' }], {}, 'same'],
+    ['stessa reazione', [{ reaction: 'Orticaria' }], { reaction: 'orticaria' }, 'same'],
+    ['reazione nuova', [{}], { reaction: 'orticaria' }, 'blocked'],
+    ['reazione diversa', [{ reaction: 'nausea' }], { reaction: 'orticaria' }, 'blocked'],
+    ['gravità nuova', [{ reaction: 'orticaria' }], { reaction: 'orticaria', severity: 'severe' }, 'blocked'],
+    ['una riga su due coincide', [{ reaction: 'nausea' }, { reaction: 'orticaria' }], { reaction: 'orticaria' }, 'same'],
+] as const) test('Allergia in scheda: ' + name, async () => {
+    const quote = 'Riferisce allergia a Nichel con orticaria, grave';
+    const f = await fixture(cfA, false, { kind: 'allergy', values: { substance: 'Nichel', ...proposed }, quote });
+    const chart = { ...patient(cfA), allergies: stored.map(row => ({ substance: 'nichel', ...row })) };
+    const get = mock.method(db.patients, 'get', async () => chart);
+    const seal = mock.method(db, 'sealLocalDraft');
+    try {
+        const signal = new AbortController().signal;
+        const inspected = await inspectAgentVisit(f.row, [chart], null, signal, pdfText(`Paziente CF ${cfA}\nData visita: 17/11/2026\n${quote}`));
+        const [pdf, item] = inspected.visit.items;
+        assert.equal(inspected.inRecordItemIds.includes(item!.id), outcome === 'same');
+        assert.deepEqual(inspected.itemBlockers.get(item!.id), outcome === 'blocked' ? [ALLERGY_DETAILS_DIFFER] : undefined);
+        assert.equal(inspected.proposalBlockers.includes(ALLERGY_DETAILS_DIFFER), outcome === 'blocked');
+        assert.deepEqual(clearVisitItems(inspected).deferredItemIds, outcome === 'blocked' ? [item!.id] : []);
+        const review = { ...inspected, appliedItemIds: [pdf!.id] };
+        if (outcome === 'new') {
+            assert.ok(await prepareAgentItemDecision(review, item!.id, 'keep', signal));
+            const written = seal.mock.calls.map(call => call.arguments[0]).find(Array.isArray)?.[0];
+            assert.equal(written.reaction, 'orticaria');
+            return;
+        }
+        if (outcome === 'blocked') assert.equal(await prepareAgentItemDecision(review, item!.id, 'keep', signal), null);
+        else await assert.rejects(prepareAgentItemDecision(review, item!.id, 'keep', signal), new RegExp(AGENT_ITEM_IN_RECORD));
+        assert.equal(seal.mock.calls.filter(call => Array.isArray(call.arguments[0])).length, 0);
     } finally { seal.mock.restore(); get.mock.restore(); f.close(); }
 });
 
