@@ -777,12 +777,8 @@ function createServicePrescriptionItemInTransaction(tx: ServicePrescriptionWrite
 const reportCommand = z.strictObject({ version: z.int().positive(), patientId: z.string().min(1), reportAction: z.enum(['receive', 'reopen']) });
 
 export async function updateHostServicePrescriptionItem(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
-    if (hasOwn(rawBody, 'reportAction')) {
-        const command = reportCommand.safeParse(rawBody);
-        if (!command.success) return badRequest('Payload non valido');
-        return updateServicePrescriptionItem(context, { version: command.data.version }, 'host', command.data);
-    }
-    const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
+    const schema = hasOwn(rawBody, 'reportAction') ? reportCommand : servicePrescriptionItemUpdateSchema;
+    const parsed = schema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescriptionItem(context, parsed.data, 'host');
 }
@@ -825,8 +821,8 @@ function isAlreadyAppliedItemEcho(
         && receipt.flags?.includes(`paired-client:${context.pairedClient.clientId}`) === true;
 }
 
-async function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload, surface: 'host' | 'network',
-    command?: z.infer<typeof reportCommand>): Promise<MutationResponse> {
+async function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload | z.infer<typeof reportCommand>, surface: 'host' | 'network'): Promise<MutationResponse> {
+    const command = 'reportAction' in body ? body : undefined;
     const expectedVersion = parsePrescriptionExpectedVersion(body.version);
     if (expectedVersion === null) return badRequest('Version is required');
     const unread = rejectUnreadFieldWrite('service_prescription_items', body, context.request, context.id);
@@ -864,10 +860,10 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         const updated = tx.update(servicePrescriptionItems).set({ ...normalized.values, version: expectedVersion + 1 })
             .where(and(eq(servicePrescriptionItems.id, context.id), eq(servicePrescriptionItems.version, expectedVersion))).run();
         if (updated.changes !== 1) throw new Error('Service prescription item update did not write exactly one row');
+        if (nextStatus !== undefined || values.reportReceivedAt !== undefined) reconcilePrescription(tx, context, surface, parent);
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', context.id, {
             changedFields: listChangedFields(values, ['updatedAt']), resourceVersion: expectedVersion + 1, flags: receiptFlags(existing.status, nextStatus),
         }));
-        if (nextStatus !== undefined || values.reportReceivedAt !== undefined) reconcilePrescription(tx, context, surface, parent);
         return { status: 200, value: { success: true } };
     }, { behavior: 'immediate' });
 }
