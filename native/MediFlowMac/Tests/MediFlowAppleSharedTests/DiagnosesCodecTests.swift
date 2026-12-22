@@ -2,6 +2,14 @@ import XCTest
 @testable import MediFlowAppleShared
 
 final class DiagnosesCodecTests: XCTestCase {
+    func testUnknownFieldsSurviveAnotherAddition() throws {
+        let raw = #"[{"description":"Asma","future":{"x":true},"attestation":{"status":"reported","by":"patient"}}]"#
+        let rows = DiagnosesCodec.decode(raw) + [ClinicalDiagnosis(code: "", description: "B", system: nil)]
+        let encoded = try XCTUnwrap(DiagnosesCodec.encode(rows, defaultDate: "2026-01-01"))
+        let objects = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(encoded.utf8)) as? [NSDictionary])
+        XCTAssertEqual(objects.first, (try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [NSDictionary])?.first)
+    }
+
     func testDecodesCanonicalObjectArray() {
         let raw = """
         [{"code":"E11.9","description":"Diabete tipo 2","system":"ICD-10","date":"2026-01-01T00:00:00.000Z"},\
