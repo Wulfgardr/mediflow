@@ -68,13 +68,13 @@ import { projectFollowupSuggestions } from '@/lib/patient-followup-projection';
 import { deriveOpenLoopProjection, type OpenLoop } from '@/lib/patient-open-loops';
 import { buildPatientModuleRailGroups, filterTerritorialRailGroups } from '@/lib/patient-module-rail-mapping';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
+import { PatientHistoricalSummary } from '@/components/patient-historical-summary';
 import { patientIdentifierLabel } from '@/lib/patient-identifier-label';
 
 /* These helpers are invoked only from explicit UI events. Keeping their
    time and navigation side effects outside render makes that boundary visible
    to React's purity checks. */
 const DOCUMENT_SECTION_ANCHORS = ['document-insights'] as const;
-const ClinicalMarkdown = dynamic(() => import('@/components/clinical-markdown').then(module => module.ClinicalMarkdown), { loading: () => null });
 const DesktopChatConsent = dynamic(() => import('@/components/desktop-chat-consent').then(module => module.DesktopChatConsent), { loading: () => null });
 const ClinicalRiverTimeline = dynamic(() => import('@/components/clinical-river-timeline').then(module => module.ClinicalRiverTimeline), { loading: () => null });
 const ServicePackageProposals = dynamic(() => import('@/components/service-package-proposals'), { loading: () => null });
@@ -395,6 +395,9 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     };
     const attachmentItems = attachments ?? [];
     const attachmentsWithTextCount = attachmentItems.filter((attachment) => attachment.summarySnapshot?.trim()).length;
+    const latestObservation = observations
+        ?.filter((observation) => !observation.deletedAt && observation.observedAt)
+        .sort((left, right) => new Date(right.observedAt).getTime() - new Date(left.observedAt).getTime())[0];
     const reviewQueueProjection = buildPatientReviewQueueSummary({
         evidence: documentInsights.map((insight) => ({
             qualityLevel: insight.quality?.level,
@@ -843,17 +846,15 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                                     <DocumentInsightsPanel patient={patient} />
                                 </Disclosure>
                             ) : null}
-                            {patient.aiSummary?.trim() ? (
-                                <Disclosure className={disclosure.disclosure} title="Riepilogo storico salvato">
-                                    <section className="space-y-3 py-2 text-sm leading-relaxed text-[color:var(--lume-ink)]" data-testid="patient-insight-historical-summary">
-                                        <div className="prose prose-sm max-w-none text-[color:var(--lume-ink)] prose-headings:text-[color:var(--lume-ink)] prose-strong:text-[color:var(--lume-ink)]">
-                                            <PrivacyBlur intensity="sm">
-                                                <ClinicalMarkdown>{patient.aiSummary.replace(/Quadro attuale/g, 'Stato attuale')}</ClinicalMarkdown>
-                                            </PrivacyBlur>
-                                        </div>
-                                    </section>
-                                </Disclosure>
-                            ) : null}
+                            <PatientHistoricalSummary
+                                summary={patient.aiSummary}
+                                generatedAt={patient.aiSummaryGeneratedAt}
+                                patientUpdatedAt={patient.updatedAt}
+                                entryDates={activeEntries.map((entry) => entry.date)}
+                                therapyDates={(activeTherapies ?? []).map((therapy) => therapy.updatedAt ?? therapy.startDate ?? therapy.createdAt)}
+                                latestObservation={latestObservation}
+                                className={disclosure.disclosure}
+                            />
                         </DocumentUpload>
                     </MountOnSectionOpen>
                 </CollapsibleSection>

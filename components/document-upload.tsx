@@ -471,6 +471,10 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
                 <h3>Originale</h3>
                 {viewingFile && !listLoading ? <DocumentOriginal key={viewingFile.id} patientId={patientId} attachment={viewingFile}
                     onClose={() => setViewingId(null)} onRefreshList={refreshAttachments} />
+                    : viewingId && !listLoading && !listError ? <div role="status">
+                        <p className={styles.empty}>Questo documento non è più nell’elenco.</p>
+                        <button {...tooltipProps("Aggiorna gli allegati della scheda")} type="button" className={disclosure.documentAction} data-lume-action="quiet" onClick={refreshAttachments} disabled={listLoading}>Rileggi elenco</button>
+                    </div>
                     : <p className={styles.empty}>{viewingId && listLoading ? 'Rilettura elenco documenti…'
                         : viewingId && listError ? 'Rileggi l’elenco documenti per consultare l’originale.'
                             : 'Apri un documento dall’elenco per consultare l’originale.'}</p>}
