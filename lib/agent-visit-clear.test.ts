@@ -182,6 +182,21 @@ for (const [name, stored, drug, expected] of [
     ['la riga sospesa non conta se una è attiva', [['Ramipril', '5 mg', 'active'], ['Ramipril', '10 mg', 'suspended']], ['ramipril', '7,5 mg', 'active'], { dosage: '7,5 mg' }],
     ['5 mg non è contenuto in 2,5 mg', [['Ramipril', '2,5 mg una cp', 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }],
     ['una terapia conclusa non è quella attuale', [['Ramipril', '5 mg', 'completed']], ['ramipril', '5 mg', 'active'], 'new'],
+    ['dose diversa nel nome', [['Ramipril 5 mg', '1 cp/die', 'active']], ['Ramipril 10 mg', '1 cp/die', 'active'], 'reason'],
+    ['dose diversa nel nome senza posologia', [['Ramipril 5 mg', '1 cp/die', 'active']], ['Ramipril 10 mg', '', 'active'], 'reason'],
+    ['stessa dose nel nome, confezione indicata', [['Ramipril 5 mg', '1 cp/die', 'active']], ['RAMIPRIL 5MG 28 CPR', '', 'active'], 'equivalent'],
+    ['confezione prima della dose', [['Ramipril 28 cpr 5 mg', '1 cp/die', 'active']], ['Ramipril 28 cpr 10 mg', '1 cp/die', 'active'], 'reason'],
+    ['dose nel nome già nella posologia', [['Ramipril', '5 mg', 'active']], ['Ramipril 5 mg', '', 'active'], 'equivalent'],
+    ['dose nel nome diversa dalla posologia', [['Ramipril', '5 mg', 'active']], ['Ramipril 10 mg', '', 'active'], 'reason'],
+    ['dose nel nome assente dalla scheda', [['Ramipril', '', 'active']], ['Ramipril 5 mg', '', 'active'], 'reason'],
+    ['la posologia non cancella la dose', [['Ramipril', '5 mg', 'active']], ['Ramipril 5 mg', '1 cp/die', 'active'], 'reason'],
+    ['associazione con secondo dosaggio diverso', [['Olmesartan/amlodipina 40/5 mg', '1 cp', 'active']], ['Olmesartan/amlodipina 40/10 mg', '1 cp', 'active'], 'reason'],
+    ['associazione con dosaggi invertiti', [['Perindopril/amlodipina 5 mg/10 mg', '1 cp', 'active']], ['Perindopril/amlodipina 10 mg/5 mg', '1 cp', 'active'], 'reason'],
+    ['dosaggio senza unità', [['Eutirox 75', '1 cp', 'active']], ['Eutirox 100', '1 cp', 'active'], 'reason'],
+    ['concentrazione percentuale', [['Betametasone 0,05%', '1 applicazione', 'active']], ['Betametasone 0,1%', '1 applicazione', 'active'], 'reason'],
+    ['il numero nel nome non è la dose', [['Omega 3', '1 cp/die', 'active']], ['Omega 3', '2 cp/die', 'active'], { dosage: '2 cp/die' }],
+    ['il rapporto della miscela non è la dose', [['Insulina 70/30', '10 UI', 'active']], ['Insulina 70/30', '12 UI', 'active'], { dosage: '12 UI' }],
+    ['sospensione di una confezione diversa', [['Ramipril 5 mg', '1 cp/die', 'active']], ['Ramipril 10 mg', '', 'suspended'], 'reason'],
 ] as const) test('Terapia in scheda: ' + name, () => {
     const rows = stored.map(([drugName, dosage, status], id) => ({ id: String(id), drugName, dosage, status, version: 2 }));
     const [drugName, dosage, status] = drug;

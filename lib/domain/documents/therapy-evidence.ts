@@ -18,7 +18,8 @@ export type TherapyRow = { id: string; drugName: string; dosage?: string | null;
 
 const strength = String.raw`\d+(?:\.\d+)?(?:mg|mcg|g|ml|ui|u|µg)\b`;
 const packStrength = (name?: string) => normalizeDosage(name).match(new RegExp(String.raw`\b` + strength, 'u'))?.[0];
-const bareName = (name = '') => name.replace(/\s+\d+(?:[.,]\d+)?\s*(?:mg|mcg|g|ml|ui|u|µg)\b.*$/iu, '');
+const bareName = (name = '') => name.replace(/\s+\d[\d.,/+\s]*(?:(?:mg|mcg|g|ml|ui|u|[µμ]g)\b.*|%.*)?$/iu, '');
+const nameDose = (name?: string | null) => (normalizeDosage(name).match(/\b\d[\d.]*(?![\d.]|c[aeop]|bust|fial|flac)[^\s,;()/+]*/gu) ?? []).join(' ');
 
 export function doseIncluded(stored: { drugName?: string; dosage?: string | null | undefined }, dosage: string) {
     if (!dosage || dosage === AGENT_DOSAGE_NOT_STATED) return true;
@@ -33,10 +34,12 @@ export function compareTherapies<T extends TherapyRow>(rows: T[], drug: Record<s
     const byStatus = (status: string) => same.filter(row => parseTherapyStatus(row.status) === status);
     const active = byStatus('active'), matches = active.length ? active : byStatus('suspended');
     const status = parseTherapyStatus(drug.status), dosage = drug.dosage ?? '';
-    const equivalent = matches.some(row => parseTherapyStatus(row.status) === status && doseIncluded(row, dosage));
+    const pack = nameDose(drug.drugName);
+    const samePack = (row: T) => !pack || (nameDose(row.drugName) ? (nameDose(row.drugName) + ' ').startsWith(pack + ' ') : doseIncluded(row, pack));
+    const equivalent = matches.some(row => parseTherapyStatus(row.status) === status && samePack(row) && doseIncluded(row, dosage));
     const [row] = matches;
     const newDose = row && status !== 'suspended' && !doseIncluded(row, dosage) ? dosage : '';
-    const pack = packStrength(row?.drugName), otherPack = Boolean(pack && newDose && !normalizeDosage(newDose).startsWith(pack));
+    const otherPack = row && (!samePack(row) || newDose && !normalizeDosage(newDose).startsWith(packStrength(row.drugName) ?? (nameDose(row.drugName) ? '' : pack)));
     const target = !equivalent && matches.length === 1 && row?.version && status && !otherPack && isTherapyTransitionAllowed(row.status ?? '', status)
         ? { therapyId: row.id, expectedVersion: row.version } : undefined;
     const changes = { ...(status && status !== row?.status && { status }), ...(newDose && { dosage: newDose }) };
