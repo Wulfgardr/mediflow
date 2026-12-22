@@ -5,6 +5,7 @@ export function readEncryptedList<T = unknown>(value: unknown): T[] | null {
 
 export const UNREADABLE_LIST = {
     diagnoses: 'Le diagnosi di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
+    allergies: 'Allergie non leggibili. Nessuna modifica.',
     exemptions: 'Le esenzioni di questa scheda non sono leggibili con la chiave di questa sessione: nessuna modifica.',
 } as const;
 

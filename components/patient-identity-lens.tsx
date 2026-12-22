@@ -1,5 +1,6 @@
 'use client';
 
+import { attestationLabel } from '@/lib/clinical-attestation';
 import { patientDisplayName, taxCodeBirthDetails } from '@/lib/patient-identity';
 
 import { ViewState } from '@/components/ui/view-state';
@@ -78,6 +79,7 @@ export function PatientIdentityLens({
                             {diagnoses.map((diagnosis, index) => (
                                 <li key={`${diagnosis.system}-${diagnosis.code}-${index}`}>
                                     <strong>{diagnosis.description || diagnosis.code}</strong>
+                                    {diagnosis.attestation && <span>{attestationLabel(diagnosis.attestation)}</span>}
                                     {diagnosis.code ? <span>{diagnosis.code} · {diagnosisSystemLabel(diagnosis.system)}</span> : <span>Diagnosi non codificata</span>}
                                 </li>
                             ))}
@@ -141,7 +143,7 @@ export function PatientIdentityLens({
                                             <li key={`${diagnosis.system}-${diagnosis.code}`} className="min-w-0">
                                                 <span className="lume-registro font-semibold">{diagnosis.code}</span>
                                                 {' '}
-                                                <span>{diagnosis.description}</span>
+                                                <span>{[diagnosis.description, attestationLabel(diagnosis.attestation)].filter(Boolean).join(' · ')}</span>
                                                 <span className="type-meta text-[color:var(--lume-ink-muted)]"> · {diagnosisSystemLabel(diagnosis.system)}</span>
                                             </li>
                                         ))}

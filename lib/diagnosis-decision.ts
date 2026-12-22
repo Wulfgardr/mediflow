@@ -1,10 +1,11 @@
+import { attestationSchema } from './clinical-attestation';
 import { z } from 'zod';
 import type { ClinicalEntry, Diagnosis, Patient } from './db';
 import { embedded, WHO_EMBEDDED_BINDING } from './reference-data/icd11-embedded-contract';
 import { decisionId, decisionPrefix, selection, visitCommitSchema, type VisitCommit } from './visit-commit-contract';
 import { assessment } from './visit-assessment';
 
-const original = z.object({ code: z.string(), system: z.string(), description: z.string().refine(text => Boolean(text.trim())), sourceEntryId: z.string().optional() });
+const original = z.object({ attestation: attestationSchema.optional(), code: z.string(), system: z.string(), description: z.string().refine(text => Boolean(text.trim())), sourceEntryId: z.string().optional() });
 const payload = z.object({
     original, interpretation: z.string().trim().min(1).max(2048).optional(), mode: assessment.shape.mode,
     previous: z.string().nullable(), adopted: selection.extend({ reference: embedded }).nullable(),

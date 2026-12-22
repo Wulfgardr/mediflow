@@ -32,14 +32,14 @@
   },
   "files": {
     "lib/therapy-status-confirmation.ts": "84864200784abb1c15182be4eed7e213bb58676145823762dbb01c1d2527f8f3",
-    "components/therapy-manager.tsx": "1410c4e0a49790e4a02694e845ee159cfe3885485e0dc7d89719fad2e9981633",
-    "lib/db.ts": "0bc68eee506938fecd36ec744e2cb722cb490e9000c9cdbf2d3edbdcba176b1f",
+    "components/therapy-manager.tsx": "dda4103d049753a80875692a4f654f043cf22b7fa93248a0fb045f8605401f64",
+    "lib/db.ts": "b7572a70f5b3bcbefe6821097aecc5aae70708774b4b779e49b417b8a720df94",
     "lib/security/client-auth-api.ts": "e7242efb204b86bbd0d32f3d17f840a4d31643c42d7514d0f83bd6ae0449efc9",
     "lib/therapy-write-operation.ts": "45e9cd09b69b15c1421c10ab0ff33fa0724d0bb07c648e43f51ec45b2926d08b",
     "app/api/therapies/[id]/route.ts": "699bdddb852f787b396b99d400e058cdaf5e86fa2e8ed71fd1ee901078a366b8",
     "app/api/therapies/route.ts": "33450266e71bd3c3788cbf22f76cc6a05d2581c520af2c4533b1f64aacc8c9ac",
     "lib/locked-field-guard.ts": "a4b64b4db1968423169937a2b491add2d2a19b6fba2489b1515e37b358a55d3a",
-    "lib/therapy-status-command-service.ts": "2e27218f4d0f6f4efbf9466ed783e43852254217a0623186ade3252438c09dd3",
+    "lib/therapy-status-command-service.ts": "fc071d94218a55de55afa1df1f564534e8142f2a72f12b7c9f3283a7b5eaecea",
     "lib/therapy-status-command-confirmation.ts": "ab09c04b2d3016b9ad54a30f0c2e5c81dbeac30a77993e2b141e600d78021936",
     "lib/therapy-status-command-contract.ts": "3432124d9b5f8b3113265d9779fa12e1411e508b0964cfd2e1bc532f49f4a7fe",
     "lib/therapy-status-command-client.ts": "e2f833b062db819108f9ffddc6443e4bfce321a7d8a359666b84bc6b9b4ad30f",
@@ -88,10 +88,6 @@
     "lib/ambulatory-destructive-command-recovery.test.ts",
     "lib/api-table-response.test.ts",
     "lib/api-session-read.test.ts",
-    "lib/chat-therapy-status.ts",
-    "lib/chat-therapy-status.test.ts",
-    "scripts/falsify-chat-therapy.mjs",
-    "app/api/auth/native/therapy-status/route.ts",
     "lib/backup-import-provenance.test.ts",
     "lib/portable-import-migration.test.ts",
     "lib/security/archive-maintenance-owner.test.ts",
@@ -160,5 +156,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "8dbd3b943561a74ebafda0d9b45150dd359dafc53b8cd3142eecf9858b29143e"
+  "filesSha256": "06e892ff6bff2100904113f6c6822a9283ebbd763cc086cf33e39a053fb23c07"
 }

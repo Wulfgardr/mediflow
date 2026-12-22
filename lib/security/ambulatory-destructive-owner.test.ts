@@ -9,7 +9,7 @@ import test from 'node:test';
 test('separate route module evaluations share only the production command owner', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'mediflow-ambulatory-route-owner-'));
     try {
-        const sourcePath = path.resolve('lib/security/ambulatory-destructive-service.ts');
+        const sourcePath = path.resolve('lib/security/web-ambulatory-destructive-service.ts');
         const packageUrl = import.meta.resolve('drizzle-orm');
         const source = readFileSync(sourcePath, 'utf8').replace(/from (['"])([^'"]+)\1/gu, (match, _quote, specifier: string) => {
             if (specifier.startsWith('node:')) return match;
@@ -19,16 +19,16 @@ test('separate route module evaluations share only the production command owner'
                 : fileURLToPath(packageUrl);
             return `from ${JSON.stringify(pathToFileURL(target).href)}`;
         }) + '\nexport const moduleEvaluationUrl = import.meta.url;\n';
-        const modules = ['begin.mts', 'preview.mts'].map(name => path.join(directory, name));
+        const modules = ['prepare.mts', 'execute.mts'].map(name => path.join(directory, name));
         for (const file of modules) writeFileSync(file, source);
         const program = `
             const first = await import(${JSON.stringify(pathToFileURL(modules[0]).href)});
             const second = await import(${JSON.stringify(pathToFileURL(modules[1]).href)});
             const observation = {
                 separateEvaluations: first.moduleEvaluationUrl !== second.moduleEvaluationUrl,
-                sharedProductionOwner: first.ambulatoryDestructiveService === second.ambulatoryDestructiveService,
-                explicitFactoriesIsolated: first.createAmbulatoryDestructiveService() !== second.createAmbulatoryDestructiveService(),
-                methods: Object.keys(first.ambulatoryDestructiveService).sort(),
+                sharedProductionOwner: first.webAmbulatoryDestructiveService === second.webAmbulatoryDestructiveService,
+                explicitFactoriesIsolated: first.createWebAmbulatoryDestructiveService() !== second.createWebAmbulatoryDestructiveService(),
+                methods: Object.keys(first.webAmbulatoryDestructiveService).sort(),
             };
             process.stdout.write(JSON.stringify(observation));
         `;
@@ -39,7 +39,7 @@ test('separate route module evaluations share only the production command owner'
         assert.equal(child.status, 0, child.stderr);
         assert.deepEqual(JSON.parse(child.stdout), {
             separateEvaluations: true, sharedProductionOwner: true, explicitFactoriesIsolated: true,
-            methods: ['begin', 'execute', 'preview', 'recover', 'retire'],
+            methods: ['execute', 'prepare'],
         });
     } finally { rmSync(directory, { recursive: true, force: true }); }
 });

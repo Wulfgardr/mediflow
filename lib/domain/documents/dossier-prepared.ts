@@ -55,7 +55,7 @@ const DATE_FIELDS = new Set(['date', 'startDate', 'endDate', 'observedAt', 'pres
 const NARRATIVE = new Set<DossierFactKind>(['anamnesis', 'assessment', 'imaging_report', 'care_context', 'document_entry', 'invalidity']);
 const QUALIFIERS_WRITTEN = new Set<DossierFactKind>([...NARRATIVE, 'reported_scale']);
 const UNDOUBTED_CERTAINTY = new Set(['', 'certa', 'certo', 'confermata', 'confermato']);
-const declaresDoubt = (certainty = '') => !UNDOUBTED_CERTAINTY.has(certainty.trim().toLowerCase());
+export const declaresDoubt = (certainty = '') => !UNDOUBTED_CERTAINTY.has(certainty.trim().toLowerCase());
 const PROPOSED_TEXT_LABELS = { temporality: 'Riferimento temporale', clinicalQuestion: 'Quesito', text: 'Testo' } as const;
 const NARRATIVE_TITLES: Partial<Record<DossierFactKind, string>> = {
     anamnesis: 'Anamnesi da documento', assessment: 'Valutazione da documento', imaging_report: 'Referto di imaging',

@@ -10,7 +10,7 @@ import { agentVisitAwaitsReview } from '@/lib/agent-visit-review';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
 import surface from '@/components/record-surface.module.css';
 import { PageHeader } from '@/components/ui/page-header';
-import { VisitQueue } from './visit-queue';
+import { VisitQueue, useVisitLabels } from './visit-queue';
 import { DaySession } from './day-session';
 import css from './da-decidere.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -29,6 +29,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
     const { isPrivacyMode } = usePrivacy();
     const snapshot = useSyncExternalStore(subscribeAgentIncoming, agentIncomingSnapshot, agentIncomingServerSnapshot);
     const { visits, unreadableVisits, busy, refreshing, error, batch } = snapshot;
+    const labels = useVisitLabels();
     const applicable = visits.filter(visit => agentVisitAwaitsReview(visit));
     const total = visits.length + unreadableVisits.length;
     const archive = clientArchiveGeneration();
@@ -39,7 +40,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
             meta={meta}
             actions={view === 'visite' && !isPrivacyMode ? <>
                 <button {...tooltipProps('Controlla se sono arrivate nuove visite')} type="button" className="mf-button-secondary" disabled={busy || refreshing} onClick={() => { void refreshAgentIncoming(); }}>Aggiorna</button>
-                {applicable.length > 0 ? <button {...tooltipProps('Scrive in cartella tutte le visite già pronte')} type="button" className="mf-button-secondary" disabled={busy} onClick={() => { void applyAllReadyAgentVisits(); }}>
+                {applicable.length > 0 ? <button {...tooltipProps('Scrive in cartella tutte le visite già pronte')} type="button" className="mf-button-secondary" disabled={busy} onClick={() => { void applyAllReadyAgentVisits(labels[0]); }}>
                     {applicable.length === 1 ? 'Applica la visita pronta' : `Applica le ${applicable.length} visite pronte`}
                 </button> : null}
             </> : null}
@@ -58,7 +59,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
                 </div>}
             </div>
             {error && <p role="alert" className={css.alert}>{error}</p>}
-            <VisitQueue {...snapshot} />
+            <VisitQueue {...snapshot} labelState={labels} />
         </Activity></> : view === 'seduta' ? <DaySession key={JSON.stringify([archive, userId])} scope={{ archive, user: userId }} />
             : <DossierFolderReview initialPatientId={patientId} />}
     </main>;

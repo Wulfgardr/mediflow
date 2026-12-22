@@ -1,13 +1,16 @@
-import { clinicalFactContext, clinicalSentence, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
+import { isDictation, type Attestation } from './clinical-attestation';
+import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
+import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
+import { therapyEvidence } from './domain/documents/therapy-evidence';
+import { clinicalFactContext, clinicalSentence, visitNegation, visitSubject, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
-import { dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
+import { declaresDoubt, dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
 import { catalogObservationCode } from './domain/documents/dossier-sections';
 import { SERVICE_PRESCRIPTION_CATEGORIES } from './prescription-domain';
 import { agentReviewFieldLabels } from './agent-visit-review-labels';
 
-type Kind = 'therapy' | 'diagnosis' | 'observation' | 'exemption' | 'service_prescription';
-const therapyInUse = /\b(?:prescriv\w*|prescritt\w*|assume|inizia|prosegue|in\s+terapia)\b/iu;
-const factDateFields = { therapy: 'startDate', service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
+type Kind = 'allergy' | 'therapy' | 'diagnosis' | 'observation' | 'exemption' | 'service_prescription';
+const factDateFields = { service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
 
 function literalQuote(source: string, quote: string): RegExpExecArray[] {
     if (quote.length < 12 || quote.length > 600) return [];
@@ -34,7 +37,7 @@ function documentDate(text: string): string | undefined {
     return dates.size === 1 ? dates.values().next().value : undefined;
 }
 
-export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string) {
+export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string, fileName = '') {
     const source = comparable(pdfText), quote = comparable(literal);
     const matches = literalQuote(source, quote);
     const [match] = matches;
@@ -43,16 +46,59 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const written = (value: string | undefined) => Boolean(value && normalized(quote).includes(normalized(value)));
     const context = matches.map(match => clinicalFactContext(kind, values, source, match.index, match.index + match[0].length));
     const blockers: string[] = [];
+    let attestation: Attestation | undefined;
+    let excluded = false;
+    if (kind === 'diagnosis' || kind === 'allergy') {
+        const document = Boolean(fileName && !isDictation(fileName));
+        const readings = matches.map(hit => {
+            const start = hit.index, end = start + hit[0].length;
+            const { by: speaker, passage, excluded } = visitSubject(source, start, end);
+            const uncertain = declaresDoubt(values.certainty) || doubtfulDiagnosis(source, start, end) || /\b(?:se|qualora|da accertare)\b/iu.test(passage);
+            const confirmed = document && (!speaker || /\b(?:confermat[oa]|documentat[oa])\b/iu.test(passage));
+            const by = speaker ?? (document ? undefined : 'clinician');
+            const attestation: Attestation = { status: uncertain ? 'to_verify' : confirmed ? 'documented' : 'reported', ...(by && { by }) };
+            return { excluded, negation: visitNegation(source, start, end, values.description ?? values.substance ?? ''), attestation };
+        });
+        const rejected = readings.filter(row => row.excluded || row.negation === 'denied');
+        const unclear = rejected.length > 0 || readings.some(row => row.negation);
+        excluded = rejected.length === readings.length || values.subject === 'familiare';
+        attestation = (['to_verify', 'documented'] as const).map(status => readings.find(row => row.attestation.status === status)?.attestation).find(Boolean) ?? readings[0]!.attestation;
+        if (excluded || unclear) blockers.push('Controlla a chi si riferisce il passaggio.');
+        for (const row of context) Object.assign(row, { family: excluded, negated: unclear });
+        if (kind === 'allergy') {
+            const allergy = patientAllergySchema.safeParse(values);
+            if (!allergy.success || !written(values.substance) || allergy.data.severity && !written(ALLERGY_SEVERITY_LABELS[allergy.data.severity])
+                || !/\ballergic?[oaie]?\b/iu.test(quote) || values.reaction && !written(values.reaction)) {
+                blockers.push('Controlla sostanza, reazione e gravità nella fonte.');
+            }
+            return { values, blockers, reviewBlockers: blockers, askPhysician: [], excluded, attestation };
+        }
+    }
     const fix = ['therapy', 'observation', 'diagnosis'].includes(kind) ? 'correggi la voce o scartala' : 'scarta la voce e inseriscila dalla scheda';
     const label = (field: string) => '«' + (agentReviewFieldLabels[field] ?? field) + '»';
     const phrase = { missing: (field: string) => `Manca ${label(field)}: ${fix}.`, invalidDate: (field: string) => `Data ${label(field)} non valida: ${fix}.` };
     const date = documentDate(source);
-    if (kind !== 'exemption') {
-        const key = factDateFields[kind];
-        values[key] ||= date ?? '';
+    if (kind === 'therapy') {
+        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended, isDictation(fileName)));
+        const first = evidence[0]!;
+        delete values.documentedSuspension;
+        delete values.startDate;
+        delete values.reportedOn;
+        delete values.reportSource;
+        const start = /\b(?:dal|iniziat\w* il)\s+(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/iu.exec(quote);
+        if (start && input.startDate && writtenIsoDates(start[1]!).has(input.startDate)) values.startDate = input.startDate;
+        values.status = first.status || (!first.conditional && values.startDate && input.status === 'active' && !/\bprescri\w*/iu.test(quote) ? 'active' : '');
+        if (first.status === 'suspended') values.documentedSuspension = 'true';
+        if (date && first.status !== 'suspended') {
+            values.reportedOn = date;
+            values.reportSource = first.reportSource;
+        }
+        if (evidence.some(row => row.status !== first.status || row.reportSource !== first.reportSource)
+            || first.status && input.status && input.status !== first.status) blockers.push('Verifica lo stato della terapia nella fonte.');
+    } else if (kind !== 'exemption') {
+        values[factDateFields[kind]] ||= date ?? '';
     }
-    if (kind === 'therapy' && !values.status && matches.every(match =>
-        therapyInUse.test(clinicalSentence(source, match.index, match.index + match[0].length).passage))) values.status = 'active';
+
     const { serviceName = '', items = '' } = values;
     if (kind === 'service_prescription') {
         values.category ||= dossierServiceItemCategory(serviceName);
@@ -83,19 +129,24 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
             blockers.push('Codice di esenzione da verificare sulla fonte.');
         }
     }
-    const citation = { body: source, start: match.index, end: match.index + match[0].length, date };
+    const citation = { body: source, start: match.index, end: match.index + match[0].length, date, context: context[0]! };
     const verified = kind === 'service_prescription'
         ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], { ...citation, date: date ?? null })
         : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
-    const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length));
-    if (doubtful || verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
+
+    if (verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
         blockers.push(`Valori o persona diversi dal passaggio citato: ${fix}.`);
     }
-    if (kind === 'therapy') values.dosage ||= 'non indicata nel documento';
+    if (kind === 'therapy') {
+        if (/\bal bisogno\b/iu.test(quote) && !/\bal bisogno\b/iu.test(values.dosage ?? '')) values.dosage = [values.dosage, 'al bisogno'].filter(Boolean).join(' ');
+        values.dosage ||= 'non indicata nel documento';
+    }
     const askPhysician = kind === 'therapy' && !values.status ? ['status'] : [];
     for (const evidence of context) {
-        const contextualValues = { ...values, contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };
-        blockers.push(...dossierFactBlockers({ factId: '', kind, values: contextualValues, negated: evidence.negated, origin: 'prepared', evidence: null, decision: 'pending' }, { askPhysician, phrase }));
+        const contextualValues = { ...values, ...(kind === 'diagnosis' && values.code ? { documentCode: values.code, documentSystem: values.system, codeSelection: 'document' } : {}), contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };
+        blockers.push(...dossierFactBlockers({ factId: '', kind, values: contextualValues, negated: evidence.negated, origin: 'prepared', evidence: null, decision: 'pending' }, { askPhysician: kind === 'therapy' && (date || values.documentedSuspension) ? [...askPhysician, 'startDate'] : askPhysician, phrase }));
     }
-    return { values, blockers: [...new Set(blockers)], askPhysician };
+    const reviewBlockers = [...new Set(blockers)];
+    if (attestation?.status === 'to_verify') blockers.push('Verifica la diagnosi nel documento.');
+    return { values, blockers: [...new Set(blockers)], reviewBlockers, askPhysician, attestation, excluded };
 }

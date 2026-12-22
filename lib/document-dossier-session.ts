@@ -1,3 +1,6 @@
+import { visitSubject, hasNegation } from './domain/documents/clinical-context-lexicon';
+import { doubtfulDiagnosis } from './domain/documents/dossier-import';
+import { isDictation } from './clinical-attestation';
 import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
@@ -62,7 +65,7 @@ export interface DossierAttachmentMeta {
     artifactUnreadable?: boolean;
 }
 
-export type DossierDiagnosis = { code: string; description: string; system: string; date: string };
+export type DossierDiagnosis = { attestation?: import('./clinical-attestation').Attestation; code: string; description: string; system: string; date: string };
 export interface DossierPatient { id: string; firstName: string; lastName: string; taxCode: string; birthDate?: string; version?: number;
     diagnoses: readonly Readonly<DossierDiagnosis>[] | null; exemptions: readonly string[] | null }
 export type DossierPatientCode = { diagnosis: DossierDiagnosis } | { exemption: string };
@@ -1205,8 +1208,19 @@ async function writeIdempotent(
     return spec.matches(after) ? { outcome: 'applied' } : { outcome: 'conflict', detail: 'Il record riletto non corrisponde a quanto inviato.' };
 }
 
+function dossierAttestation(fact: DossierFact, attachmentId: string, fileName: string): DossierDiagnosis['attestation'] {
+    const quote = fact.evidence?.excerpt.trim();
+    if (!quote || !quote.toLowerCase().includes(diagnosisName(fact.values.description).toLowerCase()) || hasNegation(quote)) return;
+    const { by, excluded } = visitSubject(quote, 0, quote.length);
+    if (excluded) return;
+    const evidence = { attachmentId, quote: quote.slice(0, 600) };
+    if (doubtfulDiagnosis(quote, 0, quote.length)) return { status: 'to_verify', evidence };
+    if (by || isDictation(fileName)) return { status: 'reported', by: by ?? 'clinician', evidence };
+    return { status: 'documented', evidence };
+}
+
 async function applyPatientCode(
-    ports: DossierPorts, patientId: string, fact: DossierFact, signal: AbortSignal, guard: Guard, authorize: () => Promise<boolean>,
+    ports: DossierPorts, attachmentId: string, fileName: string, patientId: string, fact: DossierFact, signal: AbortSignal, guard: Guard, authorize: () => Promise<boolean>,
 ): Promise<WriteResult | 'unauthorized'> {
     if (fact.kind === 'diagnosis' && !diagnosisName(fact.values.description)) return { outcome: 'failed', detail: 'Manca il nome della diagnosi.' };
     if (fact.kind === 'diagnosis' && fact.values.proposedCode && fact.values.code && fact.values.codeSelection !== 'document') {
@@ -1228,9 +1242,10 @@ async function applyPatientCode(
     if (found) return { outcome: found.status, detail: found.detail };
     if (typeof patient.version !== 'number') return { outcome: 'failed', detail: 'Versione della scheda non disponibile.' };
     const version = patient.version;
+    const attestation = fact.kind === 'diagnosis' && dossierAttestation(fact, attachmentId, fileName);
     const code: DossierPatientCode = fact.kind === 'exemption'
         ? { exemption: fact.values.code.toUpperCase() }
-        : { diagnosis: { code: fact.values.code ?? '', description: diagnosisName(fact.values.description),
+        : { diagnosis: { ...(attestation && { attestation }), code: fact.values.code ?? '', description: diagnosisName(fact.values.description),
             system: fact.values.system || (fact.values.code ? 'ICD-10' : ''), date: dateIso(fact.values.date) } };
     if (!await authorize()) return 'unauthorized';
     try {
@@ -1395,7 +1410,7 @@ export async function applyDossierDocument(
         };
         let write: WriteResult | 'unauthorized';
         if (codeTarget) {
-            write = await applyPatientCode(ports, patientId, fact, signal, guard, authorize);
+            write = await applyPatientCode(ports, attachmentId, doc.record.source.fileName, patientId, fact, signal, guard, authorize);
         } else {
             const text = verifiedText(doc.record);
             const spec = recordFor(fact, patientId, attachmentId, ports.now(), text)!;

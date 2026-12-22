@@ -1,9 +1,9 @@
 {
   "files": {
-    "docs/formal/agent-item-decision/ItemDecision.tla": "5a33ee2f371bb186eaee2865fcdf70bbf4f3d81dcac620776780997989babeb9",
-    "docs/formal/agent-item-decision/MC.cfg": "26171bd1074cc452651802c710125930582b20840e9ab9ca6d4cac53e8b1cb9b",
-    "lib/agent-visit-application.ts": "7f299574406fa2d678eaf0c603fd668908e1ff463b7f0a3d3ce0bf727aada502",
-    "lib/agent-visit-item-decision.test.ts": "0008e08e0d430fbb7a02eeb6a2d03dcf7ec8641ee4a9d99c77b31b00ee981cb5"
+    "docs/formal/agent-item-decision/ItemDecision.tla": "67281e0c6ac3b1e0863679e366dfd35e338001b29254383105608d6599b10911",
+    "docs/formal/agent-item-decision/MC.cfg": "247edfb4d317cffc7963fc4fddac2728599ce4c65c3c3b7f988f5fa73b30bedb",
+    "lib/agent-visit-application.ts": "32b559d59f7cf29330c60731b6a0491e7761e0e77c08f140ceeba23147111c88",
+    "lib/agent-visit-item-decision.test.ts": "b405369349efdb8d9576d5091f325b593ff1e6d39f20c74a830d1c3d665321ff"
   },
-  "filesSha256": "5ef0a906785626eae62e72fada21f4d731f7ebcb20f0cfb06286f4a7cb878362"
+  "filesSha256": "b15fb06613596d9ba95ccb7ddf5432eed7ba40f39c5bd08477f6558c51e955e4"
 }

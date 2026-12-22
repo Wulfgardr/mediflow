@@ -228,12 +228,12 @@ struct PairedPatientDetailSection: View {
                             if !diagnosis.code.isEmpty {
                                 ClinicalCodePill(diagnosis.code)
                             }
-                            Text(diagnosis.description)
+                            Text([diagnosis.description, diagnosis.provenance].compactMap { $0 }.joined(separator: " · "))
                                 .font(.body)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel(diagnosis.displayText)
+                        .accessibilityLabel([diagnosis.displayText, diagnosis.provenance].compactMap { $0 }.joined(separator: ", "))
                     }
                 }
                 .accessibilityIdentifier("patient-detail-diagnoses")
@@ -1279,7 +1279,7 @@ struct MobilePatientChartHeader: View {
             }
             if showsFlags {
                 MobileChartV2PatientFlags(
-                    allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.substance) ?? [],
+                    allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.displayText) ?? [],
                     allergiesUnavailable: model.isPatientFieldLocked(.allergies)
                         || PatientAllergiesCodec.decodeResult(detail.allergies).isUnreadable,
                     isADI: detail.isAdi == true
@@ -1374,7 +1374,7 @@ struct MobilePatientAllergyStrip: View {
         let unavailable = model.isPatientFieldLocked(.allergies) || allergies.isUnreadable
         if unavailable || allergies.values?.isEmpty == false {
             MobileChartV2PatientFlags(
-                allergies: allergies.values?.map(\.substance) ?? [],
+                allergies: allergies.values?.map(\.displayText) ?? [],
                 allergiesUnavailable: unavailable, isADI: false
             )
             .accessibilityElement(children: .contain)

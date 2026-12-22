@@ -1,7 +1,7 @@
 import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { workflowText, type WorkflowStep } from '../../mcp/src/workflow.ts';
-import { AGENT_OPERATIONS } from '../../../lib/agent-mandate-contract.ts';
+import { VISIT_OPERATIONS } from '../../../lib/agent-mandate-contract.ts';
 import { agentCommandFailure, executeAgentCommand, type AgentCommand } from './commands.ts';
 
 const outcomes = new Map<string, WorkflowStep>([
@@ -43,7 +43,7 @@ export function createAgentVisitMcpServer(directory?: string) {
     const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
     server.registerTool('mediflow_collega', {
         title: 'Collega un agente', description: 'Chiede un codice da approvare nella pagina Agenti di MediFlow.',
-        inputSchema: z.object({ origin: z.string(), name: z.string().min(1).max(80), operations: z.array(z.enum(AGENT_OPERATIONS)).optional() }).strict(), annotations,
+        inputSchema: z.object({ origin: z.string(), name: z.string().min(1).max(80), operations: z.array(z.enum(VISIT_OPERATIONS)).optional() }).strict(), annotations,
     }, (args, context) => run({ command: 'collega', ...args }, context.mcpReq.signal));
     server.registerTool('mediflow_completa_collegamento', {
         title: 'Completa il collegamento', description: 'Conserva la credenziale privata dopo l’approvazione del codice nella pagina Agenti.',
