@@ -81,7 +81,7 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
                 rows: therapies.filter { $0.deletedAt == nil }.map {
                     let status = $0.status == "active" ? "In corso" : PairedTherapyStatus(rawValue: $0.status)?.title ?? $0.status
                     return .init(id: $0.id, version: $0.version,
-                                 text: "\(field($0.drugName)) — \(field($0.dosage)) · \(status)", therapyStatus: $0.status)
+                                 text: "\(field($0.drugName)) · \(field($0.dosage)) · \(status)", therapyStatus: $0.status)
                 }, receivedCount: therapies.count),
             MobileVisitSection(id: "profile", source: "GET /api/v1/network/patients/{id}",
                 rows: [.init(id: patientID, version: patient.version, text: profileText)]),

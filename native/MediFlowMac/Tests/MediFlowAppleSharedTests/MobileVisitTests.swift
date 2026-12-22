@@ -115,7 +115,7 @@ final class MobileVisitTests: XCTestCase {
         let (mobile, id) = try await prepared()
         await mobile.prepare(patientID: "other", online: VisitTestReader(dossier: dossier(context: context(patient: "other"))), consent: true)
         mobile.saveNote("Da conservare")
-        let moved = context(server: "https://mac.local:3456")
+        let moved = context(server: "https://127.0.0.1:3456")
         await mobile.prepare(patientID: moved.patientID, online: VisitTestReader(dossier: dossier(context: moved)), consent: true)
         XCTAssertEqual(mobile.selected?.id, id)
         XCTAssertEqual(mobile.selected?.context.serverURL, moved.serverURL)
