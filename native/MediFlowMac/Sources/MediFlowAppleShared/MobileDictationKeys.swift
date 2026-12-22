@@ -4,7 +4,7 @@ import LocalAuthentication
 import Security
 
 enum MobileDictationError: Error, Equatable {
-    case locked, missingKey, expired, busy, mismatch, storage, invalidBlock
+    case locked, missingKey, discarded, invalidIndex, expired, busy, mismatch, storage, invalidBlock
 }
 
 struct MobileDictation: Codable, Equatable {
@@ -16,8 +16,8 @@ struct MobileDictation: Codable, Equatable {
 struct MobileDictationIndex: Codable {
     let recording: MobileDictation
     let authority: Data
-    var deadline: Date?
-    var reachedLimit: Bool?
+    let deadline: Date
+    var reachedLimit = false
     var samples = 0
     var finished = false
 }
@@ -26,7 +26,8 @@ struct MobileDictationIndex: Codable {
 protocol MobileDictationKeys {
     func authorize() async throws
     func lock()
-    func inventory() throws -> [MobileDictationIndex]
+    func inventory() throws -> Set<UUID>
+    func index(_ id: UUID) throws -> MobileDictationIndex?
     func create(_ index: MobileDictationIndex) throws
     func key(_ id: UUID) throws -> SymmetricKey
     func update(_ index: MobileDictationIndex) throws
@@ -70,7 +71,7 @@ final class MobileDictationKeychain: MobileDictationKeys {
         candidate.interactionNotAllowed = true
     }
 
-    func inventory() throws -> [MobileDictationIndex] {
+    func inventory() throws -> Set<UUID> {
         var request = query(nil)
         request[kSecReturnAttributes as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitAll
@@ -78,14 +79,25 @@ final class MobileDictationKeychain: MobileDictationKeys {
         let code = SecItemCopyMatching(request as CFDictionary, &result)
         if code == errSecItemNotFound { return [] }
         guard code == errSecSuccess, let items = result as? [[String: Any]] else { throw MobileDictationError.locked }
-        return try items.map { item in
-            guard let data = item[kSecAttrGeneric as String] as? Data else { throw MobileDictationError.storage }
-            let index = try JSONDecoder().decode(MobileDictationIndex.self, from: data)
-            guard item[kSecAttrAccount as String] as? String == index.recording.id.uuidString else {
-                throw MobileDictationError.mismatch
-            }
-            return index
-        }
+        return Set(items.compactMap { ($0[kSecAttrAccount as String] as? String).flatMap(UUID.init(uuidString:)) })
+    }
+
+    func index(_ id: UUID) throws -> MobileDictationIndex? {
+        var request = query(id)
+        request[kSecReturnAttributes as String] = true
+        var result: CFTypeRef?
+        let code = SecItemCopyMatching(request as CFDictionary, &result)
+        if code == errSecItemNotFound { return nil }
+        guard code == errSecSuccess, let item = result as? [String: Any] else { throw MobileDictationError.locked }
+        guard let bytes = item[kSecAttrGeneric as String] as? Data else { throw MobileDictationError.invalidIndex }
+        return try Self.decode(bytes, for: id)
+    }
+
+    static func decode(_ bytes: Data, for id: UUID) throws -> MobileDictationIndex {
+        guard let index = try? JSONDecoder().decode(MobileDictationIndex.self, from: bytes),
+              index.recording.id == id, index.authority.count == 32,
+              (0...MobileDictationStore.limit).contains(index.samples) else { throw MobileDictationError.invalidIndex }
+        return index
     }
 
     func attributes(_ index: MobileDictationIndex, makeAccess: (CFString, SecAccessControlCreateFlags) -> SecAccessControl? = {

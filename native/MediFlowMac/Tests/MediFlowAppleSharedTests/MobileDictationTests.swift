@@ -13,12 +13,22 @@ private final class TestKeys: MobileDictationKeys {
     var secrets = [UUID: SymmetricKey]()
     var blocked: UUID?
     var cannotDelete = false
+    var lookups = 0
+    var damaged: UUID?
+    var hidden = false
+    var unavailable = false
     var full = false
     var duringAuthorization: (() throws -> Void)?
 
     func lock() {}
     func authorize() async throws { try duringAuthorization?() }
-    func inventory() -> [MobileDictationIndex] { Array(indices.values) }
+    func inventory() -> Set<UUID> { hidden ? [] : Set(indices.keys) }
+    func index(_ id: UUID) throws -> MobileDictationIndex? {
+        lookups += 1
+        if unavailable { throw MobileDictationError.locked }
+        if damaged == id { return try MobileDictationKeychain.decode(Data([0]), for: id) }
+        return indices[id]
+    }
     func create(_ index: MobileDictationIndex) {
         indices[index.recording.id] = index
         secrets[index.recording.id] = SymmetricKey(size: .bits256)
@@ -73,7 +83,8 @@ final class MobileDictationTests: XCTestCase {
     private let stop = UUID()
     private let pcm = Data(repeating: 37, count: 64_000)
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    private let suite = UUID().uuidString
+    private let suite = "MobileDictationTests." + UUID().uuidString
+    private lazy var preferences = UserDefaults(suiteName: suite)!
     private var ticks: Double = 100_000
     private var instant = Date(timeIntervalSinceReferenceDate: 10_000)
     private var store: MobileDictationStore!
@@ -84,7 +95,7 @@ final class MobileDictationTests: XCTestCase {
     }
 
     private func fresh() -> MobileDictationStore {
-        .init(directory: directory, keys: keys, defaults: UserDefaults(suiteName: suite)!, now: { [unowned self] in self.instant },
+        .init(directory: directory, keys: keys, defaults: preferences, now: { [unowned self] in self.instant },
               continuous: { [unowned self] in self.ticks })
     }
 
@@ -94,9 +105,12 @@ final class MobileDictationTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer {
+            preferences.removePersistentDomain(forName: suite)
+            preferences.synchronize()
+        }
         keys.cannotDelete = false
         try store.revoke()
-        UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
     private func file(_ recording: MobileDictation, _ n: Int) -> URL {
@@ -346,7 +360,8 @@ extension MobileDictationTests {
         instant.addTimeInterval(-30 * 86_400)
         XCTAssertNoThrow(try store.append(pcm, to: a, final: true))
         instant.addTimeInterval(35 * 86_400)
-        XCTAssertEqual(try store.block(0, of: a).pcm, pcm)
+        XCTAssertThrowsError(try store.block(0, of: a)) { XCTAssertEqual($0 as? MobileDictationError, .expired) }
+        XCTAssertNil(keys.secrets[a.id])
     }
 
     func testDiscardAfterFutureDate() async throws {
@@ -496,19 +511,20 @@ extension MobileDictationTests {
     }
 
     func testMaintenanceTimer() async throws {
-        var delay: TimeInterval?
-        store = .init(directory: directory, keys: keys, defaults: UserDefaults(suiteName: suite)!,
+        var delays = [TimeInterval]()
+        store = .init(directory: directory, keys: keys, defaults: preferences,
                       now: { [unowned self] in self.instant }, continuous: { [unowned self] in self.ticks },
                       sleep: { seconds in
                           try await Task.sleep(for: .milliseconds(10))
-                          delay = seconds
+                          delays.append(seconds)
                       })
         try await store.unlock(context())
         let a = try store.begin(stop: stop)
         try store.append(pcm, to: a, final: true)
         ticks += 86_400
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(delay, 86_400)
+        XCTAssertEqual(delays.first, 86_400)
+        XCTAssertTrue(delays.contains(6 * 86_400))
         XCTAssertNil(keys.secrets[a.id])
         XCTAssertEqual(store.outcome(a), .expired)
     }
