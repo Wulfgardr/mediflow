@@ -40,12 +40,30 @@ const heldOut: Note[] = [
     ['Al colloquio riferisce allergia ai crostacei e alla frutta secca, edema del labbro. Non ricorda quando sia avvenuto il primo episodio.', 'allergy:crostacei', 'allergy:frutta secca'],
 ];
 
+const validation: Note[] = [
+    ['Cambio medico dopo trasloco. Allergie riferite: ibuprofene e ketoprofene, orticaria al volto dopo pochi minuti. Non porta documenti.', 'allergy:ibuprofene', 'allergy:ketoprofene'],
+    ['Viene per dolore al ginocchio. In passato reazione allergica all’aspirina, gonfiore delle labbra. Usa il bastone per uscire.', 'allergy:aspirina'],
+    ['S: Sta meglio da quando è a casa. Allergie e intolleranze: tramadolo. P: visita geriatrica, ci vediamo fra due settimane.', 'allergy:tramadolo', 'service:visita geriatrica', 'checkup:ci vediamo'],
+    ['Dal referto del ricovero risultano cirrosi epatica e piastrinopenia persistente. La moglie lo aiuta con le attività quotidiane.', 'diagnosis:cirrosi epatica', 'diagnosis:piastrinopenia'],
+    ['Da tempo in cura per sindrome delle gambe senza riposo. Prende pregabalin 75 mg dopo cena. Riposa meglio, non riferisce cadute.', 'diagnosis:sindrome delle gambe', 'therapy:pregabalin'],
+    ['Ha avuto una frattura del collo del femore destro nel mese di agosto. Il recupero del cammino è stato lento ma progressivo.', 'diagnosis:frattura del collo del femore'],
+    ['Dimesso ieri, emiparesi destra e disfagia per i liquidi. Il figlio riferisce che prende clopidogrel 75 mg ogni mattina.', 'diagnosis:emiparesi destra', 'diagnosis:disfagia', 'therapy:clopidogrel'],
+    ['Viene con gli esami del mese scorso. Glicemia 104 mg/dl, uricemia 5,2 mg/dl. Non modifica le abitudini alimentari.', 'observation:glicemia'],
+    ['La sorella ha ipotiroidismo e prende levotiroxina, il padre ha avuto un infarto. La paziente nega disturbi e chiede una certificazione.'],
+    ['Sospetta colecistite da confermare con ecografia addominale. Per il momento non ha febbre e riesce ad alimentarsi.', 'diagnosis:colecistite', 'service:ecografia'],
+    ['Attende la chiamata del centro. Impegnativa per mammografia e visita senologica. Ci sentiamo tra un mese per gli esiti.', 'service:mammografia', 'service:visita senologica', 'checkup:ci sentiamo'],
+    ['Dopo la dimissione il sonno è irregolare. P: melatonina 2 mg la sera, paracetamolo se cefalea. Torna tra dieci giorni.', 'therapy:melatonina', 'therapy:paracetamolo', 'checkup:torna'],
+    ['Rivediamo la lista portata dal marito. Vitamina B12 1000 mcg al giorno e acido folico 5 mg una volta alla settimana.', 'therapy:vitamina b12', 'therapy:acido folico'],
+    ['A: carcinoma della mammella sinistra operato nel 2019. Prosegue il percorso con il centro oncologico, non porta referti recenti.', 'diagnosis:carcinoma della mammella'],
+    ['Lamenta stanchezza al risveglio, sospette apnee notturne. Richiedo polisonnografia e visita pneumologica. Non ha ancora prenotato.', 'diagnosis:apnee notturne', 'service:polisonnografia', 'service:visita pneumologica'],
+];
+
 const aifa = process.env.WUL850_AIFA_CSV;
 let index: ReturnType<typeof createClinicalEntryIndex> | undefined;
 function describe(m: VisitMention) {
     return (m.suspended ? 'stop' : m.kind) + ':' + m.label.toLowerCase();
 }
-for (const [name, notes] of [['regolazione', development], ['indipendente', heldOut]] as const) {
+for (const [name, notes] of [['regolazione', development], ['indipendente', heldOut], ['validazione', validation]] as const) {
     test('dettati lunghi con AIFA, ' + name, { skip: !aifa && 'Indicare WUL850_AIFA_CSV con il catalogo pubblico completo' }, t => {
         assert.ok(aifa);
         index ??= createClinicalEntryIndex({ diagnoses: parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip')).entries,
