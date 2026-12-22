@@ -1721,9 +1721,6 @@
     "no-unchecked-indexed-access": 5,
     "type-assertion": 6
   },
-  "lib/agent-visit-application.ts": {
-    "exact-optional-property-types": 3
-  },
   "lib/agent-visit-confirmation-native.test.ts": {
     "no-unchecked-indexed-access": 2,
     "type-assertion": 3
@@ -1750,7 +1747,7 @@
   },
   "lib/agent-visit-review.ts": {
     "exact-optional-property-types": 3,
-    "no-unchecked-indexed-access": 9,
+    "no-unchecked-indexed-access": 6,
     "type-assertion": 4
   },
   "lib/ai-context.test.ts": {
