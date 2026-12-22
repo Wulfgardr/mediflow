@@ -1,4 +1,4 @@
-import type { Attestation } from './clinical-attestation';
+import { isDictation, type Attestation } from './clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
 import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
 import { therapyEvidence } from './domain/documents/therapy-evidence';
@@ -49,7 +49,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     let attestation: Attestation | undefined;
     let excluded = false;
     if (kind === 'diagnosis' || kind === 'allergy') {
-        const document = Boolean(fileName && fileName.toLowerCase() !== 'nota-visita.pdf');
+        const document = Boolean(fileName && !isDictation(fileName));
         const readings = matches.map(hit => {
             const start = hit.index, end = start + hit[0].length;
             const { by: speaker, passage, excluded } = visitSubject(source, start, end);
@@ -79,7 +79,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const phrase = { missing: (field: string) => `Manca ${label(field)}: ${fix}.`, invalidDate: (field: string) => `Data ${label(field)} non valida: ${fix}.` };
     const date = documentDate(source);
     if (kind === 'therapy') {
-        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended, fileName.toLowerCase() === 'nota-visita.pdf'));
+        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended, isDictation(fileName)));
         const first = evidence[0]!;
         delete values.documentedSuspension;
         delete values.startDate;

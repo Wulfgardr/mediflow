@@ -90,7 +90,7 @@ DICTATION_PDF = 'trascrizione-visita.pdf'
 PHYSICIAN = re.compile(r'CODICE\s+FISCALE\s+DEL\s+MEDICO\s*[:-]?\s*(' + CF_RE.pattern + ')')
 PROPOSALS = {
     'document_entry': 'nota', 'therapy': 'terapia', 'service_prescription': 'prestazione',
-    'exemption': 'esenzione', 'diagnosis': 'diagnosi',
+    'exemption': 'esenzione', 'diagnosis': 'diagnosi', 'allergy': 'allergia',
 }
 
 

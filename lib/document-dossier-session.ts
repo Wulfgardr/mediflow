@@ -1,5 +1,6 @@
 import { visitSubject, hasNegation } from './domain/documents/clinical-context-lexicon';
 import { doubtfulDiagnosis } from './domain/documents/dossier-import';
+import { isDictation } from './clinical-attestation';
 import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
@@ -1214,7 +1215,7 @@ function dossierAttestation(fact: DossierFact, attachmentId: string, fileName: s
     if (excluded) return;
     const evidence = { attachmentId, quote: quote.slice(0, 600) };
     if (doubtfulDiagnosis(quote, 0, quote.length)) return { status: 'to_verify', evidence };
-    if (by || fileName.toLowerCase() === 'nota-visita.pdf') return { status: 'reported', by: by ?? 'clinician', evidence };
+    if (by || isDictation(fileName)) return { status: 'reported', by: by ?? 'clinician', evidence };
     return { status: 'documented', evidence };
 }
 

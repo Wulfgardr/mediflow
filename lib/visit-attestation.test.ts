@@ -79,3 +79,14 @@ test('una sostanza non scritta nel passaggio resta ferma', () => {
     const quote = 'Riferisce allergia alla penicillina';
     assert.ok(reviewAgentFact('allergy', { substance: 'nichel' }, quote, quote)?.reviewBlockers.length);
 });
+
+for (const [fileName, attestation, source] of [
+    ['nota-visita.pdf', { status: 'reported', by: 'clinician' }, 'clinician'],
+    ['trascrizione-visita.pdf', { status: 'reported', by: 'clinician' }, 'clinician'],
+    ['referto.pdf', { status: 'documented' }, 'document'],
+] as const) test('il dettato del medico non vale come riscontro documentale: ' + fileName, () => {
+    const diagnosis = 'Nota ipertensione arteriosa in trattamento.', therapy = 'Assume Metformina 500 mg due volte al giorno.';
+    const text = ['Data visita 12/12/2026', diagnosis, therapy].join('\n');
+    assert.deepEqual(reviewAgentFact('diagnosis', { description: 'ipertensione arteriosa' }, text, diagnosis, fileName)?.attestation, attestation);
+    assert.equal(reviewAgentFact('therapy', { drugName: 'Metformina', dosage: '500 mg due volte al giorno' }, text, therapy, fileName)?.values.reportSource, source);
+});
