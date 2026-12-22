@@ -304,7 +304,7 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
         const therapy = visitTherapy(review, item, choices[item.id]?.status);
         if (draft?.decision !== 'correct' && (therapy?.target || therapy?.reason || hypothesis || review.itemBlockers.has(item.id)
             || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}))) {
-            block ??= hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : 'Decidi prima le voci segnate.';
+            block = hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : block ?? 'Decidi prima le voci segnate.';
             deferredItemIds.push(item.id);
             return false;
         }
