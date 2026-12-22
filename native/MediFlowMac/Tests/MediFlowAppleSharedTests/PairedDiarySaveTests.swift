@@ -464,6 +464,10 @@ final class PairedDiarySaveTests: XCTestCase {
         transport.loseNextCreateAcknowledgement = true
         await model.createEntryForSelectedPatient()
         XCTAssertFalse(model.canCreateEntry)
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        vault.open(id)
+        vault.setVisitDate(binding.visitDate.addingTimeInterval(-3600))
+        XCTAssertEqual(vault.selectedNote?.visitDate, binding.visitDate)
         XCTAssertEqual(try model.mobileVisit!.vault.registration(for: binding).phase, .uncertain)
         await model.createEntryForSelectedPatient()
         XCTAssertEqual(transport.entryCreates.count, 1)
@@ -475,6 +479,8 @@ final class PairedDiarySaveTests: XCTestCase {
         await coordinator.authenticateAndReview()
         await coordinator.reconcile(id)
         XCTAssertEqual(try coordinator.vault.registration(for: binding).phase, .registered)
+        coordinator.vault.setVisitDate(binding.visitDate.addingTimeInterval(-3600))
+        XCTAssertThrowsError(try coordinator.vault.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .alreadyRegistered) }
         XCTAssertEqual(transport.entryCreates.count, 1)
         XCTAssertTrue(transport.requests.contains { $0.request.url?.lastPathComponent == binding.entryID && $0.request.httpMethod == "GET" })
     }

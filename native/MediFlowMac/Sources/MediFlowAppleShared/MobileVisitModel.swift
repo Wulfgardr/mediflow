@@ -164,7 +164,7 @@ final class MobileVisitModel: ObservableObject {
     }
 
     func setVisitDate(_ date: Date) {
-        guard let selectedNote, !noteText.isEmpty, !isBusy else { return }
+        guard let selectedNote, !selectedNote.submitted, !noteText.isEmpty, !isBusy else { return }
         do {
             let instant = now()
             guard date <= instant else { throw MobileVisitError.futureVisitDate }
