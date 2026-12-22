@@ -1,0 +1,1975 @@
+{
+  "release": "2026-01",
+  "aliases": [
+    {
+      "alias": "insufficienza renale cronica G1",
+      "code": "GB61.0",
+      "title": "Chronic kidney disease, stage 1",
+      "required": [
+        "cronica",
+        "G1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 1",
+      "code": "GB61.0",
+      "title": "Chronic kidney disease, stage 1",
+      "required": [
+        "cronica",
+        "stadio 1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G1",
+      "code": "GB61.0",
+      "title": "Chronic kidney disease, stage 1",
+      "required": [
+        "cronica",
+        "stadio G1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G2",
+      "code": "GB61.1",
+      "title": "Chronic kidney disease, stage 2",
+      "required": [
+        "cronica",
+        "G2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 2",
+      "code": "GB61.1",
+      "title": "Chronic kidney disease, stage 2",
+      "required": [
+        "cronica",
+        "stadio 2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G2",
+      "code": "GB61.1",
+      "title": "Chronic kidney disease, stage 2",
+      "required": [
+        "cronica",
+        "stadio G2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G3a",
+      "code": "GB61.2",
+      "title": "Chronic kidney disease, stage 3a",
+      "required": [
+        "cronica",
+        "G3a"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 3a",
+      "code": "GB61.2",
+      "title": "Chronic kidney disease, stage 3a",
+      "required": [
+        "cronica",
+        "stadio 3a"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G3a",
+      "code": "GB61.2",
+      "title": "Chronic kidney disease, stage 3a",
+      "required": [
+        "cronica",
+        "stadio G3a"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G3b",
+      "code": "GB61.3",
+      "title": "Chronic kidney disease, stage 3b",
+      "required": [
+        "cronica",
+        "G3b"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 3b",
+      "code": "GB61.3",
+      "title": "Chronic kidney disease, stage 3b",
+      "required": [
+        "cronica",
+        "stadio 3b"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G3b",
+      "code": "GB61.3",
+      "title": "Chronic kidney disease, stage 3b",
+      "required": [
+        "cronica",
+        "stadio G3b"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G4",
+      "code": "GB61.4",
+      "title": "Chronic kidney disease, stage 4",
+      "required": [
+        "cronica",
+        "G4"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 4",
+      "code": "GB61.4",
+      "title": "Chronic kidney disease, stage 4",
+      "required": [
+        "cronica",
+        "stadio 4"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G4",
+      "code": "GB61.4",
+      "title": "Chronic kidney disease, stage 4",
+      "required": [
+        "cronica",
+        "stadio G4"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G5",
+      "code": "GB61.5",
+      "title": "Chronic kidney disease, stage 5",
+      "required": [
+        "cronica",
+        "G5"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 5",
+      "code": "GB61.5",
+      "title": "Chronic kidney disease, stage 5",
+      "required": [
+        "cronica",
+        "stadio 5"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G5",
+      "code": "GB61.5",
+      "title": "Chronic kidney disease, stage 5",
+      "required": [
+        "cronica",
+        "stadio G5"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "iperparatiroidismo secondario",
+      "code": "5A51.1",
+      "title": "Secondary hyperparathyroidism",
+      "required": [
+        "secondario"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipertensione arteriosa",
+      "code": "BA00",
+      "title": "Essential hypertension",
+      "required": [],
+      "alternatives": [
+        "BA04"
+      ]
+    },
+    {
+      "alias": "mielomeningocele",
+      "code": "LA02.00",
+      "title": "Myelomeningocele with hydrocephalus",
+      "required": [],
+      "alternatives": [
+        "LA02.01"
+      ]
+    },
+    {
+      "alias": "ipertensione essenziale",
+      "code": "BA00",
+      "title": "Essential hypertension",
+      "required": [
+        "ipertensione",
+        "essenziale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipertensione primaria",
+      "code": "BA00",
+      "title": "Essential hypertension",
+      "required": [
+        "ipertensione",
+        "primaria"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipertensione secondaria",
+      "code": "BA04",
+      "title": "Secondary hypertension",
+      "required": [
+        "ipertensione",
+        "secondaria"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "cardiopatia ipertensiva",
+      "code": "BA01",
+      "title": "Hypertensive heart disease",
+      "required": [
+        "cardiopatia",
+        "ipertensiva"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "angina stabile",
+      "code": "BA40.1",
+      "title": "Stable angina",
+      "required": [
+        "angina",
+        "stabile"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "angina instabile",
+      "code": "BA40.0",
+      "title": "Unstable angina",
+      "required": [
+        "angina",
+        "instabile"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "fibrillazione atriale",
+      "code": "BC81.3",
+      "title": "Atrial fibrillation",
+      "required": [
+        "fibrillazione",
+        "atriale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "fibrillazione atriale parossistica",
+      "code": "BC81.30",
+      "title": "Paroxysmal atrial fibrillation",
+      "required": [
+        "fibrillazione",
+        "atriale",
+        "parossistica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "fibrillazione atriale persistente",
+      "code": "BC81.31",
+      "title": "Persistent atrial fibrillation",
+      "required": [
+        "fibrillazione",
+        "atriale",
+        "persistente"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "fibrillazione atriale permanente",
+      "code": "BC81.32",
+      "title": "Permanent atrial fibrillation",
+      "required": [
+        "fibrillazione",
+        "atriale",
+        "permanente"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza ventricolare sinistra",
+      "code": "BD11",
+      "title": "Left ventricular failure",
+      "required": [
+        "insufficienza",
+        "ventricolare",
+        "sinistra"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "cardiomiopatia dilatativa",
+      "code": "BC43.0",
+      "title": "Dilated cardiomyopathy",
+      "required": [
+        "cardiomiopatia",
+        "dilatativa"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "cardiomiopatia ipertrofica",
+      "code": "BC43.1",
+      "title": "Hypertrophic cardiomyopathy",
+      "required": [
+        "cardiomiopatia",
+        "ipertrofica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "stenosi valvolare aortica",
+      "code": "BB70",
+      "title": "Aortic valve stenosis",
+      "required": [
+        "stenosi",
+        "valvolare",
+        "aortica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza mitralica",
+      "code": "BB61",
+      "title": "Mitral valve insufficiency",
+      "required": [
+        "insufficienza",
+        "mitralica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipotensione ortostatica",
+      "code": "BA21",
+      "title": "Orthostatic hypotension",
+      "required": [
+        "ipotensione",
+        "ortostatica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipertensione polmonare",
+      "code": "BB01",
+      "title": "Pulmonary hypertension",
+      "required": [
+        "ipertensione",
+        "polmonare"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "broncopneumopatia cronica ostruttiva",
+      "code": "CA22",
+      "title": "Chronic obstructive pulmonary disease",
+      "required": [
+        "broncopneumopatia",
+        "cronica",
+        "ostruttiva"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "BPCO",
+      "code": "CA22",
+      "title": "Chronic obstructive pulmonary disease",
+      "required": [
+        "BPCO"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "asma",
+      "code": "CA23",
+      "title": "Asthma",
+      "required": [
+        "asma"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "asma bronchiale",
+      "code": "CA23",
+      "title": "Asthma",
+      "required": [
+        "asma",
+        "bronchiale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "asma allergico",
+      "code": "CA23.0",
+      "title": "Allergic asthma",
+      "required": [
+        "asma",
+        "allergico"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "bronchiectasie",
+      "code": "CA24",
+      "title": "Bronchiectasis",
+      "required": [
+        "bronchiectasie"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "bronchiectasia",
+      "code": "CA24",
+      "title": "Bronchiectasis",
+      "required": [
+        "bronchiectasia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "enfisema polmonare",
+      "code": "CA21",
+      "title": "Emphysema",
+      "required": [
+        "enfisema",
+        "polmonare"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "bronchite cronica",
+      "code": "CA20.1",
+      "title": "Chronic bronchitis",
+      "required": [
+        "bronchite",
+        "cronica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "fibrosi polmonare idiopatica",
+      "code": "CB03.4",
+      "title": "Idiopathic pulmonary fibrosis",
+      "required": [
+        "fibrosi",
+        "polmonare",
+        "idiopatica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "apnea ostruttiva del sonno",
+      "code": "7A41",
+      "title": "Obstructive sleep apnoea",
+      "required": [
+        "apnea",
+        "ostruttiva",
+        "del",
+        "sonno"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza respiratoria cronica",
+      "code": "CB41.1",
+      "title": "Chronic respiratory failure",
+      "required": [
+        "insufficienza",
+        "respiratoria",
+        "cronica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "rinite allergica",
+      "code": "CA08.0",
+      "title": "Allergic rhinitis",
+      "required": [
+        "rinite",
+        "allergica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "malattia di Parkinson",
+      "code": "8A00.0",
+      "title": "Parkinson disease",
+      "required": [
+        "malattia",
+        "di",
+        "Parkinson"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "morbo di Parkinson",
+      "code": "8A00.0",
+      "title": "Parkinson disease",
+      "required": [
+        "morbo",
+        "di",
+        "Parkinson"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "malattia di Alzheimer",
+      "code": "8A20",
+      "title": "Alzheimer disease",
+      "required": [
+        "malattia",
+        "di",
+        "Alzheimer"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "morbo di Alzheimer",
+      "code": "8A20",
+      "title": "Alzheimer disease",
+      "required": [
+        "morbo",
+        "di",
+        "Alzheimer"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "demenza da malattia di Alzheimer",
+      "code": "6D80",
+      "title": "Dementia due to Alzheimer disease",
+      "required": [
+        "demenza",
+        "da",
+        "malattia",
+        "di",
+        "Alzheimer"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sclerosi multipla",
+      "code": "8A40",
+      "title": "Multiple sclerosis",
+      "required": [
+        "sclerosi",
+        "multipla"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sclerosi laterale amiotrofica",
+      "code": "8B60.0",
+      "title": "Amyotrophic lateral sclerosis",
+      "required": [
+        "sclerosi",
+        "laterale",
+        "amiotrofica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "emicrania",
+      "code": "8A80",
+      "title": "Migraine",
+      "required": [
+        "emicrania"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "emicrania con aura",
+      "code": "8A80.1",
+      "title": "Migraine with aura",
+      "required": [
+        "emicrania",
+        "con",
+        "aura"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "cefalea di tipo tensivo",
+      "code": "8A81",
+      "title": "Tension-type headache",
+      "required": [
+        "cefalea",
+        "di",
+        "tipo",
+        "tensivo"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "nevralgia del trigemino",
+      "code": "8B82.0",
+      "title": "Trigeminal neuralgia",
+      "required": [
+        "nevralgia",
+        "del",
+        "trigemino"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sindrome del tunnel carpale",
+      "code": "8C10.0",
+      "title": "Carpal tunnel syndrome",
+      "required": [
+        "sindrome",
+        "del",
+        "tunnel",
+        "carpale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "miastenia gravis",
+      "code": "8C60",
+      "title": "Myasthenia gravis",
+      "required": [
+        "miastenia",
+        "gravis"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "schizofrenia",
+      "code": "6A20",
+      "title": "Schizophrenia",
+      "required": [
+        "schizofrenia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo schizoaffettivo",
+      "code": "6A21",
+      "title": "Schizoaffective disorder",
+      "required": [
+        "disturbo",
+        "schizoaffettivo"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo bipolare di tipo I",
+      "code": "6A60",
+      "title": "Bipolar type I disorder",
+      "required": [
+        "disturbo",
+        "bipolare",
+        "di",
+        "tipo",
+        "I"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo bipolare di tipo 1",
+      "code": "6A60",
+      "title": "Bipolar type I disorder",
+      "required": [
+        "disturbo",
+        "bipolare",
+        "di",
+        "tipo",
+        "1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo bipolare di tipo II",
+      "code": "6A61",
+      "title": "Bipolar type II disorder",
+      "required": [
+        "disturbo",
+        "bipolare",
+        "di",
+        "tipo",
+        "II"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo bipolare di tipo 2",
+      "code": "6A61",
+      "title": "Bipolar type II disorder",
+      "required": [
+        "disturbo",
+        "bipolare",
+        "di",
+        "tipo",
+        "2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo d'ansia generalizzata",
+      "code": "6B00",
+      "title": "Generalised anxiety disorder",
+      "required": [
+        "disturbo",
+        "d'ansia",
+        "generalizzata"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo di panico",
+      "code": "6B01",
+      "title": "Panic disorder",
+      "required": [
+        "disturbo",
+        "di",
+        "panico"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "agorafobia",
+      "code": "6B02",
+      "title": "Agoraphobia",
+      "required": [
+        "agorafobia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo d'ansia sociale",
+      "code": "6B04",
+      "title": "Social anxiety disorder",
+      "required": [
+        "disturbo",
+        "d'ansia",
+        "sociale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo ossessivo-compulsivo",
+      "code": "6B20",
+      "title": "Obsessive-compulsive disorder",
+      "required": [
+        "disturbo",
+        "ossessivo-compulsivo"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo post-traumatico da stress",
+      "code": "6B40",
+      "title": "Post traumatic stress disorder",
+      "required": [
+        "disturbo",
+        "post-traumatico",
+        "da",
+        "stress"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo dell'adattamento",
+      "code": "6B43",
+      "title": "Adjustment disorder",
+      "required": [
+        "disturbo",
+        "dell'adattamento"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo depressivo ricorrente",
+      "code": "6A71",
+      "title": "Recurrent depressive disorder",
+      "required": [
+        "disturbo",
+        "depressivo",
+        "ricorrente"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "disturbo distimico",
+      "code": "6A72",
+      "title": "Dysthymic disorder",
+      "required": [
+        "disturbo",
+        "distimico"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "anoressia nervosa",
+      "code": "6B80",
+      "title": "Anorexia Nervosa",
+      "required": [
+        "anoressia",
+        "nervosa"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "bulimia nervosa",
+      "code": "6B81",
+      "title": "Bulimia Nervosa",
+      "required": [
+        "bulimia",
+        "nervosa"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insonnia cronica",
+      "code": "7A00",
+      "title": "Chronic insomnia",
+      "required": [
+        "insonnia",
+        "cronica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "diabete mellito di tipo 1",
+      "code": "5A10",
+      "title": "Type 1 diabetes mellitus",
+      "required": [
+        "diabete",
+        "mellito",
+        "di",
+        "tipo",
+        "1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "diabete mellito tipo 1",
+      "code": "5A10",
+      "title": "Type 1 diabetes mellitus",
+      "required": [
+        "diabete",
+        "mellito",
+        "tipo",
+        "1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "diabete tipo 1",
+      "code": "5A10",
+      "title": "Type 1 diabetes mellitus",
+      "required": [
+        "diabete",
+        "tipo",
+        "1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "diabete mellito di tipo 2",
+      "code": "5A11",
+      "title": "Type 2 diabetes mellitus",
+      "required": [
+        "diabete",
+        "mellito",
+        "di",
+        "tipo",
+        "2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "diabete mellito tipo 2",
+      "code": "5A11",
+      "title": "Type 2 diabetes mellitus",
+      "required": [
+        "diabete",
+        "mellito",
+        "tipo",
+        "2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "diabete tipo 2",
+      "code": "5A11",
+      "title": "Type 2 diabetes mellitus",
+      "required": [
+        "diabete",
+        "tipo",
+        "2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipotiroidismo",
+      "code": "5A00",
+      "title": "Hypothyroidism",
+      "required": [
+        "ipotiroidismo"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tiroidite autoimmune",
+      "code": "5A03.2",
+      "title": "Autoimmune thyroiditis",
+      "required": [
+        "tiroidite",
+        "autoimmune"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tiroidite di Hashimoto",
+      "code": "5A03.20",
+      "title": "Hashimoto thyroiditis",
+      "required": [
+        "tiroidite",
+        "di",
+        "Hashimoto"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "iperparatiroidismo primario",
+      "code": "5A51.0",
+      "title": "Primary hyperparathyroidism",
+      "required": [
+        "iperparatiroidismo",
+        "primario"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipoparatiroidismo",
+      "code": "5A50",
+      "title": "Hypoparathyroidism",
+      "required": [
+        "ipoparatiroidismo"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "iperprolattinemia",
+      "code": "5A60.1",
+      "title": "Hyperprolactinaemia",
+      "required": [
+        "iperprolattinemia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sindrome di Cushing",
+      "code": "5A70",
+      "title": "Cushing syndrome",
+      "required": [
+        "sindrome",
+        "di",
+        "Cushing"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "obesità",
+      "code": "5B81",
+      "title": "Obesity",
+      "required": [
+        "obesità"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipertrigliceridemia",
+      "code": "5C80.1",
+      "title": "Hypertriglyceridaemia",
+      "required": [
+        "ipertrigliceridemia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "iperlipidemia mista",
+      "code": "5C80.2",
+      "title": "Mixed hyperlipidaemia",
+      "required": [
+        "iperlipidemia",
+        "mista"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "carenza di vitamina D",
+      "code": "5B57",
+      "title": "Vitamin D deficiency",
+      "required": [
+        "carenza",
+        "di",
+        "vitamina",
+        "D"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "gotta",
+      "code": "FA25",
+      "title": "Gout",
+      "required": [
+        "gotta"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale acuta",
+      "code": "GB60",
+      "title": "Acute kidney failure",
+      "required": [
+        "insufficienza",
+        "renale",
+        "acuta"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sindrome nefrosica",
+      "code": "GB41",
+      "title": "Nephrotic syndrome",
+      "required": [
+        "sindrome",
+        "nefrosica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "calcolosi renale",
+      "code": "GB70.0",
+      "title": "Calculus of kidney",
+      "required": [
+        "calcolosi",
+        "renale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "nefrolitiasi",
+      "code": "GB70.0",
+      "title": "Calculus of kidney",
+      "required": [
+        "nefrolitiasi"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "calcolosi ureterale",
+      "code": "GB70.1",
+      "title": "Calculus of ureter",
+      "required": [
+        "calcolosi",
+        "ureterale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "prostatite cronica",
+      "code": "GA91.0",
+      "title": "Chronic prostatitis",
+      "required": [
+        "prostatite",
+        "cronica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "osteoporosi",
+      "code": "FB83.1",
+      "title": "Osteoporosis",
+      "required": [
+        "osteoporosi"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "gonartrosi",
+      "code": "FA01",
+      "title": "Osteoarthritis of knee",
+      "required": [
+        "gonartrosi"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "artrosi del ginocchio",
+      "code": "FA01",
+      "title": "Osteoarthritis of knee",
+      "required": [
+        "artrosi",
+        "del",
+        "ginocchio"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "coxartrosi",
+      "code": "FA00",
+      "title": "Osteoarthritis of hip",
+      "required": [
+        "coxartrosi"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "artrosi dell'anca",
+      "code": "FA00",
+      "title": "Osteoarthritis of hip",
+      "required": [
+        "artrosi",
+        "dell'anca"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "artrite reumatoide",
+      "code": "FA20",
+      "title": "Rheumatoid arthritis",
+      "required": [
+        "artrite",
+        "reumatoide"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "artrite psoriasica",
+      "code": "FA21",
+      "title": "Psoriatic arthritis",
+      "required": [
+        "artrite",
+        "psoriasica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "polimialgia reumatica",
+      "code": "FA22",
+      "title": "Polymyalgia rheumatica",
+      "required": [
+        "polimialgia",
+        "reumatica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "lupus eritematoso sistemico",
+      "code": "4A40.0",
+      "title": "Systemic lupus erythematosus",
+      "required": [
+        "lupus",
+        "eritematoso",
+        "sistemico"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sclerosi sistemica",
+      "code": "4A42",
+      "title": "Systemic sclerosis",
+      "required": [
+        "sclerosi",
+        "sistemica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "lombalgia",
+      "code": "ME84.2",
+      "title": "Low back pain",
+      "required": [
+        "lombalgia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sciatalgia",
+      "code": "ME84.3",
+      "title": "Sciatica",
+      "required": [
+        "sciatalgia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "capsulite adesiva della spalla",
+      "code": "FB53.0",
+      "title": "Adhesive capsulitis of shoulder",
+      "required": [
+        "capsulite",
+        "adesiva",
+        "della",
+        "spalla"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tumore maligno del pancreas",
+      "code": "2C10",
+      "title": "Malignant neoplasm of pancreas",
+      "required": [
+        "tumore",
+        "maligno",
+        "del",
+        "pancreas"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "psoriasi",
+      "code": "EA90",
+      "title": "Psoriasis",
+      "required": [
+        "psoriasi"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "psoriasi a placche",
+      "code": "EA90.0",
+      "title": "Plaque psoriasis",
+      "required": [
+        "psoriasi",
+        "a",
+        "placche"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "rosacea",
+      "code": "ED90.0",
+      "title": "Rosacea",
+      "required": [
+        "rosacea"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "vitiligine",
+      "code": "ED63.0",
+      "title": "Vitiligo",
+      "required": [
+        "vitiligine"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ulcera venosa della gamba",
+      "code": "BD74.3",
+      "title": "Venous leg ulcer",
+      "required": [
+        "ulcera",
+        "venosa",
+        "della",
+        "gamba"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ulcera del piede diabetico",
+      "code": "BD54",
+      "title": "Diabetic foot ulcer",
+      "required": [
+        "ulcera",
+        "del",
+        "piede",
+        "diabetico"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "malattia da reflusso gastroesofageo",
+      "code": "DA22",
+      "title": "Gastro-oesophageal reflux disease",
+      "required": [
+        "malattia",
+        "da",
+        "reflusso",
+        "gastroesofageo"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ulcera gastrica",
+      "code": "DA60",
+      "title": "Gastric ulcer",
+      "required": [
+        "ulcera",
+        "gastrica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ulcera duodenale",
+      "code": "DA63",
+      "title": "Duodenal ulcer",
+      "required": [
+        "ulcera",
+        "duodenale"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "celiachia",
+      "code": "DA95",
+      "title": "Coeliac disease",
+      "required": [
+        "celiachia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "malattia celiaca",
+      "code": "DA95",
+      "title": "Coeliac disease",
+      "required": [
+        "malattia",
+        "celiaca"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "malattia di Crohn",
+      "code": "DD70",
+      "title": "Crohn disease",
+      "required": [
+        "malattia",
+        "di",
+        "Crohn"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "morbo di Crohn",
+      "code": "DD70",
+      "title": "Crohn disease",
+      "required": [
+        "morbo",
+        "di",
+        "Crohn"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "colite ulcerosa",
+      "code": "DD71",
+      "title": "Ulcerative colitis",
+      "required": [
+        "colite",
+        "ulcerosa"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "rettocolite ulcerosa",
+      "code": "DD71",
+      "title": "Ulcerative colitis",
+      "required": [
+        "rettocolite",
+        "ulcerosa"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "sindrome dell'intestino irritabile",
+      "code": "DD91.0",
+      "title": "Irritable bowel syndrome",
+      "required": [
+        "sindrome",
+        "dell'intestino",
+        "irritabile"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "pancreatite cronica",
+      "code": "DC32",
+      "title": "Chronic pancreatitis",
+      "required": [
+        "pancreatite",
+        "cronica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "colelitiasi",
+      "code": "DC11",
+      "title": "Cholelithiasis",
+      "required": [
+        "colelitiasi"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "anemia sideropenica",
+      "code": "3A00",
+      "title": "Iron deficiency anaemia",
+      "required": [
+        "anemia",
+        "sideropenica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "anemia da carenza di ferro",
+      "code": "3A00",
+      "title": "Iron deficiency anaemia",
+      "required": [
+        "anemia",
+        "da",
+        "carenza",
+        "di",
+        "ferro"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "anemia da carenza di folati",
+      "code": "3A02",
+      "title": "Folate deficiency anaemia",
+      "required": [
+        "anemia",
+        "da",
+        "carenza",
+        "di",
+        "folati"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "beta talassemia",
+      "code": "3A50.2",
+      "title": "Beta thalassaemia",
+      "required": [
+        "beta",
+        "talassemia"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tumore maligno dello stomaco",
+      "code": "2B72",
+      "title": "Malignant neoplasms of stomach",
+      "required": [
+        "tumore",
+        "maligno",
+        "dello",
+        "stomaco"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tumore maligno del colon",
+      "code": "2B90",
+      "title": "Malignant neoplasms of colon",
+      "required": [
+        "tumore",
+        "maligno",
+        "del",
+        "colon"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tumore maligno del retto",
+      "code": "2B92",
+      "title": "Malignant neoplasms of rectum",
+      "required": [
+        "tumore",
+        "maligno",
+        "del",
+        "retto"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "neoplasia maligna della prostata",
+      "code": "2C82",
+      "title": "Malignant neoplasms of prostate",
+      "required": [
+        "neoplasia",
+        "maligna",
+        "della",
+        "prostata"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tumore maligno della prostata",
+      "code": "2C82",
+      "title": "Malignant neoplasms of prostate",
+      "required": [
+        "tumore",
+        "maligno",
+        "della",
+        "prostata"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tumore maligno della vescica",
+      "code": "2C94",
+      "title": "Malignant neoplasms of bladder",
+      "required": [
+        "tumore",
+        "maligno",
+        "della",
+        "vescica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ulcera da pressione",
+      "code": "EH90",
+      "title": "Pressure ulceration",
+      "required": [
+        "ulcera",
+        "da",
+        "pressione"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "lesione da pressione",
+      "code": "EH90",
+      "title": "Pressure ulceration",
+      "required": [
+        "lesione",
+        "da",
+        "pressione"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "idrocefalo normoteso",
+      "code": "8D64.04",
+      "title": "Normal-pressure hydrocephalus",
+      "required": [
+        "idrocefalo",
+        "normoteso"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "rinosinusite cronica",
+      "code": "CA0A",
+      "title": "Chronic rhinosinusitis",
+      "required": [
+        "rinosinusite",
+        "cronica"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "eczema atopico",
+      "code": "EA80",
+      "title": "Atopic eczema",
+      "required": [
+        "eczema",
+        "atopico"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "demenza da malattia cerebrovascolare",
+      "code": "6D81",
+      "title": "Dementia due to cerebrovascular disease",
+      "required": [
+        "demenza",
+        "da",
+        "malattia",
+        "cerebrovascolare"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "porpora trombocitopenica immune",
+      "code": "3B64.10",
+      "title": "Immune thrombocytopenic purpura",
+      "required": [
+        "porpora",
+        "trombocitopenica",
+        "immune"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "iperplasia della prostata",
+      "code": "GA90",
+      "title": "Hyperplasia of prostate",
+      "required": [
+        "iperplasia",
+        "della",
+        "prostata"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "tumore maligno della mammella",
+      "code": "2C6Z",
+      "title": "Malignant neoplasms of breast, unspecified",
+      "required": [
+        "tumore",
+        "maligno",
+        "della",
+        "mammella"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "scompenso cardiaco",
+      "code": "BD1Z",
+      "title": "Heart failure, unspecified",
+      "required": [
+        "scompenso",
+        "cardiaco"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "insufficienza cardiaca",
+      "code": "BD1Z",
+      "title": "Heart failure, unspecified",
+      "required": [
+        "insufficienza",
+        "cardiaca"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "cardiopatia ischemica cronica",
+      "code": "BA5Z",
+      "title": "Chronic ischaemic heart disease, unspecified",
+      "required": [
+        "cardiopatia",
+        "ischemica",
+        "cronica"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "acromegalia",
+      "code": "5A60.0",
+      "title": "Acromegaly or pituitary gigantism",
+      "required": [
+        "acromegalia"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "epilessia",
+      "code": "8A6Z",
+      "title": "Epilepsy or seizures, unspecified",
+      "required": [
+        "epilessia"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "iperplasia prostatica benigna",
+      "code": "GA90",
+      "title": "Hyperplasia of prostate",
+      "required": [
+        "iperplasia",
+        "prostatica",
+        "benigna"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "dermatite seborroica",
+      "code": "EA81",
+      "title": "Seborrhoeic dermatitis and related conditions",
+      "required": [
+        "dermatite",
+        "seborroica"
+      ],
+      "alternatives": [],
+      "review": true
+    },
+    {
+      "alias": "talassemia",
+      "code": "3A50.Z",
+      "title": "Thalassaemias, unspecified",
+      "required": [
+        "talassemia"
+      ],
+      "alternatives": [],
+      "review": true
+    }
+  ],
+  "ambiguousTitles": [
+    [
+      "2A00.11",
+      "XH89C3"
+    ],
+    [
+      "2A20.1",
+      "XH5NQ7"
+    ],
+    [
+      "2A20.2",
+      "XH7GG7"
+    ],
+    [
+      "2A20.4",
+      "XH0453"
+    ],
+    [
+      "2A21.00",
+      "XH5ER6"
+    ],
+    [
+      "2A21.1",
+      "XH74F2"
+    ],
+    [
+      "2A21.10",
+      "XH8VS0"
+    ],
+    [
+      "2A21.2",
+      "XH6A72"
+    ],
+    [
+      "2A42",
+      "XH4QZ1"
+    ],
+    [
+      "2A60.1",
+      "XH64R4"
+    ],
+    [
+      "2A60.31",
+      "XH5AH8"
+    ],
+    [
+      "2A60.32",
+      "XH1XJ9"
+    ],
+    [
+      "2A60.33",
+      "XH78Y4"
+    ],
+    [
+      "2A60.36",
+      "XH4750"
+    ],
+    [
+      "2A60.37",
+      "XH7MR1"
+    ],
+    [
+      "2A60.38",
+      "XH1075"
+    ],
+    [
+      "2A60.39",
+      "XH3L40"
+    ],
+    [
+      "2A60.40",
+      "XH67W4"
+    ],
+    [
+      "2A60.41",
+      "XH6AQ7"
+    ],
+    [
+      "2A60.5",
+      "XH1DB1"
+    ],
+    [
+      "2A80.0",
+      "XH6Y69"
+    ],
+    [
+      "2A80.1",
+      "XH79L3"
+    ],
+    [
+      "2A80.2",
+      "XH6RN1"
+    ],
+    [
+      "2A80.3",
+      "XH1FZ7"
+    ],
+    [
+      "2A81.1",
+      "XH50S7"
+    ],
+    [
+      "2A81.2",
+      "XH6YR5"
+    ],
+    [
+      "2A81.3",
+      "XH4P09"
+    ],
+    [
+      "2A81.4",
+      "XH0WP6"
+    ],
+    [
+      "2A81.7",
+      "XH3N15"
+    ],
+    [
+      "2A81.9",
+      "XH2LN1"
+    ],
+    [
+      "2A83.0",
+      "XH1NV1"
+    ],
+    [
+      "2A83.1",
+      "XH4XA9"
+    ],
+    [
+      "2A83.4",
+      "XH7GC9"
+    ],
+    [
+      "2A84.0",
+      "XH1Y65"
+    ],
+    [
+      "2A84.1",
+      "XH1EA7"
+    ],
+    [
+      "2A84.2",
+      "XH2JK2"
+    ],
+    [
+      "2A85.4",
+      "XH0QZ9"
+    ],
+    [
+      "2A85.5",
+      "XH1VV1"
+    ],
+    [
+      "2A90.1",
+      "XH6687"
+    ],
+    [
+      "2A90.8",
+      "XH8D49"
+    ],
+    [
+      "2A90.9",
+      "XH1J86"
+    ],
+    [
+      "2B00",
+      "XH3NV1"
+    ],
+    [
+      "2B01",
+      "XH8R56"
+    ],
+    [
+      "2B31.1",
+      "XH4JD4"
+    ],
+    [
+      "2B31.2",
+      "XH1J18"
+    ],
+    [
+      "2B31.3",
+      "XH8J76"
+    ],
+    [
+      "2B31.4",
+      "XH7UM7"
+    ],
+    [
+      "2B31.5",
+      "XH1JT6"
+    ],
+    [
+      "2B31.7",
+      "XH0124"
+    ],
+    [
+      "2C12.01",
+      "XH2WE3"
+    ],
+    [
+      "2C20.3",
+      "XH50L1"
+    ],
+    [
+      "2C31.1",
+      "XH9XR8"
+    ],
+    [
+      "2E63.00",
+      "XH9KY6"
+    ],
+    [
+      "2F21.0",
+      "XH0949"
+    ],
+    [
+      "2F26",
+      "XH4LY5"
+    ],
+    [
+      "EF20.1",
+      "XH4KP7"
+    ],
+    [
+      "EK70.3",
+      "XH7NR3"
+    ],
+    [
+      "EK90.0",
+      "XH36H6"
+    ],
+    [
+      "FB80.6",
+      "XH23E0"
+    ]
+  ]
+}

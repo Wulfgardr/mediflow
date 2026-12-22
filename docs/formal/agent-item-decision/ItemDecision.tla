@@ -12,7 +12,7 @@ VARIABLES state, writes, writtenTo, audited, mark, admitted, inflight
 vars == <<state, writes, writtenTo, audited, mark, admitted, inflight>>
 
 ItemRequests == [kind : {"item"}, item : Items, gesture : Gestures, patient : Patients]
-VisitRequests == [kind : {"visit"}, items : SUBSET Items, patient : Patients]
+VisitRequests == [kind : {"visit"}, items : SUBSET Items, deferred : SUBSET Items, patient : Patients]
 
 Pending == {i \in Items : state[i] = "pending"}
 Recipients == UNION {writtenTo[i] : i \in Items}
@@ -31,10 +31,10 @@ SendItem(i, g, p) ==
     /\ inflight' = inflight \cup {[kind |-> "item", item |-> i, gesture |-> g, patient |-> p]}
     /\ UNCHANGED <<state, writes, writtenTo, audited, mark, admitted>>
 
-SendVisit(p) ==
+SendVisit(p, chosen) ==
     /\ Cardinality(inflight) < MaxInFlight
-    /\ Pending # {}
-    /\ inflight' = inflight \cup {[kind |-> "visit", items |-> Pending, patient |-> p]}
+    /\ chosen # {} /\ chosen \subseteq Pending
+    /\ inflight' = inflight \cup {[kind |-> "visit", items |-> chosen, deferred |-> Pending \ chosen, patient |-> p]}
     /\ UNCHANGED <<state, writes, writtenTo, audited, mark, admitted>>
 
 Revoke ==
@@ -70,7 +70,7 @@ DeliverVisit(r) ==
     /\ r \in inflight
     /\ r.kind = "visit"
     /\ IF (~CheckAdmission \/ admitted)
-          /\ (~CheckPending \/ r.items = Pending)
+          /\ (~CheckPending \/ (r.items \cup r.deferred) = Pending)
           /\ r.items # {}
           /\ RecipientAllowed(r.patient)
        THEN LET next == [i \in Items |-> IF i \in r.items THEN "kept" ELSE state[i]] IN
@@ -84,12 +84,13 @@ DeliverVisit(r) ==
 
 Next ==
     \/ \E i \in Items, g \in Gestures, p \in Patients : SendItem(i, g, p)
-    \/ \E p \in Patients : SendVisit(p)
+    \/ \E p \in Patients, chosen \in SUBSET Items : SendVisit(p, chosen)
     \/ Revoke
     \/ \E r \in inflight : DeliverItem(r) \/ DeliverVisit(r)
 
 Spec == Init /\ [][Next]_vars
 
+PendingUntouched == \A i \in Pending : writes[i] = 0 /\ audited[i] = "none"
 OnceWritten == \A i \in Items : writes[i] <= 1
 DiscardWritesNothing == \A i \in Items : state[i] = "discarded" => writes[i] = 0
 EveryWriteAudited == \A i \in Items : writes[i] = 1 => audited[i] \in Kept

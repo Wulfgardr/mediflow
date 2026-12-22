@@ -5,7 +5,8 @@ export const AGENT_OPERATIONS = [
     'visita.proponi.terapia', 'visita.proponi.prestazione', 'visita.proponi.diagnosi',
     'visita.proponi.esenzione', 'visita.proponi.osservazione', 'visita.chiudi',
 ] as const;
-export const MANDATE_OPERATIONS = [...AGENT_OPERATIONS, ...desktopChannels.map(channel => channel.scope), 'visita.proponi.controllo'] as const;
+export const VISIT_OPERATIONS = [...AGENT_OPERATIONS, 'visita.proponi.controllo', 'visita.proponi.allergia'] as const;
+export const MANDATE_OPERATIONS = [...VISIT_OPERATIONS, ...desktopChannels.map(channel => channel.scope)] as const;
 export type AgentOperation = typeof MANDATE_OPERATIONS[number];
 export const clinicalContentAllowed = (provider: AgentMandateInput['provider'], allowsClinicalEgress: boolean | number) =>
     provider === 'local' || allowsClinicalEgress === true || allowsClinicalEgress === 1;

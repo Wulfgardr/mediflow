@@ -306,6 +306,7 @@ backup e restore conservano union esatta del ledger e audit (ADR0168).
 Prove: `therapy-status-command*.test.ts`, regressioni required-audit, backup
 roundtrip/recovery e `verify:therapy-status` con confini legacy/nuovo separati.
 
-## G-2c/G-3d: clear/delete host nominati
+## Svuotamento ed eliminazione delle sedi
 
-`ambulatory.clear-test.v1` e `ambulatory.delete.v1` richiedono la doppia autorità corrente e un piano host immutabile, non un grant paired generico. Core legacy condivisi sincroni, piano/CAS/audit/receipt nella stessa IMMEDIATE; close/read non ricercano la sede corrente e recovery non esegue. Ledger append-only dedicato preservato da restore, receipt pubblica senza pazienti/snapshot audit. [Contratto](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/ambulatory-destructive-commands.md), ADR0169; il consumer GPUI previsto è uscito con l'ADR 0207.
+Solo un amministratore Web locale può confermare il piano con il PIN.
+Il ripristino conserva le ricevute e gli audit dei comandi storici ADR 0169.

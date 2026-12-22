@@ -38,7 +38,7 @@ function patientView(patient: Patient): DossierPatient {
     return {
         id: patient.id, firstName: patient.firstName, lastName: patient.lastName, taxCode: patient.taxCode ?? '',
         ...(patient.birthDate ? { birthDate: day(patient.birthDate) } : {}), ...(typeof patient.version === 'number' ? { version: patient.version } : {}),
-        diagnoses: diagnoses ? diagnoses.map((item) => ({ code: item.code ?? '', description: item.description ?? '',
+        diagnoses: diagnoses ? diagnoses.map((item) => ({ ...(item.attestation && { attestation: item.attestation }), code: item.code ?? '', description: item.description ?? '',
             system: item.system ?? '', date: parseClinicalDate(item.date)?.toISOString() ?? '' })) : null,
         exemptions: exemptions ? exemptions.filter((code): code is string => typeof code === 'string') : null,
     };

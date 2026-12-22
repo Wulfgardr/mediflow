@@ -1,3 +1,4 @@
+import { sameFact } from './clinical-attestation.ts';
 import { effectiveBirthDatePrecision, inferIdentifierType, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity.ts';
 import { patientAllergiesSchema, type PatientAllergy } from './patient-allergies.ts';
 import type { WhoReference } from './reference-data/icd11-reference';
@@ -6,7 +7,9 @@ type DateInput = Date | string;
 type CheckupStatus = 'pending' | 'completed' | 'cancelled';
 type CheckupSource = 'manual' | 'ai_suggestion';
 
-type DiagnosisInput = { id?: string; code: string; description: string; system: string; date?: DateInput | null;
+type DiagnosisInput = {
+    attestation?: import('./clinical-attestation').Attestation;
+    id?: string; code: string; description: string; system: string; date?: DateInput | null;
     canonicalUri?: string | null; reference?: WhoReference | null };
 export type CheckupFormInput = {
     id?: string;
@@ -61,6 +64,7 @@ function referenceFormValue(reference: WhoReference): WhoReference {
 
 function diagnosisFormValue(diagnosis: DiagnosisInput) {
     return {
+        ...(diagnosis.attestation ? { attestation: diagnosis.attestation } : {}),
         ...(diagnosis.id ? { id: diagnosis.id } : {}),
         code: diagnosis.code,
         description: diagnosis.description,
@@ -123,7 +127,8 @@ export function patientFormDefaults(seed: PatientFormSeed = {}) {
         allergies: patientAllergiesSchema.parse(seed.allergies ?? []),
         checkups: (seed.checkups ?? []).map(checkup => ({
             id: checkup.id,
-            date: isoDate(checkup.date).slice(0, 10),
+            date: checkup.id && (!checkup.date || (checkup.date instanceof Date && Number.isNaN(checkup.date.getTime())))
+                ? '' : isoDate(checkup.date).slice(0, 10),
             title: checkup.title,
             notes: checkup.notes ?? '',
             status: checkup.status ?? 'pending',
@@ -252,6 +257,15 @@ export class PatientEditSession {
             submittedIds.add(row.id);
         }
         const next = patientFormDefaults(draft);
+        for (const [rows, before] of [[next.diagnoses, this.defaults.diagnoses], [next.allergies, this.defaults.allergies]] as const) {
+            for (const row of rows) {
+                const label = row.attestation;
+                const previous = before.filter(item => row.id ? item.id === row.id : item.attestation && equal(item.attestation, label));
+                if (!label || !previous.length || previous.some(item => sameFact(item, row))) continue;
+                if (label.status === 'documented' || previous.some(item => equal(item.attestation, label))) delete row.attestation;
+                else row.attestation = { status: label.status, ...(label.by && { by: label.by }) };
+            }
+        }
         const operations: Operation[] = [];
         const changes: Record<string, unknown> & { version: number } = { version: this.initial.version! };
         for (const key of Object.keys(this.defaults) as Array<keyof typeof this.defaults>) {
@@ -269,6 +283,7 @@ export class PatientEditSession {
             if (original) {
                 const displayed = this.defaults.checkups.find(item => item.id === row.id)!;
                 const patch: CheckupEditPatch = { version: original.version! };
+                if (!row.date && displayed.date) throw new Error('Indica la data del controllo.');
                 if (row.date !== displayed.date) patch.date = new Date(row.date);
                 if (row.title !== displayed.title) patch.title = row.title;
                 if (row.notes !== displayed.notes) patch.notes = row.notes;

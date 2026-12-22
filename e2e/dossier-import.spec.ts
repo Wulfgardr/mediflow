@@ -858,7 +858,7 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         await expect(modelSource.getByTestId('document-preview-pdf')).toHaveAttribute('data-state', 'ready');
         await modelSource.getByRole('button', { name: 'Chiudi', exact: true }).click();
         await expect(proposedChoice.getByRole('button')).toHaveCount(0);
-        await expect(proposedChoice.getByRole('radio', { name: 'Nessun codice' })).toBeChecked();
+        await expect(proposedChoice.getByRole('radio', { name: 'Solo descrizione' })).toBeChecked();
         await expect(proposedField).toHaveValue('');
         await expect(proposedField).toBeDisabled();
         await proposedChoice.getByRole('radio', { name: 'Proposta ICD-11 · BA00 · Essential hypertension' }).check();
@@ -867,7 +867,7 @@ isolatedTest('WUL-928: il medico sceglie fra codice nel documento, proposta ICD-
         await expect(proposedField).toBeEnabled();
         await expect(proposedField).toBeFocused();
         await proposedChoice.getByRole('radio', { name: 'Proposta ICD-11 · BA00 · Essential hypertension' }).press('ArrowDown');
-        await expect(proposedChoice.getByRole('radio', { name: 'Nessun codice' })).toBeChecked();
+        await expect(proposedChoice.getByRole('radio', { name: 'Solo descrizione' })).toBeChecked();
         await expect(proposedField).toBeDisabled();
         await page.keyboard.press('ArrowUp');
         await expect(proposedField).toHaveValue('BA00');

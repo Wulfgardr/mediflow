@@ -109,6 +109,9 @@ struct PatientClinicalOverview: View {
                         .foregroundStyle(palette.secondary)
                 }
             }
+            if let provenance = diagnosis.provenance {
+                Text(provenance).mobileChartRole(.metadata).foregroundStyle(palette.secondary)
+            }
             if let date = diagnosis.date,
                let recorded = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(date))
                    ?? (try? Date.ISO8601FormatStyle().parse(date)) {
@@ -119,7 +122,7 @@ struct PatientClinicalOverview: View {
         #else
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(diagnosis.code).codice().foregroundStyle(.secondary)
-            Text(diagnosis.description).frame(maxWidth: .infinity, alignment: .leading)
+            Text([diagnosis.description, diagnosis.provenance].compactMap { $0 }.joined(separator: " · ")).frame(maxWidth: .infinity, alignment: .leading)
         }
         #endif
     }

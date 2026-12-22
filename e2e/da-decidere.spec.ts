@@ -68,7 +68,7 @@ test('the physician decides a kit visit one proposal at a time, and the visit is
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const note = 'S: Controllo sintetico.\nO: Dati sintetici.\nA: Stabile.\nP: Vitamina D e visita pneumologica.';
-    const therapy = 'Prescrivo Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
+    const therapy = 'Assume Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
     const service = 'Prescritta visita pneumologica di controllo.';
     const exemption = 'Confermata esenzione codice E30.';
     const source = syntheticSources(directory);
@@ -192,7 +192,7 @@ test('a therapy from a prescription without a stated status asks the physician, 
     await expect(proposal.getByText(/[0-9a-f]{64}/u)).toHaveCount(0);
     const keep = proposal.getByRole('button', { name: 'Tieni', exact: true });
     await expect(keep).toBeDisabled();
-    await expect(visit.getByRole('button', { name: 'Applica la visita', exact: true })).toBeDisabled();
+    await expect(visit.getByRole('button', { name: 'Applica le voci chiare', exact: true })).toBeEnabled();
     await shot('6-ricetta-senza-stato');
 
     const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
@@ -513,9 +513,17 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     await openDaDecidere(page, isolatedRuntime.url);
     const visit = page.getByRole('region', { name: 'Visita ' + visitId });
     const apply = visit.getByRole('button', { name: 'Crea scheda e applica la visita', exact: true });
-    await expect(apply).toBeDisabled();
+    await expect(visit.getByRole('button', { name: 'Crea scheda e applica le voci chiare', exact: true })).toBeEnabled();
+    await expect(apply).toHaveCount(0);
     await expect(visit.getByRole('button', { name: 'Tieni', exact: true }).first()).toBeVisible();
     await visit.getByRole('radio', { name: 'Sospesa', exact: true }).check();
+    await expect(visit.getByText(/serve la data di inizio/u)).toBeVisible();
+    await expect(apply).toHaveCount(0);
+    await visit.getByRole('button', { name: 'Correggi', exact: true }).click();
+    const correction = visit.getByRole('form', { name: 'Correggi terapia proposta' });
+    await correction.getByLabel('Dal', { exact: true }).fill('2026-10-01');
+    await correction.getByRole('combobox').selectOption('suspended');
+    await correction.getByRole('button', { name: 'Tieni corretta', exact: true }).click();
     await expect(apply).toBeEnabled();
     await expect(page.getByRole('button', { name: /^Applica (la visita pronta|le \d+ visite pronte)$/u })).toHaveCount(0);
     await apply.click();
@@ -587,4 +595,166 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
         const applied = database.prepare("SELECT count(*) FROM audit_events WHERE event_type = 'agent.visit.applied' AND subject_ref = ?").pluck();
         for (const id of [stepwise!, ready, second!]) expect(applied.get(id)).toBe(1);
     } finally { database.close(); }
+});
+
+test('copertura visita: una terapia pendente e una sola allergia da registrare', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(120000);
+    const { credentials, agentRef } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID();
+    const directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const therapy = 'Assume ramipril 5 mg';
+    const note = 'S: Allergica alla penicillina.\nP: ' + therapy;
+    const source = syntheticSources(directory);
+    const visitNote = await source(['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-17', ...note.split('\n')], '2026-11-17', [
+        { kind: 'document_entry', values: { text: note, date: '2026-11-17' }, quote: note },
+        { kind: 'therapy', values: { drugName: 'ramipril', dosage: '5 mg', status: 'active' }, quote: therapy },
+    ], true);
+    const extraction = path.join(directory, 'estrazione-preparata.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1',
+        preparedAt: new Date().toISOString(), preparedBy: 'Ambulatorio sintetico', sources: [visitNote] }));
+    const receipt = await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    expect(receipt.status).toBe('closed');
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await expect(visit.getByRole('heading', { name: 'Terapia proposta' })).toBeVisible({ timeout: 30000 });
+    const summary = visit.getByText('Dalle visite · 1 da verificare', { exact: true });
+    await summary.click();
+    await expect(visit.getByRole('button', { name: 'Verifica farmaco' })).toHaveCount(0);
+    await visit.getByRole('button', { name: 'Verifica allergia' }).click();
+    await expect(visit.locator('input[name="allergies.0.substance"]')).toHaveValue('penicillina');
+    await visit.getByRole('button', { name: 'Aggiorna scheda' }).click();
+    await expect(summary).toHaveCount(0);
+    const loaded = page.waitForResponse(res => res.url().includes('/clinical-entry/catalogs?part=diagnoses') && res.ok());
+    await openDaDecidere(page, isolatedRuntime.url);
+    await loaded;
+    await expect(visit.getByRole('heading', { name: 'Terapia proposta' })).toBeVisible({ timeout: 30000 });
+    await expect(visit.getByText(/Dalle visite ·/)).toHaveCount(0);
+});
+
+test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID(), directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const therapyId = randomUUID();
+    await page.evaluate(async ({ id, patientId }) => {
+        const response = await fetch('/api/therapies', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, patientId, drugName: 'Ramipril', dosage: '2,5 mg', status: 'active', startDate: '2026-10-01T08:00:00.000Z' }) });
+        if (!response.ok) throw new Error('SYNTHETIC_THERAPY_SETUP_FAILED');
+    }, { id: therapyId, patientId: patient.id });
+    const note = 'Controllo sintetico della terapia.';
+    const update = { kind: 'therapy', quote: 'Continua Ramipril 5 mg', values: { drugName: 'Ramipril', dosage: '5 mg' } };
+    const diagnosis = (description: string, proposedCode: string) => ({ kind: 'diagnosis', quote: 'Diagnosi: ' + description,
+        values: { description, proposedCode, proposedSystem: 'ICD-11', codeStatus: 'proposto' } });
+    const clear = diagnosis('insufficienza renale cronica G5', 'GB61.5');
+    const unclear = diagnosis('ipertensione arteriosa', 'BA00');
+    const therapy = { kind: 'therapy', quote: 'Prescritto Farmaco se febbre', values: { drugName: 'Farmaco', status: 'active' } };
+    const source = await syntheticSources(directory)(['Paziente CF ' + fiscalCode, 'Data visita: 2026-11-23', note, clear.quote, unclear.quote, therapy.quote, update.quote],
+        '2026-11-23', [{ kind: 'document_entry', values: { text: note, date: '2026-11-23' }, quote: note }, clear, unclear, therapy, update], true);
+    const extraction = path.join(directory, 'estrazione-preparata.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1',
+        preparedAt: new Date().toISOString(), preparedBy: 'Ambulatorio Codex', sources: [source] }));
+    expect((await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId)).status).toBe('closed');
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await expect(visit.getByText('Chronic kidney disease, stage 5', { exact: true })).toBeVisible({ timeout: 30000 });
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        const applied = () => database.prepare("SELECT subject_ref FROM audit_events WHERE event_type='agent.item.applied' AND request_id=?").all(visitId).length;
+        expect(applied()).toBe(0);
+        await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
+        await expect.poll(applied).toBe(3);
+        await page.goto(isolatedRuntime.url + '/patients/' + patient.id + '/edit');
+        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+        await expect(page.locator('input[name="diagnoses.0.code"]')).toHaveValue('GB61.5');
+        await expect(page.locator('input[name="diagnoses.0.description"]')).toHaveValue(clear.values.description);
+        await openDaDecidere(page, isolatedRuntime.url);
+        await visit.getByRole('radio', { name: /BA00 · Essential hypertension/u }).check();
+        await visit.getByRole('button', { name: 'Conferma diagnosi' }).click();
+        await expect.poll(applied).toBe(4);
+        const rows = () => database.prepare('SELECT id, dosage, start_date, version FROM therapies WHERE patient_id=?').all(patient.id);
+        const saved = { id: therapyId, start_date: Date.parse('2026-10-01T08:00:00.000Z') / 1000 };
+        expect(rows()).toEqual([{ ...saved, dosage: '2,5 mg', version: 1 }]);
+        await expect(visit.getByText(/In scheda: Ramipril: 2,5 mg/)).toBeVisible();
+        await visit.getByRole('button', { name: 'Aggiorna la terapia in scheda' }).click();
+        await expect.poll(applied).toBe(5);
+        expect(rows()).toEqual([{ ...saved, dosage: '5 mg', version: 2 }]);
+        await expect(visit.getByRole('radio', { name: 'Da verificare' })).toBeVisible();
+    } finally { database.close(); }
+});
+
+test('diagnosi e allergia conservano la provenienza dopo il cambio del telefono', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID();
+    const directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const source = syntheticSources(directory);
+    const header = ['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-17'];
+    const diagnosis = (description: string, quote: string) => ({ kind: 'diagnosis', values: { description }, quote });
+    const written = diagnosis('Asma bronchiale', 'Diagnosi di Asma bronchiale.');
+    const doubt = diagnosis('Celiachia', 'Sospetta Celiachia.');
+    const reported = diagnosis('Fibrillazione atriale', 'La figlia riferisce Fibrillazione atriale nota.');
+    const allergy = { kind: 'allergy', values: { substance: 'Penicillina' }, quote: 'La paziente riferisce allergia alla Penicillina.' };
+    const sources = [
+        await source([...header, written.quote, doubt.quote], '2026-11-17', [written, doubt]),
+        await source([...header, reported.quote, allergy.quote], '2026-11-17', [reported, allergy], true),
+    ];
+    const extraction = path.join(directory, 'visita.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources }));
+    await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await expect(visit.getByRole('button', { name: 'Applica le voci chiare' })).toBeEnabled({ timeout: 30000 });
+    const pending = visit.locator('article').filter({ hasText: 'Celiachia' });
+    await expect(pending.getByRole('button', { name: 'Tieni', exact: true })).toBeDisabled();
+    await pending.getByRole('radio', { name: 'Da accertare' }).check();
+    await visit.getByRole('button', { name: 'Applica la visita' }).click();
+    await expect(visit).toHaveCount(0);
+    const open = async (path: string) => {
+        await page.goto(isolatedRuntime.url + '/patients/' + patient.id + path);
+        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    };
+    const verify = async () => {
+        for (const [name, label] of [['Asma bronchiale', 'Con riscontro'], ['Fibrillazione atriale', 'Riferito · familiare'], ['Celiachia', 'Da accertare']] as const) {
+            await expect(page.getByRole('row').filter({ hasText: name }).first()).toContainText(label);
+        }
+        await expect(page.getByText(/Penicillina · Riferito · paziente/u).first()).toBeVisible();
+    };
+    await open('/modules');
+    await verify();
+    await open('/edit');
+    await page.locator('input[name="phone"]').fill('123456789');
+    await page.getByRole('button', { name: 'Aggiorna scheda' }).click();
+    await expect(page).toHaveURL(/\/modules$/u);
+    await open('/modules');
+    await verify();
+});
+
+test('la conferma di gruppo conserva la provenienza modificata dal medico', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID();
+    const directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const source = syntheticSources(directory);
+    const header = ['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-17'];
+    const diagnosis = (description: string, quote: string) => ({ kind: 'diagnosis', values: { description }, quote });
+    const written = diagnosis('Asma bronchiale', 'Diagnosi di Asma bronchiale.');
+    const sources = [await source([...header, written.quote], '2026-11-17', [written])];
+    const extraction = path.join(directory, 'visita.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources }));
+    await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await visit.getByRole('radio', { name: 'Da accertare' }).check();
+    await page.getByRole('button', { name: 'Applica la visita pronta', exact: true }).click();
+    await expect(visit).toHaveCount(0);
+    await page.goto(isolatedRuntime.url + '/patients/' + patient.id + '/modules');
+    await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+    await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Asma bronchiale' }).first()).toContainText('Da accertare');
 });

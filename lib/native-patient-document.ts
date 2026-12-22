@@ -1,15 +1,8 @@
 import { erasePatientDocumentFileKey, verifyPatientDocumentFile } from './patient-document-file-verification';
 import 'server-only';
-import { observeNativeDocumentContext } from './security/native-document-context';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { dbServer } from './db-server';
-import type { NetworkWriteContext } from './network-write-context';
-import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
-import { archiveGenerationForSession } from './security/archive-session-generation';
-import { serverSessions } from './security/web-auth-lifecycle-owner-adapter';
-import { confirmNativeChatAccessPin } from './security/native-chat-access-confirmation';
-import type { PairedNativeSession } from './security/paired-native-session';
 import { createPatientDocumentCommandService, type PatientDocumentCreateHost,
     type PatientDocumentCreateReview, type PreparedPatientDocument } from './patient-document-create-command';
 import { extractAnyDocLocalBytes } from './domain/documents/anydoc-local-extraction-runner';
@@ -23,14 +16,11 @@ import { birthDateMatchesTaxCode, birthError, identifierError } from './patient-
 import { collectDossierTaxCodes } from './domain/documents/dossier-import';
 import type { LocalExtractionFailureDetail } from './domain/documents/anydoc-local-extraction-contract';
 
-const CAPABILITIES = ['network.replica.write-patient-lifecycle', 'network.replica.write-documents', 'network.replica.readonly-documents'] as const;
 const MAX_BYTES = 10 * 1024 * 1024;
 const deny = (): never => { throw new Error('Native patient document denied'); };
 const sealed = (value: unknown): value is string => typeof value === 'string'
     && /^ENC:[A-Za-z0-9+/]+={0,2}:[A-Za-z0-9+/]+={0,2}$/u.test(value);
 type Source = { host: PatientDocumentCreateHost; viewId: string; release: () => void };
-/** Admission refused for capacity, not authority: the same session already holds a work, or the host is full.
- * The native route keeps answering 403 as before; the Web route tells the physician which case it is. */
 export class PatientDocumentIntakeBusy extends Error {
     constructor(readonly reason: 'session' | 'host') { super('Patient document intake busy'); }
 }
@@ -45,59 +35,6 @@ export class NativePatientDocumentExtractionFailed extends Error {
     }
 }
 
-/** Native host: paired client, native session, ambulatory and paired grants reread on every use. */
-function nativeHost(database: typeof dbServer) {
-    return async (context: NetworkWriteContext): Promise<PatientDocumentCreateHost> => {
-        if (context.session.authChannel !== 'native' || context.session.role !== 'admin') return deny();
-        const lifecycle = observeNativeDocumentContext(context.session, context.scopeAmbulatoryId);
-        const guard = await prepareNetworkPatientCommitGuard(context, CAPABILITIES);
-        const result: PatientDocumentCreateHost = {
-            session: context.session, actorRef: context.session.userId, ambulatoryId: context.scopeAmbulatoryId,
-            archiveGeneration: archiveGenerationForSession(context.session) ?? deny(), epoch: lifecycle.epoch, surface: 'native', pairedClientId: context.pairedClient.clientId,
-            assertCurrent: tx => {
-                if (!lifecycle.current() || guard(tx)) {
-                    lifecycle.retire();
-                    deny();
-                }
-            },
-            confirm: async pin => await confirmNativeChatAccessPin(context.session as PairedNativeSession, pin) === 'confirmed',
-            retain(dispose) {
-                const port = serverSessions.mintNativeSessionResourcePort(context.session);
-                if (!port) return deny();
-                let release = () => {};
-                const retire = () => { try { dispose(); } finally { queueMicrotask(() => release()); } };
-                const registration = serverSessions.registerNativeSessionPrivateResource(port, retire);
-                if (!registration) { serverSessions.releaseNativeSessionResourcePort(port); return deny(); }
-                let releaseContext: () => void;
-                try { releaseContext = lifecycle.retain(retire); }
-                catch (error) {
-                    serverSessions.unregisterNativeSessionPrivateResource(port, registration);
-                    serverSessions.releaseNativeSessionResourcePort(port);
-                    throw error;
-                }
-                let released = false;
-                release = () => {
-                    if (released) return;
-                    released = true;
-                    releaseContext();
-                    serverSessions.unregisterNativeSessionPrivateResource(port, registration);
-                    serverSessions.releaseNativeSessionResourcePort(port);
-                };
-                return release;
-            },
-        };
-        database.transaction(tx => result.assertCurrent(tx), { behavior: 'immediate' });
-        return result;
-    };
-}
-
-export function createNativePatientDocumentService(database: typeof dbServer, clock: () => number = Date.now) {
-    return createPatientDocumentIntake(database, nativeHost(database), clock);
-}
-
-/** Intake accepts bytes selected by an authenticated client, never a URL, path or chat attachment ID.
- * The client seals the PDF; stage consumes its file key to verify the original before extraction.
- * The host port decides which session, scope and confirmation own the work: native or local Web. */
 export function createPatientDocumentIntake<Context extends { request: Request }>(database: typeof dbServer,
     host: (context: Context) => Promise<PatientDocumentCreateHost>, clock: () => number = Date.now) {
     const commands = createPatientDocumentCommandService(database, clock);

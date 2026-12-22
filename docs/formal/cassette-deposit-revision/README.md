@@ -13,3 +13,7 @@ Due richieste conservano separatamente la propria revisione attesa. TLC può con
 Il test eseguibile usa lo schema di prodotto e voci cifrate sintetiche. I due depositi partono dalla stessa revisione. Per il secondo servono un diniego e una nuova preparazione. Il test confronta l’intera riga e tutti gli audit prima e dopo il diniego, il replay e la chiusura su revisione superata. Dopo la chiusura prova una voce nuova con tre revisioni attese e rilegge i due elementi cifrati. Il mutante sul codice altera solo l’incremento del deposito riuscito.
 
 Il modello descrive una sola cassetta e due ID di voce. La correzione tramite una cassetta sostitutiva appartiene a un altro flusso. [Agent-item-decision](../agent-item-decision/README.md) parte dalla cassetta chiusa.
+
+## Provenienza clinica
+
+Requested include una terza proposta esclusa dal mandato. Il filtro di depositPreparedAgentVisit precede il salvataggio del piano e la prima richiesta. La voce esclusa non occupa una revisione. Le altre due possono essere ripetute anche dopo la chiusura.

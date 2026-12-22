@@ -30,7 +30,7 @@ export async function prepareVisitCommit(draft: VisitDraft, patient: Profile, se
     for (const item of draft.items) {
         switch (item.kind) {
             case 'diagnosis':
-                diagnoses.push({ id: item.id, sourceEntryId, system: 'ICD-11', code: item.code, description: item.description,
+                diagnoses.push({ id: item.id, attestation: { status: 'reported', by: 'clinician' }, sourceEntryId, system: 'ICD-11', code: item.code, description: item.description,
                     date: draft.entry.date, canonicalUri: item.canonicalUri, reference: { bindingId: WHO_EMBEDDED_BINDING,
                         language: 'en', releaseId: '2026-01', datasetSnapshotId: item.datasetSnapshotId } });
                 items.push(item);

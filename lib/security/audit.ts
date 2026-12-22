@@ -145,8 +145,6 @@ export type AuditContext = {
     archiveGeneration?: string;
 };
 
-export const AUDIT_SOURCE_SURFACE_HEADER = 'x-mediflow-source-surface';
-
 export type AifaAuditChange = {
     mode: 'remote' | 'manual' | 'clear' | 'legacy-replace';
     before: AifaCatalogManifest | null;
@@ -229,14 +227,6 @@ export type AuditSummary = {
     topEventTypes: Array<{ eventType: AuditEventType; count: number }>;
     isTruncated: boolean;
 };
-
-export function auditSourceSurfaceFromRequest(
-    request: Request | null | undefined,
-    fallback: AuditSourceSurface
-): AuditSourceSurface {
-    const value = request?.headers.get(AUDIT_SOURCE_SURFACE_HEADER)?.trim().toLowerCase();
-    return z.enum(['web', 'native', 'api', 'job']).safeParse(value).data ?? fallback;
-}
 
 function localContext(session: ServerSession | null | undefined, user: boolean): AuditContext {
     const archiveGeneration = archiveGenerationForSession(session);

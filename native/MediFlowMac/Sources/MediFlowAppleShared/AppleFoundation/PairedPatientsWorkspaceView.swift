@@ -542,7 +542,7 @@ struct PairedPatientsWorkspaceView: View {
     private func patientAllergyStatus(_ detail: HomeBasePatientDetail, horizontal: Bool = false) -> some View {
         let result = PatientAllergiesCodec.decodeResult(detail.allergies)
         #if os(iOS)
-        MobileChartV2PatientFlags(allergies: result.values?.map(\.substance) ?? [],
+        MobileChartV2PatientFlags(allergies: result.values?.map(\.displayText) ?? [],
             allergiesUnavailable: model.isPatientFieldLocked(.allergies) || result.isUnreadable,
             isADI: detail.isAdi == true, horizontal: horizontal)
         #else
@@ -551,7 +551,7 @@ struct PairedPatientsWorkspaceView: View {
                 .font(.footnote)
                 .accessibilityIdentifier("patient-allergy-unavailable")
         } else {
-            PatientAllergyPill(allergies: result.values?.map(\.substance) ?? [])
+            PatientAllergyPill(allergies: result.values?.map(\.displayText) ?? [])
         }
         #endif
     }
@@ -2054,7 +2054,7 @@ struct PairedPatientsWorkspaceView: View {
                 confirmsFHIRExport: $confirmsFHIRExport,
                 onOpenSummary: { category in openPatientSummary(category, patientID: detail.id) },
                 summaryReturn: summaryReturn,
-                allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.substance) ?? [],
+                allergies: PatientAllergiesCodec.decodeResult(detail.allergies).values?.map(\.displayText) ?? [],
                 showsVisitChanges: showsVisitChanges,
                 onShowAdjacentDiary: onShowAdjacentDiary
             )

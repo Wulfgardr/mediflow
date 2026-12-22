@@ -105,9 +105,9 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
         await dialog.screenshot({ path: info.outputPath('proposta-ricevuta.png') });
         await inbox.click();
         const visit = page.getByRole('region', { name: /^Visita / });
-        const applyVisit = visit.getByRole('button', { name: 'Applica la visita', exact: true });
         await expect(visit.getByText('Decidi una per una le ipotesi del modello.', { exact: true })).toBeVisible({ timeout: 30000 });
-        await expect(applyVisit).toBeDisabled();
+        await expect(visit.getByRole('button', { name: 'Applica le voci chiare', exact: true })).toBeEnabled();
+        await expect(visit.getByRole('button', { name: 'Applica la visita', exact: true })).toHaveCount(0);
         const voce = (heading: string) => visit.locator('article').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
         await expect(voce('Nota')).toContainText('131 mmHg');
         const therapy = voce('Terapia proposta'), checkup = voce('Controllo proposto'), diagnosis = voce('Diagnosi proposta');

@@ -5,6 +5,17 @@ public struct PatientAllergy: Codable, Equatable, Sendable {
     public let substance: String
     public let reaction: String?
     public let severity: String?
+    public let attestation: HomeBaseJSONValue?
+    public var displayText: String { [substance, clinicalLabel(attestation)].compactMap { $0 }.joined(separator: " · ") }
+}
+
+func clinicalLabel(_ value: HomeBaseJSONValue?) -> String? {
+    guard case .object(let fields) = value, case .string(let status) = fields["status"],
+          let label = ["documented": "Con riscontro", "reported": "Riferito", "to_verify": "Da accertare"][status] else { return nil }
+    if status == "reported", fields["by"] == .string("clinician") { return "Valutazione del medico" }
+    guard case .string(let by) = fields["by"],
+          let speaker = ["patient": "paziente", "caregiver": "familiare o assistente", "clinician": "medico"][by] else { return label }
+    return label + " · " + speaker
 }
 
 /// Reads ADR 0182 without inferring allergies from free text.

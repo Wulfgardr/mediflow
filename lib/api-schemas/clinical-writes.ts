@@ -37,11 +37,14 @@ export const therapyCreateSchema = z.object({
     endDate: nullableDateInputSchema,
 });
 
-export const webTherapyCreateSchema = therapyCreateSchema.extend({
+const reportedTherapy = therapyCreateSchema.extend({
     startDate: dateInputSchema.nullable(),
     reportedOn: z.string().date().refine(day => day <= clinicalDayInRome()).optional(),
     reportSource: z.enum(['patient', 'document', 'caregiver', 'clinician']).optional(),
-}).refine(v => v.status === 'unverified' ? !v.reportedOn && !v.reportSource && !v.endDate : Boolean(v.reportedOn) === Boolean(v.reportSource) && (v.startDate !== null || !!v.reportedOn));
+});
+export const validReport = (v: Pick<z.output<typeof reportedTherapy>, 'status' | 'reportedOn' | 'reportSource' | 'endDate' | 'startDate'>) => v.status === 'unverified' ? !v.reportedOn && !v.reportSource && !v.endDate : Boolean(v.reportedOn) === Boolean(v.reportSource) && (v.startDate !== null || !!v.reportedOn);
+export const webTherapyCreateSchema = reportedTherapy.refine(validReport);
+export const visitTherapySchema = reportedTherapy.omit({ id: true, patientId: true }).strict();
 
 export const therapyUpdateSchema = therapyCreateSchema.omit({ id: true, patientId: true })
     .partial({ drugName: true, dosage: true, startDate: true }).extend({ startDate: dateInputSchema.nullable().optional() });

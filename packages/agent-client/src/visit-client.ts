@@ -1,3 +1,4 @@
+import { patientAllergySchema } from '../../../lib/patient-allergies';
 import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +20,7 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/u);
 const visitIdentity = z.strictObject({ visitId: agentId, agentRef: agentId, mandateRef: agentId, replaces: agentId.optional() })
     .refine(plan => plan.replaces !== plan.visitId);
 const planSchema = visitIdentity.safeExtend({
+    skipped: z.array(z.strictObject({ kind: z.string(), position: z.int().positive(), operation: z.string() })).optional(),
     version: z.literal(1), inputFingerprint: digest, contentFingerprint: digest.optional(),
     anchor: z.custom<AgentEnvelope>(validAgentEnvelope), items: z.custom<AgentCassetteItem[]>(Array.isArray),
 });
@@ -41,9 +43,28 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
     if (!extractionFile.toLowerCase().endsWith('.json') || transcriptionFile && !transcriptionFile.toLowerCase().endsWith('.txt')) throw invalid();
     if (!visitIdentity.safeParse({ agentRef, mandateRef, visitId, replaces }).success || !isValidItalianTaxCode(fiscalCode) || fiscalCode !== fiscalCode.toUpperCase()) throw invalid();
     const extractionBytes = readSource(extractionFile, DOSSIER_PREPARED_MAX_BYTES);
-    const parsed = parsePreparedExtraction(new TextDecoder('utf-8', { fatal: true }).decode(extractionBytes), 'document-only');
+    const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(extractionBytes));
+    const extra = z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('allergy'), values: patientAllergySchema.omit({ id: true, attestation: true }), quote: z.string().trim().min(12).max(600) }),
+        z.object({ kind: z.literal('checkup'), values: z.strictObject({ title: z.string().trim().min(1).max(256), date: z.iso.date() }), quote: z.string().trim().min(12).max(600) }),
+    ]);
+    const additions = new Map<string, z.infer<typeof extra>[]>();
+    if (!Array.isArray(raw?.sources)) throw invalid();
+    for (const source of raw.sources) {
+        if (!Array.isArray(source?.facts)) continue;
+        const rows: z.infer<typeof extra>[] = [];
+        source.facts = source.facts.filter((fact: { kind?: string }) => {
+            if (fact?.kind !== 'allergy' && fact?.kind !== 'checkup') return true;
+            const result = extra.safeParse(fact);
+            if (!result.success) throw invalid();
+            rows.push(result.data);
+            return false;
+        });
+        additions.set(String(source.sha256).trim().toLowerCase(), rows);
+    }
+    const parsed = parsePreparedExtraction(JSON.stringify(raw), 'document-and-proposal');
     if (!parsed.ok || parsed.warnings.length || !parsed.value.sources.length) throw invalid();
-    const fingerprintSource = replaces ? JSON.stringify([replaces, parsed.value.sources]) : extractionBytes;
+    const fingerprintSource = replaces ? JSON.stringify([replaces, parsed.value.sources, ...[...additions.values()].flat()]) : extractionBytes;
     const fingerprint = createHash('sha256').update(JSON.stringify([agentRef, mandateRef, fiscalCode])).update(fingerprintSource);
     const content = createHash('sha256').update(JSON.stringify([agentRef, fiscalCode])).update(fingerprintSource);
     const items: AgentCassetteItem[] = [];
@@ -61,11 +82,14 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
         content.update(source.sha256);
         const provenance = { sha256: source.sha256, fileName: source.fileName, documentDate: source.documentDate };
         seal('pdf', { name: source.fileName, base64: bytes.toString('base64') }, source.sha256);
+        for (const { kind, values, quote } of additions.get(source.sha256) ?? []) seal(kind, { values, source: provenance, quote });
         for (const fact of source.facts) {
             if (fact.kind === 'document_entry' && source.fileName === 'nota-visita.pdf' && fact.values.text) {
                 seal('note', { text: fact.values.text, date: fact.values.date || source.documentDate, source: provenance, quote: fact.quote ?? null });
             } else if (Object.hasOwn(kinds, fact.kind)) {
-                seal(kinds[fact.kind as keyof typeof kinds], { values: fact.values, source: provenance, quote: fact.quote ?? null });
+                const values = fact.kind === 'diagnosis' && fact.values.proposedCode
+                    ? { ...fact.values, proposedSystem: 'ICD-11', codeStatus: 'proposto' } : fact.values;
+                seal(kinds[fact.kind as keyof typeof kinds], { values, source: provenance, quote: fact.quote ?? null });
             } else throw invalid();
         }
     }
@@ -84,7 +108,7 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
     return { version: 1, inputFingerprint: fingerprint.digest('hex'), contentFingerprint: content.digest('hex'), ...(replaces ? { replaces } : {}), agentRef, mandateRef, visitId, anchor, items };
 }
 const planDigest = (plan: AgentVisitPlan) => sha(JSON.stringify([
-    plan.visitId, plan.agentRef, plan.mandateRef, plan.replaces, plan.inputFingerprint, plan.contentFingerprint, plan.anchor, plan.items,
+    plan.visitId, plan.agentRef, plan.mandateRef, plan.replaces, plan.inputFingerprint, plan.contentFingerprint, plan.anchor, plan.items, ...(plan.skipped ?? []),
 ]));
 const storedPlan = planSchema.safeExtend({ checksum: digest.optional() });
 const blocked = (visitId: string) => new AgentClientError('AGENT_STATE_INVALID', 409, visitId);
@@ -144,7 +168,7 @@ async function depositAgentVisit(directory: string, agent: string | AgentVisitCo
         }
         if (receipt.status === 'open') receipt = await call({ operation: 'visita.chiudi' }, count, receipt);
         if (receipt.status !== 'closed') throw unavailable();
-        return receipt;
+        return plan.skipped ? { ...receipt, skipped: plan.skipped } : receipt;
     } catch (error) {
         if (!(error instanceof AgentClientError)) throw unavailable();
         if (renewal && !plan.replaces && error.status === 404) throw new AgentVisitOpenedUnderPreviousMandate(visitId);
@@ -155,6 +179,14 @@ async function depositAgentVisit(directory: string, agent: string | AgentVisitCo
 export async function depositPreparedAgentVisit(directory: string, context: AgentVisitContext, extraction: string, fiscalCode: string, transcription?: string, visitId?: string, signal?: AbortSignal, replaces?: string) {
     const { access, publicKey } = context;
     const plan = prepareAgentVisit(publicKey, access.agentRef, access.mandateRef, extraction, fiscalCode, transcription, visitId, replaces);
+    const skipped: NonNullable<AgentVisitPlan['skipped']> = [];
+    plan.items = plan.items.filter(({ kind }, index) => {
+        const operation = AGENT_ITEM_OPERATION[kind];
+        if (!operation.startsWith('visita.proponi.') || context.operations.includes(operation)) return true;
+        skipped.push({ kind, position: index + 1, operation });
+        return false;
+    });
+    if (skipped.length) plan.skipped = skipped;
     return depositAgentVisit(directory, context, plan.visitId, signal, plan);
 }
 export async function prepareAndDepositAgentVisit(directory: string, agentRef: string, extraction: string, fiscalCode: string, transcription?: string, visitId?: string, signal?: AbortSignal, replaces?: string) {
