@@ -175,6 +175,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const candidates = new Map<string, CodeCandidate[]>();
     const itemBlockers = new Map<string, string[]>();
     const itemNeeds = new Map<string, AgentPhysicianField[]>();
+    const transcripts = visit.items.filter(item => item.kind === 'transcription').map(item => text(item.value.text));
     for (const item of visit.items) {
         if (row.appliedItemIds.includes(item.id) || discardedItemIds.includes(item.id) || item.kind === 'pdf') continue;
         if (item.kind === 'note' || item.kind === 'transcription') {
@@ -206,7 +207,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         const source = documents.get(sourceHash(item));
         const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
-        const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote), source.name);
+        const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
         if (fact?.excluded) excluded.add(item.id);
         if (fact?.attestation?.status === 'to_verify' && fact.reviewBlockers.length) {
             attestations.set(item.id, { status: 'to_verify' });
