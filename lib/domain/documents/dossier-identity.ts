@@ -110,9 +110,13 @@ const DIGIT_WORDS = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 's
 const ANY_DIGIT = `(?:\\d|${DIGIT_WORDS.join('|')})`;
 const spaced = (...parts: string[]) => parts.join('[\\s.,-]*');
 const writtenCode = (taxCode: string) => spaced(...Array.from(taxCode, part => part.replace(/\d/u, digit => `(?:${digit}|${DIGIT_WORDS[Number(digit)]})`)));
-const CODE_SHAPE = spaced('[A-Z]{3}', '[A-Z]{3}', `(?:[\\dLMNP-V]{2}[A-EHLMPR-T][\\dLMNP-V]{2}|${spaced(ANY_DIGIT, ANY_DIGIT, '[A-EHLMPR-T]', ANY_DIGIT, ANY_DIGIT)})`);
+const TENS = String.raw`(?:dieci|(?:un|do|tre|quattor|quin|se)dici|dici\p{L}+|(?:ven|tren|quaran|cinquan|sessan|settan|ottan|novan)t\p{L}+)`;
+const TWO_DIGITS = `(?:${spaced(ANY_DIGIT, ANY_DIGIT)}|${spaced(TENS, `${ANY_DIGIT}?`)})`;
+const MONTH_LETTER = String.raw`(?:[A-EHLMPR-T]|acca|elle|emme|erre|esse|[bcdpt]i)(?:\s+(?:come|di)\s+\p{L}+)?`;
+const CODE_SHAPE = spaced('[A-Z]{3}', '[A-Z]{3}', `(?:[\\dLMNP-V]{2}[A-EHLMPR-T][\\dLMNP-V]{2}|${spaced(TWO_DIGITS, MONTH_LETTER, TWO_DIGITS)})`);
+const CODE_CUE = String.raw`(?:codice|cf)\b(?:(?!(?:cog)?nome|signor)[^.!?\n\d]){0,40}?`;
 const CAPITALISED = /(?<![\p{L}\p{M}\d])\p{Lu}[\p{L}\p{M}'’ʼ\p{Pd}]+(?![\p{L}\p{M}\d])/gu;
-const NOT_A_NAME = /^(?:[^aeiouy]+|(?:cog)?nome|nat[oa]|cf|codice|fiscale|data|nascita|eta|sesso|indirizzo|residen(?:te|za)|via|telefono|paziente|signora?)$/u;
+const NOT_A_NAME = /^(?:[^aeiouy]+|\p{L}(?:\p{Pd}\p{L})+|(?:cog)?nome|nat[oa]|cf|codice|fiscale|data|nascita|eta|sesso|indirizzo|residen(?:te|za)|via|telefono|paziente|signora?)$/u;
 const SAME_LINE = /^[^\S\n]+$/u;
 const LABELS_ONLY = /^[\s,:]*(?:(?:e\s+)?(?:cog)?nome[\s,:]*)*$/iu;
 
@@ -124,11 +128,12 @@ function identityPassage({ document, text }: IdentitySource, start: number, end:
 
 function nameRuns(text: string, taxCode: string) {
     const prefix = taxCode.slice(0, 6);
-    const readable = text.replace(new RegExp(`(?<![\\p{L}\\d])(?:${writtenCode(taxCode)}|${CODE_SHAPE})`, 'giu'), code => '0'.repeat(code.length));
+    const letters = `(${CODE_CUE})${spaced(prefix.slice(0, 3), prefix.slice(3))}(?![\\p{L}\\d])`;
+    const readable = text.replace(new RegExp(`(?<![\\p{L}\\d])(?:${writtenCode(taxCode)}|${CODE_SHAPE}|${letters})`, 'giu'), (code, cue = '') => cue + '0'.repeat(code.length - cue.length));
     const runs: Array<{ words: NameWord[]; continues: boolean }> = [];
     let end = 0;
     for (const { 0: word, index } of readable.matchAll(CAPITALISED)) {
-        if (word === prefix || NOT_A_NAME.test(foldPatientName(word))) continue;
+        if (word.replace(/\P{L}/gu, '').toUpperCase() === prefix || NOT_A_NAME.test(foldPatientName(word))) continue;
         const gap = readable.slice(end, index);
         const run = runs.at(-1);
         end = index + word.length;

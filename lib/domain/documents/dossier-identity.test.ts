@@ -62,6 +62,29 @@ test('il codice fiscale non produce mai un nome', () => {
     assert.deepEqual(names('visito xdemo zcase'), []);
 });
 
+test('le sei lettere del codice dettato con i numeri a parole, compitate o spezzate non sono un nome', () => {
+    const qaa = taxCode('CF_TEST_0000165'), mra = taxCode('CF_TEST_0000160');
+    for (const text of ['Codice fiscale CF_ESEMPIO_037.', 'CF_ESEMPIO_043.', 'CF_ESEMPIO_045.',
+        'QEE QAA ottanta cinque A zero uno.', 'QEE QAA ottantacinque D quarantuno.', 'QEE, QAA, ottanta, A, zero uno.', 'QEE QAA otto zero A zero uno.', 'QEE QAA ottanta A come Ancona zero uno.',
+        'QEE QAA ottanta acca zero uno.', 'QEE QAA 80 A come Ancona 01 X 000.', 'QEE QAA. Ottanta A zero uno.', 'QEE QAA ottanta. A zero uno.', 'Codice fiscale QEE\nXAU ottanta A zero uno.',
+        'Il codice fiscale è QEE QAA. Poi ottanta A zero uno.', 'Il codice comincia per QEE QAA.', 'Codice fiscale CF_ESEMPIO_035.', 'Z-E-U X-A-U ottanta A zero uno.', 'Z E U X A U ottanta A zero uno.']) {
+        assert.deepEqual(names(text, qaa), [], text);
+    }
+    assert.deepEqual(names('Paziente Qaa, codice QEE QAA ottanta A zero uno.', qaa), []);
+    for (const text of ['Xdemo Zcsxdm ottanta A zero uno.', 'Xdemo Zcs-Xdm ottanta A zero uno.', 'XDEMO Z-C-S-X-D-M ottanta A zero uno.', 'Zcase X-D-M ottanta.']) assert.deepEqual(names(text), [], text);
+    for (const text of ['XDEMO ZRW XDM ottanta A zero uno.', 'Codice ZRW XDM.']) assert.deepEqual(names(text, mra), [], text);
+});
+
+test('chi si chiama con le stesse lettere del codice resta trovabile altrove nel testo', () => {
+    const qaa = taxCode('CF_TEST_0000165');
+    for (const text of ['Paziente: Qee Qaa. Codice fiscale CF_ESEMPIO_037.', 'Codice fiscale CF_ESEMPIO_037, paziente Qee Qaa.',
+        'Codice fiscale QEE QAA ottanta A zero uno. Visito Qaa Qee, ottanta anni.', 'Visito Qee Qaa, ottanta anni.', 'Qee Qaa ha due figli.', 'Qee Qaa, tre giorni di febbre.', 'QEE QAA 01/01/1980 M',
+        'QEE QAA 46 anni', `Codice fiscale ${qaa} Cognome e nome QEE QAA`, 'Codice fiscale Cognome Nome QEE QAA', `Codice fiscale del signor Qee Qaa: ${qaa}`, 'Codice fiscale: Cognome QEE Nome QAA']) {
+        assert.deepEqual(names(text, qaa), [['Qaa', 'Qee']], text);
+    }
+    for (const text of ['Codice fiscale di Xdemo Zcase: ZCS XDM ottanta A zero uno.', 'Codice fiscale Zcase Xdemo ZCSXDM ottanta A zero uno.']) assert.deepEqual(names(text), [['Xdemo', 'Zcase']], text);
+});
+
 test('le parole con la maiuscola che continuano il nome si vedono tutte', () => {
     assert.deepEqual(names('Visito Zcase Xdemo Xunit, stabile.'), [['Xdemo Xunit', 'Zcase']]);
     assert.deepEqual(names('Visito Xdemo Xunit Zcase.'), [['Xdemo Xunit', 'Zcase']]);
