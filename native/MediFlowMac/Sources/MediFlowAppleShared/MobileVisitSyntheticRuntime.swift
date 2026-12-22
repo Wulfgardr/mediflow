@@ -68,6 +68,8 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
     }
 
     private func response() throws -> (Int, Any, String?) {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] == "1" { throw URLError(.notConnectedToInternet) }
         let path = request.url!.path
         var body = request.httpBody ?? Data()
         if let stream = request.httpBodyStream {
@@ -111,6 +113,7 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
         if path.hasSuffix("/ambulatories") { return (200, [["id": "AMB-1", "name": "Ambulatorio sintetico", "version": 1]], nil) }
         if path.hasSuffix("/revision") { return (200, ["revision": "synthetic", "sourceFingerprint": "synthetic", "fingerprint": "synthetic"], nil) }
         let patient: [String: Any] = ["id": "visit-synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
+            "allergies": Self.allergies as Any,
             "taxCode": "SYNTHETIC", "version": 1, "ambulatoryId": "AMB-1", "notes": "Solo dati inventati"]
         if path.hasSuffix("/patients") { return (200, [patient], nil) }
         if path.hasSuffix("/patients/visit-synthetic-patient") {
@@ -132,16 +135,25 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
             guard let file = Self.hostFile else { throw MobileVisitError.storage }
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONSerialization.data(withJSONObject: entries).write(to: file, options: .atomic)
+            if environment["MEDIFLOW_APPLE_UITEST_VISIT_LOST_ACK"] == "1" { throw URLError(.networkConnectionLost) }
             return (201, ["id": id, "version": 1], nil)
         }
         if path.contains("/entries/") {
             guard let entry = entries.first(where: { $0["id"] as? String == request.url!.lastPathComponent }) else { return (404, [:], nil) }
+            if environment["MEDIFLOW_APPLE_UITEST_VISIT_LOST_ACK"] == "1" {
+                guard entries.count == 1, let raw = entry["date"] as? String, let visit = HomeBaseDateCoding.parseISO8601(raw),
+                      let start = Double(environment["MEDIFLOW_APPLE_UITEST_VISIT_STARTED"] ?? ""),
+                      let end = Double(environment["MEDIFLOW_APPLE_UITEST_VISIT_ENDED"] ?? ""),
+                      visit.timeIntervalSince1970 >= start, visit.timeIntervalSince1970 <= end else { return (409, [:], nil) }
+            }
             return (200, entry, nil)
         }
         if path.hasSuffix("/entries") { return (200, entries, nil) }
         return (200, [], nil)
     }
 
+    private static let allergies = CryptoService.encryptField(
+        #"[{"substance":"Sostanza sintetica","reaction":"Orticaria","severity":"severe"}]"#, masterKey: syntheticKey)
     private static var syntheticKey: SymmetricKey { SymmetricKey(data: Data(repeating: 71, count: 32)) }
     private func loadHost() throws -> [[String: Any]] {
         guard let file = Self.hostFile, FileManager.default.fileExists(atPath: file.path) else { return [] }
