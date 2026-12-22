@@ -15,8 +15,7 @@ process.env.MEDIFLOW_DATA_DIR = data;
 const nodeRequire = createRequire(import.meta.url), cookies = { cookies: new Map<string, string>() };
 const cleanup = installNetworkPatientCookieFixture(data, cookies);
 const { dbServer, openDbServer } = nodeRequire('./db-server.ts') as typeof import('./db-server.ts'); openDbServer();
-const { createNativePatientDocumentService } = nodeRequire('./native-patient-document.ts') as typeof import('./native-patient-document.ts');
-const { POST } = nodeRequire('../app/api/auth/native/patient-document/route.ts') as typeof import('../app/api/auth/native/patient-document/route.ts');
+const { createNativePatientDocumentService } = nodeRequire('./native-patient-document.test-fixture.ts') as typeof import('./native-patient-document.test-fixture.ts');
 const master = randomBytes(32), pin = ['2', '4', '6', '8'].join('');
 function seal(value: string) {
     const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', master, iv);

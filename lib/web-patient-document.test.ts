@@ -79,6 +79,42 @@ async function staged() {
     return { bytes, view: view.body as { commandId: string; viewId: string; text: string; identity: string; quality: string; candidates: object } };
 }
 
+test('Web refuses source URLs and caller candidates and erases rejected HTTP buffers', async () => {
+    state.session = operator('source');
+    assert.equal((await call({ operation: 'stage', source: { url: 'http://127.0.0.1:43182/file.pdf' } })).status, 403);
+    const { source } = await documentSource();
+    assert.equal((await call({ operation: 'stage', source: { ...source, candidates: { firstName: 'Xdemo' } } })).status, 403);
+    source.data = 'ENC2:invalid';
+    const input = { operation: 'stage', source };
+    const captured: Uint8Array[] = [], set = Uint8Array.prototype.set;
+    Uint8Array.prototype.set = function(value, offset) { captured.push(this); return set.call(this, value, offset); };
+    try { assert.equal((await call(input)).status, 403); }
+    finally { Uint8Array.prototype.set = set; }
+    const size = Buffer.byteLength(JSON.stringify(input));
+    const assembly = captured.filter(bytes => bytes.length === size);
+    assert.ok(assembly.length > 0);
+    assert.ok(assembly.every(bytes => bytes.every(byte => byte === 0)));
+});
+
+test('Web bounds JSON and leaves all tables unchanged for unknown receipts and revocations', async () => {
+    state.session = operator('unknown');
+    const commandId = randomUUID();
+    const tables = dbServer.$client.prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all();
+    const counts = () => tables.map(({ name }) => dbServer.$client.prepare(`SELECT count(*) n FROM "${name.replaceAll('"', '""')}"`).get());
+    const before = counts();
+    for (const operation of ['receipt', 'revoke']) {
+        assert.deepEqual(await call({ operation, commandId }), { status: 200, body: { outcome: 'unknown' } });
+        assert.deepEqual(counts(), before);
+    }
+    for (const extra of [0, 1]) {
+        const response = await POST(new Request('http://127.0.0.1/api/patients/document-create', { method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-mediflow-archive-generation': generation },
+            body: JSON.stringify({ operation: 'receipt', commandId }).padEnd(30 * 1024 * 1024 + extra) }));
+        assert.equal(response.status, extra ? 413 : 200);
+        if (!extra) assert.deepEqual(await response.json(), { outcome: 'unknown' });
+    }
+});
+
 test('Web session creates a patient from a document only after review and PIN, with the sealed source attached', async () => {
     state.session = operator('happy');
     const before = effects(), { bytes, view } = await staged();
