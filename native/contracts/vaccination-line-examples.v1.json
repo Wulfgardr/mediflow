@@ -1,0 +1,148 @@
+{
+  "schema": "mediflow.vaccination-line-examples.v1",
+  "valid": [
+    {
+      "name": "solo vaccino",
+      "line": "Vaccinazione: antinfluenzale",
+      "canonical": "Vaccinazione: antinfluenzale",
+      "record": {
+        "vaccine": "antinfluenzale"
+      }
+    },
+    {
+      "name": "tutti i campi",
+      "line": "Vaccinazione: herpes zoster; dose 2; lotto AB12C; sede deltoide sinistro; richiamo dal 28/02/2027",
+      "canonical": "Vaccinazione: herpes zoster; dose 2; lotto AB12C; sede deltoide sinistro; richiamo dal 28/02/2027",
+      "record": {
+        "vaccine": "herpes zoster",
+        "dose": "2",
+        "lot": "AB12C",
+        "site": "deltoide sinistro",
+        "followUpDate": "2027-02-28"
+      }
+    },
+    {
+      "name": "riga corretta a mano con spazi, ordine diverso e maiuscole",
+      "line": "vaccinazione:   anti-COVID-19 ;  Lotto  LOT-99 ;  Dose 1 ; Richiamo dal  29/02/2028 ; Sede  deltoide destro ",
+      "canonical": "Vaccinazione: anti-COVID-19; dose 1; lotto LOT-99; sede deltoide destro; richiamo dal 29/02/2028",
+      "record": {
+        "vaccine": "anti-COVID-19",
+        "dose": "1",
+        "lot": "LOT-99",
+        "site": "deltoide destro",
+        "followUpDate": "2028-02-29"
+      }
+    },
+    {
+      "name": "vaccino e richiamo senza altri campi",
+      "line": "Vaccinazione: antipneumococcico; richiamo dal 15/11/2027",
+      "canonical": "Vaccinazione: antipneumococcico; richiamo dal 15/11/2027",
+      "record": {
+        "vaccine": "antipneumococcico",
+        "followUpDate": "2027-11-15"
+      }
+    },
+    {
+      "name": "vaccino personalizzato con trattini e parentesi",
+      "line": "Vaccinazione: anti-epatite B (adulti); dose richiamo; lotto EX2026-A",
+      "canonical": "Vaccinazione: anti-epatite B (adulti); dose richiamo; lotto EX2026-A",
+      "record": {
+        "vaccine": "anti-epatite B (adulti)",
+        "dose": "richiamo",
+        "lot": "EX2026-A"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "prefisso mancante",
+      "line": "herpes zoster; dose 1",
+      "reason": "prefix"
+    },
+    {
+      "name": "vaccino vuoto",
+      "line": "Vaccinazione:   ",
+      "reason": "empty_vaccine"
+    },
+    {
+      "name": "vaccino vuoto con altri campi",
+      "line": "Vaccinazione: ; dose 1",
+      "reason": "empty_vaccine"
+    },
+    {
+      "name": "campo ignoto",
+      "line": "Vaccinazione: herpes zoster; braccio sinistro",
+      "reason": "invalid_field"
+    },
+    {
+      "name": "campo vuoto dopo il nome",
+      "line": "Vaccinazione: antinfluenzale; lotto ",
+      "reason": "invalid_field"
+    },
+    {
+      "name": "punto e virgola finale vuoto",
+      "line": "Vaccinazione: antinfluenzale; dose 1;",
+      "reason": "invalid_field"
+    },
+    {
+      "name": "campo duplicato",
+      "line": "Vaccinazione: antinfluenzale; lotto A1; lotto B2",
+      "reason": "duplicate_field"
+    },
+    {
+      "name": "data impossibile 31 febbraio",
+      "line": "Vaccinazione: herpes zoster; richiamo dal 31/02/2027",
+      "reason": "invalid_date"
+    },
+    {
+      "name": "data impossibile 29 febbraio anno non bisestile",
+      "line": "Vaccinazione: herpes zoster; richiamo dal 29/02/2027",
+      "reason": "invalid_date"
+    },
+    {
+      "name": "data in formato non ammesso",
+      "line": "Vaccinazione: herpes zoster; richiamo dal 2027-02-28",
+      "reason": "invalid_date"
+    },
+    {
+      "name": "a capo nella riga",
+      "line": "Vaccinazione: herpes zoster\ndose 1",
+      "reason": "forbidden_char"
+    }
+  ],
+  "formatInvalid": [
+    {
+      "name": "vaccino vuoto",
+      "record": {
+        "vaccine": "   "
+      }
+    },
+    {
+      "name": "punto e virgola nel vaccino",
+      "record": {
+        "vaccine": "herpes; zoster"
+      }
+    },
+    {
+      "name": "punto e virgola nel lotto",
+      "record": {
+        "vaccine": "antinfluenzale",
+        "lot": "AB;12"
+      }
+    },
+    {
+      "name": "a capo nella sede",
+      "record": {
+        "vaccine": "antinfluenzale",
+        "site": "deltoide\nsinistro"
+      }
+    },
+    {
+      "name": "data richiamo impossibile",
+      "record": {
+        "vaccine": "herpes zoster",
+        "followUpDate": "2027-02-31"
+      }
+    }
+  ]
+}
