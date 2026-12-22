@@ -30,14 +30,7 @@ const normalized = (value: string) => comparable(value).replace(/\s+/gu, ' ').tr
 const labelledDate = /\bdata(?:\s+(?:(?:del|della|di)\s+)?(?:prescrizione|visita|prelievo|referto|esame|emissione|dimissione|documento|accettazione|refertazione))?\s*[:.]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/giu;
 
 function documentDate(text: string): string | undefined {
-    const dates = new Set([...text.matchAll(labelledDate)].map(([, raw]) => {
-        if (/^\d{4}-/u.test(raw)) return raw;
-        const [day, month, year] = raw.split(/[./-]/u);
-        return year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
-    }).filter(value => {
-        const date = new Date(value + 'T00:00:00Z');
-        return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-    }));
+    const dates = new Set([...text.matchAll(labelledDate)].flatMap(([, raw]) => [...writtenIsoDates(raw)]).filter(date => date !== null));
     return dates.size === 1 ? dates.values().next().value : undefined;
 }
 
