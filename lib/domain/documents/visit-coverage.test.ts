@@ -116,3 +116,40 @@ test('dose e stato restano associati alla sostanza e alla proposta pendente', ()
     assert.equal(scan('Il paziente nega dolore ma prende metformina')[0]?.label, 'metformina');
     assert.equal(scan('Il padre è diabetico, il paziente è iperteso')[0]?.label, 'ipertensione');
 });
+
+test('ogni variante di allergia esclude la terapia anche con dose, elenco o intestazione su riga propria', () => {
+    const labels = ['Allergie note', 'Allergie riferite', 'Allergie e intolleranze', 'Intolleranze alimentari', 'Reazioni allergiche', 'Allergie farmacologiche'];
+    const variants = labels.flatMap(label => [label + ': ', label + ':\n', label + '\n', 'S: ' + label + ': ']);
+    for (const prefix of [...variants, 'Reazione allergica a ', 'Reazione allergica all’', "Reazione allergica all'", 'Intollerante alla ']) {
+        for (const drug of ['amoxicillina', 'metformina', 'Farmaco Città']) {
+            for (const suffix of ['', ' 500 mg', ', metformina 5 mg', ' e amoxicillina']) {
+                const text = prefix + drug + suffix;
+                const found = scan(text);
+                assert.ok(found.some(m => m.kind === 'allergy' && m.label === drug), text);
+                assert.ok(found.every(m => m.kind !== 'therapy'), text);
+            }
+        }
+    }
+    assert.deepEqual(scan('Allergie note:\namoxicillina\nmetformina\nTerapia: amoxicillina 1 g').map(m => m.kind), ['allergy', 'allergy', 'therapy']);
+});
+
+test('le diagnosi italiane conservano il sintagma e restano da chiarire', () => {
+    for (const label of ['bronchite cronica', 'sindrome di Sjögren', 'neuropatia periferica', 'stenosi del canale vertebrale', 'linfoma follicolare', 'vescica neurologica', 'leucopenia', 'tetraplegia', 'paraparesi spastica', 'anemia sideropenica']) {
+        assert.deepEqual(scan('A: ' + label).map(m => [m.kind, m.label, m.reason]), [['diagnosis', label, 'uncertain']], label);
+    }
+    for (const text of ['Diagnosi e prognosi', 'Le visite sono state seguite con interesse', 'Dosi al limite', 'Organismo in salute', 'Uricemia 4 mg/dl', 'Sideremia 62', 'Ipnosi']) {
+        assert.deepEqual(scan(text), [], text);
+    }
+});
+
+test('sospetto e richiesta sono distinti e i familiari non diventano pazienti', () => {
+    assert.deepEqual(scan('Sospetta pancreatite da confermare con TC addome').map(m => [m.kind, m.label]), [['diagnosis','pancreatite'], ['service','TC addome']]);
+    assert.deepEqual(scan('Impegnativa per spirometria e radiografia torace').map(m => m.label), ['spirometria','radiografia torace']);
+    assert.deepEqual(scan('Il fratello ha asma e assume metformina, la sorella prende amoxicillina').map(m => m.kind), []);
+    assert.deepEqual(scan('Il fratello assume metformina e la sorella con amoxicillina 1 g').map(m => m.kind), []);
+    assert.equal(scan('Ci sentiamo tra cinque giorni')[0]?.kind, 'checkup');
+    assert.equal(scan('Metformina se nausea')[0]?.reason, 'uncertain');
+    assert.equal(scan('Vitamina D 800 UI')[0]?.dosage, '800 UI');
+    assert.equal(scan('Integratore di magnesio 200 mg')[0]?.kind, 'therapy');
+    assert.deepEqual(scan('Carcinoma del fegato').map(m => m.kind), ['diagnosis']);
+});

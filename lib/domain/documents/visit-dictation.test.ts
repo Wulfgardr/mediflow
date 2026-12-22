@@ -63,15 +63,35 @@ let index: ReturnType<typeof createClinicalEntryIndex> | undefined;
 function describe(m: VisitMention) {
     return (m.suspended ? 'stop' : m.kind) + ':' + m.label.toLowerCase();
 }
+function localIndex() {
+    assert.ok(aifa);
+    return index ??= createClinicalEntryIndex({ diagnoses: parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip')).entries,
+        drugs: parseAifaCsv(readFileSync(aifa, 'utf8')).drugs, prosthetics: [], scales: [], exemptions: [] });
+}
+
+const options = { skip: !aifa && 'Indicare WUL850_AIFA_CSV con il catalogo pubblico completo' };
+test('AIFA: organi e allergeni non sono terapie', options, () => {
+    const catalog = localIndex();
+    const scan = (text: string) => visitCoverage([{ text, sourceId: 'n', visitId: 'v' }], {}, catalog);
+    for (const organ of ['pancreas', 'colon', 'rene', 'prostata']) {
+        const label = 'carcinoma ' + (organ === 'prostata' ? 'della ' : 'del ') + organ;
+        assert.deepEqual(scan(label).map(m => [m.kind, m.label]), [['diagnosis', label]]);
+    }
+    for (const drug of ['ramipril', 'ibuprofene', 'aspirina', 'insulina']) {
+        for (const header of ['Allergie riferite:', 'Allergie e intolleranze:', 'Reazione allergica a']) {
+            const text = header + ' ' + drug + ' 5 mg';
+            assert.deepEqual(scan(text).map(m => [m.kind, m.label]), [['allergy', drug]], text);
+        }
+    }
+});
+
 for (const [name, notes] of [['regolazione', development], ['indipendente', heldOut], ['validazione', validation]] as const) {
-    test('dettati lunghi con AIFA, ' + name, { skip: !aifa && 'Indicare WUL850_AIFA_CSV con il catalogo pubblico completo' }, t => {
-        assert.ok(aifa);
-        index ??= createClinicalEntryIndex({ diagnoses: parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip')).entries,
-            drugs: parseAifaCsv(readFileSync(aifa, 'utf8')).drugs, prosthetics: [], scales: [], exemptions: [] });
+    test('dettati lunghi con AIFA, ' + name, options, t => {
+        const catalog = localIndex();
         const missed: string[] = [], extra: string[] = [];
         let tp = 0;
         for (const [i, [text, ...expected]] of notes.entries()) {
-            const found = visitCoverage([{ text, sourceId: 'n', visitId: 'v' }], {}, index);
+            const found = visitCoverage([{ text, sourceId: 'n', visitId: 'v' }], {}, catalog);
             for (const key of expected) {
                 const [kind, label] = key.split(':');
                 const at = found.findIndex(m => describe(m).startsWith(kind + ':') && m.label.toLowerCase().includes(label!) && (kind !== 'allergy' || m.label.toLowerCase() === label));
