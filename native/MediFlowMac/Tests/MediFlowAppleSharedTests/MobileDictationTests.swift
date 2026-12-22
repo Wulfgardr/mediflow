@@ -60,6 +60,9 @@ private final class TestSource: MobileDictationSource {
     var duringPermission: (() async throws -> Void)?
     var receive: (@MainActor (Result<Data, MobileDictationInterruption>) -> Void)?
     var remaining = Data()
+    var drainFailure: MobileDictationInterruption?
+    var queued = Data()
+    var activation: TimeInterval = 0
     var running = false
 
     func requestPermission() async -> Bool {
@@ -68,11 +71,19 @@ private final class TestSource: MobileDictationSource {
     }
     func start(_ receive: @escaping @MainActor (Result<Data, MobileDictationInterruption>) -> Void) throws {
         if let failure { throw failure }
+        if activation > 0 { Thread.sleep(forTimeInterval: activation) }
         self.receive = receive
         running = true
     }
+    func deliverPending() {
+        if !queued.isEmpty {
+            receive?(.success(queued))
+            queued.removeAll()
+        }
+    }
     func drain() {
         if !remaining.isEmpty { receive?(.success(remaining)) }
+        if let drainFailure { receive?(.failure(drainFailure)) }
     }
     func stop() { running = false }
 }
@@ -260,14 +271,14 @@ final class MobileDictationTests: XCTestCase {
         XCTAssertEqual(recorder.confirmedSeconds, 0)
         source.receive?(.success(pcm))
         XCTAssertEqual(recorder.confirmedSeconds, 2)
-        source.remaining = Data(repeating: 8, count: 30_000)
+        source.remaining = Data(repeating: 8, count: 28_000)
         recorder.stop()
-        try await Task.sleep(for: .milliseconds(260))
+        source.receive?(.success(pcm.prefix(2000)))
         XCTAssertEqual(recorder.state, .saved)
         XCTAssertEqual(recorder.confirmedSeconds, 3)
         XCTAssertFalse(source.running)
         let recording = try XCTUnwrap(recorder.recording)
-        XCTAssertEqual(try store.block(1, of: recording).pcm, pcm.prefix(2000) + source.remaining)
+        XCTAssertEqual(try store.block(1, of: recording).pcm, pcm.prefix(4000) + source.remaining)
         ticks += 86_400
         store.maintain()
         XCTAssertEqual(recorder.state, .expired)
@@ -428,7 +439,7 @@ extension MobileDictationTests {
         for i in [1, 3] { try FileManager.default.removeItem(at: file(a, i)) }
         let r = MobileDictationRecorder(store: store, source: TestSource())
         try r.recover(a)
-        XCTAssertEqual(r.state, .gaps([32_000..<64_000, 96_000..<128_000]))
+        XCTAssertEqual(r.state, .gaps([32_000..<64_000, 96_000..<128_000], .saved))
         XCTAssertEqual(r.totalSamples, 160_000)
         XCTAssertEqual(r.confirmedSeconds, 10)
     }
@@ -463,7 +474,8 @@ extension MobileDictationTests {
         let r = MobileDictationRecorder(store: store, source: TestSource())
         await r.start(stop: stop)
         r.stop()
-        try await Task.sleep(for: .milliseconds(260))
+        try await Task.sleep(for: .milliseconds(680))
+        XCTAssertEqual(r.state, .interrupted(.audioLost))
         XCTAssertTrue(try store.recordings(stop: stop).isEmpty)
         XCTAssertTrue(keys.secrets.isEmpty)
     }

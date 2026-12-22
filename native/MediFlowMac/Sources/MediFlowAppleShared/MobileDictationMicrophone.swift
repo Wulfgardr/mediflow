@@ -159,9 +159,11 @@ final class MobileDictationMicrophone: MobileDictationSource {
         }
     }
 
+    func deliverPending() { tap?.deliver() }
+
     func drain() {
         engine.stop()
-        tap?.deliver()
+        deliverPending()
     }
 
     func stop() {
