@@ -2,18 +2,16 @@ import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { pendingAgentVisitCount } from './agent-cassette-queue';
 import { readSqliteArchiveGeneration } from './archive-generation';
-import { compatibleMandate, validAgentOperations, MANDATE_MAX_DURATION_MS, type AgentMandate } from './agent-mandate-contract';
+import { addableOperations, approvedOperations, compatibleMandate, validAgentOperations, MANDATE_MAX_DURATION_MS, type AgentMandate, type AgentOperation } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
 import type { AgentPairingRequest, AgentPrincipal } from './agent-pairing-store';
-
-export type RegisteredAgentMandate = Readonly<Pick<AgentMandate, 'provider' | 'allowsClinicalEgress' | 'expiresAt' | 'revokedAt'>>;
 
 export type AgentRegistration = {
     id: string;
     name: string;
     lastRenewalAt: number | null;
     revokedAt: number | null;
-    currentMandate: RegisteredAgentMandate | null;
+    addable: AgentOperation[];
 };
 
 export class PendingAgentVisitsChanged extends Error {}
@@ -31,6 +29,8 @@ const grants = `FROM agent_unlock_grants AS grant
     JOIN agent_pairing_requests AS pairing ON pairing.id=registration.id`;
 const grantProjection = `grant.agent_ref AS agentRef, grant.mandate_ref AS mandateRef, pairing.name, pairing.operations`;
 type Grant = { agentRef: string; mandateRef: string; name: string; operations: string };
+const registered = `registration.id, registration.template_ref AS templateRef, registration.current_mandate_ref AS currentRef, pairing.operations`;
+type Registered = { id: string; templateRef: string; currentRef: string | null; operations: string };
 
 export function createAgentRegistrationStore(database: Database.Database, now = Date.now) {
     const mandates = createAgentMandateStore(database, now);
@@ -45,21 +45,38 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
         if (result.changes !== 1) throw new AgentMandateDenied();
     }
 
-    function audit(event: string, mandate: AgentMandate, agentRef: string, time: number): void {
+    function audit(event: string, mandate: AgentMandate, agentRef: string, time: number, added: AgentOperation[] = []): void {
         written(database.prepare(`INSERT INTO audit_events(event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,
-            subject_type,subject_ref,source_surface,proposer_ref,mandate_ref,model_provider,created_at)
-            VALUES (?,1,?,?,'success','user',?,'agent_operation',?,'web',?,?,?,?)`)
-            .run(randomUUID(), event, time, mandate.actorRef, agentRef, agentRef, mandate.id, mandate.provider, Math.floor(time / 1000)));
+            subject_type,subject_ref,source_surface,proposer_ref,mandate_ref,model_provider,redacted_metadata,created_at)
+            VALUES (?,1,?,?,'success','user',?,'agent_operation',?,'web',?,?,?,?,?)`)
+            .run(randomUUID(), event, time, mandate.actorRef, agentRef, agentRef, mandate.id, mandate.provider,
+                added.length ? JSON.stringify({ flags: added.map(operation => 'operation:' + operation) }) : null, Math.floor(time / 1000)));
+    }
+
+    function approved({ templateRef, currentRef, operations }: Registered) {
+        const template = mandates.read(templateRef)!;
+        const requested: unknown = JSON.parse(operations);
+        if (!validAgentOperations(requested) || !compatibleMandate(template, requested)) return null;
+        return { template, operations: approvedOperations(requested, currentRef === null ? [] : mandates.read(currentRef)!.operations) };
+    }
+
+    function issue(id: string, template: AgentMandate, operations: AgentOperation[], unlockRef: string, added?: AgentOperation[]): void {
+        const { provider, allowsClinicalEgress, publicKey, wrappedPrivateKey, actorRef, archiveGeneration } = template;
+        const mandate = mandates.create({ id: randomUUID(), durationMs: MANDATE_MAX_DURATION_MS, operations,
+            provider, allowsClinicalEgress, publicKey, wrappedPrivateKey }, actorRef, archiveGeneration);
+        written(database.prepare('INSERT INTO agent_unlock_grants(mandate_ref,agent_ref,unlock_ref) VALUES (?,?,?)').run(mandate.id, id, unlockRef));
+        written(database.prepare('UPDATE agent_registrations SET current_mandate_ref=? WHERE id=?').run(mandate.id, id));
+        audit('agent.mandate.renewed', mandate, id, mandate.createdAt, added);
     }
 
     function activePrincipal(grant: Grant): AgentPrincipal | null {
-        const operations: unknown = JSON.parse(grant.operations);
-        if (!validAgentOperations(operations)) return null;
-        const mandate = mandates.admit(grant.mandateRef, operations[0]);
-        if (!compatibleMandate(mandate, operations) || !actorUnlocked(mandate.actorRef)) return null;
-        return { agentRef: grant.agentRef, mandateRef: mandate.id, actorRef: mandate.actorRef, name: grant.name, operations,
-            expiresAt: mandate.expiresAt, modelProvider: mandate.provider, allowsClinicalEgress: mandate.allowsClinicalEgress,
-            publicKey: mandate.publicKey, archiveGeneration: mandate.archiveGeneration };
+        const requested: unknown = JSON.parse(grant.operations);
+        if (!validAgentOperations(requested)) return null;
+        const mandate = mandates.admit(grant.mandateRef, requested[0]);
+        if (!compatibleMandate(mandate, requested) || !actorUnlocked(mandate.actorRef)) return null;
+        return { agentRef: grant.agentRef, mandateRef: mandate.id, actorRef: mandate.actorRef, name: grant.name,
+            operations: approvedOperations(requested, mandate.operations), expiresAt: mandate.expiresAt, modelProvider: mandate.provider,
+            allowsClinicalEgress: mandate.allowsClinicalEgress, publicKey: mandate.publicKey, archiveGeneration: mandate.archiveGeneration };
     }
 
     return {
@@ -85,15 +102,15 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
                 .get(actorRef, archiveGeneration));
         },
         list(actorRef: string): AgentRegistration[] {
-            const rows = database.prepare(`SELECT registration.id,pairing.name,registration.revoked_at AS revokedAt,current.created_at AS lastRenewalAt,
-                registration.current_mandate_ref AS currentRef
+            const rows = database.prepare<[string, string], Registered & Omit<AgentRegistration, 'addable'>>(`SELECT ${registered}, pairing.name,
+                registration.revoked_at AS revokedAt, current.created_at AS lastRenewalAt
                 ${registrations} LEFT JOIN agent_mandates AS current ON current.id=registration.current_mandate_ref
                 WHERE template.actor_ref=? AND template.archive_generation=? ORDER BY pairing.name, registration.id`)
-                .all(actorRef, generation()) as Array<Omit<AgentRegistration, 'currentMandate'> & { currentRef: string | null }>;
-            return rows.map(({ currentRef, ...row }) => {
-                const current = currentRef === null ? null : mandates.read(currentRef);
-                return { ...row, currentMandate: current && { provider: current.provider, allowsClinicalEgress: current.allowsClinicalEgress,
-                    expiresAt: current.expiresAt, revokedAt: current.revokedAt } };
+                .all(actorRef, generation());
+            return rows.map(row => {
+                const agent = row.revokedAt === null ? approved(row) : null;
+                return { id: row.id, name: row.name, lastRenewalAt: row.lastRenewalAt, revokedAt: row.revokedAt,
+                    addable: agent ? addableOperations(agent.operations) : [] };
             });
         },
         revoke(id: string, actorRef: string, expectedGeneration: string, expectedPendingVisits?: number): void {
@@ -116,22 +133,27 @@ export function createAgentRegistrationStore(database: Database.Database, now = 
         renew(actorRef: string, expectedGeneration: string, unlockRef: string): void {
             database.transaction(() => {
                 if (generation() !== expectedGeneration || !actorUnlocked(actorRef)) throw new AgentMandateDenied();
-                const rows = database.prepare(`SELECT registration.id, registration.template_ref AS templateRef, pairing.operations
+                const rows = database.prepare<[string, string, string], Registered>(`SELECT ${registered}
                     ${registrations} WHERE template.actor_ref=? AND template.archive_generation=? AND registration.revoked_at IS NULL
                     AND NOT EXISTS (SELECT 1 FROM agent_unlock_grants WHERE agent_ref=registration.id AND unlock_ref=?)`)
-                    .all(actorRef, expectedGeneration, unlockRef) as { id: string; templateRef: string; operations: string }[];
+                    .all(actorRef, expectedGeneration, unlockRef);
                 for (const row of rows) {
-                    const template = mandates.read(row.templateRef)!;
-                    const operations: unknown = JSON.parse(row.operations);
-                    if (!validAgentOperations(operations) || !compatibleMandate(template, operations)) continue;
-                    const { provider, allowsClinicalEgress, publicKey, wrappedPrivateKey } = template;
-                    const mandate = mandates.create({ id: randomUUID(), durationMs: MANDATE_MAX_DURATION_MS, operations,
-                        provider, allowsClinicalEgress, publicKey, wrappedPrivateKey }, actorRef, expectedGeneration);
-                    written(database.prepare('INSERT INTO agent_unlock_grants(mandate_ref,agent_ref,unlock_ref) VALUES (?,?,?)')
-                        .run(mandate.id, row.id, unlockRef));
-                    written(database.prepare('UPDATE agent_registrations SET current_mandate_ref=? WHERE id=?').run(mandate.id, row.id));
-                    audit('agent.mandate.renewed', mandate, row.id, mandate.createdAt);
+                    const agent = approved(row);
+                    if (agent) issue(row.id, agent.template, agent.operations, unlockRef);
                 }
+            }).immediate();
+        },
+        extend(id: string, actorRef: string, expectedGeneration: string, unlockRef: string, added: AgentOperation[]): void {
+            database.transaction(() => {
+                const row = database.prepare<[string, string, string], Registered>(`SELECT ${registered} ${registrations}
+                    WHERE registration.id=? AND template.actor_ref=? AND template.archive_generation=? AND registration.revoked_at IS NULL`)
+                    .get(id, actorRef, expectedGeneration);
+                const agent = row && approved(row);
+                if (!agent || generation() !== expectedGeneration || !actorUnlocked(actorRef)) throw new AgentMandateDenied();
+                const operations = approvedOperations(agent.operations, added);
+                if (!added.every(operation => operations.includes(operation))) throw new AgentMandateDenied();
+                const missing = operations.slice(agent.operations.length);
+                if (missing.length) issue(id, agent.template, operations, unlockRef, missing);
             }).immediate();
         },
         retrieve(token: string) {

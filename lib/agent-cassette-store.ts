@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { validAgentOperations, type AgentPrincipal } from './agent-pairing-store';
-import type { AgentOperation } from './agent-mandate-contract';
+import { approvedOperations, type AgentOperation } from './agent-mandate-contract';
 import { createAgentMandateStore } from './agent-mandate-store';
 import { createAgentRegistrationStore } from './agent-registration-store';
 import { AGENT_ITEM_OPERATION, cassetteItems, validAgentCassetteItem, type AgentCassette } from './agent-cassette-contract';
@@ -51,11 +51,11 @@ export function agentCassetteReviewStatus(database: Database.Database, cassette:
     const client = legacy ?? createAgentRegistrationStore(database).registrationForCassette(cassette.agentRef, cassette.mandateRef);
     if (!client || (legacy && legacy.expiresAt <= cassette.modifiedAt)) return { reviewBlock: 'deposit_unverified' };
     if (client.revokedAt !== null && closed.at > client.revokedAt) return { reviewBlock: 'deposit_unverified' };
-    const operations: unknown = JSON.parse(client.operations);
+    const requested: unknown = JSON.parse(client.operations);
+    if (!validAgentOperations(requested)) return { reviewBlock: 'deposit_unverified' };
+    const operations = legacy ? requested : approvedOperations(requested, mandate.operations);
     const required = ['visita.apri', 'visita.chiudi', ...cassetteItems(cassette).map(item => AGENT_ITEM_OPERATION[item.kind])] as const;
-    if (!validAgentOperations(operations) || !required.every(operation => operations.includes(operation) && mandate.operations.includes(operation))) {
-        return { reviewBlock: 'deposit_unverified' };
-    }
+    if (!required.every(operation => operations.includes(operation) && mandate.operations.includes(operation))) return { reviewBlock: 'deposit_unverified' };
     const desktop = database.prepare(`SELECT 1 FROM audit_events AS event, json_each(event.redacted_metadata,'$.flags') AS flag
         WHERE event.event_type='agent.operation.attempted' AND event.subject_type='agent_operation' AND event.subject_ref=?
         AND event.actor_ref=? AND event.proposer_ref=? AND event.mandate_ref=? AND event.outcome='success' AND event.source_surface='agent'
