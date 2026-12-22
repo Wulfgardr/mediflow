@@ -44,7 +44,7 @@
       "Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’host, contesto corrente, consenso, accesso dedicato e catalogo del tentativo."
     ],
     "added": [
-      "Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’home-base, contesto corrente, consenso, accesso dedicato e catalogo del tentativo."
+      "Questa modifica riguarda solo l’interruttore condiviso della funzione nell’app iPhone e iPad; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli ChatGPT nell’app e confermi il testo redatto prima dell’invio."
     ]
   },
   {

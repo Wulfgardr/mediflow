@@ -39,7 +39,7 @@ const SETTING_PLACES = [
     { href: '/settings/agenti#mandato-nuovo', title: 'Codex in ChatGPT e Claude Desktop', description: 'Abbina l’app. Per ogni richiesta, scegli la scheda e controlla l’anteprima in MediFlow.' },
     { href: '/settings/agenti#codex-ambulatorio', title: 'Agente per le visite', description: 'Collega il kit Ambulatorio o un altro agente. Rivedi le proposte in «Da decidere».' },
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Controlla il collegamento a Ollama e scegli un modello locale.' },
-    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Preferenze dei modelli per ChatGPT e verifiche locali.' },
+    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Scegli il modello di ogni funzione e come leggere i documenti.' },
     { href: '/settings/ai/chatgpt', title: 'Account ChatGPT', description: 'Verifica l’accesso e prova OpenAI con dati dimostrativi. Ogni invio richiede un consenso separato.' },
     { href: '/settings/ai/provider-esterni', title: 'Prove con OpenAI e Anthropic', description: 'Usa un documento di prova, senza dati dei pazienti.' },
 ] as const;
@@ -214,6 +214,7 @@ function IntelligenceSettings() {
 
             <section className={lume.island} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
                 <h2 id="intelligence-table-title" className={lume.islandTitle}>Funzioni</h2>
+                <p className={styles.note}>Gli interruttori regolano Quadro paziente, Sintesi dei documenti e Importazione assistita nell’app iPhone e iPad (modello sul Mac e ChatGPT); la scheda Web non offre queste funzioni. Spegnere un interruttore ferma entrambi i percorsi dell’app.</p>
                 <WhoDoesWhatTable rows={overview.rows} control={control} />
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
                 {view.saved ? <p role="status">Impostazioni salvate.</p> : null}
