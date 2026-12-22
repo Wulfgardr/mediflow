@@ -183,6 +183,7 @@ export const RELATIVE_FORMS: Readonly<Record<DossierStepEntryRelative, RegExp>> 
 };
 
 export const ANY_RELATIVE = new RegExp(Object.values(RELATIVE_FORMS).map((form) => form.source).join('|'), 'u');
+const relativeTaking = new RegExp(String.raw`(?:${ANY_RELATIVE.source})\s+(?:assume|prende|usa|continua)\b`, 'iu');
 export const therapyInformant = new RegExp(String.raw`(?:${ANY_RELATIVE.source})\s+(?:riferisce|dice|racconta|segnala)\b`, 'iu');
 const patientReport = new RegExp(String.raw`${therapyInformant.source}\s+che\s+(?=(?:il paziente|la paziente|assume|prende|usa|continua|sta prendendo|ha iniziato|ha sospeso)\b)`, 'iu');
 
@@ -191,7 +192,7 @@ export function headingQualifiers(label: string, kind?: string): ClinicalContext
     const subject = kind === 'therapy' ? label.replace(patientReport, '') : label;
     return {
         negated: firstCue(passage, negation) >= 0,
-        family: ((kind === 'therapy' || kind === 'diagnosis') && ANY_RELATIVE.test(subject.toLowerCase()))
+        family: (kind === 'therapy' && relativeTaking.test(subject))
             || firstCue(subject === label ? passage : cueTokens(subject).map(token => token.text), family) >= 0,
         suspended: firstCue(passage, suspension) >= 0 || (kind === 'therapy' && /\b(?:smess[oa]|interrott[oa])\b/iu.test(label)) || (kind === 'exemption' && firstCue(passage, exemptionRevocation) >= 0),
     };
