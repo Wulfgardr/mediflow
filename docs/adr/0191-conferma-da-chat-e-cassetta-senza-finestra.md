@@ -492,10 +492,19 @@ d'audit restano invariati. Il campo `outcome` accompagna `status`:
 | `da_verificare` | MediFlow non riconosce la visita per chi la chiede. |
 
 I primi quattro stati portano `registrate`, `corrette`, `scartate` e
-`restano`. `registrate`, `scartate` e `restano` coprono tutte le voci.
-`corrette` conta quelle, fra le registrate, che il medico ha modificato:
-il valore valido è quello in scheda, non quello proposto dalla chat.
-L'esito descrive la decisione e non le modifiche fatte dopo in scheda.
+`restano`. `registrate` conta le voci tenute che hanno scritto qualcosa in
+scheda. Una voce tenuta ma già in scheda, o identica a un'altra della stessa
+visita, è decisa ma non conta fra le registrate: la somma può quindi essere
+minore delle voci depositate. `corrette` conta le voci che il medico ha
+modificato prima di tenerle: il valore valido è quello in scheda, non quello
+proposto dalla chat. L'esito descrive la decisione e non le modifiche fatte
+dopo in scheda.
+
+Nella stessa visita due diagnosi con lo stesso codice entrano entrambe in
+scheda se descrizione o data differiscono. Per una diagnosi già in scheda
+resta la regola dell'[ADR 0202](0202-da-decidere-e-decisione-voce-per-voce.md):
+stesso codice e sistema significano «Già in scheda». Due dosi diverse dello
+stesso farmaco nella stessa visita fermano l'applicazione senza scrivere nulla.
 
 Una correzione aperta non può più chiudersi se l'originale ha voci registrate
 o è stato scartato per intero. Se il medico ne ha scartato singole voci, anche
@@ -511,11 +520,26 @@ passa a `sostituita` e la correzione arriva in «Da decidere».
   deposito non conta, perché cambia a ogni sblocco. Visita inesistente, di un
   altro agente, di un altro medico o di un'altra generazione ricevono la
   stessa risposta.
+- **Quali decisioni contano.** Solo quelle che l'audit lega al mandato del
+  deposito, valido per una sola generazione dell'archivio. Dopo il
+  ripristino di una copia le decisioni precedenti restano nell'audit, ma non
+  descrivono un nuovo deposito con gli stessi identificativi. «Da decidere»
+  segue la stessa regola.
+- **Identificativi.** Deposito, lettura e decisioni accettano lo stesso
+  formato: 32 cifre esadecimali in cinque gruppi, senza vincoli sulla
+  versione dell'UUID.
+- **Limite noto.** Un riferimento altrui e uno inesistente ricevono lo stesso
+  corpo, ma i tempi di risposta differiscono di circa 0,27 ms.
 - **Che cosa riceve.** Stato, conteggi e identificativi che l'agente possiede
   già. Mai paziente, tipo delle voci, motivi o dati clinici.
 - **Riquadro.** Si apre solo per una visita `in_attesa` e con il mandato del
-  deposito. Una visita già decisa, anche in parte, non occupa il posto e lo
-  libera se la decisione arriva dal Web mentre la richiesta è pendente.
+  deposito ancora valido. La richiesta si ritira e libera il posto se la
+  visita risulta decisa, anche in parte, se il mandato è revocato o scaduto o
+  se l'agente è scollegato. Il controllo avviene quando un agente legge un
+  esito o chiede una conferma e quando una pagina Web sbloccata cerca nuove
+  richieste, cioè ogni 5 o 15 secondi se è visibile. La richiesta scade
+  comunque dopo un minuto. Prima del controllo il riquadro può restare aperto
+  anche se la visita è già decisa: la sua conferma viene rifiutata.
 - **Client già installati.** `status` conserva i quattro valori. `applied`
   vale solo se ogni voce è stata tenuta senza correzioni, `not_applied` solo
   se la visita è scartata. Gli altri casi rispondono `waiting` o
