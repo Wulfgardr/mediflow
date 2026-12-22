@@ -67,7 +67,8 @@ test('le sei lettere del codice dettato con i numeri a parole, compitate o spezz
     for (const text of ['Codice fiscale REA LEO ottanta A zero uno F due zero cinque M.', 'Rea Leo Ottanta A Zero Uno F Due Zero Cinque M.', 'rea leo ottanta a zero uno f due zero cinque m.',
         'REA LEO ottanta cinque A zero uno.', 'REA LEO ottantacinque D quarantuno.', 'REA, LEO, ottanta, A, zero uno.', 'REA LEO otto zero A zero uno.', 'REA LEO ottanta A come Ancona zero uno.',
         'REA LEO ottanta acca zero uno.', 'REA LEO 80 A come Ancona 01 F 205.', 'REA LEO. Ottanta A zero uno.', 'REA LEO ottanta. A zero uno.', 'Codice fiscale REA\nLEO ottanta A zero uno.',
-        'Il codice fiscale è REA LEO. Poi ottanta A zero uno.', 'Il codice comincia per REA LEO.', 'Codice fiscale REA LEO 80 A 1 F 205 M.', 'R-E-A L-E-O ottanta A zero uno.', 'R E A L E O ottanta A zero uno.']) {
+        'Il codice fiscale è REA LEO. Poi ottanta A zero uno.', 'Il codice comincia per REA LEO.', 'Codice fiscale REA LEO 80 A 1 F 205 M.', 'R-E-A L-E-O ottanta A zero uno.', 'R E A L E O ottanta A zero uno.',
+        'REA LEO diciassette A zero uno.', 'REA LEO ottanta A diciotto.', 'REA LEO ottanta A diciannove.']) {
         assert.deepEqual(names(text, leo), [], text);
     }
     assert.deepEqual(names('Paziente Leo, codice REA LEO ottanta A zero uno.', leo), []);
