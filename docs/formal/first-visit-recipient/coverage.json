@@ -4,7 +4,7 @@
     "docs/formal/first-visit-recipient/MC.cfg": "481615cf8ecc27e2df050098c4c0a569b8aa669ada8a6db71a9639faee97b4f9",
     "lib/agent-incoming.test.ts": "56dcbe20a890c8e22a1e663723ed60748cacb1b947086108909b481a359c92c5",
     "lib/agent-incoming.ts": "423e839151e93f75d2c473379dc16f74c9b2451fdd196ee8b08f854277c3e1f9",
-    "lib/agent-visit-application.ts": "e2b7d5a0e190a96307113e815804b723da53046d368e536a1c49c38348bc7c8e",
+    "lib/agent-visit-application.ts": "9fa940c5706710c057bda67abc014447b46fdbedde7df1b7c11e5124fd534fdf",
     "lib/agent-visit-confirmation-browser.ts": "ee4ded5fd5feab3a3fd97f8aacc6c755f74ae26670bd53aa5b9001c9d7bda723",
     "lib/agent-visit-confirmation-proof.ts": "9aaea977a0939f4eee1c4ff32e5291f1c9e0a10ad6dcce04232ffeb32ccbf1ca",
     "lib/agent-visit-confirmation.ts": "f7db70791a212a4b6a874cd855bef20ab664903eb18a37b56b3ac234c08e3edd",
@@ -14,5 +14,5 @@
     "lib/entry-write-operation.ts": "e3ddbcec4fb13a8db6f136f968943ebb4e160660c5c1c34dbfcf3d93d12b7148",
     "lib/security/archive-session-generation.ts": "a2f58006964de24ec6452f383132ff9b7faf58f8b173c38e55fb48e65e187248"
   },
-  "filesSha256": "d0b364a4a20464e3e9d48f5356f07439e319cb7a605a8a5e1827bc7579811017"
+  "filesSha256": "464b6936114aecad70778e51adcdf6f5c26e999128893dc4bd252994b7bef55b"
 }
