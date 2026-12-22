@@ -87,6 +87,44 @@ normale riuscito. L’audit lega registrazione, medico, mandato e fornitore
 al rinnovo. Le regole di applicazione della cassetta descritte qui sotto
 valgono anche per questi mandati.
 
+### Permessi aggiunti dopo il collegamento
+
+Un agente registrato conserva la richiesta approvata all’abbinamento. Quando
+il prodotto introduce un permesso per le visite, il medico lo autorizza in
+Impostazioni, Agenti, con il PIN e un solo gesto. La pagina elenca i permessi
+mancanti. Agente, registrazione e credenziale di rinnovo restano gli stessi.
+Sblocco e rinnovo non aggiungono permessi e l’agente non può chiederli.
+
+Il gesto emette un mandato di 24 ore che sostituisce quello in uso, con
+fornitore, autorizzazione all’uscita dei dati e chiavi dell’abbinamento.
+Il perimetro dell’agente è la richiesta originaria più i permessi di
+`ADDED_OPERATIONS` già presenti nel mandato corrente. Rinnovo e lettura del
+mandato usano la stessa regola. La revisione di una visita la applica al
+mandato del suo deposito, quindi il gesto non estende i depositi precedenti.
+
+La rotta delle registrazioni ammette solo la sessione Web amministrativa,
+verifica il PIN e rilegge sessione e generazione dell’archivio prima di
+scrivere. L’audit registra `agent.mandate.renewed` con i permessi aggiunti in
+`redacted_metadata`. Nei rinnovi ordinari il campo resta vuoto. Lo schema
+dell’archivio non cambia.
+
+Limiti:
+
+- Una chat desktop abbinata mantiene i permessi del proprio canale. Un agente
+  per le visite non può ricevere il permesso di una chat.
+- Un client approvato senza «Rinnova allo sblocco» non ha una registrazione da
+  ampliare e richiede un nuovo abbinamento.
+- La pagina propone anche un permesso che l’agente non aveva chiesto al
+  collegamento. Per togliere un permesso aggiunto occorre revocare l’agente.
+- Un deposito in corso durante il gesto si interrompe, come a ogni nuova
+  emissione. La visita già aperta resta legata al mandato precedente.
+- Una visita già depositata si applica da «Da decidere». La chat ne legge
+  l’esito, ma non può più aprirne il riquadro di conferma.
+- Tornando a una versione precedente dell’app, l’agente lavora con i permessi
+  dell’abbinamento. Le visite che contengono un permesso aggiunto non si
+  possono applicare finché non si aggiorna di nuovo. Se nel frattempo c’è stato
+  uno sblocco, il gesto va ripetuto.
+
 ## Deposito e identità
 
 Ogni visita ha una cassetta separata con identità durevole e revisione.

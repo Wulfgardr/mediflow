@@ -32,6 +32,10 @@ Conservare `agentRef` dalla ricevuta. Dopo lo sblocco con PIN o passphrase, o do
 in Agenti o la scadenza del mandato interrompono l’accesso. «Esci», il blocco per inattività, la
 chiusura del browser e il riavvio del server non lo interrompono.
 
+Se MediFlow introduce un permesso dopo il collegamento, la pagina Agenti lo
+mostra accanto all’agente. Il medico lo autorizza con il PIN, senza ripetere
+l’abbinamento, e vale dalla visita successiva.
+
 ```sh
 npm run agent:visita -- ritira --agente UUID-AGENTE
 ```
