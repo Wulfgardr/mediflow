@@ -630,6 +630,20 @@ test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta'
     assert.deepEqual(read(), { ...expected, status: 'suspended', version: 2 });
 });
 
+for (const dosage of ['1 cp/die', 'non indicata nel documento']) test('Server, terapia: dose diversa nel nome, ' + dosage, async () => {
+    const plan = (await visit()).whole();
+    const proposal = plan.items.find(item => item.kind === 'therapy')!;
+    const id = randomUUID();
+    database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)')
+        .run(id, fixture.patientId, 'Ramipril 5 mg', '1 cp/die', 'active', 1700000000);
+    const item = { ...proposal, values: { ...proposal.values, drugName: 'Ramipril 10 mg', dosage } };
+    const before = snapshot();
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, applicationId: randomUUID(), items: [item],
+        deferredItemIds: plan.items.filter(other => other.id !== item.id).map(other => other.id) }));
+    for (const therapyTarget of [undefined, { therapyId: id, expectedVersion: 1 }]) assert.throws(() => decideAgentVisitItem(request, fixture.session, {
+        visitId: plan.visitId, cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep', item: { ...item, therapyTarget } }));
+    assert.deepEqual(snapshot(), before);
+});
 import { therapyCases } from './test-fixtures/visit-therapy-cases';
 for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test('Server, terapia: ' + label, async () => {
     const plan = (await visit()).whole();
