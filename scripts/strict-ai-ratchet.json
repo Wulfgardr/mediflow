@@ -3945,8 +3945,7 @@
     "type-assertion": 6
   },
   "lib/network-ambulatory-destructive-boundary.test.ts": {
-    "no-unchecked-indexed-access": 1,
-    "type-assertion": 11
+    "type-assertion": 6
   },
   "lib/network-ambulatory-write.test.ts": {
     "type-assertion": 3
@@ -4818,9 +4817,6 @@
   "lib/security/agent-unlock-session.ts": {
     "type-assertion": 1
   },
-  "lib/security/ambulatory-destructive-capacity.test.ts": {
-    "type-assertion": 2
-  },
   "lib/security/ambulatory-destructive-owner.test.ts": {
     "no-unchecked-indexed-access": 2
   },
@@ -4828,12 +4824,9 @@
     "no-unchecked-indexed-access": 2,
     "type-assertion": 5
   },
-  "lib/security/ambulatory-destructive-service.ts": {
-    "type-assertion": 6
-  },
   "lib/security/ambulatory-destructive.test.ts": {
-    "no-unchecked-indexed-access": 8,
-    "type-assertion": 23
+    "no-unchecked-indexed-access": 7,
+    "type-assertion": 6
   },
   "lib/security/application-lock-server.test.ts": {
     "no-misused-promises": 1,
@@ -5869,7 +5862,7 @@
     "no-unchecked-indexed-access": 4
   },
   "lib/web-ambulatory-destructive-boundary.test.ts": {
-    "type-assertion": 24
+    "type-assertion": 23
   },
   "lib/web-ambulatory-destructive-client.ts": {
     "exact-optional-property-types": 1,
@@ -6416,7 +6409,7 @@
   },
   "scripts/fixtures/ambulatory-destructive-process.ts": {
     "no-unchecked-indexed-access": 1,
-    "type-assertion": 7
+    "type-assertion": 6
   },
   "scripts/fixtures/device-pairing-runtime.mjs": {
     "catch-discards-error": 2,

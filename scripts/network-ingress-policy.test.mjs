@@ -74,3 +74,18 @@ test('device administration documents the two Web session transports and the arc
         assert.ok(operation.responses[401] && operation.responses[403]);
     }
 });
+
+test('retired commands have no local handler or network admission and native authentication still accepts POST', () => {
+    for (const suffix of [
+        ...['checkup-booking', 'therapy-status', 'patient-document', 'chat-access-confirmation'].map(name => 'native/' + name),
+        ...['begin', 'preview', 'execute', 'receipt', 'close', 'retire'].map(name => 'ambulatory-commands/' + name),
+    ]) {
+        const route = '/api/auth/' + suffix;
+        assert.equal(fs.existsSync('app' + route + '/route.ts'), false, route);
+        for (const method of ['GET', 'POST']) assert.equal(allowsNetworkIngress(method, route), false, route);
+    }
+    for (const action of ['login', 'logout']) {
+        assert.equal(allowsNetworkIngress('POST', '/api/auth/native/' + action), true);
+        assert.equal(allowsNetworkIngress('GET', '/api/auth/native/' + action), false);
+    }
+});
