@@ -565,17 +565,6 @@
       "classification": "legacy-node-http"
     },
     {
-      "file": "app/api/system/migrate/route.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "legacy-node-http"
-    },
-    {
       "file": "app/api/system/purge-patient/route.ts",
       "target": "lib/db-server.ts",
       "capability": "server:lib/db-server.ts",

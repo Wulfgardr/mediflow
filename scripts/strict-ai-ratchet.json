@@ -234,9 +234,6 @@
   "app/api/system/migrate-m2m/route.ts": {
     "exact-optional-property-types": 1
   },
-  "app/api/system/migrate/route.ts": {
-    "no-unchecked-indexed-access": 1
-  },
   "app/api/system/purge-patient/route.ts": {
     "exact-optional-property-types": 1,
     "type-assertion": 1
