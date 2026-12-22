@@ -192,7 +192,6 @@
         "POST system/intelligent-host/checkup-active-role",
         "DELETE system/intelligent-host/checkup-active-role",
         "POST system/recovery-backup",
-        "POST system/redaction",
         "PUT system/retention",
         "POST system/retention",
         "PUT system/territorial-packs"

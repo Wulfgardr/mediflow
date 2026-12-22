@@ -45,6 +45,7 @@ test('comando terapia Web e storico nativo, backup e importazione portabile cons
         const login = await call('/api/auth/native/login', { username: process.env.E2E_USERNAME || 'admin', password: pin }, peer);
         const native = { ...peer, 'x-mediflow-archive-generation': login.archiveGeneration };
         const retired = [
+            '/api/system/redaction',
             ...['checkup-booking', 'therapy-status', 'patient-document', 'chat-access-confirmation'].map(name => '/api/auth/native/' + name),
             ...['begin', 'preview', 'execute', 'receipt', 'close', 'retire'].map(name => '/api/auth/ambulatory-commands/' + name),
         ];

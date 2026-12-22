@@ -64,7 +64,6 @@
   "system/network-overview": "stato del sistema e della rete",
   "system/purge-patient": "cestino amministrativo: per mestiere elenca e legge le schede nel cestino",
   "system/recovery-backup": "backup e ripristino: per mestiere vedono tutto l'archivio",
-  "system/redaction": "conservazione e oscuramento: per mestiere vedono tutto l'archivio",
   "system/restore-patient": "cestino amministrativo: per mestiere elenca e legge le schede nel cestino",
   "system/retention": "conservazione e oscuramento: per mestiere vedono tutto l'archivio",
   "system/revision": "stato del sistema e della rete",
