@@ -18,7 +18,7 @@ La visita resta in coda fino all’ultima decisione. Le voci rinviate restano ne
 
 Il codice suggerito resta distinto da quello scritto nel documento. Per presentarlo come chiaro occorrono identità univoca, soggetto paziente, citazione verificata senza dubbi e corrispondenza con il catalogo OMS della stessa versione. Una scelta ambigua resta al medico, che può registrare la sola descrizione.
 
-Per la terapia in corso si conservano la fonte e il giorno del racconto. L’inizio resta vuoto se ignoto. Una prescrizione o un consiglio non attestano l’assunzione. Una sospensione esplicita aggiorna solo una terapia compatibile, verificata di nuovo per identificativo e versione al momento della scrittura. Il medico può scegliere «Da verificare» quando conosce il farmaco ma non lo stato.
+Per la terapia in corso si conservano la fonte e il giorno del racconto. L’inizio resta vuoto se ignoto. Una prescrizione o un consiglio non attestano l’assunzione. Se la terapia è già in scheda e la nota non aggiunge nulla, la voce si chiude senza scrivere. Una dose diversa, una ripresa o una sospensione restano fuori dal gruppo: il medico conferma la singola voce, che aggiorna solo una terapia compatibile, verificata di nuovo per identificativo e versione al momento della scrittura. La sospensione non cambia la dose e l’aggiornamento non cambia la data di inizio. Se le terapie compatibili sono più di una, o se la dose riferita contraddice quella scritta nel nome del farmaco, la modifica si fa in scheda. Il medico può scegliere «Da verificare» quando conosce il farmaco ma non lo stato.
 
 ## Conseguenze
 
