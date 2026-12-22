@@ -668,33 +668,7 @@ function retiredPdfRuntimeFailure(standaloneDir) {
 
   const distDirectoryName = path.basename(path.dirname(standaloneDir));
   const routeDirectory = path.join(standaloneDir, distDirectoryName, PDF_ROUTE_DIRECTORY);
-  const routePath = path.join(routeDirectory, 'route.js');
-  const tracePath = path.join(routeDirectory, 'route.js.nft.json');
-  let routeSource;
-  let traceSource;
-  try {
-    if (!fs.lstatSync(routePath).isFile() || !fs.lstatSync(tracePath).isFile()) {
-      return 'Standalone runtime retired PDF route or trace is not a regular file.';
-    }
-    routeSource = fs.readFileSync(routePath, 'utf8');
-    traceSource = fs.readFileSync(tracePath, 'utf8');
-  } catch {
-    return 'Standalone runtime does not contain the retired PDF route and trace.';
-  }
-
-  let trace;
-  try {
-    trace = JSON.parse(traceSource);
-  } catch {
-    return 'Standalone runtime retired PDF route trace is invalid JSON.';
-  }
-  if (trace?.version !== 1 || !Array.isArray(trace.files)
-      || trace.files.some((entry) => typeof entry !== 'string')) {
-    return 'Standalone runtime retired PDF route trace has an invalid shape.';
-  }
-  if (PDF_RUNTIME_REFERENCE.test(routeSource) || trace.files.some((entry) => PDF_RUNTIME_REFERENCE.test(entry))) {
-    return 'Standalone runtime retired PDF route still references executable PDF inspector code.';
-  }
+  if (fs.existsSync(routeDirectory)) return 'Standalone runtime contains the retired PDF route or trace.';
   return null;
 }
 
@@ -1058,9 +1032,7 @@ function runPdfRetirementSelfTest() {
 
   function reset() {
     fs.rmSync(root, { recursive: true, force: true });
-    fs.mkdirSync(routeDirectory, { recursive: true });
-    fs.writeFileSync(path.join(routeDirectory, 'route.js'), 'export {};\n');
-    fs.writeFileSync(path.join(routeDirectory, 'route.js.nft.json'), '{"version":1,"files":["./route_client-reference-manifest.js"]}\n');
+    fs.mkdirSync(standaloneDir, { recursive: true });
   }
 
   function expectFailure(label, mutate) {
@@ -1108,17 +1080,12 @@ function runPdfRetirementSelfTest() {
       fs.mkdirSync(path.dirname(router), { recursive: true });
       fs.writeFileSync(router, 'export {};\n');
     });
-    expectFailure('missing retired route trace', () => fs.rmSync(path.join(routeDirectory, 'route.js.nft.json')));
-    expectFailure('invalid retired route trace', () => fs.writeFileSync(path.join(routeDirectory, 'route.js.nft.json'), '{'));
-    expectFailure('invalid retired route trace shape', () => fs.writeFileSync(path.join(routeDirectory, 'route.js.nft.json'), '{"version":2,"files":[]}'));
-    expectFailure('PDF inspector trace reference', () => fs.writeFileSync(
-      path.join(routeDirectory, 'route.js.nft.json'),
-      '{"version":1,"files":["../../node_modules/@firecrawl/pdf-inspector/index.js"]}',
-    ));
-    expectFailure('PDF worker compiled reference', () => fs.appendFileSync(
-      path.join(routeDirectory, 'route.js'),
-      'import("../../../../../scripts/pdf-inspector-worker.mjs");\n',
-    ));
+    for (const file of ['route.js', 'route.js.nft.json']) {
+      expectFailure('retired PDF ' + file, () => {
+        fs.mkdirSync(routeDirectory, { recursive: true });
+        fs.writeFileSync(path.join(routeDirectory, file), '{}');
+      });
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

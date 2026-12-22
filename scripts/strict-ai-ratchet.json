@@ -47,9 +47,6 @@
   "app/api/ai/models/route.ts": {
     "type-assertion": 1
   },
-  "app/api/ai/pull/route.ts": {
-    "type-assertion": 1
-  },
   "app/api/attachments/[id]/local-extraction/route.ts": {
     "catch-discards-error": 4
   },
@@ -64,23 +61,8 @@
     "no-unchecked-indexed-access": 3,
     "type-assertion": 1
   },
-  "app/api/auth/native/chat-access-confirmation/route.ts": {
-    "catch-discards-error": 2,
-    "type-assertion": 1
-  },
-  "app/api/auth/native/checkup-booking/route.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 4
-  },
   "app/api/auth/native/login/route.ts": {
     "type-assertion": 1
-  },
-  "app/api/auth/native/patient-document/route.ts": {
-    "type-assertion": 2
-  },
-  "app/api/auth/native/therapy-status/route.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 4
   },
   "app/api/auth/passphrase/recover/route.ts": {
     "type-assertion": 1
@@ -252,15 +234,9 @@
   "app/api/system/migrate-m2m/route.ts": {
     "exact-optional-property-types": 1
   },
-  "app/api/system/migrate/route.ts": {
-    "no-unchecked-indexed-access": 1
-  },
   "app/api/system/purge-patient/route.ts": {
     "exact-optional-property-types": 1,
     "type-assertion": 1
-  },
-  "app/api/system/redaction/route.ts": {
-    "catch-discards-error": 1
   },
   "app/api/system/repair-db/route.ts": {
     "catch-discards-error": 1
@@ -2491,9 +2467,6 @@
     "exact-optional-property-types": 1,
     "type-assertion": 10
   },
-  "lib/attachment-ocr-replay-retired-route.test.ts": {
-    "type-assertion": 4
-  },
   "lib/attachment-payload.ts": {
     "type-assertion": 2
   },
@@ -2676,25 +2649,6 @@
   "lib/chat-card/synthetic-fixtures.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 1
-  },
-  "lib/chat-checkup-booking.test.ts": {
-    "type-assertion": 8
-  },
-  "lib/chat-checkup-booking.ts": {
-    "type-assertion": 4
-  },
-  "lib/chat-therapy-status-process.test.ts": {
-    "no-explicit-any": 10,
-    "no-misused-promises": 1,
-    "type-assertion": 9
-  },
-  "lib/chat-therapy-status.test.ts": {
-    "await-thenable": 1,
-    "no-unchecked-indexed-access": 1,
-    "type-assertion": 8
-  },
-  "lib/chat-therapy-status.ts": {
-    "type-assertion": 3
   },
   "lib/chatgpt-account/account-browser.test.ts": {
     "no-unchecked-indexed-access": 4
@@ -3853,12 +3807,6 @@
   "lib/intelligence-overview.ts": {
     "type-assertion": 1
   },
-  "lib/legacy-ocr-extraction-retired-route.test.ts": {
-    "type-assertion": 6
-  },
-  "lib/legacy-pdf-extraction-retired-route.test.ts": {
-    "type-assertion": 5
-  },
   "lib/legacy-smart-import-apply-retired-route.test.ts": {
     "type-assertion": 4
   },
@@ -3960,16 +3908,14 @@
   "lib/native-patient-document-crash.fixture.ts": {
     "catch-discards-error": 1,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "lib/native-patient-document.test.ts": {
-    "exact-optional-property-types": 1,
-    "no-misused-promises": 1,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 14
+    "type-assertion": 10
   },
   "lib/native-patient-document.ts": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/network-ai-runtime-model.ts": {
     "switch-default-over-union": 1
@@ -3981,8 +3927,7 @@
     "type-assertion": 6
   },
   "lib/network-ambulatory-destructive-boundary.test.ts": {
-    "no-unchecked-indexed-access": 1,
-    "type-assertion": 11
+    "type-assertion": 6
   },
   "lib/network-ambulatory-write.test.ts": {
     "type-assertion": 3
@@ -4122,13 +4067,6 @@
   "lib/observation-write-operation.ts": {
     "exact-optional-property-types": 2,
     "type-assertion": 2
-  },
-  "lib/openmed-redaction.test.ts": {
-    "empty-catch": 1,
-    "type-assertion": 1
-  },
-  "lib/openmed-redaction.ts": {
-    "type-assertion": 4
   },
   "lib/orphan-repair-required-audit.test.ts": {
     "catch-discards-error": 1,
@@ -4854,9 +4792,6 @@
   "lib/security/agent-unlock-session.ts": {
     "type-assertion": 1
   },
-  "lib/security/ambulatory-destructive-capacity.test.ts": {
-    "type-assertion": 2
-  },
   "lib/security/ambulatory-destructive-owner.test.ts": {
     "no-unchecked-indexed-access": 2
   },
@@ -4864,12 +4799,9 @@
     "no-unchecked-indexed-access": 2,
     "type-assertion": 5
   },
-  "lib/security/ambulatory-destructive-service.ts": {
-    "type-assertion": 6
-  },
   "lib/security/ambulatory-destructive.test.ts": {
-    "no-unchecked-indexed-access": 8,
-    "type-assertion": 23
+    "no-unchecked-indexed-access": 7,
+    "type-assertion": 6
   },
   "lib/security/application-lock-server.test.ts": {
     "no-misused-promises": 1,
@@ -5023,8 +4955,8 @@
     "type-assertion": 16
   },
   "lib/security/host-credential-verification.ts": {
-    "await-thenable": 3,
-    "catch-discards-error": 3,
+    "await-thenable": 2,
+    "catch-discards-error": 2,
     "empty-catch": 1,
     "no-unchecked-indexed-access": 1
   },
@@ -5078,10 +5010,10 @@
     "catch-discards-error": 1
   },
   "lib/security/native-chat-access-confirmation.test.ts": {
-    "type-assertion": 4
+    "type-assertion": 2
   },
   "lib/security/native-chat-access-confirmation.ts": {
-    "catch-discards-error": 2
+    "catch-discards-error": 1
   },
   "lib/security/native-inference-environment.ts": {
     "catch-discards-error": 1
@@ -5829,7 +5761,6 @@
     "type-assertion": 7
   },
   "lib/therapy-status-command-service.ts": {
-    "exact-optional-property-types": 1,
     "type-assertion": 1
   },
   "lib/therapy-status-command.test.ts": {
@@ -5906,7 +5837,7 @@
     "no-unchecked-indexed-access": 4
   },
   "lib/web-ambulatory-destructive-boundary.test.ts": {
-    "type-assertion": 24
+    "type-assertion": 23
   },
   "lib/web-ambulatory-destructive-client.ts": {
     "exact-optional-property-types": 1,
@@ -6453,7 +6384,7 @@
   },
   "scripts/fixtures/ambulatory-destructive-process.ts": {
     "no-unchecked-indexed-access": 1,
-    "type-assertion": 7
+    "type-assertion": 6
   },
   "scripts/fixtures/device-pairing-runtime.mjs": {
     "catch-discards-error": 2,

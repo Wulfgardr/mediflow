@@ -402,7 +402,6 @@ un’autorizzazione aggiuntiva né un’attestazione di runtime.
 | [docs/formal/agent-item-decision/README.md](./formal/agent-item-decision/README.md) | Decisione voce per voce di una visita |
 | [docs/formal/agent-unlock/README.md](./formal/agent-unlock/README.md) | Rinnovo dei mandati allo sblocco |
 | [docs/formal/agent-visit-confirmation/README.md](./formal/agent-visit-confirmation/README.md) | Conferma nativa di una visita |
-| [docs/formal/ambulatory-destructive-flow/README.md](./formal/ambulatory-destructive-flow/README.md) | Potatura dei flow ambulatoriali e sessione web P3 dedicata |
 | [docs/formal/archive-maintenance/README.md](./formal/archive-maintenance/README.md) | Sostituzione in manutenzione esclusiva |
 | [docs/formal/archive-swap-recovery/README.md](./formal/archive-swap-recovery/README.md) | Recupero dopo la sostituzione del file SQLite |
 | [docs/formal/cassette-deposit-revision/README.md](./formal/cassette-deposit-revision/README.md) | Revisione della cassetta durante il deposito |
