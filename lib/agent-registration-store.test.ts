@@ -368,3 +368,16 @@ test('un mandato modello con permessi mai richiesti non li concede: restano da a
         assert.deepEqual(f.addable(), ['visita.proponi.controllo', 'visita.proponi.allergia']);
     } finally { f.database.close(); }
 });
+
+test('il gesto preparato prima del ripristino dell’archivio non vale sull’archivio nuovo', () => {
+    const f = fixture();
+    try {
+        f.register();
+        f.renew('sblocco');
+        f.database.transaction(() => rotateSqliteArchiveGeneration(f.database)).immediate();
+        const before = f.written();
+        assert.throws(() => f.extend('gesto', ['visita.proponi.allergia']), /AGENT_MANDATE_DENIED/u);
+        assert.deepEqual(f.written(), before);
+        assert.deepEqual(f.registrations.list(f.actor), []);
+    } finally { f.database.close(); }
+});
