@@ -24,12 +24,12 @@ database.prepare('INSERT INTO users(id,username,role,password_hash,encrypted_mas
     .run(actor, username, 'admin', await bcrypt.hash(pin, 4), 'synthetic-wrapped-master', 'synthetic-salt');
 const context = issueSyntheticWebSessionContext({ id: actor, username, role: 'admin' }, 'agent-mandate-http');
 let current = context.session as typeof context.session | null;
-let revokeDuringPin = false, pinCalls = 0;
+let sessionAfterPin: typeof current | undefined, pinCalls = 0;
 const handlers = createAgentMandateHttp({ session: async () => current,
     async verifyPin(username, pin) {
         pinCalls++;
         const result = await verifyHostCredentials({ username, pin });
-        if (revokeDuringPin) current = null;
+        if (sessionAfterPin !== undefined) current = sessionAfterPin;
         return result.kind === 'verified' ? result.account.id : null;
     }, store: () => createAgentMandateStore(database) });
 installLoopbackIngress();
@@ -133,7 +133,11 @@ test('an explicitly confirmed historical PIN still authorizes a mandate with the
 });
 
 test('session retirement during PIN verification cannot publish a new mandate', async () => {
-    const input = await candidate(); revokeDuringPin = true;
-    try { assert.equal((await post(input)).status, 403); assert.equal(createAgentMandateStore(database).read(input.id), null); }
-    finally { current = context.session; revokeDuringPin = false; }
+    const later = issueSyntheticWebSessionContext({ id: actor, username, role: 'admin' }, 'agent-mandate-http-later').session;
+    for (const session of [null, later]) {
+        const input = await candidate(); sessionAfterPin = session;
+        try { assert.equal((await post(input)).status, 403); assert.equal(createAgentMandateStore(database).read(input.id), null); }
+        finally { current = context.session; sessionAfterPin = undefined; }
+    }
+    retireSyntheticWebSession(later);
 });
