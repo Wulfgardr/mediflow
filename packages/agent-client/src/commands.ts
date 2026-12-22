@@ -1,6 +1,6 @@
 import { defaultAgentCredentialDirectory } from './credentials';
 import { AgentClientError, completeAgentPairing, prepareAndDepositAgentVisit, requestAgentPairing, requestAgentVisitConfirmation, resumeAgentVisit, retrieveAgentMandate } from './visit-client';
-import { AGENT_OPERATIONS, type AgentOperation } from '../../../lib/agent-mandate-contract';
+import { VISIT_OPERATIONS, type AgentOperation } from '../../../lib/agent-mandate-contract';
 
 export type AgentCommand =
     | { command: 'collega'; origin: string; name: string; operations?: AgentOperation[] }
@@ -39,7 +39,7 @@ export function parseAgentCommand(argv: string[]): { command: AgentCommand; dire
     switch (verb) {
         case 'collega': {
             const origin = take('--origine')!, name = take('--nome')!, operations = take('--operazioni', true)?.split(',');
-            if (operations && operations.some(operation => !AGENT_OPERATIONS.includes(operation as typeof AGENT_OPERATIONS[number]))) throw new AgentClientError('AGENT_INPUT_INVALID');
+            if (operations && operations.some(operation => !VISIT_OPERATIONS.includes(operation as typeof VISIT_OPERATIONS[number]))) throw new AgentClientError('AGENT_INPUT_INVALID');
             command = { command: 'collega', origin, name, ...(operations ? { operations: operations as AgentOperation[] } : {}) }; break;
         }
         case 'completa': command = { command: 'completa', requestId: take('--richiesta')! }; break;

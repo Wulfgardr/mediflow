@@ -1,7 +1,7 @@
 import path from 'node:path';
 import http from 'node:http';
 import { agentPrivateDirectory, readAgentCredential, readAgentRegistration, readPrivateRecord, saveAgentCredential, saveAgentRegistration, validOrigin, writePrivateFile, type AgentCredential } from './credentials';
-import { AGENT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentOperation } from '../../../lib/agent-mandate-contract';
+import { VISIT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type AgentOperation } from '../../../lib/agent-mandate-contract';
 import { isAgentId } from '../../../lib/agent-cassette-crypto';
 
 export class AgentClientError extends Error {
@@ -70,7 +70,7 @@ export function createState(directory: string, kind: StateKind, id: string, valu
     try { writePrivateFile(directory, path.basename(file), JSON.stringify(value), 'create'); }
     catch { throw new AgentClientError('AGENT_STATE_INVALID'); }
 }
-export async function requestAgentPairing(directory: string, origin: string, name: string, operations: AgentOperation[] = [...AGENT_OPERATIONS], signal?: AbortSignal) {
+export async function requestAgentPairing(directory: string, origin: string, name: string, operations: AgentOperation[] = [...VISIT_OPERATIONS], signal?: AbortSignal) {
     agentPrivateDirectory(directory); agentOrigin(origin);
     if (!name.trim() || name.length > 80 || !operations.length || new Set(operations).size !== operations.length || !operations.every(value => MANDATE_OPERATIONS.includes(value))) throw invalid();
     const value = await agentRequest(origin, '/api/agent/v1/pairings', undefined, { name, operations }, signal);

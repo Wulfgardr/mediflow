@@ -32,6 +32,7 @@ export const agentApplicationItemSchema = z.discriminatedUnion('kind', [
     z.object({ id, kind: z.literal('service'), values: servicePrescriptionCreateSchema.omit({ id: true, patientId: true }).extend({
         lineItems: z.array(z.object({ serviceName: sealed }).strict()).max(128).default([]),
     }).strict() }).strict(),
+    z.object({ id, kind: z.literal('allergy'), values: z.object({ allergies: sealed }).strict() }).strict(),
     z.object({ id, kind: z.literal('diagnosis'), values: z.object({ diagnoses: sealed }).strict() }).strict(),
     z.object({ id, kind: z.literal('exemption'), values: z.object({ exemptions: sealed }).strict() }).strict(),
     z.object({ id, kind: z.literal('observation'), values: z.object({ codeSystem: z.string().min(1).max(128), code: z.string().min(1).max(128),
@@ -68,7 +69,7 @@ export type AgentItemDecision = typeof AGENT_ITEM_DECISIONS[number];
 const decisionTarget = { visitId: id, cassetteRevision: z.number().int().positive() };
 export const agentItemDecisionSchema = z.discriminatedUnion('decision', [
     z.object({ ...decisionTarget, decision: z.literal('discard'), itemId: id,
-        kind: z.enum(['note', 'transcription', 'pdf', 'therapy', 'service', 'diagnosis', 'exemption', 'observation', 'checkup']) }).strict(),
+        kind: z.enum(['note', 'transcription', 'pdf', 'therapy', 'service', 'diagnosis', 'exemption', 'observation', 'checkup', 'allergy']) }).strict(),
     z.object({ ...decisionTarget, decision: z.enum(['keep', 'correct']), patientId: z.string().min(1).max(256),
         expectedVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 2), item: agentApplicationItemSchema }).strict(),
 ]);
