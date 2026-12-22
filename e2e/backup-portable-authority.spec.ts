@@ -6,14 +6,13 @@ import { serializeBackupArtifact } from '../lib/backup-artifact';
 import { bootstrapUnlockedSession, unlockIfNeeded } from './utils';
 import { reviewedRestoreHeaders, documentRequests } from './fixtures/trusted-web-request';
 
-test('comando terapia nativo, backup e importazione portabile conservano storico senza importare autorità', async ({ page, baseURL, playwright }) => {
+test('comando terapia Web e storico nativo, backup e importazione portabile conservano storico senza importare autorità', async ({ page, baseURL, playwright }) => {
     test.setTimeout(120_000);
     const dir = process.env.MEDIFLOW_DATA_DIR;
     if (process.env.MF085_SYNTHETIC_E2E !== '1' || !dir || !isAbsolute(dir) || !baseURL || new URL(baseURL).hostname !== '127.0.0.1') {
         test.skip(true, 'Richiede un server sintetico isolato.'); return;
     }
     const pin = process.env.E2E_PIN || '1234';
-    await fetch(baseURL + '/api/auth/native/therapy-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     await bootstrapUnlockedSession(page, pin);
     const db = new Database(join(dir, 'medical.db'), { fileMustExist: true });
     const originalNetworkMode = (db.prepare('SELECT value FROM settings WHERE key=?').get('network.mode') as { value: string } | undefined)?.value ?? 'local-only';
@@ -45,17 +44,15 @@ test('comando terapia nativo, backup e importazione portabile conservano storico
         const peer = { 'x-mediflow-paired-client-id': paired.pairedClient.clientId, 'x-mediflow-paired-client-token': paired.pairedClientToken };
         const login = await call('/api/auth/native/login', { username: process.env.E2E_USERNAME || 'admin', password: pin }, peer);
         const native = { ...peer, 'x-mediflow-archive-generation': login.archiveGeneration };
-        const epoch = await (await nativeClient.get('/api/v1/network/patient-profile/selection-epoch', { headers: native })).json();
-        const selection = await call(`/api/v1/network/patients/${patientId}/profile-query`, { kind: 'open', contractVersion: 1, projection: 'profile', expectedSelectionEpoch: epoch.selectionEpoch }, native);
-        const selectionEpoch = selection.currentness.selectionEpoch;
-        const open = await call('/api/auth/native/therapy-status', { operation: 'open', patientId, selectionEpoch }, native);
         const command = { commandId: randomUUID(), protocol: 'therapy.status.change.v1', archiveGeneration: login.archiveGeneration, patientId, therapyId, expectedVersion: 1, target: 'suspended' };
-        await call('/api/auth/native/therapy-status', { operation: 'preview', command, viewId: open.viewId, selectionEpoch }, native);
-        const execute = await call('/api/auth/native/therapy-status', { operation: 'execute', commandId: command.commandId, pin }, native);
+        const executed = await web.post(`/api/therapy-status-commands/${command.commandId}/execute`, { data: command });
+        const { receipt: execute, origin } = await executed.json();
+        expect(origin).toBe('local');
         expect(execute.outcome).toBe('applied');
+        expect((await nativeClient.post('/api/auth/native/logout', { headers: native })).status()).toBe(204);
         const ledger = db.prepare('SELECT * FROM therapy_status_commands WHERE command_id=?').get(command.commandId);
         const audit = db.prepare('SELECT * FROM audit_events WHERE request_id=?').get(command.commandId) as { source_surface: string };
-        expect(audit.source_surface).toBe('native');
+        expect(audit.source_surface).toBe('web');
         const exported = await web.get('/api/system/backup-restore'); expect(exported.status()).toBe(200);
         const artifact = await exported.json();
         const verified = await web.post('/api/system/backup-restore/verify', { data: artifact }); expect(verified.status()).toBe(200);
@@ -66,7 +63,7 @@ test('comando terapia nativo, backup e importazione portabile conservano storico
         const forgedCommandId = randomUUID(), forgedTherapyAuditId = randomUUID();
         const originalCommand = artifact.payload.therapyStatusCommands.find((row: { commandId: string }) => row.commandId === command.commandId);
         const forgedCommand = { ...originalCommand, commandId: forgedCommandId, auditEventId: forgedTherapyAuditId };
-        const forgedTherapyAudit = { ...JSON.parse(originalCommand.auditSnapshot), eventId: forgedTherapyAuditId, requestId: forgedCommandId };
+        const forgedTherapyAudit = { ...JSON.parse(originalCommand.auditSnapshot), sourceSurface: 'native', eventId: forgedTherapyAuditId, requestId: forgedCommandId };
         forgedCommand.auditSnapshot = JSON.stringify(forgedTherapyAudit);
         artifact.payload.therapyStatusCommands.push(forgedCommand);
         artifact.payload.auditEvents.push(forgedTherapyAudit, ...Array.from({ length: 250 }, (_, index) => ({
@@ -101,7 +98,7 @@ test('comando terapia nativo, backup e importazione portabile conservano storico
         const listed = await (await web.get('/api/system/audit?eventType=therapy.updated&limit=2')).json();
         expect(listed).toHaveLength(1); expect(listed[0].eventId).toBe(execute.auditEventId); expect(listed[0].origin).toBe('local');
         const summary = await (await web.get('/api/system/audit?view=summary&eventType=therapy.updated')).json();
-        expect(summary.totalEvents).toBe(1); expect(summary.sourceSurfaces.native).toBe(1); expect(summary.importedEvents).toBe(200); expect(summary.importedIsTruncated).toBe(true);
+        expect(summary.totalEvents).toBe(1); expect(summary.sourceSurfaces.web).toBe(1); expect(summary.importedEvents).toBe(200); expect(summary.importedIsTruncated).toBe(true);
         const importedSummary = await (await web.get('/api/system/audit?view=summary&origin=imported&eventType=therapy.updated')).json();
         expect(importedSummary.totalEvents).toBe(0); expect(importedSummary.sourceSurfaces.native).toBe(0); expect(importedSummary.importedEvents).toBe(200); expect(importedSummary.importedIsTruncated).toBe(true);
         const { commandId: importedCommandId, protocol, archiveGeneration, patientId: importedPatientId, therapyId: importedTherapyId, expectedVersion } = forgedCommand;

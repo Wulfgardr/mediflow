@@ -151,7 +151,6 @@
     {
       "reason": "Cambia lo stato della terapia senza ricevere testo da conservare nei campi classificati.",
       "methods": [
-        "POST auth/native/therapy-status",
         "POST therapy-status-commands/[commandId]/execute"
       ]
     },
