@@ -272,9 +272,10 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             if (item.kind === 'checkup') before = checkups.filter(stored => !stored.deletedAt && stored.status === 'pending'
                 && new Date(stored.date).toISOString().slice(0, 10) === value.date).map(stored => stored.title);
             if (agentItemListUnreadable({ patient }, item)) { currentSummary.set(item.id, 'Dato protetto'); continue; }
-            if (item.kind === 'allergy') {
-                before = storedAllergies(patient, item).map(stored => [stored.substance, stored.reaction, stored.severity && ALLERGY_SEVERITY_LABELS[stored.severity]].filter(Boolean).join(', '));
-                if (before.length && ![...row.appliedItemIds, ...discardedItemIds, ...inRecordItemIds].includes(item.id)) {
+            const allergies = storedAllergies(patient, item);
+            if (allergies?.length) {
+                before = allergies.map(stored => [stored.substance, stored.reaction, stored.severity && ALLERGY_SEVERITY_LABELS[stored.severity]].filter(Boolean).join(', '));
+                if (![...row.appliedItemIds, ...discardedItemIds, ...inRecordItemIds].includes(item.id)) {
                     itemBlockers.set(item.id, [...(itemBlockers.get(item.id) ?? []), ALLERGY_DETAILS_DIFFER]);
                     proposalBlockers.push(ALLERGY_DETAILS_DIFFER);
                 }
@@ -557,10 +558,10 @@ function correctedValues(item: ReviewItem, correction: Record<string, string>): 
 export const ALLERGY_DETAILS_DIFFER = 'La sostanza è già fra le allergie, ma reazione o gravità sono diverse. Aggiorna la voce nella scheda.';
 const allergyIncluded = (row: PatientAllergy, value: Record<string, string | undefined>) => normalized(row.substance) === normalized(value.substance ?? '')
     && (!value.reaction || normalized(row.reaction ?? '') === normalized(value.reaction)) && (!value.severity || row.severity === value.severity);
-const storedAllergies = (patient: Pick<Patient, 'allergies'>, item: ReviewItem) => item.kind !== 'allergy' ? []
-    : (readEncryptedList<PatientAllergy>(patient.allergies) ?? []).filter(row => normalized(row.substance) === normalized(values(item).substance ?? ''));
+const storedAllergies = (patient: Pick<Patient, 'allergies'>, item: ReviewItem) => item.kind !== 'allergy' ? undefined
+    : readEncryptedList<PatientAllergy>(patient.allergies)?.filter(row => normalized(row.substance) === normalized(values(item).substance ?? ''));
 export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions' | 'allergies'>, item: ReviewItem): boolean {
-    if (item.kind === 'allergy') return storedAllergies(patient, item).some(row => allergyIncluded(row, values(item)));
+    if (item.kind === 'allergy') return Boolean(storedAllergies(patient, item)?.some(row => allergyIncluded(row, values(item))));
     if (!isProfileKind(item.kind)) return false;
     if (item.kind === 'diagnosis' && !values(item).description) return false;
     const field = profileFields[item.kind];
@@ -614,7 +615,7 @@ export async function prepareAgentItemDecision(review: AgentVisitReview, itemId:
     const patient = await db.patients.get(review.patient.id, { signal });
     if (!patient || patient.deletedAt || patient.isArchived || patient.taxCode.trim().toUpperCase() !== review.visit.anchor.fiscalCode || !patient.version) return null;
     if (patient.version !== review.patient.version) throw new Error('La scheda è cambiata. Rileggi la voce prima di decidere.');
-    if (agentItemAlreadyInRecord(patient, item) || storedAllergies(patient, item).length) throw new Error(AGENT_ITEM_IN_RECORD);
+    if (agentItemAlreadyInRecord(patient, item) || storedAllergies(patient, item)?.length) throw new Error(AGENT_ITEM_IN_RECORD);
     if (!sourcesAvailable(review, [item])) return null;
     const profile = withProposedProfile(patient, [item]);
     const prepared = await prepareAgentItem(review, item, profile, corrected, needs);
