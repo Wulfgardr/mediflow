@@ -626,7 +626,7 @@ test('a therapy without a stated status keeps the native confirmation out; «App
             assert.equal(agentVisitAwaitsReview(shown), false);
             await applyReviewedAgentVisits([f.visitId]);
             assert.equal(posts.length, 1);
-            assert.deepEqual(posts[0].deferredItemIds, [therapyId]);
+            assert.deepEqual(posts[0]!.deferredItemIds, [therapyId]);
             await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
             assert.deepEqual(pending(shownVisit(f.visitId)!), [therapyId]);
             await applyReviewedAgentVisits([f.visitId], { [therapyId]: { status: 'active' } });

@@ -1,5 +1,6 @@
 'use client';
 
+import { reportLabels } from '@/lib/therapy-report-labels';
 import { clinicalDayInRome } from '@/lib/clinical-date';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { Button } from '@/components/ui/button';
@@ -45,10 +46,6 @@ const stageLabels = {
     registered: 'Registrata', writing: 'Registrazione in corso', reading: 'Rilettura in corso',
     conflict: 'Conflitto', rejected: 'Modifica non registrata', reviewed: 'Terapia riletta',
 };
-const reportLabels: Record<string, string> = {
-    patient: 'Riferita dal paziente', caregiver: 'Riferita dal caregiver', document: 'Da documento', clinician: 'Confermata dal medico',
-};
-
 const therapySchema = z.object({
     drugName: z.string().min(2, "Il nome del farmaco è richiesto"),
 

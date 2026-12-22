@@ -245,7 +245,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             const value = values(item);
             let before: string[] = [];
             if (item.kind === 'therapy' && value.documentedSuspension) {
-                const target = suspensionTarget(therapies, { drugName: value.drugName, activePrinciple: value.activePrinciple });
+                const target = suspensionTarget(therapies, { drugName: value.drugName ?? '', activePrinciple: value.activePrinciple ?? null });
                 if (target) suspensions.set(item.id, target);
             }
             if (item.kind === 'therapy') before = therapies.filter(stored => !stored.deletedAt && normalized(stored.drugName) === normalized(value.drugName ?? '')).map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
@@ -452,7 +452,7 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
             if (status !== 'active' && status !== 'suspended' && status !== 'completed' && status !== 'unverified') throw new Error('Stato della terapia da verificare.');
             const data = await db.therapies.prepareWritePayload({ drugName: value.drugName, activePrinciple: value.activePrinciple || undefined,
                 aic: value.aic || undefined, atc: value.atc || undefined, dosage: value.dosage, status, startDate: value.startDate ? new Date(value.startDate) : null,
-                ...(status !== 'unverified' && value.reportedOn ? { reportedOn: value.reportedOn, reportSource: value.reportSource } : {}),
+                ...(status !== 'unverified' && value.reportedOn ? { reportedOn: value.reportedOn, reportSource: value.reportSource!! } : {}),
                 endDate: value.endDate ? new Date(value.endDate) : null, motivation: JSON.stringify(provenance) });
             const suspension = review.suspensions?.get(item.id);
             if (status === 'suspended' && value.documentedSuspension && !suspension) throw new Error('Verifica la terapia da sospendere.');

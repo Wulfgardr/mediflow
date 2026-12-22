@@ -26,7 +26,7 @@ export async function visitDiagnosisCodes(values: Record<string, string>, verifi
     }
     const [candidate] = options;
     const clear = verified && values.subject === 'paziente' && !values.code && !values.system && codes.size === 1 && candidate
-        && (normalizeVisitTitle(candidate.title) === description || matches.length === 1 && matches[0].title === candidate.title)
+        && (normalizeVisitTitle(candidate.title) === description || matches.length === 1 && matches[0]!.title === candidate.title)
         ? candidate : null;
     return { options, clear };
 }

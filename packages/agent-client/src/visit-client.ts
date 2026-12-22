@@ -65,7 +65,9 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
             if (fact.kind === 'document_entry' && source.fileName === 'nota-visita.pdf' && fact.values.text) {
                 seal('note', { text: fact.values.text, date: fact.values.date || source.documentDate, source: provenance, quote: fact.quote ?? null });
             } else if (Object.hasOwn(kinds, fact.kind)) {
-                seal(kinds[fact.kind as keyof typeof kinds], { values: fact.values, source: provenance, quote: fact.quote ?? null });
+                const values = fact.kind === 'diagnosis' && fact.values.proposedCode
+                    ? { ...fact.values, proposedSystem: 'ICD-11', codeStatus: 'proposto' } : fact.values;
+                seal(kinds[fact.kind as keyof typeof kinds], { values, source: provenance, quote: fact.quote ?? null });
             } else throw invalid();
         }
     }

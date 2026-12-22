@@ -94,7 +94,7 @@ test('WUL-928: agent deposit seals the documented diagnosis with its source and 
             const [item] = JSON.parse(row.itemsCiphertext).filter((item: { kind: string }) => item.kind === 'diagnosis');
             const opened = JSON.parse(new TextDecoder().decode(await openAgentItem(key, { mandateRef: row.mandateRef,
                 visitId: row.id, itemId: item.id, kind: 'diagnosis' }, item.envelope)));
-            assert.deepEqual(opened, { values: { ...documented, proposedCode: 'BA00' }, quote,
+            assert.deepEqual(opened, { values: diagnosis.values, quote,
                 source: { sha256: source.sha256, fileName: source.fileName, documentDate: source.documentDate } });
             assert.deepEqual(reviewAgentFact('diagnosis', opened.values, text, quote)?.blockers, []);
             const unlabelledQuote = 'Diagnosi: I10 Ipertensione arteriosa essenziale';

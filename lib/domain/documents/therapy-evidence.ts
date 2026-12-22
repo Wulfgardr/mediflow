@@ -15,5 +15,5 @@ export function therapyEvidence(passage: string, suspended: boolean) {
 type Row = { id: string; drugName: string; activePrinciple?: string | null; deletedAt?: unknown; status?: string | null; version?: number };
 export function suspensionTarget(rows: Row[], drug: Pick<Row, 'drugName' | 'activePrinciple'>) {
     const matches = rows.filter(row => !row.deletedAt && parseTherapyStatus(row.status) === 'active' && sameDrug(row, drug));
-    return matches.length === 1 && matches[0].version ? { therapyId: matches[0].id, expectedVersion: matches[0].version } : null;
+    return matches.length === 1 && matches[0]!.version ? { therapyId: matches[0]!.id, expectedVersion: matches[0]!.version } : null;
 }

@@ -49,14 +49,14 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const phrase = { missing: (field: string) => `Manca ${label(field)}: ${fix}.`, invalidDate: (field: string) => `Data ${label(field)} non valida: ${fix}.` };
     const date = documentDate(source);
     if (kind === 'therapy') {
-        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index].suspended));
-        const [first] = evidence;
+        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended));
+        const first = evidence[0]!;
         delete values.documentedSuspension;
         delete values.startDate;
         delete values.reportedOn;
         delete values.reportSource;
         const start = /\b(?:dal|iniziat\w* il)\s+(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/iu.exec(quote);
-        if (start && input.startDate && writtenIsoDates(start[1]).has(input.startDate)) values.startDate = input.startDate;
+        if (start && input.startDate && writtenIsoDates(start[1]!).has(input.startDate)) values.startDate = input.startDate;
         values.status = first.status || (!first.conditional && values.startDate && input.status === 'active' && !/\bprescri\w*/iu.test(quote) ? 'active' : '');
         if (first.status === 'suspended') values.documentedSuspension = 'true';
         if (date && first.status !== 'suspended') {

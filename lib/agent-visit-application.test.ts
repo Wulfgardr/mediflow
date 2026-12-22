@@ -334,7 +334,7 @@ test('native approval commits and audits exactly one plan, and a valid proof can
     const before = snapshot();
     const grant = { challenge, proof, assertLive() {} };
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, { ...plan, applicationId: randomUUID(),
-        deferredItemIds: [plan.items[0].id], items: plan.items.slice(1) }, grant), /AGENT_APPLICATION_DENIED/);
+        deferredItemIds: [plan.items[0]!.id], items: plan.items.slice(1) }, grant), /AGENT_APPLICATION_DENIED/);
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, { ...grant, proof: { policy, signature: '' } }));
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, { ...plan, items: plan.items.toReversed() }, grant));
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, { ...grant,
@@ -567,11 +567,14 @@ test('Web: partizione esatta, retry e secondo gruppo della stessa visita', async
     const deferredItemIds = plan.items.slice(3).map(item => item.id);
     const first = { ...plan, applicationId: randomUUID(), items: plan.items.slice(0, 3), deferredItemIds };
     const before = snapshot();
-    for (const ids of [deferredItemIds.slice(1), [...deferredItemIds, deferredItemIds[0]], [randomUUID(), ...deferredItemIds.slice(1)], [plan.items[0].id, ...deferredItemIds.slice(1)]]) {
+    for (const ids of [deferredItemIds.slice(1), [...deferredItemIds, deferredItemIds[0]], [randomUUID(), ...deferredItemIds.slice(1)], [plan.items[0]!.id, ...deferredItemIds.slice(1)]]) {
         assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, deferredItemIds: ids }), /AGENT_APPLICATION_DENIED/);
         assert.deepEqual(snapshot(), before);
     }
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, deferredItemIds: undefined }), /AGENT_APPLICATION_DENIED/);
     const receipt = applyAgentVisit(request, fixture.session, first);
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, deferredItemIds: deferredItemIds.toReversed() }), /AGENT_APPLICATION_DENIED/);
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, expectedVersion: first.expectedVersion + 1 }), /AGENT_APPLICATION_DENIED/);
     assert.equal(agentAppliedItemIds(plan.visitId).length, 3);
     assert.deepEqual(applyAgentVisit(request, fixture.session, first), receipt);
     const next = { ...plan, applicationId: first.applicationId, expectedVersion: receipt.patientVersion, items: plan.items.slice(3), deferredItemIds: [] };

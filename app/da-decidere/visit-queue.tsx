@@ -86,7 +86,7 @@ function itemSource(item: VisitItem): { fileName: string; date: string | undefin
     if (!source || typeof source !== 'object' || !('fileName' in source)) return null;
     const values = itemValues(item);
     const date = 'documentDate' in source && typeof source.documentDate === 'string' && source.documentDate ? source.documentDate
-        : values.startDate || values.prescribedAt || values.observedAt || values.date;
+        : values.reportedOn || values.prescribedAt || values.observedAt || values.date;
     return { fileName: String(source.fileName), date };
 }
 
@@ -202,7 +202,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
     const [pdf, setPdf] = useState<{ base64: string; name: string } | null>(null);
     const [openingPdf, setOpeningPdf] = useState(false);
     const [pdfError, setPdfError] = useState<string | null>(null);
-    const [codeChoices, setCodeChoices] = useState<Record<string, { code: string; system: string; selection?: string }>>({});
+    const [codeChoices, setCodeChoices] = useState<Record<string, { code: string; system: string; selection?: string | undefined }>>({});
     const [correcting, setCorrecting] = useState<{ key: string; values: Record<string, string> } | null>(null);
     const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
     const liveStatus = useRef<HTMLSpanElement>(null);
