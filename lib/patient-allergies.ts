@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { attestationSchema, attestationLabel } from './clinical-attestation';
+import { attestationSchema, attestationLabel } from './clinical-attestation.ts';
 
 export const patientAllergySchema = z.object({
     attestation: attestationSchema.optional(),

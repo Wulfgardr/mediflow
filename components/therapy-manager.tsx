@@ -1,5 +1,6 @@
 'use client';
 
+import { therapyLabel } from '@/lib/clinical-attestation';
 import { reportLabels } from '@/lib/therapy-report-labels';
 import { clinicalDayInRome } from '@/lib/clinical-date';
 import { patientDisplayName } from '@/lib/patient-identity';
@@ -376,7 +377,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                     && patient && patient.id === context.patientId && currentDiagnoses
                     && !currentDiagnoses.some(diagnosis => diagnosis.code === selectedDiagnosis.code)) {
                     await db.patients.update(context.patientId, {
-                        diagnoses: [...currentDiagnoses, { code: selectedDiagnosis.code, description: selectedDiagnosis.title, system: 'ICD-11', date: new Date() }],
+                        diagnoses: [...currentDiagnoses, { id: crypto.randomUUID(), attestation: { status: 'reported', by: 'clinician' }, code: selectedDiagnosis.code, description: selectedDiagnosis.title, system: 'ICD-11', date: new Date() }],
                         version: patient.version,
                     });
                 }
@@ -733,7 +734,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                 {t.startDate && <div>{group.status === 'unverified' ? 'Data registrata' : 'Dal'} {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
                                 {group.status === 'completed' && <div>Conclusa il {formatCalendarDate(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy')}</div>}
                                 {!t.startDate && <div>Inizio non noto</div>}
-                                {t.reportedOn && t.reportSource && <small>{reportLabels[t.reportSource]} · Riscontro del {t.reportedOn.split('-').reverse().join('/')}</small>}
+                                {therapyLabel(t) && <small>{therapyLabel(t)}{t.reportedOn && ' · ' + t.reportedOn.split('-').reverse().join('/')}</small>}
                             </td>
                             <td><div className={styles.therapyActions}>
                                 {group.status === 'active' ? <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>

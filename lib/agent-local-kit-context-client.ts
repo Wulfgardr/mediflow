@@ -1,6 +1,6 @@
 import type { Checkup, ClinicalEntry, Observation, Patient, Therapy } from './db';
 import { clinicalRichTextToPlainText } from './clinical-rich-text';
-import { attestationLabel } from './clinical-attestation';
+import { attestationLabel, therapyLabel } from './clinical-attestation';
 import { patientAllergiesSchema } from './patient-allergies';
 import { clientArchiveGeneration } from './security/client-auth-api';
 import {
@@ -51,6 +51,7 @@ export function buildAgentPatientContextPayload(input: {
         })
         .slice(0, 60)
         .map(item => ({
+            ...(therapyLabel(item) ? { attestation: therapyLabel(item) } : {}),
             drugName: item.drugName.trim().slice(0, 200),
             ...(item.activePrinciple?.trim() ? { activePrinciple: item.activePrinciple.trim().slice(0, 200) } : {}),
             dosage: item.dosage.trim().slice(0, 300),

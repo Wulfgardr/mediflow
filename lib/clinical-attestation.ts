@@ -14,9 +14,10 @@ export function attestationLabel(value?: Attestation) {
     return [statusLabels[value.status], value.by && informants[value.by]].filter(Boolean).join(' · ');
 }
 
-export function therapyLabel(row: { status?: string; reportSource?: string; reportedOn?: string | null }) {
+export function therapyLabel(row: { status?: string; reportSource?: string | null; reportedOn?: string | null }) {
     if (row.status === 'unverified') return statusLabels.to_verify;
     if (!row.reportedOn || !row.reportSource) return '';
     if (row.reportSource === 'document') return statusLabels.documented;
-    return attestationLabel({ status: 'reported', by: z.enum(['patient', 'caregiver', 'clinician']).parse(row.reportSource) });
+    const by = row.reportSource;
+    return by === 'patient' || by === 'caregiver' || by === 'clinician' ? attestationLabel({ status: 'reported', by }) : '';
 }

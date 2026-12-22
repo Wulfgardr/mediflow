@@ -258,3 +258,17 @@ export function contextReview(context: ClinicalContext, allowsSuspension = false
 
 export const legacyIcdPattern = new RegExp(String.raw`\bICD[-\s]?(9|10)(?:[-\s]?CM)?\s*[:.]?\s*([A-Z]?\d{2,3}(?:\.\d{1,2})?)\b`
     + String.raw`\s*[-–:]?\s*((?:(?!\bICD\b|\bICD[-\s]?\d|\b(?:${lexicon.legacyIcdDescriptionStop})\w*\b)[^\n.;]){0,160})`, 'giu');
+
+const accompanied = new RegExp(String.raw`accompagnat[oa]\s+da(?:l|lla|llo)?\s+(?:${ANY_RELATIVE.source})\s*,`, 'iu');
+const otherPerson = new RegExp(ANY_RELATIVE.source, 'iu');
+
+export function visitSubject(source: string, start: number, end: number) {
+    const passage = clinicalSentencesAround(source, start, end);
+    const speaker = therapyInformant.exec(passage);
+    const rest = passage.replace(accompanied, '').replace(therapyInformant, '');
+    const excluded = otherPerson.test(rest) || headingQualifiers(contextHeading(source, start)).family
+        || /\b(?:un terzo|il vicino(?!\s+al)|la vicina(?!\s+al)|vicin[oa] di casa|familiarità|nega|esclus[oaie])\b/iu.test(rest)
+        || Boolean(speaker && /^(?:\s+di\b|\s+che\s+(?!(?:il|la) paziente\b)|\s+(?:sua|suo|propri[oa])\b)/iu.test(passage.slice(speaker.index + speaker[0].length)));
+    const by = speaker ? 'caregiver' : /\b(?:riferisce|riferit[oa]|segnala|racconta|dice)\b/iu.test(rest) ? 'patient' : undefined;
+    return { excluded, by, passage } as const;
+}

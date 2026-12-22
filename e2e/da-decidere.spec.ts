@@ -684,3 +684,52 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
         await expect(visit.getByRole('radio', { name: 'Da verificare' })).toBeVisible();
     } finally { database.close(); }
 });
+
+test('diagnosi e allergia conservano la provenienza dopo il cambio del telefono', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID();
+    const directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const source = syntheticSources(directory);
+    const header = ['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-17'];
+    const diagnosis = (description: string, quote: string) => ({ kind: 'diagnosis', values: { description }, quote });
+    const written = diagnosis('Asma bronchiale', 'Diagnosi di Asma bronchiale.');
+    const doubt = diagnosis('Celiachia', 'Sospetta Celiachia.');
+    const reported = diagnosis('Fibrillazione atriale', 'La figlia riferisce Fibrillazione atriale nota.');
+    const allergy = { kind: 'allergy', values: { substance: 'Penicillina' }, quote: 'La paziente riferisce allergia alla Penicillina.' };
+    const sources = [
+        await source([...header, written.quote, doubt.quote], '2026-11-17', [written, doubt]),
+        await source([...header, reported.quote, allergy.quote], '2026-11-17', [reported, allergy], true),
+    ];
+    const extraction = path.join(directory, 'visita.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources }));
+    await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await expect(visit.getByRole('button', { name: 'Applica le voci chiare' })).toBeEnabled({ timeout: 30000 });
+    const pending = visit.locator('article').filter({ hasText: 'Celiachia' });
+    await expect(pending.getByRole('button', { name: 'Tieni', exact: true })).toBeDisabled();
+    await pending.getByRole('radio', { name: 'Da accertare' }).check();
+    await visit.getByRole('button', { name: 'Applica la visita' }).click();
+    await expect(visit).toHaveCount(0);
+    const open = async (path: string) => {
+        await page.goto(isolatedRuntime.url + '/patients/' + patient.id + path);
+        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    };
+    const verify = async () => {
+        for (const [name, label] of [['Asma bronchiale', 'Con riscontro'], ['Fibrillazione atriale', 'Riferito · familiare'], ['Celiachia', 'Da accertare']] as const) {
+            await expect(page.getByRole('row').filter({ hasText: name }).first()).toContainText(label);
+        }
+        await expect(page.getByText(/Penicillina · Riferito · paziente/u).first()).toBeVisible();
+    };
+    await open('/modules');
+    await verify();
+    await open('/edit');
+    await page.locator('input[name="phone"]').fill('123456789');
+    await page.getByRole('button', { name: 'Aggiorna scheda' }).click();
+    await expect(page).toHaveURL(/\/modules$/u);
+    await open('/modules');
+    await verify();
+});

@@ -1,3 +1,4 @@
+import { attestationLabel, attestationSchema } from './clinical-attestation';
 import { cleanClinicalStatement, clinicalRelevanceRank } from './clinical-statement-text';
 import { parseArrayField } from './patient-structured-fields';
 
@@ -33,7 +34,8 @@ function readProblem(item: unknown): ClinicalProblem | null {
   const rawCode = textField(record, 'code');
   const code = isClinicalCode(rawCode) ? rawCode : '';
   const label = cleanClinicalStatement(textField(record, 'description') || textField(record, 'name')) || code;
-  return label ? { label, code, system: textField(record, 'system'), isHistorical: clinicalRelevanceRank(label) === 2 } : null;
+  const provenance = attestationLabel(attestationSchema.safeParse(record.attestation).data);
+  return label ? { label: [label, provenance].filter(Boolean).join(' · '), code, system: textField(record, 'system'), isHistorical: clinicalRelevanceRank(label) === 2 } : null;
 }
 
 const clinicalRank = (problem: ClinicalProblem) => clinicalRelevanceRank(problem.label) * 2 + Number(!problem.code);

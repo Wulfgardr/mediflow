@@ -19,7 +19,7 @@ const agentPatientContextInput = z.strictObject({
     patient: z.strictObject({ isAdi: z.boolean().optional() }),
     diagnoses: z.array(z.object({ attestation: optionalText(80), description: text(300), code: optionalText(40), system: optionalText(24), date: optionalDate })).max(50),
     therapies: z.array(z.object({
-        drugName: text(200), dosage: text(300), status: z.enum(['active', 'suspended', 'completed']),
+        attestation: optionalText(80), drugName: text(200), dosage: text(300), status: z.enum(['active', 'suspended', 'completed']),
         activePrinciple: optionalText(200), startDate: optionalDate,
     })).max(60),
     exemptions: z.array(z.object({ code: text(40) })).max(30),

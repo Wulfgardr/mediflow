@@ -38,8 +38,8 @@ export interface FhirClinicalEntryInput {
 }
 
 export interface FhirTherapyInput {
-    reportedOn?: string;
-    reportSource?: string;
+    reportedOn?: string | null;
+    reportSource?: string | null;
     id: string;
     patientId: string;
     drugName: string;
