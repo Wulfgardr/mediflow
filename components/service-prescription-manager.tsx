@@ -228,6 +228,38 @@ function buildServicePrescriptionDraft(patientId: string, form: FormState): Serv
     };
 }
 
+export function ReportAction({ item, onReceived }: { item: ServicePrescriptionItem; onReceived?: (id: string) => void }) {
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+    const reopen = item.status === 'report_received';
+    if (item.status === 'cancelled' || (!reopen && item.reportReceivedAt)) return null;
+    async function submit() {
+        setSaving(true);
+        setError('');
+        try {
+            const response = await fetch(`/api/service-prescription-items/${encodeURIComponent(item.id)}`, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ version: item.version, patientId: item.patientId, reportAction: reopen ? 'reopen' : 'receive' }),
+            });
+            if (response.status === 409) return setError('Questa attesa è cambiata. Rileggi la prescrizione.');
+            if (!response.ok || (await response.json()).success !== true) throw new Error('report_unconfirmed');
+            if (!reopen) onReceived?.(item.id);
+        } catch (reason) {
+            setError(writeFailureMessage(reason, 'Modifica non confermata. Rileggi la prescrizione prima di riprovare.'));
+        } finally {
+            notifyDbChange('service_prescriptions');
+            notifyDbChange('service_prescription_items');
+            setSaving(false);
+        }
+    }
+    return <span>
+        <Button variant="text" disabled={saving} onClick={() => void submit()} aria-label={`${reopen ? 'Riapri' : 'Referto ricevuto per'} ${item.serviceName}`}>
+            {saving ? 'Salvataggio…' : reopen ? 'Riapri' : 'Referto ricevuto'}
+        </Button>
+        {error && <span role="alert">{error}</span>}
+    </span>;
+}
+
 export default function ServicePrescriptionManager({ patientId, register, embedded = false, surfaceClassName = 'patient-detail-section', before }: Props) {
     const confirm = useConfirm();
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -662,10 +694,9 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                                                             {child.codeSystem ? ` · ${child.codeSystem}` : ''}
                                                                         </span>
                                                                     )}
-                                                                    {!child.serviceCode && (
-                                                                        <span className="ml-2 text-xs italic text-[color:var(--lume-ink-muted)]">in attesa di matching repertorio</span>
-                                                                    )}
+                                                                    <small>{optionLabel(STATUS_OPTIONS, child.status)} {formatDate(child.reportReceivedAt)}</small>
                                                                 </div>
+                                                                <ReportAction item={child} />
                                                                 <Badge tone={catalogMatchStatusSignal(child.matchStatus)} size="xs" className="shrink-0">{MATCH_LABELS[child.matchStatus] ?? 'da codificare'}</Badge>
                                                             </li>
                                                         );
