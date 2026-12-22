@@ -28,7 +28,8 @@ final class MobileDictationStore {
     private let latest = "mobile-dictation-last-access-v1"
     private var authority: Data?
     private var writer: MobileDictation?
-    private var generation = UUID()
+    private var interruption: (() -> Void)?
+    private(set) var generation = UUID()
     private var cleanup: Task<Void, Never>?
     private static var production: MobileDictationStore?
 
@@ -65,7 +66,7 @@ final class MobileDictationStore {
     func lock() {
         generation = UUID()
         authority = nil
-        writer = nil
+        interruptWriter()
         keys.lock()
     }
 
@@ -136,7 +137,7 @@ final class MobileDictationStore {
     }
 
     func discard(_ recording: MobileDictation) throws {
-        if writer == recording { writer = nil }
+        if writer == recording { interruptWriter() }
         let ids = defaults.stringArray(forKey: pending) ?? []
         defaults.set(ids + [recording.id.uuidString], forKey: pending)
         try finishDiscards()
@@ -157,13 +158,30 @@ final class MobileDictationStore {
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
     }
 
-    func begin(stop: UUID) throws -> MobileDictation {
+    private func interruptWriter() {
+        let callback = interruption
+        writer = nil
+        interruption = nil
+        callback?()
+    }
+
+    func end(_ recording: MobileDictation) {
+        if writer == recording {
+            writer = nil
+            interruption = nil
+        }
+    }
+
+    func hasExpired(_ recording: MobileDictation) -> Bool { now() >= recording.expires }
+
+    func begin(stop: UUID, onInterrupt: @escaping () -> Void = {}) throws -> MobileDictation {
         guard let authority, writer == nil else { throw Failure.locked }
         try sweep()
         let recording = MobileDictation(id: UUID(), stop: stop, started: now())
         try keys.create(.init(recording: recording, authority: authority, lastAccess: recording.started))
         try sweep()
         writer = recording
+        interruption = onInterrupt
         return recording
     }
 
@@ -210,7 +228,7 @@ final class MobileDictationStore {
         }
         index.finished = final || index.samples == Self.limit
         try keys.update(index)
-        if index.finished { writer = nil }
+        if index.finished { end(recording) }
     }
 
     func block(_ number: Int, of recording: MobileDictation) throws -> Block {
