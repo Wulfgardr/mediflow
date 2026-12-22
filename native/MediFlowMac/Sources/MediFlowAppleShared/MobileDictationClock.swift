@@ -12,7 +12,7 @@ struct MobileDictationClock {
         let uptime = continuous()
         let logical: TimeInterval
         if let last = defaults.array(forKey: name) as? [Double], last.count == 3 {
-            let elapsed = uptime >= last[1] ? uptime - last[1] : max(uptime, wall - last[0])
+            let elapsed = max(uptime >= last[1] ? uptime - last[1] : uptime, wall - last[0])
             logical = last[2] + elapsed
         } else {
             logical = wall
