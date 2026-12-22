@@ -1,10 +1,11 @@
+import { therapyInformant } from './clinical-context-lexicon';
 import { sameDrug, sameDosage } from './dossier-clinical-equality';
 import { parseTherapyStatus } from '../../status-normalization';
 
 export function therapyEvidence(passage: string, suspended: boolean, note = false) {
-    const reportSource = /\b(?:caregiver|figli[oa]|moglie|marito|madre|padre|badante)\b/iu.test(passage) ? 'caregiver'
+    const reportSource = therapyInformant.test(passage) ? 'caregiver'
         : /\b(?:medico|curante|confermo)\b/iu.test(passage) ? 'clinician'
-        : /\b(?:paziente|riferisce|assumo|prendo)\b/iu.test(passage) ? 'patient' : note ? 'clinician' : 'document';
+        : /\b(?:riferisce|riferito dal paziente|assumo|prendo)\b/iu.test(passage) ? 'patient' : note ? 'clinician' : 'document';
     const conditional = /\b(?:se|qualora|eventualmente|consigli\w*|in caso|in ps|pronto soccorso|somministrat\w*|da sospendere|dovrebbe|domani|forse|potrebbe)\b/iu.test(passage);
     const taking = /\b(?:assum[eo]|prend[eo]|sta prendendo|in cura con|continua|in trattamento con|usa|ha iniziato|riferisce di assumere|riferisce assunzione|assunzione in corso|risulta in uso|sta assumendo|prosegue|in terapia|terapia domiciliare)\b/iu.test(passage);
     const status = conditional ? '' : suspended ? 'suspended' : taking ? 'active' : '';

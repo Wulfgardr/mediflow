@@ -122,3 +122,16 @@ for (const prefix of ['Madre con ', 'Il vicino ha ', 'Sospetto di ', 'Esclusa ']
     const fact = reviewAgentFact('diagnosis', { description, proposedCode: 'GB61.5' }, prefix + description, description)!;
     assert.ok(fact.blockers.length);
 });
+
+test('un terzo che assume il farmaco non è un informatore', () => {
+    for (const quote of ['Il caregiver assume Farmaco', 'Un amico usa Farmaco', 'La badante prende Farmaco']) {
+        const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+        assert.ok(fact.blockers.length, quote);
+    }
+});
+
+test('una nota sul paziente non attesta che abbia riferito di persona', () => {
+    const quote = 'Il paziente assume Farmaco';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+    assert.equal(fact.values.reportSource, 'clinician');
+});

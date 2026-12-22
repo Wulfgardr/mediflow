@@ -1,3 +1,4 @@
+import type { DossierStepEntryRelative } from './dossier-step-entries-contract';
 import lexicon from '../../../native/contracts/clinical-context-lexicon.json' with { type: 'json' };
 
 const WORD = /[0-9]+(?:[.,][0-9]+)*|[\p{L}\p{M}]+/gu;
@@ -169,12 +170,28 @@ export function contextHeading(text: string, sentenceStart: number, wrappedExemp
 
 export interface ClinicalContext { negated: boolean; family: boolean; suspended: boolean }
 
+export const RELATIVE_FORMS: Readonly<Record<DossierStepEntryRelative, RegExp>> = {
+    mother: /\b(?:madre|mamma)\b/u,
+    father: /\b(?:padre|papa)\b/u,
+    spouse: /\b(?:coniuge|moglie|marito|consorte|compagn[oa]|convivente)\b/u,
+    son: /\bfigli[oi]\b/u,
+    daughter: /\bfigli[ae]\b/u,
+    brother: /\bfratell[oi]\b/u,
+    sister: /\bsorell[ae]\b/u,
+    other_relative: /\b(?:familiar[ei]|nonn[oaie]|zi[oaie]|nipot[ei]|cugin[oaie]|suocer[oaie]|cognat[oaie]|genitor[ei])\b/u,
+    companion: /\b(?:accompagnat(?:ore|rice)|caregiver|badante|amic[oa])\b/u,
+};
+
+export const ANY_RELATIVE = new RegExp(Object.values(RELATIVE_FORMS).map((form) => form.source).join('|'), 'u');
+export const therapyInformant = new RegExp(String.raw`(?:${ANY_RELATIVE.source})\s+(?:riferisce|dice|racconta|segnala)\s+che\s+(?=(?:il paziente|la paziente|assume|prende|usa|continua|sta prendendo|ha iniziato|ha sospeso)\b)`, 'iu');
+
 export function headingQualifiers(label: string, kind?: string): ClinicalContext {
     const passage = cueTokens(label).map(token => token.text);
-    const subject = kind === 'therapy' ? label.replace(/\b(?:figli[oa]|moglie|marito|madre|padre|badante)\s+(?:riferisce|dice|racconta|segnala)\s+che\s+(?=(?:assume|prende|usa|continua|sta prendendo|ha iniziato|ha sospeso)\b)/giu, '') : label;
+    const subject = kind === 'therapy' ? label.replace(therapyInformant, '') : label;
     return {
         negated: firstCue(passage, negation) >= 0,
-        family: firstCue(subject === label ? passage : cueTokens(subject).map(token => token.text), family) >= 0,
+        family: ((kind === 'therapy' || kind === 'diagnosis') && ANY_RELATIVE.test(subject.toLowerCase()))
+            || firstCue(subject === label ? passage : cueTokens(subject).map(token => token.text), family) >= 0,
         suspended: firstCue(passage, suspension) >= 0 || (kind === 'therapy' && /\b(?:smess[oa]|interrott[oa])\b/iu.test(label)) || (kind === 'exemption' && firstCue(passage, exemptionRevocation) >= 0),
     };
 }
