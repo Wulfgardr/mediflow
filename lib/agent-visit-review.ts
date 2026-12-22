@@ -356,6 +356,21 @@ export function agentItemListUnreadable(review: Pick<AgentVisitReview, 'patient'
     return readEncryptedList(item.kind === 'diagnosis' ? review.patient.diagnoses : review.patient.exemptions) === null;
 }
 
+export function agentVisitSources({ visit, appliedItemIds, discardedItemIds }: AgentVisitReview) {
+    const decided = new Set([...appliedItemIds, ...discardedItemIds]);
+    return visit.items.flatMap(item => item.kind === 'note' || item.kind === 'transcription' ? [{
+        decisions: visit.items.flatMap(other => {
+            if (!decided.has(other.id) || !sourceHash(item) || sourceHash(item) !== sourceHash(other) || !other.value.values) return [];
+            if (typeof other.value.values !== 'object' || Array.isArray(other.value.values)) return [];
+            const fields = Object.fromEntries(Object.entries(other.value.values));
+            const label = fields.drugName || fields.description || fields.title || fields.serviceName || fields.display;
+            return typeof label === 'string' ? [{ sourceId: item.id, kind: other.kind, quote: text(other.value.quote), label }] : [];
+        }),
+        sourceId: item.id, visitId: visit.cassette.id, title: item.kind === 'note' ? 'Nota' : 'Trascrizione',
+        date: text(item.value.date) || new Date(visit.cassette.depositedAt).toISOString(), text: visitTextContent(item),
+    }] : []);
+}
+
 function visitTextContent(item: ReviewItem): string {
     const original = typeof item.value.text === 'string' ? item.value.text : '';
     const content = isClinicalRichTextHtml(original) ? sanitizeClinicalRichTextHtml(original) : original;

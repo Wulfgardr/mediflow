@@ -1,4 +1,5 @@
 'use client';
+import { DiaryCoverage } from '@/components/visit-coverage';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { readPatientSection } from '@/lib/patient-opening';
 import { useEntryDraftMarker, useEntryDraftWords } from '@/hooks/use-entry-local-draft';
@@ -816,6 +817,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
 
                 <PluginLocalUiNavigation key={id} patientId={id} patientVersion={patient.version} patientLabel={patientDisplayName(patient, 'given-first')} />
                 <FolderTray kind="diario">
+                {!writing && patient.id === id && entries && <DiaryCoverage patient={patient} entries={entries} />}
                 <PatientSynopticSheet
                     clinicalSupport={<PatientProposalsSummary hasInsightProposal={hasInsightProposal} patientId={patient.id} preview={currentInsightPreview}
                             hasSmartImportProposal={smartImportProposalCapture !== null && smartImportProposalCapture === smartImportFabricCaptureInput} />}
