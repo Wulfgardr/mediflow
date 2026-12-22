@@ -14,17 +14,17 @@ export type Reading<T> = Readonly<{ kind: 'read'; value: T }> | Readonly<{ kind:
 export type MandateSummary = Readonly<Pick<AgentMandate, 'provider' | 'operations' | 'allowsClinicalEgress' | 'expiresAt' | 'revokedAt'>>;
 export const SWITCHABLE = ['patient_insight', 'document_synthesis', 'smart_import'] as const;
 type Switchable = typeof SWITCHABLE[number];
-export type ChatGptFunctions = readonly Switchable[];
-export function readChatGptFunctions(value: unknown): ChatGptFunctions {
-    const settings = parseOrdinaryBrowserSettings(value);
-    return SWITCHABLE.filter(id => settings.enabled && isAiLaneEnabledValue(settings.lanes[id]));
+export type ChatGptPermission = Readonly<{ revision: string; enabled: boolean; functions: readonly Switchable[] }>;
+export function readChatGptPermission(value: unknown): ChatGptPermission {
+    const { revision, enabled, lanes } = parseOrdinaryBrowserSettings(value);
+    return { revision, enabled, functions: SWITCHABLE.filter(id => enabled && isAiLaneEnabledValue(lanes[id])) };
 }
 
 export type IntelligenceReadings = Readonly<{
     fabric: Reading<FabricStatusSnapshot>;
     mandates: Reading<readonly MandateSummary[]>;
     network: Reading<NetworkOperatingMode>;
-    chatgpt: Reading<ChatGptFunctions>;
+    chatgpt: Reading<ChatGptPermission>;
     preferences: Reading<FunctionModelPreferences>;
     now: number;
 }>;
@@ -144,10 +144,10 @@ function egressPaths(readings: IntelligenceReadings): EgressPath[] {
         id: 'fabric', label: 'Registro delle funzioni', when: 'Una funzione dichiara un’uscita verso un servizio esterno.',
         href: '#dettagli-tecnici', action: 'Vedi i dettagli', expiresAt: null,
     });
-    const remote = read(readings.chatgpt);
+    const remote = read(readings.chatgpt)?.functions;
     if (remote?.length) paths.push({
         id: 'chatgpt', label: 'OpenAI con l’abbonamento ChatGPT',
-        when: remote.map(id => SWITCH_TITLES[id]).join(', ') + '. Le avvii dall’app per iPhone e iPad, scegli ChatGPT e confermi il testo da inviare.',
+        when: remote.map(id => SWITCH_TITLES[id]).join(', ') + '. Le avvii dall’app per iPhone e iPad, scegli ChatGPT e autorizzi ogni invio.',
         href: '/settings/ai/chatgpt', action: 'Vedi l’account', expiresAt: null,
     });
     const sending = activeMandates(read(readings.mandates) ?? [], readings.now).filter(grant => grant.allowsClinicalEgress);
@@ -203,7 +203,7 @@ function agentsRow(readings: IntelligenceReadings): OverviewRow {
 export function deriveIntelligenceOverview(readings: IntelligenceReadings): IntelligenceOverview {
     const fabric = read(readings.fabric);
     const preferences = read(readings.preferences);
-    const chatgpt = read(readings.chatgpt);
+    const chatgpt = read(readings.chatgpt)?.functions;
     const generative = (id: Switchable): OverviewRow => {
         const local = capabilityLeavesMac(fabric, id);
         const remote = chatgpt?.includes(id);

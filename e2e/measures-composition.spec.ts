@@ -139,14 +139,6 @@ test('Misure: chiusura e ripresa conservano bozza, select e data; invio usa il p
     expect(choiceMetrics.describedBy).toContain('-hint');
     await expect(choiceField).toContainText('LOINC');
     await expect(parameter).toHaveAccessibleDescription(/LOINC/u);
-    await parameter.selectOption('');
-    await form.getByLabel('Valore', { exact: true }).fill('127');
-    await form.getByRole('button', { name: 'Registra parametro', exact: true }).click();
-    await expect(parameter).toHaveAttribute('aria-invalid', 'true');
-    await expect(choiceField.getByRole('alert')).toHaveText('Seleziona un parametro.');
-    await parameter.selectOption('8480-6');
-    await expect(parameter).not.toHaveAttribute('aria-invalid', 'true');
-    await form.getByLabel('Valore', { exact: true }).fill('');
     await expect(page.locator('.mf-button-primary:visible, .ui-btn-primary:visible')).toHaveCount(1);
     const value = form.getByLabel('Valore', { exact: true });
     const indicator = () => value.evaluate(element => {

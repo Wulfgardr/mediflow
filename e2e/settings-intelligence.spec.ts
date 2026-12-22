@@ -21,6 +21,13 @@ function requireSynthetic(baseURL: string | undefined): asserts baseURL is strin
     if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1' || new URL(baseURL).port === '3000') throw Error('Isolated synthetic loopback required');
 }
 
+const ordinarySettings = (enabled: boolean) => ({
+    schema: 'mediflow.chatgpt-ordinary-settings.v1', revision: 'sha256_' + 'a'.repeat(64), enabled,
+    retention: 'chatgpt_service_terms_apply', lanes: { document_synthesis: 'enabled' },
+    preferences: Object.fromEntries(['document_synthesis', 'smart_import', 'patient_insight', 'treatment_reasoning']
+        .map(id => [id, { use: 'local', model: null, effort: null }])),
+});
+
 async function installReadings(page: Page, scenario: { current: Scenario }) {
     await page.route('**/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -29,11 +36,7 @@ async function installReadings(page: Page, scenario: { current: Scenario }) {
         if (route.request().method() !== 'GET') return route.fallback();
         if (path === '/api/ai/fabric/status') return route.fulfill({ json: status });
         if (path === '/api/ai/fabric/observability') return route.fulfill({ json: observability });
-        if (path === '/api/settings/ai/chatgpt/ordinary/settings') return route.fulfill({ json: {
-            schema: 'mediflow.chatgpt-ordinary-settings.v1', revision: 'sha256_' + 'a'.repeat(64), enabled: value.chatgpt === 'connected',
-            retention: 'chatgpt_service_terms_apply', lanes: { document_synthesis: 'enabled' },
-            preferences: Object.fromEntries(['document_synthesis', 'smart_import', 'patient_insight', 'treatment_reasoning']
-                .map(id => [id, { use: 'local', model: null, effort: null }])) } });
+        if (path === '/api/settings/ai/chatgpt/ordinary/settings') return route.fulfill({ json: ordinarySettings(value.chatgpt === 'connected') });
         if (path === '/api/local-voice/model') return route.fulfill({ json: { phase: 'unavailable', received: 0, total: 0, reason: 'launcher' } });
         if (path === '/api/system/network-overview') return value.network === 'failed'
             ? route.fulfill({ status: 503, json: { error: 'Synthetic unavailable' } })
@@ -224,6 +227,46 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
         await expect(registry).toContainText('ChatGPT, le app desktop e gli agenti hanno autorizzazioni separate');
         await expect(page.getByTestId('fabric-venue-cloud')).not.toContainText('nessuna capacità usa servizi esterni');
         await expect(egress).toContainText('Invii abilitati');
+        expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
+    } finally { await mock.close(); }
+});
+
+test('Intelligenza: gli invii a OpenAI si consentono e si revocano dalla pagina', async ({ page, baseURL }) => {
+    requireSynthetic(baseURL);
+    const mock = await installFunctionsMocks(page, baseURL, 'configured');
+    const scenario = { current: ALL_LOCAL };
+    await installReadings(page, scenario);
+    const writes: unknown[] = [];
+    let refuse = false;
+    await page.route('**/api/settings/ai/chatgpt/ordinary/policy', route => {
+        const body = route.request().postDataJSON();
+        writes.push(body);
+        if (refuse) return route.fulfill({ status: 503, json: { code: 'consent_stale' } });
+        scenario.current = { ...ALL_LOCAL, chatgpt: body.enabled ? 'connected' : 'disconnected' };
+        return route.fulfill({ json: ordinarySettings(body.enabled) });
+    });
+    try {
+        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+        await openUnlockedDocument(page, '/settings/intelligenza');
+        const egress = page.getByTestId('intelligence-egress-answer');
+        const permission = egress.getByRole('switch', { name: 'Consenti gli invii a OpenAI da questo Mac', exact: true });
+        await expect(permission).toHaveAttribute('aria-checked', 'false');
+        await expect(egress).toContainText('Nessun invio abilitato');
+        await permission.click();
+        await expect(permission).toHaveAttribute('aria-checked', 'true');
+        await expect(egress).toContainText('OpenAI con l’abbonamento ChatGPT');
+        await capture(page, 'openai-consentito');
+        refuse = true;
+        await permission.click();
+        await expect(egress.getByRole('alert')).toContainText('non è stata salvata');
+        await expect(permission).toHaveAttribute('aria-checked', 'true');
+        refuse = false;
+        await permission.click();
+        await expect(permission).toHaveAttribute('aria-checked', 'false');
+        await expect(egress.getByRole('alert')).toHaveCount(0);
+        await expect(egress).toContainText('Nessun invio abilitato');
+        const command = { expectedRevision: ordinarySettings(false).revision, retention: 'chatgpt_service_terms_apply' };
+        expect(writes).toEqual([{ ...command, enabled: true }, { ...command, enabled: false }, { ...command, enabled: false }]);
         expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
     } finally { await mock.close(); }
 });

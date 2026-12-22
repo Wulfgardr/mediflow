@@ -6,7 +6,7 @@ import type { FabricStatusSnapshot } from '@/lib/ai-providers/fabric/status';
 import type { NetworkOperatingMode } from '@/lib/api/v1/types';
 import { parseFabricSnapshotPair } from '@/lib/fabric-settings-view';
 import type { createPreferencesClient } from '@/lib/function-models/browser';
-import { readChatGptFunctions, type ChatGptFunctions, parseNetworkOperatingMode, readSendingAuthorizations, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
+import { readChatGptPermission, type ChatGptPermission, parseNetworkOperatingMode, readSendingAuthorizations, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
 
 export type FabricReading =
     | Readonly<{ kind: 'read'; value: Readonly<{ status: FabricStatusSnapshot; observability: FabricObservabilitySnapshot }> }>
@@ -16,7 +16,7 @@ type Readings = Readonly<{
     fabric: FabricReading;
     mandates: Reading<readonly MandateSummary[]>;
     network: Reading<NetworkOperatingMode>;
-    chatgpt: Reading<ChatGptFunctions>;
+    chatgpt: Reading<ChatGptPermission>;
 }>;
 
 const pending: Readings = {
@@ -68,7 +68,7 @@ export function useIntelligenceReadings(revision: number) {
         document.addEventListener('visibilitychange', reread);
         void readFabric(signal).then(fabric => complete({ fabric }));
         void settle(async () => parseNetworkOperatingMode(await read('/api/system/network-overview'))).then(network => complete({ network }));
-        void settle(async () => readChatGptFunctions(await read('/api/settings/ai/chatgpt/ordinary/settings'))).then(chatgpt => complete({ chatgpt }));
+        void settle(async () => readChatGptPermission(await read('/api/settings/ai/chatgpt/ordinary/settings'))).then(chatgpt => complete({ chatgpt }));
         void settle(() => readSendingAuthorizations(read)).then(mandates => {
             complete({ mandates });
             if (signal.aborted || mandates.kind === 'unread') return;

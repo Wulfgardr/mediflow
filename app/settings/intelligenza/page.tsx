@@ -31,6 +31,7 @@ import { LocalVoiceModelInstallView } from '@/components/local-voice-model-insta
 import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
 import { DICTATION_ANCHOR } from '@/lib/settings-navigation';
 import { formatMandateExpiry } from '@/lib/mandate-expiry';
+import { OpenAiPermission } from './openai-permission';
 import styles from './page.module.css';
 
 const TECHNICAL_DETAILS_ID = 'dettagli-tecnici';
@@ -39,7 +40,7 @@ const SETTING_PLACES = [
     { href: '/settings/agenti#mandato-nuovo', title: 'Codex in ChatGPT e Claude Desktop', description: 'Abbina l’app. Per ogni richiesta, scegli la scheda e controlla l’anteprima in MediFlow.' },
     { href: '/settings/agenti#codex-ambulatorio', title: 'Agente per le visite', description: 'Collega il kit Ambulatorio o un altro agente. Rivedi le proposte in «Da decidere».' },
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Controlla il collegamento a Ollama e scegli un modello locale.' },
-    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Scegli il modello di ogni funzione e come leggere i documenti.' },
+    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Scegli il modello di ogni funzione.' },
     { href: '/settings/ai/chatgpt', title: 'Account ChatGPT', description: 'Verifica l’accesso e prova OpenAI con dati dimostrativi. Ogni invio richiede un consenso separato.' },
     { href: '/settings/ai/provider-esterni', title: 'Prove con OpenAI e Anthropic', description: 'Usa un documento di prova, senza dati dei pazienti.' },
 ] as const;
@@ -196,6 +197,7 @@ function IntelligenceSettings() {
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
                     <h2 id="intelligence-egress-question" className={lume.islandTitle}>Quando possono uscire dati dal Mac?</h2>
                     {!readings.loading ? <EgressAnswerView answer={overview.egress} now={now} onReread={rereadStatus} /> : <p role="status">Lettura…</p>}
+                    <OpenAiPermission reading={readings.chatgpt} loading={readings.loading} onSettled={rereadStatus} />
                     <p className={styles.note}>Qui vedi i permessi attuali. La pagina non mostra la cronologia degli invii.</p>
                 </section>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">

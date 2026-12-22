@@ -115,7 +115,6 @@ export default function ObservationManager({
     const [servicePrescriptionItemId, setServicePrescriptionItemId] = useState<string | undefined>();
     const [servicePrescriptionItem, setServicePrescriptionItem] = useState<ServicePrescriptionItemLink | undefined>();
     const [isSaving, setIsSaving] = useState(false);
-    const [codeError, setCodeError] = useState<string | null>(null);
     const [valueError, setValueError] = useState<string | null>(null);
     const initialObservedAt = useRef(observedAt);
     const formRef = useRef<HTMLFormElement>(null);
@@ -284,14 +283,9 @@ export default function ObservationManager({
             setValueError('Inserisci un valore numerico, ad esempio 36,5');
             return;
         }
-        if (!selectedLoinc) {
-            setCodeError('Seleziona un parametro.');
+        if (Number.isNaN(observedDate.getTime()) || !selectedLoinc) {
             return;
         }
-        if (Number.isNaN(observedDate.getTime())) {
-            return;
-        }
-        setCodeError(null);
         setValueError(null);
 
         try {
@@ -396,10 +390,9 @@ export default function ObservationManager({
                         </button>
                     </div>
                 ) : null}
-                <ChoiceField label="Parametro" value={code} error={codeError} onChange={event => {
+                <ChoiceField label="Parametro" value={code} onChange={event => {
                     const next = event.target.value;
                     setCode(next);
-                    if (codeError) setCodeError(null);
                     const option = loincOptions.find(item => item.code === next);
                     if (option?.defaultUnit) setUnitCode(option.defaultUnit);
                 }} description={selectedLoinc ? <span className="lume-code">LOINC {selectedLoinc.code}</span> : undefined}>

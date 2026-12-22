@@ -14,7 +14,7 @@ function renderSummary(props: Record<string, unknown>) {
                 Disclosure: (childProps: Record<string, unknown>) => element('section', childProps),
             },
             '@/components/privacy-blur': {
-                default: (childProps: Record<string, unknown>) => element('div', childProps),
+                default: (childProps: Record<string, unknown>) => element('div', { ...childProps, 'data-stub': 'privacy-blur' }),
             },
         },
     });
@@ -36,6 +36,7 @@ test('PatientHistoricalSummary mostra origine con data e ora quando presente', (
     assert.ok(rendered.includes('Scritto da un modello il 3 marzo 2026 alle 10:20. Non si aggiorna.'), rendered);
     assert.equal(rendered.includes('Dati modificati dopo la generazione'), false);
     assert.ok(rendered.includes('Stato attuale'), rendered);
+    assert.match(text(find(section, node => node.props['data-stub'] === 'privacy-blur')), /Controllo sintetico stabile/u);
     assert.equal(rendered.includes('Quadro attuale'), false);
 });
 
@@ -93,5 +94,7 @@ test('la scheda paziente monta PatientHistoricalSummary dentro Documenti con dat
     assert.match(documentsBlock, /summary=\{patient\.aiSummary\}/u);
     assert.match(documentsBlock, /generatedAt=\{patient\.aiSummaryGeneratedAt\}/u);
     assert.match(documentsBlock, /patientUpdatedAt=\{patient\.updatedAt\}/u);
+    assert.match(documentsBlock, /entryDates=\{activeEntries\.map\(\(entry\) => entry\.date\)\}/u);
+    assert.match(documentsBlock, /therapyDates=\{\(activeTherapies \?\? \[\]\)\.map\(\(therapy\) => therapy\.updatedAt \?\? therapy\.startDate \?\? therapy\.createdAt\)\}/u);
     assert.match(documentsBlock, /latestObservation=\{latestObservation\}/u);
 });
