@@ -378,5 +378,15 @@
     "file": "lib/domain/documents/patient-smart-import-projection-capture-input.test.ts",
     "sentinel": "/AIService|patient-smart-import-service|import \\{[^\\n]+\\} from ['\"]\\.\\.\\/\\.\\.\\/db['\"]/u",
     "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/server-session-smart-import-ingest-http.test.ts",
+    "sentinel": "synthetic raw",
+    "reason": "La prova controllava il messaggio HTTP di errore del gestore Smart Import Web. La rotta era già rimossa e il gestore è stato eliminato. Il servizio autenticato conserva le prove sui rifiuti in smart-import-gpui-contract.test.ts."
+  },
+  {
+    "file": "lib/security/server-session-smart-import-ingest-http.test.ts",
+    "sentinel": "/default:\\s*return null;/u",
+    "reason": "Il controllo sul ramo predefinito riguardava esclusivamente la traduzione degli errori nel gestore HTTP Smart Import rimosso insieme al test. Il percorso nativo usa un altro gestore."
   }
 ]
