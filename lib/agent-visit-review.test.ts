@@ -174,6 +174,7 @@ test('a proposal waits with the PDF it cites, and alone once the PDF entered und
 for (const [kind, field, values, quote] of [
     ['diagnosis', 'diagnoses', { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' }, 'Diagnosi sintetica E11.9 ICD-10 2026-11-17'],
     ['exemption', 'exemptions', { code: '013' }, 'Esenzione 013'],
+    ['allergy', 'allergies', { substance: 'Nichel', reaction: 'orticaria' }, 'Riferisce allergia a Nichel con orticaria'],
 ] as const) test(`a ${field} list this session cannot read keeps the visit readable and blocks only what touches it`, async () => {
     const f = await fixture(cfA, false, { kind, values, quote });
     const unreadable = { ...patient(cfA), [field]: LOCKED_DATA_PLACEHOLDER } as unknown as Patient;
@@ -192,6 +193,7 @@ for (const [kind, field, values, quote] of [
 for (const [kind, field, values, quote, correction] of [
     ['diagnosis', 'diagnoses', { description: 'Diagnosi sintetica', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' }, 'Diagnosi sintetica E11.9 ICD-10 2026-11-17', { description: 'Diagnosi corretta dal medico' }],
     ['exemption', 'exemptions', { code: '013' }, 'Esenzione 013', { code: '013' }],
+    ['allergy', 'allergies', { substance: 'Nichel', reaction: 'orticaria' }, 'Riferisce allergia a Nichel con orticaria', { reaction: 'orticaria' }],
 ] as const) test(`no decision on a ${kind} proposal composes the unreadable ${field} list into a write`, async () => {
     const f = await fixture(cfA, false, { kind, values, quote });
     const unreadable = { ...patient(cfA), [field]: LOCKED_DATA_PLACEHOLDER } as unknown as Patient;
