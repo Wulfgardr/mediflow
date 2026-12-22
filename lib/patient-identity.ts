@@ -78,14 +78,17 @@ export const PATIENT_NAMESAKE_REVIEW = {
     error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.',
 } as const;
 export const foldPatientName = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const nameWords = (value: string) => foldPatientName(value).split(/\P{L}+/u).filter(Boolean);
 const covers = (words: string[], other: string[]) =>
     words.toSorted((a, b) => b.length - a.length).reduce((left, word) => left.replace(word, ''), other.join('')) === '';
+const sameWords = (one: string[], other: string[]) => covers(one, other) || covers(other, one);
 export function isPatientNamesake(identity: PatientName & { taxCode: string }, patient: PatientName): boolean {
     if (nameMatchesTaxCode(patient, identity.taxCode)) return true;
-    if (!identity.firstName.trim() || !identity.lastName.trim()) return false;
-    const words = ({ firstName, lastName }: PatientName) => foldPatientName(`${firstName} ${lastName}`).match(/\p{L}+/gu) ?? [];
-    const entered = words(identity), stored = words(patient);
-    return stored.length > 0 && (covers(entered, stored) || covers(stored, entered));
+    const given = nameWords(identity.firstName), family = nameWords(identity.lastName);
+    const storedGiven = nameWords(patient.firstName), storedFamily = nameWords(patient.lastName), stored = [...storedGiven, ...storedFamily];
+    if ([given, family, stored].some(words => !words.length)) return false;
+    const [shorter, longer] = [given.join(''), storedGiven.join('')].toSorted((a, b) => a.length - b.length);
+    return sameWords([...given, ...family], stored) || (sameWords(family, storedFamily) && longer.includes(shorter));
 }
 
 export function birthDateMatchesTaxCode(value: string, date: string): boolean {

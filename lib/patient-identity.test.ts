@@ -24,6 +24,20 @@ test('omonimi: spazi, apostrofi, accenti, secondi nomi e cognomi e stessa sigla 
     assert.equal(isPatientNamesake({ firstName: '', lastName: 'Rossi', taxCode: code }, { firstName: 'Mario', lastName: 'Rossi' }), false);
     assert.equal(isPatientNamesake({ firstName: 'a '.repeat(60), lastName: 'aa '.repeat(40), taxCode: code }, { firstName: 'a'.repeat(119), lastName: 'b' }), false);
 });
+test('un nome contenuto in un altro, con lo stesso cognome, chiede la scelta del medico nei due versi', () => {
+    const code = 'BNCLGU78C15H501Y';
+    const review = (entered: readonly [string, string], stored: readonly [string, string]) =>
+        isPatientNamesake({ firstName: entered[0], lastName: entered[1], taxCode: code }, { firstName: stored[0], lastName: stored[1] });
+    const both = (one: readonly [string, string], other: readonly [string, string], expected: boolean) => {
+        assert.deepEqual([review(one, other), review(other, one)], [expected, expected], `${one} / ${other}`);
+    };
+    for (const [one, other] of [['Anna', 'Annamaria'], ['Anna', 'Anna Maria'], ['Anna Maria', 'Annamaria'], ['Gianluca', 'Gian Luca'], ['Gianluca', 'Luca'], ['Mariagrazia', 'Maria'],
+        ['Mariagrazia', 'Grazia'], ['Maria-Grazia', 'Mariagrazia'], ['Pierluigi', 'Luigi'], ['Maria Anna', 'Annamaria']] as const) both([one, 'Rossi'], [other, 'Rossi'], true);
+    both(['Annamaria', 'Rossi'], ['Anna', 'Rossi Bianchi'], true);
+    both(['Annamaria', 'De Luca'], ['ANNA', 'DELUCA'], true);
+    for (const [one, other] of [['Mario', 'Maria'], ['Carlo', 'Carla'], ['Paolo', 'Paola'], ['Anna', 'Lucia'], ['Annalisa', 'Annamaria'], ['Luca', 'Lucia']] as const) both([one, 'Rossi'], [other, 'Rossi'], false);
+    for (const family of ['Rossini', 'Bianchi', 'Rosso']) both(['Annamaria', 'Rossi'], ['Anna', family], false);
+});
 test('nome e codice fiscale si confrontano sulle prime sei lettere', () => {
     assert.equal(nameMatchesTaxCode({ firstName: 'Nicolò', lastName: 'De Luca' }, ' dlcncl80a01f205r '), true);
     assert.equal(nameMatchesTaxCode({ firstName: 'Anna Maria', lastName: 'D’Amico' }, 'DMCNMR80A41F205P'), true);
