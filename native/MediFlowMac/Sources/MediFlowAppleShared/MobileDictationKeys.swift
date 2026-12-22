@@ -4,20 +4,20 @@ import LocalAuthentication
 import Security
 
 enum MobileDictationError: Error, Equatable {
-    case locked, missingKey, expired, clockRollback, mismatch, storage, invalidBlock
+    case locked, missingKey, expired, busy, mismatch, storage, invalidBlock
 }
 
 struct MobileDictation: Codable, Equatable {
     let id: UUID
     let stop: UUID
     let started: Date
-    var expires: Date { started.addingTimeInterval(86_400) }
 }
 
 struct MobileDictationIndex: Codable {
     let recording: MobileDictation
     let authority: Data
-    var lastAccess: Date
+    var deadline: Date?
+    var reachedLimit: Bool?
     var samples = 0
     var finished = false
 }
@@ -36,6 +36,12 @@ protocol MobileDictationKeys {
 @MainActor
 final class MobileDictationKeychain: MobileDictationKeys {
     private var context: LAContext?
+    private let invalidate: (LAContext) -> Void
+
+    init(context: LAContext? = nil, invalidate: @escaping (LAContext) -> Void = { $0.invalidate() }) {
+        self.context = context
+        self.invalidate = invalidate
+    }
     private let service = "com.mediflow.mobile-dictation.v1"
 
     private func query(_ id: UUID?) -> [String: Any] {
@@ -50,7 +56,7 @@ final class MobileDictationKeychain: MobileDictationKeys {
     }
 
     func lock() {
-        context?.invalidate()
+        if let context { invalidate(context) }
         context = nil
     }
 
@@ -82,14 +88,22 @@ final class MobileDictationKeychain: MobileDictationKeys {
         }
     }
 
-    func create(_ index: MobileDictationIndex) throws {
-        guard let context, let access = SecAccessControlCreateWithFlags(nil,
-            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .userPresence, nil) else { throw MobileDictationError.locked }
+    func attributes(_ index: MobileDictationIndex, makeAccess: (CFString, SecAccessControlCreateFlags) -> SecAccessControl? = {
+        SecAccessControlCreateWithFlags(nil, $0, $1, nil)
+    }) throws -> [String: Any] {
+        guard let context, let access = makeAccess(kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .userPresence) else {
+            throw MobileDictationError.locked
+        }
         var item = query(index.recording.id)
         item[kSecUseAuthenticationContext as String] = context
         item[kSecAttrAccessControl as String] = access
         item[kSecAttrGeneric as String] = try JSONEncoder().encode(index)
         item[kSecValueData as String] = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        return item
+    }
+
+    func create(_ index: MobileDictationIndex) throws {
+        let item = try attributes(index)
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw MobileDictationError.storage }
     }
 
