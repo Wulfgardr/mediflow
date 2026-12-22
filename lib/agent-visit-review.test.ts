@@ -405,6 +405,12 @@ test('desktop chat proposals attested by the server are reviewed without a PDF a
         assert.equal(agentVisitItemsBlock(review, {}, {}), MODEL_HYPOTHESIS_NEEDS_DECISION);
         assert.equal(agentVisitAwaitsReview(review), false);
         assert.equal(await prepareAgentApplication(review, signal), null);
+        const clear = await prepareAgentApplication(review, signal, undefined, {}, {}, true);
+        assert.deepEqual([clear?.items.map(item => item.kind), clear?.deferredItemIds], [['therapy'], [f.ids.checkup, f.ids.diagnosis]]);
+        const onlyHypotheses = { ...review, appliedItemIds: [f.ids.therapy!] };
+        assert.equal(await prepareAgentApplication(onlyHypotheses, signal, undefined, {}, {}, true), null);
+        const doubtful = { ...review, itemBlockers: new Map([[f.ids.therapy!, ['Verifica la terapia.']]]) };
+        assert.equal(agentVisitItemsBlock(doubtful, {}, {}), MODEL_HYPOTHESIS_NEEDS_DECISION);
         const hypothesesDecided = { ...review, appliedItemIds: [f.ids.checkup!], discardedItemIds: [f.ids.diagnosis!] };
         assert.equal(agentVisitAwaitsReview(hypothesesDecided), true);
         assert.deepEqual((await prepareAgentApplication(hypothesesDecided, signal))?.items.map(item => item.kind), ['therapy']);
