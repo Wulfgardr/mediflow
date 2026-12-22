@@ -122,6 +122,8 @@ final class MobileVisitProductUITests: XCTestCase {
         let app = savedReceipt("legacy")
         XCTAssertTrue(app.staticTexts["mobile-visit-legacy-submitted"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.textViews["mobile-visit-note"].exists)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "mobile-visit-receipt").count, 1)
+        XCTAssertTrue(app.staticTexts["mobile-visit-receipt"].label.contains("confermato sul Mac"))
         let back = app.buttons["Torna ai dossier"]
         scrollTo(back, in: app)
         back.tap()

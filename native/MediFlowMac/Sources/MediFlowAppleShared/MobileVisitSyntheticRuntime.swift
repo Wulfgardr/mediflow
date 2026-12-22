@@ -46,8 +46,10 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
             let payload = HomeBaseEntryCreatePayload(id: UUID().uuidString, type: "note", date: date, content: "Sintetico")
             let receipt = MobileVisitRegistration(entryID: payload.id, noteRevision: 1, phase: .registered,
                 payload: MobileVisitEntryPayload(payload), acknowledgedVersion: 1, confirmedAt: date)
+            let previous = MobileVisitRegistration(entryID: UUID().uuidString, noteRevision: 0, phase: .registered,
+                acknowledgedVersion: 1, confirmedAt: date.addingTimeInterval(-60))
             try store.write([MobileVisitRecord(dossier: copy, note: note, preparationLoginDigest: Data(repeating: 1, count: 32),
-                lastOpenedAt: date, registrations: [receipt])], key: Self.key)
+                lastOpenedAt: date, registrations: mode == "legacy" ? [previous, receipt] : [receipt])], key: Self.key)
         }
         return Self.key
     }
