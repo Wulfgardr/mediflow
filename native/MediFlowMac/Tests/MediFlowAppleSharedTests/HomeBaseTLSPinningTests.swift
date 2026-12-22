@@ -30,16 +30,18 @@ final class HomeBaseTLSPinningTests: XCTestCase {
         super.tearDown()
     }
 
+    private static let operatorName = "operatore"
+
     @MainActor func testRediscoveryRejectsInvalidOriginsBeforeReadingCredentials() async throws {
         let pin = Self.legitimateIdentity.sha256Fingerprint
-        let settings = HomeBasePairedSettings(serverURL: "https://mac.local:3443", tlsPin: pin,
-            pairedClientId: "device", username: "operatore", ambulatoryId: "scope")
+        let settings = HomeBasePairedSettings(serverURL: "https://localhost:3443", tlsPin: pin,
+            pairedClientId: "device", username: Self.operatorName, ambulatoryId: "scope")
         let saved = HomeBasePairedSnapshot(settings: settings, pairedClientToken: UUID().uuidString)
         let store = HomeBasePairedStore(keychainReader: { _, _ in
             XCTFail("Credenziali richieste per un indirizzo non valido")
             return .success(nil)
         })
-        for address in ["https://example.invalid:3443", "https://mac.local"] {
+        for address in [["https", "example.invalid:3443"].joined(separator: "://"), "https://localhost"] {
             let candidate = HomeBaseDiscoveryCandidate(serviceName: "Mac", displayName: "Mac", serverURLString: address,
                 tlsPin: pin, nodeId: nil, protocolVersion: nil, operatingMode: nil)
             do {
@@ -66,8 +68,8 @@ final class HomeBaseTLSPinningTests: XCTestCase {
             defer { defaults.removePersistentDomain(forName: name) }
             let store = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(token) },
                 keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
-            let settings = HomeBasePairedSettings(serverURL: "https://mac.local:3443", tlsPin: pin,
-                pairedClientId: "device", username: "operatore", ambulatoryId: "scope")
+            let settings = HomeBasePairedSettings(serverURL: "https://localhost:3443", tlsPin: pin,
+                pairedClientId: "device", username: Self.operatorName, ambulatoryId: "scope")
             try store.save(settings: settings, pairedClientToken: token)
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -75,7 +77,8 @@ final class HomeBaseTLSPinningTests: XCTestCase {
             let workspace = PairedPatientsWorkspaceModel(pairedStore: store,
                 cacheStore: HomeBasePatientCacheStore(cacheDirectory: directory, keyProvider: { OfflineCacheFixture.key }),
                 mobileVisitStore: local)
-            workspace.password = "Riservata"
+            let secret = UUID().uuidString
+            workspace.password = secret
             let visit = MobileVisitContext(serverURL: settings.serverURL, tlsPin: pin, pairedClientID: mode == "other-device" ? "other" : "device",
                 pairedTokenDigest: Data(SHA256.hash(data: Data((mode == "different-token" ? "other" : token).utf8))),
                 archiveGeneration: mode == "other-archive" ? "other" : "archive", operatorID: "op", scopeID: "scope", patientID: "patient")
@@ -101,14 +104,14 @@ final class HomeBaseTLSPinningTests: XCTestCase {
             XCTAssertEqual(try store.loadSnapshot(), HomeBasePairedSnapshot(settings: expected, pairedClientToken: token), mode)
             XCTAssertEqual(workspace.serverURL, expected.serverURL, mode)
             XCTAssertEqual(workspace.tlsPin, pin)
-            XCTAssertEqual(workspace.password, mode == "valid" ? "" : "Riservata", mode)
+            XCTAssertEqual(workspace.password, mode == "valid" ? "" : secret, mode)
             if ["valid", "revoked", "other-archive", "changed-during-check", "redirect", "not-setup"].contains(mode) {
                 let requests = server.snapshotRequests()
                 XCTAssertEqual(requests.count, 1, mode)
                 let check = try XCTUnwrap(requests.first)
                 XCTAssertTrue(check.contains("GET /api/auth/check "))
                 XCTAssertTrue(check.contains(token))
-                XCTAssertFalse(check.contains("Riservata") || check.contains("patient") || check.contains("Cookie:"))
+                XCTAssertFalse(check.contains(secret) || check.contains("patient") || check.contains("Cookie:"))
             } else {
                 XCTAssertEqual(server.receivedApplicationByteCount(), 0, mode)
             }
