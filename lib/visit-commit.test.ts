@@ -133,7 +133,7 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     assert.deepEqual(diagnoses[0], legacyDiagnosis);
     assert.equal(diagnoses[1].sourceEntryId, sourceEntryId);
     assert.equal(diagnoses[1].code, who.code);
-    assert.deepEqual(diagnoses[1].attestation, { status: 'reported', by: 'clinician' });
+    assert.deepEqual(diagnoses[1]?.attestation, { status: 'reported', by: 'clinician' });
     const [grant] = await open(patient.exemptionDetails!) as Array<Record<string, unknown>>;
     assert.deepEqual([grant.id, grant.code, grant.sourceEntryId, grant.startDate], [receipt.items[3].id, 'SYN', sourceEntryId, '2026-02-01']);
     const notes = db.select().from(entries).where(eq(entries.patientId, patientId)).all();
