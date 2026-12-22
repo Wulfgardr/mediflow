@@ -112,8 +112,8 @@ paziente o codici di consegna.
 Dopo `deposited` apri **Da decidere** in MediFlow. La ricevuta attesta il
 deposito. Se la risposta si è persa, usa `mediflow_riprendi_visita` con lo
 stesso UUID per completare il deposito con le buste già preparate.
-Per conoscere la decisione del medico usa il riferimento della conferma
-come descritto di seguito.
+Per conoscere la decisione del medico chiedi l'esito con l'identificativo
+della visita, come descritto di seguito.
 
 La conferma resta in MediFlow. Un client che non riconosce la versione
 può mostrare il testo e lasciare la decisione a chi lo legge.
@@ -139,15 +139,23 @@ del Mac» apre il dialogo di sistema con un vincolo sulla password dell'account.
 MediFlow valuta il vincolo `devicePasscode` con LocalAuthentication e riceve l'esito.
 Il server MCP del plugin usa il collegamento della visita depositata.
 `mediflow_esito_conferma_visita` riceve il visitId e il `reference` restituito
-dalla prima chiamata. Il server generico e la CLI usano l'identificativo
-dell'agente. Gli esiti sono `waiting`, `applied`, `not_applied`
-e `unavailable`. Se il riquadro è indisponibile, riprendi da «In arrivo».
+dalla prima chiamata, che è l'identificativo della visita. Il server generico
+e la CLI usano l'identificativo dell'agente. Gli esiti sono:
+
+- `waiting`: nessuna voce è stata decisa;
+- `applied`: tutte le voci sono state tenute senza correzioni;
+- `not_applied`: la visita è stata scartata;
+- `unavailable`: l'esito va verificato in MediFlow, per esempio perché la
+  visita è decisa in parte o ha voci corrette o scartate.
+
+L'esito si può chiedere anche dopo un riavvio o un nuovo sblocco. Se il
+riquadro è indisponibile, riprendi da «Da decidere».
 
 CLI equivalenti:
 
 ```sh
 npm run agent:visita -- apri-conferma --agente UUID-AGENTE --visita UUID-VISITA
-npm run agent:visita -- esito-conferma --agente UUID-AGENTE --riferimento UUID-CONFERMA
+npm run agent:visita -- esito-conferma --agente UUID-AGENTE --riferimento UUID-VISITA
 ```
 
 ## Seduta del giorno

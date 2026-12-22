@@ -170,6 +170,9 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         expect(proposal.postData()).not.toContain(fiscalCode);
         expect(proposal.postData()).not.toContain(therapy);
         const reference = opened.reference;
+        expect(reference).toBe(visitId);
+        const proofReference = proposal.postDataJSON().reference;
+        expect(proofReference).not.toBe(visitId);
         const renewed = JSON.parse(readFileSync(credential, 'utf8'));
         expect(renewed.mandateRef).toBe(deposited.mandateRef);
         const token = renewed.token;
@@ -191,13 +194,17 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         } else {
             expect(await result()).toBe('waiting');
             expect(await counts()).toEqual([0, 0, 0, 0]);
-            await expect.poll(result, { timeout: 65000, intervals: [1000, 3000] }).toBe('not_applied');
+            await expect.poll(() => {
+                const audit = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+                try { return audit.prepare('SELECT count(*) FROM audit_events WHERE request_id=?').pluck().get(proofReference); } finally { audit.close(); }
+            }, { timeout: 65000, intervals: [1000, 3000] }).toBe(1);
+            expect(await result()).toBe('waiting');
             expect(await counts()).toEqual([0, 0, 0, 0]);
         }
         const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
         try {
             const audit = database.prepare('SELECT event_type, outcome, actor_type, actor_ref, proposer_ref, mandate_ref, model_provider, redacted_metadata FROM audit_events WHERE request_id=?')
-                .all(reference) as Array<Record<string, string>>;
+                .all(proofReference) as Array<Record<string, string>>;
             expect(audit).toHaveLength(1);
             const mandate = database.prepare('SELECT actor_ref FROM agent_mandates WHERE id=?').get(access.mandateRef) as { actor_ref: string };
             expect(audit[0]).toMatchObject({ actor_type: 'user', actor_ref: mandate.actor_ref, proposer_ref: access.agentRef,
@@ -240,7 +247,7 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
     }
     if (!process.env.MEDIFLOW_VISIT_CONFIRMATION_HELPER) {
         const opened = await cli('apri-conferma', '--agente', access.agentRef, '--visita', visitId);
-        expect(opened).toEqual({ reference: expect.any(String), status: 'unavailable' });
+        expect(opened).toEqual({ reference: visitId, status: 'unavailable' });
         const forged = await page.evaluate(async ({ reference, plan }) => {
             const request = await fetch('/api/agent-mandates/confirmation', { method: 'POST',
                 headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'show', reference, plan, presentation: 'AAAA' }) });
@@ -355,6 +362,10 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         }
         const notApplied = await (await documentRequests(page).get('/api/agent-mandates/incoming?visit=' + doubtfulId)).json();
         expect(notApplied.appliedItemIds).toEqual([]);
+        for (const { id, status } of [{ id: visitId, status: 'applied' }, { id: secondVisitId, status: 'applied' },
+            { id: concurrentId, status: 'waiting' }, { id: doubtfulId, status: 'waiting' }]) {
+            expect(await cli('esito-conferma', '--agente', access.agentRef, '--riferimento', id)).toEqual({ reference: id, status });
+        }
         await applicationError.scrollIntoViewIfNeeded();
         await page.screenshot({ path: info.outputPath('proposte-applicate-dopo-conferma.png'), fullPage: true });
     }

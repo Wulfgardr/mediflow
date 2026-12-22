@@ -25,7 +25,7 @@ const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
 const { applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, AgentApplicationDenied, applyConfirmedAgentVisit, agentConfirmationFiscalCode, agentConfirmationPatientState } = await import('./agent-visit-application.ts');
-const { startVisitConfirmation, nextVisitConfirmation } = await import('./agent-visit-confirmation.ts');
+const { startVisitConfirmation, nextVisitConfirmation, readVisitConfirmationReceipt } = await import('./agent-visit-confirmation.ts');
 const { createVisitConfirmationChallenge } = await import('./agent-visit-confirmation-proof.ts');
 const { createEntryOperationInTransaction } = await import('./entry-write-operation.ts');
 const { createWebAttachmentInTransaction } = await import('./attachment-web-create.ts');
@@ -412,6 +412,7 @@ async function openPresentation(reference: string, privateKey: CryptoKey, sealed
 }
 
 type ShownPlan = { reference: string; plan: unknown; presentation: string };
+const forgetConfirmations = () => (globalThis as { mediFlowVisitConfirmations?: Map<string, unknown> }).mediFlowVisitConfirmations?.clear();
 async function withNativeConfirmation(run: (agreement: CryptoKeyPair, shown: ShownPlan[], actions: string[]) => Promise<void>, afterPrepare?: () => void) {
     const environment = ['MEDIFLOW_VISIT_CONFIRMATION_HELPER', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_SHA256', 'MEDIFLOW_VISIT_CONFIRMATION_HELPER_CDHASH'] as const;
     const previous = environment.map(name => process.env[name]), platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -435,7 +436,7 @@ async function withNativeConfirmation(run: (agreement: CryptoKeyPair, shown: Sho
         await run(agreement, shown, actions);
     } finally {
         confirmationRoute = null;
-        (globalThis as { mediFlowVisitConfirmations?: Map<string, unknown> }).mediFlowVisitConfirmations?.clear();
+        forgetConfirmations();
         Object.defineProperty(process, 'platform', platform);
         environment.forEach((name, index) => { if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index]; });
     }
@@ -503,6 +504,47 @@ test('L3 L4: the native confirmation shows note, dictation and the text of every
         const flags: string[] = JSON.parse((database.prepare('SELECT redacted_metadata FROM audit_events WHERE event_id=?').pluck().get(receipt.eventId) as string)).flags;
         assert.ok(['review', 'confirmation:codex-macos', 'cassette_complete'].every(flag => flags.includes(flag)));
         assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
+    });
+});
+
+test('il posto del riquadro resta libero per una visita già decisa, anche in parte, e il riferimento sopravvive al riavvio', async () => {
+    const { decideAgentVisitItem: decide, discardAgentVisit } = await import('./agent-visit-application');
+    const deposit = () => depositCassette('local', false, [{ kind: 'note', value: { text: soap } }, { kind: 'transcription', value: { text: dictation } }]);
+    const closed = (f: { visitId: string }) => ({ visitId: f.visitId, cassetteRevision: readAgentCassette(database, f.visitId, actor)!.revision });
+    const discardFirst = (f: { visitId: string; ids: string[] }) => decide(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session,
+        { ...closed(f), decision: 'discard', itemId: f.ids[0], kind: 'note' });
+    const discardWhole = (f: { visitId: string }) => discardAgentVisit(fixture.session, { ...closed(f), decision: 'discard_visit' });
+    const open = (f: { principal: AgentPrincipal; visitId: string }) => {
+        const { reference, status, outcome } = startVisitConfirmation(f.principal, f.visitId);
+        assert.equal(reference, f.visitId);
+        return [status, outcome.stato];
+    };
+    await withNativeConfirmation(async () => {
+        const partial = await deposit(), discarded = await deposit(), next = await deposit(), last = await deposit();
+        discardFirst(partial);
+        discardWhole(discarded);
+        assert.deepEqual(open(partial), ['unavailable', 'parziale']);
+        assert.deepEqual(open(discarded), ['not_applied', 'scartata']);
+        assert.equal(nextVisitConfirmation(fixture.session), null);
+        assert.deepEqual(open(next), ['waiting', 'in_attesa']);
+        assert.deepEqual(open(next), ['waiting', 'in_attesa']);
+        assert.deepEqual(open(last), ['unavailable', 'in_attesa']);
+        const ticket = nextVisitConfirmation(fixture.session);
+        assert.equal(ticket?.visitId, next.visitId);
+        assert.notEqual(ticket?.reference, next.visitId);
+        discardFirst(next);
+        assert.equal(nextVisitConfirmation(fixture.session), null);
+        assert.deepEqual(open(last), ['waiting', 'in_attesa']);
+
+        forgetConfirmations();
+        const read = (f: typeof last) => readVisitConfirmationReceipt(f.principal, f.visitId);
+        assert.deepEqual([read(last).status, read(last).outcome.stato], ['waiting', 'in_attesa']);
+        await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+        await applyReviewedAgentVisits([last.visitId]);
+        assert.deepEqual(read(last), { reference: last.visitId, status: 'applied',
+            outcome: { stato: 'registrata', registrate: 2, corrette: 0, scartate: 0, restano: 0 } });
+        discardWhole(next);
+        assert.equal(read(next).status, 'not_applied');
     });
 });
 
