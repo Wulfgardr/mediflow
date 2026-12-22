@@ -6,7 +6,8 @@ import * as overview from '../../lib/intelligence-overview.ts';
 import * as modelInstallView from '../../lib/local-voice/model-install-view.ts';
 import { formatMandateExpiry } from '../../lib/mandate-expiry.ts';
 import * as settingsNavigation from '../../lib/settings-navigation.ts';
-import { element, flatten, mountContract, type TestNode } from './settings-presentation.test-support.ts';
+import type { PermissionOutcome } from '../../lib/function-models/ordinary-permission.ts';
+import { element, find, flatten, mountContract, text, type TestNode } from './settings-presentation.test-support.ts';
 
 const NOW = Date.UTC(2026, 11, 2, 9, 0, 0);
 const revision = `sha256_${'a'.repeat(64)}`;
@@ -51,8 +52,9 @@ function mountPage(view: View, voiceState: unknown = null) {
                 usePreferencesRead: () => {},
                 useIntelligenceReadings: () => ({ loading: false, fabricPending: false, readAt: NOW,
                     fabric: { kind: 'read', value: { status: buildFabricStatusSnapshot(), observability: { observations: [] } } },
-                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: [] } }),
+                    mandates: { kind: 'read', value: [] }, network: { kind: 'read', value: 'local-only' }, chatgpt: { kind: 'read', value: { revision, enabled: false, functions: [] } } }),
             },
+            './openai-permission': { OpenAiPermission: stub('openai-permission') },
             '@/lib/hooks/effects/use-local-voice-model-install': { useLocalVoiceModelInstall: () => ({ state: voiceState, busy: false, command: () => Promise.resolve() }) },
             '@/lib/hooks/use-hash-target': { useHashTarget: () => false },
             '@/lib/hooks/effects/use-hash-arrival': {
@@ -72,6 +74,62 @@ function mountPage(view: View, voiceState: unknown = null) {
 }
 
 const read: View = { dto: preferences(true), proposed: null, busy: false, error: null, saved: false };
+
+type PermissionReading = overview.Reading<overview.ChatGptPermission>;
+
+function mountPermission(reading: PermissionReading, outcome: PermissionOutcome | 'rejected' = 'saved', loading = false) {
+    const writes: Array<[boolean, string]> = [];
+    let settled = 0;
+    const harness = mountContract('app/settings/intelligenza/openai-permission.tsx', 'OpenAiPermission', {
+        props: { reading, loading, onSettled: () => { settled++; } },
+        imports: { '@/lib/function-models/ordinary-permission': {
+            writeOrdinaryPermission: async (enabled: boolean, expected: string) => { writes.push([enabled, expected]); if (outcome === 'rejected') throw new TypeError('rete'); return outcome; },
+        } },
+    });
+    const toggle = () => find(harness.render(), node => node.props.role === 'switch');
+    const press = async () => {
+        const { onClick } = toggle().props;
+        assert.ok(typeof onClick === 'function');
+        onClick();
+        await new Promise(resolve => setImmediate(resolve));
+    };
+    return { render: harness.render, toggle, press, writes, settled: () => settled };
+}
+const permission = (enabled: boolean): PermissionReading => ({ kind: 'read', value: { revision, enabled, functions: [] } });
+
+test('gli invii a OpenAI si consentono e si revocano dalla pagina con la revisione letta', async () => {
+    for (const enabled of [false, true]) {
+        const control = mountPermission(permission(enabled));
+        assert.equal(control.toggle().props['aria-checked'], enabled);
+        assert.equal(control.toggle().props.disabled, false);
+        assert.match(text(control.render()), enabled ? /Consentiti/u : /Non consentiti/u);
+        await control.press();
+        assert.deepEqual(control.writes, [[!enabled, revision]]);
+        assert.equal(control.settled(), 1);
+        assert.equal(flatten(control.render()).some(node => node.props.role === 'alert'), false);
+    }
+});
+
+test('una scelta su OpenAI non confermata resta visibile e lo stato si rilegge', async () => {
+    for (const [outcome, message] of [['stale', /cambiate nel frattempo/u], ['unconfirmed', /non ha confermato/u], ['rejected', /non ha confermato/u]] as const) {
+        const control = mountPermission(permission(true), outcome);
+        await control.press();
+        assert.match(text(find(control.render(), node => node.props.role === 'alert')), message);
+        assert.equal(control.toggle().props['aria-checked'], true);
+        assert.equal(control.settled(), 1);
+    }
+});
+
+test('senza la lettura del permesso il comando su OpenAI resta fermo', async () => {
+    for (const [loading, label] of [[true, /Lettura/u], [false, /Non letto/u]] as const) {
+        const control = mountPermission({ kind: 'unread' }, 'saved', loading);
+        assert.equal(control.toggle().props.disabled, true);
+        assert.match(text(control.render()), label);
+        await control.press();
+        assert.deepEqual(control.writes, []);
+        assert.equal(control.settled(), 0);
+    }
+});
 
 test('lo switch in attesa resta attivo durante l’anteprima e annulla la proposta senza scrivere', () => {
     const page = mountPage({ ...read, proposed: preferences(false) });

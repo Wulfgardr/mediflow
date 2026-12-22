@@ -20,7 +20,7 @@ export function isHistoricalSummaryStale(input: Readonly<{
     patientUpdatedAt: DateLike;
     entryDates: readonly DateLike[];
     therapyDates: readonly DateLike[];
-    latestObservation?: Readonly<{ observedAt?: DateLike; createdAt?: DateLike }> | null;
+    latestObservation: Readonly<{ observedAt?: DateLike; createdAt?: DateLike }> | null | undefined;
 }>): boolean {
     if (!input.summary?.trim() || !input.generatedAt) return false;
     const generatedMs = new Date(input.generatedAt).getTime();
@@ -48,12 +48,12 @@ export function formatHistoricalSummaryOrigin(generatedAt: DateLike): string {
 }
 
 export function PatientHistoricalSummary({ summary, generatedAt, patientUpdatedAt, entryDates = [], therapyDates = [], latestObservation, className }: Readonly<{
-    summary?: string | null;
-    generatedAt?: DateLike;
-    patientUpdatedAt?: DateLike;
+    summary: string | null | undefined;
+    generatedAt: DateLike;
+    patientUpdatedAt: DateLike;
     entryDates?: readonly DateLike[];
     therapyDates?: readonly DateLike[];
-    latestObservation?: Readonly<{ observedAt?: DateLike; createdAt?: DateLike }> | null;
+    latestObservation: Readonly<{ observedAt?: DateLike; createdAt?: DateLike }> | null | undefined;
     className?: string;
 }>) {
     if (!summary?.trim()) return null;
@@ -66,7 +66,7 @@ export function PatientHistoricalSummary({ summary, generatedAt, patientUpdatedA
         latestObservation,
     });
     return (
-        <Disclosure className={className} title="Riepilogo storico salvato">
+        <Disclosure {...(className ? { className } : {})} title="Riepilogo storico salvato">
             <section className="space-y-3 py-2 text-sm leading-relaxed text-[color:var(--lume-ink)]" data-testid="patient-insight-historical-summary">
                 <p className="text-[color:var(--lume-ink-muted)]">{formatHistoricalSummaryOrigin(generatedAt)}</p>
                 {stale ? <p className="text-[color:var(--lume-ink-muted)]">Dati modificati dopo la generazione</p> : null}

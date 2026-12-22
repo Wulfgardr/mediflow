@@ -44,7 +44,7 @@
       "Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’host, contesto corrente, consenso, accesso dedicato e catalogo del tentativo."
     ],
     "added": [
-      "Accende o spegne la funzione nell’app per iPhone e iPad. Il modello locale preferito non cambia. Per ogni proposta scegli ChatGPT nell’app e confermi il testo prima dell’invio."
+      "Accende o spegne la funzione nell’app per iPhone e iPad. Il modello locale preferito non cambia. Per ogni proposta scegli ChatGPT nell’app e autorizzi l’invio."
     ]
   },
   {

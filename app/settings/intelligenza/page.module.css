@@ -49,6 +49,11 @@
 .table th.statusColumn, .table td.statusColumn { text-align: right; }
 .statusCell { display: inline-flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 .statusCell :global(.mf-button-text) { min-height: 44px; }
+.permission { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding-top: 8px; border-top: 1px solid var(--lume-rule); }
+.permission > span:first-child { flex: 1 1 240px; }
+.permission strong { display: block; font: var(--type-strong); }
+.permission small { display: block; font: var(--type-meta); color: var(--lume-ink-muted); }
+.permission > p { flex-basis: 100%; }
 .pendingLabel { color: var(--lume-ink-pencil); border-bottom: 1px dashed var(--lume-ink-pencil); }
 
 .switch {
