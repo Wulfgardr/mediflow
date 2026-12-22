@@ -611,6 +611,24 @@ public actor HomeBasePatientsClient {
         ambulatoryId: String?,
         fresh: Bool
     ) async throws -> HomeBasePatientDetail {
+        try await fetchPatientResponse(id: id, credentials: credentials, sessionCookie: sessionCookie,
+                                       ambulatoryId: ambulatoryId, fresh: fresh).detail
+    }
+
+    struct PatientResponse: Decodable, Sendable {
+        let detail: HomeBasePatientDetail
+        let receivedAllergies: Bool
+
+        private enum Field: String, CodingKey { case allergies }
+
+        init(from decoder: Decoder) throws {
+            receivedAllergies = try decoder.container(keyedBy: Field.self).contains(.allergies)
+            detail = try HomeBasePatientDetail(from: decoder)
+        }
+    }
+
+    func fetchPatientResponse(id: String, credentials: HomeBasePairedCredentials, sessionCookie: String,
+                              ambulatoryId: String?, fresh: Bool) async throws -> PatientResponse {
         let url = try configuration.apiBaseURL()
             .appendingPathComponent("network")
             .appendingPathComponent("patients")
@@ -623,7 +641,7 @@ public actor HomeBasePatientsClient {
                 "Cookie": Self.cookieHeader(sessionCookie: sessionCookie, ambulatoryId: ambulatoryId),
             ].merging(fresh ? ["Cache-Control": "no-store"] : [:]) { _, new in new }
         )
-        return try decode(HomeBasePatientDetail.self, from: data)
+        return try decode(PatientResponse.self, from: data)
     }
 
     public func createPatient(

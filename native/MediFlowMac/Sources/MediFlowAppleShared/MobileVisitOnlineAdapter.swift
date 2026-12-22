@@ -63,7 +63,8 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         let after = try await authority(patientID: patientID, forImport: forImport)
         try checkCurrent()
         guard before.context == after.context, before.patient.version == after.patient.version,
-              before.patient.updatedAt == after.patient.updatedAt, before.patient.allergies == after.patient.allergies,
+              before.patient.updatedAt == after.patient.updatedAt, before.receivedAllergies == after.receivedAllergies,
+              before.patient.allergies == after.patient.allergies,
               entries.allSatisfy({ $0.patientId == patientID && $0.version > 0 }),
               therapies.allSatisfy({ $0.patientId == patientID && $0.version > 0 }),
               Set(entries.map(\.id)).count == entries.count,
@@ -74,7 +75,8 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
             .compactMap { $0 }.joined(separator: "\n")
         let sections = [
             MobileVisitSection(id: "allergies", source: "patient.allergies",
-                rows: [.init(id: patientID, version: patient.version, text: allergyText(patient.allergies))], limitation: nil),
+                rows: [.init(id: patientID, version: patient.version, text: after.receivedAllergies
+                    ? allergyText(patient.allergies) : "Allergie non ricevute dal Mac")], limitation: nil),
             MobileVisitSection(id: "therapies", source: "GET /api/v1/network/patients/{id}/therapies?limit=100",
                 rows: therapies.filter { $0.deletedAt == nil }.map {
                     .init(id: $0.id, version: $0.version,
@@ -100,7 +102,7 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
     }
 
     private func authority(patientID: String, forImport: Bool) async throws
-        -> (context: MobileVisitContext, patient: HomeBasePatientDetail) {
+        -> (context: MobileVisitContext, patient: HomeBasePatientDetail, receivedAllergies: Bool) {
         try checkCurrent()
         let client = makeClient()
         let profile = try await client.fetchAccountProfile(credentials: credentials, sessionCookie: sessionCookie)
@@ -117,16 +119,17 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
               !forImport || (available.contains("network.replica.write-clinical-diary")) else {
             throw MobileVisitError.denied
         }
-        let patient = try await client.fetchPatient(id: patientID, credentials: credentials,
+        let response = try await client.fetchPatientResponse(id: patientID, credentials: credentials,
             sessionCookie: sessionCookie, ambulatoryId: scopeID, fresh: true)
         try checkCurrent()
+        let patient = response.detail
         let context = MobileVisitContext(serverURL: try configuration.apiBaseURL().absoluteString,
             tlsPin: configuration.normalizedTLSPin, pairedClientID: credentials.clientId,
             pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
             archiveGeneration: profile.archiveGeneration, operatorID: operatorID, scopeID: scopeID, patientID: patientID)
         guard context.isValid, patient.id == patientID, patient.ambulatoryId == scopeID,
               patient.deletedAt == nil, patient.version > 0 else { throw MobileVisitError.invalidContext }
-        return (context, patient)
+        return (context, patient, response.receivedAllergies)
     }
 
     private func diagnoses(_ value: String?) -> String {
