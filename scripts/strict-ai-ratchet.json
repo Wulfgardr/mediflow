@@ -64,10 +64,6 @@
     "no-unchecked-indexed-access": 3,
     "type-assertion": 1
   },
-  "app/api/auth/native/chat-access-confirmation/route.ts": {
-    "catch-discards-error": 2,
-    "type-assertion": 1
-  },
   "app/api/auth/native/login/route.ts": {
     "type-assertion": 1
   },
@@ -4991,8 +4987,8 @@
     "type-assertion": 16
   },
   "lib/security/host-credential-verification.ts": {
-    "await-thenable": 3,
-    "catch-discards-error": 3,
+    "await-thenable": 2,
+    "catch-discards-error": 2,
     "empty-catch": 1,
     "no-unchecked-indexed-access": 1
   },
@@ -5046,10 +5042,10 @@
     "catch-discards-error": 1
   },
   "lib/security/native-chat-access-confirmation.test.ts": {
-    "type-assertion": 4
+    "type-assertion": 2
   },
   "lib/security/native-chat-access-confirmation.ts": {
-    "catch-discards-error": 2
+    "catch-discards-error": 1
   },
   "lib/security/native-inference-environment.ts": {
     "catch-discards-error": 1

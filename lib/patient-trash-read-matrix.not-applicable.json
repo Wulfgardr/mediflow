@@ -14,7 +14,6 @@
   "ai/smart-import/selection": "epoca di selezione della sessione, senza identità della scheda",
   "ambulatories": "elenco delle sedi",
   "auth/check": "sessione, account e abbinamento dei dispositivi",
-  "auth/native/chat-access-confirmation": "sessione, account e abbinamento dei dispositivi",
   "auth/profile": "sessione, account e abbinamento dei dispositivi",
   "auth/reset": "sessione, account e abbinamento dei dispositivi",
   "clinical-entry/catalogs": "cataloghi di diagnosi, farmaci, esenzioni, ausili e scale per riconoscere la bozza, senza scheda",
