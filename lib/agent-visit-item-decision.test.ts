@@ -233,6 +233,16 @@ test('a visit kept one proposal at a time is applied in full and leaves the queu
     assert.throws(() => applyAgentVisit(request, fixture.session, f.rest()), /AGENT_APPLICATION_DENIED/);
 });
 
+test('correggere l’ultima voce chiude la visita applicata, con la correzione dichiarata e fuori dalla coda', async () => {
+    const f = await visit();
+    for (const kind of ['note', 'pdf', 'therapy']) decideAgentVisitItem(request, fixture.session, f.keep(kind));
+    assert.ok(queued(f.id));
+    const last = decideAgentVisitItem(request, fixture.session, f.keep('observation', fixture.patientId, 'correct', { value: '1.3' }));
+    assert.equal(last.visitState, 'applied');
+    assert.equal(queued(f.id), false);
+    assert.deepEqual(agentVisitOutcome(f.principal, f.id), { stato: 'registrata', registrate: 4, corrette: 1, scartate: 0, restano: 0 });
+});
+
 test('tenere una terapia già in scheda la decide senza contarla fra le registrate', async () => {
     const same = { drugName: 'Farmaco già presente' }, first = await visit(), second = await visit();
     decideAgentVisitItem(request, fixture.session, first.keep('therapy', fixture.patientId, 'keep', same));
