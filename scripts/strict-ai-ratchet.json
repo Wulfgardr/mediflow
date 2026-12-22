@@ -47,9 +47,6 @@
   "app/api/ai/models/route.ts": {
     "type-assertion": 1
   },
-  "app/api/ai/pull/route.ts": {
-    "type-assertion": 1
-  },
   "app/api/attachments/[id]/local-extraction/route.ts": {
     "catch-discards-error": 4
   },
@@ -2473,9 +2470,6 @@
     "exact-optional-property-types": 1,
     "type-assertion": 10
   },
-  "lib/attachment-ocr-replay-retired-route.test.ts": {
-    "type-assertion": 4
-  },
   "lib/attachment-payload.ts": {
     "type-assertion": 2
   },
@@ -3815,12 +3809,6 @@
   },
   "lib/intelligence-overview.ts": {
     "type-assertion": 1
-  },
-  "lib/legacy-ocr-extraction-retired-route.test.ts": {
-    "type-assertion": 6
-  },
-  "lib/legacy-pdf-extraction-retired-route.test.ts": {
-    "type-assertion": 5
   },
   "lib/legacy-smart-import-apply-retired-route.test.ts": {
     "type-assertion": 4

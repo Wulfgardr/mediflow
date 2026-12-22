@@ -33,7 +33,6 @@
   "local-voice/[id]": "trascrizione vocale locale, senza scheda",
   "local-voice/model": "stato dell'installazione del modello della voce, chiesto al launcher, senza scheda",
   "messages": "chat dell'assistente, non legate a una scheda nello schema",
-  "ocr/extract": "stato del motore OCR",
   "onboarding/work-profile": "profilo di lavoro del medico",
   "patient-profile/selection-epoch": "epoca di selezione della sessione, senza identità della scheda",
   "patients/[id]/intelligent-host/checkup-status/proposals/[proposalRef]": "proposta legata alla scheda selezionata nella sessione, che deve essere attiva",
