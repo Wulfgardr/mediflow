@@ -149,7 +149,6 @@
     "test:terminology-registry": "bash scripts/terminology-registry-test.sh",
     "test:siss-adapter": "bash scripts/siss-adapter-test.sh",
     "test:siss-prescription": "bash scripts/siss-prescription-test.sh",
-    "test:openmed-redaction": "bash scripts/openmed-redaction-test.sh",
     "test:pin-change": "bash scripts/pin-change-test.sh",
     "test:settings-navigation": "bash scripts/settings-navigation-test.sh",
     "setup:local-provider": "node scripts/run-strip-types.mjs scripts/setup-local-provider.mjs",
