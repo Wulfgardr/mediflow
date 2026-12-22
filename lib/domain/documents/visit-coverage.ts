@@ -4,7 +4,8 @@ import { hasNegation, hasSuspension } from './clinical-context-lexicon';
 import { parseMedicationItem, segmentDossierSections, SOURCE_DOUBT, splitSectionItems } from './dossier-sections';
 import { ANY_RELATIVE, PATIENT_MARKER } from './dossier-step-entries-verifier';
 import { groundDiagnosisInText } from './historical-diagnosis-grounding';
-import { identityName, sameClinicalText, sameDosage, sameDrug, normalizeDosage } from './dossier-clinical-equality';
+import { identityName, sameClinicalText, sameDrug, normalizeDosage } from './dossier-clinical-equality';
+import { doseIncluded } from './therapy-evidence';
 import { currentPresence, unreadableClinicalRow } from './dossier-import';
 
 export type VisitSource = { sourceId: string; visitId: string; text: string; date?: string; title?: string; decisions?: Decision[] };
@@ -247,8 +248,8 @@ export function visitCoverage(sources: VisitSource[], chart: VisitChart, index: 
                 const drug = kind === 'therapy';
                 const name = drug ? principle(label) : label;
                 const status = suspended ? 'suspended' : 'active';
-                const equivalent = (other: { dosage?: string; status?: string }) =>
-                    (other.status ?? 'active') === status && (!dosage || sameDosage(other.dosage, dosage));
+                const equivalent = (other: { drugName?: string; dosage?: string; status?: string }) =>
+                    (other.status ?? 'active') === status && doseIncluded(other, dosage);
                 const key = JSON.stringify([source.visitId, kind, identityName(name), normalizeDosage(dosage), suspended]);
                 if (proposals.some(d => {
                     if (d.sourceId !== source.sourceId || d.kind !== kind) return false;
