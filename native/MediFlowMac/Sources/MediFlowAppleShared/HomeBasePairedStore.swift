@@ -1,6 +1,8 @@
 // Codex: created 2026-04-18
 // @Codex
+import CryptoKit
 import Foundation
+import MediFlowCore
 import LocalAuthentication
 import Security
 
@@ -119,6 +121,32 @@ struct HomeBasePairedStore {
         persist(settings.pairedClientId, forKey: Keys.pairedClientId)
         persist(settings.username, forKey: Keys.username)
         persist(settings.ambulatoryId, forKey: Keys.ambulatoryId)
+    }
+
+    @MainActor
+    func recoverAddress(_ candidate: HomeBaseDiscoveryCandidate, saved: HomeBasePairedSnapshot,
+                        visit: MobileVisitContext?, isCurrent: () -> Bool) async throws {
+        let settings = saved.settings
+        let address = candidate.serverURLString
+        let configuration = HomeBaseConnectionConfiguration(serverURLString: address, tlsPin: settings.tlsPin)
+        let pin = configuration.normalizedTLSPin
+        guard HomeBasePairingLink.isHTTPSOrigin(address), let origin = URL(string: address), origin.port != nil,
+              let host = origin.host, host.lowercased().hasSuffix(".local") || HomeBaseConnectionConfiguration.isLoopbackHost(host),
+              pin.utf8.count == 64, pin.allSatisfy({ $0.isHexDigit }), candidate.tlsPin == pin,
+              !settings.pairedClientId.isEmpty, !saved.pairedClientToken.isEmpty else { throw HomeBaseDiscoveryError.browseFailed }
+        if let visit {
+            guard visit.isValid, visit.tlsPin == pin, visit.pairedClientID == settings.pairedClientId,
+                  visit.pairedTokenDigest == Data(SHA256.hash(data: Data(saved.pairedClientToken.utf8))) else {
+                throw HomeBaseDiscoveryError.browseFailed
+            }
+        }
+        guard isCurrent(), try loadSnapshot() == saved else { throw HomeBaseDiscoveryError.browseFailed }
+        let credentials = HomeBasePairedCredentials(clientId: settings.pairedClientId, clientToken: saved.pairedClientToken)
+        let generation = try await HomeBasePatientsClient.verifyPairing(configuration: configuration, credentials: credentials)
+        guard visit.map({ $0.archiveGeneration == generation }) ?? true, isCurrent(), try loadSnapshot() == saved else {
+            throw HomeBaseDiscoveryError.browseFailed
+        }
+        persist(address, forKey: Keys.serverURL)
     }
 
     func clear() throws {
