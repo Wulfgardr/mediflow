@@ -18,10 +18,13 @@ const { workUnitAsyncStorage } = await import('next/dist/server/app-render/work-
 const { createRequestStoreForAPI } = await import('next/dist/server/async-storage/request-store.js');
 const { NextRequest } = await import('next/server.js');
 const { dbServer, openDbServer } = await import('@/lib/db-server');
-const { readSqliteArchiveGeneration } = await import('@/lib/archive-generation');
+const { readSqliteArchiveGeneration, rotateSqliteArchiveGeneration } = await import('@/lib/archive-generation');
 const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('@/lib/security/web-auth-lifecycle-owner-test-fixture');
 const { GET, POST, PATCH, PUT } = await import('./route.ts');
-const { DELETE: revokeRegistration } = await import('../registrations/route.ts');
+const registrationRoutes = await import('../registrations/route.ts');
+const { createAgentMandateStore } = await import('@/lib/agent-mandate-store');
+const { createAgentPairingStore } = await import('@/lib/agent-pairing-store');
+const { createAgentRegistrationStore } = await import('@/lib/agent-registration-store');
 const { LOCAL_KIT_CONTEXT_DIR_NAME } = await import('@/lib/security/agent-local-kit-files');
 const { isTrustedWebMutationRequest } = await import('@/lib/security/request-transport');
 
@@ -45,12 +48,15 @@ function session(t: TestContext) {
     return context;
 }
 
-const handlers = { GET, POST, PATCH, PUT, DELETE: revokeRegistration };
+const kitHandlers = { GET, POST, PATCH, PUT };
+const registrationHandlers = { DELETE: registrationRoutes.DELETE, LIST: registrationRoutes.GET, EXTEND: registrationRoutes.POST };
+const handlers = { ...kitHandlers, ...registrationHandlers };
 
-function request(method: keyof typeof handlers, context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown) {
-    const endpoint = method === 'DELETE' ? '/api/agent-mandates/registrations' : route;
+function request(method: keyof typeof handlers, context: ReturnType<typeof session>, controlId = context.controlId, body?: unknown,
+    headers: Record<string, string> = {}) {
+    const endpoint = method in registrationHandlers ? '/api/agent-mandates/registrations' : route;
     const request = new NextRequest(syntheticWebClientRequest(origin + endpoint, {
-        method,
+        method: method === 'LIST' ? 'GET' : method === 'EXTEND' ? 'POST' : method,
         headers: {
             'Content-Type': 'application/json',
             Origin: origin,
@@ -58,24 +64,25 @@ function request(method: keyof typeof handlers, context: ReturnType<typeof sessi
             'Sec-Fetch-Site': 'same-origin',
             'x-mediflow-archive-generation': generation,
             Cookie: `mediflow_session=${context.session.id}; mediflow_auth_control=${controlId}`,
+            ...headers,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
     }));
-    assert.ok(isTrustedWebMutationRequest(request), 'the synthetic request must have the route’s same-origin mutation headers');
+    assert.equal(isTrustedWebMutationRequest(request), headers.Origin === undefined, 'the synthetic request must have the route’s same-origin mutation headers');
     const store = createRequestStoreForAPI(request, request.nextUrl, { tags: [], expirationsByCacheKind: new Map() },
         undefined, undefined, undefined);
     return workAsyncStorage.run({ route: endpoint, page: endpoint, isStaticGeneration: false } as never, () =>
         workUnitAsyncStorage.run(store, () => handlers[method](request)));
 }
 
-async function connectionInput() {
+async function connectionInput(operations = ['visita.nota']) {
     const kitPath = mkdtempSync(join(directory, 'kit-'));
     const credentials = join(kitPath, '.agente');
     const deposito = JSON.stringify({ origine: origin, credenziali: credentials, agente: null });
     writeFileSync(join(kitPath, 'deposito.json'), deposito, { mode: 0o600 });
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey)).toString('base64');
-    const mandate = { id: randomUUID(), durationMs: 43_200_000, operations: ['visita.nota'], provider: 'openai',
+    const mandate = { id: randomUUID(), durationMs: 43_200_000, operations, provider: 'openai',
         allowsClinicalEgress: true, publicKey, wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) };
     return { credentials, deposito, body: { kitPath, mandate, pin } };
 }
@@ -266,4 +273,103 @@ test('the real local kit route rejects a wrong PIN, then connects and renews the
         assert.deepEqual(readdirSync(credentials), []);
         assert.equal(JSON.parse(readFileSync(join(body.kitPath, 'deposito.json'), 'utf8')).agente, null);
     });
+});
+
+const historical = ['visita.apri', 'visita.nota', 'visita.chiudi'] as const;
+const allergy = 'visita.proponi.allergia';
+
+async function connectedKit(context: ReturnType<typeof session>) {
+    const { credentials, body } = await connectionInput([...historical]);
+    const response = await request('POST', context, context.controlId, body);
+    assert.equal(response.status, 201);
+    const { agentRef: id } = await response.json();
+    const registration = readAgentRegistration(credentials, id), first = readAgentCredential(credentials, id);
+    assert.ok(registration && first);
+    const files = () => readdirSync(body.kitPath, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+        .map(entry => readFileSync(join(entry.parentPath, entry.name), 'utf8')).sort();
+    return { id, name: 'Codex · Ambulatorio', token: registration.token, first: first.token, files };
+}
+
+async function pairedAgent() {
+    const { body: { mandate } } = await connectionInput();
+    const template = createAgentMandateStore(database).create({ ...mandate, operations: [...historical], provider: 'openai' }, actor.id, generation);
+    const pairings = createAgentPairingStore(database);
+    const { request: { id, code }, claim } = pairings.request('Agente abbinato a mano', [...historical]);
+    pairings.approve(id, code, template.id, actor.id, generation, true);
+    const credential = database.transaction(() => createAgentRegistrationStore(database).registrationCredential(id, claim)).immediate();
+    assert.ok(credential);
+    return { id, name: 'Agente abbinato a mano', token: credential.token, first: null, files: () => [] };
+}
+
+for (const [agent, register] of [['il kit collegato', connectedKit], ['un agente abbinato a mano', pairedAgent]] as const) test(`il PIN del medico aggiunge un permesso e ${agent} resta lo stesso`, async t => {
+    const context = session(t), other = session(t);
+    const { id, name, token, first, files } = await register(context);
+    const registrations = createAgentRegistrationStore(database), pairings = createAgentPairingStore(database);
+    const principal = (bearer: string) => database.transaction(() => registrations.principal(bearer)).immediate();
+    const listed = async () => {
+        const response = await request('LIST', context);
+        assert.equal(response.status, 200);
+        const rows: unknown = await response.json();
+        assert.ok(Array.isArray(rows));
+        return rows.filter(row => row.id === id).map(({ name, addable }) => ({ name, addable }));
+    };
+    const attempts = database.prepare('SELECT failed_login_attempts FROM users WHERE id=?').pluck();
+    const before = registrationState(), stored = files();
+    assert.deepEqual(await listed(), [{ name, addable: ['visita.proponi.controllo', allergy] }]);
+    const refuse = async (status: number, body: unknown, controlId = context.controlId, headers = {}) => {
+        const response = await request('EXTEND', context, controlId, body, headers);
+        assert.equal(response.status, status, JSON.stringify([body, headers]));
+        assert.deepEqual(registrationState(), before);
+    };
+    const gesture = { id, operations: [allergy], pin };
+    for (const body of [{ id, operations: [allergy] }, { ...gesture, pin: '' }, { ...gesture, pin: null }, { ...gesture, extra: true },
+        { ...gesture, id: 'non-un-id' }, { ...gesture, operations: [] }, { ...gesture, operations: [allergy, allergy] },
+        { ...gesture, operations: ['visita.proponi.futuro'] }]) await refuse(400, body);
+    await refuse(403, gesture, other.controlId);
+    for (const headers of [{ 'x-mediflow-archive-generation': 'generazione-precedente' }, { Authorization: 'Bearer ' + token },
+        { Origin: 'http://foreign.invalid' }]) await refuse(403, gesture, context.controlId, headers);
+    assert.equal(attempts.get(actor.id), 0);
+    await refuse(403, { ...gesture, pin: wrongPin });
+    assert.equal(attempts.get(actor.id), 1);
+    for (const operations of [['chat.codex'], [allergy, 'chat.codex'], ['visita.proponi.terapia']]) await refuse(403, { ...gesture, operations });
+    if (first) assert.equal(database.transaction(() => pairings.principal(first)).immediate()?.agentRef, id);
+
+    const response = await request('EXTEND', context, context.controlId, gesture);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: 'extended' });
+    assert.deepEqual(files(), stored);
+    assert.deepEqual(await listed(), [{ name, addable: ['visita.proponi.controllo'] }]);
+    const issued = registrations.retrieve(token);
+    assert.equal(issued.agentRef, id);
+    assert.equal(issued.expiresAt - issued.issuedAt, 86_400_000);
+    assert.deepEqual(principal(issued.token)?.operations, [...historical, allergy]);
+    if (first) assert.equal(database.transaction(() => pairings.principal(first)).immediate(), null);
+
+    const extended = registrationState();
+    assert.equal((await request('EXTEND', context, context.controlId, gesture)).status, 200);
+    assert.deepEqual(registrationState(), extended);
+    assert.equal((await request('DELETE', context, context.controlId, { id })).status, 200);
+    assert.deepEqual(await listed(), [{ name, addable: [] }]);
+    const revoked = registrationState();
+    assert.equal((await request('EXTEND', context, context.controlId, gesture)).status, 403);
+    assert.deepEqual(registrationState(), revoked);
+});
+
+test('la sessione chiusa o l’archivio sostituito durante la verifica del PIN non aggiungono permessi', async t => {
+    let interrupt: (() => void) | null = null;
+    database.function('synthetic_pin_checked', () => { if (interrupt) queueMicrotask(interrupt); interrupt = null; return 1; });
+    database.exec(`CREATE TRIGGER synthetic_pin_checked AFTER UPDATE OF failed_login_attempts ON users BEGIN SELECT synthetic_pin_checked(); END`);
+    const { id } = await pairedAgent();
+    const before = registrationState();
+    const closing = session(t), replaced = session(t);
+    for (const [context, action] of [
+        [closing, () => retireSyntheticWebSession(closing.session)],
+        [replaced, () => { database.transaction(() => rotateSqliteArchiveGeneration(database)).immediate(); }],
+    ] as const) {
+        interrupt = action;
+        const response = await request('EXTEND', context, context.controlId, { id, operations: [allergy], pin });
+        assert.equal(interrupt, null, 'il PIN giusto deve essere stato verificato');
+        assert.equal(response.status, 403);
+        assert.deepEqual(registrationState(), before);
+    }
 });
