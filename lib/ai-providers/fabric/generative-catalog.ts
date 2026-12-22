@@ -26,15 +26,15 @@ export const GENERATIVE_CAPABILITY_DESCRIPTORS: Readonly<
 > = Object.freeze({
     patient_insight: descriptor('patient_insight', 'synthesis', {
         availabilityDisposition: 'proposal_only', killSwitch: 'aiPatientInsightKillSwitch',
-        contractSchema: 'mediflow.ai.extract.v1', entryPoint: 'app/api/ai/patient-insight/preview/route.ts',
+        contractSchema: 'mediflow.ai.extract.v1', entryPoint: 'lib/ai-providers/fabric/patient-insight-authenticated-preview-production.ts',
     }),
     smart_import: descriptor('smart_import', 'extraction', {
         availabilityDisposition: 'proposal_only', killSwitch: 'aiSmartImportKillSwitch',
-        contractSchema: 'mediflow.ai.extract.v1', entryPoint: 'app/api/ai/smart-import/preview/route.ts',
+        contractSchema: 'mediflow.ai.extract.v1', entryPoint: 'lib/security/server-session-authenticated-smart-import-preview-production.ts',
     }),
     document_synthesis: descriptor('document_synthesis', 'synthesis', {
         availabilityDisposition: 'proposal_only', killSwitch: 'aiDocumentSynthesisKillSwitch',
-        contractSchema: 'mediflow.ai.extract.v1', entryPoint: 'app/api/ai/document-synthesis/preview/route.ts',
+        contractSchema: 'mediflow.ai.extract.v1', entryPoint: 'lib/ai-providers/fabric/document-synthesis-production-operation.ts',
     }),
     ocr: descriptor('ocr', 'ocr', {
         availabilityDisposition: 'unavailable', killSwitch: null, contractSchema: null, entryPoint: null,

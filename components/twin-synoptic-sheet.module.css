@@ -89,11 +89,7 @@
     scroll-margin-block-start: 20px;
 }
 .overview .activity > .comparison { background: var(--lume-record-change); border-color: var(--lume-record-change-rule); }
-.overview .support:has([data-has-proposals='true']) {
-    border-style: dashed;
-    border-color: var(--lume-record-proposal-rule);
-    background: transparent;
-}
+.overview .support:empty, .overview .support:has(> :only-child:empty) { display: none; }
 .overview .islandHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 6px; }
 .islandHeader > h2 { flex: 1 1 auto; justify-content: start; }
 .comparison .islandHeader > h2 { flex: 0 1 auto; }

@@ -39,8 +39,8 @@ const SETTING_PLACES = [
     { href: '/settings/agenti#mandato-nuovo', title: 'Codex in ChatGPT e Claude Desktop', description: 'Abbina l’app. Per ogni richiesta, scegli la scheda e controlla l’anteprima in MediFlow.' },
     { href: '/settings/agenti#codex-ambulatorio', title: 'Agente per le visite', description: 'Collega il kit Ambulatorio o un altro agente. Rivedi le proposte in «Da decidere».' },
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Controlla il collegamento a Ollama e scegli un modello locale.' },
-    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Regola le sintesi, le importazioni e la lettura degli allegati.' },
-    { href: '/settings/ai/chatgpt', title: 'Account ChatGPT', description: 'Verifica l’accesso e prova OpenAI con dati dimostrativi. Ogni invio dalla scheda richiede un consenso separato.' },
+    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Preferenze dei modelli per ChatGPT e verifiche locali.' },
+    { href: '/settings/ai/chatgpt', title: 'Account ChatGPT', description: 'Verifica l’accesso e prova OpenAI con dati dimostrativi. Ogni invio richiede un consenso separato.' },
     { href: '/settings/ai/provider-esterni', title: 'Prove con OpenAI e Anthropic', description: 'Usa un documento di prova, senza dati dei pazienti.' },
 ] as const;
 

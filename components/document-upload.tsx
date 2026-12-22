@@ -12,27 +12,20 @@ import { useDropzone, type FileRejection } from 'react-dropzone';
 import { Eye, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 
-import { ChoiceField } from '@/components/choice-field';
 import disclosure from '@/components/patient-disclosure.module.css';
 import PrivacyBlur from '@/components/privacy-blur';
 import { usePrivacy } from '@/components/privacy-provider';
 import { useSecurity } from '@/components/security-provider';
+
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { semanticSignalSurfaceClass } from '@/components/ui/semantic-signal';
-import {
-    AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY,
-    isAiDocumentSynthesisEnabledValue,
-} from '@/lib/ai-document-synthesis-kill-switch';
 import { db, captureAttachmentWritePrecondition, type Attachment } from '@/lib/db';
 import { AttachmentCollectionChangedError, AttachmentCollectionView, AttachmentLegalHoldError } from '@/lib/attachment-collection-client';
 import { requestAnyDocDecryptedLocalExtractionPreview, type AnyDocLocalExtractionPreview } from '@/lib/domain/documents/anydoc-local-extraction-client';
 import { createDocumentUploadQueue, readDocumentDataUrl, type DocumentUploadResult } from '@/lib/domain/documents/document-upload-queue';
 import { useLiveQueryState } from '@/lib/live-query';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from '@/lib/locked-field-guard';
-import { sharedKillSwitchSignal } from '@/lib/ui-semantic-signal';
 import { cn } from '@/lib/utils';
 
-const DocumentSynthesisFabricReviewCard = dynamic(() => import('@/components/document-synthesis-fabric-review-card'), { loading: () => null });
 const DocumentViewer = dynamic(() => import('@/components/document-viewer'), { loading: () => null });
 
 interface DocumentUploadProps {
@@ -118,14 +111,11 @@ export function DocumentOriginal({ patientId, attachment, onClose, onRefreshList
 function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
     const { isPrivacyMode } = usePrivacy();
     const uploadHintId = useId();
-    const summaryTitleId = useId();
     const confirm = useConfirm();
     const [isProcessing, setIsProcessing] = useState(false);
     const [stopRequested, setStopRequested] = useState(false);
     const [uploadResult, setUploadResult] = useState<DocumentUploadResult | null>(null);
     const [viewingId, setViewingId] = useState<string | null>(null);
-    const [selectedId, setSelectedId] = useState('');
-    const summaryHeading = useRef<HTMLHeadingElement>(null);
     const uploadArea = useRef<HTMLElement>(null);
     const listStatus = useRef<HTMLParagraphElement>(null);
     const documentActions = useRef(new Map<string, HTMLButtonElement>());
@@ -169,7 +159,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
             setIsProcessing(false);
             setStopRequested(true);
             setExtractingId(null); setDeletingId(null);
-            setSelectedId(''); setViewingId(null); setLocalExtraction(null); setHeldUpload(null);
+            setViewingId(null); setLocalExtraction(null); setHeldUpload(null);
         };
         window.addEventListener('pagehide', retireDocument);
         return () => {
@@ -187,19 +177,10 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
         () => db.attachments.query({ patientId, metadataOnly: true }).toArray({ signal: db.getSessionReadSignal() }),
         [patientId], undefined, ['attachments'],
     );
-    const { data: killSwitch, error: settingError, loading: settingLoading, refresh: refreshSetting } = useLiveQueryState(
-        () => db.settings.get(AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, { signal: db.getSessionReadSignal() }),
-        [], undefined, ['settings'],
-    );
-    const documentSynthesisEnabled = !settingLoading && !settingError && isAiDocumentSynthesisEnabledValue(killSwitch?.value);
-    // A failed refresh does not turn the previous list into a new empty result.
-    // Old source actions/publications are withheld until a successful reread.
     const currentAttachments = listError ? undefined : attachments;
     const latestList = useRef<unknown>(attachments);
     latestList.current = attachments;
-    const selectedAttachment = currentAttachments?.find((file) => file.id === selectedId);
     const viewingFile = currentAttachments?.find((file) => file.id === viewingId);
-    const selectSource = (id: string) => { setSelectedId(id); setViewingId(id || null); };
 
     useEffect(() => {
         if (isProcessing || listLoading || listError || document.activeElement !== listStatus.current) return;
@@ -282,7 +263,6 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
             }
             setLocalExtraction((value) => value?.attachmentId === file.id ? null : value);
             setViewingId((value) => value === file.id ? null : value);
-            setSelectedId((value) => value === file.id ? '' : value);
         } catch (error) {
             // Do not log source names, file bytes or backend error bodies.
             if (activeDelete.current === operation && error instanceof AttachmentCollectionChangedError) {
@@ -305,9 +285,8 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
         return () => extractionSessionSignal.removeEventListener('abort', retireExtraction);
     }, [extractionSessionSignal, retireExtraction]);
     useEffect(() => {
-        // A source/view choice retires only transient extraction work.
         return () => retireExtraction();
-    }, [selectedId, viewingId, retireExtraction]);
+    }, [viewingId, retireExtraction]);
     useEffect(() => {
         const pending = activeExtraction.current;
         // Any refresh of the attachment view retires transient extraction. The ordinary
@@ -350,7 +329,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
             <p className="mb-3"><Link {...tooltipProps("Apri la revisione di più documenti")} href={`/patients/import/dossier?patientId=${encodeURIComponent(patientId)}`} className={disclosure.documentAction} data-lume-action="quiet">Dossier: importa da cartella o riprendi la revisione</Link></p>
             <section ref={uploadArea} aria-label="Caricamento documenti" data-document-area="upload">
                 {currentAttachments?.length === 0 && !listLoading ? (
-                    <p className={disclosure.empty}>Nessun documento caricato. Aggiungi un file per consultarlo e, separatamente, richiedere una sintesi.</p>
+                    <p className={disclosure.empty}>Nessun documento caricato. Aggiungi un file per conservarlo e consultarlo.</p>
                 ) : null}
                 <div
                     {...getRootProps({ role: 'button', 'aria-label': 'Carica documenti', 'aria-describedby': uploadHintId,
@@ -362,7 +341,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
                         {isProcessing ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6" />}
                     </div>
                     <p className="text-sm font-medium">Carica documenti</p>
-                    <p id={uploadHintId} className={styles.uploadHint}>Scegli o trascina fino a 10 file, 25 MB ciascuno. Il caricamento salva gli allegati, senza avviare estrazione o sintesi.</p>
+                    <p id={uploadHintId} className={styles.uploadHint}>Scegli o trascina fino a 10 file, 25 MB ciascuno. Il caricamento salva gli allegati senza avviare estrazioni.</p>
                 </div>
                 {isProcessing && (
                     <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -429,7 +408,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
 
                     </td><td>
                             <PatientSheetMenu className={styles.documentActions} label={`Azioni documento ${name}`} trigger={props => <>
-                                <button {...tooltipProps("Mostra il documento selezionato")} type="button" onClick={() => selectSource(file.id)} disabled={listLoading || deletingId === file.id}
+                                <button {...tooltipProps("Mostra il documento selezionato")} type="button" onClick={() => setViewingId(file.id)} disabled={listLoading || deletingId === file.id}
                                     ref={(button) => { if (button) documentActions.current.set(file.id, button); else documentActions.current.delete(file.id); }}
                                     className={disclosure.documentAction} data-lume-action="quiet" aria-describedby={`document-identity-${file.id}`} aria-label={`Visualizza ${name}`}>
                                     <Eye className="h-4 w-4" aria-hidden="true" />Apri
@@ -444,8 +423,6 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
                                         {extractingId !== null && <span id={`${uploadHintId}-${file.id}-extraction`} className={`block ${disclosure.hint}`}>Attendi la fine dell’estrazione in corso.</span>}
                                     </span>
                                 </button>
-                                <button {...tooltipProps("Usa questo documento come fonte della sintesi")} type="button" role="menuitem" tabIndex={-1} className="mf-popover-row" disabled={deletingId === file.id}
-                                    aria-label={`Prepara sintesi di ${name}`} onClick={() => { selectSource(file.id); summaryHeading.current?.focus(); }}>Prepara sintesi</button>
                                 <div role="separator" className="my-3 border-t border-[color:var(--lume-rule)]" />
                                 <button {...tooltipProps("Verifica il documento da eliminare")} type="button" role="menuitem" tabIndex={-1} onClick={() => handleDelete(file)} disabled={deletingId !== null}
                                     className="mf-popover-row mf-button-destructive" aria-label={`Elimina ${name}`}>
@@ -486,42 +463,6 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
                 </table>
             </section>
 
-            {Boolean(currentAttachments?.length) || Boolean(selectedId && currentAttachments) ? (
-                <section id="document-synthesis" aria-labelledby={summaryTitleId} data-document-area="summary" className={disclosure.summaries}>
-                    <h3 id={summaryTitleId} ref={summaryHeading} tabIndex={-1}>Nuova sintesi</h3>
-                    <p className={disclosure.hint}>Scegli una fonte e genera una proposta solo dopo la conferma. Nessun aggiornamento automatico della cartella.</p>
-                    <div className={styles.sourceChoice}>
-                        <ChoiceField title="" {...tooltipProps("Scegli la fonte della sintesi")} label="Documento da sintetizzare" value={selectedAttachment?.id ?? ''}
-                            onChange={(event) => selectSource(event.target.value)}
-                            description="Cambiare documento chiude la proposta corrente, senza cancellare l’allegato o le sintesi archiviate.">
-                                <option value="">Scegli un documento</option>
-                                {currentAttachments?.map((file, index) => <option key={file.id} value={file.id}>{isPrivacyMode ? `Documento ${index + 1}` : currentAttachments.some(other => other.id !== file.id && other.name === file.name) ? `${file.name} · Documento ${index + 1}` : file.name}</option>)}
-                        </ChoiceField>
-                        {!selectedAttachment && <p role="status" className={disclosure.hint}>{listLoading ? 'Rilettura della fonte selezionata…' : selectedId
-                            ? 'La fonte selezionata non è più disponibile nell’elenco. Rileggi l’elenco o scegli un altro documento.'
-                            : 'Scegli un documento per preparare una nuova sintesi.'}</p>}
-                        {selectedId && !selectedAttachment && <button {...tooltipProps("Aggiorna gli allegati della scheda")} type="button" className={disclosure.documentAction}
-                            data-lume-action="quiet" onClick={refreshAttachments} disabled={listLoading}>Rileggi elenco</button>}
-                    </div>
-                        {settingLoading ? <p role="status">Verifica impostazione di sintesi…</p> : settingError ? <div role="alert">
-                            <p>Impostazione di sintesi non disponibile. Nessuna generazione consentita.</p>
-                            <button {...tooltipProps("Verifica di nuovo la configurazione")} type="button" className={disclosure.documentAction} data-lume-action="quiet" onClick={refreshSetting}>Riprova impostazione</button>
-                        </div> : !documentSynthesisEnabled ? <div className={cn('mt-3', semanticSignalSurfaceClass(sharedKillSwitchSignal(false)))} data-testid="document-upload-synthesis-disabled-note">
-                            La sintesi dei documenti è disattivata. Puoi continuare a caricare i documenti, estrarne il testo sul computer e rivederli manualmente.
-                        </div> : null}
-                        {selectedAttachment && documentSynthesisEnabled && <DocumentSynthesisFabricReviewCard
-                            patientId={patientId}
-                            key={selectedAttachment.id}
-                            attachmentId={selectedAttachment.id}
-                            attachmentName={selectedAttachment.name}
-                            enabled={documentSynthesisEnabled && deletingId !== selectedAttachment.id}
-                        />}
-                </section>
-            ) : <section id="document-synthesis" className={cn('hidden target:block', disclosure.summaries)}>
-                <h3>Sintesi dei documenti</h3>
-                <p>{listLoading ? 'Caricamento documenti…' : listError ? 'Elenco documenti non disponibile.'
-                    : 'Carica un documento per preparare una sintesi.'}</p>
-            </section>}
             {children ? <section data-document-area="archive" aria-label="Archivio delle sintesi" className={styles.documentArchive}>
                 {children}
             </section> : null}
@@ -532,7 +473,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
                     onClose={() => setViewingId(null)} onRefreshList={refreshAttachments} />
                     : <p className={styles.empty}>{viewingId && listLoading ? 'Rilettura elenco documenti…'
                         : viewingId && listError ? 'Rileggi l’elenco documenti per consultare l’originale.'
-                            : 'Apri un documento dall’elenco per consultare l’originale accanto alle proposte.'}</p>}
+                            : 'Apri un documento dall’elenco per consultare l’originale.'}</p>}
             </aside>
         </div>
     );
