@@ -168,7 +168,7 @@ struct MobileVisitWorkspaceView: View {
                 .disabled(!model.noteText.isEmpty && note.visitDate == nil)
                 .frame(minHeight: 145)
                 .focused($writing)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.5)))
+                .overlay(RoundedRectangle(cornerRadius: LumeGeometry.writingRadius, style: .continuous).stroke(.secondary.opacity(0.5)))
                 .autocorrectionDisabled()
                 .privacySensitive()
                 .accessibilityIdentifier("mobile-visit-note")
