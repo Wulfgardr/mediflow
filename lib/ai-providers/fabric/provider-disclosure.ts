@@ -5,7 +5,6 @@ export const PROVIDER_DISCLOSURE_SCHEMA_VERSION = 'mediflow.ai.provider-disclosu
 
 export const PROVIDER_DISCLOSURE_IDS = Object.freeze(['ollama', 'openai', 'anthropic'] as const);
 
-export type ProviderDisclosureId = typeof PROVIDER_DISCLOSURE_IDS[number];
 export type ProviderDisclosureSources = Readonly<{ ollama: () => unknown }>;
 
 const unavailableReasons = ['missing', 'corrupt', 'unavailable'] as const;

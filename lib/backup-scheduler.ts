@@ -34,7 +34,6 @@ const BACKUP_LOCK_FILE_NAME = '.mediflow-backup.lock';
 const BACKUP_LOCK_STALE_MS = 6 * 60 * 60 * 1000;
 const BACKUP_TEMP_MIN_AGE_MS = 15 * 60 * 1000;
 
-export type BackupSchedulerRunStatus = 'success' | 'error';
 export type BackupRetentionMode = 'auto' | 'manual';
 
 export type BackupSchedulerConfig = {
