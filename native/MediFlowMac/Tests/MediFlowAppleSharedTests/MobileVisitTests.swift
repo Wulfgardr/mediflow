@@ -598,18 +598,20 @@ extension MobileVisitTests {
         let diary = try XCTUnwrap(copy.sections.first { $0.id == "diary" })
         XCTAssertEqual(therapies.rows.count, 99)
         XCTAssertEqual(diary.rows.count, 99)
-        XCTAssertEqual(therapies.limitation, "Possono mancare terapie più vecchie")
+        XCTAssertEqual(therapies.limitation, "Possono mancare altre terapie, anche in corso")
         XCTAssertEqual(diary.limitation, "Possono mancare voci più vecchie")
         let saved = try JSONDecoder().decode(MobileVisitSection.self, from: JSONEncoder().encode(therapies))
-        XCTAssertEqual(saved.rows.filter { !$0.isPastTherapy }.map(\.id), ["row-0"])
+        XCTAssertEqual(saved.rows.filter { !$0.isPastTherapy }.map(\.id), ["row-0", "row-1"])
         XCTAssertTrue(saved.rows[0].text.hasSuffix("sperimentale"))
+        XCTAssertTrue(saved.rows[1].text.hasSuffix("Da verificare"))
+        XCTAssertTrue(saved.rows[2].text.hasSuffix("Sospesa"))
     }
 
     func testEarlierTherapyCopyRemainsReadableWithoutInventingALimit() throws {
-        let data = Data(#"{"id":"therapies","source":"legacy","limitation":"Massimo 100 terapie","rows":[{"id":"a","version":1,"text":"A · suspended"},{"id":"b","version":2,"text":"B · Concluse"},{"id":"c","version":1,"text":"C · attiva"}]}"#.utf8)
+        let data = Data(#"{"id":"therapies","source":"legacy","limitation":"Massimo 100 terapie","rows":[{"id":"a","version":1,"text":"A · suspended"},{"id":"b","version":2,"text":"B · Concluse"},{"id":"c","version":1,"text":"C · attiva"},{"id":"d","version":1,"text":"D · Sospesa"},{"id":"e","version":1,"text":"E · Conclusa"},{"id":"f","version":1,"text":"F · In corso"}]}"#.utf8)
         let legacy = try JSONDecoder().decode(MobileVisitSection.self, from: data)
         XCTAssertNil(legacy.limitation)
-        XCTAssertEqual(legacy.rows.map(\.isPastTherapy), [true, true, false])
+        XCTAssertEqual(legacy.rows.map(\.isPastTherapy), [true, true, false, true, true, false])
     }
 
     func testCanonicalAdapterAcquiresRealProfileTherapyAndDiaryWithVersionsAndNoWrites() async throws {
@@ -619,6 +621,7 @@ extension MobileVisitTests {
         XCTAssertEqual(acquired.context.archiveGeneration, "archive-a")
         XCTAssertEqual(acquired.sections.map(\.id), ["allergies", "therapies", "profile", "diary"])
         XCTAssertEqual(acquired.revisions["therapies"]?["therapy-a"], 7)
+        XCTAssertEqual(acquired.sections[1].rows.map(\.text), ["Farmaco sintetico · Dose sintetica · In corso"])
         XCTAssertEqual(acquired.revisions["diary"]?["entry-a"], 3)
         XCTAssertTrue(acquired.sections.last!.rows[0].text.contains("campo non decifrabile"))
         XCTAssertEqual(acquired.expiresAt.timeIntervalSince(acquired.acquiredAt), 86_400)
@@ -699,7 +702,7 @@ private final class VisitWireFixture: @unchecked Sendable {
             object = (0..<100).map { index -> [String: Any] in
                 var row: [String: Any] = ["id": "row-\(index)", "patientId": "synthetic-patient", "version": 1,
                     "date": timestamp, "type": "note", "title": "Visita", "content": "Sintetico", "startDate": timestamp,
-                    "drugName": "Farmaco", "dosage": "Dose", "status": index == 0 ? "sperimentale" : "completed"]
+                    "drugName": "Farmaco", "dosage": "Dose", "status": index < 3 ? ["sperimentale", "unverified", "suspended"][index] : "completed"]
                 if index == 99 { row["deletedAt"] = timestamp }
                 return row
             }

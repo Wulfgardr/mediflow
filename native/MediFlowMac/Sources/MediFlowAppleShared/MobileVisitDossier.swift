@@ -34,7 +34,7 @@ struct MobileVisitSection: Codable, Equatable, Identifiable, Sendable {
     var limitation: String? {
         guard (receivedCount ?? rows.count) >= 100 else { return nil }
         switch id {
-        case "therapies": return "Possono mancare terapie più vecchie"
+        case "therapies": return "Possono mancare altre terapie, anche in corso"
         case "diary": return "Possono mancare voci più vecchie"
         default: return nil
         }
@@ -48,7 +48,7 @@ struct MobileVisitSection: Codable, Equatable, Identifiable, Sendable {
 
         var isPastTherapy: Bool {
             if let therapyStatus { return therapyStatus == "suspended" || therapyStatus == "completed" }
-            return ["suspended", "completed", "Sospese", "Concluse"].contains { text.hasSuffix(" · " + $0) }
+            return ["suspended", "completed", "Sospese", "Concluse", "Sospesa", "Conclusa"].contains { text.hasSuffix(" · " + $0) }
         }
     }
 }

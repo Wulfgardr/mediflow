@@ -158,7 +158,7 @@ final class MobileVisitProductUITests: XCTestCase {
         app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
                                  "MEDIFLOW_APPLE_UITEST_VISIT_LONG": "limit"]
         prepareDossier(app)
-        XCTAssertTrue(app.staticTexts["Possono mancare terapie più vecchie"].exists)
+        XCTAssertTrue(app.staticTexts["Possono mancare altre terapie, anche in corso"].exists)
         XCTAssertTrue(app.staticTexts["Farmaco 3 · Una compressa · sperimentale"].exists)
         XCTAssertTrue(app.buttons["Mostra tutte le 96 terapie in corso"].exists)
         XCTAssertTrue(app.buttons["Sospese e concluse (3)"].exists)
