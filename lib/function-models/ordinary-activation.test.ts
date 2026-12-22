@@ -6,8 +6,6 @@ import { createFunctionModelPreferencesService, readFunctionModelPreferences, pl
     resolveFunctionModelDispatch, parseFunctionModelCommand, FUNCTION_MODEL_IDS, FUNCTION_SWITCH_KEYS,
     FUNCTION_PREFERENCES_KEY, type FunctionModelSources, type FunctionModelCommand } from '../ai-providers/fabric/function-model-preferences';
 import { createPreferencesClient } from './browser';
-import { createModelPreviewClient } from './preview-client';
-import { ORDINARY_FLOW_SCHEMA, ORDINARY_SELECTION_SCHEMA } from '../chatgpt-product/ordinary-wire';
 
 function sources(): FunctionModelSources {
     return { settings: { aiProvider: 'ollama', aiUrl: 'http://127.0.0.1:11434',
@@ -21,47 +19,13 @@ function activation(source: FunctionModelSources, enabled = true): FunctionModel
         expectedRevision: dto.revision, expectedCatalogRevision: dto.catalogRevision,
         action: 'set_activation', functionId: 'patient_insight', enabled };
 }
-async function until(check: () => boolean) {
-    for (let i = 0; i < 50; i++) { if (check()) return; await new Promise<void>(resolve => setImmediate(resolve)); }
-    assert.ok(check(), 'synthetic browser transition');
-}
-
-// One matrix: all four unavailable local lanes -> explicit activation -> remote
-// prepare only. Consent/login/generate matrices stay in ordinary-browser.test.ts.
-for (const functionId of FUNCTION_MODEL_IDS) test(`${functionId}: explicit OpenAI activation reuses the switch, no local admission or fallback`, async t => {
-    let source = sources(), settingsWrites = 0, prepareCalls = 0, providerCalls = 0, clinicalWrites = 0;
+for (const functionId of FUNCTION_MODEL_IDS) test(`${functionId}: explicit activation reuses the switch without local admission or fallback`, () => {
+    let source = sources(), settingsWrites = 0;
     const service = createFunctionModelPreferencesService({ readSources: () => source, immediate: fn => fn(),
         writeSettings(writes) { settingsWrites += Object.keys(writes).length; source = { ...source, settings: { ...source.settings, ...writes } }; } });
     const before = service.read('v2');
-    const settings = () => ({ schema: 'mediflow.chatgpt-ordinary-settings.v1', revision: 'sha256_' + 'a'.repeat(64),
-        enabled: true, retention: 'chatgpt_service_terms_apply',
-        preferences: Object.fromEntries(FUNCTION_MODEL_IDS.map(id => [id, { use: 'local', model: null, effort: null }])),
-        lanes: Object.fromEntries(FUNCTION_MODEL_IDS.map(id => [id, source.settings[FUNCTION_SWITCH_KEYS[id]]])) });
-    const transport = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input);
-        if (path === '/api/settings/ai/functions') return Response.json(service.read('v2'));
-        if (path.endsWith('/ordinary/settings')) return Response.json(settings());
-        if (path.endsWith('/ordinary/cancel')) return Response.json({});
-        if (path === `/api/ai/${functionId.replaceAll('_', '-')}/preview`) {
-            assert.deepEqual(JSON.parse(new Headers(init?.headers).get('x-mediflow-function-model')!),
-                { schema: ORDINARY_SELECTION_SCHEMA, expectedPreferenceRevision: settings().revision });
-            prepareCalls++;
-            return Response.json({ schema: ORDINARY_FLOW_SCHEMA, functionId, attemptId: 'synthetic-attempt', phase: 'needs_consent',
-                expiresAt: Date.now() + 60000, disclosure: { schema: 'mediflow.chatgpt-ordinary-disclosure.v1', revision: 'synthetic-disclosure',
-                    operation: functionId, profileVersion: 'mediflow.ordinary-redacted-profile.v1', contextRevision: 'synthetic-context',
-                    attemptRevision: 'synthetic-attempt', qualificationRevision: 'synthetic-qualification', sourceSha256: 'sha256_' + 'b'.repeat(64),
-                    payloadSha256: 'c'.repeat(64), payloadBytes: 100, egress: ['auth.openai.com:443', 'chatgpt.com:443'], proposalOnly: true, clinicalWrites: 0 } }, { status: 202 });
-        }
-        // Any unintended provider/writer dispatch is observable, not a no-op.
-        if (/apply|commit/u.test(path)) clinicalWrites++; else providerCalls++;
-        throw new Error('unexpected synthetic dispatch');
-    }) as typeof fetch;
-    const picker = createModelPreviewClient(functionId, transport); t.after(() => picker.reset(false)); picker.reset(true);
-    picker.chooseRemote(); await until(() => !picker.remote.getSnapshot().loading);
-    await assert.rejects(picker.begin());
-    assert.deepEqual([prepareCalls, providerCalls, clinicalWrites], [0, 0, 0]);
     const command = { ...activation(source), functionId };
-    if (functionId === 'treatment_reasoning') { assert.throws(() => service.preview(command), /Non disponibile/); assert.throws(() => service.apply(command), /Non disponibile/); assert.equal(settingsWrites, 0); assert.deepEqual([prepareCalls, providerCalls, clinicalWrites], [0,0,0]); return; }
+    if (functionId === 'treatment_reasoning') { assert.throws(() => service.preview(command), /Non disponibile/); assert.throws(() => service.apply(command), /Non disponibile/); assert.equal(settingsWrites, 0); return; }
     assert.equal(service.preview(command).writesPerformed, 0); assert.equal(settingsWrites, 0);
     const applied = service.apply(command); assert.equal(applied.functions.find(row => row.id === functionId)!.enabled, true);
     assert.deepEqual(applied.functions.map(row => row.defaultModelOptionId), before.functions.map(row => row.defaultModelOptionId));
@@ -69,17 +33,8 @@ for (const functionId of FUNCTION_MODEL_IDS) test(`${functionId}: explicit OpenA
         Object.fromEntries(FUNCTION_MODEL_IDS.map(id => [id, null])));
     assert.equal(settingsWrites, 3); assert.deepEqual(service.apply(command), applied); assert.equal(settingsWrites, 3);
     assert.throws(() => resolveFunctionModelDispatch(source, functionId), /provider_unavailable/u);
-    // An explicit unavailable local selection still denies, never choosing OpenAI.
-    await picker.read(); await assert.rejects(picker.begin(), /provider_unavailable/u);
-    assert.equal(prepareCalls, 0); assert.match(picker.getSnapshot().error!, /provider locale selezionato non è disponibile/u);
-    picker.chooseRemote(); await until(() => !picker.remote.getSnapshot().loading); await picker.begin();
-    const output = picker.fetch(`/api/ai/${functionId.replaceAll('_', '-')}/preview`, { method: 'POST', body: '{}' });
-    const denied = assert.rejects(output); await until(() => picker.remote.getSnapshot().state?.phase === 'needs_consent');
-    assert.deepEqual([prepareCalls, providerCalls, clinicalWrites], [1, 0, 0]);
-    picker.cancel(); await denied;
     service.apply({ ...activation(source, false), functionId });
-    picker.chooseRemote(); await until(() => !picker.remote.getSnapshot().loading); await assert.rejects(picker.begin());
-    assert.deepEqual([prepareCalls, providerCalls, clinicalWrites], [1, 0, 0]);
+    assert.equal(service.read('v2').functions.find(row => row.id === functionId)!.enabled, false);
 });
 
 test('activation retains stale saved binding and enforces revision/catalog CAS and closed v2 shape', () => {

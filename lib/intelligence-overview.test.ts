@@ -10,7 +10,8 @@ import {
     deriveIntelligenceOverview,
     parseNetworkOperatingMode,
     pendingSwitches,
-    readChatGptFunctions, readSendingAuthorizations,
+    readChatGptPermission, readSendingAuthorizations,
+    type ChatGptPermission,
     type IntelligenceReadings,
     type MandateSummary,
 } from './intelligence-overview';
@@ -32,11 +33,13 @@ function preferences(enabled: boolean): FunctionModelPreferences {
     };
 }
 
+const openAi = (...functions: ChatGptPermission['functions']): ChatGptPermission => ({ revision, enabled: functions.length > 0, functions });
+
 const allLocal: IntelligenceReadings = {
     fabric: { kind: 'read', value: fabric },
     mandates: { kind: 'read', value: [] },
     network: { kind: 'read', value: 'local-only' },
-    chatgpt: { kind: 'read', value: [] },
+    chatgpt: { kind: 'read', value: openAi() },
     preferences: { kind: 'read', value: preferences(true) },
     now: NOW,
 };
@@ -65,7 +68,7 @@ test('tutto locale: la risposta è No soltanto con tutte le letture riuscite', (
 });
 
 test('ChatGPT abilitato per una sola funzione richiede conferma del singolo invio', () => {
-    const overview = deriveIntelligenceOverview({ ...allLocal, chatgpt: { kind: 'read', value: ['document_synthesis'] } });
+    const overview = deriveIntelligenceOverview({ ...allLocal, chatgpt: { kind: 'read', value: openAi('document_synthesis') } });
     assert.equal(overview.egress.kind, 'yes');
     assert.deepEqual(overview.egress.paths.map(path => path.id), ['chatgpt']);
     assert.equal(overview.counts.external, 1);
@@ -119,7 +122,7 @@ test('una lettura fallita rende la risposta «Non letto» e nomina la lettura', 
         assert.equal(answer.kind, 'unread', name);
         assert.deepEqual(answer.kind === 'unread' ? answer.unread : null, [name]);
     }
-    const partial = deriveEgressAnswer({ ...allLocal, network: { kind: 'unread' }, chatgpt: { kind: 'read', value: ['document_synthesis'] } });
+    const partial = deriveEgressAnswer({ ...allLocal, network: { kind: 'unread' }, chatgpt: { kind: 'read', value: openAi('document_synthesis') } });
     assert.equal(partial.kind, 'unread');
     assert.deepEqual(partial.paths.map(path => path.id), ['chatgpt']);
 });
@@ -145,14 +148,14 @@ test('proprietà: «No» richiede tutte e quattro le letture riuscite e nessun p
         reading(fc.array(fc.record({ operations: fc.constant(['visita.apri']), provider: fc.constantFrom('openai', 'anthropic', 'local'), allowsClinicalEgress: fc.boolean(),
             expiresAt: fc.integer({ min: NOW - 5 * HOUR, max: NOW + 5 * HOUR }), revokedAt: fc.constantFrom(null, NOW - HOUR) }), { maxLength: 4 })),
         reading(fc.constantFrom('local-only', 'network-home-base')),
-        reading(fc.constantFrom([], ['patient_insight'], ['smart_import', 'document_synthesis'])),
+        reading(fc.constantFrom(openAi(), openAi('patient_insight'), openAi('smart_import', 'document_synthesis'))),
         (fabricReading, mandates, network, chatgpt) => {
             const readings = { ...allLocal, fabric: fabricReading, mandates, network, chatgpt } as IntelligenceReadings;
             const answer = deriveEgressAnswer(readings);
             if (answer.kind !== 'no') return;
             assert.ok(EGRESS_READINGS.every(name => readings[name].kind === 'read'));
             assert.notEqual(network.kind === 'read' && network.value, 'network-home-base');
-            assert.ok(chatgpt.kind === 'read' && chatgpt.value.length === 0);
+            assert.ok(chatgpt.kind === 'read' && chatgpt.value.functions.length === 0);
             if (mandates.kind === 'read') assert.ok(!mandates.value.some(entry => entry.allowsClinicalEgress && entry.revokedAt === null && entry.expiresAt > NOW));
         },
     ), { numRuns: 300 });
@@ -182,13 +185,13 @@ test('ogni funzione usa l’impostazione effettiva di OpenAI e il proprio interr
     const available = { schema: 'mediflow.chatgpt-ordinary-settings.v1', revision, enabled: true, retention: 'chatgpt_service_terms_apply',
         preferences: Object.fromEntries(preferences(true).functions.map(({ id }) => [id, { use: 'local', model: null, effort: null }])),
         lanes: { patient_insight: 'enabled', document_synthesis: 'disabled', smart_import: '1', treatment_reasoning: 'enabled' } };
-    assert.deepEqual(readChatGptFunctions({ ...available, enabled: false }), []);
-    assert.deepEqual(readChatGptFunctions({ ...available, lanes: {} }), []);
-    assert.throws(() => readChatGptFunctions({ state: 'connected' }));
-    const selected = readChatGptFunctions(available);
-    assert.deepEqual(selected, ['patient_insight', 'smart_import']);
+    assert.deepEqual(readChatGptPermission({ ...available, enabled: false }), { revision, enabled: false, functions: [] });
+    assert.deepEqual(readChatGptPermission({ ...available, lanes: {} }), { revision, enabled: true, functions: [] });
+    assert.throws(() => readChatGptPermission({ state: 'connected' }));
+    const selected = readChatGptPermission(available);
+    assert.deepEqual(selected, { revision, enabled: true, functions: ['patient_insight', 'smart_import'] });
     const overview = deriveIntelligenceOverview({ ...allLocal, chatgpt: { kind: 'read', value: selected } });
-    assert.deepEqual(overview.rows.filter(row => row.leaves.kind === 'conditional').map(row => row.id), selected);
+    assert.deepEqual(overview.rows.filter(row => row.leaves.kind === 'conditional').map(row => row.id), selected.functions);
 });
 
 test('non si dichiara assenza di permessi se la vista dei mandati è incompleta', async () => {
