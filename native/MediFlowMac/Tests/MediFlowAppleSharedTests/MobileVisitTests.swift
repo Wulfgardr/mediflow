@@ -463,6 +463,16 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertEqual(mobile.selectedNote?.status, .empty)
     }
 
+    func testRowActionsNameThePersonAndTheVisit() async throws {
+        let (mobile, _) = try await prepared()
+        let day = ClinicalDatePresentation.timestamp.string(from: instant)
+        XCTAssertEqual(mobile.selectedNote?.accessibilityLabel(for: "Rivedi sul Mac"),
+            "Rivedi sul Mac, Paziente Sintetico, Ultima modifica \(day)")
+        mobile.saveNote("Visita sintetica")
+        XCTAssertEqual(mobile.selectedNote?.accessibilityLabel(for: "Rivedi sul Mac"),
+            "Rivedi sul Mac, Paziente Sintetico, Visita del \(day)")
+    }
+
     func testPatientSwitchAndRepreparationNeverLoseOrRebaseSavedNote() async throws {
         let (mobile, id) = try await prepared()
         mobile.saveNote("Primo paziente")

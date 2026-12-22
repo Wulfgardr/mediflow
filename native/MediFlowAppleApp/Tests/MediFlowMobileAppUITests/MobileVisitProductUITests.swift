@@ -126,6 +126,9 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertTrue(labels.allSatisfy { $0.contains("Visita del ") }, "\(labels)")
         XCTAssertTrue(labels.contains { $0.contains("Appunto sintetico") && $0.contains("Registrato") })
         XCTAssertTrue(labels.contains { $0.contains("Controllo successivo") && $0.contains("Non registrato") })
+        let reviews = app.buttons.matching(identifier: "mobile-visit-review").allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(Set(reviews).count, 2, "\(reviews)")
+        XCTAssertTrue(reviews.allSatisfy { $0.hasPrefix("Rivedi sul Mac, Sintetico Paziente, Visita del ") }, "\(reviews)")
         capture(app, "visita-elenco")
     }
 
@@ -198,7 +201,9 @@ final class MobileVisitProductUITests: XCTestCase {
         ongoing.tap()
         XCTAssertEqual(drugs.count, 18)
         scrollTo(stopped, in: app)
+        XCTAssertEqual(stopped.value as? String, "Compresso")
         stopped.tap()
+        XCTAssertEqual(stopped.value as? String, "Espanso")
         XCTAssertEqual(drugs.count, 20)
         XCTAssertTrue(drugs.allElementsBoundByIndex.suffix(2).allSatisfy { $0.label.hasSuffix("Sospesa") })
         scrollTo(note, in: app)
