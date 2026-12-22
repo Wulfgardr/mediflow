@@ -19,6 +19,7 @@ import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
 interface PatientFormProps {
+    prefill?: { kind: string; label: string };
     defaultValues?: PatientFormSeed;
     onSubmit: (data: PatientFormValues) => Promise<void>;
     isSubmitting?: boolean;
@@ -177,7 +178,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
                 <div className={styles.checkupFields}>
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-date`}>Data prevista</label>
-                        <input type="date" id={`checkup-${field.id}-date`} {...register(`checkups.${index}.date`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.date} />
+                        <input type="date" required id={`checkup-${field.id}-date`} {...register(`checkups.${index}.date`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.date} />
                     </div>
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-title`}>Prossimo passaggio</label>
@@ -199,13 +200,20 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
     </section>;
 }
 
-export default function PatientForm({ confirmRemoval, evaluate, defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
+export default function PatientForm({ prefill, confirmRemoval, evaluate, defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
     const [formattedDefaults] = useState(() => patientFormDefaults(defaultValues));
     const [formSchema] = useState(() => createPatientSchema(isEditMode ? formattedDefaults : undefined));
+    const [draft] = useState(() => {
+        const values = structuredClone(formattedDefaults);
+        if (prefill?.kind === 'allergy') values.allergies.push({ substance: prefill.label });
+        if (prefill?.kind === 'diagnosis') values.diagnoses.push({ code: '', description: prefill.label, system: 'ICD-11', date: null });
+        if (prefill?.kind === 'checkup') values.checkups.push({ id: undefined, date: '', title: prefill.label, notes: '', status: 'pending', source: 'manual' });
+        return values;
+    });
     const submittingRef = useRef(false);
     const { register, control, handleSubmit, getValues, setValue, formState: { errors, isDirty, isSubmitting: formSubmitting } } = useForm<PatientFormValues>({
         resolver: zodResolver(formSchema) as unknown as Resolver<PatientFormValues>,
-        defaultValues: formattedDefaults as unknown as DefaultValues<PatientFormValues>,
+        defaultValues: draft as unknown as DefaultValues<PatientFormValues>,
     });
     const submitting = isSubmitting || formSubmitting;
     useRuntimeTwinPendingForm(isDirty);
