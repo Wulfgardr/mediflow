@@ -8,6 +8,7 @@ import { beginPatientOpening } from '@/lib/patient-opening';
 import { useRouter } from 'next/navigation';
 import {
   CalendarClock,
+  ClipboardList,
   Ellipsis,
   FileSearch,
   FileText,
@@ -290,7 +291,7 @@ function IncaricoArea({
       const anchor = event.target instanceof Element ? event.target.closest('a') : null;
       if (selected && anchor?.getAttribute('href')?.startsWith(`/patients/${selected.id}/`)) rememberRow(selected.id);
     }} data-patient-directory="proposal">
-      <PageHeader title="Pazienti" actions={<><PatientSheetMenu label="Importa" trigger={props => <button {...props} className="mf-button-secondary"><Import size={16} aria-hidden />Importa</button>}>
+      <PageHeader title="Pazienti" actions={<><Link prefetch={false} href="/scales" className="mf-button-secondary"><ClipboardList size={16} aria-hidden />Scale</Link><PatientSheetMenu label="Importa" trigger={props => <button {...props} className="mf-button-secondary"><Import size={16} aria-hidden />Importa</button>}>
         <Link prefetch={false} href="/patients/import" role="menuitem" tabIndex={-1} className="mf-popover-row">Elenco CSV</Link><Link prefetch={false} href="/patients/import/dossier" role="menuitem" tabIndex={-1} className="mf-popover-row">Documenti da cartella</Link>
       </PatientSheetMenu><Link prefetch={false} href="/patients/new" className="mf-button-primary" data-lume-action="primary"><Plus size={16} aria-hidden />Nuova scheda</Link></>} />
       <div className={patientStyles.directoryToolbar} data-patient-directory-tools>
