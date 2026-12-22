@@ -308,19 +308,18 @@ export default function AgentSettingsPage() {
                     if (problem) { setLocalKitPinSubmitError(problem); return; }
                     void run('kit:connect', async () => {
                         const keys = await generateMandateKeys();
-                        const payload: Record<string, unknown> = {
+                        await send('/local-kit', 'POST', {
                             pin: localKitPin,
                             mandate: {
                                 id: crypto.randomUUID(),
                                 durationMs: MANDATE_MAX_DURATION_MS,
-                                operations: [...VISIT_OPERATIONS],
+                                operations: VISIT_OPERATIONS,
                                 provider: 'openai',
                                 allowsClinicalEgress: true,
                                 ...keys,
                             },
-                        };
-                        if (kitPathValue.trim()) payload.kitPath = kitPathValue.trim();
-                        await send('/local-kit', 'POST', payload, localKitPinEntry.headers);
+                            ...(kitPathValue.trim() ? { kitPath: kitPathValue.trim() } : {}),
+                        }, localKitPinEntry.headers);
                         setLocalKitConfirming(false);
                         await refresh();
                         return 'Codex collegato.';
