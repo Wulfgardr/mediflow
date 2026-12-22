@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import MediFlowCore
 
 struct MobileVisitWorkspaceView: View {
     @ObservedObject var workspace: PairedPatientsWorkspaceModel
@@ -9,6 +10,9 @@ struct MobileVisitWorkspaceView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmsPreparation = false
     @State private var reviewed = false
+    @FocusState private var writing: Bool
+    @State private var moreDiary = false
+    @State private var moreTherapies = false
     private let expiryTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     init(workspace: PairedPatientsWorkspaceModel, coordinator: MobileVisitProductCoordinator, onOpenComposer: @escaping () -> Void) {
@@ -19,99 +23,28 @@ struct MobileVisitWorkspaceView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if coordinator.needsAuthentication {
-                    authentication
-                } else {
-                    if model.isUnlocked {
-                        Button("Blocca dossier e appunti", systemImage: "lock") { coordinator.lock() }
-                    } else {
-                        Button("Apri con autenticazione dispositivo", systemImage: "lock.open") {
-                            Task { await model.unlock() }
-                        }
-                        .accessibilityIdentifier("mobile-visit-unlock")
-                    }
-                    preparation
-                    ForEach(model.retainedNotes) { note in
-                        Button { model.open(note.id); reviewed = false } label: {
-                            VStack(alignment: .leading) {
-                                Text(note.label)
-                                Text("Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))")
-                                    .font(.caption)
-                            }
-                        }
-                        .accessibilityIdentifier("mobile-visit-open-note")
-                    }
-                    if let dossier = model.onlineReview ?? model.selected { dossierContent(dossier) }
-                    if let note = model.selectedNote {
-                        if note.dossierExpired && model.onlineReview == nil {
-                            Text(note.label).font(.headline)
-                            Text("Il dossier è scaduto. Puoi ancora leggere e modificare l’appunto.")
-                                .accessibilityIdentifier("mobile-visit-dossier-expired")
-                        }
-                        Text("Appunto sul dispositivo").font(.headline)
-                        if note.submitted {
-                            if let date = note.visitDate {
-                                Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: date))")
-                            }
-                        } else if !model.noteText.isEmpty {
-                            DatePicker("Data della visita", selection: Binding(
-                                get: { note.visitDate ?? note.updatedAt },
-                                set: { model.setVisitDate($0); reviewed = false }
-                            ), in: ...Date())
-                            .accessibilityIdentifier("mobile-visit-date")
-                            if note.visitDate == nil {
-                                Text("Manca la data della visita. Controlla la data proposta, che corrisponde all’ultima modifica.")
-                                Button("Conferma questa data") { model.setVisitDate(note.updatedAt) }
-                            }
-                        }
-                        if model.onlineReview != nil {
-                            Text(model.noteText)
-                            if !note.submitted {
-                                Toggle("Ho confrontato le fonti aggiornate e rivisto l’appunto", isOn: $reviewed)
-                                Button("Prepara una nuova voce del diario") {
-                                    Task {
-                                        await coordinator.importNote(confirmed: reviewed)
-                                        if workspace.mobileVisitDraft != nil { onOpenComposer() }
-                                        reviewed = false
-                                    }
-                                }
-                                .disabled(!reviewed || model.isBusy || note.visitDate == nil)
-                                .accessibilityIdentifier("mobile-visit-import")
-                            }
-                        } else {
-                            TextEditor(text: Binding(get: { model.noteText }, set: { model.saveNote($0) }))
-                                .disabled(!model.noteText.isEmpty && note.visitDate == nil)
-                                .frame(minHeight: 180)
-                                .autocorrectionDisabled()
-                                .privacySensitive()
-                                .accessibilityIdentifier("mobile-visit-note")
-                        }
-                    }
-                    ForEach(model.retainedNotes.filter { model.retainedNoteIDs.contains($0.id) }) { note in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(note.label).font(.headline)
-                            ForEach(note.registrations, id: \.entryID) { registration in
-                                Text(receiptLine(registration))
-                                    .accessibilityIdentifier("mobile-visit-receipt")
-                            }
-                            Button("Rivedi online \(note.label)") { coordinator.requestOnlineReview(note.id) }
-                                .accessibilityIdentifier("mobile-visit-review")
-                            if note.registrations.contains(where: { $0.payload != nil && $0.phase != .registered }) {
-                                Button("Verifica l’esito dell’invio") { Task { await coordinator.reconcile(note.id) } }
-                                    .accessibilityIdentifier("mobile-visit-reconcile")
-                            }
-                        }
+        ScrollViewReader { scroll in
+            ScrollView {
+                content.padding()
+            }
+            .toolbar {
+                #if os(iOS)
+                ToolbarItemGroup(placement: .keyboard) {
+                    if writing {
+                        Button("Allergie") { scroll.scrollTo("allergies", anchor: .top) }
+                            .disabled(model.selected == nil)
+                        Spacer()
+                        Button("Appunto") { scroll.scrollTo("note", anchor: .top) }
+                        Button("Fine") { writing = false }
                     }
                 }
-                if model.isBusy || coordinator.isWorking { ProgressView("Verifica in corso") }
-                if let error = model.errorMessage { Text(error).foregroundStyle(PlatformColors.signal(.critical)).accessibilityIdentifier("mobile-visit-error") }
-                if let status = model.statusMessage, model.onlineReview == nil { Text(status).font(.callout).accessibilityIdentifier("mobile-visit-status") }
-                if let message = coordinator.message { Text(message).font(.callout) }
-                if let error = workspace.errorMessage, coordinator.needsAuthentication { Text(error).foregroundStyle(PlatformColors.signal(.critical)) }
+                #endif
             }
-            .padding()
+        }
+        .onChange(of: model.selectedNote?.id) { _ in
+            moreDiary = false
+            moreTherapies = false
+            reviewed = false
         }
         .privacySensitive()
         .disabled(model.isBusy || coordinator.isWorking)
@@ -129,6 +62,103 @@ struct MobileVisitWorkspaceView: View {
             if scenePhase != .active {
                 Rectangle().fill(.background).overlay { Label("Dati protetti", systemImage: "lock") }
             }
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if coordinator.needsAuthentication {
+                authentication
+            } else {
+                if model.isUnlocked {
+                    Button("Blocca dossier e appunti", systemImage: "lock") { coordinator.lock() }
+                } else {
+                    Button("Apri con autenticazione dispositivo", systemImage: "lock.open") {
+                        Task { await model.unlock() }
+                    }
+                    .accessibilityIdentifier("mobile-visit-unlock")
+                }
+                if let note = model.selectedNote {
+                    visit(note)
+                } else {
+                    preparation
+                    ForEach(model.retainedNotes) { note in
+                        Button(note.label) { model.open(note.id) }
+                            .accessibilityIdentifier("mobile-visit-open-note")
+                        if model.retainedNoteIDs.contains(note.id) { actions(note) }
+                    }
+                }
+            }
+            if model.isBusy || coordinator.isWorking { ProgressView("Verifica in corso") }
+            if model.selectedNote == nil { messages }
+            if let error = workspace.errorMessage, coordinator.needsAuthentication { Text(error).foregroundStyle(PlatformColors.signal(.critical)) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var messages: some View {
+        if let error = model.errorMessage { Text(error).foregroundStyle(PlatformColors.signal(.critical)).accessibilityIdentifier("mobile-visit-error") }
+        if let status = model.statusMessage, model.onlineReview == nil { Text(status).font(.callout).accessibilityIdentifier("mobile-visit-status") }
+        if let message = coordinator.message { Text(message).font(.callout) }
+    }
+
+    @ViewBuilder private func editor(_ note: MobileVisitRetainedNote) -> some View {
+        Text("Appunto").font(.headline).id("note")
+        if note.submitted {
+            if let date = note.visitDate {
+                Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: date))")
+            }
+        } else if !model.noteText.isEmpty {
+            Text("Data della visita")
+            DatePicker("Data della visita", selection: Binding(
+                get: { note.visitDate ?? note.updatedAt },
+                set: { model.setVisitDate($0); reviewed = false }
+            ), in: ...Date())
+            .labelsHidden()
+            .environment(\.locale, ClinicalDatePresentation.locale)
+            .accessibilityIdentifier("mobile-visit-date")
+            if note.visitDate == nil {
+                Text("Manca la data della visita. Controlla la data proposta, che corrisponde all’ultima modifica.")
+                Button("Conferma questa data") { model.setVisitDate(note.updatedAt) }
+            }
+        }
+        if model.onlineReview != nil {
+            Text(model.noteText)
+            if !note.submitted {
+                Toggle("Ho confrontato le fonti aggiornate e rivisto l’appunto", isOn: $reviewed)
+                Button("Prepara una nuova voce del diario") {
+                    Task {
+                        await coordinator.importNote(confirmed: reviewed)
+                        if workspace.mobileVisitDraft != nil { onOpenComposer() }
+                        reviewed = false
+                    }
+                }
+                .disabled(!reviewed || model.isBusy || note.visitDate == nil)
+                .accessibilityIdentifier("mobile-visit-import")
+            }
+        } else {
+            TextEditor(text: Binding(get: { model.noteText }, set: { model.saveNote($0) }))
+                .disabled(!model.noteText.isEmpty && note.visitDate == nil)
+                .frame(minHeight: 145)
+                .focused($writing)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.5)))
+                .autocorrectionDisabled()
+                .privacySensitive()
+                .accessibilityIdentifier("mobile-visit-note")
+        }
+    }
+
+    @ViewBuilder private func actions(_ note: MobileVisitRetainedNote) -> some View {
+        ForEach(note.registrations, id: \.entryID) { registration in
+            Text(receiptLine(registration)).accessibilityIdentifier("mobile-visit-receipt")
+        }
+        if model.onlineReview == nil {
+            Button("Rivedi sul Mac") { coordinator.requestOnlineReview(note.id) }
+                .accessibilityIdentifier("mobile-visit-review")
+        }
+        if note.registrations.contains(where: { $0.payload != nil && $0.phase != .registered }) {
+            Button("Verifica l’esito dell’invio") { Task { await coordinator.reconcile(note.id) } }
+                .accessibilityIdentifier("mobile-visit-reconcile")
         }
     }
 
@@ -171,25 +201,70 @@ struct MobileVisitWorkspaceView: View {
         }
     }
 
-    private func dossierContent(_ dossier: MobileVisitDossier) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(dossier.patientName).font(.headline)
-            Text("Acquisito \(ClinicalDatePresentation.timestamp.string(from: dossier.acquiredAt)) · scade \(ClinicalDatePresentation.timestamp.string(from: dossier.expiresAt))").font(.caption)
+    @ViewBuilder private func visit(_ note: MobileVisitRetainedNote) -> some View {
+        let dossier = model.onlineReview ?? model.selected
+        Text(dossier?.patientName ?? note.label).font(.title2.bold())
+        if let dossier {
             if let status = model.statusMessage, model.onlineReview != nil {
-                Text(status).font(.callout)
-            }
-            Text("Allergie").font(.headline)
-            Text(dossier.allergies?.rows.first?.text ?? "Questa copia non include le allergie.")
-                .accessibilityIdentifier("mobile-visit-allergies")
-            ForEach(dossier.sections.filter { $0.id != "allergies" }) { section in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(section.id == "profile" ? "Profilo" : section.id == "therapies" ? "Terapie" : "Diario").font(.headline)
-                    if let limitation = section.limitation { Text(limitation).font(.caption) }
-                    if section.rows.isEmpty { Text("Nessuna voce in questa copia.") }
-                    ForEach(section.rows) { row in Text(row.text) }
+                Text(status)
+            } else {
+                Text("Copia del \(ClinicalDatePresentation.timestamp.string(from: dossier.acquiredAt))").font(.caption)
+                if dossier.expiresAt.timeIntervalSinceNow <= 3 * 3600 {
+                    Text("Disponibile fino al \(ClinicalDatePresentation.timestamp.string(from: dossier.expiresAt))")
                 }
             }
-            Text("Non inclusi nella copia: \(dossier.omissions.joined(separator: ", ")).").font(.callout)
+            Text("Allergie").font(.headline).id("allergies")
+            Text(dossier.allergies?.rows.first?.text ?? "Questa copia non include le allergie.")
+                .accessibilityIdentifier("mobile-visit-allergies")
+            if let therapies = dossier.sections.first(where: { $0.id == "therapies" }) {
+                Text("Terapie").font(.headline)
+                if therapies.rows.isEmpty { Text("Nessuna terapia nella copia") }
+                ForEach(therapies.rows.prefix(moreTherapies ? therapies.rows.count : 2)) { Text($0.text) }
+                if therapies.rows.count > 2 {
+                    Button(moreTherapies ? "Mostra meno terapie" : "Altre \(therapies.rows.count - 2) terapie") { moreTherapies.toggle() }
+                }
+                if let limit = therapies.limitation, therapies.rows.count == 100 { Text(limit).font(.caption) }
+            }
+        } else {
+            Text(note.dossierExpired ? "La copia è scaduta. L’appunto resta disponibile." : "La copia non è disponibile.")
+                .accessibilityIdentifier("mobile-visit-dossier-expired")
+        }
+        editor(note)
+        messages
+        if !model.noteText.isEmpty { actions(note) }
+        if let dossier {
+            Text("Diagnosi e note").font(.headline)
+            if let profile = dossier.sections.first(where: { $0.id == "profile" })?.rows.first {
+                let lines = profile.text.split(separator: "\n").drop(while: { $0 == dossier.patientName })
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line == "Diagnosi: Non presente nella fonte acquisita" ? "Nessuna diagnosi registrata" : String(line))
+                }
+            }
+            if let diary = dossier.sections.first(where: { $0.id == "diary" }) {
+                Text("Diario").font(.headline)
+                if diary.rows.isEmpty { Text("Nessuna voce nella copia") }
+                ForEach(diary.rows.prefix(3)) { entry($0) }
+                if diary.rows.count > 3 {
+                    Button(moreDiary ? "Mostra solo le ultime tre" : "Altre \(diary.rows.count - 3) voci") { moreDiary.toggle() }
+                        .accessibilityIdentifier("mobile-visit-more-diary")
+                    if moreDiary {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            ForEach(diary.rows.dropFirst(3)) { entry($0) }
+                        }
+                    }
+                }
+                if let limit = diary.limitation, diary.rows.count == 100 { Text(limit).font(.caption) }
+            }
+            Text("Esclusi dalla copia: documenti, allegati, controlli, osservazioni e prescrizioni.").font(.caption)
+        }
+        Button("Torna ai dossier") { model.closeDossier() }
+    }
+
+    @ViewBuilder private func entry(_ row: MobileVisitSection.Row) -> some View {
+        let parts = row.text.split(separator: "\n", maxSplits: 1)
+        if let title = parts.first { Text(String(title)).font(.subheadline.bold()) }
+        if parts.count == 2 {
+            ClinicalContentText(ClinicalRichText.render(document: ClinicalRichText.parse(html: String(parts[1]))))
         }
     }
 }

@@ -122,6 +122,24 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
                Self.detailReads == 2 { return (401, ["error": "Synthetic session expired"], nil) }
             return (200, patient, nil)
         }
+        if environment["MEDIFLOW_APPLE_UITEST_VISIT_LONG"] == "1", request.value(forHTTPHeaderField: "Cache-Control") == "no-store" {
+            if path.hasSuffix("/entries") {
+                let rows = (1...100).map { number -> [String: Any] in
+                    ["id": "entry-\(number)", "patientId": "visit-synthetic-patient", "version": 1, "type": "note",
+                     "title": "Visita \(number)", "date": "2026-10-25T09:00:00.000Z",
+                     "content": "<p>Paragrafo \(number)</p><ul><li>Prima voce</li><li>Seconda voce</li></ul>"]
+                }
+                return (200, rows, nil)
+            }
+            if path.hasSuffix("/therapies") {
+                let rows = (1...20).map { number -> [String: Any] in
+                    ["id": "therapy-\(number)", "patientId": "visit-synthetic-patient", "version": 1,
+                     "drugName": "Farmaco \(number)", "dosage": "Una compressa", "status": "active",
+                     "startDate": "2026-10-25T09:00:00.000Z"]
+                }
+                return (200, rows, nil)
+            }
+        }
         var entries = try loadHost()
         if path.hasSuffix("/entries"), request.httpMethod == "POST" {
             guard var entry = try JSONSerialization.jsonObject(with: body) as? [String: Any], let id = entry["id"] as? String else { return (400, [:], nil) }

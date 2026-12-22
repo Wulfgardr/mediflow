@@ -112,9 +112,18 @@ final class MobileVisitModel: ObservableObject {
             isUnlocked = true
             errorMessage = nil
             refreshPresentation()
-            statusMessage = "Dossier acquisito. Copia storica, valida fino alla scadenza indicata."
+            statusMessage = "Copia salvata sul dispositivo."
         } catch { if ticket == epoch { show(error) } }
         if ticket == epoch { isBusy = false }
+    }
+
+    func closeDossier() {
+        selectedID = nil
+        onlineReview = nil
+        reviewID = nil
+        statusMessage = nil
+        errorMessage = nil
+        refreshPresentation()
     }
 
     func open(_ id: UUID) {
