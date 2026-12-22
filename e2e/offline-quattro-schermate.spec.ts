@@ -86,10 +86,10 @@ test('quattro schermate senza internet: cerca persona, apre PDF, scrive nota e r
   await openPatientSection(page, 'documenti');
   await page.getByRole('button', { name: `Visualizza ${pdfName}`, exact: true }).click();
   const viewer = page.getByRole('complementary', { name: 'Originale del documento', exact: true });
-  await expect(viewer).toBeVisible();
+  await expect(viewer.getByTestId('document-viewer')).toBeVisible();
   await expect(viewer).toContainText(pdfName);
   await viewer.getByRole('button', { name: 'Chiudi', exact: true }).click();
-  await expect(viewer).toHaveCount(0);
+  await expect(viewer.getByTestId('document-viewer')).toHaveCount(0);
 
   const noteText = `Nota clinica offline ${marker}. Controllo eseguito senza rete.`;
   await startEntry(page);
