@@ -1,7 +1,11 @@
+import Combine
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 enum MobileDictationInterruption: Error, Equatable {
-    case permissionDenied, phoneCall, locked, noSpace, storage, audioLost, backlog, incomplete
+    case permissionDenied, phoneCall, locked, noSpace, storage, audioLost, backlog, incomplete, busy
 }
 
 @MainActor
@@ -13,76 +17,114 @@ protocol MobileDictationSource: AnyObject {
 }
 
 @MainActor
-final class MobileDictationRecorder {
+protocol MobileDictationScreen: AnyObject {
+    var isIdleTimerDisabled: Bool { get set }
+}
+
+#if os(iOS)
+extension UIApplication: MobileDictationScreen {}
+#endif
+
+@MainActor
+final class MobileDictationRecorder: ObservableObject {
     typealias Store = MobileDictationStore
     typealias Reason = MobileDictationInterruption
 
     enum State: Equatable {
-        case ready, requestingPermission, recording, interrupted(Reason), saved, expired
+        case ready, requestingPermission, recording, finishing, interrupted(Reason), saved, limitReached
+        case gaps([Range<Int>]), expired, removed, lostKey
     }
 
     private let source: any MobileDictationSource
     private let store: Store
+    private let screen: (any MobileDictationScreen)?
+    private let limit: Duration
+    private var previousIdle: Bool?
     private var pending = Data()
     private var deadline: Task<Void, Never>?
-    private var phase = State.ready
+    private var tail: Task<Void, Never>?
+    private var lastAudio = ContinuousClock.now
+    private var removal: AnyCancellable?
+    @Published private(set) var state = State.ready
     private(set) var recording: MobileDictation?
-    private(set) var confirmedSamples = 0
+    @Published private(set) var confirmedSamples = 0
+    private(set) var totalSamples = 0
     var confirmedSeconds: Int { confirmedSamples / Store.samplesPerSecond }
-    var state: State {
-        if let recording, store.hasExpired(recording) { return .expired }
-        return phase
-    }
+    private var active: Bool { state == .recording || state == .finishing }
 
-    init(store: Store, source: any MobileDictationSource) {
+    init(store: Store, source: any MobileDictationSource, screen: (any MobileDictationScreen)? = nil,
+         limit: Duration = .seconds(120)) {
         self.store = store
         self.source = source
+        self.limit = limit
+        #if os(iOS)
+        self.screen = screen ?? UIApplication.shared
+        #else
+        self.screen = screen
+        #endif
+        removal = store.removed.sink { [weak self] id, outcome in
+            guard let self, let recording = self.recording, id == nil || id == recording.id else { return }
+            self.confirmedSamples = 0
+            self.totalSamples = 0
+            if self.state == .interrupted(.locked) { return }
+            switch outcome {
+            case .expired: self.state = .expired
+            case .lostKey: self.state = .lostKey
+            default: self.state = .removed
+            }
+        }
     }
 
     deinit {
         deadline?.cancel()
-        if phase == .recording, let recording {
-            Task { @MainActor [source, store] in
+        tail?.cancel()
+        if let recording, deadline != nil {
+            Task { @MainActor [source, store, screen, previousIdle] in
                 source.stop()
+                if let previousIdle { screen?.isIdleTimerDisabled = previousIdle }
                 store.end(recording)
             }
         }
     }
 
     func recover(_ recording: MobileDictation) throws {
-        guard phase == .ready else { throw MobileDictationError.locked }
+        guard state == .ready else { throw MobileDictationError.locked }
         do {
             let index = try store.inspect(recording)
-            var intact = true
-            var contiguous = 0
+            var gaps = [Range<Int>]()
+            var last = 0
             for number in 0..<((index.samples + Store.blockSamples - 1) / Store.blockSamples) {
                 let block = try store.block(number, of: recording)
-                guard block.pcm != nil else { intact = false; break }
-                contiguous = block.samples.upperBound
+                if block.pcm == nil { gaps.append(block.samples) }
+                else { last = block.samples.upperBound }
             }
-            confirmedSamples = contiguous
+            totalSamples = index.samples
+            confirmedSamples = last
             self.recording = recording
-            phase = intact && index.finished ? .saved : .interrupted(.incomplete)
-        } catch MobileDictationError.expired { phase = .expired }
+            if !gaps.isEmpty { state = .gaps(gaps) }
+            else if !index.finished { state = .interrupted(.incomplete) }
+            else { state = index.reachedLimit == true || index.samples == Store.limit ? .limitReached : .saved }
+        } catch MobileDictationError.expired { state = .expired }
+        catch MobileDictationError.missingKey { state = .lostKey }
     }
 
     func start(stop: UUID) async {
-        guard phase == .ready else { return }
-        phase = .requestingPermission
+        guard state == .ready else { return }
+        state = .requestingPermission
         let ticket = store.generation
         let permitted = await source.requestPermission()
-        guard phase == .requestingPermission else { return }
-        guard permitted else { phase = .interrupted(.permissionDenied); return }
-        guard ticket == store.generation, !Task.isCancelled else { phase = .interrupted(.locked); return }
+        guard state == .requestingPermission else { return }
+        guard permitted else { state = .interrupted(.permissionDenied); return }
+        guard ticket == store.generation, !Task.isCancelled else { state = .interrupted(.locked); return }
         do {
             recording = try store.begin(stop: stop) { [weak self] in self?.interrupt(.locked) }
-            phase = .recording
-            deadline = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(120)) } catch { return }
-                self?.stop()
-            }
+            previousIdle = screen?.isIdleTimerDisabled
+            screen?.isIdleTimerDisabled = true
+            state = .recording
+            lastAudio = .now
+            watch(until: lastAudio + limit)
             try source.start { [weak self] event in
-                guard let self, self.phase == .recording else { return }
+                guard let self, self.active else { return }
                 switch event {
                 case .success(let data): self.consume(data)
                 case .failure(let reason): self.interrupt(reason)
@@ -91,8 +133,22 @@ final class MobileDictationRecorder {
         } catch { fail(error) }
     }
 
+    private func watch(until end: ContinuousClock.Instant) {
+        let wake = min(lastAudio + .seconds(2), end)
+        deadline = Task { [weak self] in
+            do { try await Task.sleep(until: wake, clock: .continuous) } catch { return }
+            guard let self, self.active else { return }
+            if self.stalled { self.interrupt(.audioLost) }
+            else if .now >= end { self.complete(limited: true) }
+            else { self.watch(until: end) }
+        }
+    }
+
+    private var stalled: Bool { ContinuousClock.now >= lastAudio + .seconds(2) }
+
     private func consume(_ pcm: Data) {
-        guard let recording, !pcm.isEmpty, pcm.count.isMultiple(of: 2) else { interrupt(.audioLost); return }
+        guard let recording, !stalled, !pcm.isEmpty, pcm.count.isMultiple(of: 2) else { interrupt(.audioLost); return }
+        lastAudio = .now
         let capacity = 2 * (Store.limit - confirmedSamples) - pending.count
         pending.append(pcm.prefix(capacity))
         do {
@@ -100,25 +156,35 @@ final class MobileDictationRecorder {
                 try store.append(pending.prefix(Store.blockSamples * 2), to: recording, final: false)
                 confirmedSamples += Store.blockSamples
                 pending.removeFirst(Store.blockSamples * 2)
-                if confirmedSamples == Store.limit { finish(.saved); return }
+                if confirmedSamples == Store.limit { finish(.limitReached); return }
             }
         } catch { fail(error) }
     }
 
     func stop() {
-        guard phase == .recording, let recording else { return }
+        guard state == .recording else { return }
+        state = .finishing
+        tail = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            self?.complete(limited: false)
+        }
+    }
+
+    private func complete(limited: Bool) {
+        guard active, let recording else { return }
+        if stalled { interrupt(.audioLost); return }
         source.drain()
-        guard phase == .recording else { return }
+        guard active else { return }
         guard confirmedSamples > 0 || !pending.isEmpty else { interrupt(.audioLost); return }
         do {
-            try store.append(pending, to: recording, final: true)
+            try store.append(pending, to: recording, final: true, limited: limited)
             confirmedSamples += pending.count / 2
-            finish(.saved)
+            finish(limited ? .limitReached : .saved)
         } catch { fail(error) }
     }
 
     func interrupt(_ reason: Reason) {
-        guard phase == .recording || phase == .requestingPermission else { return }
+        guard active || state == .requestingPermission else { return }
         finish(.interrupted(reason))
         if reason == .locked { store.lock() }
     }
@@ -126,18 +192,25 @@ final class MobileDictationRecorder {
     private func fail(_ error: Error) {
         switch error {
         case MobileDictationError.expired: finish(.expired)
-        case MobileDictationError.locked, MobileDictationError.clockRollback: interrupt(.locked)
+        case MobileDictationError.busy: interrupt(.busy)
+        case MobileDictationError.locked: interrupt(.locked)
         case CocoaError.fileWriteOutOfSpace, POSIXError.ENOSPC: interrupt(.noSpace)
         case let reason as Reason: interrupt(reason)
         default: interrupt(.storage)
         }
     }
 
-    private func finish(_ state: State) {
-        phase = state
+    private func finish(_ result: State) {
         deadline?.cancel()
-        if let recording { store.end(recording) }
+        deadline = nil
+        tail?.cancel()
+        if let recording {
+            source.stop()
+            if let previousIdle { screen?.isIdleTimerDisabled = previousIdle }
+            store.end(recording)
+        }
         pending.removeAll()
-        source.stop()
+        totalSamples = confirmedSamples
+        state = result
     }
 }
