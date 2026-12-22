@@ -39,7 +39,7 @@
     "app/api/therapies/[id]/route.ts": "699bdddb852f787b396b99d400e058cdaf5e86fa2e8ed71fd1ee901078a366b8",
     "app/api/therapies/route.ts": "33450266e71bd3c3788cbf22f76cc6a05d2581c520af2c4533b1f64aacc8c9ac",
     "lib/locked-field-guard.ts": "a4b64b4db1968423169937a2b491add2d2a19b6fba2489b1515e37b358a55d3a",
-    "lib/therapy-status-command-service.ts": "2e27218f4d0f6f4efbf9466ed783e43852254217a0623186ade3252438c09dd3",
+    "lib/therapy-status-command-service.ts": "fc071d94218a55de55afa1df1f564534e8142f2a72f12b7c9f3283a7b5eaecea",
     "lib/therapy-status-command-confirmation.ts": "ab09c04b2d3016b9ad54a30f0c2e5c81dbeac30a77993e2b141e600d78021936",
     "lib/therapy-status-command-contract.ts": "3432124d9b5f8b3113265d9779fa12e1411e508b0964cfd2e1bc532f49f4a7fe",
     "lib/therapy-status-command-client.ts": "e2f833b062db819108f9ffddc6443e4bfce321a7d8a359666b84bc6b9b4ad30f",
@@ -88,10 +88,6 @@
     "lib/ambulatory-destructive-command-recovery.test.ts",
     "lib/api-table-response.test.ts",
     "lib/api-session-read.test.ts",
-    "lib/chat-therapy-status.ts",
-    "lib/chat-therapy-status.test.ts",
-    "scripts/falsify-chat-therapy.mjs",
-    "app/api/auth/native/therapy-status/route.ts",
     "lib/backup-import-provenance.test.ts",
     "lib/portable-import-migration.test.ts",
     "lib/security/archive-maintenance-owner.test.ts",
@@ -160,5 +156,5 @@
     }
   },
   "legacyModelSyncCommit": "64e190438da8287928f0903b9b719c18b329a7ec",
-  "filesSha256": "66c15dc1b3e27570e6b00f99a10edbb8e738be390adb05b421ff207c8b925d7d"
+  "filesSha256": "a98175c4ebfeb47471912361355bfab3c34ce7a57f0a76e6928b980a56fe21af"
 }

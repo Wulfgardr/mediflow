@@ -15,9 +15,9 @@ import { rotateSqliteArchiveGeneration } from './archive-generation.ts';
 const load = createRequire(import.meta.url);
 const data = mkdtempSync(join(tmpdir(), 'mediflow-command-backup-')); process.env.MEDIFLOW_DATA_DIR = data;
 const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db-server.ts');
-const { users, patients, therapies, ambulatories, patientsToAmbulatories } = load('./schema.ts') as typeof import('./schema.ts');
+const { users, patients, therapies } = load('./schema.ts') as typeof import('./schema.ts');
 const { bindSyntheticArchiveSessions, issueSyntheticWebSession } = load('./security/web-auth-lifecycle-owner-test-fixture.ts') as typeof import('./security/web-auth-lifecycle-owner-test-fixture.ts');
-const { executeTherapyStatusInTransaction, executeTherapyStatusCommand, closeTherapyStatusCommand, readTherapyStatusReceipt } = load('./therapy-status-command-service.ts') as typeof import('./therapy-status-command-service.ts');
+const { executeTherapyStatusCommand, closeTherapyStatusCommand, readTherapyStatusReceipt } = load('./therapy-status-command-service.ts') as typeof import('./therapy-status-command-service.ts');
 const { restoreBackupArtifact } = load('./backup-restore-executor.ts') as typeof import('./backup-restore-executor.ts');
 const generation = bindSyntheticArchiveSessions('synthetic-backup-session');
 const syntheticUsername = 'synthetic-backup';
@@ -33,14 +33,16 @@ function fixture() {
 }
 const applied = fixture(); executeTherapyStatusCommand(session, { ...applied, target: 'completed' });
 const native = fixture();
-const scopeId = randomUUID();
-dbServer.insert(ambulatories).values({ id: scopeId, name: 'Sintetico', type: 'live' }).run();
-dbServer.insert(patientsToAmbulatories).values({ patientId: native.patientId, ambulatoryId: scopeId }).run();
-dbServer.transaction(tx => executeTherapyStatusInTransaction(tx, { ...native, target: 'suspended' }, session.userId, scopeId), { behavior: 'immediate' });
-assert.equal(readTherapyCommandAudits(sql).find(row => row.requestId === native.commandId)?.sourceSurface, 'native');
+executeTherapyStatusCommand(session, { ...native, target: 'suspended' });
 const closed = fixture(); closeTherapyStatusCommand(session, closed);
 const rejected = fixture(); executeTherapyStatusCommand(session, { ...rejected, expectedVersion: 2, target: 'suspended' });
-function dataset() { return { ...createEmptyDataset(), therapyStatusCommands: readTherapyStatusCommandRows(sql), auditEvents: readTherapyCommandAudits(sql) }; }
+function dataset() {
+    const therapyStatusCommands = readTherapyStatusCommandRows(sql), auditEvents = readTherapyCommandAudits(sql);
+    const event = auditEvents.find(row => row.requestId === native.commandId)!;
+    event.sourceSurface = 'native';
+    therapyStatusCommands.find(row => row.commandId === native.commandId)!.auditSnapshot = JSON.stringify(event);
+    return { ...createEmptyDataset(), therapyStatusCommands, auditEvents };
+}
 test('Web and scheduled serializer preserve all terminals and closed NULL without current clinical parents', async () => {
     const payload = dataset(); const artifact = await createBackupArtifact(payload);
     const parsed = await parseBackupArtifact(JSON.parse(JSON.stringify(artifact)));

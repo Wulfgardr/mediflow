@@ -74,10 +74,6 @@
   "app/api/auth/native/patient-document/route.ts": {
     "type-assertion": 2
   },
-  "app/api/auth/native/therapy-status/route.ts": {
-    "catch-discards-error": 1,
-    "type-assertion": 4
-  },
   "app/api/auth/passphrase/recover/route.ts": {
     "type-assertion": 1
   },
@@ -2672,19 +2668,6 @@
   "lib/chat-card/synthetic-fixtures.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 1
-  },
-  "lib/chat-therapy-status-process.test.ts": {
-    "no-explicit-any": 10,
-    "no-misused-promises": 1,
-    "type-assertion": 9
-  },
-  "lib/chat-therapy-status.test.ts": {
-    "await-thenable": 1,
-    "no-unchecked-indexed-access": 1,
-    "type-assertion": 8
-  },
-  "lib/chat-therapy-status.ts": {
-    "type-assertion": 3
   },
   "lib/chatgpt-account/account-browser.test.ts": {
     "no-unchecked-indexed-access": 4
@@ -5819,7 +5802,6 @@
     "type-assertion": 7
   },
   "lib/therapy-status-command-service.ts": {
-    "exact-optional-property-types": 1,
     "type-assertion": 1
   },
   "lib/therapy-status-command.test.ts": {

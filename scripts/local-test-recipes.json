@@ -695,15 +695,6 @@
       "prerequisites": "Node 24, installed esbuild and Playwright Chromium; isolated CSS recipe fixture with no backend or remote requests."
     },
     {
-      "id": "chat-therapy-falsification",
-      "mode": "local",
-      "kind": "node-script",
-      "files": [
-        "scripts/falsify-chat-therapy.mjs"
-      ],
-      "prerequisites": "Node 24 e dipendenze locali; copie temporanee del servizio e test sintetici, nessuna mutazione del worktree."
-    },
-    {
       "id": "scripts/network-home-base-revocation.test.mjs",
       "mode": "local",
       "kind": "network-write",
