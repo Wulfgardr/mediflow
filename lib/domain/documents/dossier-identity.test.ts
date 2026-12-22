@@ -62,6 +62,29 @@ test('il codice fiscale non produce mai un nome', () => {
     assert.deepEqual(names('visito mario rossi'), []);
 });
 
+test('le sei lettere del codice dettato con i numeri a parole, compitate o spezzate non sono un nome', () => {
+    const leo = taxCode('REALEO80A01F205'), mra = taxCode('NREMRA80A01F205');
+    for (const text of ['Codice fiscale REA LEO ottanta A zero uno F due zero cinque M.', 'Rea Leo Ottanta A Zero Uno F Due Zero Cinque M.', 'rea leo ottanta a zero uno f due zero cinque m.',
+        'REA LEO ottanta cinque A zero uno.', 'REA LEO ottantacinque D quarantuno.', 'REA, LEO, ottanta, A, zero uno.', 'REA LEO otto zero A zero uno.', 'REA LEO ottanta A come Ancona zero uno.',
+        'REA LEO ottanta acca zero uno.', 'REA LEO 80 A come Ancona 01 F 205.', 'REA LEO. Ottanta A zero uno.', 'REA LEO ottanta. A zero uno.', 'Codice fiscale REA\nLEO ottanta A zero uno.',
+        'Il codice fiscale è REA LEO. Poi ottanta A zero uno.', 'Il codice comincia per REA LEO.', 'Codice fiscale REA LEO 80 A 1 F 205 M.', 'R-E-A L-E-O ottanta A zero uno.', 'R E A L E O ottanta A zero uno.']) {
+        assert.deepEqual(names(text, leo), [], text);
+    }
+    assert.deepEqual(names('Paziente Leo, codice REA LEO ottanta A zero uno.', leo), []);
+    for (const text of ['Mario Rssmra ottanta A zero uno.', 'Mario Rss-Mra ottanta A zero uno.', 'MARIO R-S-S-M-R-A ottanta A zero uno.', 'Rossi M-R-A ottanta.']) assert.deepEqual(names(text), [], text);
+    for (const text of ['MARIO NRE MRA ottanta A zero uno.', 'Codice NRE MRA.']) assert.deepEqual(names(text, mra), [], text);
+});
+
+test('chi si chiama con le stesse lettere del codice resta trovabile altrove nel testo', () => {
+    const leo = taxCode('REALEO80A01F205');
+    for (const text of ['Paziente: Rea Leo. Codice fiscale REA LEO ottanta A zero uno F due zero cinque M.', 'Codice fiscale REA LEO ottanta A zero uno F due zero cinque M, paziente Rea Leo.',
+        'Codice fiscale REA LEO ottanta A zero uno. Visito Leo Rea, ottanta anni.', 'Visito Rea Leo, ottanta anni.', 'Rea Leo ha due figli.', 'Rea Leo, tre giorni di febbre.', 'REA LEO 01/01/1980 M',
+        'REA LEO 46 anni', `Codice fiscale ${leo} Cognome e nome REA LEO`, 'Codice fiscale Cognome Nome REA LEO', `Codice fiscale del signor Rea Leo: ${leo}`, 'Codice fiscale: Cognome REA Nome LEO']) {
+        assert.deepEqual(names(text, leo), [['Leo', 'Rea']], text);
+    }
+    for (const text of ['Codice fiscale di Mario Rossi: RSS MRA ottanta A zero uno.', 'Codice fiscale Rossi Mario RSSMRA ottanta A zero uno.']) assert.deepEqual(names(text), [['Mario', 'Rossi']], text);
+});
+
 test('le parole con la maiuscola che continuano il nome si vedono tutte', () => {
     assert.deepEqual(names('Visito Rossi Mario Luigi, stabile.'), [['Mario Luigi', 'Rossi']]);
     assert.deepEqual(names('Visito Mario Luigi Rossi.'), [['Mario Luigi', 'Rossi']]);
