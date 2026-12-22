@@ -670,7 +670,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                     sources={loadingSource ? undefined : sourceSelection} entries={entriesError ? undefined : entries}
                     chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
-                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
+                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || received?.status === 'report_received'} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
                         <div className={disclosure.attentionHeading}>
 

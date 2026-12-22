@@ -155,7 +155,10 @@ test('Dalla scheda chiudo un solo esame, poi riapro anche dopo aver riletto la s
     await expect(waits.getByRole('button', { name: 'Referto ricevuto per Esame beta' })).toBeVisible();
     await receive('beta');
     await expect(waits).toContainText('2 esami senza risultato');
-    await expect(waits.getByRole('button', { name: 'Riapri Esame beta' })).toBeVisible();
+    await waits.getByRole('button', { name: 'Riapri Esame beta' }).click();
+    await expect(waits).toContainText('3 esami senza risultato');
+    await receive('beta');
+    await expect(waits).toContainText('2 esami senza risultato');
     await receive('alfa');
     await expect(waits).toContainText('1 esame senza risultato');
     await receive('gamma');
@@ -171,4 +174,6 @@ test('Dalla scheda chiudo un solo esame, poi riapro anche dopo aver riletto la s
     await expect(waits).toContainText('Esame beta');
     await expect(row.getByRole('cell').nth(2)).toContainText('Prescritta');
     await expect(row.getByRole('button', { name: /Riapri Esame/ })).toHaveCount(2);
+    await openPatientSection(page, 'attenzione');
+    await expect(waits.getByRole('button', { name: 'Referto ricevuto per Esame beta' })).toBeVisible();
 });

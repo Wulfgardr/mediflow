@@ -37,7 +37,7 @@ export function AttentionGroup({ group, items, onReceived, onInsertResult }: Att
                                 : <span className={workspaceStyles.attentionTitle}>{loop.label}</span>}
                             <span className={workspaceStyles.attentionNote}>atteso da {loop.status.elapsedDays} giorni</span>
                         </div>
-                        {item && <div className={workspaceStyles.attentionStatus}><ReportAction item={item} onReceived={onReceived} /></div>}
+                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} onReceived={onReceived} /></div>}
                     </div>;
                 })}
             </div>
