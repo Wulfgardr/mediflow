@@ -161,8 +161,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const partlyDecided = row.appliedItemIds.length > 0 || discardedItemIds.length > 0;
     if (closed && createsPatient && partlyDecided) {
         blockers.push('Per completare una visita già decisa in parte, serve la scheda del paziente.');
-    }
-    if (closed && createsPatient && ambulatoryId && !partlyDecided) {
+    } else if (closed && createsPatient && ambulatoryId) {
         const dates = [...new Set([...documents.values()].flatMap(doc => documentedBirthDates(doc.text)))];
         if (dates.length > 1) blockers.push('Controlla la data di nascita nei PDF.');
         newPatient = {
@@ -176,8 +175,9 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const itemBlockers = new Map<string, string[]>();
     const itemNeeds = new Map<string, AgentPhysicianField[]>();
     const transcripts = visit.items.filter(item => item.kind === 'transcription').map(item => text(item.value.text));
-    for (const item of visit.items) {
-        if (row.appliedItemIds.includes(item.id) || discardedItemIds.includes(item.id) || item.kind === 'pdf') continue;
+    const open = visit.items.filter(item => !agentItemDecided({ appliedItemIds: row.appliedItemIds, discardedItemIds }, item.id));
+    for (const item of open) {
+        if (item.kind === 'pdf') continue;
         if (item.kind === 'note' || item.kind === 'transcription') {
             if (!visitTextContent(item)) {
                 const reason = item.kind === 'note' ? 'La nota è vuota.' : 'La trascrizione è vuota.';
@@ -220,7 +220,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         const found = fact ? fact.reviewBlockers : ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + (proposalLabels[item.kind] ?? 'la proposta') + ' o scartala.' : 'scarta ' + (proposalLabels[item.kind] ?? 'la proposta') + '.')];
         if (fact && item.kind === 'diagnosis' && !found.length) {
             delete fact.values.proposedTitle;
-            const result = await visitDiagnosisCodes(fact.values, !blockers.length && !found.length && Boolean(patient), signal);
+            const result = await visitDiagnosisCodes(fact.values, !blockers.length && Boolean(patient), signal);
             if (result) {
                 candidates.set(item.id, result.options);
                 if (result.clear) {
@@ -238,16 +238,14 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         proposalBlockers.push(...found);
     }
-    for (const item of visit.items) {
+    for (const item of open) {
         if (!isProfileKind(item.kind) || !agentItemListUnreadable({ patient }, item)) continue;
-        if (row.appliedItemIds.includes(item.id) || discardedItemIds.includes(item.id)) continue;
         const reason = UNREADABLE_LIST[profileFields[item.kind]];
         itemBlockers.set(item.id, [...(itemBlockers.get(item.id) ?? []), reason]);
         if (!proposalBlockers.includes(reason)) proposalBlockers.push(reason);
     }
     const currentSummary = new Map<string, string>();
-    const inRecordItemIds = patient ? visit.items.filter(item => !row.appliedItemIds.includes(item.id) && !discardedItemIds.includes(item.id)
-        && agentItemAlreadyInRecord(patient, item)).map(item => item.id) : [];
+    const inRecordItemIds = patient ? open.filter(item => agentItemAlreadyInRecord(patient, item)).map(item => item.id) : [];
     const therapyRows: TherapyRow[] = [];
     if (patient) {
         const [therapies, services, observations, checkups] = await Promise.all([
@@ -306,10 +304,6 @@ export type DraftAgentVisitDecisions = Partial<Record<string, DraftAgentItemDeci
 
 export type AgentPhysicianChoices = Partial<Record<string, Record<string, string>>>;
 
-export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgentVisitDecisions, choices: AgentPhysicianChoices): string | undefined {
-    return clearVisitItems(review, drafts, choices).block;
-}
-
 export function visitTherapy(review: AgentVisitReview, item: ReviewItem, choice?: string) {
     if (item.kind !== 'therapy') return;
     const drug = values(item);
@@ -344,7 +338,7 @@ export function agentVisitAwaitsReview(review: AgentVisitReview, identity?: Agen
     choices: AgentPhysicianChoices = {}): boolean {
     const patientReady = review.newPatient ? identity && !newAgentPatientBlock(review.newPatient, identity) : !identity && review.patient?.version;
     return review.visit.cassette.status === 'closed' && Boolean(patientReady) && !review.blockers.length
-        && !agentVisitItemsBlock(review, drafts, choices) && review.visit.items.some(item => !agentItemDecided(review, item.id));
+        && !clearVisitItems(review, drafts, choices).block && review.visit.items.some(item => !agentItemDecided(review, item.id));
 }
 
 export function agentItemAwaitsDecision(review: AgentVisitReview, itemId: string): boolean {
