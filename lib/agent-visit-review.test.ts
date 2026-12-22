@@ -241,6 +241,22 @@ for (const [name, quote, correction, expected] of [
     } finally { seal.mock.restore(); get.mock.restore(); f.close(); }
 });
 
+test('il sospetto resta fuori dal gesto unico e il riscontro non si separa dal PDF', async () => {
+    for (const quote of ['Sospetta Malattia sintetica', 'Diagnosi di Malattia sintetica']) {
+        const f = await fixture(cfA, false, { kind: 'diagnosis', values: { description: 'Malattia sintetica' }, quote });
+        const get = mock.method(db.patients, 'get', async () => patient(cfA));
+        try {
+            const signal = new AbortController().signal;
+            const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText(`Paziente CF ${cfA}\nData visita: 17/11/2026\n${quote}`));
+            const item = review.visit.items.find(candidate => candidate.kind === 'diagnosis')!;
+            const doubt = quote.startsWith('Sospetta');
+            assert.deepEqual(clearVisitItems(review).deferredItemIds, doubt ? [item.id] : []);
+            assert.deepEqual(clearVisitItems(review, {}, { [item.id]: { attestation: 'to_verify' } }).deferredItemIds, []);
+            if (!doubt) assert.equal(await prepareAgentItemDecision(review, item.id, 'keep', signal), null);
+        } finally { get.mock.restore(); f.close(); }
+    }
+});
+
 test('una negazione incerta ferma il gesto unico e non offre codici', async () => {
     const quote = 'Asma bronchiale, non dispnea';
     const f = await fixture(cfA, false, { kind: 'diagnosis', values: { description: 'Asma bronchiale', proposedCode: 'CA23', proposedSystem: 'ICD-11' }, quote });

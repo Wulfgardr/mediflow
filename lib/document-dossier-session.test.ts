@@ -1391,6 +1391,26 @@ test('WUL-928: the operator path deposits evidence but leaves an ICD-11 proposal
     ]);
 });
 
+for (const [quote, expected] of [
+    ['Sospetta Ipertensione arteriosa essenziale', { status: 'to_verify' }],
+    ['La paziente riferisce Ipertensione arteriosa essenziale', { status: 'reported', by: 'patient' }],
+    ['Padre con Ipertensione arteriosa essenziale', null],
+] as const) test('la provenienza segue il documento: ' + quote, async () => {
+    const description = 'Ipertensione arteriosa essenziale';
+    const text = letterText(CF_A).replace(`Diagnosi: ${description}`, quote);
+    const { ports, files } = setup([['sintetico/lettera.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'diagnosis', values: { description }, quote }] }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+    const { attachment } = await read();
+    await saveDossierReview(ports, { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live,
+        change: record => ({ ...record, facts: record.facts.map(fact => fact.kind === 'diagnosis' ? decideByPhysician(fact, 'accepted') : fact) }) });
+    await applyDossierDocument(ports, { patientId: 'pa', attachmentId: attachment.id, expected: (await read()).attachment.currentness!, ...live });
+    const labels = (await ports.getPatient('pa', live.signal))!.diagnoses!.map(row => row.attestation);
+    assert.deepEqual(labels, expected ? [{ ...expected, evidence: { attachmentId: attachment.id, quote } }] : []);
+});
+
 test('WUL-928: an unavailable catalog cannot commit a selected candidate and the same fact can be retried', async () => {
     const description = 'Ipertensione arteriosa essenziale';
     const quote = `Diagnosi: I10 ${description}`;

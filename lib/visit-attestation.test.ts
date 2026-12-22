@@ -74,3 +74,8 @@ for (const [phrase, name, expected] of [
     assert.equal(fact.reviewBlockers.length > 0, expected === 'denied' || expected === 'unclear');
     if (expected === 'clinician' || expected === 'caregiver') assert.deepEqual(fact.attestation, { status: 'reported', by: expected });
 });
+
+test('una sostanza non scritta nel passaggio resta ferma', () => {
+    const quote = 'Riferisce allergia alla penicillina';
+    assert.ok(reviewAgentFact('allergy', { substance: 'nichel' }, quote, quote)?.reviewBlockers.length);
+});
