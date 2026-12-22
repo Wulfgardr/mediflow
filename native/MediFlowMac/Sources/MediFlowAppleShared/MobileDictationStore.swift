@@ -23,7 +23,13 @@ final class MobileDictationStore {
     enum Outcome: String, Codable { case pending, expired, lostKey, discarded }
     struct Receipt: Codable, Equatable {
         let recording: MobileDictation
-        let outcome: Outcome
+        var outcome: Outcome = .pending
+        let retireAt: Date
+
+        init(_ index: MobileDictationIndex) {
+            recording = index.recording
+            retireAt = index.deadline.addingTimeInterval(6 * 86_400)
+        }
     }
 
     private let directory: URL
@@ -31,6 +37,8 @@ final class MobileDictationStore {
     private let defaults: UserDefaults
     let removed = PassthroughSubject<(UUID?, Outcome), Never>()
     private var ledgerURL: URL { directory.appendingPathComponent("ledger") }
+    private var loaded = false
+    private var dirty = false
     private var ledger = [UUID: Receipt]()
     private(set) var failures = [Error]()
     private let clock: MobileDictationClock
@@ -96,6 +104,8 @@ final class MobileDictationStore {
         cleanup?.cancel()
         defaults.set(true, forKey: purgeFlag)
         ledger.removeAll()
+        loaded = false
+        dirty = false
         removed.send((nil, .discarded))
         failures.removeAll()
         attempt { try keys.remove(nil) }
@@ -115,8 +125,7 @@ final class MobileDictationStore {
         if defaults.bool(forKey: purgeFlag) || defaults.data(forKey: owner).map({ $0 != digest }) == true {
             try revoke()
         }
-        if try keys.inventory().contains(where: { $0.authority != digest }) { try revoke() }
-        try sweep()
+        try sweep(binding: digest)
         let ticket = generation
         try await keys.authorize()
         guard ticket == generation, !Task.isCancelled else { throw Failure.locked }
@@ -139,57 +148,76 @@ final class MobileDictationStore {
         }
     }
 
-    private func readLedger() throws -> [UUID: Receipt] {
-        do { return try JSONDecoder().decode([UUID: Receipt].self, from: Data(contentsOf: ledgerURL)) }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [:] }
+    private func loadLedger() throws {
+        guard !loaded else { return }
+        do { ledger = try JSONDecoder().decode([UUID: Receipt].self, from: Data(contentsOf: ledgerURL)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { ledger = [:] }
+        catch is DecodingError { ledger = [:]; dirty = true }
+        loaded = true
     }
 
     private func writeLedger() throws {
+        dirty = true
         try persist(JSONEncoder().encode(ledger), at: ledgerURL)
+        dirty = false
     }
 
-    private func sweep() throws {
-        let indices = try keys.inventory()
-        let instant = clock.reading()
-        var delay = TimeInterval.infinity
+    private func sweep(binding digest: Data? = nil) throws {
         failures.removeAll()
-        let old: [UUID: Receipt]
-        do { old = try readLedger() }
+        var ids = try keys.inventory()
+        let instant = clock.reading()
+        do { try loadLedger() }
         catch {
-            for index in indices where deadline(index) <= instant { erase(index.recording.id) }
+            for id in ids {
+                if let index = try? keys.index(id), index.deadline <= instant { erase(id) }
+            }
             throw error
         }
-        ledger = old
         var remove = Set((defaults.stringArray(forKey: pending) ?? []).compactMap(UUID.init(uuidString:)))
-        let ids = Set(indices.map { $0.recording.id })
-        for entry in indices {
-            let a = entry.recording
-            let left = deadline(entry).timeIntervalSince(instant)
-            if entry.samples == 0 && writer != a {
-                ledger[a.id] = nil
-                remove.insert(a.id)
-            } else if let receipt = old[a.id], receipt.outcome != .pending {
-                remove.insert(a.id)
-            } else if remove.contains(a.id) || left <= 0 {
-                ledger[a.id] = Receipt(recording: a, outcome: left <= 0 ? .expired : .discarded)
-                remove.insert(a.id)
-            } else {
-                ledger[a.id] = Receipt(recording: a, outcome: .pending)
-                delay = min(delay, left)
-            }
-        }
-        for (id, receipt) in old where !ids.contains(id) && receipt.outcome == .pending {
-            ledger[id] = Receipt(recording: receipt.recording, outcome: .lostKey)
-            remove.insert(id)
-        }
+        ids.formUnion(remove)
+        for (id, receipt) in ledger where receipt.outcome == .pending { ids.insert(id) }
         if FileManager.default.fileExists(atPath: directory.path) {
-            attempt {
-                for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
-                    if let id = UUID(uuidString: name), !ids.contains(id) { remove.insert(id) }
-                }
+            let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            ids.formUnion(names.compactMap(UUID.init(uuidString:)))
+        }
+        var indices = [UUID: MobileDictationIndex]()
+        for id in ids {
+            do { indices[id] = try keys.index(id) }
+            catch Failure.invalidIndex { remove.insert(id) }
+        }
+        if let digest, indices.values.contains(where: { $0.authority != digest }) {
+            try revoke()
+            return
+        }
+        let old = ledger
+        var delay = TimeInterval.infinity
+        for id in ids {
+            guard let index = indices[id] else {
+                if ledger[id]?.outcome == .pending { ledger[id]?.outcome = .lostKey }
+                remove.insert(id)
+                continue
+            }
+            let left = index.deadline.timeIntervalSince(instant)
+            if index.samples == 0 && writer != index.recording {
+                ledger[id] = nil
+                remove.insert(id)
+            } else if let receipt = ledger[id], receipt.outcome != .pending {
+                remove.insert(id)
+            } else {
+                var receipt = Receipt(index)
+                if remove.contains(id) || left <= 0 {
+                    receipt.outcome = left <= 0 ? .expired : .discarded
+                    remove.insert(id)
+                } else { delay = min(delay, left) }
+                ledger[id] = receipt
             }
         }
-        if ledger != old { attempt { try writeLedger() } }
+        for (id, receipt) in ledger where receipt.outcome != .pending {
+            let left = receipt.retireAt.timeIntervalSince(instant)
+            if left <= 0 { ledger[id] = nil }
+            else { delay = min(delay, left) }
+        }
+        if dirty || ledger != old { attempt { try writeLedger() } }
         for id in remove { erase(id) }
         if !failures.isEmpty { delay = min(30, delay) }
         if delay.isFinite { schedule(delay) } else { cleanup?.cancel() }
@@ -212,9 +240,11 @@ final class MobileDictationStore {
 
     private func remove(_ recording: MobileDictation, outcome: Outcome?) {
         failures.removeAll()
-        ledger[recording.id] = outcome.map { Receipt(recording: recording, outcome: $0) }
+        if let outcome { ledger[recording.id]?.outcome = outcome }
+        else { ledger[recording.id] = nil }
         attempt { try writeLedger() }
         erase(recording.id)
+        if dirty { schedule(30) }
     }
 
     func discard(_ recording: MobileDictation) throws {
@@ -246,17 +276,10 @@ final class MobileDictationStore {
     }
 
     func end(_ recording: MobileDictation) {
-        if writer == recording {
-            writer = nil
-            interruption = nil
-            if let entry = try? keys.inventory().first(where: { $0.recording == recording }), entry.samples == 0 {
-                remove(recording, outcome: nil)
-            }
-        }
-    }
-
-    private func deadline(_ index: MobileDictationIndex) -> Date {
-        index.deadline ?? index.recording.started.addingTimeInterval(86_400)
+        guard writer == recording else { return }
+        writer = nil
+        interruption = nil
+        if let entry = try? keys.index(recording.id), entry.samples == 0 { remove(recording, outcome: nil) }
     }
 
     func begin(stop: UUID, onInterrupt: @escaping () -> Void = {}) throws -> MobileDictation {
@@ -265,8 +288,9 @@ final class MobileDictationStore {
         try sweep()
         let recording = MobileDictation(id: UUID(), stop: stop, started: clock.now())
         let expiry = clock.reading().addingTimeInterval(86_400)
-        try keys.create(.init(recording: recording, authority: authority, deadline: expiry))
-        ledger[recording.id] = Receipt(recording: recording, outcome: .pending)
+        let index = MobileDictationIndex(recording: recording, authority: authority, deadline: expiry)
+        try keys.create(index)
+        ledger[recording.id] = Receipt(index)
         do { try writeLedger() } catch { remove(recording, outcome: nil); throw error }
         writer = recording
         interruption = onInterrupt
@@ -282,13 +306,17 @@ final class MobileDictationStore {
         guard let authority else { throw Failure.locked }
         guard let receipt = ledger[recording.id], receipt.recording == recording else { throw Failure.mismatch }
         if receipt.outcome == .expired { throw Failure.expired }
+        if receipt.outcome == .discarded { throw Failure.discarded }
         guard receipt.outcome == .pending else { throw Failure.missingKey }
-        guard let index = try keys.inventory().first(where: { $0.recording.id == recording.id }) else {
+        let entry: MobileDictationIndex?
+        do { entry = try keys.index(recording.id) }
+        catch Failure.invalidIndex { entry = nil }
+        guard let index = entry else {
             remove(recording, outcome: .lostKey)
             throw Failure.missingKey
         }
         guard index.recording == recording, index.authority == authority else { throw Failure.mismatch }
-        guard clock.reading() < deadline(index) else {
+        guard clock.reading() < index.deadline else {
             remove(recording, outcome: .expired)
             throw Failure.expired
         }
@@ -317,8 +345,8 @@ final class MobileDictationStore {
             try persist(bytes, at: folder(recording).appendingPathComponent(String(number)))
             index.samples += pcm.count / 2
         }
-        index.reachedLimit = limited || index.samples == Self.limit
-        index.finished = final || index.reachedLimit == true
+        index.reachedLimit = limited || (!final && index.samples == Self.limit)
+        index.finished = final || index.reachedLimit
         try keys.update(index)
         if index.finished { end(recording) }
     }
