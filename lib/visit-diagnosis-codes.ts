@@ -2,7 +2,7 @@ import aliases from '../assets/reference-data/icd11/visit-aliases.json' with { t
 import { checkWhoCode } from './icd-code-check-client';
 
 export type CodeCandidate = { code: string; title: string };
-const normalize = (value: string) => value.normalize('NFC').toLowerCase().replace(/[,\s]+/gu, ' ').trim();
+export const normalizeVisitTitle = (value: string) => value.normalize('NFC').toLowerCase().replace(/[,\s]+/gu, ' ').trim();
 
 async function embeddedTitle(code: string, signal: AbortSignal) {
     const result = await checkWhoCode(code, aliases.release, signal);
@@ -10,10 +10,13 @@ async function embeddedTitle(code: string, signal: AbortSignal) {
 }
 
 export async function visitDiagnosisCodes(values: Record<string, string>, verified: boolean, signal: AbortSignal, lookup = embeddedTitle) {
-    const description = normalize(values.description ?? '');
-    const matches = aliases.aliases.filter(row => normalize(row.alias) === description && row.required.every(word => description.includes(normalize(word))));
+    const description = normalizeVisitTitle(values.description ?? '');
+    const matches = aliases.aliases.filter(row => normalizeVisitTitle(row.alias) === description && row.required.every(word => description.includes(normalizeVisitTitle(word))));
     const codes = new Set(matches.flatMap(row => [row.code, ...row.alternatives]));
     if (values.proposedCode) codes.add(values.proposedCode);
+    for (const group of aliases.ambiguousTitles) {
+        if (group.some(code => codes.has(code))) for (const code of group) codes.add(code);
+    }
     if (!codes.size || values.code && !values.proposedCode) return null;
     const options: CodeCandidate[] = [];
     for (const code of codes) {
@@ -23,7 +26,7 @@ export async function visitDiagnosisCodes(values: Record<string, string>, verifi
     }
     const [candidate] = options;
     const clear = verified && values.subject === 'paziente' && !values.code && !values.system && codes.size === 1 && candidate
-        && (normalize(candidate.title) === description || matches.length === 1 && matches[0].title === candidate.title)
+        && (normalizeVisitTitle(candidate.title) === description || matches.length === 1 && matches[0].title === candidate.title)
         ? candidate : null;
     return { options, clear };
 }
