@@ -159,7 +159,7 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         case .present(let allergies):
             let severity = ["mild": "Lieve", "moderate": "Moderata", "severe": "Grave"]
             return allergies.map { allergy in
-                [allergy.substance, allergy.reaction, allergy.severity.flatMap { severity[$0] }]
+                [allergy.displayText, allergy.reaction, allergy.severity.flatMap { severity[$0] }]
                     .compactMap { $0?.trimmedOrNil }.joined(separator: " · ")
             }.joined(separator: "\n")
         }
