@@ -154,7 +154,7 @@ corrispondente. Le prove sul codice stanno in
   conferma un nome letto, non lo produce: il codice scritto nel testo, anche a
   gruppi, compitato o con le cifre a parole, è escluso dalla ricerca. Le sei
   lettere, nell’ordine del codice, contano come codice quando la parola «codice»
-  (o «CF») sta nella stessa frase o in quella precedente, oppure quando le
+  (o «CF», «C.F.») sta nella stessa frase o in quella precedente, oppure quando le
   seguono anno, mese e giorno: un nome uguale altrove nel testo resta trovabile.
   I PDF generati dal deposito a partire dalla nota e dalla trascrizione non
   contano come fonte.

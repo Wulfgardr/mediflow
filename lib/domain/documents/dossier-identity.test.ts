@@ -80,7 +80,7 @@ test('le sei lettere del codice dettato con i numeri a parole, compitate o spezz
 test('le sei lettere del codice non sono un nome nella frase che nomina il codice né in quella dopo', () => {
     const qaa = taxCode('CF_TEST_0000163'), mra = taxCode('CF_TEST_0000160');
     for (const text of ['Il codice fiscale è questo. Qee Qaa, anno ottantadue, mese bi, giorno dodici.', 'Il codice fiscale del signore è questo. Qee Qaa, anno ottantadue.',
-        'Ecco il codice, lo leggo dalla tessera sanitaria che mi porge adesso: Qee Qaa, anno ottantadue.', 'CF.\nZeu Qaa, anno ottantadue.', 'Qee Qaa, anno ottantadue: questo è il codice.',
+        'Ecco il codice, lo leggo dalla tessera sanitaria che mi porge adesso: Qee Qaa, anno ottantadue.', 'CF.\nZeu Qaa, anno ottantadue.', 'C.F. Qee Qaa, anno ottantadue.', 'Qee Qaa, anno ottantadue: questo è il codice.',
         'Codice fiscale paziente: Qee Qaa, anno ottantadue.', `Codice fiscale ${qaa} Cognome e nome QEE QAA`, `Codice fiscale del signor Qee Qaa: ${qaa}`]) assert.deepEqual(names(text, qaa), [], text);
     assert.deepEqual(names('Il codice fiscale è questo. Zrw Xdm, anno ottanta, mese a, giorno uno.', mra), []);
     for (const text of ['Il codice fiscale è questo. Qee Qaa, anno ottantadue. Visito Qee Qaa.', 'Il codice fiscale è questo. Qaa Qee è il paziente.']) {
