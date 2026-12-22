@@ -15,6 +15,7 @@ struct MobileVisitWorkspaceView: View {
     @State private var searchResult: String?
     @State private var moreDiary = false
     @State private var moreTherapies = false
+    @State private var showPastTherapies = false
     private let expiryTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     init(workspace: PairedPatientsWorkspaceModel, coordinator: MobileVisitProductCoordinator, onOpenComposer: @escaping () -> Void) {
@@ -46,6 +47,7 @@ struct MobileVisitWorkspaceView: View {
         .onChange(of: model.selectedNote?.id) { _ in
             moreDiary = false
             moreTherapies = false
+            showPastTherapies = false
             reviewed = false
         }
         .task(id: searchingForMac) {
@@ -255,13 +257,7 @@ struct MobileVisitWorkspaceView: View {
             Text(dossier.allergies?.rows.first?.text ?? "Questa copia non include le allergie.")
                 .accessibilityIdentifier("mobile-visit-allergies")
             if let therapies = dossier.sections.first(where: { $0.id == "therapies" }) {
-                Text("Terapie").font(.headline)
-                if therapies.rows.isEmpty { Text("Nessuna terapia nella copia") }
-                ForEach(therapies.rows.prefix(moreTherapies ? therapies.rows.count : 2)) { Text($0.text) }
-                if therapies.rows.count > 2 {
-                    Button(moreTherapies ? "Mostra meno terapie" : "Altre \(therapies.rows.count - 2) terapie") { moreTherapies.toggle() }
-                }
-                if let limit = therapies.limitation, therapies.rows.count == 100 { Text(limit).font(.caption) }
+                therapyList(therapies)
             }
         } else {
             Text(note.dossierExpired ? "La copia è scaduta. L’appunto resta disponibile." : "La copia non è disponibile.")
@@ -291,11 +287,33 @@ struct MobileVisitWorkspaceView: View {
                         }
                     }
                 }
-                if let limit = diary.limitation, diary.rows.count == 100 { Text(limit).font(.caption) }
+                if let limit = diary.limitation { Text(limit).font(.caption) }
             }
             Text("Esclusi dalla copia: documenti, allegati, controlli, osservazioni e prescrizioni.").font(.caption)
         }
         if !note.legacySubmission { Button("Torna ai dossier") { coordinator.closeDossier() } }
+    }
+
+    @ViewBuilder private func therapyList(_ section: MobileVisitSection) -> some View {
+        let current = section.rows.filter { !$0.isPastTherapy }
+        let past = section.rows.filter(\.isPastTherapy)
+        Text("Terapie").font(.headline)
+        if let limit = section.limitation { Text(limit).font(.callout) }
+        if section.rows.isEmpty { Text("Nessuna terapia nella copia") }
+        ForEach(current.prefix(moreTherapies ? current.count : 8)) { Text($0.text) }
+        if current.count > 8 {
+            Button(moreTherapies ? "Mostra solo le prime 8" : "Mostra tutte le \(current.count) terapie in corso") {
+                moreTherapies.toggle()
+            }
+            .buttonStyle(.bordered)
+        }
+        if !past.isEmpty {
+            Button("Sospese e concluse (\(past.count))", systemImage: showPastTherapies ? "chevron.up" : "chevron.down") {
+                showPastTherapies.toggle()
+            }
+            .buttonStyle(.bordered)
+            if showPastTherapies { ForEach(past) { Text($0.text) } }
+        }
     }
 
     @ViewBuilder private func entry(_ row: MobileVisitSection.Row) -> some View {

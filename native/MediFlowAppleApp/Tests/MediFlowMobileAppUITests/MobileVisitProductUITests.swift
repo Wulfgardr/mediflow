@@ -130,6 +130,18 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertTrue(app.buttons["mobile-visit-open-note"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testVisitWarningsIncludeDeletedRowsAndUnknownTherapiesRemainVisible() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+                                 "MEDIFLOW_APPLE_UITEST_VISIT_LONG": "limit"]
+        prepareDossier(app)
+        XCTAssertTrue(app.staticTexts["Possono mancare terapie più vecchie"].exists)
+        XCTAssertTrue(app.staticTexts["Farmaco 3 — Una compressa · sperimentale"].exists)
+        XCTAssertTrue(app.buttons["Mostra tutte le 96 terapie in corso"].exists)
+        XCTAssertTrue(app.buttons["Sospese e concluse (3)"].exists)
+        XCTAssertTrue(app.staticTexts["Possono mancare voci più vecchie"].exists)
+    }
+
     func testLongDossierKeepsNoteAboveHTMLDiary() {
         let app = XCUIApplication()
         app.launchArguments = ["-mediflow.apple.appearance.theme", "light"]
@@ -139,15 +151,30 @@ final class MobileVisitProductUITests: XCTestCase {
         let note = app.textViews["mobile-visit-note"]
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertLessThan(note.frame.minY, app.staticTexts["Diario"].firstMatch.frame.minY)
-        XCTAssertTrue(note.isHittable)
         let dossier = app.scrollViews.containing(.staticText, identifier: "mobile-visit-allergies").firstMatch
         XCTAssertEqual(dossier.staticTexts.matching(NSPredicate(format: "label == %@", "Sintetico Paziente")).count, 1)
         XCTAssertTrue(dossier.staticTexts["Nessuna diagnosi registrata"].exists)
         XCTAssertFalse(dossier.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "<p>")).firstMatch.exists)
         let more = app.buttons["mobile-visit-more-diary"]
         XCTAssertTrue(more.exists)
+        XCTAssertEqual(more.label, "Altre 96 voci")
         let normalHeight = app.staticTexts["mobile-visit-allergies"].frame.height
+        let ongoing = dossier.buttons["Mostra tutte le 18 terapie in corso"]
+        let stopped = dossier.buttons["Sospese e concluse (2)"]
+        let drugs = dossier.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Farmaco "))
+        XCTAssertEqual(drugs.count, 8)
+        XCTAssertTrue(drugs.allElementsBoundByIndex.allSatisfy { $0.label.hasSuffix("In corso") })
+        XCTAssertTrue(ongoing.exists && stopped.exists)
         capture(app, "visita-lunga-chiaro")
+        scrollTo(ongoing, in: app)
+        capture(app, "visita-terapie")
+        ongoing.tap()
+        XCTAssertEqual(drugs.count, 18)
+        scrollTo(stopped, in: app)
+        stopped.tap()
+        XCTAssertEqual(drugs.count, 20)
+        scrollTo(note, in: app)
+        capture(app, "visita-sospese")
         note.tap()
         note.typeText("Testo <p> letterale")
         XCTAssertEqual(note.value as? String, "Testo <p> letterale")
@@ -163,6 +190,7 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertTrue((first.value as? String)?.contains("Seconda voce") == true)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Visita 4")).firstMatch.exists)
+        XCTAssertTrue(dossier.staticTexts["Possono mancare voci più vecchie"].exists)
         capture(app, "visita-lunga-diario")
         more.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Visita 4")).firstMatch.waitForExistence(timeout: 5))
@@ -173,6 +201,8 @@ final class MobileVisitProductUITests: XCTestCase {
         openOfflineDossier(app)
         capture(app, "visita-lunga-scuro")
         XCTAssertGreaterThan(app.staticTexts["mobile-visit-allergies"].frame.height, normalHeight)
+        scrollTo(ongoing, in: app)
+        capture(app, "visita-terapie-scuro")
         scrollTo(note, in: app)
         XCTAssertTrue(note.isHittable)
         XCTAssertEqual(note.value as? String, "Testo <p> letterale")

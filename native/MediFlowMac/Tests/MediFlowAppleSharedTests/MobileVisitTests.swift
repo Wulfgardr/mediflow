@@ -29,7 +29,7 @@ final class MobileVisitTests: XCTestCase {
         return MobileVisitDossier(id: UUID(), context: context ?? self.context(), patientName: "Paziente Sintetico",
             acquiredAt: time, expiresAt: time.addingTimeInterval(86_400), sections: [
                 MobileVisitSection(id: "profile", source: "canonical/profile", rows: [
-                    .init(id: "synthetic-patient", version: version, text: "Profilo sintetico")], limitation: nil)
+                    .init(id: "synthetic-patient", version: version, text: "Profilo sintetico")])
             ], omissions: ["Documenti"])
     }
     private func model(now: @escaping () -> Date) -> MobileVisitModel {
@@ -508,7 +508,7 @@ extension MobileVisitTests {
             XCTAssertTrue(profile.contains(expected), profile)
             XCTAssertFalse(profile.contains(copy.patientName))
             XCTAssertFalse(copy.omissions.contains("Funzioni intelligenti"))
-            XCTAssertFalse(copy.sections.contains { $0.limitation?.contains("100") == true })
+            XCTAssertTrue(copy.sections.allSatisfy { $0.limitation == nil })
         }
     }
 
@@ -516,6 +516,26 @@ extension MobileVisitTests {
         let copy = dossier()
         XCTAssertTrue(copy.isReadable(at: instant.addingTimeInterval(21 * 3600), lastOpenedAt: instant))
         XCTAssertFalse(copy.isReadable(at: instant.addingTimeInterval(25 * 3600), lastOpenedAt: instant))
+    }
+
+    func testLimitIncludesDeletedRowsAndUnfamiliarStatusesRemainVisible() async throws {
+        let copy = try await wireAdapter(VisitWireFixture(mode: "limit")).acquire(patientID: "synthetic-patient", forImport: false)
+        let therapies = try XCTUnwrap(copy.sections.first { $0.id == "therapies" })
+        let diary = try XCTUnwrap(copy.sections.first { $0.id == "diary" })
+        XCTAssertEqual(therapies.rows.count, 99)
+        XCTAssertEqual(diary.rows.count, 99)
+        XCTAssertEqual(therapies.limitation, "Possono mancare terapie più vecchie")
+        XCTAssertEqual(diary.limitation, "Possono mancare voci più vecchie")
+        let saved = try JSONDecoder().decode(MobileVisitSection.self, from: JSONEncoder().encode(therapies))
+        XCTAssertEqual(saved.rows.filter { !$0.isPastTherapy }.map(\.id), ["row-0"])
+        XCTAssertTrue(saved.rows[0].text.hasSuffix("sperimentale"))
+    }
+
+    func testEarlierTherapyCopyRemainsReadableWithoutInventingALimit() throws {
+        let data = Data(#"{"id":"therapies","source":"legacy","limitation":"Massimo 100 terapie","rows":[{"id":"a","version":1,"text":"A · suspended"},{"id":"b","version":2,"text":"B · Concluse"},{"id":"c","version":1,"text":"C · attiva"}]}"#.utf8)
+        let legacy = try JSONDecoder().decode(MobileVisitSection.self, from: data)
+        XCTAssertNil(legacy.limitation)
+        XCTAssertEqual(legacy.rows.map(\.isPastTherapy), [true, true, false])
     }
 
     func testCanonicalAdapterAcquiresRealProfileTherapyAndDiaryWithVersionsAndNoWrites() async throws {
@@ -600,6 +620,15 @@ private final class VisitWireFixture: @unchecked Sendable {
                           ["key": $0, "status": mode == "no-write-permission" && $0.contains("write") ? "unavailable" : "available",
                            "requiresPairing": true, "description": "synthetic"] as [String: Any]
                       }] as [String: Any]
+        } else if mode == "limit", path.hasSuffix("/entries") || path.hasSuffix("/therapies") {
+            let timestamp = "2026-10-25T09:00:00.000Z"
+            object = (0..<100).map { index -> [String: Any] in
+                var row: [String: Any] = ["id": "row-\(index)", "patientId": "synthetic-patient", "version": 1,
+                    "date": timestamp, "type": "note", "title": "Visita", "content": "Sintetico", "startDate": timestamp,
+                    "drugName": "Farmaco", "dosage": "Dose", "status": index == 0 ? "sperimentale" : "completed"]
+                if index == 99 { row["deletedAt"] = timestamp }
+                return row
+            }
         } else if path.hasSuffix("/entries") {
             if mode == "invalidate-after-entry" { valid = false }
             object = [["id": "entry-a", "patientId": "synthetic-patient", "type": "note", "title": "Diario sintetico",

@@ -29,12 +29,27 @@ struct MobileVisitSection: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let source: String
     let rows: [Row]
-    let limitation: String?
+    var receivedCount: Int? = nil
+
+    var limitation: String? {
+        guard (receivedCount ?? rows.count) >= 100 else { return nil }
+        switch id {
+        case "therapies": return "Possono mancare terapie più vecchie"
+        case "diary": return "Possono mancare voci più vecchie"
+        default: return nil
+        }
+    }
 
     struct Row: Codable, Equatable, Identifiable, Sendable {
         let id: String
         let version: Int
         let text: String
+        var therapyStatus: String? = nil
+
+        var isPastTherapy: Bool {
+            if let therapyStatus { return therapyStatus == "suspended" || therapyStatus == "completed" }
+            return ["suspended", "completed", "Sospese", "Concluse"].contains { text.hasSuffix(" · " + $0) }
+        }
     }
 }
 
