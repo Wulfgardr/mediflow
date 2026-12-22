@@ -42,8 +42,8 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
     return <>
         <p className={css.correctionNote}>{birth.sex === 'M' ? 'Dal codice: uomo, nato il ' : 'Dal codice: donna, nata il '}
             {[birth.day, birth.month, birth.yearSuffix].map(part => String(part).padStart(2, '0')).join('/')}</p>
-        {passage ? <Passage passage={passage} label={documentLabel} /> : <p className={css.correctionNote}>Il codice non è scritto nel dettato né nei documenti.</p>}
-        <p role="status" className={css.identityStatus}>{names.length ? 'Nomi che corrispondono al codice' : 'Nel dettato e nei documenti non c’è un nome che corrisponde al codice.'}</p>
+        {passage && <Passage passage={passage} label={documentLabel} />}
+        <p role="status" className={css.identityStatus}>{names.length ? 'Nomi che corrispondono al codice' : 'Nessun nome trovato che corrisponda al codice.'}</p>
         {names.length > 0 && <ul className={css.identityOptions}>{names.map(({ firstName, lastName, passage: written }, index) => {
             const passageId = `${id}-nome-${index}`;
             return <li key={passageId}>
