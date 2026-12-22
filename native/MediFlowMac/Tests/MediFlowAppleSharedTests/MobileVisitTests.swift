@@ -407,6 +407,19 @@ extension MobileVisitTests {
         }
     }
 
+    func testMissingAllergiesDifferFromExplicitNullAndCannotChangeDuringAcquisition() async throws {
+        for (mode, expected) in [("missing-allergies", "Allergie non ricevute dal Mac"), ("normal", "Nessuna allergia registrata nella scheda")] {
+            let copy = try await wireAdapter(VisitWireFixture(mode: mode)).acquire(patientID: "synthetic-patient", forImport: false)
+            XCTAssertEqual(copy.allergies?.rows.first?.text, expected)
+        }
+        for mode in ["vary-allergies", "omit-second"] {
+            do {
+                _ = try await wireAdapter(VisitWireFixture(mode: mode)).acquire(patientID: "synthetic-patient", forImport: false)
+                XCTFail("Letture discordanti: \(mode)")
+            } catch { XCTAssertEqual(error as? MobileVisitError, .changed) }
+        }
+    }
+
     func testChangedAllergiesRequireReviewEvenAtSameVersion() async throws {
         let mobile = model(now: { self.instant })
         let first = try await wireAdapter(VisitWireFixture()).acquire(patientID: "synthetic-patient", forImport: false)
@@ -533,8 +546,11 @@ private final class VisitWireFixture: @unchecked Sendable {
             object = [["id": "therapy-a", "patientId": "synthetic-patient", "drugName": "Farmaco sintetico", "dosage": "Dose sintetica",
                        "status": "active", "startDate": "2026-10-25T09:00:00.000Z", "version": 7]] as [[String: Any]]
         } else if path.hasSuffix("/synthetic-patient") {
-            object = ["id": mode == "wrong-patient" ? "patient-b" : "synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
+            var patient = ["id": mode == "wrong-patient" ? "patient-b" : "synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
                       "taxCode": "SYNTHETIC", "allergies": allergies as Any, "diagnoses": diagnoses as Any, "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
+            if mode == "missing-allergies" || (mode == "omit-second" && profileReads == 2) { patient["allergies"] = nil }
+            if mode == "vary-allergies" && profileReads == 2 { patient["allergies"] = #"[{"substance":"A"}]"# }
+            object = patient
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         return (response, try JSONSerialization.data(withJSONObject: object))
