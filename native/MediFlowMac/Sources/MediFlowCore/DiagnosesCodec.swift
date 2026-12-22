@@ -118,7 +118,11 @@ public enum DiagnosesCodec {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         let entries = cleaned.map { diagnosis -> Data? in
-            if let original = diagnosis.original { return try? encoder.encode(original) }
+            if var original = diagnosis.original {
+                for key in ["canonicalUri", "reference"] where original[key] == .null { original[key] = nil }
+                if diagnosis.date == nil { original["date"] = .string(defaultDate) }
+                return try? encoder.encode(original)
+            }
             return try? encoder.encode(Entry(
                 id: diagnosis.id, sourceEntryId: diagnosis.sourceEntryId, code: diagnosis.code,
                 description: diagnosis.description,
