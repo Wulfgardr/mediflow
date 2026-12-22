@@ -36,40 +36,8 @@ final class MobileVisitProductUITests: XCTestCase {
         let app = XCUIApplication()
         let run = UUID().uuidString
         app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": run]
-        app.launch()
-        openVisit(app)
-        waitForUIReady(app.buttons["mobile-visit-choose-patient"], in: app)
-        app.buttons["mobile-visit-choose-patient"].tap()
-        waitForUIReady(app.buttons["Sintetico Paziente"].firstMatch, in: app)
-        let patientOption = app.buttons["Sintetico Paziente"].firstMatch
-        var previousFrame: CGRect?
-        let stableFrame = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let frame = patientOption.frame
-            defer { previousFrame = frame }
-            return !frame.isEmpty && frame == previousFrame
-        }, object: patientOption)
-        XCTAssertEqual(XCTWaiter.wait(for: [stableFrame], timeout: 10), .completed)
-        patientOption.tap()
-        let selectedPatient = app.staticTexts["Paziente scelto: Sintetico Paziente"]
-        var patientSelected = selectedPatient.waitForExistence(timeout: 10)
-        // XCUITest can drop a tap on a SwiftUI Menu item (run 40966198006: menu still open,
-        // item hittable, no selection). One more tap is allowed only while the same menu is
-        // still presented, which proves the first tap was not delivered to the app.
-        if !patientSelected, patientOption.exists, patientOption.isHittable {
-            attachUIReadinessDiagnostics(in: app, named: "Menu paziente ancora aperto dopo il primo tap")
-            patientOption.tap()
-            patientSelected = selectedPatient.waitForExistence(timeout: 20)
-        }
-        if !patientSelected {
-            attachUIReadinessDiagnostics(in: app, named: "Paziente non scelto dopo il tap")
-        }
-        XCTAssertTrue(patientSelected, "La scelta deve confermare il paziente prima di preparare la visita")
-        waitForUIReady(app.buttons["mobile-visit-prepare"], in: app)
-        app.buttons["mobile-visit-prepare"].tap()
-        waitForUIReady(app.buttons["Acconsento e preparo il dossier"], in: app)
-        app.buttons["Acconsento e preparo il dossier"].tap()
+        prepareDossier(app)
         let allergies = app.staticTexts["mobile-visit-allergies"]
-        XCTAssertTrue(allergies.waitForExistence(timeout: 10))
         app.terminate()
         app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] = "1"
         openOfflineDossier(app)
@@ -130,6 +98,96 @@ final class MobileVisitProductUITests: XCTestCase {
         confirmed.name = "real-app-synthetic-confirmed-receipt"
         confirmed.lifetime = .keepAlways
         add(confirmed)
+    }
+
+    func testLongDossierKeepsNoteAboveHTMLDiary() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-mediflow.apple.appearance.theme", "light"]
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+                                 "MEDIFLOW_APPLE_UITEST_VISIT_LONG": "1"]
+        prepareDossier(app)
+        let note = app.textViews["mobile-visit-note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertLessThan(note.frame.minY, app.staticTexts["Diario"].firstMatch.frame.minY)
+        XCTAssertTrue(note.isHittable)
+        let dossier = app.scrollViews.containing(.staticText, identifier: "mobile-visit-allergies").firstMatch
+        XCTAssertEqual(dossier.staticTexts.matching(NSPredicate(format: "label == %@", "Sintetico Paziente")).count, 1)
+        XCTAssertTrue(dossier.staticTexts["Nessuna diagnosi registrata"].exists)
+        XCTAssertFalse(dossier.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "<p>")).firstMatch.exists)
+        let more = app.buttons["mobile-visit-more-diary"]
+        XCTAssertTrue(more.exists)
+        let normalHeight = app.staticTexts["mobile-visit-allergies"].frame.height
+        capture(app, "visita-lunga-chiaro")
+        note.tap()
+        note.typeText("Testo <p> letterale")
+        XCTAssertEqual(note.value as? String, "Testo <p> letterale")
+        if app.keyboards.firstMatch.exists {
+            app.buttons["Allergie"].tap()
+            XCTAssertTrue(app.staticTexts["mobile-visit-allergies"].isHittable)
+            app.buttons["Appunto"].tap()
+            XCTAssertTrue(note.isHittable)
+            app.buttons["Fine"].tap()
+        }
+        scrollTo(more, in: app)
+        let first = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Paragrafo 1")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue((first.value as? String)?.contains("Seconda voce") == true)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Visita 4")).firstMatch.exists)
+        capture(app, "visita-lunga-diario")
+        more.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "Visita 4")).firstMatch.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["-mediflow.apple.appearance.theme", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_DYNAMIC_TYPE_SIZE"] = "accessibility2"
+        openOfflineDossier(app)
+        capture(app, "visita-lunga-scuro")
+        XCTAssertGreaterThan(app.staticTexts["mobile-visit-allergies"].frame.height, normalHeight)
+        scrollTo(note, in: app)
+        XCTAssertTrue(note.isHittable)
+        XCTAssertEqual(note.value as? String, "Testo <p> letterale")
+        capture(app, "visita-lunga-scuro-appunto")
+    }
+
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func prepareDossier(_ app: XCUIApplication) {
+        app.launch()
+        openVisit(app)
+        waitForUIReady(app.buttons["mobile-visit-choose-patient"], in: app)
+        app.buttons["mobile-visit-choose-patient"].tap()
+        waitForUIReady(app.buttons["Sintetico Paziente"].firstMatch, in: app)
+        let patientOption = app.buttons["Sintetico Paziente"].firstMatch
+        var previousFrame: CGRect?
+        let stableFrame = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = patientOption.frame
+            defer { previousFrame = frame }
+            return !frame.isEmpty && frame == previousFrame
+        }, object: patientOption)
+        XCTAssertEqual(XCTWaiter.wait(for: [stableFrame], timeout: 10), .completed)
+        patientOption.tap()
+        let selectedPatient = app.staticTexts["Paziente scelto: Sintetico Paziente"]
+        var patientSelected = selectedPatient.waitForExistence(timeout: 10)
+        if !patientSelected, patientOption.exists, patientOption.isHittable {
+            attachUIReadinessDiagnostics(in: app, named: "Menu paziente ancora aperto dopo il primo tap")
+            patientOption.tap()
+            patientSelected = selectedPatient.waitForExistence(timeout: 20)
+        }
+        if !patientSelected {
+            attachUIReadinessDiagnostics(in: app, named: "Paziente non scelto dopo il tap")
+        }
+        XCTAssertTrue(patientSelected, "La scelta deve confermare il paziente prima di preparare la visita")
+        waitForUIReady(app.buttons["mobile-visit-prepare"], in: app)
+        app.buttons["mobile-visit-prepare"].tap()
+        waitForUIReady(app.buttons["Acconsento e preparo il dossier"], in: app)
+        app.buttons["Acconsento e preparo il dossier"].tap()
+        let allergies = app.staticTexts["mobile-visit-allergies"]
+        XCTAssertTrue(allergies.waitForExistence(timeout: 10))
     }
 
     private func openOfflineDossier(_ app: XCUIApplication) {
