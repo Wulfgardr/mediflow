@@ -1,7 +1,7 @@
 'use client';
 
 import { attestationSchema, sameFact, type Attestation } from './clinical-attestation';
-import { patientAllergySchema, type PatientAllergy } from './patient-allergies';
+import { ALLERGY_SEVERITY_LABELS, patientAllergySchema, type PatientAllergy } from './patient-allergies';
 import { compareTherapies, type TherapyRow } from './domain/documents/therapy-evidence';
 import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
 
@@ -272,7 +272,13 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             if (item.kind === 'checkup') before = checkups.filter(stored => !stored.deletedAt && stored.status === 'pending'
                 && new Date(stored.date).toISOString().slice(0, 10) === value.date).map(stored => stored.title);
             if (agentItemListUnreadable({ patient }, item)) { currentSummary.set(item.id, 'Dato protetto'); continue; }
-            if (item.kind === 'allergy' && inRecordItemIds.includes(item.id)) before = [value.substance!];
+            if (item.kind === 'allergy') {
+                before = storedAllergies(patient, item).map(stored => [stored.substance, stored.reaction, stored.severity && ALLERGY_SEVERITY_LABELS[stored.severity]].filter(Boolean).join(', '));
+                if (before.length && !inRecordItemIds.includes(item.id)) {
+                    itemBlockers.set(item.id, [...(itemBlockers.get(item.id) ?? []), ALLERGY_DETAILS_DIFFER]);
+                    proposalBlockers.push(ALLERGY_DETAILS_DIFFER);
+                }
+            }
             if (item.kind === 'diagnosis') before = (readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(patient.diagnoses) ?? []).filter(stored => stored.code === value.code && stored.system === value.system).map(stored => stored.code + ' ' + stored.description);
             if (item.kind === 'exemption') before = (readEncryptedList<string>(patient.exemptions) ?? []).filter(code => code === value.code);
             currentSummary.set(item.id, before.join('; ') || 'Non presente');
@@ -409,7 +415,7 @@ function withProposedProfile(patient: Patient | null | undefined, items: ReviewI
     for (const item of items) {
         if (item.kind === 'allergy' && allergies) {
             const value = values(item);
-            if (!allergies.some(row => normalized(row.substance) === normalized(value.substance ?? ''))) {
+            if (!allergies.some(row => allergyIncluded(row, value))) {
                 allergies.push(patientAllergySchema.parse({ ...value, id: item.id, attestation: item.attestation }));
             }
         }
@@ -548,8 +554,13 @@ function correctedValues(item: ReviewItem, correction: Record<string, string>): 
     if (agentCorrectionDropsDrugCodes(item, correction)) for (const field of DRUG_CODE_FIELDS) delete corrected[field];
     return corrected;
 }
+export const ALLERGY_DETAILS_DIFFER = 'La sostanza è già fra le allergie, ma reazione o gravità sono diverse. Aggiorna la voce nella scheda.';
+const allergyIncluded = (row: PatientAllergy, value: Record<string, string | undefined>) => normalized(row.substance) === normalized(value.substance ?? '')
+    && (!value.reaction || normalized(row.reaction ?? '') === normalized(value.reaction)) && (!value.severity || row.severity === value.severity);
+const storedAllergies = (patient: Pick<Patient, 'allergies'>, item: ReviewItem) => item.kind !== 'allergy' ? []
+    : (readEncryptedList<PatientAllergy>(patient.allergies) ?? []).filter(row => normalized(row.substance) === normalized(values(item).substance ?? ''));
 export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions' | 'allergies'>, item: ReviewItem): boolean {
-    if (item.kind === 'allergy') return Boolean(readEncryptedList<PatientAllergy>(patient.allergies)?.some(row => normalized(row.substance) === normalized(values(item).substance ?? '')));
+    if (item.kind === 'allergy') return storedAllergies(patient, item).some(row => allergyIncluded(row, values(item)));
     if (!isProfileKind(item.kind)) return false;
     if (item.kind === 'diagnosis' && !values(item).description) return false;
     const field = profileFields[item.kind];
@@ -603,7 +614,7 @@ export async function prepareAgentItemDecision(review: AgentVisitReview, itemId:
     const patient = await db.patients.get(review.patient.id, { signal });
     if (!patient || patient.deletedAt || patient.isArchived || patient.taxCode.trim().toUpperCase() !== review.visit.anchor.fiscalCode || !patient.version) return null;
     if (patient.version !== review.patient.version) throw new Error('La scheda è cambiata. Rileggi la voce prima di decidere.');
-    if (agentItemAlreadyInRecord(patient, item)) throw new Error(AGENT_ITEM_IN_RECORD);
+    if (agentItemAlreadyInRecord(patient, item) || storedAllergies(patient, item).length) throw new Error(AGENT_ITEM_IN_RECORD);
     if (!sourcesAvailable(review, [item])) return null;
     const profile = withProposedProfile(patient, [item]);
     const prepared = await prepareAgentItem(review, item, profile, corrected, needs);
