@@ -78,7 +78,7 @@ for (const frameCase of FRAME_CASES) {
     }
     for (const layer of [rail, canvas, panel, focus]) await expect(layer).toHaveCSS('box-shadow', 'none');
 
-    const turnNav = navigation.getByRole('link', { name: 'Agenda', exact: true });
+    const turnNav = navigation.getByRole('link', { name: 'Oggi', exact: true });
     const weights = await Promise.all([
       patientsNav.evaluate((element) => Number(getComputedStyle(element).fontWeight)),
       turnNav.evaluate((element) => Number(getComputedStyle(element).fontWeight)),
@@ -128,8 +128,8 @@ for (const frameCase of FRAME_CASES) {
       { label: 'focus frame', selector: '[data-testid="lume-frame-focus"]' },
     ]);
     await assertNotClippedInViewport(patientsNav, 'navigazione Pazienti');
-    await assertKeyboardFocusProgresses(page, patientsNav, 'navigazione frame');
-    await expect(turnNav).toBeFocused();
+    await assertKeyboardFocusProgresses(page, turnNav, 'navigazione frame');
+    await expect(patientsNav).toBeFocused();
     for (const link of await navigation.getByRole('link').filter({ visible: true }).all()) {
       await assertNotClippedInViewport(link, `destinazione ${await link.getAttribute('aria-label')}`);
     }
