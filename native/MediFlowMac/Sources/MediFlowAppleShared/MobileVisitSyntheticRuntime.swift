@@ -188,7 +188,7 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
     }
 
     private static let allergies = CryptoService.encryptField(
-        #"[{"substance":"Sostanza sintetica","reaction":"Orticaria","severity":"severe"}]"#, masterKey: syntheticKey)
+        #"[{"substance":"Sostanza sintetica","reaction":"Orticaria","severity":"severe","attestation":{"status":"reported","by":"patient"}}]"#, masterKey: syntheticKey)
     private static var syntheticKey: SymmetricKey { SymmetricKey(data: Data(repeating: 71, count: 32)) }
     private func loadHost() throws -> [[String: Any]] {
         guard let file = Self.hostFile, FileManager.default.fileExists(atPath: file.path) else { return [] }

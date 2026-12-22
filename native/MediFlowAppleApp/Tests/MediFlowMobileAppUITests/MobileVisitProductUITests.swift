@@ -41,7 +41,7 @@ final class MobileVisitProductUITests: XCTestCase {
         app.terminate()
         app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] = "1"
         openOfflineDossier(app)
-        XCTAssertEqual(allergies.label, "Sostanza sintetica · Orticaria · Grave")
+        XCTAssertEqual(allergies.label, "Sostanza sintetica · Riferito · paziente · Orticaria · Grave")
         let note = app.textViews["mobile-visit-note"]
         scrollTo(note, in: app)
         waitForUIReady(note, in: app)

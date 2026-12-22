@@ -456,7 +456,10 @@ extension MobileVisitTests {
     func testAllergiesIncludeReactionAndSeverityAndDistinguishUnreadableFromAbsent() async throws {
         let json = #"[{"substance":"Sostanza A","reaction":"Orticaria","severity":"severe"}]"#
         let sealed = try XCTUnwrap(CryptoService.encryptField(json, masterKey: key))
+        let reported = #"[{"substance":"Sostanza A","reaction":"Orticaria","severity":"severe","attestation":{"status":"reported","by":"patient"}}]"#
+        let attested = try XCTUnwrap(CryptoService.encryptField(reported, masterKey: key))
         for (raw, expected) in [(sealed, "Sostanza A · Orticaria · Grave"),
+                                (attested, "Sostanza A · Riferito · paziente · Orticaria · Grave"),
                                 ("ENC:invalid:unreadable", "Allergie presenti ma non leggibili"),
                                 ("{}", "Allergie presenti ma non leggibili"),
                                 ("[]", "Nessuna allergia registrata nella scheda")] {
