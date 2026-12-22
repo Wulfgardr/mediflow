@@ -10,6 +10,7 @@ import { SERVICE_PRESCRIPTION_CATEGORIES } from './prescription-domain';
 import { agentReviewFieldLabels } from './agent-visit-review-labels';
 
 type Kind = 'allergy' | 'therapy' | 'diagnosis' | 'observation' | 'exemption' | 'service_prescription';
+const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.';
 const factDateFields = { service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
 
 function literalQuote(source: string, quote: string): RegExpExecArray[] {
@@ -21,6 +22,9 @@ function literalQuote(source: string, quote: string): RegExpExecArray[] {
 }
 
 const comparable = (value: string) => value.normalize('NFC').replace(/[’‘]/gu, "'").replace(/[‐‑]/gu, '-').replace(/\u00ad/gu, '');
+const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
+    'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
+const dictated = (value: string) => value.normalize('NFKC').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign);
 const normalized = (value: string) => comparable(value).replace(/\s+/gu, ' ').trim().toLocaleLowerCase('it-IT');
 
 const labelledDate = /\bdata(?:\s+(?:(?:del|della|di)\s+)?(?:prescrizione|visita|prelievo|referto|esame|emissione|dimissione|documento|accettazione|refertazione))?\s*[:.]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/giu;
@@ -37,7 +41,23 @@ function documentDate(text: string): string | undefined {
     return dates.size === 1 ? dates.values().next().value : undefined;
 }
 
-export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string, fileName = '') {
+export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string, fileName = '', transcripts: string[] = []) {
+    const date = documentDate(comparable(pdfText));
+    const written = readAgentFact(kind, input, pdfText, literal, fileName, date);
+    if (!written || !transcripts.length) return written;
+    const spoken = Object.fromEntries(Object.entries(input).map(([field, value]) => [field, dictated(value)]));
+    const speech = dictated(transcripts.join('\n\n')).replace(/\r?\n(?=[ \t]*\p{Ll})/gu, ' ');
+    const heard = readAgentFact(kind, spoken, speech, dictated(literal), 'trascrizione-visita.pdf', date);
+    if (!heard && !isDictation(fileName)) return written;
+    const rows = heard ? [written, heard] : [written];
+    const doubts = !heard ? ['Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.']
+        : written.values.status && written.values.status !== heard.values.status ? [STATUS_UNCLEAR] : [];
+    const merged = (field: 'blockers' | 'reviewBlockers') => [...new Set([...rows.flatMap(row => row[field]), ...doubts])];
+    return { ...written, blockers: merged('blockers'), reviewBlockers: merged('reviewBlockers'), excluded: rows.some(row => row.excluded),
+        attestation: rows.find(row => row.attestation?.status === 'to_verify')?.attestation ?? written.attestation };
+}
+
+function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string, fileName: string, date: string | undefined) {
     const source = comparable(pdfText), quote = comparable(literal);
     const matches = literalQuote(source, quote);
     const [match] = matches;
@@ -77,7 +97,6 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const fix = ['therapy', 'observation', 'diagnosis'].includes(kind) ? 'correggi la voce o scartala' : 'scarta la voce e inseriscila dalla scheda';
     const label = (field: string) => '«' + (agentReviewFieldLabels[field] ?? field) + '»';
     const phrase = { missing: (field: string) => `Manca ${label(field)}: ${fix}.`, invalidDate: (field: string) => `Data ${label(field)} non valida: ${fix}.` };
-    const date = documentDate(source);
     if (kind === 'therapy') {
         const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended, isDictation(fileName)));
         const first = evidence[0]!;
@@ -94,7 +113,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
             values.reportSource = first.reportSource;
         }
         if (evidence.some(row => row.status !== first.status || row.reportSource !== first.reportSource)
-            || first.status && input.status && input.status !== first.status) blockers.push('Verifica lo stato della terapia nella fonte.');
+            || first.status && input.status && input.status !== first.status) blockers.push(STATUS_UNCLEAR);
     } else if (kind !== 'exemption') {
         values[factDateFields[kind]] ||= date ?? '';
     }

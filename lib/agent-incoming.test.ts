@@ -640,6 +640,47 @@ test('a therapy without a stated status keeps the native confirmation out; «App
     } finally { therapies.mock.restore(); }
 });
 
+test('una terapia della moglie citata senza il soggetto resta fuori da impronta, visita intera e voce singola', async () => {
+    const { decideAgentVisitItem } = await import('./agent-incoming.ts');
+    const therapies = mock.method(db.therapies, 'query', () => ({ toArray: async () => [] }));
+    try {
+        await withNativeConfirmation(async (_agreement, shownPlans, actions) => {
+            posts.length = 0;
+            const line = 'prende ramipril 5 mg al mattino';
+            const notePdf = syntheticPdf('Codice fiscale paziente: ' + cf + '\nData visita: 2026-11-19\n\n' + soap + '\n\nPassi del dettato per i fatti strutturati:\n' + line);
+            const f = await depositCassette('local', false, [
+                { kind: 'transcription', value: { text: dictation + ' La moglie ' + line + '.' } },
+                { kind: 'pdf', value: { name: 'nota-visita.pdf' }, pdf: notePdf },
+                { kind: 'therapy', value: { values: { drugName: 'ramipril', dosage: '5 mg al mattino', status: 'active' }, quote: line,
+                    source: { sha256: pdfHash(notePdf), fileName: 'nota-visita.pdf' } } },
+            ]);
+            const [transcriptionId, pdfId, therapyId] = f.ids;
+            assert.ok(transcriptionId && pdfId && therapyId);
+            const written = () => database.prepare('SELECT count(*) FROM therapies WHERE id=?').pluck().get(therapyId);
+            await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+            assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'waiting');
+            await attemptNativeConfirmation(db.getSessionReadSignal(), contentReadPdf);
+            assert.deepEqual([shownPlans, actions, posts], [[], [], []]);
+            const shown = shownVisit(f.visitId);
+            assert.ok(shown);
+            assert.equal(agentVisitAwaitsReview(shown), false);
+            assert.equal(await decideAgentVisitItem(shown, therapyId, 'keep'), false);
+            assert.equal(written(), 0);
+            await applyReviewedAgentVisits([f.visitId]);
+            assert.deepEqual(posts.map(body => body.deferredItemIds), [[therapyId]]);
+            assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [transcriptionId, pdfId].sort());
+            await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+            const left = shownVisit(f.visitId);
+            assert.ok(left);
+            assert.deepEqual(pending(left), [therapyId]);
+            assert.deepEqual(left.itemBlockers.get(therapyId), ['Rileggi il passaggio e aggiungi il dato a mano se pertinente.']);
+            await applyReviewedAgentVisits([f.visitId]);
+            assert.equal(posts.length, 1);
+            assert.equal(written(), 0);
+        });
+    } finally { therapies.mock.restore(); }
+});
+
 test('a visit queued during a reread requires renewed review after a concurrent chart revision', async () => {
     const queuedVisit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Prima visita sintetica' } }]);
     const otherVisit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Seconda visita sintetica' } }]);
