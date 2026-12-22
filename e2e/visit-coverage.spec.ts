@@ -29,9 +29,18 @@ test('dalla visita alla scheda senza scrivere alla chiusura', async ({ page }) =
     page.on('request', req => {
         if (!req.url().endsWith('/profile-query') && /^(POST|PUT|PATCH|DELETE)$/.test(req.method()) && /\/api\/(patients|entries|therapies|checkups|visits)\b/.test(req.url())) writes.push(req.url());
     });
+    let ready!: () => void;
+    const held = new Promise<void>(resolve => { ready = resolve; });
+    await page.route('**/clinical-entry/catalogs?part=diagnoses', async route => { await held; await route.continue(); }, { times: 1 });
     await openUnlockedDocument(page, '/patients/' + patientId + '/modules');
-    const summary = page.getByText('Dalle visite · 5 da verificare', { exact: true });
-    await summary.click();
+    const sheet = page.locator('#quadro');
+    await sheet.evaluate(element => element.setAttribute('data-kept', ''));
+    ready();
+    const summary = page.locator('summary', { hasText: 'Dalle visite · 5 da verificare' });
+    await page.locator('[data-record-tray="contesto"]').getByRole('button', { name: 'Dalle visite · 5 da verificare' }).click();
+    await expect(summary).toBeFocused();
+    await expect(sheet).toHaveAttribute('data-kept');
+    if (process.env.COVERAGE_SHOT) await page.screenshot({ path: process.env.COVERAGE_SHOT });
     await page.getByRole('button', { name: 'Verifica allergia' }).click();
     await expect(page.locator('input[id^=allergy-][id$=substance]')).toHaveValue('penicillina');
     await page.getByRole('button', { name: 'Chiudi verifica' }).click();
