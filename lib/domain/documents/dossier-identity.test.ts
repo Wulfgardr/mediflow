@@ -51,6 +51,13 @@ test('il codice fiscale non produce mai un nome', () => {
     }
     assert.deepEqual(names('Codice REA LEO 80A01 F205X', taxCode('REALEO80A01F205')), []);
     assert.deepEqual(names('Paziente Leo Rea', taxCode('REALEO80A01F205')), [['Leo', 'Rea']]);
+    for (const [text, body] of [['NRE MRA 80 A 01 F 205', 'NREMRA80A01F205'], ['LEO, MRA, 8 0 A 0 1 F 2 0 5', 'LEOMRA80A01F205'],
+        ['NRE MRA 80 A 01 F 205', 'NREMRA85T10A562'], ['NRE MRA otto zero A zero uno F due zero cinque', 'NREMRA85T10A562'],
+        ['NRE MRA 8 L A 0 1 F 2 0 5', 'NREMRA8LA01F205'], ['NRE MRA otto L A zero uno F due zero cinque', 'NREMRA8LA01F205']] as const) {
+        const code = taxCode(body);
+        assert.deepEqual(names(`Codice fiscale ${text} ${code.at(-1)}.`, code), [], `${text} / ${body}`);
+    }
+    assert.deepEqual(names('Visito Ugo Pin 84 anni, stabile.', taxCode('PNIGUO42A01F205')), [['Ugo', 'Pin']]);
     assert.deepEqual(names('Paziente Lucia Verdi'), []);
     assert.deepEqual(names('visito mario rossi'), []);
 });
@@ -68,6 +75,7 @@ test('le parole con la maiuscola che continuano il nome si vedono tutte', () => 
 test('la frase del codice fiscale si trova anche dettata a gruppi e segnala il familiare', () => {
     assert.deepEqual(findTaxCodePassage(dictated('Visita. Codice fiscale della figlia RSS MRA 80A01 F205X.'), mario),
         { document: null, text: 'Visita. Codice fiscale della figlia RSS MRA 80A01 F205X.', relative: true });
+    assert.equal(findTaxCodePassage(dictated('La figlia ha RSS MRA otto zero A zero uno F due zero cinque X.'), mario)?.relative, true);
     assert.equal(findTaxCodePassage(dictated('Paziente rssmra80a01f205x.'), mario)?.relative, false);
     assert.equal(findTaxCodePassage(dictated('Paziente XRSSMRA80A01F205X.'), mario), undefined);
     assert.equal(findTaxCodePassage(dictated('Nessun codice.'), mario), undefined);
@@ -83,4 +91,18 @@ test('un testo lungo e tutto maiuscolo si legge in tempi brevi', () => {
 test('la frase che nomina il papà non propone il suo nome nel dettato', () => {
     assert.deepEqual(proposeSpokenIdentityFields('Il papà si chiama Mario Rossi.', null), []);
     assert.deepEqual(proposeSpokenIdentityFields('Accompagna il papà. Nome Mario, cognome Rossi.', null), []);
+});
+
+test('chi accompagna o è di famiglia, anche al plurale, non presta il nome al paziente', () => {
+    const relatives = ['la moglie', 'il marito', 'i mariti', 'il figlio', 'la figlia', 'i figli', 'le figlie', 'la madre', 'il padre', 'la mamma', 'il papà', 'i genitori',
+        'il fratello', 'i fratelli', 'la sorella', 'le sorelle', 'il nonno', 'la nonna', 'i nonni', 'lo zio', 'la zia', 'il nipote', 'i nipoti', 'il cugino', 'la cugina', 'i cugini',
+        'il compagno', 'la compagna', 'il fidanzato', 'la fidanzata', 'il suocero', 'la suocera', 'il cognato', 'la cognata', 'il genero', 'la nuora', 'la badante',
+        'il vicino', 'la vicina', 'l’amico', 'l’amica', 'il parente', 'i parenti'];
+    for (const person of relatives) {
+        assert.deepEqual(proposeSpokenIdentityFields(`Visita con ${person}. Nome Marco, cognome Verdi.`, null), [], person);
+    }
+    for (const person of [...relatives, 'il tutore', 'la tutrice']) {
+        assert.equal(findTaxCodeNames(dictated(`È qui con ${person}, Maria Rossi.`), mario)[0]?.passage.relative, true, person);
+        assert.equal(findTaxCodePassage(dictated(`Il codice fiscale di chi è qui, ${person}, è ${mario}.`), mario)?.relative, true, person);
+    }
 });
