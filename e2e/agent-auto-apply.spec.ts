@@ -335,7 +335,7 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         await expect(applicationError).toBeVisible();
         await expect(concurrentVisit.getByRole('button', { name: 'Applica la visita', exact: true })).toHaveAccessibleDescription(rejection);
         await expect(doubtfulVisit.getByText(rejection, { exact: true })).toHaveCount(0);
-        await expect.poll(counts).toEqual([2, 4, 2, 2]);
+        await expect.poll(counts).toEqual([2, 4, 1, 2]);
         expect(batchOrder).toEqual([visitId, concurrentId, secondVisitId]);
         expect(plainBodies.map(body => JSON.parse(body).visitId)).toEqual(batchOrder);
         expect(plainBodies.join('')).not.toContain(sentinel);
@@ -349,8 +349,10 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         const pendingIndex = await (await documentRequests(page).get('/api/agent-mandates/incoming')).json();
         expect(pendingIndex.visits).not.toContainEqual(expect.objectContaining({ id: visitId }));
         expect(pendingIndex.visits).toContainEqual(expect.objectContaining({ id: doubtfulId }));
-        const applied = await (await documentRequests(page).get('/api/agent-mandates/incoming?visit=' + visitId)).json();
-        expect(applied.appliedItemIds).toHaveLength(7);
+        for (const id of [visitId, secondVisitId]) {
+            const applied = await (await documentRequests(page).get('/api/agent-mandates/incoming?visit=' + id)).json();
+            expect(applied.appliedItemIds).toHaveLength(7);
+        }
         const notApplied = await (await documentRequests(page).get('/api/agent-mandates/incoming?visit=' + doubtfulId)).json();
         expect(notApplied.appliedItemIds).toEqual([]);
         await applicationError.scrollIntoViewIfNeeded();
@@ -430,19 +432,25 @@ test('a kit visit creates the missing chart at review while mismatched and mixed
     try {
         const charts = () => database.prepare('SELECT id, tax_code, birth_date FROM patients WHERE tax_code = ?').all(fiscalCode);
         expect(charts()).toEqual([]);
-        await expect(apply(good)).toBeDisabled();
+        const applyClear = region(good).getByRole('button', { name: 'Crea scheda e applica le voci chiare', exact: true });
+        await expect(applyClear).toBeDisabled();
         await region(good).getByLabel('Nome', { exact: true }).fill('Persona');
         await region(good).getByLabel('Cognome', { exact: true }).fill('Sintetica');
-        await expect(apply(good)).toBeEnabled();
+        await expect(applyClear).toBeEnabled();
         await page.screenshot({ path: info.outputPath('visite-sintetiche-prima.png'), fullPage: true });
-        await apply(good).click();
+        await applyClear.click();
+        await expect.poll(charts).toHaveLength(1);
+        const therapies = () => database.prepare('SELECT status, start_date, dosage FROM therapies').all();
+        await region(good).getByRole('radio', { name: 'In corso', exact: true }).check();
+        expect(therapies()).toEqual([]);
+        await region(good).getByRole('button', { name: 'Tieni', exact: true }).click();
         await expect(region(good)).toHaveCount(0);
         for (const id of [wrong, mixed]) await expect(region(id).getByRole('button', { name: 'Applica la visita', exact: true })).toBeDisabled();
         const [created] = charts() as Array<{ id: string }>;
         expect(charts()).toEqual([{ id: created.id, tax_code: fiscalCode, birth_date: Date.UTC(1980, 0, 1) / 1000 }]);
         const id = created.id;
-        expect(database.prepare('SELECT status, start_date, dosage FROM therapies WHERE patient_id = ?').all(id))
-            .toEqual([{ status: 'active', start_date: Date.UTC(2026, 10, 17) / 1000, dosage: 'non indicata nel documento' }]);
+        expect(database.prepare('SELECT status, start_date, reported_on, dosage FROM therapies WHERE patient_id = ?').all(id))
+            .toEqual([{ status: 'active', start_date: null, reported_on: '2026-11-17', dosage: 'non indicata nel documento' }]);
         expect(database.prepare('SELECT category, prescribed_at FROM service_prescriptions WHERE patient_id = ?').all(id))
             .toEqual([{ category: 'visit', prescribed_at: Date.UTC(2026, 10, 17) / 1000 }]);
         expect(database.prepare('SELECT id FROM entries WHERE patient_id = ?').all(id)).toHaveLength(1);
