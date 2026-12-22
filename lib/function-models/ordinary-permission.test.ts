@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FUNCTION_MODEL_IDS } from '../ai-function-availability';
-import { writeOrdinaryPermission } from './ordinary-permission';
+import { announcePermissionChange, onPermissionChange, writeOrdinaryPermission } from './ordinary-permission';
 
 const revision = `sha256_${'a'.repeat(64)}`;
 const settings = (enabled: boolean) => ({ schema: 'mediflow.chatgpt-ordinary-settings.v1', revision, enabled, retention: 'chatgpt_service_terms_apply', lanes: {},
@@ -18,6 +18,19 @@ test('consentire e revocare scrivono solo il permesso con la revisione letta', a
         assert.deepEqual(calls, [{ url: '/api/settings/ai/chatgpt/ordinary/policy', method: 'POST',
             body: { expectedRevision: revision, enabled, retention: 'chatgpt_service_terms_apply' } }]);
     }
+});
+
+test('una scelta avvisa chi ascolta finché ascolta', async () => {
+    const heard: string[] = [];
+    let wake = () => {};
+    const first = new Promise<void>(resolve => { wake = resolve; });
+    const stopLate = onPermissionChange(() => { heard.push('late'); wake(); });
+    const stopEarly = onPermissionChange(() => { heard.push('early'); });
+    stopEarly();
+    announcePermissionChange();
+    await first;
+    stopLate();
+    assert.deepEqual(heard, ['late']);
 });
 
 test('una modifica non confermata dal Mac non risulta mai salvata', async () => {

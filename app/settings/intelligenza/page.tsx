@@ -197,7 +197,6 @@ function IntelligenceSettings() {
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-egress-question" data-testid="intelligence-egress-answer">
                     <h2 id="intelligence-egress-question" className={lume.islandTitle}>Quando possono uscire dati dal Mac?</h2>
                     {!readings.loading ? <EgressAnswerView answer={overview.egress} now={now} onReread={rereadStatus} /> : <p role="status">Lettura…</p>}
-                    <OpenAiPermission reading={readings.chatgpt} loading={readings.loading} onSettled={rereadStatus} />
                     <p className={styles.note}>Qui vedi i permessi attuali. La pagina non mostra la cronologia degli invii.</p>
                 </section>
                 <section className={`${lume.island} ${styles.answerCard}`} aria-labelledby="intelligence-who-question" data-testid="intelligence-who-answer">
@@ -220,6 +219,7 @@ function IntelligenceSettings() {
                 <WhoDoesWhatTable rows={overview.rows} control={control} />
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
                 {view.saved ? <p role="status">Impostazioni salvate.</p> : null}
+                <OpenAiPermission reading={readings.chatgpt} pending={readings.chatgptPending} onSettled={reread} />
                 <details className={styles.disclosure} data-testid="intelligence-fixed-rules">
                     <summary>{overview.fixedRules ? `${overview.fixedRules.length} funzioni con regole fisse, sempre sul Mac` : 'Funzioni con regole fisse'}</summary>
                     {overview.fixedRules
