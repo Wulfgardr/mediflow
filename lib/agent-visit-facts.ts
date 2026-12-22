@@ -2,7 +2,7 @@ import type { Attestation } from './clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
 import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
 import { therapyEvidence } from './domain/documents/therapy-evidence';
-import { clinicalFactContext, clinicalSentence, visitSubject, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
+import { clinicalFactContext, clinicalSentence, visitNegation, visitSubject, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { declaresDoubt, dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
 import { catalogObservationCode } from './domain/documents/dossier-sections';
@@ -49,16 +49,22 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     let attestation: Attestation | undefined;
     let excluded = false;
     if (kind === 'diagnosis' || kind === 'allergy') {
-        const person = visitSubject(source, match.index, match.index + match[0].length);
-        excluded = matches.length !== 1 || person.excluded || context.some(row => row.negated) || values.subject === 'familiare';
-        const uncertain = declaresDoubt(values.certainty) || doubtfulDiagnosis(source, match.index, match.index + match[0].length)
-            || /\b(?:se|qualora|da accertare)\b/iu.test(person.passage);
         const document = Boolean(fileName && fileName.toLowerCase() !== 'nota-visita.pdf');
-        const by = person.by ?? (document ? undefined : 'clinician');
-        const confirmed = document && (!person.by || /\b(?:confermat[oa]|documentat[oa])\b/iu.test(person.passage));
-        attestation = { status: uncertain ? 'to_verify' : confirmed ? 'documented' : 'reported', ...(by ? { by } : {}) };
-        if (excluded) blockers.push('Controlla a chi si riferisce il passaggio.');
-        if (!excluded) context[0]!.family = false;
+        const readings = matches.map(hit => {
+            const start = hit.index, end = start + hit[0].length;
+            const { by: speaker, passage, excluded } = visitSubject(source, start, end);
+            const uncertain = declaresDoubt(values.certainty) || doubtfulDiagnosis(source, start, end) || /\b(?:se|qualora|da accertare)\b/iu.test(passage);
+            const confirmed = document && (!speaker || /\b(?:confermat[oa]|documentat[oa])\b/iu.test(passage));
+            const by = speaker ?? (document ? undefined : 'clinician');
+            return { excluded, negation: visitNegation(source, start, end, values.description ?? values.substance ?? ''),
+                attestation: { status: uncertain ? 'to_verify' : confirmed ? 'documented' : 'reported', ...(by && { by }) } as Attestation };
+        });
+        const rejected = readings.filter(row => row.excluded || row.negation === 'denied');
+        const unclear = rejected.length > 0 || readings.some(row => row.negation);
+        excluded = rejected.length === readings.length || values.subject === 'familiare';
+        attestation = (['to_verify', 'documented'] as const).map(status => readings.find(row => row.attestation.status === status)?.attestation).find(Boolean) ?? readings[0]!.attestation;
+        if (excluded || unclear) blockers.push('Controlla a chi si riferisce il passaggio.');
+        for (const row of context) Object.assign(row, { family: excluded, negated: unclear });
         if (kind === 'allergy') {
             const allergy = patientAllergySchema.safeParse(values);
             if (!allergy.success || !written(values.substance) || allergy.data.severity && !written(ALLERGY_SEVERITY_LABELS[allergy.data.severity])

@@ -43,3 +43,34 @@ test('la gravità proposta deve comparire nel passaggio', () => {
     const severe = quote + ' con reazione grave';
     assert.deepEqual(reviewAgentFact('allergy', values, severe, severe)?.reviewBlockers, []);
 });
+
+for (const [phrase, name, expected] of [
+    ['Diabete mellito tipo 2, nega episodi ipoglicemici.', 'Diabete mellito tipo 2', 'clinician'],
+    ['Diabete mellito tipo 2 senza complicanze.', 'Diabete mellito tipo 2', 'clinician'],
+    ['Diabete mellito non insulino-dipendente.', 'Diabete mellito non insulino-dipendente', 'clinician'],
+    ['Linfoma non Hodgkin in remissione.', 'Linfoma non Hodgkin', 'clinician'],
+    ['Vive con la figlia, diabete mellito noto.', 'diabete mellito', 'clinician'],
+    ['Secondo la figlia, il paziente soffre di epilessia.', 'epilessia', 'caregiver'],
+    ['Epilessia nota riferita dalla figlia.', 'Epilessia', 'caregiver'],
+    ['Diabete mellito in terapia.\n\nValutazione: Diabete mellito in terapia.', 'Diabete mellito', 'clinician'],
+    ['Diabete mellito noto, non dispnea.', 'Diabete mellito', 'unclear'],
+    ['Diabete mellito, nega di averne sofferto.', 'Diabete mellito', 'unclear'],
+    ['Celiachia senza conferma istologica.', 'Celiachia', 'unclear'],
+    ['Trombosi venosa, esclusa con ecodoppler.', 'Trombosi venosa', 'unclear'],
+    ['Padre con Diabete mellito noto.\n\nPaziente con Diabete mellito noto.', 'Diabete mellito', 'unclear'],
+    ['Trombosi venosa esclusa con ecodoppler.', 'Trombosi venosa', 'denied'],
+    ['Ipertensione nota, nega diabete mellito.', 'diabete mellito', 'denied'],
+    ['Non ha mai avuto diabete mellito.', 'diabete mellito', 'denied'],
+    ['Vive con la figlia, affetta da epilessia.', 'epilessia', 'denied'],
+    ['Secondo figlio affetto da epilessia.', 'epilessia', 'denied'],
+    ['Secondo la figlia, la madre ha epilessia.', 'epilessia', 'denied'],
+    ['In famiglia presente celiachia.', 'celiachia', 'denied'],
+    ['Una collega ha la tubercolosi.', 'tubercolosi', 'denied'],
+] as const) test(phrase, () => {
+    const quote = phrase.includes('\n') ? name + (phrase.startsWith('Padre') ? ' noto' : ' in terapia') : phrase;
+    const fact = reviewAgentFact('diagnosis', { description: name }, 'Data visita 12/12/2026\n' + phrase, quote, 'nota-visita.pdf');
+    assert.ok(fact);
+    assert.equal(fact.excluded, expected === 'denied');
+    assert.equal(fact.reviewBlockers.length > 0, expected === 'denied' || expected === 'unclear');
+    if (expected === 'clinician' || expected === 'caregiver') assert.deepEqual(fact.attestation, { status: 'reported', by: expected });
+});
