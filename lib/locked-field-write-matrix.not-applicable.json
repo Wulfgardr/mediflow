@@ -224,12 +224,6 @@
       ]
     },
     {
-      "reason": "Migrazione di archivio. Conserva i testi originali.",
-      "methods": [
-        "POST system/migrate"
-      ]
-    },
-    {
       "reason": "Migrazione dei collegamenti alla sede. Conserva i testi originali.",
       "methods": [
         "POST system/migrate-m2m"
@@ -310,9 +304,6 @@
       "siss_handoff_events": 1
     },
     "app/api/system/fix-orphans/route.ts": {
-      "patients": 1
-    },
-    "app/api/system/migrate/route.ts": {
       "patients": 1
     },
     "app/api/system/migrate-m2m/route.ts": {
