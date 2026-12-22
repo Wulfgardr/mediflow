@@ -403,6 +403,29 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
+    func testMobileVisitRegistrationAfterAddressChange() async throws {
+        let (first, transport) = try harness(mobile: true)
+        let original = try XCTUnwrap(first.mobileVisit)
+        await original.prepare()
+        let id = try XCTUnwrap(original.vault.selected?.id)
+        original.vault.saveNote("Appunto sintetico")
+        original.lock()
+        transport.endpoint = nil
+        let (model, _) = try harness(mobile: true, using: transport)
+        XCTAssertNotEqual(first.serverURL, model.serverURL)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        coordinator.requestOnlineReview(id)
+        model.password = transport.legacyPasscode
+        await coordinator.authenticateAndReview()
+        XCTAssertNotNil(coordinator.vault.onlineReview)
+        await coordinator.importNote(confirmed: true)
+        let binding = try XCTUnwrap(model.mobileVisitDraft)
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(try model.mobileVisit!.vault.registration(for: binding).phase, .registered)
+        XCTAssertEqual(transport.entryCreates.count, 1)
+    }
+
+    @MainActor
     func testMobileVisitPostsVisitDateInsteadOfSubmissionTime() async throws {
         let visit = "2025-12-31T22:58:00"
         let (model, transport, _) = try await mobileScenario(visitDate: ISO8601DateFormatter().date(from: visit + "Z"))

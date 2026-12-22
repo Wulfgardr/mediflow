@@ -191,11 +191,22 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertNil(rollback.selected)
     }
 
+    func testNewAddressWithSameIdentityCanReviewAndImport() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Appunto sintetico")
+        let moved = VisitTestReader(dossier: dossier(context: context(server: "https://127.0.0.1:3444")), login: 2)
+        await mobile.reviewOnline(id: id, freshLogin: { _ in moved })
+        XCTAssertNotNil(mobile.onlineReview)
+        var imported = false
+        await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in moved }, insertIntoOrdinaryComposer: { _ in imported = true })
+        XCTAssertTrue(imported)
+    }
+
     func testEveryContextDimensionRejectsImportAndPreservesNote() async throws {
         let (mobile, id) = try await prepared()
         mobile.saveNote("Non riassegnare")
         for changed in [context(patient: "other"), context(archive: "other"), context(operatorID: "other"), context(scope: "other"),
-                        context(server: "https://127.0.0.1:3444"), context(tlsFingerprint: "other"), context(client: "other"), context(token: 2)] {
+                        context(server: "http://localhost:3444"), context(tlsFingerprint: "other"), context(client: "other"), context(token: 2)] {
             await mobile.reviewOnline(id: id, freshLogin: { _ in VisitTestReader(dossier: self.dossier(context: changed), login: 2) })
             XCTAssertNil(mobile.onlineReview)
             XCTAssertEqual(try store.read(key: key).first?.note.text, "Non riassegnare")
