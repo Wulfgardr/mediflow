@@ -200,7 +200,7 @@ function NewPatientFields({ identity, onChange, disabled }: {
     </fieldset>;
 }
 
-export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshing, applicationErrors, drafts }: Snapshot) {
+export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshing, applicationErrors, drafts, labelState }: Snapshot & { labelState?: ReturnType<typeof useState<Record<string, string>>> }) {
     const confirm = useConfirm();
     const { showToast } = useToast();
     const [applying, setApplying] = useState<string | null>(null);
@@ -216,7 +216,8 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
     useExpiry(feedback?.phase === 'committed' ? feedback : null, setFeedback, clinicalInkMs, acknowledgeClinicalWrite);
     const busy = decisionBusy(storeBusy, feedback);
     const [latest, setLatest] = useState<{ visitId: string; itemId: string } | null>(null);
-    const [labels, setLabels] = useState<Record<string, string>>({});
+    const localLabels = useState<Record<string, string>>({});
+    const [labels, setLabels] = labelState ?? localLabels;
     const [chosenStatus, setChosenStatus] = useState<Record<string, string>>({});
     const showPdf = async (visitId: string, revision: number, itemId: string) => {
         setOpeningPdf(true);

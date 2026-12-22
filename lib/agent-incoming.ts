@@ -282,8 +282,8 @@ export function applyReviewedAgentVisits(ids: string[], choices?: AgentPhysician
     return applyReviews(ids, { choices });
 }
 
-export function applyAllReadyAgentVisits(): Promise<number> {
-    return applyReviews(snapshot.visits.filter(visit => agentVisitAwaitsReview(visit)).map(visit => visit.visit.cassette.id), { batch: true });
+export function applyAllReadyAgentVisits(labels: Record<string, string> = {}): Promise<number> {
+    return applyReviews(snapshot.visits.filter(visit => agentVisitAwaitsReview(visit)).map(visit => visit.visit.cassette.id), { batch: true, labels });
 }
 
 function summarizeAgentBatch(applied: number, failures: Map<string, string>): BatchResult {
@@ -302,7 +302,8 @@ function summarizeAgentBatch(applied: number, failures: Map<string, string>): Ba
         reasons: [...reasons].map(([message, count]) => ({ message, count })) };
 }
 
-async function applyReviews(ids: string[], { confirmation, batch = false, choices }: {
+async function applyReviews(ids: string[], { confirmation, batch = false, choices: individual, labels }: {
+    labels?: Record<string, string>;
     confirmation?: ConfirmedAgentPatient; batch?: boolean; choices?: AgentPhysicianChoices;
 }): Promise<number> {
     const reviewed = new Map(snapshot.visits.map(review => [review.visit.cassette.id, review]));
@@ -325,6 +326,9 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
                     ? confirmation.identity : undefined;
                 const draft = snapshot.drafts[id];
                 const decisions = draft?.revision === review.visit.cassette.revision ? draft.decisions : undefined;
+                const choices = labels ? Object.fromEntries(review.visit.items.map(item => [
+                    item.id, { attestation: labels[id + ':' + review.visit.cassette.revision + ':' + item.id] ?? '' },
+                ])) : individual;
                 if ((confirmation && !identity) || !agentVisitAwaitsReview(batch ? review : clearVisitItems(review, decisions, choices).selected, identity, decisions, choices)) throw new Error(notApplied);
                 const reopened = await reopenForApplication(review, signal);
                 const known = patient && versions.get(patient.id);

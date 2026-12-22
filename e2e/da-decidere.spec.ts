@@ -733,3 +733,28 @@ test('diagnosi e allergia conservano la provenienza dopo il cambio del telefono'
     await open('/modules');
     await verify();
 });
+
+test('la conferma di gruppo conserva la provenienza modificata dal medico', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID();
+    const directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const source = syntheticSources(directory);
+    const header = ['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-17'];
+    const diagnosis = (description: string, quote: string) => ({ kind: 'diagnosis', values: { description }, quote });
+    const written = diagnosis('Asma bronchiale', 'Diagnosi di Asma bronchiale.');
+    const sources = [await source([...header, written.quote], '2026-11-17', [written])];
+    const extraction = path.join(directory, 'visita.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources }));
+    await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await visit.getByRole('radio', { name: 'Da accertare' }).check();
+    await page.getByRole('button', { name: 'Applica la visita pronta', exact: true }).click();
+    await expect(visit).toHaveCount(0);
+    await page.goto(isolatedRuntime.url + '/patients/' + patient.id + '/modules');
+    await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+    await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Asma bronchiale' }).first()).toContainText('Da accertare');
+});
