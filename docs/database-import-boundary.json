@@ -36,7 +36,6 @@
     "therapy-status-command": "ADR0168: named Web physician status command composes the common therapy Tx core, required audit and terminal receipt under one IMMEDIATE; read/close do not grant chat or generic clinical write authority.",
     "ambulatory-destructive-command": "ADR0169: named clear-test/delete host composition rechecks original paired device and fresh same-admin WebP3, generation and frozen plan under one IMMEDIATE with common Tx core, mandatory audit and terminal receipt; read/close do not require a surviving scope and never grant generic paired administration.",
     "archive-restore-receipt": "Named admin archive preview and receipt reads use the existing admitted Node handle; receipt insertion takes that handle from the canonical restore transaction. No new driver, Rust SQL authority or alternative archive writer.",
-    "native-patient-document": "ADR0042: named native document intake composition injects the existing Node handle into the common patient creation command and its readback. No driver, new connection, generic writer or agent source locator.",
     "web-visit-commit": "Confirmed Web visits use the existing handle for catalog verification, patient version, linked clinical records and a single audit in the same transaction.",
     "web-patient-document": "ADR0042: local Web document intake composition injects the existing Node handle into the same patient creation command, intake and readback used by the native route, and reads the selected or default ambulatory as the existing create flow does. No driver, new connection or writer.",
     "agent-registration-host": "ADR0190: PIN-approved client registration, Web unlock, and loopback mandate retrieval use scoped agent authority.",
@@ -1827,17 +1826,6 @@
       ],
       "count": 1,
       "classification": "archive-restore-receipt"
-    },
-    {
-      "file": "lib/native-patient-document-production.ts",
-      "target": "lib/db-server.ts",
-      "capability": "server:lib/db-server.ts",
-      "form": "import",
-      "symbols": [
-        "dbServer"
-      ],
-      "count": 1,
-      "classification": "native-patient-document"
     },
     {
       "file": "lib/visit-commit.ts",

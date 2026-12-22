@@ -71,9 +71,6 @@
   "app/api/auth/native/login/route.ts": {
     "type-assertion": 1
   },
-  "app/api/auth/native/patient-document/route.ts": {
-    "type-assertion": 2
-  },
   "app/api/auth/passphrase/recover/route.ts": {
     "type-assertion": 1
   },
@@ -3933,16 +3930,14 @@
   "lib/native-patient-document-crash.fixture.ts": {
     "catch-discards-error": 1,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "lib/native-patient-document.test.ts": {
-    "exact-optional-property-types": 1,
-    "no-misused-promises": 1,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 14
+    "type-assertion": 10
   },
   "lib/native-patient-document.ts": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "lib/network-ai-runtime-model.ts": {
     "switch-default-over-union": 1
