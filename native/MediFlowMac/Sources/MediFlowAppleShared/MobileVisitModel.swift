@@ -94,12 +94,19 @@ final class MobileVisitModel: ObservableObject {
             else { localKey = try await unlocker.unlock(createIfMissing: !store.exists) }
             guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
             var saved = try store.read(key: localKey)
-            if let index = saved.firstIndex(where: { $0.dossier.context == dossier.context }) {
+            let visits = saved.indices.filter { saved[$0].dossier.context == dossier.context }
+            guard !visits.contains(where: { saved[$0].pending }) else { throw MobileVisitError.pendingRegistration }
+            guard !visits.contains(where: { !saved[$0].note.text.isEmpty && !saved[$0].confirmed }) else {
+                throw MobileVisitError.unsavedVisit
+            }
+            if let index = visits.first(where: { saved[$0].note.text.isEmpty && saved[$0].registrations?.contains { $0.phase == .registered } != true }) {
                 let old = saved[index]
-                guard old.note.text.isEmpty else { throw MobileVisitError.changed }
                 let replacement = MobileVisitDossier(id: old.id, context: dossier.context, patientName: dossier.patientName,
                     acquiredAt: dossier.acquiredAt, expiresAt: dossier.expiresAt, sections: dossier.sections, omissions: dossier.omissions)
-                saved[index] = MobileVisitRecord(dossier: replacement, note: old.note, preparationLoginDigest: online.loginDigest, lastOpenedAt: now(), registrations: old.registrations)
+                var note = old.note
+                note.context = dossier.context
+                note.visitDate = nil
+                saved[index] = MobileVisitRecord(dossier: replacement, note: note, preparationLoginDigest: online.loginDigest, lastOpenedAt: now(), registrations: old.registrations)
                 selectedID = old.id
             } else {
                 let note = MobileVisitNote(id: UUID(), context: dossier.context, text: "", revision: 0, updatedAt: now(), patientLabel: dossier.patientName)
@@ -156,9 +163,12 @@ final class MobileVisitModel: ObservableObject {
             guard text.count <= 100_000 else { throw MobileVisitError.tooLarge }
             let instant = now()
             try updateRecord(selectedNote.id) { record in
-                if record.note.visitDate == nil {
-                    guard record.note.text.isEmpty else { throw MobileVisitError.missingVisitDate }
-                    record.note.visitDate = Date(timeIntervalSince1970: floor(instant.timeIntervalSince1970))
+                guard record.note.visitDate != nil || record.note.text.isEmpty else { throw MobileVisitError.missingVisitDate }
+                if !record.pending {
+                    if text.isEmpty { record.note.visitDate = nil }
+                    else if record.note.text.isEmpty {
+                        record.note.visitDate = Date(timeIntervalSince1970: floor(instant.timeIntervalSince1970))
+                    }
                 }
                 record.note.text = text
                 record.note.revision += 1
@@ -265,7 +275,7 @@ final class MobileVisitModel: ObservableObject {
     func prepareImport(recordID: UUID) throws -> MobileVisitImport {
         guard let record = records.first(where: { $0.id == recordID }), !record.note.text.isEmpty else { throw MobileVisitError.locked }
         let registrations = record.registrations ?? []
-        guard !registrations.contains(where: { $0.payload != nil && $0.phase != .registered }) else { throw MobileVisitError.pendingRegistration }
+        guard !record.pending else { throw MobileVisitError.pendingRegistration }
         guard !registrations.contains(where: { $0.noteRevision == record.note.revision && $0.phase == .registered }) else {
             throw MobileVisitError.alreadyRegistered
         }
@@ -361,7 +371,7 @@ final class MobileVisitModel: ObservableObject {
     private func refreshPresentation() {
         let instant = now()
         dossiers = records.filter { !unavailableDossierIDs.contains($0.id) && $0.dossier.isReadable(at: instant, lastOpenedAt: $0.lastOpenedAt) }.map(\.dossier)
-        retainedNoteIDs = records.filter { !$0.note.text.isEmpty }.map(\.id)
+        retainedNoteIDs = records.filter { !$0.note.text.isEmpty || $0.pending }.map(\.id)
         retainedNotes = records.map { record in
             MobileVisitRetainedNote(id: record.id, label: record.note.patientLabel ?? record.note.context.patientID,
                 context: record.note.context, revision: record.note.revision, updatedAt: record.note.updatedAt, visitDate: record.note.visitDate,

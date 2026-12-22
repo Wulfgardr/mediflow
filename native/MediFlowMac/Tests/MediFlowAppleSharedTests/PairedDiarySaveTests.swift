@@ -403,6 +403,68 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
+    func testMobileVisitRejectsOnlyChangedCertificateBeforeComposer() async throws {
+        let (model, transport) = try harness(mobile: true)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        await coordinator.prepare()
+        let vault = coordinator.vault
+        let id = try XCTUnwrap(vault.selected?.id)
+        vault.saveNote("Sintetico")
+        let binding = try vault.prepareImport(recordID: id)
+        let c = binding.context
+        let other = MobileVisitContext(serverURL: c.serverURL, tlsPin: String(repeating: "b", count: 64),
+            pairedClientID: c.pairedClientID, pairedTokenDigest: c.pairedTokenDigest, archiveGeneration: c.archiveGeneration,
+            operatorID: c.operatorID, scopeID: c.scopeID, patientID: c.patientID)
+        let bad = MobileVisitImport(recordID: id, noteID: binding.noteID, revision: binding.revision, entryID: binding.entryID,
+            context: other, text: binding.text, visitDate: binding.visitDate)
+        XCTAssertThrowsError(try model.importMobileVisit(bad)) { XCTAssertEqual($0 as? MobileVisitError, .invalidContext) }
+        XCTAssertNil(model.mobileVisitDraft)
+        try model.importMobileVisit(binding)
+        XCTAssertEqual(model.mobileVisitDraft, binding)
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+    }
+
+    @MainActor
+    func testMobileVisitNewPreparationKeepsRegisteredVisitAndRejectsUnsentChanges() async throws {
+        let (model, transport, id) = try await mobileScenario(visitDate: Date(timeIntervalSince1970: 1_700_000_000))
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        let vault = coordinator.vault
+        await model.createEntryForSelectedPatient()
+        let original = try XCTUnwrap(vault.retainedNotes.first { $0.id == id })
+        await coordinator.prepare()
+        let next = try XCTUnwrap(vault.selectedNote, vault.errorMessage ?? "")
+        XCTAssertNotEqual(id, next.id)
+        XCTAssertNil(next.visitDate)
+        XCTAssertEqual(vault.noteText, "")
+        vault.saveNote("Seconda visita")
+        XCTAssertNotEqual(vault.selectedNote?.visitDate, original.visitDate)
+        await coordinator.prepare()
+        XCTAssertTrue(vault.errorMessage?.contains("non registrat") == true)
+        XCTAssertEqual(vault.noteText, "Seconda visita")
+        vault.open(id)
+        XCTAssertEqual(vault.selectedNote, original)
+        XCTAssertEqual(vault.noteText, "Appunto clinico sintetico durevole")
+        XCTAssertEqual(transport.entryCreates.count, 1)
+    }
+
+    @MainActor
+    func testMobileVisitUncertainSubmissionSurvivesClearingAndBlocksPreparation() async throws {
+        let (model, transport, id) = try await mobileScenario()
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        transport.loseNextCreateAcknowledgement = true
+        await model.createEntryForSelectedPatient()
+        let vault = coordinator.vault
+        vault.open(id)
+        let date = try XCTUnwrap(vault.selectedNote?.visitDate)
+        vault.saveNote("")
+        XCTAssertEqual(vault.selectedNote?.visitDate, date)
+        await coordinator.prepare()
+        XCTAssertEqual(vault.errorMessage, MobileVisitError.pendingRegistration.localizedDescription)
+        XCTAssertEqual(try vault.unresolvedImport(recordID: id).visitDate, date)
+        XCTAssertTrue(vault.retainedNoteIDs.contains(id))
+    }
+
+    @MainActor
     func testMobileVisitRegistrationAfterAddressChange() async throws {
         let (first, transport) = try harness(mobile: true)
         let original = try XCTUnwrap(first.mobileVisit)

@@ -80,6 +80,9 @@ final class MobileVisitTests: XCTestCase {
         await mobile.unlock()
         mobile.open(id)
         XCTAssertNil(mobile.selectedNote?.visitDate)
+        mobile.saveNote("Riscrittura prematura")
+        XCTAssertEqual(try store.read(key: key).first?.note.text, "Appunto precedente")
+        XCTAssertEqual(mobile.errorMessage, MobileVisitError.missingVisitDate.localizedDescription)
         XCTAssertThrowsError(try mobile.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .missingVisitDate) }
         mobile.setVisitDate(instant.addingTimeInterval(1))
         XCTAssertNil(mobile.selectedNote?.visitDate)
@@ -88,6 +91,62 @@ final class MobileVisitTests: XCTestCase {
         let earlier = model(now: { self.instant.addingTimeInterval(-1) })
         await earlier.unlock()
         XCTAssertThrowsError(try earlier.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .futureVisitDate) }
+    }
+
+    func testEmptyNoteStartsWithFreshDateEvenAfterPreparingAgain() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Prima")
+        mobile.saveNote("")
+        XCTAssertNil(mobile.selectedNote?.visitDate)
+        mobile.lock()
+        var records = try store.read(key: key)
+        records[0].note.visitDate = instant
+        try store.write(records, key: key)
+        let later = instant.addingTimeInterval(7200)
+        let next = model(now: { later })
+        await next.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier(at: later)), consent: true)
+        XCTAssertEqual(next.selectedNote?.id, id)
+        XCTAssertNil(next.selectedNote?.visitDate)
+        next.saveNote("Nuova visita")
+        XCTAssertEqual(next.selectedNote?.visitDate, later)
+    }
+
+    func testUpdatedAddressRemainsReadableByPreviousVaultReader() async throws {
+        let (mobile, id) = try await prepared()
+        await mobile.prepare(patientID: "other", online: VisitTestReader(dossier: dossier(context: context(patient: "other"))), consent: true)
+        mobile.saveNote("Da conservare")
+        let moved = context(server: "https://mac.local:3456")
+        await mobile.prepare(patientID: moved.patientID, online: VisitTestReader(dossier: dossier(context: moved)), consent: true)
+        XCTAssertEqual(mobile.selected?.id, id)
+        XCTAssertEqual(mobile.selected?.context.serverURL, moved.serverURL)
+        let box = try AES.GCM.SealedBox(combined: Data(contentsOf: store.fileURL))
+        let clear = try AES.GCM.open(box, using: key, authenticating: Data("MediFlow.mobile-visit.v1".utf8))
+        let old = try JSONDecoder().decode([MobileVisitRecord].self, from: clear)
+        XCTAssertTrue(old.allSatisfy { $0.note.context == $0.dossier.context && $0.note.context.serverURL == $0.dossier.context.serverURL })
+        XCTAssertEqual(old.last?.note.text, "Da conservare")
+    }
+
+    func testInvalidNoteAddressIsRejectedEvenWithMatchingIdentity() async throws {
+        _ = try await prepared()
+        var saved = try store.read(key: key)
+        let old = saved[0].note
+        saved[0].note = MobileVisitNote(id: old.id, context: context(server: "http://localhost"), text: old.text,
+                                        revision: old.revision, updatedAt: old.updatedAt)
+        try store.write(saved, key: key)
+        XCTAssertThrowsError(try store.read(key: key)) { XCTAssertEqual($0 as? MobileVisitError, .corrupt) }
+    }
+
+    func testClockRollbackBetweenImportAndSubmissionRejectsFutureDate() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita")
+        let binding = try mobile.prepareImport(recordID: id)
+        let earlier = model(now: { self.instant.addingTimeInterval(-1) })
+        await earlier.unlock()
+        XCTAssertThrowsError(try earlier.beginSubmission(binding, candidate: .init(id: binding.entryID, type: "note",
+            date: binding.visitDate, content: "Testo"), composerDigest: Data())) {
+            XCTAssertEqual($0 as? MobileVisitError, .futureVisitDate)
+        }
+        XCTAssertEqual(try earlier.registration(for: binding).phase, .draft)
     }
 
     func testRestartOfflineRestoresEncryptedNoteWithoutHostSession() async throws {
