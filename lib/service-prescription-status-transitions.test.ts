@@ -477,3 +477,24 @@ test('a delayed undo cannot reopen a subsequent receipt on the same item', async
     assert.equal(stale.value.code, 'VERSION_CONFLICT');
     assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)], before);
 });
+
+test('the receipt is identified by item version even when portable restore changes audit row order', async () => {
+    const ids = seed('booked', ['booked']);
+    const id = itemIdAt(ids, 0);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
+        VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
+        .run(next('older'), session.userId, id, JSON.stringify({ resourceVersion: 2, changedFields: ['status'] }));
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
+    assert.equal(itemRows(ids)[0]?.status, 'booked');
+});
+
+test('a permitted correction to performed clears stale report dates on the paired writer', async () => {
+    const ids = seed('performed', ['performed']);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    const result = await writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: itemIdAt(ids, 0) },
+        { version: 3, status: 'performed' });
+    assert.equal(result.status, 200);
+    assert.deepEqual(dates(ids), [null, null]);
+    assert.equal(parentRow(ids).status, 'performed');
+});

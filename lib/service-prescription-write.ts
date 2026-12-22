@@ -535,6 +535,11 @@ function applyServicePrescriptionItemCascade(
         const changedFields = ['status'];
         for (const field of CASCADE_DATE_FIELDS) {
             const parentValue = parentValues[field];
+            if (field === 'reportReceivedAt' && parentValue === null && child.status === 'report_received') {
+                values.reportReceivedAt = null;
+                changedFields.push(field);
+                continue;
+            }
             if (parentValue === undefined || child[field]) continue;
             values[field] = parentValue;
             changedFields.push(field);
@@ -571,6 +576,7 @@ async function updateServicePrescription(
         if (nextStatus !== undefined && !isServicePrescriptionTransitionAllowed(existing.status, nextStatus)) {
             return statusTransitionDenial('service_prescription', existing.status, nextStatus);
         }
+        if (existing.status === 'report_received' && nextStatus === 'performed') normalized.values.reportReceivedAt = null;
         if (body.items && nextStatus === undefined) return badRequest('Items cascade requires a status');
         const cascade = body.items === undefined ? null : matchPrescriptionItems(tx, existing.id, body.items);
         if (cascade && !cascade.ok) return cascade.response;
@@ -586,7 +592,7 @@ async function updateServicePrescription(
             .where(and(eq(servicePrescriptions.id, context.id), eq(servicePrescriptions.version, expectedVersion))).run();
         if (updated.changes !== 1) throw new Error('Service prescription update did not write exactly one row');
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription.updated', 'service_prescription', context.id, {
-            changedFields: listChangedFields(body as Record<string, unknown>, ['version', 'items']), resourceVersion: expectedVersion + 1,
+            changedFields: listChangedFields(normalized.values, ['updatedAt']), resourceVersion: expectedVersion + 1,
         }));
         return { status: 200, value: { success: true } };
     }, { behavior: 'immediate' });
@@ -787,18 +793,20 @@ export async function updateHostServicePrescriptionItem(context: HostContext & {
 const ITEM_ECHO_FIELDS = new Set(['version', 'status', ...CASCADE_DATE_FIELDS]);
 
 function lastItemEvent(tx: ServicePrescriptionWriteTx, id: string) {
-    return tx.select({ type: auditEvents.eventType, outcome: auditEvents.outcome, actor: auditEvents.actorRef, source: auditEvents.sourceSurface,
+    return tx.select({ type: auditEvents.eventType, actor: auditEvents.actorRef, source: auditEvents.sourceSurface,
         metadata: auditEvents.redactedMetadata }).from(auditEvents)
         .where(and(eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, id)))
         .orderBy(desc(sql`rowid`)).limit(1).get();
 }
 
 function previousStatus(tx: ServicePrescriptionWriteTx, item: ServicePrescriptionItemRow) {
-    const last = lastItemEvent(tx, item.id);
-    if (item.status !== 'report_received' || last?.type !== 'service.prescription_item.updated' || last.outcome !== 'success') return;
-    const receipt = parseRedactedMetadata(last.metadata);
-    if (receipt?.resourceVersion !== item.version) return;
-    return waitingStates.find(state => receipt.flags?.includes(`report-from:${state}`));
+    if (item.status !== 'report_received') return;
+    const matches = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
+        eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, item.id),
+        eq(auditEvents.eventType, 'service.prescription_item.updated'), eq(auditEvents.outcome, 'success'),
+    )).all().map(row => parseRedactedMetadata(row.metadata)).filter(receipt => receipt?.resourceVersion === item.version);
+    if (matches.length !== 1) return;
+    return waitingStates.find(state => matches[0]?.flags?.includes(`report-from:${state}`));
 }
 
 function isAlreadyAppliedItemEcho(
@@ -858,7 +866,8 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         if (command?.reportAction !== 'reopen' && nextStatus !== undefined && !isServicePrescriptionTransitionAllowed(existing.status, nextStatus)) {
             return statusTransitionDenial('service_prescription_item', existing.status, nextStatus);
         }
-        const updated = tx.update(servicePrescriptionItems).set({ ...normalized.values, version: expectedVersion + 1 })
+        if (existing.status === 'report_received' && nextStatus === 'performed') values.reportReceivedAt = null;
+        const updated = tx.update(servicePrescriptionItems).set({ ...values, version: expectedVersion + 1 })
             .where(and(eq(servicePrescriptionItems.id, context.id), eq(servicePrescriptionItems.version, expectedVersion))).run();
         if (updated.changes !== 1) throw new Error('Service prescription item update did not write exactly one row');
         if (nextStatus !== undefined || values.reportReceivedAt !== undefined) reconcilePrescription(tx, context, surface, parent);
