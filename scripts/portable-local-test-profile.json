@@ -25,7 +25,6 @@
     "local:scripts/function-models/browser.test.ts",
     "local:test:local-provider-setup",
     "local:scripts/mobile-home-base-interop-xctestrun-test.py",
-    "local:test:openmed-redaction",
     "local:test:patient-ambulatory-membership",
     "local:test:patient-soft-delete",
     "local:test:pin-change",

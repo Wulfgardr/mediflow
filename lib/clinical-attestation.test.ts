@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { z } from 'zod';
 import { diagnosisSchema } from './schemas';
 import { patientAllergiesSchema } from './patient-allergies';
 import { patientFormDefaults } from './patient-edit-session';
@@ -39,7 +40,9 @@ for (const [name, change, expected] of [
     const session = new PatientEditSession({ id: 'synthetic', version: 1, checkups: [], diagnoses: [stored] });
     const draft = session.getDefaultValues();
     const written: Record<string, unknown>[] = [];
-    const port = { updatePatient: async (_id: string, value: Record<string, unknown>) => { written.push(structuredClone(value)); } } as unknown as PatientEditPort;
-    await session.submit({ ...draft, diagnoses: [{ ...draft.diagnoses[0]!, ...change }] }, port, () => 'nuovo');
-    assert.deepEqual((written[0]?.diagnoses as { attestation?: unknown }[])[0]?.attestation, expected);
+    const refused = async () => { throw new Error('nessun controllo da scrivere'); };
+    const port: PatientEditPort = { updatePatient: async (_id, value) => { written.push(structuredClone(value)); },
+        updateCheckup: refused, deleteCheckup: refused, createCheckup: refused };
+    await session.submit({ ...draft, checkups: [], diagnoses: [{ ...draft.diagnoses[0]!, ...change }] }, port, () => 'nuovo');
+    assert.deepEqual(z.array(diagnosisSchema).parse(written[0]?.diagnoses)[0]?.attestation, expected);
 });

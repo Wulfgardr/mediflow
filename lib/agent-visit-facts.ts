@@ -56,8 +56,8 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
             const uncertain = declaresDoubt(values.certainty) || doubtfulDiagnosis(source, start, end) || /\b(?:se|qualora|da accertare)\b/iu.test(passage);
             const confirmed = document && (!speaker || /\b(?:confermat[oa]|documentat[oa])\b/iu.test(passage));
             const by = speaker ?? (document ? undefined : 'clinician');
-            return { excluded, negation: visitNegation(source, start, end, values.description ?? values.substance ?? ''),
-                attestation: { status: uncertain ? 'to_verify' : confirmed ? 'documented' : 'reported', ...(by && { by }) } as Attestation };
+            const attestation: Attestation = { status: uncertain ? 'to_verify' : confirmed ? 'documented' : 'reported', ...(by && { by }) };
+            return { excluded, negation: visitNegation(source, start, end, values.description ?? values.substance ?? ''), attestation };
         });
         const rejected = readings.filter(row => row.excluded || row.negation === 'denied');
         const unclear = rejected.length > 0 || readings.some(row => row.negation);

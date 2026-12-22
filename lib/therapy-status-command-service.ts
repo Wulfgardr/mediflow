@@ -94,7 +94,7 @@ export function readTherapyStatusReceipt(session: ServerSession, command: Therap
     }, { behavior: 'immediate' });
 }
 
-export function executeTherapyStatusInTransaction(tx: Tx, command: TherapyStatusExecute, actorRef: string, scopeAmbulatoryId?: string): TherapyStatusReceipt {
+function executeTherapyStatusInTransaction(tx: Tx, command: TherapyStatusExecute, actorRef: string): TherapyStatusReceipt {
     const existing = existingReceipt(tx, command, actorRef, command.target);
     if (existing) return receipt(existing);
     admitResource(tx, command);
@@ -103,8 +103,8 @@ export function executeTherapyStatusInTransaction(tx: Tx, command: TherapyStatus
     const endDate = command.target === 'completed' ? now : command.target === 'active' ? null : therapy.endDate;
     const result = updateTherapyOperationInTransaction(tx, {
         patientId: command.patientId, therapyId: command.therapyId, expectedVersion: command.expectedVersion,
-        values: { status: command.target, endDate, updatedAt: now }, changedFields: ['status', 'endDate'], mode: scopeAmbulatoryId ? 'network' : 'v1', scopeAmbulatoryId, occurredAt: now,
-        audit: { archiveGeneration: command.archiveGeneration, actorType: 'user', actorRef, sourceSurface: scopeAmbulatoryId ? 'native' : 'web', requestId: command.commandId, flags: scopeAmbulatoryId ? ['auth:paired-client', 'chat:therapy-status'] : ['auth:web'] },
+        values: { status: command.target, endDate, updatedAt: now }, changedFields: ['status', 'endDate'], mode: 'v1', occurredAt: now,
+        audit: { archiveGeneration: command.archiveGeneration, actorType: 'user', actorRef, sourceSurface: 'web', requestId: command.commandId, flags: ['auth:web'] },
     });
     if (result.status === 400 || result.status === 404) throw new TherapyStatusCommandDenied('denied');
     // Passaggio fuori tabella (WUL-800): diniego senza ricevuta, come una risorsa non ammessa.

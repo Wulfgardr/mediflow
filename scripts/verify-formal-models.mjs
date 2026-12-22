@@ -128,38 +128,6 @@ function verifyCassetteModels(jar, outputDir, dataDir) {
     }
 }
 
-function runAmbulatoryPr943CodeMutant(outputDir, dataDir) {
-    const scratch = path.join(outputDir, 'code-mutant-pr943');
-    const secDir = path.join(scratch, 'lib', 'security');
-    fs.mkdirSync(secDir, { recursive: true });
-    for (const rel of ['lib', 'packages', 'scripts']) {
-        fs.cpSync(path.join(ROOT, rel), path.join(scratch, rel), { recursive: true });
-    }
-    fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(scratch, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
-    const servicePath = path.join(secDir, 'ambulatory-destructive-service.ts');
-    const original = fs.readFileSync(servicePath, 'utf8');
-    const target = 'if (controlIsIdle(flow.controlId)) flows.delete(reference);';
-    if (!original.includes(target)) {
-        throw new Error('PR #943 code mutant anchor drifted in lib/security/ambulatory-destructive-service.ts');
-    }
-    const mutated = original.replace(
-        target,
-        "if (flow.webId !== null && resolve(flow.webId, flow.controlId).status === 'active') continue; flows.delete(reference);",
-    );
-    fs.writeFileSync(servicePath, mutated);
-    const testFile = path.join(secDir, 'ambulatory-destructive-capacity.test.ts');
-    const mutantData = path.join(dataDir, 'pr943-mutant');
-    fs.mkdirSync(mutantData, { recursive: true });
-    runCommand(
-        outputDir,
-        'ambulatory-flow-code-mutant-pr943',
-        process.execPath,
-        ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', testFile],
-        (status, log) => status === 1 && log.includes('ERR_ASSERTION'),
-        { MEDIFLOW_DATA_DIR: mutantData },
-    );
-}
-
 function verifyFirstVisitRecipient(jar, outputDir, dataDir) {
     const modelDir = path.join(ROOT, 'docs/formal/first-visit-recipient');
     verifyCoverageHashes(ROOT, 'docs/formal/first-visit-recipient/coverage.json');
@@ -432,46 +400,6 @@ async function main() {
     const dataDir = path.join(outputDir, 'synthetic-data');
     fs.mkdirSync(dataDir, { recursive: true });
     console.log(`Formal verification artifacts: ${outputDir}`);
-
-    const flowDir = path.join(ROOT, 'docs/formal/ambulatory-destructive-flow');
-    verifyCoverageHashes(ROOT, 'docs/formal/ambulatory-destructive-flow/coverage.json');
-    const flowCfg = fs.readFileSync(path.join(flowDir, 'MC.cfg'), 'utf8');
-    runTlc(jar, outputDir, 'ambulatory-flow-current', { modelDir: flowDir, tlaFile: 'AmbulatoryDestructiveFlow.tla', configText: flowCfg });
-    runTlc(jar, outputDir, 'ambulatory-flow-mutant-pr943-webid', {
-        modelDir: flowDir,
-        tlaFile: 'AmbulatoryDestructiveFlow.tla',
-        configText: flowCfg
-            .replace('CheckFlowWebIdOnly = FALSE', 'CheckFlowWebIdOnly = TRUE')
-            .replace(/INVARIANTS[\s\S]*/, 'INVARIANT NoOrphanedActiveSession\n'),
-        expectViolation: 'NoOrphanedActiveSession',
-    });
-    runTlc(jar, outputDir, 'ambulatory-flow-mutant-pr943-skiplock', {
-        modelDir: flowDir,
-        tlaFile: 'AmbulatoryDestructiveFlow.tla',
-        configText: flowCfg
-            .replace('SkipControlLockOnPrune = FALSE', 'SkipControlLockOnPrune = TRUE')
-            .replace(/INVARIANTS[\s\S]*/, 'INVARIANT NoSessionBornAfterPrune\n'),
-        expectViolation: 'NoSessionBornAfterPrune',
-    });
-    for (const witness of ['NoActiveRetireWitness', 'NoPruneAfterPendingLoginWitness']) {
-        runTlc(jar, outputDir, `ambulatory-flow-reach-${witness}`, {
-            modelDir: flowDir,
-            tlaFile: 'AmbulatoryDestructiveFlow.tla',
-            configText: flowCfg.replace(/INVARIANTS[\s\S]*/, `INVARIANT ${witness}\n`),
-            expectViolation: witness,
-        });
-    }
-    const flowData = path.join(dataDir, 'flow');
-    fs.mkdirSync(flowData, { recursive: true });
-    runCommand(
-        outputDir,
-        'ambulatory-flow-code-current',
-        process.execPath,
-        ['scripts/run-strip-types.mjs', '--test', '--test-reporter=tap', 'lib/security/ambulatory-destructive-capacity.test.ts'],
-        passedSuiteWith('un login ancora in corso sul controllo di un flow potato non può più aprire una sessione admin'),
-        { MEDIFLOW_DATA_DIR: flowData },
-    );
-    runAmbulatoryPr943CodeMutant(outputDir, dataDir);
 
     verifyCassetteModels(jar, outputDir, dataDir);
 

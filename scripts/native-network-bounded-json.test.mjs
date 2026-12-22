@@ -258,10 +258,7 @@ function boundedReaderInventory(source, filename) {
     const file = ts.createSourceFile(filename, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
     const named = (node, name) => ts.isIdentifier(node) && node.text === name;
     const callNamed = (node, name) => ts.isCallExpression(node) && named(node.expression, name);
-    const boundedAwait = (node) => callNamed(node, 'readNativeNetworkJson') || callNamed(node, 'withNetworkAttachmentJson')
-        || (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
-            && node.expression.name.text === 'catch' && callNamed(node.expression.expression, 'readNativeNetworkJson')
-            && node.arguments.length === 1 && named(node.arguments[0], 'emptyJsonUnlessTooLarge'));
+    const boundedAwait = (node) => callNamed(node, 'readNativeNetworkJson') || callNamed(node, 'withNetworkAttachmentJson');
     let readers = 0;
     let wrappers = 0;
     function visit(node) {

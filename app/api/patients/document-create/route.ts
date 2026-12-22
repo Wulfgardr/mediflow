@@ -17,7 +17,6 @@ const reply = (value: unknown, status = 200) => Response.json(value, { status,
     headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 let active = 0;
 
-/** Same closed operations as the native route, for the local Web session that creates patients. */
 export async function POST(request: Request): Promise<Response> {
     const session = await requireSession();
     if (!session) return reply({ status: 'unauthorized' }, 401);

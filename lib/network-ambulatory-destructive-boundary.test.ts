@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -11,10 +10,8 @@ import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } 
 import { NETWORK_PAIRING_STATE_KEY, serializeNetworkPairingState } from './network-pairing-model';
 import { currentArchiveGeneration } from './security/archive-session-generation';
 import { clearAllSessions } from './security/server-session';
-import { beginWebAuthControl, issueWebAuthControl } from './security/web-auth-control-transport';
 import { syntheticWebClientRequest as localRequest } from './security/loopback-ingress-test-fixture';
 import { allowsNetworkIngress } from './security/network-ingress-policy.mjs';
-import type { AmbulatoryCommandMarker } from './ambulatory-destructive-command-contract';
 
 const load = createRequire(import.meta.url);
 const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-wul946-destructive-boundary-'));
@@ -25,7 +22,6 @@ const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db
 openDbServer();
 const detailRoute = load('../app/api/v1/network/ambulatories/[id]/route.ts') as Record<string, unknown>;
 const networkWrite = load('./network-ambulatory-write.ts') as Record<string, unknown>;
-const { createAmbulatoryDestructiveService, AMBULATORY_COMMAND_REFERENCE_HEADER } = load('./security/ambulatory-destructive-service.ts') as typeof import('./security/ambulatory-destructive-service');
 const sql = dbServer.$client;
 const origin = 'http://127.0.0.1:31997';
 
@@ -75,19 +71,6 @@ function snapshot() {
     };
 }
 
-function commandRequest(headers: Record<string, string> = {}) {
-    return localRequest(`${origin}/api/auth/ambulatory-commands`, {
-        method: 'POST',
-        headers: {
-            origin,
-            'sec-fetch-site': 'same-origin',
-            'content-type': 'application/json',
-            'x-mediflow-archive-generation': currentArchiveGeneration(),
-            ...headers,
-        },
-    });
-}
-
 test('WUL-946: a paired device with ambulatory write capability and operator session reaches no legacy delete or clear', async () => {
     const native = seed();
     const renamed = await (detailRoute.PUT as (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>)(
@@ -105,77 +88,16 @@ test('WUL-946: a paired device with ambulatory write capability and operator ses
     assert.equal(allowsNetworkIngress('PUT', '/api/v1/network/ambulatories/other-test'), true);
     assert.equal(allowsNetworkIngress('DELETE', '/api/v1/network/ambulatories/other-test'), false);
     assert.equal(allowsNetworkIngress('POST', '/api/v1/network/ambulatories/clear'), false);
-    assert.deepEqual(snapshot(), before);
-});
-
-test('WUL-946: the same paired device deletes and clears only through the confirmed ADR 0169 command', async () => {
-    const native = seed();
-    const before = snapshot();
-
-    const service = createAmbulatoryDestructiveService();
-    for (const step of [
-        { operation: 'ambulatory.clear-test.v1' as const, ambulatoryId: 'other-test', confirmation: 'SVUOTA' },
-        { operation: 'ambulatory.delete.v1' as const, ambulatoryId: 'other-live', confirmation: 'ELIMINA' },
-    ]) {
-        const initial = commandRequest({
-            ...Object.fromEntries(native.request.headers),
-            'x-mediflow-expected-ambulatory-id': 'scope',
-        });
-        const opened = service.begin(
-            initial,
-            native.session,
-            native.pairedClient,
-            {
-                purpose: 'execute',
-                command: {
-                    operation: step.operation,
-                    originalScopeId: 'scope',
-                    ambulatoryId: step.ambulatoryId,
-                    expectedVersion: 1,
-                },
-            },
-            'scope',
-        );
-        assert.equal(opened.status, 200, JSON.stringify(opened.value));
-        assert.ok(opened.control);
-        const attempt = beginWebAuthControl(
-            'login',
-            Object.freeze({
-                controlId: opened.control.controlId,
-                ifMatch: opened.control.etag,
-                idempotencyKey: randomUUID(),
-            }),
-            commandRequest(),
-        );
-        assert.ok(attempt);
-        const webSession = issueWebAuthControl(attempt, {
-            id: native.session.userId,
-            username: native.session.username,
-            role: native.session.role,
-        });
-        assert.ok(webSession);
-        const headers = {
-            'x-mediflow-archive-generation': initial.headers.get('x-mediflow-archive-generation')!,
-            [AMBULATORY_COMMAND_REFERENCE_HEADER]: String(opened.value.reference),
-            cookie: `mediflow_session=${webSession.sessionId}; mediflow_auth_control=${opened.control.controlId}`,
-        };
-        const preview = service.preview(commandRequest(headers));
-        assert.equal(preview.status, 200, JSON.stringify(preview.value));
-        const marker = preview.value.marker as AmbulatoryCommandMarker;
-        const executed = service.execute(commandRequest(headers), {
-            operation: marker.operation,
-            planDigest: marker.planDigest,
-            confirmation: step.confirmation,
-        });
-        assert.equal(executed.status, 200, JSON.stringify(executed.value));
-        assert.equal(executed.value.outcome, 'terminal');
-        assert.equal((executed.value.receipt as Record<string, unknown>).outcome, 'applied');
+    for (const action of ['prepare', 'execute'] as const) {
+        const path = '/api/ambulatories/commands/' + action;
+        assert.equal(allowsNetworkIngress('POST', path), false);
+        const { POST } = (action === 'prepare' ? load('../app/api/ambulatories/commands/prepare/route.ts')
+            : load('../app/api/ambulatories/commands/execute/route.ts')) as typeof import('../app/api/ambulatories/commands/prepare/route');
+        const response = await POST(localRequest(origin + path, { method: 'POST', headers: {
+            ...Object.fromEntries(native.request.headers), origin, 'sec-fetch-site': 'same-origin',
+            'content-type': 'application/json', 'x-mediflow-archive-generation': currentArchiveGeneration(),
+        }, body: '{}' }));
+        assert.equal(response.status, 403);
     }
-
-    const after = snapshot();
-    assert.equal((after.ambulatories as Array<{ id: string }>).some(row => row.id === 'other-live'), false);
-    assert.equal((after.ambulatories as Array<{ id: string; version: number }>).find(row => row.id === 'other-test')?.version, 2);
-    assert.equal(after.memberships.length, 0);
-    assert.ok((after.patients as Array<{ id: string; deleted_at: number | null }>)[0].deleted_at);
-    assert.ok(after.auditCount > before.auditCount);
+    assert.deepEqual(snapshot(), before);
 });

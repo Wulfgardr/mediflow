@@ -1401,6 +1401,7 @@ for (const [quote, expected] of [
     const { ports, files } = setup([['sintetico/lettera.pdf', text]]);
     const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'diagnosis', values: { description }, quote }] }]);
     const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.ok(group);
     await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
     const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
     const { attachment } = await read();

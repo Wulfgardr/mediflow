@@ -7,14 +7,13 @@ import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { openVersionedSqliteDatabase } from '../sqlite-schema-open';
-import type { AmbulatoryCommandMarker } from '../ambulatory-destructive-command-contract';
 
 const observations: unknown[] = [];
 test.after(() => { if (process.env.MEDIFLOW_AMBULATORY_PROCESS_REPORT) writeFileSync(process.env.MEDIFLOW_AMBULATORY_PROCESS_REPORT, JSON.stringify(observations, null, 2)); });
 const active = new Set<{ child: ReturnType<typeof spawn>; completion: Promise<{code: unknown; signal: unknown}> }>();
 test.afterEach(async () => { await Promise.all([...active].map(async worker => { worker.child.kill('SIGTERM'); await worker.completion; })); });
 
-type Action = 'clear' | 'delete' | 'close' | 'read' | 'assign' | 'child' | 'default';
+type Action = 'clear' | 'delete' | 'assign' | 'child' | 'default';
 function fixture(patient = false, defaultTarget = false) {
     const data = mkdtempSync(join(process.env.MEDIFLOW_DATA_DIR!, 'command-process-')), file = join(data, 'medical.db');
     const db = openVersionedSqliteDatabase(file);
@@ -27,7 +26,7 @@ function fixture(patient = false, defaultTarget = false) {
     }
     db.close(); return { data, file };
 }
-function worker(data: string, input: { action: Action; marker?: AmbulatoryCommandMarker; gate?: string; crash?: string }) {
+function worker(data: string, input: { action: Action; gate?: string; crash?: string }) {
     const child = spawn(process.execPath, ['--experimental-strip-types', '--import', pathToFileURL(resolve('scripts/register-strip-types-loader.mjs')).href,
         resolve('scripts/fixtures/ambulatory-destructive-process.ts'), JSON.stringify(input)], { env: { ...process.env, MEDIFLOW_DATA_DIR: data }, stdio: ['pipe', 'pipe', 'pipe'] });
     let output = '', errors = '', finished = false;
@@ -58,30 +57,27 @@ function state(file: string) {
     } finally { db.close(); }
 }
 
-for (const action of ['assign', 'child', 'default', 'close'] as const) for (const first of ['command', 'other'] as const) {
+for (const action of ['assign', 'child', 'default'] as const) for (const first of ['command', 'other'] as const) {
     test(`two SQLite processes ${action} ${first}-first serialize against the exact prepared command`, { timeout: 30_000 }, async () => {
         const f = fixture(action === 'assign', action === 'default'), gate = join(f.data, 'release-owned-writer');
-        const commandAction: Action = action === 'assign' || action === 'close' ? 'clear' : 'delete';
+        const commandAction: Action = action === 'assign' ? 'clear' : 'delete';
         const command = worker(f.data, { action: commandAction, ...(first === 'command' ? { gate } : {}) });
-        const ready = JSON.parse(await command.line('READY '));
-        const other = worker(f.data, { action, marker: action === 'close' ? ready.marker : undefined, ...(first === 'other' ? { gate } : {}) });
+        await command.line('READY ');
+        const other = worker(f.data, { action, ...(first === 'other' ? { gate } : {}) });
         await other.line('READY ');
         const leading = first === 'command' ? command : other, trailing = first === 'command' ? other : command;
         leading.go(); await leading.line('HELD'); trailing.go(); await trailing.line('ATTEMPT'); writeFileSync(gate, 'release');
         const [a, b] = await Promise.all([command.result(), other.result()]);
         observations.push({ action, first, a, b, state: state(f.file) });
         assert.notEqual(a.pid, b.pid); assert.equal((first === 'command' ? a : b).held, true);
-        const current = state(f.file), receipt = a.result.value.receipt;
-        if (action === 'close') {
-            assert.equal(receipt.outcome, first === 'command' ? 'applied' : 'closed');
-            assert.deepEqual(b.result.value.receipt, receipt); assert.equal(current.ledger.length, 1);
-            assert.equal(current.rows.find(row => row.id === 'target')!.version, first === 'command' ? 2 : 1);
-        } else if (first === 'command') {
-            assert.equal(receipt.outcome, 'applied');
+        const current = state(f.file);
+        assert.equal(current.ledger.length, 0);
+        if (first === 'command') {
+            assert.equal(a.result.status, 200);
             assert.equal(b.result.status, action === 'default' ? 409 : 404);
             assert.equal(current.audit.length, action === 'assign' || action === 'default' ? 2 : 1);
         } else {
-            assert.equal(receipt.outcome, 'rejected');
+            assert.equal(a.result.status, 409);
             assert.equal(b.result.status, action === 'child' ? 201 : 200);
             assert.equal(current.audit.length, action === 'default' ? 2 : 1);
             assert.ok(current.rows.some(row => row.id === 'target'));
@@ -91,25 +87,16 @@ for (const action of ['assign', 'child', 'default', 'close'] as const) for (cons
     });
 }
 
-for (const phase of ['before-begin', 'before-update', 'after-update', 'after-audit', 'after-receipt', 'after-commit']) {
-    test(`real process crash ${phase} recovers only by read/close without re-execution`, { timeout: 30_000 }, async () => {
+for (const phase of ['before-begin', 'before-update', 'after-update', 'after-audit', 'after-commit']) {
+    test(`real process crash ${phase} preserves atomic Web effects`, { timeout: 30_000 }, async () => {
         const f = fixture(true), command = worker(f.data, { action: 'clear', crash: phase });
-        const { marker } = JSON.parse(await command.line('READY ')); command.go();
+        await command.line('READY '); command.go();
         assert.equal((await command.completion).code, 77);
         const committed = phase === 'after-commit', current = state(f.file);
         observations.push({ phase, committed, state: current });
-        assert.equal(current.ledger.length, committed ? 1 : 0);
+        assert.equal(current.ledger.length, 0);
         assert.equal(current.audit.length, committed ? 2 : 0);
         assert.equal(current.rows.find(row => row.id === 'target')!.version, committed ? 2 : 1);
         assert.equal(current.patients[0].deleted_at === null, !committed);
-        const read = worker(f.data, { action: 'read', marker }); await read.line('READY '); read.go();
-        const result = await read.result(); assert.equal(result.result.value.outcome, committed ? 'terminal' : 'unknown');
-        assert.deepEqual(state(f.file), current, 'recovery read must never execute the old command');
-        if (!committed) {
-            const close = worker(f.data, { action: 'close', marker }); await close.line('READY '); close.go();
-            assert.equal((await close.result()).result.value.receipt.outcome, 'closed');
-            const after = state(f.file); assert.equal(after.audit.length, 0); assert.equal(after.ledger.length, 1);
-            assert.equal(after.rows.find(row => row.id === 'target')!.version, 1);
-        }
     });
 }

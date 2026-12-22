@@ -12,7 +12,7 @@
     "lib/security/web-auth-lifecycle-owner-adapter.ts": "19fd8d0e78fb809887454d159ee66c6daf4c9547ddfd7d4a52adacd41ab30eb3",
     "lib/therapy-status-command-http.test.ts": "731c46915c0007b581aeeceb83f721b862e9249f0bfa4f4d9f7280d511735cde",
     "lib/therapy-status-command-http.ts": "7b0a7a7780d5c98973a14f17fba32b722a3cb962cc2787c7e5edcf9789b43423",
-    "lib/therapy-status-command-service.ts": "2e27218f4d0f6f4efbf9466ed783e43852254217a0623186ade3252438c09dd3"
+    "lib/therapy-status-command-service.ts": "fc071d94218a55de55afa1df1f564534e8142f2a72f12b7c9f3283a7b5eaecea"
   },
-  "filesSha256": "3a0489f9c6abc48bb117644ddbd4b316b176bcba8939d1f53f7e75c7afcbe930"
+  "filesSha256": "821e95421c4e64744120c7424217a097ff165578d827d9119d16673e557fe8d3"
 }
