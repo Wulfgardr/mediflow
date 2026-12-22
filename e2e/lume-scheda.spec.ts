@@ -39,6 +39,20 @@ async function createFixture(page: Page): Promise<{ id: string; name: string; ta
   }, marker);
 }
 
+async function addDocumentWithoutText(page: Page, patientId: string): Promise<void> {
+  await page.evaluate(async (patientId) => {
+    const response = await fetch('/api/attachments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: crypto.randomUUID(), patientId, name: 'referto-inventato.txt', type: 'text/plain', size: 15,
+        path: 'uploads/referto-inventato.txt', data: `data:text/plain;base64,${btoa('Testo inventato')}`,
+      }),
+    });
+    if (!response.ok) throw new Error(`Fixture documento: HTTP ${response.status}`);
+  }, patientId);
+}
+
 async function setRegister(page: Page, register: SchedaCase['register']): Promise<void> {
   await page.evaluate((value) => {
     const theme = value === 'grafite' ? 'dark' : 'light';
@@ -252,6 +266,7 @@ for (const schedaCase of CASES) {
     await page.setViewportSize({ width: schedaCase.width, height: schedaCase.height });
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
     const patient = await createFixture(page);
+    await addDocumentWithoutText(page, patient.id);
     await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
     await setRegister(page, schedaCase.register);
     await expect(page.locator('html')).toHaveClass(schedaCase.register === 'grafite' ? /dark/ : /light/);
@@ -333,7 +348,7 @@ for (const schedaCase of CASES) {
     const statusLabels = surface.locator('[data-testid^="review-queue-row-"] [data-disclosure-control] > span > span:nth-child(2):visible');
     expect(await statusLabels.count()).toBeGreaterThan(0);
     for (const status of await statusLabels.all()) {
-      await expect(status).toHaveText(/Bloccato|Da rivedere|Serve testo/);
+      await expect(status).toHaveText('Serve testo');
       await expect(status).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await expect(status).toHaveCSS('border-radius', '0px');
     }
