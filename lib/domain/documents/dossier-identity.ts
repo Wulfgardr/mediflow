@@ -1,3 +1,6 @@
+import { foldPatientName, formatPatientNamePart, taxCodeNamePart } from '../../patient-identity';
+import { ANY_RELATIVE } from './clinical-context-lexicon';
+
 export interface DossierIdentityProposal { field: 'taxCode' | 'firstName' | 'lastName' | 'birthDate'; value: string; excerpt: string }
 
 const LABEL_WORD = String.raw`(?:Nome|Cognome|Data|Codice|Nato|Nata|CF|Sesso|Indirizzo|Residenza)\b`;
@@ -28,7 +31,7 @@ const NAME_WORD = String.raw`(?!${LABEL_WORD})[A-ZÀ-Ý][A-Za-zÀ-ÿ'’]+`;
 const SPOKEN_CALLED = new RegExp(String.raw`\b[Mm]i\s+chiamo\s+(${NAME_WORD})((?:\s+${NAME_WORD}){0,2})`, 'u');
 const SPOKEN_REFERENT_CALLED = new RegExp(String.raw`(?<=\b(?:[Ll]a\s+(?:signora|paziente)|[Ii]l\s+(?:signore|signor|paziente))\s+)si\s+chiama\s+(${NAME_WORD})((?:\s+${NAME_WORD}){0,2})`, 'u');
 const SPOKEN_INTRO = new RegExp(String.raw`^(?:[Ii]o\s+)?[Ss]ono\s+(?!Dottor(?:e|essa)?\b)(${NAME_WORD})\s+(${NAME_WORD})(?=\s*,|$)`, 'u');
-const RELATIVE = /\b(?:moglie|marit[oi]|figli[oae]?|madre|padre|mamma|papà|genitori|fratell[oi]|sorell[ae]|nonn[oai]|zi[oa]|nipot[ei]|cugin[oai]|compagn[oa]|fidanzat[oa]|suocer[oa]|cognat[oa]|genero|nuora|badante|vicin[oa]|amic[oa]|parente)\b/iu;
+const RELATIVE = new RegExp(String.raw`${ANY_RELATIVE.source}|\b(?:fidanzat[oa]|genero|nuora|vicin[oa]|parente)\b`, 'u');
 const FIRST_PERSON = /\b(?:mi\s+chiamo|sono\s+nat[oa]|(?:il\s+)?mio\s+(?:cognome|nome)|io)\b/iu;
 const SPEAKER_TURN = /(?:^|\n|\s)(Medico|Paziente):\s*/gu;
 const SENTENCE_END = /[!?;]+|\.(?=\s|$)/u;
@@ -62,7 +65,7 @@ export function proposeSpokenIdentityFields(text: string, patientTaxCode: string
         const sentences = body.replace(/\s+/gu, ' ').split(SENTENCE_END).map((part) => part.trim()).filter(Boolean);
         let relativeNamed = false;
         for (const [index, sentence] of sentences.entries()) {
-            if (RELATIVE.test(sentence)) { relativeNamed = true; continue; }
+            if (RELATIVE.test(foldPatientName(sentence))) { relativeNamed = true; continue; }
             if (FIRST_PERSON.test(sentence) ? speaker === 'Medico' : relativeNamed) continue;
             const surname = SPOKEN_SURNAME.exec(sentence);
             if (surname?.[1]) offer('lastName', surname[1], surname[0]);
@@ -94,4 +97,74 @@ export function proposeIdentityFields(text: string, patientTaxCode: string | nul
 export function sameIdentityValue(a: string, b: string): boolean {
     const normal = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim().toLocaleUpperCase('it-IT');
     return normal(a) === normal(b);
+}
+
+export interface IdentitySource { document: string | null; text: string }
+export interface IdentityPassage extends IdentitySource { relative: boolean }
+export interface TaxCodeName { firstName: string; lastName: string; passage: IdentityPassage }
+interface NameWord { text: string; start: number; end: number }
+
+const OTHER_PERSON = new RegExp(String.raw`${RELATIVE.source}|\b(?:accompagnat[oaei]|tutore|tutrice)\b`, 'u');
+const SENTENCE_START = /(?<=(?<!\b(?:sig|dott|dr|prof))[.!?]\s|\n)(?=\S)/iu;
+const CODE_SHAPE = /(?<![\p{L}\d])[A-Z]{3}[\s.,-]*[A-Z]{3}[\s.,-]*[\dLMNP-V]{2}[A-EHLMPR-T][\dLMNP-V]{2}/giu;
+const CAPITALISED = /(?<![\p{L}\p{M}\d])\p{Lu}[\p{L}\p{M}'’ʼ\p{Pd}]+(?![\p{L}\p{M}\d])/gu;
+const NOT_A_NAME = /^(?:[^aeiouy]+|(?:cog)?nome|nat[oa]|cf|codice|fiscale|data|nascita|eta|sesso|indirizzo|residen(?:te|za)|via|telefono|paziente|signora?)$/u;
+const SAME_LINE = /^[^\S\n]+$/u;
+const LABELS_ONLY = /^[\s,:]*(?:(?:e\s+)?(?:cog)?nome[\s,:]*)*$/iu;
+
+function identityPassage({ document, text }: IdentitySource, start: number, end: number): IdentityPassage {
+    const before = `${text.slice(Math.max(0, start - 200), start)}X`.split(SENTENCE_START).slice(-2).join('').slice(0, -1);
+    const [after = ''] = text.slice(end, end + 120).split(SENTENCE_START);
+    return { document, text: (before + text.slice(start, end) + after).trim(), relative: OTHER_PERSON.test(foldPatientName(`${before} ${after}`)) };
+}
+
+function nameRuns(text: string, prefix: string) {
+    const readable = text.replace(CODE_SHAPE, code => '0'.repeat(code.length));
+    const runs: Array<{ words: NameWord[]; continues: boolean }> = [];
+    let end = 0;
+    for (const { 0: word, index } of readable.matchAll(CAPITALISED)) {
+        if (word === prefix || NOT_A_NAME.test(foldPatientName(word))) continue;
+        const gap = readable.slice(end, index);
+        const run = runs.at(-1);
+        end = index + word.length;
+        const next = { text: word, start: index, end };
+        if (run && SAME_LINE.test(gap)) run.words.push(next);
+        else runs.push({ words: [next], continues: Boolean(run) && LABELS_ONLY.test(gap) });
+    }
+    return runs;
+}
+
+export function findTaxCodeNames(sources: readonly IdentitySource[], taxCode: string): TaxCodeName[] {
+    const prefix = taxCode.trim().toUpperCase().slice(0, 6);
+    const found = new Map<string, TaxCodeName>();
+    const matches = (words: NameWord[], given: boolean) => [1, 2, 3].some(size => size <= words.length
+        && taxCodeNamePart(words.slice(0, size).map(word => word.text).join(''), given) === (given ? prefix.slice(3) : prefix.slice(0, 3)));
+    for (const source of sources) {
+        const runs = nameRuns(source.text, prefix);
+        const pair = (head: NameWord[], tail: () => NameWord[]) => {
+            for (const given of [false, true]) {
+                if (!matches(head, given)) continue;
+                const rest = tail();
+                if (!matches(rest, !given)) continue;
+                const [lastName, firstName] = (given ? [rest, head] : [head, rest]).map(words => formatPatientNamePart(words.map(word => word.text).join(' ')));
+                const key = foldPatientName(`${firstName}|${lastName}`);
+                const passage = identityPassage(source, head[0]!.start, rest.at(-1)!.end);
+                if (!found.has(key) || (passage.relative && !found.get(key)!.passage.relative)) found.set(key, { firstName: firstName!, lastName: lastName!, passage });
+            }
+        };
+        for (const [index, { words }] of runs.entries()) {
+            for (let start = 0; start < words.length - 1; start++) {
+                for (let size = 1; size <= 4 && start + size < words.length; size++) pair(words.slice(start, start + size), () => words.slice(start + size));
+            }
+            const next = runs[index + 1];
+            if (next?.continues && words.length <= 4) pair(words, () => next.words);
+        }
+    }
+    return [...found.values()];
+}
+
+export function findTaxCodePassage(sources: readonly IdentitySource[], taxCode: string): IdentityPassage | undefined {
+    const code = new RegExp(`(?<![\\p{L}\\d])${[...taxCode.trim()].join('[\\s.,-]*')}(?![\\p{L}\\d])`, 'giu');
+    const passages = sources.flatMap(source => Array.from(source.text.matchAll(code), ({ 0: text, index }) => identityPassage(source, index, index + text.length)));
+    return passages.find(passage => passage.relative) ?? passages[0];
 }

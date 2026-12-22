@@ -62,6 +62,32 @@ export function taxCodeBirthDetails(value: string | null | undefined): { yearSuf
     };
 }
 
+export function taxCodeNamePart(value: string, given: boolean): string {
+    const letters = value.normalize('NFD').toUpperCase().replace(/[^A-Z]/gu, '');
+    const consonants = letters.replace(/[AEIOU]/gu, '');
+    if (given && consonants.length >= 4) return consonants.charAt(0) + consonants.slice(2, 4);
+    return (consonants + letters.replace(/[^AEIOU]/gu, '') + 'XXX').slice(0, 3);
+}
+type PatientName = { firstName: string; lastName: string };
+export function nameMatchesTaxCode({ firstName, lastName }: PatientName, taxCode: string): boolean {
+    return taxCode.trim().toUpperCase().startsWith(taxCodeNamePart(lastName, false) + taxCodeNamePart(firstName, true));
+}
+
+export const PATIENT_NAMESAKE_REVIEW = {
+    code: 'PATIENT_NAMESAKE_REVIEW_REQUIRED',
+    error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.',
+} as const;
+export const foldPatientName = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const covers = (words: string[], other: string[]) =>
+    words.toSorted((a, b) => b.length - a.length).reduce((left, word) => left.replace(word, ''), other.join('')) === '';
+export function isPatientNamesake(identity: PatientName & { taxCode: string }, patient: PatientName): boolean {
+    if (nameMatchesTaxCode(patient, identity.taxCode)) return true;
+    if (!identity.firstName.trim() || !identity.lastName.trim()) return false;
+    const words = ({ firstName, lastName }: PatientName) => foldPatientName(`${firstName} ${lastName}`).match(/\p{L}+/gu) ?? [];
+    const entered = words(identity), stored = words(patient);
+    return stored.length > 0 && (covers(entered, stored) || covers(stored, entered));
+}
+
 export function birthDateMatchesTaxCode(value: string, date: string): boolean {
     const cf = taxCodeBirthDetails(value);
     const birth = new Date(date + 'T00:00:00Z');

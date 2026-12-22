@@ -1,5 +1,5 @@
 import { randomSyntheticTaxCode, syntheticTaxCode } from './patient-identity.test-support.ts';
-import { formatPatientNamePart, patientDisplayName, inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
+import { formatPatientNamePart, isPatientNamesake, nameMatchesTaxCode, patientDisplayName, inferIdentifierType, isValidItalianTaxCode } from './patient-identity';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { patientSchema } from './schemas';
@@ -7,6 +7,29 @@ import { normalizePatientCreateInput } from './patient-write-normalization';
 import { toFhirPatient } from './fhir/patient-adapter';
 
 const person = { firstName: 'Ada', lastName: 'Sintetica' };
+test('omonimi: spazi, apostrofi, accenti, secondi nomi e cognomi e stessa sigla chiedono la scelta del medico', () => {
+    const code = 'BNCLGU78C15H501Y';
+    for (const [entered, stored] of [
+        [['Mario', 'Rossi'], ['Mario Luigi', 'Rossi']], [['Mario Luigi', 'Rossi'], ['Mario', 'Rossi']],
+        [['Nicolò', 'De Luca'], ['NICOLO', 'DELUCA']], [['Nicolò', 'DeLuca'], ['Nicolo’', 'De Luca']],
+        [['Anna', 'Rossi'], ['Anna', 'Rossi Bianchi']], [['Anna', 'Rossi-Bianchi'], ['Anna', 'Rossi']],
+        [['Anna Maria', 'D’Amico'], ['Annamaria', 'Damico']], [['Rossi', 'Mario'], ['Mario', 'Rossi']],
+    ] as const) {
+        assert.equal(isPatientNamesake({ firstName: entered[0], lastName: entered[1], taxCode: code }, { firstName: stored[0], lastName: stored[1] }), true, `${entered} / ${stored}`);
+    }
+    for (const stored of [['Mario', 'Rossini'], ['Lucia', 'Rossi'], ['', '']] as const) {
+        assert.equal(isPatientNamesake({ firstName: 'Mario', lastName: 'Rossi', taxCode: code }, { firstName: stored[0], lastName: stored[1] }), false, stored.join(' '));
+    }
+    assert.equal(isPatientNamesake({ firstName: '', lastName: '', taxCode: 'RSSMRA80A01F205X' }, { firstName: 'Maria', lastName: 'Rossi' }), true);
+    assert.equal(isPatientNamesake({ firstName: '', lastName: 'Rossi', taxCode: code }, { firstName: 'Mario', lastName: 'Rossi' }), false);
+    assert.equal(isPatientNamesake({ firstName: 'a '.repeat(60), lastName: 'aa '.repeat(40), taxCode: code }, { firstName: 'a'.repeat(119), lastName: 'b' }), false);
+});
+test('nome e codice fiscale si confrontano sulle prime sei lettere', () => {
+    assert.equal(nameMatchesTaxCode({ firstName: 'Nicolò', lastName: 'De Luca' }, ' dlcncl80a01f205r '), true);
+    assert.equal(nameMatchesTaxCode({ firstName: 'Anna Maria', lastName: 'D’Amico' }, 'DMCNMR80A41F205P'), true);
+    assert.equal(nameMatchesTaxCode({ firstName: 'Mario Luigi', lastName: 'Rossi' }, 'RSSMRA80A01F205X'), false);
+    assert.equal(nameMatchesTaxCode({ firstName: '', lastName: '' }, 'RSSMRA80A01F205X'), false);
+});
 test('a: registra none con solo anno stimato', () => {
     const input = { ...person, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', birthYear: 1982 };
     assert.equal(patientSchema.safeParse(input).success, true);
