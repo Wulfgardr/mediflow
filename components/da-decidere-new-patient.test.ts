@@ -82,3 +82,9 @@ test('cambiare codice, nome o cognome annulla «È un’altra persona», anche s
     assert.deepEqual(changes, [{ taxCode: 'Altro' }, { firstName: 'Altro' }, { lastName: 'Altro' }, { firstName: 'Xdema', lastName: 'Zcase' }]
         .map(fields => ({ ...declared, ...fields, namesakes: undefined })));
 });
+
+test('la schermata non nega ciò che non sa riconoscere: tace sul codice e non esclude il nome', async () => {
+    const dictated = await draw({ ...unnamed, taxCode: deposited }, [], 'Codice fiscale CF_ESEMPIO_016, signor xdemo zcase.');
+    assert.match(dictated, /nato il 01\/01\/80<\/p><p role="status"[^>]*>Nessun nome trovato che corrisponda al codice\.<\/p>/u);
+    assert.match(await draw({ ...unnamed, taxCode: deposited }, [], `Codice fiscale ${deposited}.`), /nato il 01\/01\/80<\/p><div[^>]*><blockquote[^>]*>Codice fiscale CF_TEST_00000007\.<\/blockquote>/u);
+});

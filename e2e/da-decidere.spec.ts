@@ -447,12 +447,11 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     await expect(patientName).toHaveAttribute('aria-pressed', 'false');
     const matchesCode = section.getByText('Il nome corrisponde al codice: verifica che sia il paziente.', { exact: true });
     await expect(matchesCode).toHaveCount(0);
-    await expect(visit(unnamed).getByRole('status').filter({ hasText: 'Nel dettato e nei documenti non c’è un nome che corrisponde al codice.' })).toBeVisible();
+    await expect(visit(unnamed).getByRole('status').filter({ hasText: 'Nessun nome trovato che corrisponda al codice.' })).toBeVisible();
     await layouts('nomi-letti');
 
     await field('Codice fiscale').fill(otherCode);
     await expect(patientName).toHaveCount(0);
-    await expect(section.getByText('Il codice non è scritto nel dettato né nei documenti.', { exact: true })).toBeVisible();
     await expect(similar.getByRole('listitem').filter({ hasText: 'Zsample Xunit' })).toContainText('Se è la stessa persona, la visita non si collega: è stata depositata con un altro codice fiscale.');
     await field('Codice fiscale').fill(code);
     await patientName.focus();

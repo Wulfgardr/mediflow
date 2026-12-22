@@ -162,7 +162,8 @@ corrispondente. Le prove sul codice stanno in
   frase, e la frase che nomina un familiare o un accompagnatore lo segnala. Il
   nome scritto nel deposito resta nei campi.
 - La ricerca si rifà quando cambia il codice. Se non trova nomi, la schermata
-  lo dice.
+  lo dice. Se non riconosce la frase del codice, per esempio con «ottanta» a
+  parole, non mostra nulla: non può affermare che il codice manchi.
 - Codice, nome e dichiarazioni sugli omonimi stanno in `lib/agent-incoming.ts`,
   legati a visita e revisione. Il medico può aprire una scheda simile e tornare
   senza riscriverli; il blocco e la chiusura della sessione li cancellano,
