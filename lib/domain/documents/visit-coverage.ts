@@ -1,4 +1,4 @@
-import { matchClinicalEntry, type ClinicalEntryIndex } from '../../clinical-entry-matcher';
+import { matchClinicalEntry, type ClinicalCandidate, type ClinicalEntryIndex } from '../../clinical-entry-matcher';
 import { extractVisitMedicationCandidates } from '../../visit-transcript-draft';
 import { hasNegation, hasSuspension } from './clinical-context-lexicon';
 import { parseMedicationItem, segmentDossierSections, SOURCE_DOUBT, splitSectionItems } from './dossier-sections';
@@ -29,49 +29,67 @@ const adjective = new Map([
     ['diabetic', 'diabete'], ['ipertes', 'ipertensione'], ['cardiopatic', 'cardiopatia'],
     ['epilettic', 'epilessia'], ['asmatic', 'asma'], ['ipotiroide', 'ipotiroidismo'],
 ]);
-const condition = /\b(?:(diabetic|ipertes|cardiopatic|epilettic|asmatic|ipotiroide)[oa](?: (?:di )?tipo (1|2|I{1,2}))?|epilessia|cardiopatia ischemica|insufficienza cardiaca|broncopneumopatia cronica ostruttiva|insufficienza renale cronica|fibrillazione atriale|ictus ischemico|infarto miocardico|osteoporosi|dislipidemia|morbo di parkinson|demenza senile|artrosi|gonartrosi|ipertensione arteriosa)\b/giu;
+const condition = /\b(?:(diabetic|ipertes|cardiopatic|epilettic|asmatic|ipotiroide)[oa](?: (?:di )?tipo (1|2|I{1,2}))?|epilessia|fibrillazione atriale|ictus ischemico|infarto miocardico|morbo di parkinson|demenza senile|ipertensione arteriosa)\b/giu;
+const nominal = /\b(?:\p{L}{2,}(?:ite|osi|patia|emia|ismo|oma|paresi|plegia|penia)|insufficienza|sindrome|malattia|stenosi|ulcera|neoplasia|frattura|apnee|gozzo|vescica neurologica)\b/giu;
+const common = /^(?:diagnosi|prognosi|dosi|ipnosi|glicemia|uricemia|limite|visite|seguite|organismo|meccanismo|riferite|eseguite|ferite|perdite|uscite|tramite|numerosi|riposi|roma|diploma|chioma|aroma|dolorosi|nervosi|venosi|riuscite)$/iu;
+const modifier = /^(?:\s+(?:di |del(?:l[aoei])? |degli |dei |dell['’])(?!(?:primo|secondo|terzo|quarto|quinto) stadio)\p{L}+|\s+(?!presente)\p{L}{2,}(?:ic[oaie]|al[ei]|ar[ei]|os[oaie]|iv[oaie]|ent[ei]|ant[ei])|\s+(?:destr[ao]|sinistr[ao]|lieve|grave|moderata|severa|acuta)){1,5}\b/iu;
+const labValue = /^\s*[:=]?\s*(?:[<>]\s*)?\d/iu;
 const stage = /^\s+(?:(?:allo? |di )?stadio\s+)?(?:G[1-5][ab]?|[1-5]|I{1,3}|IV|V)\b|^\s+(?:di )?(?:primo|secondo|terzo|quarto|quinto) stadio\b/iu;
-const allergen = /\b(?:allergi(?:a|e|c[oa])|intolleranz[ae]|intollerante)\s+(?=a)/iu;
+const allergen = /\b(?:(?:reazion[ei]\s+)?allergi(?:[ae]|c[oaie]|che)|intolleranz[ae]|intollerant[ei])\b(?:\s+e\s+intolleranz[ae])?(?:\s+(?:not[ae]|riferit[ae]|farmacologiche|alimentari|documentat[ae]|ai farmaci))?\s*:?\s*/iu;
 const preposition = /^(?:a(?:d|l|llo|lla|i|gli|lle)?\s+|all['’]\s*)/iu;
-const plan = /\b(?:controllo|rivalutare|ricontrollare|follow[- ]?up|ci rivediamo (?:a|tra|fra)|torn[ai] (?:fra|tra)|rivedere (?:fra|tra))\b/iu;
-const exam = /\b(?:visita (?:specialistica|\p{L}+ica|\p{L}+atra)|ecografia|ecodoppler|ecocardiogramma|radiografia|risonanza magnetica|TC|TAC|RMN?|RX|ECG|elettrocardiogramma|emocromo|creatinina|elettroliti|glicemia|emoglobina glicata|HbA1c|TSH|esame urine|profilo lipidico|esami (?:ematici|del sangue|di laboratorio))\b/iu;
-const requests = /\b(?:prescriv\w*|eseguire|richied\w*|programmare|prenotare|consiglio|da fare|si richiede)\b/iu;
+const plan = /\b(?:controllo|rivalutare|ricontrollare|follow[- ]?up|ci (?:rivediamo|sentiamo|vediamo) (?:a|tra|fra)|torn[ai] (?:fra|tra)|rivedere (?:fra|tra))\b/iu;
+const exam = /\b(?:\p{L}+(?:grafia|scopia|metria|gramma)|visita (?:specialistica|\p{L}+ica|\p{L}+atra)|ecografia|ecodoppler|ecocardiogramma|radiografia|risonanza magnetica|TC|TAC|RMN?|RX|ECG|elettrocardiogramma|emocromo|creatinina|elettroliti|glicemia|emoglobina glicata|HbA1c|TSH|esame urine|profilo (?:lipidico|glicemico)|esami (?:ematici|del sangue|di laboratorio))\b/iu;
+const directRequest = /\b(?:impegnativa per|(?:da )?confermare con|per conferma)\b/iu;
+const requests = /\b(?:chiedo|programmo|prescriv\w*|eseguire|richied\w*|programmare|prenotare|consiglio|da fare|si richiede)\b/iu;
 const measures = /^(?:PA|glicemia|SpO2|FC|HbA1c)\s*[:=]?\s*\d/iu;
 const change = /\b(?:sostitui(?:to|sce|re)\s+(.+?)\s+con|passa(?:to)?\s+da\s+(.+?)\s+a)\s+/iu;
 const stop = /\b(?:non (?:prende|assume) più|sospes[oa]|interrott[oa]|smette|sospende|interrompe)(?!\p{L})/iu;
 const newAssertion = /^(?:(?:ora|ma|e|attualmente)\s+)*(?:assume|prosegue|prende|ha|presenta|continua|riferisce|(?:il |la )?(?:paziente|assistit[oa]))\b/iu;
 const relativeReport = /\b(?:riferisce|segnala|dice|racconta) (?:che |di )/iu;
-const reaction = /^(?:rash|orticaria|gonfiore|edema|reazione|anafilassi|eritema|prurito|pomfi|con |ha avuto|comparsa|riferisce )/iu;
+const reaction = /^(?:bruciore|rinite|rash|orticaria|gonfiore|edema|reazione|anafilassi|eritema|prurito|pomfi|con |ha avuto|comparsa|riferisce )/iu;
 const excludedText = /\b(?:opuscolo|materiale informativo|brochure|educazione sanitaria|familiari|terzi|vicin[oa]|amic[oa])\b|familiarità/iu;
 const doubts = /\b(?:se|consigli\w*|occasionale|al bisogno|in ps|pronto soccorso|somministrat\w*|forse|esiti di)\b/iu;
 const clause = /(?:[^.,]|[.,](?=\d))+?(?=\s+(?:ma|e|però)\s+(?=(?:ora )?(?:assume|prosegue|prende|ha|presenta|continua|(?:il |la )?paziente)\b)|[.,](?!\d)|$)/giu;
-const headingPattern = /^(?:[SOAP]|problemi|allergie|farmaci|controlli|diagnosi|esami|terapia)\s*:\s*/iu;
+const diagnosisHeadings = new Set(['a','problemi','diagnosi']);
+const leading = (text: string, pattern: RegExp) => pattern.exec(text)?.[0] ?? '';
+const headingPattern = /^(?:[SOAP]|problemi|farmaci|controlli|diagnosi|esami|terapia)\s*:\s*/iu;
 
 function* fragments(text: string) {
     const sections = segmentDossierSections(text, true);
     let heading = '';
     for (const line of splitSectionItems(text, 0, text.length)) {
         let excluded = false;
+        let allergyList = false;
+        let family = false;
         for (const part of line.text.matchAll(clause)) {
             const quote = part[0].trim();
             const start = line.start + part.index + part[0].indexOf(quote);
-            const prefix = headingPattern.exec(quote)?.[0] ?? '';
-            const body = quote.slice(prefix.length).trim();
+            const prefix = leading(quote, headingPattern);
             const section = sections.find(s => s.labelStart <= start && start < s.end);
-            if (prefix || /\.\s*$/u.test(line.text.slice(0, part.index))) {
+            const sentence = /\.\s*$/u.test(line.text.slice(0, part.index));
+            if (prefix || sentence) {
                 heading = prefix.replace(/\s*:\s*$/u, '').toLowerCase();
-                excluded = false;
+                allergyList = excluded = family = false;
+            }
+            let body = quote.slice(prefix.length).trim();
+            const marker = allergen.exec(body);
+            if (marker) {
+                body = body.slice(marker.index + marker[0].length);
+                allergyList = true;
+                if (!body || marker[0].includes(':')) heading = 'allergie';
             }
             if (newAssertion.test(body)) excluded = false;
-            const relative = ANY_RELATIVE.test(body.toLowerCase()) || /\bcaregiver\b/iu.test(body);
-            const report = relative && relativeReport.test(body);
+            if (PATIENT_MARKER.test(body.toLowerCase())) family = false;
+            const relative = ANY_RELATIVE.test(quote.toLowerCase()) || /\bcaregiver\b/iu.test(quote);
+            const report = relative && relativeReport.test(quote);
             const ambiguous = report && /\b(?:di |che (?:lui|lei) )/iu.test(body);
-            if (excludedText.test(body) || (relative && !report) || (hasNegation(body) && !stop.test(body))) excluded = true;
-            if (excluded || !body || /^(?:nessun[oa]?|ignot[oe])$/iu.test(body)) continue;
+            if (relative && !report) family = true;
+            if (excludedText.test(quote) || (hasNegation(quote) && !stop.test(quote))) excluded = true;
+            if (excluded || family || !body || /^(?:nessun[oa]?|ignot[oe])$/iu.test(body)) continue;
             if (section?.kind === 'anamnesis_family' && !PATIENT_MARKER.test(body.toLowerCase())) continue;
             const reporter = report ? 'caregiver' : /paziente riferisce/iu.test(body) ? 'patient' : undefined;
-            const doubt = ambiguous || SOURCE_DOUBT.test(body) || doubts.test(body) || /consigliat/iu.test(section?.label ?? '');
-            yield { body, heading, section, doubt, reporter, ambiguous, quote, start, end: start + quote.length } as const;
+            const doubt = [ambiguous, SOURCE_DOUBT.test(quote), doubts.test(quote), /consigliat/iu.test(section?.label ?? '')].some(Boolean);
+            yield { body, heading: allergyList ? 'allergie' : heading, section, doubt, reporter, ambiguous, quote, start, end: start + quote.length } as const;
         }
     }
 }
@@ -79,32 +97,50 @@ function* fragments(text: string) {
 type Fragment = ReturnType<typeof fragments> extends Generator<infer F> ? F : never;
 type Add = (kind: Kind, label: string, uncertain?: boolean, dosage?: string, suspended?: boolean, code?: string) => void;
 
-function diagnoses(body: string, heading: string, matches: ReturnType<typeof matchClinicalEntry>['candidates'], add: Add) {
+function diagnoses(body: string, heading: string, matches: ClinicalCandidate[], add: Add) {
     const covered = new Set<number>();
+    for (const hit of body.matchAll(nominal)) {
+        covered.add(hit.index);
+        const tail = body.slice(hit.index + hit[0].length);
+        if (common.test(hit[0]) || labValue.test(tail)) continue;
+        const extra = leading(tail, modifier);
+        const suffix = leading(tail.slice(extra.length), stage);
+        add('diagnosis', hit[0] + extra + suffix, true);
+    }
     for (const hit of body.matchAll(condition)) {
         const name = adjective.get(hit[1]?.toLowerCase() ?? '');
         const type = hit[2] ? ' tipo ' + hit[2] : '';
-        const suffix = stage.exec(body.slice(hit.index + hit[0].length))?.[0] ?? '';
-        add('diagnosis', (name ?? hit[0]) + type + suffix, !name && !['a','problemi','diagnosi'].includes(heading));
+        const suffix = leading(body.slice(hit.index + hit[0].length), stage);
+        add('diagnosis', (name ?? hit[0]) + type + suffix, !name && !diagnosisHeadings.has(heading));
         covered.add(hit.index);
     }
     for (const { category, span, code } of matches) {
         const label = body.slice(span.start, span.end);
         if (category === 'exemption') add('exemption', label, false, '', false, code);
         if (category !== 'diagnosis' || covered.has(span.start)) continue;
-        const suffix = stage.exec(body.slice(span.end))?.[0] ?? '';
-        const explicit = /\b(?:affett[oa] da|soffre di|diagnosi di|presenta)\b/iu.test(body) || ['a','problemi','diagnosi'].includes(heading);
+        const suffix = leading(body.slice(span.end), stage);
+        const explicit = /\b(?:affett[oa] da|soffre di|diagnosi di|presenta)\b/iu.test(body) || diagnosisHeadings.has(heading);
         add('diagnosis', label + suffix, !explicit || groundDiagnosisInText(body, { description: label }).class !== 'explicit', '', false, suffix ? '' : code);
     }
 }
 
-function medications({ body, heading, section }: Fragment, matches: ReturnType<typeof matchClinicalEntry>['candidates'], add: Add) {
+function drugSpans(body: string, matches: ClinicalCandidate[]) {
+    const supplement = /\b(?:vitamin[ae](?: [a-z]\d*)?|integrator[ei](?: di \p{L}+)?|magnesio|ferro|acido folico|omega[- ]?3)\b(?=\s+\d)/giu;
+    const spans = matches.filter(m => m.category === 'drug').flatMap(m => m.mentions.map(item => item.span));
+    const unique = new Map(spans.map(s => [s.start, s]));
+    for (const hit of body.matchAll(supplement)) unique.set(hit.index, { start: hit.index, end: hit.index + hit[0].length });
+    return [...unique.values()].sort((a, b) => a.start - b.start);
+}
+
+function medications({ body, heading, section }: Fragment, matches: ClinicalCandidate[], add: Add) {
     const swap = change.exec(body);
     const stopped = stop.test(body) || hasSuspension(body) || /sospes/iu.test(section?.label ?? '');
     const taking = extractVisitMedicationCandidates(body)[0];
     const list = section?.kind === 'medication' || heading === 'farmaci';
-    const spans = matches.filter(m => m.category === 'drug').flatMap(m => m.mentions.map(item => item.span));
-    const drugs = [...new Map(spans.map(s => [s.start, s])).values()].sort((a, b) => a.start - b.start);
+    const context = /\b(?:terapia (?:abituale |domiciliare )?con|in cura con|assum[eo]|prend[eo]|usa|prosegue|inizia)\b/iu;
+    const conditional = /^[\p{L}-]+ se .+/iu.test(body);
+    const form = /\b(?:compress[ae]|capsul[ae]|sciroppo|gocce|bustin[ae]|fial[ae]|pomata|cerotto)\b/iu.test(body);
+    const drugs = drugSpans(body, matches);
     if (swap && drugs.length < 2) {
         for (const [i, part] of [swap[1] ?? swap[2] ?? '', body.slice(swap.index + swap[0].length)].entries()) {
             const { drugName, dosage } = parseMedicationItem(part);
@@ -116,33 +152,48 @@ function medications({ body, heading, section }: Fragment, matches: ReturnType<t
         const { drugName, dosage } = parseMedicationItem(body);
         const unknown = drugName.replace(/^.*?\b(?:non prende più|non assume più|assume|prende|sospende|prosegue|smette)\s+/iu, '').replace(/\s+(?:sospes[oa]|se\s+.*)$/iu, '');
         if (/^somministrazione in (?:ps|pronto soccorso)$/iu.test(body)) add('therapy', '', true);
-        else if (taking || stopped || list || /^\p{L}+ se (?:febbre|dolore)/iu.test(body)) add('therapy', stopped ? unknown : taking?.drugQuery ?? unknown, true, dosage, stopped);
+        else if ([taking, stopped, list, conditional, context.test(body) && dosage].some(Boolean)) {
+            const label = unknown.replace(/^.*\b(?:terapia (?:abituale |domiciliare )?con|in cura con)\s+/iu, '');
+            if (!/^(?:il|lo|la|le|gli|un|una)\s/iu.test(label)) add('therapy', label, true, dosage, stopped);
+        }
         return;
     }
+    const evidence = [taking, swap, stopped, list, conditional, form, context.test(body)].some(Boolean);
+    const ambiguousDose = drugs.length > 1 && /\b(?:entrambi|ciascuno|in totale)\b/iu.test(body);
     for (const [i, span] of drugs.entries()) {
         const next = drugs[i + 1];
         const segment = body.slice(span.start, next?.start).replace(/\s+(?:e|ed|con|a|più)\s*$/iu, '');
         const label = body.slice(span.start, span.end);
-        const ambiguousDose = drugs.length > 1 && /\b(?:entrambi|ciascuno|in totale)\b/iu.test(body);
-        const dosage = ambiguousDose ? '' : parseMedicationItem(segment).dosage || /\d+(?:[.,]\d+)?\s*unità/iu.exec(segment)?.[0] || '';
+        const dosage = ambiguousDose ? '' : parseMedicationItem(segment).dosage || leading(segment, /\d+(?:[.,]\d+)?\s*unità/iu);
         const suspended = swap ? span.start < swap.index + swap[0].length : stopped;
-        add('therapy', label, ambiguousDose || !(taking || dosage || suspended || swap || list), dosage, suspended);
+        if (dosage || evidence) add('therapy', label, ambiguousDose || conditional, dosage, suspended);
     }
 }
 
 function extract(fragment: Fragment, index: ClinicalEntryIndex, add: Add) {
     const { body, heading } = fragment;
-    const allergy = allergen.exec(body);
-    if (allergy || heading === 'allergie') {
-        if (!allergy && reaction.test(body)) return;
-        const substances = body.slice(allergy ? allergy.index + allergy[0].length : 0);
-        for (const substance of substances.split(/\s+(?:e|ed|oppure)\s+/iu)) add('allergy', substance.replace(preposition, '').trim());
+    if (heading === 'allergie') {
+        if (reaction.test(body)) return;
+        for (const item of body.split(/\s+(?:e|ed|oppure)\s+/iu)) {
+            const substance = parseMedicationItem(item.replace(preposition, '')).drugName;
+            if (substance) add('allergy', substance, /\b(?:assume|prende|forse)\b/iu.test(item));
+        }
         return;
     }
     if (measures.test(body)) return add('observation', body);
     if (/^(?:vive sol[oa]|assistenza domiciliare|caregiver:)/iu.test(body)) return add('context', body);
-    if (heading === 'esami' || (exam.test(body) && (heading === 'p' || requests.test(body)))) {
-        for (const item of body.split(/\s+(?:e|ed)\s+/iu)) add('service', item.replace(requests, '').trim());
+    const direct = directRequest.exec(body);
+    const request = direct ?? requests.exec(body);
+    const planned = [request, heading === 'p', SOURCE_DOUBT.test(body)].some(Boolean);
+    if (direct || heading === 'esami' || (planned && exam.test(body))) {
+        const start = request?.index ?? exam.exec(body)?.index ?? 0;
+        const prefix = body.slice(0, start).trim();
+        if (prefix) diagnoses(prefix, heading, matchClinicalEntry(prefix, index).candidates, add);
+        const services = body.slice(start + (request?.[0].length ?? 0));
+        for (const item of services.split(/\s+(?:e|ed)\s+/iu)) {
+            const label = item.trim().replace(/^(?:un|una|il|la)\s+/iu, '');
+            if (label) add('service', label);
+        }
         return;
     }
     if (plan.test(body) || heading === 'controlli') return add('checkup', body);
