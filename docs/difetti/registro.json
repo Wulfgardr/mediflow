@@ -257,7 +257,7 @@
         "lib/settings-navigation.property.test.ts#property: quick-jump finds the WHO catalogue across acronyms, case and spacing",
         "lib/settings-navigation.property.test.ts#property: every previous label or keyword finds its page across case and spacing",
         "lib/settings-navigation.property.test.ts#property: the product name Intelligence Fabric still leads to its page",
-        "lib/settings-navigation.property.test.ts#property: the overview then exactly seven first-view sections lead the default results"
+        "lib/settings-navigation.property.test.ts#property: the overview then exactly nine first-view sections lead the default results"
       ],
       "modelli": []
     }
@@ -568,7 +568,7 @@
       "sha": "804a789e7cc6dd6a4a909bd048344276cd287bd8",
       "classe": "K14",
       "stato": "provato",
-      "proprieta": "lib/settings-navigation.property.test.ts#property: the overview then exactly seven first-view sections lead the default results",
+      "proprieta": "lib/settings-navigation.property.test.ts#property: the overview then exactly nine first-view sections lead the default results",
       "seme": 2026112993
     },
     {
