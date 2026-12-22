@@ -3306,9 +3306,6 @@
     "exact-optional-property-types": 2,
     "no-unchecked-indexed-access": 8
   },
-  "lib/domain/documents/document-decision-benchmark.ts": {
-    "type-assertion": 1
-  },
   "lib/domain/documents/document-decision.test.ts": {
     "no-unchecked-indexed-access": 3
   },
