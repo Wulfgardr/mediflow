@@ -168,6 +168,11 @@ corrispondente. Le prove sul codice stanno in
   legati a visita e revisione. Il medico può aprire una scheda simile e tornare
   senza riscriverli; il blocco e la chiusura della sessione li cancellano,
   anche quando la rilettura periodica della coda non è attiva.
+- Un 401 o un 403 alla rilettura della coda, del profilo o dell’ambulatorio
+  attivo significa sessione finita: la chiusura è immediata e riguarda solo la
+  sessione che aveva avviato la lettura. Un 403 su una scrittura può dipendere
+  anche dalla cassetta o dal trasporto: il browser rilegge l’elenco e chiude solo
+  se anche quello è negato.
 - Un nome simile (`isPatientNamesake` in `lib/patient-identity.ts`) o la stessa
   sigla ferma la creazione finché il medico non dichiara che è un’altra persona.
   A parità di cognome basta che un nome sia contenuto nell’altro: Xone e

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { mock } from 'node:test';
+import test, { mock, type TestContext } from 'node:test';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { agentBase64, type AgentItemKind } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
 import { db, type Patient } from './db';
+import { MEDIFLOW_API_AUTH_UNAVAILABLE_EVENT } from './api-table-response';
 import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
 import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
@@ -32,7 +33,7 @@ const { createWebAttachmentInTransaction } = await import('./attachment-web-crea
 const { writeAuditEventInTransaction } = await import('./security/audit.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
 const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, applyReviewedAgentVisitAndCreatePatient, attemptNativeConfirmation, stageNewAgentVisitItem,
-    keepNewPatientIdentity, startAgentIncoming } = await import('./agent-incoming.ts');
+    keepNewPatientIdentity, startAgentIncoming, readIncomingAgentPdf, decideAgentVisitItem, discardIncomingAgentVisit } = await import('./agent-incoming.ts');
 const { findTaxCodeNames } = await import('./domain/documents/dossier-identity.ts');
 const { readWorkspacePatientDirectory } = await import('./workspace-patient-directory.ts');
 const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication } = await import('./agent-visit-review.ts');
@@ -817,6 +818,100 @@ test('il blocco della sessione svuota coda, nomi e dichiarazioni anche se la let
         input === inbox ? Promise.resolve(new Response(null, { status: 403 })) : realFetch(input, init));
     await refreshAgentIncoming();
     assert.deepEqual([agentIncomingSnapshot().visits, agentIncomingSnapshot().identities], [[], {}]);
+});
+
+type Refusal = (path: string, body: string) => Response | Promise<Response> | null;
+async function openSessionWithVisit(t: TestContext) {
+    const visit = await depositCassette('local', false, [{ kind: 'pdf', value: { name: 'referto.pdf' }, pdf: syntheticPdf('Referto ' + randomUUID()) }]);
+    const events = new EventTarget(), denials: unknown[] = [], realFetch = globalThis.fetch;
+    let refuse: Refusal = () => null;
+    events.addEventListener(MEDIFLOW_API_AUTH_UNAVAILABLE_EVENT, event => {
+        assert.ok(event instanceof CustomEvent);
+        const current = event.detail.sessionSignal === db.getSessionReadSignal();
+        denials.push({ status: event.detail.status, current });
+        if (current) db.setKey(null);
+    });
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: events });
+    t.after(() => { Reflect.deleteProperty(globalThis, 'window'); db.setKey(masterKey); });
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => await refuse(String(input), String(init?.body)) ?? realFetch(input, init));
+    await refreshAgentIncoming(db.getSessionReadSignal(), readPdf);
+    const review = shownVisit(visit.visitId);
+    assert.ok(review);
+    keepNewPatientIdentity(visit.visitId + ':1', { taxCode: cf, firstName: 'Xdemo', lastName: 'Zcase', namesakes: ['simile:1'] });
+    return { visit, review, denials, sessionSignal: db.getSessionReadSignal(), refuse: (next: Refusal) => { refuse = next; } };
+}
+const denied = (status: number) => new Response(null, { status });
+const inQueue = (path: string) => path.startsWith(inbox);
+
+for (const { name, status, refused } of [
+    { name: 'elenco', status: 403, refused: (path: string) => path === inbox },
+    { name: 'visita', status: 403, refused: (path: string) => path.startsWith(inbox + '?visit=') },
+    { name: 'profilo', status: 401, refused: (path: string) => path === '/api/auth/profile' },
+    { name: 'ambulatorio', status: 401, refused: (path: string) => path === '/api/context' },
+]) {
+    test(`la sessione negata alla rilettura chiude subito la coda: ${name}`, async t => {
+        const { denials, sessionSignal, refuse } = await openSessionWithVisit(t);
+        refuse(path => refused(path) ? denied(status) : null);
+        await refreshAgentIncoming(sessionSignal, readPdf);
+        assert.deepEqual(denials, [{ status, current: true }]);
+        const { visits, identities, error } = agentIncomingSnapshot();
+        assert.deepEqual({ visits, identities, error }, { visits: [], identities: {}, error: null });
+    });
+
+    test(`un diniego arrivato dopo un nuovo accesso non chiude la sessione nuova: ${name}`, async t => {
+        const { denials, sessionSignal, refuse } = await openSessionWithVisit(t);
+        const asked = Promise.withResolvers<void>(), late = Promise.withResolvers<Response>();
+        refuse(path => { if (!refused(path)) return null; asked.resolve(); return late.promise; });
+        const reading = refreshAgentIncoming(sessionSignal, readPdf);
+        await asked.promise;
+        db.setKey(null);
+        db.setKey(masterKey);
+        late.resolve(denied(status));
+        await reading;
+        assert.deepEqual(denials, []);
+        assert.equal(db.getSessionReadSignal().aborted, false);
+    });
+}
+
+test('il PDF negato per sessione finita chiude la coda', async t => {
+    const { visit, review, denials, refuse } = await openSessionWithVisit(t);
+    refuse(path => inQueue(path) ? denied(403) : null);
+    const [itemId = ''] = visit.ids;
+    await assert.rejects(readIncomingAgentPdf(visit.visitId, review.visit.cassette.revision, itemId));
+    assert.deepEqual(denials, [{ status: 403, current: true }]);
+});
+
+test('una scrittura rifiutata chiude la coda solo se la sessione è davvero finita', async t => {
+    const { decideAgentVisitItem: write } = await import('./agent-visit-application');
+    const { visit, denials, sessionSignal, refuse } = await openSessionWithVisit(t);
+    const posted: unknown[] = [];
+    visit.setEgress(1);
+    await refreshAgentIncoming(sessionSignal, readPdf);
+    const [itemId = ''] = visit.ids, review = shownVisit(visit.visitId);
+    assert.ok(review);
+    const refuseWrite = (path: string, body: string) => {
+        if (path !== inbox + '/items') return null;
+        assert.throws(() => write(new Request('http://127.0.0.1' + path, { method: 'POST' }), fixture.session, JSON.parse(body)),
+            (error: unknown) => error instanceof AgentApplicationDenied && Boolean(posted.push(error.status)));
+        return denied(403);
+    };
+    refuse(refuseWrite);
+    assert.equal(await decideAgentVisitItem(review, itemId, 'discard'), false);
+    assert.deepEqual([posted, denials], [[403], []]);
+    assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(visit.visitId), { itemId, message: 'La voce non è stata decisa. Rileggi la visita.' });
+    assert.ok(shownVisit(visit.visitId));
+    refuse((path, body) => refuseWrite(path, body) ?? (inQueue(path) ? denied(403) : null));
+    assert.equal(await decideAgentVisitItem(review, itemId, 'discard'), false);
+    assert.deepEqual([posted, denials], [[403, 403], [{ status: 403, current: true }]]);
+    assert.deepEqual([agentIncomingSnapshot().visits, agentIncomingSnapshot().busy], [[], false]);
+});
+
+test('scartare la visita con la sessione finita chiude la coda', async t => {
+    const { review, denials, refuse } = await openSessionWithVisit(t);
+    refuse(path => inQueue(path) ? denied(403) : null);
+    await discardIncomingAgentVisit(review.visit.cassette);
+    assert.deepEqual(denials, [{ status: 403, current: true }]);
+    assert.deepEqual(agentIncomingSnapshot().visits, []);
 });
 
 test('first visit recipient follows the reviewed chart across selection and archive changes', async t => {
