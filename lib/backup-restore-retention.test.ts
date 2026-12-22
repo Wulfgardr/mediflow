@@ -263,7 +263,9 @@ async function cassetteFixture(partial = false) {
             if (partial) f.store.add(f.principal, f.visitId, 2, { ...f.item, id: randomUUID() });
             f.store.close(f.principal, f.visitId, partial ? 3 : 2);
         });
-        return { ...f.rows()[0], archiveGeneration: readSqliteArchiveGeneration(sqlite) };
+        const [row] = f.rows();
+        assert.ok(row);
+        return { ...row, archiveGeneration: readSqliteArchiveGeneration(sqlite) };
     } finally { f.database.close(); }
 }
 
