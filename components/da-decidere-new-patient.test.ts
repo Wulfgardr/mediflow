@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { createElement } from 'react';
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ListedPatient } from '@/lib/agent-incoming';
 import type { AgentPatientIdentity } from '@/lib/agent-visit-review';
@@ -15,10 +15,13 @@ const deposited = 'CF_TEST_00000007', corrected = 'CF_TEST_00000011';
 const xdemo = { firstName: 'Xdemo', lastName: 'Zcase' }, unnamed = { firstName: '', lastName: '' };
 const otherCode = 'la visita non si collega: è stata depositata con un altro codice fiscale.';
 const chart = (id: string, fields: Partial<ListedPatient> = {}): ListedPatient => ({ id, ...xdemo, taxCode: '', version: 1, ...fields });
-const draw = async (identity: AgentPatientIdentity, patients: ListedPatient[] = [], text = '', physicianTaxCode?: string) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).NewPatient, {
-    id: 'visita', patients, identity, disabled: false, onChange: () => {}, documentLabel: name => name,
+const form = (identity: AgentPatientIdentity, patients: ListedPatient[] = [], text = '', physicianTaxCode?: string, onChange = (_identity: AgentPatientIdentity) => {}) => ({
+    id: 'visita', patients, identity, disabled: false, onChange, documentLabel: (name: string) => name,
     review: { proposed: { ...unnamed, taxCode: deposited }, ambulatoryId: 'sede', birthDate: null, physicianTaxCode, pdfIdentities: [], sources: [{ document: null, text }] },
-}));
+});
+const draw = async (...shown: Parameters<typeof form>) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).NewPatient, form(...shown)));
+type Control = { children?: ReactNode; maxLength?: number; onChange?(event: { target: { value: string } }): void; onName?(name: typeof unnamed): void };
+const controls = (node: ReactNode): ReactElement<Control>[] => Children.toArray(node).flatMap(child => isValidElement<Control>(child) ? [child, ...controls(child.props.children)] : []);
 
 test('invita a scrivere il codice in una scheda solo quando la visita poi si collega', async () => {
     const same = { ...xdemo, taxCode: deposited };
@@ -65,4 +68,17 @@ test('«È un’altra persona» vale per la scheda vista: se cambia, il medico l
     assert.match(await draw(declared, [seen]), /type="checkbox"[^>]*checked=""/u);
     assert.equal(namesakeBlock([changed], declared), 'Controlla le schede con un nome simile.');
     assert.doesNotMatch(await draw(declared, [changed]), /checked=""/u);
+});
+
+test('cambiare codice, nome o cognome annulla «È un’altra persona», anche scegliendo un nome letto', async () => {
+    const { NewPatient } = await import('@/app/da-decidere/new-patient');
+    const declared = { ...xdemo, taxCode: deposited, namesakes: ['simile:1'] };
+    const changes: AgentPatientIdentity[] = [];
+    const shown = controls(NewPatient(form(declared, [chart('simile')], '', undefined, identity => { changes.push(identity); })));
+    for (const { props } of shown) {
+        if (props.maxLength) props.onChange?.({ target: { value: 'Altro' } });
+        props.onName?.({ firstName: 'Xdema', lastName: 'Zcase' });
+    }
+    assert.deepEqual(changes, [{ taxCode: 'Altro' }, { firstName: 'Altro' }, { lastName: 'Altro' }, { firstName: 'Xdema', lastName: 'Zcase' }]
+        .map(fields => ({ ...declared, ...fields, namesakes: undefined })));
 });

@@ -67,7 +67,8 @@ test('le sei lettere del codice dettato con i numeri a parole, compitate o spezz
     for (const text of ['Codice fiscale CF_ESEMPIO_037.', 'CF_ESEMPIO_043.', 'CF_ESEMPIO_045.',
         'QEE QAA ottanta cinque A zero uno.', 'QEE QAA ottantacinque D quarantuno.', 'QEE, QAA, ottanta, A, zero uno.', 'QEE QAA otto zero A zero uno.', 'QEE QAA ottanta A come Ancona zero uno.',
         'QEE QAA ottanta acca zero uno.', 'QEE QAA 80 A come Ancona 01 X 000.', 'QEE QAA. Ottanta A zero uno.', 'QEE QAA ottanta. A zero uno.', 'Codice fiscale QEE\nXAU ottanta A zero uno.',
-        'Il codice fiscale è QEE QAA. Poi ottanta A zero uno.', 'Il codice comincia per QEE QAA.', 'Codice fiscale CF_ESEMPIO_035.', 'Z-E-U X-A-U ottanta A zero uno.', 'Z E U X A U ottanta A zero uno.']) {
+        'Il codice fiscale è QEE QAA. Poi ottanta A zero uno.', 'Il codice comincia per QEE QAA.', 'Codice fiscale CF_ESEMPIO_035.', 'Z-E-U X-A-U ottanta A zero uno.', 'Z E U X A U ottanta A zero uno.',
+        'QEE QAA diciassette A zero uno.', 'QEE QAA ottanta A diciotto.', 'QEE QAA ottanta A diciannove.']) {
         assert.deepEqual(names(text, qaa), [], text);
     }
     assert.deepEqual(names('Paziente Qaa, codice QEE QAA ottanta A zero uno.', qaa), []);
