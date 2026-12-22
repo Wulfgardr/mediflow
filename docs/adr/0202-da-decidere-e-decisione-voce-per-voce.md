@@ -152,8 +152,11 @@ corrispondente. Le prove sul codice stanno in
   con le prime sei lettere del codice fiscale scritto nel campo
   (`findTaxCodeNames` in `lib/domain/documents/dossier-identity.ts`). Il codice
   conferma un nome letto, non lo produce: il codice scritto nel testo, anche a
-  gruppi o con le cifre a parole, è escluso dalla ricerca. I PDF generati dal
-  deposito a partire dalla nota e dalla trascrizione non contano come fonte.
+  gruppi, compitato o con le cifre a parole, è escluso dalla ricerca. Le sei
+  lettere contano come codice quando la parola «codice» (o «CF») le precede di
+  poco nella stessa frase, oppure quando le seguono anno, mese e giorno: un nome
+  uguale altrove nel testo resta trovabile. I PDF generati dal deposito a
+  partire dalla nota e dalla trascrizione non contano come fonte.
 - Nessun nome letto riempie i campi da solo: ognuno è un pulsante con la sua
   frase, e la frase che nomina un familiare o un accompagnatore lo segnala. Il
   nome scritto nel deposito resta nei campi.
@@ -161,11 +164,17 @@ corrispondente. Le prove sul codice stanno in
   lo dice.
 - Codice, nome e dichiarazioni sugli omonimi stanno in `lib/agent-incoming.ts`,
   legati a visita e revisione. Il medico può aprire una scheda simile e tornare
-  senza riscriverli; alla chiusura della sessione si perdono.
+  senza riscriverli; il blocco e la chiusura della sessione li cancellano,
+  anche quando la rilettura periodica della coda non è attiva.
 - Un nome simile (`isPatientNamesake` in `lib/patient-identity.ts`) o la stessa
   sigla ferma la creazione finché il medico non dichiara che è un’altra persona.
-  Il server ripete il confronto nella transazione che crea la scheda e risponde
-  409 con le schede non ancora dichiarate; il browser le mostra.
+  A parità di cognome basta che un nome sia contenuto nell’altro: Anna e
+  Annamaria chiedono la scelta del medico, Mario e Maria no.
+- La dichiarazione vale per la scheda nella versione mostrata (`seenChart`):
+  se la scheda cambia dopo, il medico la rivede e dichiara di nuovo.
+- Il server ripete il confronto nella transazione che crea la scheda e risponde
+  409 con le schede non ancora dichiarate. Il browser le mostra e rilegge
+  l’elenco dei pazienti senza riusare una lettura avviata prima del rifiuto.
 - Browser e server guardano le stesse schede: quelle assegnate all’ambulatorio
   in `patients_to_ambulatories`, archiviate comprese, eliminate escluse. Un nome
   simile in un altro ambulatorio non viene chiesto né mostrato.
@@ -179,6 +188,8 @@ corrispondente. Le prove sul codice stanno in
   ha quello giusto. La schermata lo dice; l’abbinamento manca ancora.
 - I nomi dettati senza maiuscole, con particelle minuscole («de Luca») o con
   un’iniziale puntata non si trovano: il medico li scrive.
+- Un nome uguale alle sei lettere del codice non si trova se compare solo subito
+  dopo la parola «codice»: il medico lo scrive.
 
 - I due controlli del punto 6 stanno nel browser che prepara la scrittura, come
   la verifica dell'identità: il server riceve valori cifrati. Le prove sono in

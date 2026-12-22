@@ -56,6 +56,13 @@ async function openDaDecidere(page: Page, url: string) {
     await expect(page).toHaveURL(/\/da-decidere$/u);
 }
 
+async function lockAndFillPassphrase(page: Page) {
+    const locked = page.waitForResponse(response => response.url().endsWith('/api/auth/lock'));
+    await page.getByRole('button', { name: 'Blocca', exact: true }).first().click();
+    expect((await locked).ok()).toBe(true);
+    await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+}
+
 test('the physician decides a kit visit one proposal at a time, and the visit is never reported as applied in full', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(150000);
     const shot = async (name: string) => {
@@ -236,10 +243,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
     if (access.status !== 'registered') throw new Error('Synthetic agent registration unavailable');
 
     const lockAndUnlock = async () => {
-        const locked = page.waitForResponse(response => response.url().endsWith('/api/auth/lock'));
-        await page.getByRole('button', { name: 'Blocca', exact: true }).first().click();
-        expect((await locked).ok()).toBe(true);
-        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await lockAndFillPassphrase(page);
         const renewed = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates/unlock'));
         await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
         expect((await renewed).status()).toBe(204);
@@ -412,7 +416,7 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
         const { id }: { id: string } = await response.json();
         return id;
     }, { firstName, lastName, birthYear });
-    await addChart('Mario Luigi', 'Rossi', 1950);
+    const namesake = await addChart('Mario Luigi', 'Rossi', 1950);
     const unlinked = await addChart('Luigi', 'Bianchi', 1978);
     const named = await deposit({ fiscalCode: code }, [['transcription', { text: `È qui la figlia, la signora Maria Rossi. Visito il signor Mario Rossi, stabile. Codice fiscale ${code}.` }]]);
     const unnamed = await deposit({ fiscalCode: otherCode }, [['transcription', { text: 'Controllo sintetico, stabile.' }]]);
@@ -480,6 +484,27 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     await expect(field('Nome')).toHaveValue('Mario');
     await expect(field('Cognome')).toHaveValue('Rossi ');
     await expect(distinct).toBeChecked();
+    await page.evaluate(async id => {
+        const response = await fetch('/api/patients/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ version: 1, birthYear: 1952 }) });
+        if (!response.ok) throw new Error('SYNTHETIC_PATIENT_UPDATE_FAILED');
+    }, namesake);
+    await expect(similar.getByRole('listitem')).toContainText('anno stimato 1952');
+    await expect(distinct).not.toBeChecked();
+    await expect(create).toBeDisabled();
+    await distinct.check();
+
+    const loadedAt = await page.evaluate(() => performance.timeOrigin);
+    await lockAndFillPassphrase(page);
+    await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    await expect(section).toBeVisible({ timeout: 30000 });
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(loadedAt);
+    await expect(field('Codice fiscale')).toHaveValue(code);
+    await expect(field('Nome')).toHaveValue('');
+    await expect(field('Cognome')).toHaveValue('');
+    await patientName.click();
+    await expect(distinct).not.toBeChecked();
+    await distinct.check();
 
     const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
     try {
@@ -498,7 +523,7 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
         await expect(section.getByText('C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', { exact: true })).toBeVisible();
         expect(written()).toEqual(before);
         await expect(distinct).toHaveCount(2);
-        for (const year of [1950, 1985]) await expect(similar.getByRole('listitem').filter({ hasText: `anno stimato ${year}` })).toHaveCount(1);
+        for (const year of [1952, 1985]) await expect(similar.getByRole('listitem').filter({ hasText: `anno stimato ${year}` })).toHaveCount(1);
         await expect(create).toBeDisabled();
         await layouts('omonimo-dopo-conferma');
         await similar.getByRole('checkbox', { checked: false }).check();
