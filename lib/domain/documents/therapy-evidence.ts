@@ -14,7 +14,7 @@ export function therapyEvidence(passage: string, suspended: boolean, note = fals
     return { status, reportSource, conditional };
 }
 
-export type TherapyRow = { id: string; drugName: string; dosage?: string | null; activePrinciple?: string | null; deletedAt?: unknown; status?: string | null; version?: number };
+export type TherapyRow = { id: string; drugName: string; dosage?: string | null; activePrinciple?: string | null | undefined; deletedAt?: unknown; status?: string | null; version?: number | undefined };
 
 function doseIncluded(stored: string | null | undefined, dosage: string) {
     if (!dosage || dosage === AGENT_DOSAGE_NOT_STATED) return true;
