@@ -100,7 +100,6 @@
         "POST auth/lock",
         "POST auth/login",
         "POST auth/logout",
-        "POST auth/native/chat-access-confirmation",
         "POST auth/native/login",
         "POST auth/native/logout",
         "POST auth/passphrase/change",
