@@ -3431,12 +3431,8 @@
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 1
   },
-  "lib/domain/documents/historical-diagnosis-grounding.test.ts": {
-    "type-assertion": 1
-  },
   "lib/domain/documents/historical-diagnosis-grounding.ts": {
-    "no-unchecked-indexed-access": 10,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 10
   },
   "lib/domain/documents/lab-report-parser.ts": {
     "exact-optional-property-types": 1,
