@@ -3,6 +3,7 @@ import { dateInputSchema } from './api-schemas/common';
 import { visitTherapySchema, validReport } from './api-schemas/clinical-writes';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
 import type { AgentCassette } from './agent-cassette-contract';
+import { isAgentId } from './agent-cassette-crypto';
 import { clinicalContentAllowed } from './agent-mandate-contract';
 
 export type AgentCassetteIndexEntry = Pick<AgentCassette, 'id' | 'archiveGeneration' | 'status' | 'revision' | 'depositedAt'>;
@@ -12,7 +13,7 @@ export type IncomingAgentCassette = AgentCassette & AgentCassetteReviewStatus & 
 
 const sealed = z.string().regex(/^ENC:[A-Za-z0-9+/]+=*:[A-Za-z0-9+/]+=*$/u);
 const noteValues = z.object({ title: sealed, content: sealed, date: dateInputSchema, metadata: sealed }).strict();
-const id = z.string().uuid();
+const id = z.string().refine(isAgentId);
 export const newAgentPatientSchema = z.object({
     ambulatoryId: z.string().min(1).max(256),
     firstName: z.string().trim().min(1).max(120),

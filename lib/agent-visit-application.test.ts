@@ -826,6 +826,32 @@ test('esito: visita inesistente, di un altro agente, di un altro medico e di unâ
     assert.equal((await ask(f.token, denied)).status, 'applied');
 });
 
+test('un id accettato dal deposito vale anche per leggere, decidere, applicare e scartare la visita', async () => {
+    const unversioned = () => randomUUID().replace(/^(.{14}).(.{4})./u, (_id, head: string, middle: string) => head + '0' + middle + '0');
+    const deposit = async () => {
+        const { items, ...shape } = (await visit()).whole();
+        return visit('local', false, 'all', Date.now(), undefined, undefined, { ...shape, visitId: unversioned(), items: items.map(item => ({ ...item, id: unversioned() })) });
+    };
+    const f = await deposit(), dropped = await deposit(), { items: [first, second, ...rest], cassetteRevision, patientId } = f.whole();
+    assert.ok(first && second);
+    assert.deepEqual(await ask(f.token, f.id), { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, 9) });
+    assert.deepEqual((await ask(f.token, f.id, 'POST')).outcome, counts('in_attesa', 0, 0, 0, 9));
+    decideAgentVisitItem(request, fixture.session, { visitId: f.id, cassetteRevision, decision: 'keep', item: first, patientId, expectedVersion: version() });
+    decideAgentVisitItem(request, fixture.session, { visitId: f.id, cassetteRevision, decision: 'discard', itemId: second.id, kind: second.kind });
+    applyAgentVisit(request, fixture.session, { ...f.whole(), items: rest });
+    assert.deepEqual(await ask(f.token, f.id), { status: 'unavailable', outcome: counts('registrata', 8, 0, 1, 0) });
+    discardAgentVisit(fixture.session, { visitId: dropped.id, cassetteRevision: dropped.whole().cassetteRevision, decision: 'discard_visit' });
+    assert.deepEqual(await ask(dropped.token, dropped.id), { status: 'not_applied', outcome: counts('scartata', 0, 0, 9, 0) });
+});
+
+test('la lettura dellâ€™esito accetta solo il riferimento, una volta sola', async () => {
+    const f = await visit(), headers = { authorization: 'Bearer ' + f.token };
+    const read = (query: string) => readOutcome(syntheticLoopbackRequest('http://127.0.0.1/api/agent/v1/confirmation' + query, { headers })).status;
+    assert.equal(read('?reference=' + f.id), 200);
+    for (const query of ['', '?reference=', '?visitId=' + f.id, `?reference=${f.id}&visitId=${f.id}`, `?reference=${f.id}&reference=${f.id}`, `?reference=${f.id}&x`])
+        assert.equal(read(query), 403, query);
+});
+
 async function restoreEarlierCopy(...patientIds: string[]) {
     const { restoreBackupArtifact } = await import('./backup-restore-executor.ts');
     const { createBackupArtifact, createEmptyDataset } = await import('./backup-artifact.ts');
