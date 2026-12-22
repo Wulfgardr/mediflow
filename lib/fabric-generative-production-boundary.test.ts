@@ -11,8 +11,8 @@ test('production consumers do not invoke legacy generative write paths', () => {
     const consumers = [
         source('../components/patient-entry-composer.tsx'),
         source('../components/document-insights-panel.tsx'),
-        source('../components/patient-smart-import-fabric-preview-card.tsx'),
         source('../components/document-upload.tsx'),
+        source('../app/patients/[id]/modules/page.tsx'),
     ];
 
     for (const consumer of consumers) {
@@ -23,17 +23,11 @@ test('production consumers do not invoke legacy generative write paths', () => {
     }
 });
 
-test('the frozen generative catalog points at the authenticated preview routes', () => {
+test('the frozen generative catalog points at the authenticated preview production roots', () => {
     const catalog = source('./ai-providers/fabric/generative-catalog.ts');
 
     assert.doesNotMatch(
         catalog,
         /'lib\/ai-summary-service\.ts'|'lib\/domain\/documents\/document-synthesis-service\.ts'|'lib\/treatment-reasoning-service\.ts'/u,
     );
-});
-
-test('Smart Import renders its Fabric receipt and provenance without an apply seam', () => {
-    const card = source('../components/patient-smart-import-fabric-preview-card.tsx');
-
-    assert.doesNotMatch(card, /\bdb\.|\bapply\w*\s*\(/u);
 });

@@ -220,7 +220,7 @@ test('AnyDoc: le azioni allegato restano visibili al focus e sui viewport strett
   await page.mouse.move(0, 0);
   await expect(actionGroup).toHaveCSS('opacity', '1');
   await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: `Prepara sintesi di ${SYNTHETIC_ATTACHMENT_NAME}`, exact: true })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: `Elimina ${SYNTHETIC_ATTACHMENT_NAME}`, exact: true })).toBeFocused();
   await page.keyboard.press('End');
   await expect(menu.getByRole('menuitem', { name: `Elimina ${SYNTHETIC_ATTACHMENT_NAME}`, exact: true })).toBeFocused();
   await expect(menu.getByRole('separator')).toHaveCount(1);
@@ -403,24 +403,22 @@ test('AnyDoc: il browser usa la route autenticata e mostra solo l’anteprima lo
   });
 });
 
-test('Documenti: privacy nasconde i nomi nel selettore prima e dopo la scelta', async ({ page }) => {
+test('Documenti: privacy nasconde i nomi nell’elenco e nelle azioni prima e dopo l’apertura', async ({ page }) => {
   await establishSyntheticSession(page);
   const patientId = await createSyntheticFixture(page);
   await openDocumentArchive(page, patientId);
   const toggle = page.getByTestId('privacy-mode-header-toggle').first();
   if (await toggle.getAttribute('aria-pressed') === 'true') await toggle.click();
-  const selector = page.getByLabel('Documento da sintetizzare');
-  const sourceId = await selector.locator('option').nth(1).getAttribute('value');
-  expect(sourceId).toBeTruthy();
+  await expect(page.getByRole('button', { name: `Visualizza ${SYNTHETIC_ATTACHMENT_NAME}`, exact: true })).toBeVisible();
   await toggle.click();
-  await expect(selector.locator('option').nth(1)).toHaveText('Documento 1');
-  await selector.selectOption(sourceId!);
-  await expect(selector).toHaveValue(sourceId!);
-  await expect(selector.locator('option:checked')).toHaveText('Documento 1');
+  const maskedOpen = page.getByRole('button', { name: 'Visualizza Documento 1', exact: true });
+  await expect(maskedOpen).toBeVisible();
+  await expect(page.getByRole('button', { name: `Visualizza ${SYNTHETIC_ATTACHMENT_NAME}`, exact: true })).toHaveCount(0);
+  await maskedOpen.click();
+  await expect(page.getByRole('button', { name: 'Altro per Documento 1', exact: true })).toBeVisible();
   await toggle.click();
-  await expect(selector.locator('option:checked')).toHaveText(SYNTHETIC_ATTACHMENT_NAME);
+  await expect(page.getByRole('button', { name: `Visualizza ${SYNTHETIC_ATTACHMENT_NAME}`, exact: true })).toBeVisible();
   await toggle.click();
-  await expect(selector.locator('option:checked')).toHaveText('Documento 1');
-  await expect(selector).toHaveValue(sourceId!);
+  await expect(page.getByRole('button', { name: 'Visualizza Documento 1', exact: true })).toBeVisible();
   await toggle.click();
 });

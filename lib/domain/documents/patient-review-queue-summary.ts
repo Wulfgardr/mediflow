@@ -1,14 +1,8 @@
 import { formatCountLabel } from '../../format-count';
-/* WUL-262 review-queue summary for patient detail.
-   Pure view model: aggregates EXISTING panel statuses (Quadro paziente,
-   evidence stack, Smart Import, document archive) into compact review-first
-   rows. No persistence, no pipeline, no automatic clinical write. */
 
-/* Structurally identical to DocumentQualityLevel in lib/db.ts; declared locally
-   so the view model (and its unit test) stays free of the Dexie module graph. */
 export type ReviewQueueQualityLevel = 'green' | 'yellow' | 'red';
 
-export type ReviewQueueRowId = 'insight' | 'evidence' | 'smart-import' | 'archive';
+export type ReviewQueueRowId = 'evidence' | 'archive';
 
 export type ReviewQueueRowState =
     | 'da-rivedere'
@@ -44,20 +38,7 @@ export interface ReviewQueueEvidenceItem {
 }
 
 export interface PatientReviewQueueInput {
-    insight: {
-        enabled: boolean;
-        hasSummary: boolean;
-        /* Insight presente ma piu vecchio dell'ultimo dato clinico. */
-        stale?: boolean;
-        /* Insight salvato ma non leggibile dal pannello (es. envelope JSON grezzo).
-           Se false quando hasSummary e true, queue e pannello concordano. */
-        readable?: boolean;
-    };
     evidence: ReviewQueueEvidenceItem[];
-    smartImport: {
-        enabled: boolean;
-        sourceCount: number;
-    };
     archive: {
         attachmentsCount: number;
         missingTextCount: number;
@@ -102,64 +83,6 @@ function row(
         anchor: options.anchor,
         actionLabel: options.anchor ? OPEN_PANEL_LABEL : PANEL_UNAVAILABLE_LABEL,
     };
-}
-
-function buildInsightRow(input: PatientReviewQueueInput['insight']): PatientReviewQueueRow {
-    const anchor = DOCUMENTS_PANEL_ANCHOR;
-
-    if (!input.enabled) {
-        return row(
-            'insight',
-            'Quadro paziente',
-            'bloccato',
-            input.hasSummary
-                ? "L'ultimo insight salvato resta consultabile, ma la rigenerazione è ferma."
-                : 'Nessun insight salvato e generazione ferma.',
-            {
-                anchor,
-                blockedReason:
-                    "Interruttore IA locale spento: il sistema non genera né scrive nulla finché non lo riattivi in Impostazioni.",
-            },
-        );
-    }
-
-    if (!input.hasSummary) {
-        return row(
-            'insight',
-            'Quadro paziente',
-            'vuoto',
-            'Nessun insight generato: si avvia solo manualmente dal pannello.',
-            { anchor },
-        );
-    }
-
-    if (input.readable === false) {
-        return row(
-            'insight',
-            'Quadro paziente',
-            'da-rivedere',
-            'Insight salvato non leggibile: rigeneralo dal pannello.',
-            { anchor },
-        );
-    }
-
-    if (input.stale) {
-        return row(
-            'insight',
-            'Quadro paziente',
-            'da-rivedere',
-            'Insight non aggiornato: dati clinici modificati dopo la generazione. Rigeneralo dal pannello.',
-            { anchor },
-        );
-    }
-
-    return row(
-        'insight',
-        'Quadro paziente',
-        'disponibile',
-        'Ultimo insight salvato pronto alla lettura nel pannello.',
-        { anchor },
-    );
 }
 
 function buildEvidenceRow(evidence: ReviewQueueEvidenceItem[]): PatientReviewQueueRow {
@@ -210,41 +133,6 @@ function buildEvidenceRow(evidence: ReviewQueueEvidenceItem[]): PatientReviewQue
     );
 }
 
-function buildSmartImportRow(input: PatientReviewQueueInput['smartImport']): PatientReviewQueueRow {
-    const anchor = DOCUMENTS_PANEL_ANCHOR;
-
-    if (input.sourceCount === 0) {
-        return row(
-            'smart-import',
-            'Smart Import',
-            'serve-testo',
-            'Nessuna fonte testuale utilizzabile: aggiungi note, voci di diario o documenti con testo.',
-        );
-    }
-
-    if (!input.enabled) {
-        return row(
-            'smart-import',
-            'Smart Import',
-            'bloccato',
-            `${formatCountLabel(input.sourceCount, 'fonte presente', 'fonti presenti')}, ma anteprima e proposte sono ferme.`,
-            {
-                anchor,
-                blockedReason:
-                    'Smart Import è disattivato localmente: nessuna anteprima parte e nessuna proposta viene prodotta.',
-            },
-        );
-    }
-
-    return row(
-        'smart-import',
-        'Smart Import',
-        'disponibile',
-        `${formatCountLabel(input.sourceCount, 'fonte pronta', 'fonti pronte')}: l'anteprima parte solo su richiesta dal pannello.`,
-        { anchor },
-    );
-}
-
 function buildArchiveRow(input: PatientReviewQueueInput['archive']): PatientReviewQueueRow {
     const anchor = DOCUMENTS_PANEL_ANCHOR;
 
@@ -279,9 +167,7 @@ function buildArchiveRow(input: PatientReviewQueueInput['archive']): PatientRevi
 
 export function buildPatientReviewQueueSummary(input: PatientReviewQueueInput): PatientReviewQueueSummary {
     const rows = [
-        buildInsightRow(input.insight),
         buildEvidenceRow(input.evidence),
-        buildSmartImportRow(input.smartImport),
         buildArchiveRow(input.archive),
     ];
 

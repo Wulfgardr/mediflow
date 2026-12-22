@@ -209,7 +209,7 @@ test('OCR recovery UI: deleting a pending attachment releases the other extracti
     await expect(second).toHaveAccessibleDescription('Attendi la fine dell’estrazione in corso.');
     await expect(second.getByText('Attendi la fine dell’estrazione in corso.', { exact: true })).toBeVisible();
     await page.keyboard.press('Home');
-    await expect(page.getByRole('menuitem', { name: 'Prepara sintesi di synthetic-second.rtf', exact: true })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Elimina synthetic-second.rtf', exact: true })).toBeFocused();
     await openDocumentActions(page, file.name);
     await page.getByRole('menuitem', { name: `Elimina ${file.name}`, exact: true }).click();
     await page.getByRole('button', { name: 'Elimina', exact: true }).click();
