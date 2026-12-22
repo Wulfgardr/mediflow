@@ -112,7 +112,7 @@ function admitAgentItemFields(item: AgentApplication['items'][number]): void {
 }
 function admitAgentProfileItems(request: Request, patientId: string, items: readonly AgentApplication['items'][number][]): void {
     for (const item of items) {
-        const refused = item.kind === 'diagnosis' || item.kind === 'exemption' ? rejectUnreadFieldWrite('patients', item.values, request, patientId) : null;
+        const refused = item.kind === 'allergy' || item.kind === 'diagnosis' || item.kind === 'exemption' ? rejectUnreadFieldWrite('patients', item.values, request, patientId) : null;
         if (refused) throw new AgentApplicationDenied(409, refused.value);
     }
 }
@@ -164,7 +164,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             result = createCheckupOperationInTransaction(tx, { patientId: base.patientId, checkupId: item.id, mode: 'web', audit,
                 values: { ...base, title: item.values.title, date: new Date(item.values.date), notes: item.values.notes, status: 'pending', source: 'ai_suggestion' },
                 changedFields: Object.keys(item.values) }); break;
-        case 'diagnosis': case 'exemption':
+        case 'allergy': case 'diagnosis': case 'exemption':
             result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
                 patientId: base.patientId, expectedVersion: version++, values: item.values, setPrimaryAmbulatory: false, audit }); break;
     }

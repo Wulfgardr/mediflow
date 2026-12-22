@@ -883,3 +883,20 @@ test('Ambulatorio verifica i permessi di tutte le buste prima di riprendere la v
         assert.deepEqual(JSON.parse(f.rows()[0]?.itemsCiphertext ?? 'null'), []);
     } finally { await f.dispose(); }
 });
+
+for (const allowed of [true, false]) test('allergia, permesso e ripresa ' + allowed, async () => {
+    const f = await fixture('local', allowed ? [...AGENT_OPERATIONS, 'visita.proponi.allergia'] : undefined);
+    try {
+        const source = f.extraction.sources[0]!;
+        const allergy = { kind: 'allergy', values: { substance: 'Polline' }, quote: 'Allergia al polline' };
+        fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [...source.facts, allergy] }] }));
+        const id = randomUUID();
+        f.drop(allowed ? 'visita.proponi.allergia' : 'visita.nota');
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id));
+        const resumed = await resumeAgentVisit(f.credentials, f.principal.agentRef, id);
+        assert.equal(resumed.itemCount, allowed ? 7 : 6);
+        assert.deepEqual('skipped' in resumed ? resumed.skipped : [], allowed ? [] : [{ kind: 'allergy', position: 2, operation: 'visita.proponi.allergia' }]);
+        assert.deepEqual(await resumeAgentVisit(f.credentials, f.principal.agentRef, id), resumed);
+        assert.equal(f.rows().length, 1);
+    } finally { await f.cleanup(); }
+});

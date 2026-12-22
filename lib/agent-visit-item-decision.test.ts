@@ -308,3 +308,13 @@ test('a checkup decision that cannot complete leaves no row, no audit and no ver
     assert.deepEqual([fullSnapshot(), checkupRows()], occupied);
     assert.deepEqual(agentAppliedItemIds(f.id), []);
 });
+
+test('una sola scrittura cifrata per il replay della stessa allergia', async () => {
+    const allergies = await field([{ substance: 'Nichel', attestation: { status: 'reported', by: 'patient' } }]);
+    const f = await visit([{ id: randomUUID(), kind: 'allergy', values: { allergies } }], [...AGENT_OPERATIONS, 'visita.proponi.allergia']);
+    const input = f.keep('allergy');
+    const receipt = decideAgentVisitItem(request, fixture.session, input);
+    assert.deepEqual(decideAgentVisitItem(request, fixture.session, input), receipt);
+    assert.equal(database.prepare('SELECT allergies FROM patients WHERE id=?').pluck().get(fixture.patientId), allergies);
+    assert.equal(version(), input.expectedVersion + 1);
+});
