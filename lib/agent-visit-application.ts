@@ -8,8 +8,8 @@ import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
-import { hasPatientIdentifierConflict } from './patient-identifier-conflict';
-import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
+import { findPatientNamesakes, hasPatientIdentifierConflict } from './patient-identifier-conflict';
+import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode, PATIENT_NAMESAKE_REVIEW } from './patient-identity';
 import { createAgentMandateStore } from './agent-mandate-store';
 import { AGENT_CASSETTE_COMPLETE, agentCassetteDiscardReceipt, agentCassetteReviewStatus, readAgentCassette } from './agent-cassette-store';
 import { cassetteItems } from './agent-cassette-contract';
@@ -55,7 +55,7 @@ export function agentConfirmationFiscalCode(patientId: string): string {
 }
 
 export class AgentApplicationDenied extends Error {
-    constructor(readonly status: 403 | 404 | 409, readonly refusal?: Readonly<{ code: string; error: string; field: string }>) { super('AGENT_APPLICATION_DENIED'); }
+    constructor(readonly status: 403 | 404 | 409, readonly refusal?: Readonly<{ code: string; error: string; field?: string; namesakes?: ReturnType<typeof findPatientNamesakes> }>) { super('AGENT_APPLICATION_DENIED'); }
 }
 function itemEventIds(eventType: 'agent.item.applied' | 'agent.item.discarded', visitId: string): string[] {
     return [...new Set(dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.eventType, eventType),
@@ -249,7 +249,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const audit: RequiredAuditContext = { actorType: 'user', actorRef: session.userId, sourceSurface: 'agent', archiveGeneration: generation,
             agentProvenance: provenance, requestId: cassette.id, flags: baseFlags };
         if (input.newPatient) {
-            const { taxCode, firstName, lastName, birthDate, ambulatoryId } = input.newPatient;
+            const { taxCode, firstName, lastName, birthDate, ambulatoryId, namesakes: declared = [] } = input.newPatient;
             const target = selectedAmbulatoryId
                 ? tx.select({ id: ambulatories.id }).from(ambulatories).where(eq(ambulatories.id, selectedAmbulatoryId)).get()
                 : tx.select({ id: ambulatories.id }).from(ambulatories).where(eq(ambulatories.isDefault, true)).get();
@@ -260,6 +260,8 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
                 || tx.select({ id: patientRetiredIds.id }).from(patientRetiredIds).where(eq(patientRetiredIds.id, id)).get()
                 || tx.select({ id: patients.id }).from(patients).where(eq(patients.id, id)).get()
                 || hasPatientIdentifierConflict(tx, { id, ambulatoryId, taxCode, identifierType: 'cf' })) throw new AgentApplicationDenied(409);
+            const namesakes = findPatientNamesakes(tx, input.newPatient, ambulatoryId).filter(patient => !declared.includes(patient.id));
+            if (namesakes.length) throw new AgentApplicationDenied(409, { ...PATIENT_NAMESAKE_REVIEW, namesakes });
             tx.insert(patients).values({ id, firstName: formatPatientNamePart(firstName), lastName: formatPatientNamePart(lastName),
                 taxCode, identifierType: 'cf', ambulatoryId,
                 birthDate: birthDate ? new Date(birthDate) : null, birthDatePrecision: birthDate ? 'exact' : 'unknown' }).run();

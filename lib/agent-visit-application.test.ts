@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import Database from 'better-sqlite3';
 import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import encryptedFields from './backup-encrypted-fields.json' with { type: 'json' };
@@ -19,6 +20,7 @@ const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-application-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
 process.env.MEDIFLOW_E2E_DISABLE_LEGACY_COPY = '1';
 const { dbServer, openDbServer } = await import('./db-server.ts');
+const { patients } = await import('./schema.ts');
 openDbServer();
 const fixture = await import('./test-fixtures/clinical-writer-composition.ts');
 fixture.seedComposition();
@@ -405,7 +407,54 @@ test('a note-only visit and the named new chart commit together within the revie
     const beforeDuplicate = snapshot();
     assert.throws(() => applyAgentVisit(request, fixture.session, duplicatePlan, ambulatoryId), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(snapshot(), beforeDuplicate);
-    assert.equal(applyAgentVisit(request, fixture.session, { ...duplicatePlan, newPatient: { ...newPatient, taxCode: 'RSSMRA85T10A562S', birthDate: null } }, ambulatoryId).status, 'applied');
+    const namesakePlan = { ...duplicatePlan, newPatient: { ...newPatient, taxCode: 'RSSMRA85T10A562S', birthDate: null } };
+    assert.throws(() => applyAgentVisit(request, fixture.session, namesakePlan, ambulatoryId), { refusal: { code: 'PATIENT_NAMESAKE_REVIEW_REQUIRED',
+        error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', namesakes: [namesake(f.id)] } });
+    assert.deepEqual(snapshot(), beforeDuplicate);
+    assert.equal(applyAgentVisit(request, fixture.session, { ...namesakePlan, newPatient: { ...namesakePlan.newPatient, namesakes: [f.id] } }, ambulatoryId).status, 'applied');
+});
+
+function namesake(id: string) {
+    return dbServer.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, taxCode: patients.taxCode,
+        birthDate: patients.birthDate, isArchived: patients.isArchived }).from(patients).where(eq(patients.id, id)).get();
+}
+
+test('ogni omonimo dell’ambulatorio ferma la nuova scheda con zero scritture finché il medico non lo ha dichiarato', async () => {
+    const here = 'synthetic-namesake-clinic', elsewhere = 'synthetic-namesake-elsewhere';
+    for (const id of [here, elsewhere]) database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(id, id);
+    const chart = (firstName: string, lastName: string, { taxCode = '', type = 'none', clinic = here, archived = 0, deleted = 0 } = {}) => {
+        const id = randomUUID();
+        database.prepare('INSERT INTO patients (id, first_name, last_name, tax_code, identifier_type, ambulatory_id, is_archived, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(id, firstName, lastName, taxCode, type, clinic, archived, deleted || null);
+        database.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(id, clinic);
+        return id;
+    };
+    const other = chart('Mario', 'Rossi', { clinic: elsewhere });
+    chart('Mario', 'Rossi', { deleted: 1 });
+    chart('Lucia', 'Bianchi');
+    const f = await visit('local', false, 'note');
+    const newPatient = { ambulatoryId: here, taxCode: 'RSSMRA80A01F205X', firstName: 'Mario', lastName: 'Rossi', birthDate: null };
+    const plan = { ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient };
+    const declared: string[] = [];
+    for (const [firstName, lastName, options] of [['Mario Luigi', 'Rossi', {}], ['Maria', 'Rossi', { archived: 1 }],
+        ['Mario', 'Rossi Bianchi', { taxCode: 'RSSMRA85T10A562S', type: 'cf' }]] as const) {
+        const id = chart(firstName, lastName, options);
+        const before = snapshot();
+        assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: declared } }, here),
+            (error: unknown) => {
+                assert.ok(error instanceof AgentApplicationDenied);
+                assert.equal(error.status, 409);
+                assert.deepEqual(error.refusal, { code: 'PATIENT_NAMESAKE_REVIEW_REQUIRED', error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.',
+                    namesakes: [namesake(id)] });
+                return true;
+            });
+        assert.deepEqual(snapshot(), before);
+        assert.deepEqual(agentAppliedItemIds(f.id), []);
+        declared.push(id);
+    }
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: [other] } }, here), { status: 409 });
+    assert.equal(applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: declared } }, here).status, 'applied');
+    assert.deepEqual(database.prepare('SELECT first_name AS name FROM patients WHERE id=?').get(f.id), { name: 'Mario' });
 });
 
 test('a new chart commits the retained and discarded decisions together, or rolls all of them back', async () => {

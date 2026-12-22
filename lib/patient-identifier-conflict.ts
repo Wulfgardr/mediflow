@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { dbServer } from './db-server';
 import { patients, patientsToAmbulatories } from './schema';
-import { patientDisplayName, normalizeIdentifierValue, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType } from './patient-identity';
+import { isPatientNamesake, patientDisplayName, normalizeIdentifierValue, PATIENT_IDENTIFIER_DUPLICATE, type PatientIdentifierType } from './patient-identity';
 import { activePatients } from './patient-lifecycle';
 
 export { PATIENT_IDENTIFIER_DUPLICATE, PatientIdentifierConflictError } from './patient-identity';
@@ -78,6 +78,14 @@ export function findPatientIdentifierConflict(
         code: PATIENT_IDENTIFIER_DUPLICATE.code,
         error: 'Una scheda in un altro ambulatorio ha già questo identificativo. Apri MediFlow sul Web e cerca l’identificativo prima di riprovare.',
     } : null;
+}
+
+export function findPatientNamesakes(tx: Reader, identity: Parameters<typeof isPatientNamesake>[0], ambulatoryId: string) {
+    return tx.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, taxCode: patients.taxCode,
+        birthDate: patients.birthDate, isArchived: patients.isArchived }).from(patients)
+        .innerJoin(patientsToAmbulatories, eq(patientsToAmbulatories.patientId, patients.id))
+        .where(and(eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), activePatients())).orderBy(patients.id).all()
+        .filter(patient => isPatientNamesake(identity, patient));
 }
 
 export function hasPatientIdentifierConflict(tx: Reader, input: PatientIdentifier): boolean {
