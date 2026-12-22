@@ -48,28 +48,6 @@ async function setRegister(page: Page, register: SchedaCase['register']): Promis
   }, register);
 }
 
-async function prepareStableInsightHydration(page: Page): Promise<{ loaded: Promise<void> }> {
-  await page.evaluate(async () => {
-    for (const [key, value] of [['aiDocumentSynthesisKillSwitch', 'enabled'], ['aiPatientInsightKillSwitch', 'enabled'], ['aiSmartImportKillSwitch', 'disabled']]) {
-      const response = await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key, value }),
-      });
-      if (!response.ok) throw new Error(`Fixture impostazione ${key}: HTTP ${response.status}`);
-    }
-  });
-
-  await page.route('**/api/settings/aiPatientInsightKillSwitch', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    await route.continue();
-  });
-  const patientInsightLoaded = page.waitForResponse((response) =>
-    response.request().method() === 'GET'
-      && response.url().endsWith('/api/settings/aiPatientInsightKillSwitch'));
-  return { loaded: patientInsightLoaded.then(() => undefined) };
-}
-
 async function expectInViewport(locator: Locator): Promise<void> {
   await expect(locator).toBeVisible();
   expect(await locator.evaluate(element => {
@@ -274,9 +252,7 @@ for (const schedaCase of CASES) {
     await page.setViewportSize({ width: schedaCase.width, height: schedaCase.height });
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
     const patient = await createFixture(page);
-    const insightHydration = await prepareStableInsightHydration(page);
     await openUnlockedDocument(page, `/patients/${patient.id}/modules`);
-    await insightHydration.loaded;
     await setRegister(page, schedaCase.register);
     await expect(page.locator('html')).toHaveClass(schedaCase.register === 'grafite' ? /dark/ : /light/);
     const header = page.getByTestId('lume-scheda-header');

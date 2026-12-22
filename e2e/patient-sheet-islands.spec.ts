@@ -112,7 +112,7 @@ async function islandContract(page: Page) {
             trays: [...sheet.querySelectorAll('[data-record-tray]')].map(node => {
                 const box = node.getBoundingClientRect();
                 const title = node.querySelector(':scope > h2')!.getBoundingClientRect();
-                const first = node.querySelector(':scope > h2 + *')!.getBoundingClientRect();
+                const first = [...node.querySelectorAll(':scope > h2 ~ *')].map(item => item.getBoundingClientRect()).find(rect => rect.height > 0)!;
                 return { zone: node.getAttribute('data-record-tray'), x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), bottom: Math.round(box.bottom),
                     titleTop: Math.round(title.top - box.top), innerLeft: Math.round(first.left - box.left), innerTop: Math.round(first.top - box.top) };
             }),
