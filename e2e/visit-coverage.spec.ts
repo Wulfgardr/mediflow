@@ -14,7 +14,12 @@ test('dalla visita alla scheda senza scrivere alla chiusura', async ({ page }) =
     }, firstName);
     const patientId = await create('Luna');
     const other = await create('Stella');
-    const body = await sealDiaryEntry(page, { patientId, type: 'visit', title: 'Visita sintetica', content: 'Allergia a penicillina. Asma. Assume ramipril 5 mg. Controllo fra 15 giorni.',
+    await page.evaluate(async id => {
+        const response = await fetch('/api/therapies', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: crypto.randomUUID(), patientId: id, drugName: 'bisoprololo', dosage: '5 mg', status: 'active', startDate: '2026-01-01T00:00:00Z' }) });
+        if (!response.ok) throw Error(String(response.status));
+    }, patientId);
+    const body = await sealDiaryEntry(page, { patientId, type: 'visit', title: 'Visita sintetica', content: 'Allergia a penicillina. Asma. Assume ramipril 5 mg. Controllo fra 15 giorni. Non prende più bisoprololo.',
         setting: 'ambulatory', date: new Date().toISOString(), metadata: {} });
     await page.evaluate(async entry => {
         const response = await fetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry) });
@@ -25,7 +30,7 @@ test('dalla visita alla scheda senza scrivere alla chiusura', async ({ page }) =
         if (!req.url().endsWith('/profile-query') && /^(POST|PUT|PATCH|DELETE)$/.test(req.method()) && /\/api\/(patients|entries|therapies|checkups|visits)\b/.test(req.url())) writes.push(req.url());
     });
     await openUnlockedDocument(page, '/patients/' + patientId + '/modules');
-    const summary = page.getByText('Dalle visite · 4 da verificare', { exact: true });
+    const summary = page.getByText('Dalle visite · 5 da verificare', { exact: true });
     await summary.click();
     await page.getByRole('button', { name: 'Verifica allergia' }).click();
     await expect(page.locator('input[id^=allergy-][id$=substance]')).toHaveValue('penicillina');
@@ -40,7 +45,8 @@ test('dalla visita alla scheda senza scrivere alla chiusura', async ({ page }) =
     await expect(page.getByLabel('Posologia', { exact: true })).toHaveValue('5 mg');
     await expect(page.getByLabel('Inizio, se noto')).toHaveValue('');
     await page.getByRole('button', { name: 'Annulla', exact: true }).click();
-    await summary.click();
+    await page.getByRole('link', { name: 'Apri terapie · bisoprololo' }).click();
+    await expect(page.locator('#terapie').getByRole('row').filter({ hasText: 'bisoprololo' })).toBeVisible();
     let release!: () => void;
     const wait = new Promise<void>(resolve => { release = resolve; });
     const started = page.waitForRequest('**/clinical-entry/catalogs?part=diagnoses');

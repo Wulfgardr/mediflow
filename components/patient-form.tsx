@@ -178,7 +178,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
                 <div className={styles.checkupFields}>
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-date`}>Data prevista</label>
-                        <input type="date" required id={`checkup-${field.id}-date`} {...register(`checkups.${index}.date`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.date} />
+                        <input type="date" required={!field.id} id={`checkup-${field.id}-date`} {...register(`checkups.${index}.date`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.date} />
                     </div>
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-title`}>Prossimo passaggio</label>
