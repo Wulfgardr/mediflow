@@ -17,13 +17,13 @@ const optionalDate = z.unknown().transform(value => (typeof value === 'string' &
 
 const agentPatientContextInput = z.strictObject({
     patient: z.strictObject({ isAdi: z.boolean().optional() }),
-    diagnoses: z.array(z.object({ description: text(300), code: optionalText(40), system: optionalText(24), date: optionalDate })).max(50),
+    diagnoses: z.array(z.object({ attestation: optionalText(80), description: text(300), code: optionalText(40), system: optionalText(24), date: optionalDate })).max(50),
     therapies: z.array(z.object({
         drugName: text(200), dosage: text(300), status: z.enum(['active', 'suspended', 'completed']),
         activePrinciple: optionalText(200), startDate: optionalDate,
     })).max(60),
     exemptions: z.array(z.object({ code: text(40) })).max(30),
-    allergies: z.array(z.object({ substance: text(200), reaction: optionalText(200), severity: optionalText(60) })).max(30),
+    allergies: z.array(z.object({ attestation: optionalText(80), substance: text(200), reaction: optionalText(200), severity: optionalText(60) })).max(30),
     observations: z.array(z.object({
         display: text(160), value: text(80), unit: text(40), code: optionalText(40), observedAt: optionalDate,
     })).max(60),

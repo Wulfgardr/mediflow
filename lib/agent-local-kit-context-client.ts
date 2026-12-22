@@ -1,5 +1,6 @@
 import type { Checkup, ClinicalEntry, Observation, Patient, Therapy } from './db';
 import { clinicalRichTextToPlainText } from './clinical-rich-text';
+import { attestationLabel } from './clinical-attestation';
 import { patientAllergiesSchema } from './patient-allergies';
 import { clientArchiveGeneration } from './security/client-auth-api';
 import {
@@ -32,6 +33,7 @@ export function buildAgentPatientContextPayload(input: {
         .filter(item => Boolean(item?.description?.trim()))
         .slice(0, 50)
         .map(item => ({
+            ...(item.attestation ? { attestation: attestationLabel(item.attestation) } : {}),
             description: item.description.trim().slice(0, 300),
             ...(item.code?.trim() ? { code: item.code.trim().slice(0, 40) } : {}),
             ...(item.system?.trim() ? { system: item.system.trim().slice(0, 24) } : {}),
@@ -65,6 +67,7 @@ export function buildAgentPatientContextPayload(input: {
     const parsedAllergies = patientAllergiesSchema.safeParse(input.patient.allergies ?? []);
     const allergies = parsedAllergies.success
         ? parsedAllergies.data.slice(0, 30).map(item => ({
+            ...(item.attestation ? { attestation: attestationLabel(item.attestation) } : {}),
             substance: item.substance.trim().slice(0, 200),
             ...(item.reaction?.trim() ? { reaction: item.reaction.trim().slice(0, 200) } : {}),
             ...(item.severity ? { severity: item.severity } : {}),
