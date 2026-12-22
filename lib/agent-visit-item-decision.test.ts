@@ -27,7 +27,7 @@ dbServer.insert(patients).values({ id: otherPatientId, firstName: 'Altra', lastN
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
-const { applyAgentVisit, decideAgentVisitItem, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds } = await import('./agent-visit-application.ts');
+const { applyAgentVisit, decideAgentVisitItem, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, agentVisitOutcome } = await import('./agent-visit-application.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
 const database = dbServer.$client;
 const key = await generateMasterKey();
@@ -76,7 +76,7 @@ async function visit(proposed: AgentApplicationInput['items'] = [], operations: 
     const revision = receipt.revision;
     const byKind = (kind: string) => items.find(item => item.kind === kind)!;
     return {
-        id, mandate, mandates, items, byKind,
+        id, mandate, mandates, principal, items, byKind,
         keep(kind: string, patientId = fixture.patientId, decision: 'keep' | 'correct' = 'keep', values?: Record<string, unknown>): KeepInput {
             const item = byKind(kind);
             return { visitId: id, cassetteRevision: revision, decision, patientId, expectedVersion: version(patientId),
@@ -231,6 +231,16 @@ test('a visit kept one proposal at a time is applied in full and leaves the queu
     assert.deepEqual(flagsOf('agent.visit.applied', f.id), [['item', 'cassette_complete']]);
     assert.ok(!queued(f.id));
     assert.throws(() => applyAgentVisit(request, fixture.session, f.rest()), /AGENT_APPLICATION_DENIED/);
+});
+
+test('tenere una terapia già in scheda la decide senza contarla fra le registrate', async () => {
+    const same = { drugName: 'Farmaco già presente' }, first = await visit(), second = await visit();
+    decideAgentVisitItem(request, fixture.session, first.keep('therapy', fixture.patientId, 'keep', same));
+    assert.deepEqual(agentVisitOutcome(first.principal, first.id), { stato: 'parziale', registrate: 1, corrette: 0, scartate: 0, restano: 3 });
+    const therapies = database.prepare('SELECT * FROM therapies').all();
+    assert.equal(decideAgentVisitItem(request, fixture.session, second.keep('therapy', fixture.patientId, 'keep', same)).visitState, 'partial');
+    assert.deepEqual(database.prepare('SELECT * FROM therapies').all(), therapies);
+    assert.deepEqual(agentVisitOutcome(second.principal, second.id), { stato: 'parziale', registrate: 0, corrette: 0, scartate: 0, restano: 3 });
 });
 
 test('after a proposal is kept, the whole visit applies only the remaining proposals', async () => {

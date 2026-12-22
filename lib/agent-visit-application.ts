@@ -31,7 +31,7 @@ import type { ServerSession } from './security/server-session';
 import { confirmationDigest, verifyVisitConfirmationProof, type VisitConfirmationChallenge } from './agent-visit-confirmation-proof';
 import type { AgentVisitOutcome, VisitConfirmationProof } from './agent-visit-confirmation-contract';
 
-const confirmationAuditFlag = 'confirmation:codex-macos';
+const confirmationAuditFlag = 'confirmation:codex-macos', alreadyInRecordFlag = 'already_in_record';
 type Transaction = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type NativeConfirmation = { challenge: VisitConfirmationChallenge; proof: VisitConfirmationProof; assertLive(): void };
 
@@ -111,7 +111,7 @@ function admitAgentProfileItems(request: Request, patientId: string, items: read
         if (refused) throw new AgentApplicationDenied(409, refused.value);
     }
 }
-function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number, single = false): number {
+function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number, single = false): number | null {
     const { request, session, audit, provenance } = write;
     const base = { id: item.id, patientId: write.patientId };
     let result: { status: number };
@@ -129,7 +129,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             const { equivalent, target, changes, reason } = compareTherapies(rows, { ...fields, status, startDate: startDate ? 'nota' : '' });
             if (reason || target && !single || target?.therapyId !== item.therapyTarget?.therapyId
                 || target?.expectedVersion !== item.therapyTarget?.expectedVersion) throw new AgentApplicationDenied(409);
-            if (equivalent) return version;
+            if (equivalent) return null;
             if (target) {
                 result = updateTherapyOperationInTransaction(tx, { ...target, patientId: base.patientId, request: write.request,
                     values: changes, changedFields: Object.keys(changes), mode: 'web', audit });
@@ -160,6 +160,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
                 values: { ...base, title: item.values.title, date: new Date(item.values.date), notes: item.values.notes, status: 'pending', source: 'ai_suggestion' },
                 changedFields: Object.keys(item.values) }); break;
         case 'allergy': case 'diagnosis': case 'exemption':
+            if (!Object.keys(item.values).length) return null;
             result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
                 patientId: base.patientId, expectedVersion: version++, values: item.values, setPrimaryAmbulatory: false, audit }); break;
     }
@@ -271,10 +272,11 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         for (const item of input.items) {
             const decision = decisions.get(item.id);
             const flags = decision ? [...baseFlags, 'item', agentItemDecisionFlag(decision)] : baseFlags;
-            version = writeAgentItem(tx, { ...write, audit: { ...audit, flags } }, item, version);
+            const written = writeAgentItem(tx, { ...write, audit: { ...audit, flags } }, item, version);
+            version = written ?? version;
             writeAuditEventInTransaction(tx, { eventType: 'agent.item.applied', outcome: 'success', actorType: 'user', actorRef: session.userId,
                 sourceSurface: 'agent', archiveGeneration: generation, agentProvenance: provenance, subjectType: 'agent_operation', subjectRef: item.id,
-                requestId: cassette.id, redactedMetadata: { flags } });
+                requestId: cassette.id, redactedMetadata: { flags: written ? flags : [...flags, alreadyInRecordFlag] } });
         }
         for (const item of omitted) {
             recordDiscardedAgentItem(tx, cassette, audit, item.id, [input.phase, 'item', 'discarded']);
@@ -295,9 +297,9 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
 
 function visitDecisions(cassette: AgentCassette) {
     const applied = agentAppliedItemIds(cassette.id), discarded = agentDiscardedItemIds(cassette.id);
-    const registrate = applied.length, scartate = discarded.length;
+    const registrate = applied.length - itemEventIds('agent.item.applied', cassette.id, alreadyInRecordFlag).length, scartate = discarded.length;
     const restano = cassetteItems(cassette).filter(item => !applied.includes(item.id) && !discarded.includes(item.id)).length;
-    const stato = restano ? (registrate + scartate ? 'parziale' : 'in_attesa') : (registrate ? 'registrata' : 'scartata');
+    const stato = restano ? (applied.length + scartate ? 'parziale' : 'in_attesa') : (applied.length ? 'registrata' : 'scartata');
     return { stato, registrate, corrette: agentCorrectedItemIds(cassette.id).length, scartate, restano } as const;
 }
 
@@ -372,12 +374,14 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
             admitAgentProfileItems(request, input.patientId, [input.item]);
             const audit: RequiredAuditContext = { actorType: 'user', actorRef: session.userId, sourceSurface: 'agent', archiveGeneration: generation,
                 agentProvenance: provenance, requestId: cassette.id, flags };
-            let version = writeAgentItem(tx, { request, session, patientId: input.patientId, audit, provenance }, input.item, input.expectedVersion, true);
+            const written = writeAgentItem(tx, { request, session, patientId: input.patientId, audit, provenance }, input.item, input.expectedVersion, true);
+            let version = written ?? input.expectedVersion;
             if (version === input.expectedVersion) version = touchPatient(tx, input.patientId, version, audit);
             patientVersion = version;
             eventId = writeAuditEventInTransaction(tx, { eventType: 'agent.item.applied', outcome: 'success', actorType: 'user', actorRef: session.userId,
                 sourceSurface: 'agent', archiveGeneration: generation, agentProvenance: provenance, subjectType: 'agent_operation', subjectRef: itemId,
-                requestId: cassette.id, redactedMetadata: { reasonCode: fingerprint, resourceVersion: version, flags } });
+                requestId: cassette.id, redactedMetadata: { reasonCode: fingerprint, resourceVersion: version,
+                    flags: written ? flags : [...flags, alreadyInRecordFlag] } });
         }
         const visitState = closeDecidedVisit(tx, cassette, session, generation, provenance);
         return { visitId: cassette.id, itemId, decision: input.decision, status: 'decided', eventId, patientVersion, visitState };
