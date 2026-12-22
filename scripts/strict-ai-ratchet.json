@@ -1672,7 +1672,7 @@
     "type-assertion": 3
   },
   "lib/agent-cassette-store.ts": {
-    "type-assertion": 6
+    "type-assertion": 5
   },
   "lib/agent-incoming.test.ts": {
     "catch-discards-error": 1,
@@ -1730,7 +1730,6 @@
   },
   "lib/agent-visit-confirmation.ts": {
     "empty-catch": 1,
-    "exact-optional-property-types": 1,
     "type-assertion": 1
   },
   "lib/agent-visit-facts.ts": {
