@@ -677,3 +677,387 @@ extension MobileDictationTests {
         XCTAssertEqual(reason, .audioLost)
     }
 }
+
+extension MobileDictationTests {
+    private var ledger: URL { directory.appendingPathComponent("ledger") }
+
+    private func saved() throws -> MobileDictation {
+        let a = try store.begin(stop: stop)
+        try store.append(pcm, to: a, final: true)
+        return a
+    }
+
+    func testUnseenReboot() async throws {
+        preferences.removeObject(forKey: "mobile-dictation-clock-v1")
+        ticks = 3600
+        let a = try saved()
+        instant.addTimeInterval(25 * 3600)
+        ticks = 5 * 3600
+        store = fresh()
+        try await store.unlock(context())
+        XCTAssertEqual(store.outcome(a), .expired)
+        XCTAssertNil(keys.secrets[a.id])
+    }
+
+    func testDrainFailureCannotBecomeSaved() async throws {
+        let source = TestSource()
+        source.drainFailure = .backlog
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm))
+        r.stop()
+        let before = keys.lookups
+        source.receive?(.success(pcm.prefix(20)))
+        XCTAssertEqual(keys.lookups, before + 1)
+        XCTAssertEqual(r.state, .interrupted(.backlog))
+        XCTAssertFalse(try store.inspect(XCTUnwrap(r.recording)).finished)
+    }
+
+    func testDamagedKeyDoesNotHideOthers() async throws {
+        let a = try saved()
+        let b = try saved()
+        keys.damaged = a.id
+        store = fresh()
+        try await store.unlock(context())
+        XCTAssertEqual(store.outcome(a), .lostKey)
+        XCTAssertNil(keys.secrets[a.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file(a, 0).path))
+        XCTAssertEqual(try store.block(0, of: b).pcm, pcm)
+    }
+
+    func testQueuedBeforeStopIsNotTail() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.queued = pcm
+        r.stop()
+        source.deliverPending()
+        XCTAssertEqual(r.state, .finishing)
+        XCTAssertEqual(r.confirmedSeconds, 2)
+        source.receive?(.success(pcm.prefix(100)))
+        XCTAssertEqual(r.state, .saved)
+        XCTAssertEqual(r.confirmedSamples, 32_050)
+    }
+
+    func testStopWithoutTail() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm))
+        r.stop()
+        try await Task.sleep(for: .milliseconds(680))
+        XCTAssertEqual(r.state, .interrupted(.audioLost))
+        let recovered = MobileDictationRecorder(store: store, source: source)
+        try recovered.recover(XCTUnwrap(r.recording))
+        XCTAssertEqual(recovered.state, .interrupted(.incomplete))
+        XCTAssertEqual(recovered.confirmedSeconds, 2)
+    }
+
+    func testTailSurvivesRelease() async throws {
+        let source = TestSource()
+        var r: MobileDictationRecorder? = .init(store: store, source: source)
+        await r?.start(stop: stop)
+        source.receive?(.success(pcm.prefix(8000)))
+        let a = try XCTUnwrap(r?.recording)
+        r?.stop()
+        r = nil
+        try await Task.sleep(for: .milliseconds(400))
+        source.receive?(.success(pcm.prefix(3200)))
+        XCTAssertFalse(source.running)
+        XCTAssertEqual(try store.inspect(a).samples, 5600)
+        XCTAssertTrue(try store.inspect(a).finished)
+    }
+
+    func testSlowActivationAndQueuedAudio() async throws {
+        let source = TestSource()
+        source.activation = 2.05
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm))
+        XCTAssertEqual(r.state, .recording)
+        let pause = { Thread.sleep(forTimeInterval: 2.05) }
+        pause()
+        source.receive?(.success(pcm))
+        source.receive?(.failure(.backlog))
+        XCTAssertEqual(r.state, .interrupted(.backlog))
+        XCTAssertEqual(r.confirmedSeconds, 4)
+    }
+
+    func testLockDuringTailThenExpiry() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm + pcm.prefix(32_000)))
+        r.stop()
+        store.lock()
+        XCTAssertEqual(r.state, .interrupted(.locked))
+        try await store.unlock(context())
+        let a = try XCTUnwrap(r.recording)
+        XCTAssertEqual(try store.inspect(a).samples, 48_000)
+        XCTAssertFalse(try store.inspect(a).finished)
+        ticks += 86_400
+        store.maintain()
+        XCTAssertEqual(r.state, .expired)
+    }
+
+    func testDiscardAndExpiryDuringCapture() async throws {
+        for expire in [false, true] {
+            let source = TestSource()
+            let r = MobileDictationRecorder(store: store, source: source)
+            await r.start(stop: stop)
+            source.receive?(.success(pcm))
+            let a = try XCTUnwrap(r.recording)
+            if expire { ticks += 86_400; store.maintain() } else { try store.discard(a) }
+            XCTAssertEqual(r.state, expire ? .expired : .removed)
+            XCTAssertFalse(source.running)
+            XCTAssertNoThrow(try store.history(stop: stop))
+            try await store.unlock(context())
+            let recovered = MobileDictationRecorder(store: store, source: source)
+            try recovered.recover(a)
+            XCTAssertEqual(recovered.state, expire ? .expired : .removed)
+        }
+    }
+
+    func testGapDoesNotHideEnding() async throws {
+        let endings: [MobileDictationRecorder.Ending] = [.interrupted, .saved, .limitReached]
+        for end in 0..<3 {
+            let a = try store.begin(stop: stop)
+            try store.append(pcm, to: a, final: false)
+            try store.append(pcm, to: a, final: end != 0, limited: end == 2)
+            store.end(a)
+            try FileManager.default.removeItem(at: file(a, 1))
+            let r = MobileDictationRecorder(store: store, source: TestSource())
+            try r.recover(a)
+            XCTAssertEqual(r.totalSamples, 64_000)
+            XCTAssertEqual(r.confirmedSamples, 32_000)
+            XCTAssertEqual(r.state, .gaps([32_000..<64_000], endings[end]))
+        }
+    }
+
+    func testStopNearLimit() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source, limit: .milliseconds(120))
+        await r.start(stop: stop)
+        source.receive?(.success(pcm))
+        r.stop()
+        source.receive?(.success(pcm.prefix(20)))
+        try await Task.sleep(for: .milliseconds(170))
+        XCTAssertEqual(r.state, .saved)
+        let recovered = MobileDictationRecorder(store: store, source: source)
+        try recovered.recover(XCTUnwrap(r.recording))
+        XCTAssertEqual(recovered.state, .saved)
+    }
+
+    func testStopAtSampleLimitIsVoluntary() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        for _ in 0..<59 { source.receive?(.success(pcm)) }
+        r.stop()
+        source.receive?(.success(pcm + pcm))
+        XCTAssertEqual(r.confirmedSeconds, 120)
+        XCTAssertEqual(r.state, .saved)
+        let recovered = MobileDictationRecorder(store: store, source: source)
+        try recovered.recover(XCTUnwrap(r.recording))
+        XCTAssertEqual(recovered.state, .saved)
+    }
+
+    func testCorruptLedger() async throws {
+        let a = try saved()
+        try Data([0]).write(to: ledger)
+        store = fresh()
+        try await store.unlock(context())
+        XCTAssertEqual(store.outcome(a), .pending)
+        XCTAssertEqual(try store.block(0, of: a).pcm, pcm)
+    }
+
+    func testLedgerRetryAndDoubleFault() async throws {
+        let a = try saved()
+        let b = try saved()
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: ledger.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: ledger.path) }
+        XCTAssertThrowsError(try store.discard(a))
+        keys.blocked = b.id
+        XCTAssertThrowsError(try store.discard(b))
+        store.maintain()
+        XCTAssertEqual(store.outcome(a), .discarded)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: ledger.path)
+        store.maintain()
+        store = fresh()
+        try await store.unlock(context())
+        XCTAssertEqual(store.outcome(a), .discarded)
+        try Data().write(to: ledger)
+        store = fresh()
+        try await store.unlock(context())
+        XCTAssertEqual(store.outcome(b), .discarded)
+        XCTAssertThrowsError(try store.block(0, of: b))
+    }
+
+    func testSevenDaysFromStart() async throws {
+        let a = try saved()
+        ticks += 86_400
+        store.maintain()
+        XCTAssertEqual(store.outcome(a), .expired)
+        ticks += 6 * 86_400 - 1
+        XCTAssertEqual(try store.history(stop: stop).count, 1)
+        ticks += 1
+        XCTAssertTrue(try store.history(stop: stop).isEmpty)
+    }
+
+    func testEmptyInventoryNeedsConfirmation() async throws {
+        let a = try saved()
+        keys.hidden = true
+        keys.unavailable = true
+        store.maintain()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file(a, 0).path))
+        XCTAssertNotNil(keys.secrets[a.id])
+        XCTAssertThrowsError(try store.block(0, of: a))
+        keys.unavailable = false
+        store.maintain()
+        XCTAssertEqual(try store.block(0, of: a).pcm, pcm)
+    }
+
+    func testDigitalSilence() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm.prefix(2000) + Data(count: 62_000)))
+        XCTAssertEqual(r.state, .recording)
+        source.receive?(.success(Data(count: 2000)))
+        XCTAssertEqual(r.state, .interrupted(.audioLost))
+        XCTAssertFalse(source.running)
+    }
+}
+
+extension MobileDictationTests {
+    func testIndexRequiresDeadlineAndLimit() async throws {
+        let a = try saved()
+        let bytes = try JSONEncoder().encode(store.inspect(a))
+        for field in ["deadline", "reachedLimit"] {
+            var item = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            item[field] = nil
+            let broken = try JSONSerialization.data(withJSONObject: item)
+            XCTAssertThrowsError(try JSONDecoder().decode(MobileDictationIndex.self, from: broken))
+        }
+    }
+
+    func testLiveThenSilent() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        for _ in 0..<3 {
+            try await Task.sleep(for: .milliseconds(800))
+            source.receive?(.success(pcm.prefix(4000)))
+        }
+        XCTAssertEqual(r.state, .recording)
+        try await Task.sleep(for: .milliseconds(2200))
+        XCTAssertEqual(r.state, .interrupted(.audioLost))
+    }
+
+    func testReadErrorStopsButExpiryRemains() async throws {
+        let a = try saved()
+        try FileManager.default.removeItem(at: ledger)
+        try FileManager.default.createDirectory(at: ledger, withIntermediateDirectories: false)
+        store = fresh()
+        do { try await store.unlock(context()); XCTFail() } catch { XCTAssertNotNil(keys.secrets[a.id]) }
+        ticks += 86_400
+        store.maintain()
+        XCTAssertNil(keys.secrets[a.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file(a, 0).path))
+    }
+
+    func testRebuildOrphanAndReadExpiry() async throws {
+        let a = try saved()
+        try FileManager.default.removeItem(at: ledger)
+        let orphan = directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: false)
+        store = fresh()
+        try await store.unlock(context())
+        XCTAssertEqual(store.outcome(a), .pending)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+        ticks += 86_400
+        XCTAssertThrowsError(try store.block(0, of: a)) { XCTAssertEqual($0 as? MobileDictationError, .expired) }
+        XCTAssertNil(keys.secrets[a.id])
+        store = fresh()
+        try await store.unlock(context("different"))
+        XCTAssertTrue(try store.history(stop: stop).isEmpty)
+    }
+
+    func testCrashBeforeFirstBlockAndAutomaticRetry() async throws {
+        _ = try store.begin(stop: stop)
+        var delays = [TimeInterval]()
+        store = .init(directory: directory, keys: keys, defaults: preferences,
+                      now: { [unowned self] in self.instant }, continuous: { [unowned self] in self.ticks },
+                      sleep: { delay in
+                          delays.append(delay)
+                          try await Task.sleep(for: delay == 30 ? .milliseconds(60) : .seconds(10))
+                      })
+        try await store.unlock(context())
+        XCTAssertTrue(keys.secrets.isEmpty)
+        XCTAssertTrue(try store.history(stop: stop).isEmpty)
+        let a = try saved()
+        keys.blocked = a.id
+        XCTAssertThrowsError(try store.discard(a))
+        store.maintain()
+        keys.blocked = nil
+        try await Task.sleep(for: .milliseconds(180))
+        XCTAssertTrue(delays.contains(30))
+        XCTAssertNil(keys.secrets[a.id])
+    }
+
+    func testLedgerWriteRequiredForStart() async throws {
+        _ = try saved()
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: ledger.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: ledger.path) }
+        XCTAssertThrowsError(try store.begin(stop: UUID()))
+        XCTAssertEqual(keys.secrets.count, 1)
+    }
+
+    func testLostKeyWhileVisibleAndOnRecovery() async throws {
+        let a = try saved()
+        let r = MobileDictationRecorder(store: store, source: TestSource())
+        try r.recover(a)
+        try keys.remove(a.id)
+        store.maintain()
+        XCTAssertEqual(r.state, .lostKey)
+        let other = MobileDictationRecorder(store: store, source: TestSource())
+        try other.recover(a)
+        XCTAssertEqual(other.state, .lostKey)
+    }
+
+    func testTapLimitsBacklogAndPreservesEarlierData() async throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+        buffer.frameLength = 4800
+        for i in 0..<4800 { buffer.floatChannelData![0][i] = 0.5 }
+        var count = 0
+        var failure: MobileDictationInterruption?
+        let tap = try MobileDictationTap(format: format) { event in
+            switch event {
+            case .success(let bytes): count += bytes.count
+            case .failure(let reason): failure = reason
+            }
+        }
+        for i in 0..<25 { tap.capture(buffer, at: AVAudioTime(sampleTime: Int64(i * 4800), atRate: 48_000)) }
+        tap.deliver()
+        XCTAssertEqual(count, 64_000)
+        XCTAssertEqual(failure, .backlog)
+    }
+}
+
+extension MobileDictationTests {
+    func testProductionTimeIncludesSleep() async throws {
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        func continuousSeconds() -> Double {
+            Double(mach_continuous_time()) * Double(base.numer) / Double(base.denom) / 1e9
+        }
+        store = .init(directory: directory, keys: keys, defaults: preferences)
+        let lower = continuousSeconds()
+        try await store.unlock(context())
+        _ = try saved()
+        let clock = try XCTUnwrap(preferences.array(forKey: "mobile-dictation-clock-v1") as? [Double])
+        XCTAssertGreaterThanOrEqual(clock[1], lower)
+        XCTAssertLessThanOrEqual(clock[1], continuousSeconds())
+    }
+}
