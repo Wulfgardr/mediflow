@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, useState, useSyncExternalStore } from 'react';
+import { Activity, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePrivacy } from '@/components/privacy-provider';
 import { useSecurity } from '@/components/security-provider';
@@ -10,7 +10,7 @@ import { agentVisitAwaitsReview } from '@/lib/agent-visit-review';
 import { clientArchiveGeneration } from '@/lib/security/client-auth-api';
 import surface from '@/components/record-surface.module.css';
 import { PageHeader } from '@/components/ui/page-header';
-import { VisitQueue } from './visit-queue';
+import { VisitQueue, useVisitLabels } from './visit-queue';
 import { DaySession } from './day-session';
 import css from './da-decidere.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -29,7 +29,7 @@ function UnlockedDaDecidere({ view, patientId, userId }: { view: DaDecidereView;
     const { isPrivacyMode } = usePrivacy();
     const snapshot = useSyncExternalStore(subscribeAgentIncoming, agentIncomingSnapshot, agentIncomingServerSnapshot);
     const { visits, unreadableVisits, busy, refreshing, error, batch } = snapshot;
-    const labels = useState<Record<string, string>>({});
+    const labels = useVisitLabels();
     const applicable = visits.filter(visit => agentVisitAwaitsReview(visit));
     const total = visits.length + unreadableVisits.length;
     const archive = clientArchiveGeneration();
