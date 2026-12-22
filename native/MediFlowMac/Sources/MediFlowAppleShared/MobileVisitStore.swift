@@ -31,7 +31,7 @@ struct MobileVisitStore {
             let records = try JSONDecoder().decode([MobileVisitRecord].self, from: plaintext)
             guard Set(records.map(\.id)).count == records.count,
                   Set(records.map { $0.note.id }).count == records.count,
-                  records.allSatisfy({ $0.dossier.context.isValid && $0.note.context == $0.dossier.context
+                  records.allSatisfy({ $0.dossier.context.isValid && $0.note.context.isValid && $0.note.context == $0.dossier.context
                       && $0.preparationLoginDigest.count == 32 && $0.note.revision >= 0 && $0.note.text.count <= 100_000
                       && Set($0.dossier.sections.map(\.id)).count == $0.dossier.sections.count
                       && $0.dossier.sections.allSatisfy { Set($0.rows.map(\.id)).count == $0.rows.count } }) else {

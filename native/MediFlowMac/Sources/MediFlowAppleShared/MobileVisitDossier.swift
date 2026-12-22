@@ -12,6 +12,12 @@ struct MobileVisitContext: Codable, Equatable, Sendable {
     let scopeID: String
     let patientID: String
 
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tlsPin == rhs.tlsPin && lhs.pairedClientID == rhs.pairedClientID
+            && lhs.pairedTokenDigest == rhs.pairedTokenDigest && lhs.archiveGeneration == rhs.archiveGeneration
+            && lhs.operatorID == rhs.operatorID && lhs.scopeID == rhs.scopeID && lhs.patientID == rhs.patientID
+    }
+
     var isValid: Bool {
         URL(string: serverURL)?.scheme == "https" && URL(string: serverURL)?.host != nil
             && !tlsPin.isEmpty && !pairedClientID.isEmpty && pairedTokenDigest.count == 32
