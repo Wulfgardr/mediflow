@@ -26,6 +26,7 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
     await expect(medication).toHaveCount(1);
     if (!await medication.evaluate(el => (el as HTMLDetailsElement).open)) await medication.locator('summary').click();
     await expect(page.getByText('ADI attiva', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-record-tray="contesto"]').getByRole('button', { name: 'Dalle visite · 1 da verificare', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Sezioni della vista' }).getByText('15 giorni fa', { exact: true })).toBeVisible();
     const out = process.env.MEDIFLOW_CONCEPT_SCREENSHOTS;
     const setTheme = async (theme: string) => {
@@ -49,7 +50,7 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
         const main = await rect('[data-testid="lume-scheda-header"]');
         const stable = await rect('#riepilogo-problemi');
         const changed = await rect('[aria-label="Variazioni dall’ultima visita"]');
-        const context = await rect('[data-record-tray="contesto"] section');
+        const context = await rect('[data-record-tray="contesto"] > div');
         const trays = await Promise.all(['stabile', 'cambiato', 'contesto'].map(zone => rect(`[data-record-tray="${zone}"]`)));
         const surface = await rect('[data-testid="entry-surface"]');
         if (out) {
