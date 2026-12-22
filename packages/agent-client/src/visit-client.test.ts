@@ -10,7 +10,7 @@ import { agentRequest, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAge
 import { parseAgentCommand, agentCommandFailure } from './commands';
 import { agentBytes, openAgentItem } from '../../../lib/agent-cassette-crypto';
 import { decryptData } from '../../../lib/security/security';
-import { AGENT_OPERATIONS, MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
+import { AGENT_OPERATIONS, VISIT_OPERATIONS, MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
 import { createAgentMandateStore } from '../../../lib/agent-mandate-store';
 import { readAgentCassetteIndex } from '../../../lib/agent-cassette-store';
 import { ambulatorioFixture, cf, fixture, sentinel, syntheticPdf } from './ambulatorio.test-support.ts';
@@ -446,7 +446,7 @@ test('cancellation after one committed note leaves an open recoverable cassette 
 });
 
 test('CLI pairing prints only the comparison code and completes only after approval, retaining the secret in owner-only files', async () => {
-    const f = await fixture();
+    const f = await fixture('local', [...VISIT_OPERATIONS]);
     try {
         const requested = await cli(['collega', '--credenziali', f.credentials, '--origine', f.origin, '--nome', 'Synthetic CLI pairing'], f.root);
         assert.equal(requested.code, 0, requested.stderr); const receipt = JSON.parse(requested.stdout);
@@ -513,7 +513,7 @@ test('oversized or empty stdin is refused without depositing or echoing its cont
 });
 
 test('the CLI saves a renewable registration privately and pulls the current mandate without printing its tokens', async () => {
-    const f = await fixture();
+    const f = await fixture('local', [...VISIT_OPERATIONS]);
     try {
         const requested = await cli(['collega', '--credenziali', f.credentials, '--origine', f.origin, '--nome', 'Synthetic renewable CLI'], f.root);
         assert.equal(requested.code, 0, requested.stderr);
