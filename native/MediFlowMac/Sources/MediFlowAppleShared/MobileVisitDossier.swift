@@ -72,7 +72,7 @@ struct MobileVisitDossier: Codable, Equatable, Identifiable, Sendable {
 
 struct MobileVisitNote: Codable, Equatable, Sendable {
     let id: UUID
-    let context: MobileVisitContext
+    var context: MobileVisitContext
     var text: String
     var revision: Int
     var updatedAt: Date
@@ -87,14 +87,17 @@ struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
     var lastOpenedAt: Date
     var registrations: [MobileVisitRegistration]? = nil
     var id: UUID { dossier.id }
+    var pending: Bool { registrations?.contains(where: \.awaitingReceipt) == true }
+    var confirmed: Bool { registrations?.contains { $0.noteRevision == note.revision && $0.phase == .registered } == true }
 }
 
 enum MobileVisitError: Error, LocalizedError, Equatable {
-    case missingVisitDate, futureVisitDate
+    case missingVisitDate, futureVisitDate, unsavedVisit
     case denied, invalidContext, expired, corrupt, storage, locked, changed, occupied, tooLarge, pendingRegistration, alreadyRegistered
 
     var errorDescription: String? {
         switch self {
+        case .unsavedVisit: return "C’è un appunto non registrato per questa persona. Riaprilo e rivedilo prima di preparare un’altra visita."
         case .missingVisitDate: return "Conferma o correggi la data della visita."
         case .futureVisitDate: return "La data della visita non può essere futura."
         case .denied: return "Accesso negato. Verifica autenticazione e autorizzazioni."
@@ -121,6 +124,7 @@ struct MobileVisitRegistration: Codable, Equatable, Sendable {
     var composerDigest: Data?
     var acknowledgedVersion: Int?
     var confirmedAt: Date?
+    var awaitingReceipt: Bool { payload != nil && phase != .registered }
 }
 
 struct MobileVisitImport: Equatable {
@@ -143,5 +147,6 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
     let dossierExpired: Bool
     let registrations: [MobileVisitRegistration]
 
-    var submitted: Bool { registrations.contains { $0.noteRevision == revision && $0.payload != nil } }
+    var submitted: Bool { registrations.contains { $0.noteRevision == revision && ($0.payload != nil || $0.phase == .registered) } }
+    var legacySubmission: Bool { submitted && visitDate == nil }
 }
