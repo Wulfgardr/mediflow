@@ -41,7 +41,7 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
     if (!extractionFile.toLowerCase().endsWith('.json') || transcriptionFile && !transcriptionFile.toLowerCase().endsWith('.txt')) throw invalid();
     if (!visitIdentity.safeParse({ agentRef, mandateRef, visitId, replaces }).success || !isValidItalianTaxCode(fiscalCode) || fiscalCode !== fiscalCode.toUpperCase()) throw invalid();
     const extractionBytes = readSource(extractionFile, DOSSIER_PREPARED_MAX_BYTES);
-    const parsed = parsePreparedExtraction(new TextDecoder('utf-8', { fatal: true }).decode(extractionBytes), 'document-only');
+    const parsed = parsePreparedExtraction(new TextDecoder('utf-8', { fatal: true }).decode(extractionBytes), 'document-and-proposal');
     if (!parsed.ok || parsed.warnings.length || !parsed.value.sources.length) throw invalid();
     const fingerprintSource = replaces ? JSON.stringify([replaces, parsed.value.sources]) : extractionBytes;
     const fingerprint = createHash('sha256').update(JSON.stringify([agentRef, mandateRef, fiscalCode])).update(fingerprintSource);

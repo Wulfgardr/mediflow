@@ -1,12 +1,12 @@
+import { therapyEvidence } from './domain/documents/therapy-evidence';
 import { clinicalFactContext, clinicalSentence, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
-import { dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
+import { declaresDoubt, dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
 import { catalogObservationCode } from './domain/documents/dossier-sections';
 import { SERVICE_PRESCRIPTION_CATEGORIES } from './prescription-domain';
 import { agentReviewFieldLabels } from './agent-visit-review-labels';
 
 type Kind = 'therapy' | 'diagnosis' | 'observation' | 'exemption' | 'service_prescription';
-const therapyInUse = /\b(?:prescriv\w*|prescritt\w*|assume|inizia|prosegue|in\s+terapia)\b/iu;
 const factDateFields = { therapy: 'startDate', service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
 
 function literalQuote(source: string, quote: string): RegExpExecArray[] {
@@ -47,12 +47,28 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const label = (field: string) => '«' + (agentReviewFieldLabels[field] ?? field) + '»';
     const phrase = { missing: (field: string) => `Manca ${label(field)}: ${fix}.`, invalidDate: (field: string) => `Data ${label(field)} non valida: ${fix}.` };
     const date = documentDate(source);
-    if (kind !== 'exemption') {
-        const key = factDateFields[kind];
-        values[key] ||= date ?? '';
+    if (kind === 'therapy') {
+        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index].suspended));
+        const [first] = evidence;
+        delete values.documentedSuspension;
+        delete values.startDate;
+        delete values.reportedOn;
+        delete values.reportSource;
+        if (input.startDate && /\b(?:dal|iniziat\w* il)\s+/iu.test(quote) && written(input.startDate)) values.startDate = input.startDate;
+        values.status = first.status || (!first.conditional && values.startDate && input.status === 'active' && !/\bprescri\w*/iu.test(quote) ? 'active' : '');
+        if (first.status === 'suspended') values.documentedSuspension = 'true';
+        if (date) {
+            values.reportedOn = date;
+            values.reportSource = first.reportSource;
+        }
+        if (evidence.some(row => row.status !== first.status || row.reportSource !== first.reportSource)
+            || first.status && input.status && input.status !== first.status) blockers.push('Verifica lo stato della terapia nella fonte.');
+    } else if (kind !== 'exemption') {
+        values[factDateFields[kind]] ||= date ?? '';
     }
-    if (kind === 'therapy' && !values.status && matches.every(match =>
-        therapyInUse.test(clinicalSentence(source, match.index, match.index + match[0].length).passage))) values.status = 'active';
+    if (kind === 'diagnosis' && (declaresDoubt(values.certainty) || matches.length !== 1 || /\b(?:se|qualora|sospett\w*|possibile)\b/iu.test(quote))) {
+        blockers.push('Verifica la diagnosi nel documento.');
+    }
     const { serviceName = '', items = '' } = values;
     if (kind === 'service_prescription') {
         values.category ||= dossierServiceItemCategory(serviceName);
@@ -94,8 +110,8 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     if (kind === 'therapy') values.dosage ||= 'non indicata nel documento';
     const askPhysician = kind === 'therapy' && !values.status ? ['status'] : [];
     for (const evidence of context) {
-        const contextualValues = { ...values, contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };
-        blockers.push(...dossierFactBlockers({ factId: '', kind, values: contextualValues, negated: evidence.negated, origin: 'prepared', evidence: null, decision: 'pending' }, { askPhysician, phrase }));
+        const contextualValues = { ...values, ...(kind === 'diagnosis' && values.code ? { documentCode: values.code, documentSystem: values.system, codeSelection: 'document' } : {}), contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };
+        blockers.push(...dossierFactBlockers({ factId: '', kind, values: contextualValues, negated: evidence.negated, origin: 'prepared', evidence: null, decision: 'pending' }, { askPhysician: kind === 'therapy' && (date || values.documentedSuspension) ? [...askPhysician, 'startDate'] : askPhysician, phrase }));
     }
     return { values, blockers: [...new Set(blockers)], askPhysician };
 }

@@ -1,3 +1,4 @@
+import { therapyEvidence } from './therapy-evidence';
 /**
  * Dossier clinico da cartella (WUL-804, ADR 0175): solo proposte deterministiche.
  *
@@ -969,6 +970,10 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
         if (fact.values.subject === 'familiare') blockers.push('Il dato riguarda un familiare.');
         if (fact.values.contextReview || (fact.kind === 'therapy' && fact.values.documentedSuspension && !isHistoricalTherapy(fact.values.status)))
             blockers.push('Rileggi il passaggio e aggiungi il dato a mano se pertinente.');
+    }
+    if (fact.kind === 'therapy' && fact.values.status === 'active' && fact.evidence && !fact.decidedBy) {
+        const evidence = therapyEvidence(fact.evidence.excerpt, false);
+        if (evidence.conditional || !evidence.status && /\bprescri\w*/iu.test(fact.evidence.excerpt)) blockers.push('Verifica se il paziente assume la terapia.');
     }
     if (fact.kind === 'therapy' && fact.values.status === 'suspended' && fact.values.documentedSuspension !== 'true' && !fact.decidedBy) {
         blockers.push('Il documento non conferma la sospensione. Verifica lo stato della terapia.');

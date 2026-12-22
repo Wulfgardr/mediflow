@@ -1,19 +1,20 @@
-export const agentReviewFieldLabels: Record<string, string> = { drugName: 'Farmaco', activePrinciple: 'Principio attivo', dosage: 'Posologia', status: 'Stato', startDate: 'Dal', endDate: 'Al', aic: 'AIC', atc: 'ATC', serviceName: 'Prestazione', items: 'Voci', category: 'Categoria', priority: 'Priorità', prescribedAt: 'Prescritta il', requestReference: 'Riferimento', clinicalQuestion: 'Quesito clinico', description: 'Descrizione', code: 'Codice', system: 'Sistema', date: 'Data', display: 'Esame', value: 'Valore', unit: 'Unità', unitCode: 'Codice unità', refText: 'Intervallo di riferimento', refLow: 'Limite inferiore', refHigh: 'Limite superiore', observedAt: 'Misurato il', subject: 'Soggetto', temporality: 'Periodo', certainty: 'Certezza', title: 'Titolo' };
+export const agentReviewFieldLabels: Record<string, string> = { proposedTitle: 'Titolo ICD-11', reportedOn: 'Riferita il', reportSource: 'Fonte', drugName: 'Farmaco', activePrinciple: 'Principio attivo', dosage: 'Posologia', status: 'Stato', startDate: 'Dal', endDate: 'Al', aic: 'AIC', atc: 'ATC', serviceName: 'Prestazione', items: 'Voci', category: 'Categoria', priority: 'Priorità', prescribedAt: 'Prescritta il', requestReference: 'Riferimento', clinicalQuestion: 'Quesito clinico', description: 'Descrizione', code: 'Codice', system: 'Sistema', date: 'Data', display: 'Esame', value: 'Valore', unit: 'Unità', unitCode: 'Codice unità', refText: 'Intervallo di riferimento', refLow: 'Limite inferiore', refHigh: 'Limite superiore', observedAt: 'Misurato il', subject: 'Soggetto', temporality: 'Periodo', certainty: 'Certezza', title: 'Titolo' };
 
 export const agentReviewFieldValues: Record<string, Record<string, string>> = {
-    status: { active: 'In corso', suspended: 'Sospesa', completed: 'Conclusa', prescribed: 'Prescritta', booked: 'Prenotata', performed: 'Eseguita', report_received: 'Referto ricevuto', cancelled: 'Annullata' },
+    reportSource: { patient: 'Riferita dal paziente', caregiver: 'Riferita dal caregiver', document: 'Da documento', clinician: 'Confermata dal medico' },
+    status: { unverified: 'Da verificare', active: 'In corso', suspended: 'Sospesa', completed: 'Conclusa', prescribed: 'Prescritta', booked: 'Prenotata', performed: 'Eseguita', report_received: 'Referto ricevuto', cancelled: 'Annullata' },
     category: { lab: 'Laboratorio', imaging: 'Imaging', visit: 'Visita', rehab: 'Riabilitazione', screening: 'Screening', procedure: 'Procedura', other: 'Altro' },
     priority: { routine: 'Routine', P: 'Programmata (P)', D: 'Differibile (D)', B: 'Breve (B)', U: 'Urgente (U)', unknown: 'Non indicata' },
 };
 
-const DATE_FIELDS = new Set(['startDate', 'endDate', 'prescribedAt', 'observedAt', 'date']);
+const DATE_FIELDS = new Set(['reportedOn', 'startDate', 'endDate', 'prescribedAt', 'observedAt', 'date']);
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})/u;
 const HASH_FILE = /^[0-9a-f]{64}\.pdf$/iu;
 export const AGENT_DOSAGE_NOT_STATED = 'non indicata nel documento';
 const SHOWN_FIELDS: Record<string, readonly string[]> = {
-    therapy: ['drugName', 'activePrinciple', 'dosage', 'status', 'startDate', 'endDate'],
+    therapy: ['drugName', 'activePrinciple', 'dosage', 'status', 'reportedOn', 'reportSource', 'startDate', 'endDate'],
     service: ['serviceName', 'items', 'category', 'priority', 'clinicalQuestion', 'requestReference', 'prescribedAt'],
-    diagnosis: ['description', 'code', 'system', 'date'],
+    diagnosis: ['description', 'code', 'system', 'proposedTitle', 'date'],
     exemption: ['code'],
     observation: ['display', 'value', 'unit', 'refText', 'observedAt'],
     checkup: ['title', 'date'],
