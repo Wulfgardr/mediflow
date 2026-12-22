@@ -72,7 +72,8 @@
   .rail { order: 1; padding: 0 8px env(safe-area-inset-bottom); height: auto; min-height: 60px; flex: none; border-top: 1px solid var(--twin-border); }
   .brand, .railBottom, .iconButton, .navigation .secondaryDestination { display: none; }
   .navigation { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  .navigation > a, .mobileMore > summary { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-height: 56px; padding: 6px 2px; font-size: 0.75rem; border-radius: 10px; color: var(--lume-ink-muted); cursor: pointer; }
+  .navigation > a, .mobileMore > summary { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; min-height: 56px; padding: 6px 2px; font-size: 0.75rem; border-radius: 10px; color: var(--lume-ink-muted); cursor: pointer; }
+  .navigation > a > small { position: absolute; top: 4px; inset-inline-end: 6px; padding: 0 5px; border-radius: 10px; border: 1px solid var(--lume-rule-strong); background: var(--lume-surface-focal); color: var(--lume-ink); font: var(--type-record-label); font-variant-numeric: tabular-nums; }
   .mobileMore { display: block; }
   .mobileMore summary { list-style: none; }
   .workspace[data-rail-open='false'] .mobileMore span { display: inline; }
@@ -210,8 +211,9 @@
   .workspace[data-unified-shell='true'] .railTools a { flex: 1 0 100%; min-width: 0; font-size: 0.8125rem; padding-inline: 10px; }
   .workspace[data-unified-shell='true'] .railTools :is(.iconButton,.privacy) { min-width: 34px !important; width: 34px !important; min-height: 34px; height: 34px !important; padding: 0; display: grid; place-items: center; }
   .workspace[data-unified-shell='true'] .railTools svg { width: 15px; height: 15px; }
+  .workspace[data-rail-open='false'] .navigation > a { position: relative; justify-content: center; padding-inline: 0; }
+  .workspace[data-rail-open='false'] .navigation > a > small { position: absolute; top: 2px; inset-inline-end: 2px; padding: 0 4px; border: 1px solid var(--lume-rule-strong); background: var(--lume-surface-focal); color: var(--lume-ink); }
   .workspace[data-rail-open='false'] .railTools, .workspace[data-rail-open='false'] .account { flex-direction: column; justify-content: center; }
-  .workspace[data-unified-shell='true'][data-rail-open='false'] .railTools a { flex: none; width: 34px; padding-inline: 0; justify-content: center; }
 }
 
 .undoClose {
