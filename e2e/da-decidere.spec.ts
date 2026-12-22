@@ -68,7 +68,7 @@ test('the physician decides a kit visit one proposal at a time, and the visit is
     const directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const note = 'S: Controllo sintetico.\nO: Dati sintetici.\nA: Stabile.\nP: Vitamina D e visita pneumologica.';
-    const therapy = 'Prescrivo Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
+    const therapy = 'Assume Dibase colecalciferolo 25.000 UI una fiala ogni 15 giorni, AIC 036588019, ATC A11CC05.';
     const service = 'Prescritta visita pneumologica di controllo.';
     const exemption = 'Confermata esenzione codice E30.';
     const source = syntheticSources(directory);
@@ -192,7 +192,7 @@ test('a therapy from a prescription without a stated status asks the physician, 
     await expect(proposal.getByText(/[0-9a-f]{64}/u)).toHaveCount(0);
     const keep = proposal.getByRole('button', { name: 'Tieni', exact: true });
     await expect(keep).toBeDisabled();
-    await expect(visit.getByRole('button', { name: 'Applica la visita', exact: true })).toBeDisabled();
+    await expect(visit.getByRole('button', { name: 'Applica le voci chiare', exact: true })).toBeEnabled();
     await shot('6-ricetta-senza-stato');
 
     const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
@@ -622,4 +622,39 @@ test('copertura visita: una terapia pendente e una sola allergia da registrare',
     await loaded;
     await expect(visit.getByRole('heading', { name: 'Terapia proposta' })).toBeVisible({ timeout: 30000 });
     await expect(visit.getByText(/Dalle visite ·/)).toHaveCount(0);
+});
+
+test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID(), directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const note = 'Controllo sintetico della terapia.';
+    const diagnosis = (description: string, proposedCode: string) => ({ kind: 'diagnosis', quote: 'Diagnosi: ' + description,
+        values: { description, proposedCode, proposedSystem: 'ICD-11', codeStatus: 'proposto', subject: 'paziente' } });
+    const clear = diagnosis('insufficienza renale cronica G5', 'GB61.5');
+    const unclear = diagnosis('ipertensione arteriosa', 'BA00');
+    const therapy = { kind: 'therapy', quote: 'Prescritto Farmaco se febbre', values: { drugName: 'Farmaco', status: 'active' } };
+    const source = await syntheticSources(directory)(['Paziente CF ' + fiscalCode, 'Data visita: 2026-11-23', note, clear.quote, unclear.quote, therapy.quote],
+        '2026-11-23', [{ kind: 'document_entry', values: { text: note, date: '2026-11-23' }, quote: note }, clear, unclear, therapy], true);
+    const extraction = path.join(directory, 'estrazione-preparata.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1',
+        preparedAt: new Date().toISOString(), preparedBy: 'Ambulatorio Codex', sources: [source] }));
+    expect((await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId)).status).toBe('closed');
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await expect(visit.getByText('Chronic kidney disease, stage 5', { exact: true })).toBeVisible({ timeout: 30000 });
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        const applied = () => database.prepare("SELECT subject_ref FROM audit_events WHERE event_type='agent.item.applied' AND request_id=?").all(visitId).length;
+        expect(applied()).toBe(0);
+        await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
+        await expect.poll(applied).toBe(3);
+        await page.reload();
+        if (await page.getByLabel('Passphrase', { exact: true }).isVisible()) await openDaDecidere(page, isolatedRuntime.url);
+        await visit.getByRole('radio', { name: /BA00 · Essential hypertension/u }).check();
+        await visit.getByRole('button', { name: 'Conferma diagnosi' }).click();
+        await expect.poll(applied).toBe(4);
+        await expect(visit.getByRole('radio', { name: 'Da verificare' })).toBeVisible();
+    } finally { database.close(); }
 });

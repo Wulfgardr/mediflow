@@ -51,6 +51,7 @@ import { settleDossierSelection, stagedDossierSelection } from '@/lib/dossier-pe
 import { dossierFolderDeletionAdvice, dossierFolderSettlement } from '@/lib/dossier-folder-settlement';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 import FseFolderButton, { fseUnreadNotice, type FseFolderReady } from '@/components/fse-folder-button';
+import { DiagnosisCodeChoice } from './diagnosis-code-choice';
 import styles from './patient-bulk-import-panel.module.css';
 
 type FieldSpec = { name: string; label: string; type?: 'date' | 'textarea' | 'select'; options?: Array<[string, string]> };
@@ -1135,16 +1136,12 @@ function DossierCodeChoice({ fact, proposedCode, locked, id, chooseCode }: {
     const [icd11Chosen, setIcd11Chosen] = useState(false);
     const { code = '', documentCode, documentSystem = '', proposedTitle } = fact.values;
     const choice = fact.values.codeSelection === 'document' ? 'document' : code || icd11Chosen ? 'icd11' : 'none';
-    const option = (value: typeof choice, label: string, ...picked: Parameters<typeof chooseCode>) => <label className={styles.choice}>
-        <input {...tooltipProps("Scegli il codice da applicare")} type="radio" name={`${id}-choice`} checked={choice === value} disabled={locked} onChange={() => { setIcd11Chosen(value === 'icd11'); chooseCode(...picked); }} />
-        <span>{label}</span></label>;
-    return <fieldset className={styles.codeChoice}><legend>Codice da registrare</legend>
-        {documentCode ? option('document', `Codice del documento · ${documentCode} · ${documentSystem}`, documentCode, documentSystem, 'document') : null}
-        {option('icd11', `Proposta ICD-11 · ${proposedCode}${proposedTitle ? ` · ${proposedTitle}` : ''}`, proposedCode, 'ICD-11')}
-        {option('none', 'Nessun codice', '')}
+    return <DiagnosisCodeChoice id={id} locked={locked} documentCode={documentCode} documentSystem={documentSystem}
+        options={[{ code: proposedCode, title: proposedTitle }]} selected={choice === 'document' ? choice : choice === 'icd11' ? proposedCode : ''}
+        chooseCode={(value, system, selection) => { setIcd11Chosen(system === 'ICD-11' && !selection); chooseCode(value, system, selection); }}>
         <FactField spec={{ name: 'code', label: 'Codice ICD-11 da registrare' }} value={choice === 'icd11' ? code : ''} disabled={locked || choice !== 'icd11'} id={id}
             onChange={(value) => { const typed = value.trim().toUpperCase(); setIcd11Chosen(true); chooseCode(typed, typed ? 'ICD-11' : ''); }} />
-    </fieldset>;
+    </DiagnosisCodeChoice>;
 }
 
 function FactField({ spec, value, disabled, id, onChange }: { spec: FieldSpec; value: string; disabled: boolean; id: string; onChange: (value: string) => void }) {

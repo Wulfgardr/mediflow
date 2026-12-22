@@ -6,7 +6,7 @@ import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
 import { READ_PROOF_HEADER, readProofsFor } from './read-proof-ledger';
 import { openAgentVisit } from './agent-cassette-client';
-import { agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
+import { clearVisitItems, agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
 import { agentVisitPresentation, sealVisitConfirmationPresentation } from './agent-visit-confirmation-browser';
 import type { VisitConfirmationTicket } from './agent-visit-confirmation-contract';
 import type { AgentApplicationReceipt, AgentCassetteIndexEntry, AgentCassetteIndexPage, AgentItemDecision, AgentItemDecisionReceipt, AgentVisitDiscardReceipt, IncomingAgentCassette } from './agent-visit-application-contract';
@@ -106,8 +106,8 @@ async function reopenForApplication(review: AgentVisitReview, signal: AbortSigna
     return { ...review, appliedItemIds: row.appliedItemIds, discardedItemIds: row.discardedItemIds ?? [], correctedItemIds: row.correctedItemIds ?? [], visit: { ...review.visit, items } };
 }
 async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: AgentPatientIdentity, drafts?: DraftAgentVisitDecisions,
-    choices?: AgentPhysicianChoices) {
-    const input = await prepareAgentApplication(review, signal, identity, drafts, choices);
+    choices?: AgentPhysicianChoices, allowGroups = false) {
+    const input = await prepareAgentApplication(review, signal, identity, drafts, choices, allowGroups);
     if (!input) throw new Error(notApplied);
     signal.throwIfAborted();
     const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
@@ -121,7 +121,7 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
         throw new Error('Ricevuta non verificabile. Rileggi la cassetta.');
     }
     notifyDbChange();
-    return receipt;
+    return { ...receipt, partial: Boolean(input.deferredItemIds?.length) };
 }
 export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: Parameters<typeof inspectAgentVisit>[4]) {
     const endpoint = '/api/agent-mandates/confirmation';
@@ -325,17 +325,17 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
                     ? confirmation.identity : undefined;
                 const draft = snapshot.drafts[id];
                 const decisions = draft?.revision === review.visit.cassette.revision ? draft.decisions : undefined;
-                if ((confirmation && !identity) || !agentVisitAwaitsReview(review, identity, decisions, choices)) throw new Error(notApplied);
+                if ((confirmation && !identity) || !agentVisitAwaitsReview(batch ? review : clearVisitItems(review, decisions, choices).selected, identity, decisions, choices)) throw new Error(notApplied);
                 const reopened = await reopenForApplication(review, signal);
                 const known = patient && versions.get(patient.id);
                 const expectedVersion = known?.reviewed === patient?.version ? known?.committed : patient?.version;
                 const current = patient ? { ...reopened, patient: { ...patient, version: expectedVersion } } : reopened;
-                const receipt = await apply(current, signal, identity, decisions, choices);
+                const receipt = await apply(current, signal, identity, decisions, choices, !batch);
                 if (patient?.version) versions.set(patient.id, { reviewed: patient.version, committed: receipt.patientVersion });
                 appliedCount++;
                 const drafts = { ...snapshot.drafts };
                 delete drafts[id];
-                publish({ ...snapshot, visits: snapshot.visits.filter(value => value !== review), drafts });
+                if (!receipt.partial) publish({ ...snapshot, visits: snapshot.visits.filter(value => value !== review), drafts });
             } catch (error) {
                 if (signal.aborted) return;
                 const message = error instanceof Error ? error.message : notApplied;

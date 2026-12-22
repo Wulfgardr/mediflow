@@ -1,12 +1,13 @@
 'use client';
 
+import { DiagnosisCodeChoice } from '@/components/diagnosis-code-choice';
 import { VisitCoverage } from '@/components/visit-coverage';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import type { AgentCassetteIndexEntry, AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
@@ -201,6 +202,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
     const [pdf, setPdf] = useState<{ base64: string; name: string } | null>(null);
     const [openingPdf, setOpeningPdf] = useState(false);
     const [pdfError, setPdfError] = useState<string | null>(null);
+    const [codeChoices, setCodeChoices] = useState<Record<string, { code: string; system: string; selection?: string }>>({});
     const [correcting, setCorrecting] = useState<{ key: string; values: Record<string, string> } | null>(null);
     const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
     const liveStatus = useRef<HTMLSpanElement>(null);
@@ -254,7 +256,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
         const applied = await (identity ? applyReviewedAgentVisitAndCreatePatient({ visitId, revision, identity }, choices) : applyReviewedAgentVisits([visitId], choices)).catch(() => 0);
         setApplying(null);
         focusNotice.current = Boolean(applied);
-        setNotice(applied ? { role: 'status', text: 'Visita applicata e tolta dalla coda.' } : { role: 'alert', text: 'La visita non è stata applicata.' });
+        setNotice(applied ? { role: 'status', text: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' } : { role: 'alert', text: 'La visita non è stata applicata.' });
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
         const { confirmed } = await confirm({
@@ -332,19 +334,20 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
             const physicianChoices = Object.fromEntries([...review.itemNeeds.keys()].map(itemId => [
                 itemId, { status: chosenStatus[statusKey(itemId)] ?? '' },
             ]));
-            const itemBlock = agentVisitItemsBlock(review, decisions, physicianChoices);
+            const { selected, deferredItemIds } = clearVisitItems(review, decisions, physicianChoices);
+            const itemBlock = agentVisitItemsBlock(selected, decisions, physicianChoices);
             const actionMessages = [identityBlock, review.blockers.length ? null : itemBlock, visitError].filter((message): message is string => Boolean(message));
             const visitBlockersId = `visita-${visit.cassette.id}-dubbi`;
             const actionMessagesId = `visita-${visit.cassette.id}-esito`;
             const batchErrorId = `visita-${visit.cassette.id}-rifiutata`;
             const actionDescriptions = [batchError ? batchErrorId : null, review.blockers.length > 0 ? visitBlockersId : null,
                 actionMessages.length > 0 ? actionMessagesId : null].filter(Boolean).join(' ');
-            const isApplicable = agentVisitAwaitsReview(review, identity ?? undefined, decisions, physicianChoices);
+            const isApplicable = agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
             const fiscalCode = typeof visit.anchor.fiscalCode === 'string' ? visit.anchor.fiscalCode : null;
             const hasPatientName = Boolean(review.patient && (review.patient.firstName || review.patient.lastName));
             const status = visit.cassette.status !== 'closed'
                 ? { label: 'Deposito in corso', pill: surface.pillNeutral }
-                : isApplicable
+                : isApplicable && !deferredItemIds.length
                 ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
                 : { label: 'Da verificare', pill: surface.pillWarning };
             const contents = [
@@ -437,6 +440,8 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                 const decision = committed ? active : decisions[item.id];
                                 const edit = correcting?.key === statusKey(item.id) ? correcting : null;
                                 const shownValues = itemValues(item);
+                                const candidates = review.candidates?.get(item.id);
+                                const choice = codeChoices[statusKey(item.id)];
                                 const correction = decision?.correction;
                                 if (correction) {
                                     if (correction.unitCode !== undefined && correction.unitCode !== shownValues.unitCode) shownValues.unit = correction.unitCode;
@@ -494,6 +499,13 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                             {typeof item.value.quote === 'string' && <blockquote className={css.quote}>{item.value.quote}</blockquote>}
                                         </aside>
                                     </div>
+                                    {!decision && !edit && candidates && itemBlockers.length > 0 && <>
+                                        <DiagnosisCodeChoice id={item.id} locked={busy} options={candidates}
+                                            selected={choice?.selection ?? choice?.code} documentCode={shownValues.code} documentSystem={shownValues.system}
+                                            chooseCode={(code, system, selection) => setCodeChoices(current => ({ ...current, [statusKey(item.id)]: { code, system, selection } }))} />
+                                        <Button {...tooltipProps('Conferma la diagnosi con la scelta indicata')} variant="secondary" disabled={busy || !choice || !agentItemCanWrite(review)}
+                                            onClick={() => { void decide(review, item.id, 'correct', { code: choice.code, system: choice.system }); }}>Conferma diagnosi</Button>
+                                    </>}
                                     {!decision && itemBlockers.map(message => <p key={message} className={css.itemBlocker}>{message}</p>)}
                                     {review.itemNeeds.get(item.id)?.includes('status') && !edit && !decision ? <>
                                         <p className={css.itemBlocker}>{AGENT_THERAPY_STATUS_NEEDED}</p>
@@ -552,10 +564,10 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                     <div className={css.visitFooter}>
                         <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || !canDiscardIncomingAgentVisit(visit.cassette)}
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
-                        {visit.cassette.status === 'closed' && <button {...tooltipProps('Scrive in cartella le proposte tenute e chiude la visita')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
+                        {visit.cassette.status === 'closed' && <button {...tooltipProps('Registra le voci confermate e lascia aperte quelle da verificare')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
                             onClick={() => { void applyVisit(review, identity, physicianChoices); }}>
-                            {applying === visit.cassette.id ? 'Applicazione in corso…' : identity ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}
+                            {applying === visit.cassette.id ? 'Applicazione in corso…' : deferredItemIds.length ? identity ? 'Crea scheda e applica le voci chiare' : 'Applica le voci chiare' : identity ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}
                         </button>}
                     </div>
                 </footer>
