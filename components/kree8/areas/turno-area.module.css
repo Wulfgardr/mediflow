@@ -30,8 +30,6 @@
   font: var(--type-record-row);
 }
 
-.bridge.bridge > * { margin: 0; padding: 0; border: 0; }
-
 .groupToggleHeading { margin: 0; }
 
 .groupToggle {

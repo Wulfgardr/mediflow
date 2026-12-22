@@ -46,8 +46,6 @@ async function installCatalogFixture(page: Page, baseURL: string) {
       status: state.whoAvailable ? 'available' : 'disabled', releaseId: '2026-01', language: 'en' });
     if (path === '/api/drugs/source' && method === 'POST') return read({ catalog: catalog(), networkAllowed: false, networkPreference: false,
       remote: { outcome: 'unavailable', reason: 'network_disabled', checkedAt: '2026-10-20T12:00:00.000Z' } });
-    if (path === '/api/clinical-agenda/candidates' && method === 'GET') return route.fulfill({ json: { enabled: false,
-      stats: { candidates: 0, parsed: 0, ignored: 0, invalid: 0 }, candidates: [], sources: [] } });
     if (/^\/api\/(patients|checkups|entries|therapies|observations|attachments|conversations|messages)(?:\/|$)/.test(path)) {
       return method === 'GET' ? route.fulfill({ json: [] }) : deny();
     }
