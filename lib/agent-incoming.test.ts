@@ -14,7 +14,7 @@ import type { PatientAllergy } from './patient-allergies';
 import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
 import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
-import { visitConfirmationPurpose } from './agent-visit-confirmation-contract';
+import { visitConfirmationDurationMs, visitConfirmationPurpose } from './agent-visit-confirmation-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-incoming-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
@@ -129,6 +129,7 @@ async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgres
     run(() => store.close(principal, visitId, receipt.revision));
     return { visitId, ids, principal, setEgress: (value: 0 | 1) => database.prepare('UPDATE agent_cassettes SET allows_clinical_egress=? WHERE id=?').run(value, visitId) };
 }
+type DepositedVisit = Pick<Awaited<ReturnType<typeof depositCassette>>, 'principal' | 'visitId'>;
 async function cloudCassette() {
     const visitId = randomUUID();
     const pdfs = ['originale', 'nota'].map(name => syntheticPdf(`SYNTHETIC_INCOMING_${name}_${visitId}`));
@@ -625,27 +626,82 @@ test('il riquadro vale solo per mandato e revisione del deposito, con l’uscita
     });
 });
 
-test('una visita scartata dal Web mentre il riquadro è mostrato lo ritira con un solo diniego registrato', async () => {
-    const { discardAgentVisit } = await import('./agent-visit-application');
-    await withNativeConfirmation(async (_agreement, shownPlans) => {
-        const f = await modelNoteVisit(), next = await modelNoteVisit();
-        await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
-        startVisitConfirmation(f.principal, f.visitId);
-        await attemptNativeConfirmation(db.getSessionReadSignal(), contentReadPdf);
-        const [shown] = shownPlans, request = confirmations().get(shown?.reference ?? '');
-        assert.ok(shown && request);
-        const plan = agentApplicationSchema.parse(shown.plan), panel = Promise.withResolvers<never>();
-        const { binding, signingPublicKey } = approveShownPlan(f.principal, plan, shown.reference, shown.presentation);
-        request.state = { kind: 'ready', prepared: binding, abort: new AbortController(), peer: { registration: { signingPublicKey }, assertLive() {},
-            confirm: () => panel.promise, stop: () => panel.reject(new Error('SYNTHETIC_PANEL_STOPPED')) } };
-        const presented = presentVisitConfirmation(new Request('http://127.0.0.1/api/agent-mandates/confirmation', { method: 'POST' }),
-            fixture.session, async () => fixture.session, shown.reference, plan, shown.presentation);
-        discardAgentVisit(fixture.session, { visitId: f.visitId, cassetteRevision: plan.cassetteRevision, decision: 'discard_visit' });
+for (const [name, withdraw] of [
+    ['il mandato revocato', ({ principal }: DepositedVisit) => createAgentMandateStore(database).revoke(principal.mandateRef, actor, generation)],
+    ['il mandato scaduto', ({ principal }: DepositedVisit) => database.prepare('UPDATE agent_mandates SET expires_at=? WHERE id=?').run(Date.now(), principal.mandateRef)],
+    ['l’agente scollegato', ({ principal }: DepositedVisit) => database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=?').run(Date.now(), principal.agentRef)],
+] as const) test('con ' + name + ' la richiesta si ritira e la visita successiva prende il posto', async () => {
+    const note: DepositedItem[] = [{ kind: 'note', value: { text: soap } }];
+    await withNativeConfirmation(async () => {
+        const f = await depositCassette('local', false, note), next = await depositCassette('local', false, note);
+        assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'waiting');
+        assert.equal(nextVisitConfirmation(fixture.session)?.visitId, f.visitId);
+        withdraw(f);
+        assert.equal(nextVisitConfirmation(fixture.session), null);
+        assert.equal(confirmations().size, 0);
+        assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'unavailable');
         assert.equal(startVisitConfirmation(next.principal, next.visitId).status, 'waiting');
+        assert.equal(nextVisitConfirmation(fixture.session)?.visitId, next.visitId);
+    });
+});
+
+async function showPanel(shownPlans: ShownPlan[]) {
+    const f = await modelNoteVisit();
+    await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+    startVisitConfirmation(f.principal, f.visitId);
+    await attemptNativeConfirmation(db.getSessionReadSignal(), contentReadPdf);
+    const [shown] = shownPlans, request = confirmations().get(shown?.reference ?? '');
+    assert.ok(shown && request);
+    const plan = agentApplicationSchema.parse(shown.plan), panel = Promise.withResolvers<never>();
+    const { binding, signingPublicKey } = approveShownPlan(f.principal, plan, shown.reference, shown.presentation);
+    request.state = { kind: 'ready', prepared: binding, abort: new AbortController(), peer: { registration: { signingPublicKey }, assertLive() {},
+        confirm: () => panel.promise, stop: () => panel.reject(new Error('SYNTHETIC_PANEL_STOPPED')) } };
+    const presented = presentVisitConfirmation(new Request('http://127.0.0.1/api/agent-mandates/confirmation', { method: 'POST' }),
+        fixture.session, async () => fixture.session, shown.reference, plan, shown.presentation);
+    return { ...f, plan, reference: shown.reference, async withdrawn(reason: string) {
+        assert.equal(confirmations().has(shown.reference), false);
         await assert.rejects(presented, /SYNTHETIC_PANEL_STOPPED/);
         assert.deepEqual(database.prepare(`SELECT request_id AS reference, redacted_metadata->>'$.reasonCode' AS reason FROM audit_events
-            WHERE event_type='agent.visit.confirmation.denied' AND subject_ref=?`).all(f.visitId), [{ reference: shown.reference, reason: 'visit_not_pending' }]);
-        assert.deepEqual([...confirmations().keys()], [nextVisitConfirmation(fixture.session)?.reference]);
+            WHERE event_type='agent.visit.confirmation.denied' AND subject_ref=?`).all(f.visitId), [{ reference: shown.reference, reason }]);
+    } };
+}
+
+for (const [name, notice, answer] of [
+    ['la lettura della stessa visita', (f: DepositedVisit) => readVisitConfirmationReceipt(f.principal, f.visitId).status, 'not_applied'],
+    ['una nuova richiesta della stessa visita', (f: DepositedVisit) => startVisitConfirmation(f.principal, f.visitId).status, 'not_applied'],
+    ['il controllo periodico del Web', () => nextVisitConfirmation(fixture.session), null],
+    ['la richiesta della visita successiva', (_f: DepositedVisit, next: DepositedVisit) => startVisitConfirmation(next.principal, next.visitId).status, 'waiting'],
+] as const) test('una visita scartata dal Web mentre il riquadro è mostrato: ' + name + ' lo ritira con un solo diniego registrato', async () => {
+    const { discardAgentVisit } = await import('./agent-visit-application');
+    await withNativeConfirmation(async (_agreement, shownPlans) => {
+        const next = await modelNoteVisit(), f = await showPanel(shownPlans);
+        discardAgentVisit(fixture.session, { visitId: f.visitId, cassetteRevision: f.plan.cassetteRevision, decision: 'discard_visit' });
+        assert.equal(notice(f, next), answer);
+        await f.withdrawn('visit_not_confirmable');
+    });
+});
+
+test('il riquadro mostrato si ritira da solo alla scadenza e libera il posto', async t => {
+    await withNativeConfirmation(async (_agreement, shownPlans) => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const f = await showPanel(shownPlans);
+        t.mock.timers.tick(visitConfirmationDurationMs - 1);
+        assert.equal(confirmations().has(f.reference), true);
+        t.mock.timers.tick(1);
+        await f.withdrawn('confirmation_expired');
+        assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'waiting');
+    });
+});
+
+test('oltre la scadenza la prima lettura ritira il riquadro anche se il timer non è ancora scattato', async t => {
+    await withNativeConfirmation(async (_agreement, shownPlans) => {
+        const before = performance.now(), f = await showPanel(shownPlans), after = performance.now();
+        const clock = t.mock.method(performance, 'now', () => before + visitConfirmationDurationMs - 1);
+        assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'waiting');
+        assert.equal(confirmations().has(f.reference), true);
+        clock.mock.mockImplementation(() => after + visitConfirmationDurationMs);
+        assert.equal(nextVisitConfirmation(fixture.session), null);
+        await f.withdrawn('confirmation_expired');
     });
 });
 
