@@ -1,12 +1,11 @@
 import 'server-only';
 import { readAuthenticatedWebSession } from './server-auth';
-import type { ServerSession } from './server-session';
 import { hasAttestedLoopbackIngress } from './loopback-ingress.mjs';
 import { isTrustedWebMutationRequest } from './request-transport';
 import { archiveGenerationForSession } from './archive-session-generation';
 import { verifyHostCredentials } from './host-credential-verification';
 
-export type ReadWebSession = () => Promise<ServerSession | null>;
+export type ReadWebSession = typeof readAuthenticatedWebSession;
 
 export async function requireAgentSettingsSession(request: Request, mutation: boolean, readSession: ReadWebSession = readAuthenticatedWebSession, requireJsonBody = true) {
     if (!hasAttestedLoopbackIngress(request) || request.headers.has('authorization') || (mutation && !isTrustedWebMutationRequest(request, requireJsonBody))) return null;
