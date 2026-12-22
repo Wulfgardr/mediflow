@@ -31,7 +31,8 @@ const { createEntryOperationInTransaction } = await import('./entry-write-operat
 const { createWebAttachmentInTransaction } = await import('./attachment-web-create.ts');
 const { writeAuditEventInTransaction } = await import('./security/audit.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
-const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, attemptNativeConfirmation, stageNewAgentVisitItem } = await import('./agent-incoming.ts');
+const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, applyReviewedAgentVisitAndCreatePatient, attemptNativeConfirmation, stageNewAgentVisitItem } = await import('./agent-incoming.ts');
+const { findTaxCodeNames } = await import('./domain/documents/dossier-identity.ts');
 const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication } = await import('./agent-visit-review.ts');
 
 const database = dbServer.$client, actor = fixture.session.userId, cf = 'RSSMRA80A01H501U';
@@ -50,6 +51,7 @@ const published: string[] = [];
 const inbox = '/api/agent-mandates/incoming';
 let confirmationRoute: ((init?: RequestInit) => Response) | null = null;
 let patientAvailableForApplication = true;
+let selectedAmbulatory: string | undefined;
 let beforeIndexRead: ((signal?: AbortSignal | null) => Promise<void>) | undefined;
 const visitReads: number[] = [];
 
@@ -70,8 +72,8 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     if (init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
         posts.push(body);
-        try { return Response.json(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, body)); }
-        catch (error) { return Response.json({ status: 'not_applied' }, { status: error instanceof AgentApplicationDenied ? error.status : 409 }); }
+        try { return Response.json(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, body, selectedAmbulatory)); }
+        catch (error) { return Response.json({ status: 'not_applied', ...(error instanceof AgentApplicationDenied ? error.refusal : {}) }, { status: error instanceof AgentApplicationDenied ? error.status : 409 }); }
     }
     const visit = url.searchParams.get('visit');
     if (visit) {
@@ -99,7 +101,7 @@ test.after(() => {
 type DepositedItem = { kind: Exclude<AgentItemKind, 'anchor'>; value: unknown; pdf?: Buffer };
 const syntheticPdf = (text: string) => Buffer.from('%PDF-1.4\n' + text + '\n%%EOF');
 const pdfHash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgress: boolean, items: DepositedItem[]) {
+async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgress: boolean, items: DepositedItem[], anchor: object = { fiscalCode: cf }) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const raw = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keys.privateKey));
     const wrapped = await encryptData(agentBase64(raw), masterKey); raw.fill(0);
@@ -116,7 +118,7 @@ async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgres
         const bytes = new TextEncoder().encode(JSON.stringify(value));
         return { bytes, envelope: sealAgentItemNode(publicKey, { mandateRef: mandate.id, visitId, itemId: id, kind }, bytes) };
     };
-    let receipt = run(() => store.open(principal, visitId, seal(visitId, 'anchor', { fiscalCode: cf }).envelope));
+    let receipt = run(() => store.open(principal, visitId, seal(visitId, 'anchor', anchor).envelope));
     const ids: string[] = [];
     for (const { kind, value, pdf } of items) {
         const id = randomUUID(), sealed = seal(id, kind, pdf ? { ...(value as object), base64: pdf.toString('base64') } : value);
@@ -715,6 +717,66 @@ test('a new chart choice survives an unreadable reread and is cleared with an er
     assert.equal(agentIncomingSnapshot().drafts[visit.visitId], undefined);
     assert.ok(agentIncomingSnapshot().applicationErrors.get(visit.visitId));
     assert.deepEqual(snapshot(), before);
+});
+
+test('il testo offre fonti da leggere e non riempie mai il nome; quello del deposito resta com’è', async t => {
+    t.mock.method(db.patients, 'query', () => ({ toArray: async () => [] }));
+    const realFetch = globalThis.fetch;
+    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        input === '/api/context' ? Promise.resolve(Response.json({ ambulatoryId: 'amb-synthetic' })) : realFetch(input, init));
+    const pdfs = ['nota-visita.pdf', 'trascrizione-visita.pdf', 'referto.pdf'].map(name => ({ kind: 'pdf' as const, value: { name }, pdf: syntheticPdf(name + randomUUID()) }));
+    const readPdf = async (bytes: Uint8Array) => ({ text: `Codice fiscale paziente: ${cf}\n${Buffer.from(bytes).toString('latin1').split('\n')[1]}`, beyondText: false });
+    for (const text of ['È qui la figlia, la signora Maria Rossi.', 'Risponde Maria Rossi, figlia del paziente.', 'La figlia si chiama Maria Rossi.',
+        'Figlia Maria Rossi presente.', 'Il paziente è accompagnato dal papà Mario Rossi.']) {
+        const visit = await depositCassette('local', false, [{ kind: 'transcription', value: { text } }]);
+        await refreshAgentIncoming();
+        const review = shownVisit(visit.visitId)?.newPatient;
+        assert.deepEqual(review?.proposed, { taxCode: cf, firstName: '', lastName: '' });
+        const [found, ...others] = findTaxCodeNames(review.sources, cf);
+        assert.deepEqual([found?.passage.relative, others.length], [true, 0], text);
+    }
+    const dictated = await depositCassette('local', false, [{ kind: 'transcription', value: { text: '<p>Visito <strong>Mario</strong> Rossi</p><p>Stabile</p>' } }, ...pdfs],
+        { fiscalCode: cf, firstName: 'Mario Luigi', lastName: 'Rossi' });
+    const documentsOnly = await depositCassette('local', false, pdfs);
+    await refreshAgentIncoming(db.getSessionReadSignal(), readPdf);
+    const review = shownVisit(dictated.visitId)?.newPatient;
+    assert.deepEqual(review?.proposed, { taxCode: cf, firstName: 'Mario Luigi', lastName: 'Rossi' });
+    assert.deepEqual(review.sources.map(({ document }) => document), [null, 'referto.pdf']);
+    assert.equal(review.sources[0]?.text, 'Visito Mario Rossi\nStabile');
+    assert.deepEqual(shownVisit(documentsOnly.visitId)?.newPatient?.sources.map(({ document }) => document), ['trascrizione-visita.pdf', 'referto.pdf']);
+});
+
+test('un omonimo comparso fra revisione e conferma ferma la nuova scheda, si mostra e lascia la visita in coda', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'transcription', value: { text: 'Visito il signor Mario Rossi, stabile.' } }]);
+    const realFetch = globalThis.fetch;
+    const ambulatoryId = 'synthetic-namesake-clinic', chartId = randomUUID();
+    database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
+    let directoryAvailable = true;
+    t.mock.method(db.patients, 'query', () => ({ toArray: async () => directoryAvailable ? [] : Promise.reject(new Error('SYNTHETIC_OFFLINE')) }));
+    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        input === '/api/context' ? Promise.resolve(Response.json({ ambulatoryId })) : realFetch(input, init));
+    t.after(() => { selectedAmbulatory = undefined; });
+    selectedAmbulatory = ambulatoryId;
+    await refreshAgentIncoming();
+    const review = shownVisit(visit.visitId)!;
+    assert.deepEqual(review.newPatient?.proposed, { taxCode: cf, firstName: '', lastName: '' });
+    assert.deepEqual(review.newPatient?.sources, [{ document: null, text: 'Visito il signor Mario Rossi, stabile.' }]);
+    const identity = { taxCode: cf, firstName: 'Mario', lastName: 'Rossi' };
+    const confirm = (namesakes?: string[]) => applyReviewedAgentVisitAndCreatePatient({ visitId: visit.visitId, revision: review.visit.cassette.revision,
+        identity: { ...identity, ...(namesakes && { namesakes }) } });
+    database.prepare("INSERT INTO patients (id, first_name, last_name, tax_code, identifier_type, ambulatory_id) VALUES (?, 'Mario Luigi', 'Rossi', '', 'none', ?)").run(chartId, ambulatoryId);
+    database.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(chartId, ambulatoryId);
+    const before = snapshot();
+    directoryAvailable = false;
+    assert.equal(await confirm(), 0);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(agentIncomingSnapshot().patients.map(({ id, firstName, lastName }) => [id, firstName, lastName]), [[chartId, 'Mario Luigi', 'Rossi']]);
+    assert.equal(agentIncomingSnapshot().applicationErrors.get(visit.visitId)?.message, 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.');
+    assert.ok(shownVisit(visit.visitId));
+    directoryAvailable = true;
+    assert.equal(await confirm([chartId]), 1);
+    assert.deepEqual(agentAppliedItemIds(visit.visitId), visit.ids);
+    assert.deepEqual(database.prepare('SELECT first_name AS firstName, last_name AS lastName, tax_code AS taxCode FROM patients WHERE id=?').get(visit.visitId), identity);
 });
 
 test('first visit recipient follows the reviewed chart across selection and archive changes', async t => {
