@@ -1594,7 +1594,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     masterKey: masterKey
                 )
                 return HomeBaseEntryCreatePayload(id: draftID, type: type, title: try self.sealField(title),
-                    date: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
+                    date: mobileBinding?.visitDate ?? Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
                     content: try self.sealField(content) ?? "", attachmentReferences: attachmentReferences)
             }
             let intent = DiaryCreateIntent(type: type, title: title, content: content, attachmentIDs: submitted.attachmentIDs)
@@ -5922,8 +5922,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     private func mobileVisitContextIsCurrent(_ context: MobileVisitContext) -> Bool {
         guard let credentials = pairedCredentials else { return false }
-        return context.serverURL == (try? HomeBaseConnectionConfiguration(serverURLString: serverURL, tlsPin: tlsPin).apiBaseURL().absoluteString)
-            && context.tlsPin == HomeBaseConnectionConfiguration(tlsPin: tlsPin).normalizedTLSPin
+        let configuration = HomeBaseConnectionConfiguration(serverURLString: serverURL, tlsPin: tlsPin)
+        return context.isValid && (try? configuration.serverURL()) != nil && context.tlsPin == configuration.normalizedTLSPin
             && context.pairedClientID == credentials.clientId
             && context.pairedTokenDigest == Data(SHA256.hash(data: Data(credentials.clientToken.utf8)))
             && context.operatorID == operatorIdentity?.userId && context.scopeID == ambulatoryId.trimmedOrNil
