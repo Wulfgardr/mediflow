@@ -35,7 +35,7 @@ function documentDate(text: string): string | undefined {
     return dates.size === 1 ? dates.values().next().value : undefined;
 }
 
-export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string) {
+export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string, fileName = '') {
     const source = comparable(pdfText), quote = comparable(literal);
     const matches = literalQuote(source, quote);
     const [match] = matches;
@@ -49,7 +49,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const phrase = { missing: (field: string) => `Manca ${label(field)}: ${fix}.`, invalidDate: (field: string) => `Data ${label(field)} non valida: ${fix}.` };
     const date = documentDate(source);
     if (kind === 'therapy') {
-        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended));
+        const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended, fileName.toLowerCase() === 'nota-visita.pdf'));
         const first = evidence[0]!;
         delete values.documentedSuspension;
         delete values.startDate;
@@ -106,11 +106,14 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], { ...citation, date: date ?? null })
         : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
     const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length)
-        || /\b(?:se|qualora|sospett\w*|possibile)\b/iu.test(clinicalSentence(source, m.index, m.index + m[0].length).passage));
+        || /\b(?:terz[oi]|vicin[oa]|amic[oa]|coniuge|se|qualora|sospett\w*|possibile)\b/iu.test(clinicalSentence(source, m.index, m.index + m[0].length).passage));
     if (doubtful || verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
         blockers.push(`Valori o persona diversi dal passaggio citato: ${fix}.`);
     }
-    if (kind === 'therapy') values.dosage ||= 'non indicata nel documento';
+    if (kind === 'therapy') {
+        if (/\bal bisogno\b/iu.test(quote) && !/\bal bisogno\b/iu.test(values.dosage ?? '')) values.dosage = [values.dosage, 'al bisogno'].filter(Boolean).join(' ');
+        values.dosage ||= 'non indicata nel documento';
+    }
     const askPhysician = kind === 'therapy' && !values.status ? ['status'] : [];
     for (const evidence of context) {
         const contextualValues = { ...values, ...(kind === 'diagnosis' && values.code ? { documentCode: values.code, documentSystem: values.system, codeSelection: 'document' } : {}), contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };

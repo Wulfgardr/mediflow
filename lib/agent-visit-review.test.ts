@@ -487,3 +487,20 @@ test('la visita sigilla la diagnosi senza provenienza e rifiuta una correzione d
         assert.equal(await prepareAgentItemDecision(review, diagnosisId, 'keep', signal), null);
     } finally { readPolluted.mock.restore(); polluted.close(); }
 });
+
+for (const [dosage, status, equivalent] of [['5mg', 'active', true], ['10 mg', 'active', false], ['5 mg', 'suspended', false]] as const) {
+    test('Confronto con la terapia in scheda ' + dosage + ' ' + status, async () => {
+        const quote = 'Assume Farmaco sintetico 5 mg';
+        const f = await fixture(cfA, false, { kind: 'therapy', quote, values: { drugName: 'Farmaco sintetico', dosage: '5 mg' } });
+        const query = mock.method(db.therapies, 'query', () => ({ toArray: async () => [{ drugName: 'Farmaco sintetico', dosage, status }] }));
+        try {
+            const review = await inspectAgentVisit(f.row, [patient(cfA)], null, new AbortController().signal,
+                pdfText('Paziente CF ' + cfA + '\nData visita 12/12/2026\n' + quote));
+            const item = review.visit.items.find(row => row.kind === 'therapy')!;
+            assert.equal(review.inRecordItemIds.includes(item.id), equivalent);
+            assert.equal(review.itemBlockers.has(item.id), !equivalent);
+            assert.equal(agentVisitAwaitsReview(review), equivalent);
+            assert.match(review.currentSummary.get(item.id)!, /Farmaco sintetico/);
+        } finally { query.mock.restore(); f.close(); }
+    });
+}

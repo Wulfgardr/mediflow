@@ -20,12 +20,13 @@ export async function visitDiagnosisCodes(values: Record<string, string>, verifi
     if (!codes.size || values.code && !values.proposedCode) return null;
     const options: CodeCandidate[] = [];
     for (const code of codes) {
+        if (/^X|[&/]/iu.test(code)) continue;
         const title = await lookup(code, signal).catch(() => undefined);
         signal.throwIfAborted();
         if (title) options.push({ code, title });
     }
     const [candidate] = options;
-    const clear = verified && values.subject === 'paziente' && !values.code && !values.system && codes.size === 1 && candidate
+    const clear = verified && !matches.some(row => row.review) && (values.subject === undefined || values.subject === 'paziente') && !values.code && !values.system && codes.size === 1 && candidate
         && (normalizeVisitTitle(candidate.title) === description || matches.length === 1 && matches[0]!.title === candidate.title)
         ? candidate : null;
     return { options, clear };

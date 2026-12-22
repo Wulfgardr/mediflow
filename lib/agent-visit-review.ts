@@ -1,6 +1,6 @@
 'use client';
 
-import { suspensionTarget } from './domain/documents/therapy-evidence';
+import { compareTherapies, suspensionTarget } from './domain/documents/therapy-evidence';
 import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
 
 import { db, type Patient } from './db';
@@ -198,7 +198,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         const source = documents.get(sourceHash(item));
         const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
-        const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote));
+        const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote), source.name);
         const found = fact ? fact.blockers : ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + (proposalLabels[item.kind] ?? 'la proposta') + ' o scartala.' : 'scarta ' + (proposalLabels[item.kind] ?? 'la proposta') + '.')];
         if (fact && item.kind === 'diagnosis') {
             delete fact.values.proposedTitle;
@@ -248,7 +248,16 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
                 const target = suspensionTarget(therapies, { drugName: value.drugName ?? '', activePrinciple: value.activePrinciple ?? null });
                 if (target) suspensions.set(item.id, target);
             }
-            if (item.kind === 'therapy') before = therapies.filter(stored => !stored.deletedAt && normalized(stored.drugName) === normalized(value.drugName ?? '')).map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
+            if (item.kind === 'therapy') {
+                const { matches, equivalent } = compareTherapies(therapies, value);
+                before = matches.map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
+                if (equivalent) inRecordItemIds.push(item.id);
+                else if (matches.length && !value.documentedSuspension) {
+                    const reason = 'La dose o lo stato differiscono dalla terapia in scheda.';
+                    itemBlockers.set(item.id, [...itemBlockers.get(item.id) ?? [], reason]);
+                    proposalBlockers.push(reason);
+                }
+            }
             if (item.kind === 'service') before = services.filter(stored => normalized(stored.serviceName) === normalized(value.serviceName ?? '')).map(stored => stored.serviceName + ' (' + status(stored.status) + ')');
             if (item.kind === 'observation') before = observations.filter(stored => !stored.deletedAt && stored.code === value.code).map(stored => stored.display + ': ' + stored.value + ' ' + stored.unitCode);
             if (item.kind === 'checkup') before = checkups.filter(stored => !stored.deletedAt && stored.status === 'pending'

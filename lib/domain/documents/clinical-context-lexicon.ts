@@ -171,10 +171,11 @@ export interface ClinicalContext { negated: boolean; family: boolean; suspended:
 
 export function headingQualifiers(label: string, kind?: string): ClinicalContext {
     const passage = cueTokens(label).map(token => token.text);
+    const subject = kind === 'therapy' ? label.replace(/\b(?:figli[oa]|moglie|marito|madre|padre|badante)\s+(?:riferisce|dice|racconta|segnala)\s+che\s+(?=(?:assume|prende|usa|continua|sta prendendo|ha iniziato|ha sospeso)\b)/giu, '') : label;
     return {
         negated: firstCue(passage, negation) >= 0,
-        family: firstCue(passage, family) >= 0,
-        suspended: firstCue(passage, suspension) >= 0 || (kind === 'exemption' && firstCue(passage, exemptionRevocation) >= 0),
+        family: firstCue(subject === label ? passage : cueTokens(subject).map(token => token.text), family) >= 0,
+        suspended: firstCue(passage, suspension) >= 0 || (kind === 'therapy' && /\b(?:smess[oa]|interrott[oa])\b/iu.test(label)) || (kind === 'exemption' && firstCue(passage, exemptionRevocation) >= 0),
     };
 }
 
