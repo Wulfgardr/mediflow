@@ -70,29 +70,29 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
               Set(therapies.map(\.id)).count == therapies.count,
               now() >= started, now().timeIntervalSince(started) < 86_400 else { throw MobileVisitError.changed }
         let patient = after.patient
-        let profileText = ["\(patient.lastName) \(patient.firstName)",
-                           "Diagnosi: \(field(patient.diagnoses))", "Note: \(field(patient.notes))"].joined(separator: "\n")
+        let profileText = [diagnoses(patient.diagnoses), patient.notes?.trimmedOrNil.map { "Note: \(field($0))" }]
+            .compactMap { $0 }.joined(separator: "\n")
         let sections = [
             MobileVisitSection(id: "allergies", source: "patient.allergies",
                 rows: [.init(id: patientID, version: patient.version, text: allergyText(patient.allergies))], limitation: nil),
             MobileVisitSection(id: "therapies", source: "GET /api/v1/network/patients/{id}/therapies?limit=100",
                 rows: therapies.filter { $0.deletedAt == nil }.map {
                     .init(id: $0.id, version: $0.version,
-                          text: "\(field($0.drugName)) — \(field($0.dosage)) · \($0.status)")
-                }, limitation: "Fino a 100 terapie."),
+                          text: "\(field($0.drugName)) — \(field($0.dosage)) · \(TherapyPlanDocument.statusHeader($0.status))")
+                }, limitation: therapies.count == 100 ? "La copia include al massimo 100 terapie." : nil),
             MobileVisitSection(id: "profile", source: "GET /api/v1/network/patients/{id}",
                 rows: [.init(id: patientID, version: patient.version, text: profileText)],
-                limitation: "Solo diagnosi e note."),
+                limitation: nil),
             MobileVisitSection(id: "diary", source: "GET /api/v1/network/patients/{id}/entries?limit=100",
                 rows: entries.filter { $0.deletedAt == nil }.map {
                     .init(id: $0.id, version: $0.version,
                           text: "\(ClinicalDatePresentation.timestamp.string(from: $0.date)) · \(field($0.title))\n\(field($0.content))")
-                }, limitation: "Fino a 100 voci, senza allegati.")
+                }, limitation: entries.count == 100 ? "La copia include solo le ultime 100 voci." : nil)
         ]
         return MobileVisitDossier(id: UUID(), context: after.context,
             patientName: "\(patient.lastName) \(patient.firstName)", acquiredAt: started,
             expiresAt: started.addingTimeInterval(86_400), sections: sections,
-            omissions: ["Documenti e allegati", "Checkup e osservazioni", "Prescrizioni", "Funzioni intelligenti"])
+            omissions: ["Documenti e allegati", "Checkup e osservazioni", "Prescrizioni"])
     }
 
     private func checkCurrent() throws {
@@ -127,6 +127,20 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         guard context.isValid, patient.id == patientID, patient.ambulatoryId == scopeID,
               patient.deletedAt == nil, patient.version > 0 else { throw MobileVisitError.invalidContext }
         return (context, patient)
+    }
+
+    private func diagnoses(_ value: String?) -> String {
+        let result: StructuredFieldRead<[ClinicalDiagnosis]>
+        switch PatientFieldCrypto.resolveStructuredField(value, masterKey: masterKey) {
+        case .absent: result = .absent
+        case .locked: result = .unreadable
+        case .plaintext(let text): result = DiagnosesCodec.decodeResult(text)
+        }
+        switch result {
+        case .absent: return "Nessuna diagnosi registrata"
+        case .unreadable: return "Diagnosi non leggibili"
+        case .present(let values): return values.map(\.displayText).joined(separator: "\n")
+        }
     }
 
     private func allergyText(_ value: String?) -> String {
