@@ -927,15 +927,54 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         statusMessage = "Dispositivo collegato."
     }
 
-    func discoverHomeBase() async {
-        await runTask {
-            let candidate = try await HomeBaseBonjourDiscovery().discoverFirst()
-            self.serverURL = candidate.serverURLString
-            self.tlsPin = ""
-            self.discoveryMessage = candidate.reviewLine
-                + (candidate.tlsPin.map { " · Impronta candidata: \($0). Confrontala con quella mostrata sul Mac e inserisci l'impronta confermata." }
-                    ?? " · Inserisci l'impronta mostrata sul Mac.")
-            self.statusMessage = "Computer trovato in rete locale."
+    func discoverHomeBase(
+        for visit: MobileVisitContext? = nil, isCurrent: () -> Bool = { true },
+        discover: () async throws -> HomeBaseDiscoveryCandidate = { try await HomeBaseBonjourDiscovery().discoverFirst() }
+    ) async {
+        guard !isWorking, !hasMobileVisitBlockingComposer, pendingConflict == nil else {
+            errorMessage = MobileVisitError.occupied.localizedDescription
+            return
+        }
+        let operation = beginExclusiveOperation()
+        defer { finishExclusiveOperation(operation) }
+        let login = loginGeneration
+        let workspace = workspaceGeneration
+        func current() -> Bool {
+            !Task.isCancelled && loginGeneration == login && workspaceGeneration == workspace
+                && !hasMobileVisitBlockingComposer && pendingConflict == nil && isCurrent()
+        }
+        errorMessage = nil
+        discoveryMessage = nil
+        do {
+            let saved = try pairedStore.loadSnapshot()
+            let candidate = try await discover()
+            guard current() else { return }
+            if visit == nil, saved.settings.pairedClientId.isEmpty, saved.pairedClientToken.isEmpty,
+               pairedClientId.isEmpty, pairedClientToken.isEmpty, try pairedStore.loadSnapshot() == saved {
+                serverURL = candidate.serverURLString
+                tlsPin = ""
+                discoveryMessage = candidate.reviewLine
+                    + (candidate.tlsPin.map { " · Impronta candidata: \($0). Confrontala con quella mostrata sul Mac e inserisci l'impronta confermata." }
+                        ?? " · Inserisci l'impronta mostrata sul Mac.")
+                statusMessage = "Computer trovato in rete locale."
+                return
+            }
+            guard serverURL == saved.settings.serverURL, tlsPin == saved.settings.tlsPin,
+                  pairedClientId == saved.settings.pairedClientId, pairedClientToken == saved.pairedClientToken else {
+                throw HomeBaseDiscoveryError.browseFailed
+            }
+            try await pairedStore.recoverAddress(candidate, saved: saved, visit: visit, isCurrent: current)
+            if serverURL != candidate.serverURLString {
+                serverURL = candidate.serverURLString
+                connectionState = .notLoaded
+                password = ""
+                discoveryMessage = "Mac ritrovato. Accedi di nuovo per aprire la cartella."
+            } else {
+                discoveryMessage = "Il Mac abbinato è raggiungibile."
+            }
+        } catch {
+            guard current() else { return }
+            errorMessage = "Controlla che MediFlow sia aperto sul Mac abbinato e che i dispositivi siano sulla stessa rete."
         }
     }
 
