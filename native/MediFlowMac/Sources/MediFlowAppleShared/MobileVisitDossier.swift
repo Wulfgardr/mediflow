@@ -71,6 +71,7 @@ struct MobileVisitNote: Codable, Equatable, Sendable {
     var revision: Int
     var updatedAt: Date
     var patientLabel: String? = nil
+    var visitDate: Date? = nil
 }
 
 struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
@@ -83,10 +84,13 @@ struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum MobileVisitError: Error, LocalizedError, Equatable {
+    case missingVisitDate, futureVisitDate
     case denied, invalidContext, expired, corrupt, storage, locked, changed, occupied, tooLarge, pendingRegistration, alreadyRegistered
 
     var errorDescription: String? {
         switch self {
+        case .missingVisitDate: return "Conferma o correggi la data della visita."
+        case .futureVisitDate: return "La data della visita non può essere futura."
         case .denied: return "Accesso negato. Verifica autenticazione e autorizzazioni."
         case .invalidContext: return "Archivio, paziente, operatore o ambulatorio non corrispondenti. Riaccedi online."
         case .expired: return "Dossier scaduto o orologio incoerente. Puoi aprire il tuo appunto con l’autenticazione del dispositivo."
@@ -120,6 +124,7 @@ struct MobileVisitImport: Equatable {
     let entryID: String
     let context: MobileVisitContext
     let text: String
+    let visitDate: Date
 }
 
 struct MobileVisitRetainedNote: Identifiable, Equatable {
@@ -128,6 +133,7 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
     let context: MobileVisitContext
     let revision: Int
     let updatedAt: Date
+    let visitDate: Date?
     let dossierExpired: Bool
     let registrations: [MobileVisitRegistration]
 }

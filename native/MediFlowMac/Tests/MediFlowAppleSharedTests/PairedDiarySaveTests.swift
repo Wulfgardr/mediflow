@@ -385,12 +385,13 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
-    private func mobileScenario(persistenceFailure: DiaryMobilePersistenceFailure? = nil) async throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport, UUID) {
+    private func mobileScenario(visitDate: Date? = nil, persistenceFailure: DiaryMobilePersistenceFailure? = nil) async throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport, UUID) {
         let (model, transport) = try harness(mobile: true, persistenceFailure: persistenceFailure)
         let coordinator = try XCTUnwrap(model.mobileVisit)
         await coordinator.prepare()
         let id = try XCTUnwrap(coordinator.vault.selected?.id)
         coordinator.vault.saveNote("Appunto clinico sintetico durevole")
+        if let visitDate { coordinator.vault.setVisitDate(visitDate) }
         coordinator.requestOnlineReview(id)
         XCTAssertFalse(coordinator.vault.isUnlocked)
         model.password = transport.legacyPasscode
@@ -399,6 +400,15 @@ final class PairedDiarySaveTests: XCTestCase {
         await coordinator.importNote(confirmed: true)
         XCTAssertNotNil(model.mobileVisitDraft, coordinator.vault.errorMessage ?? "Import assente")
         return (model, transport, id)
+    }
+
+    @MainActor
+    func testMobileVisitPostsVisitDateInsteadOfSubmissionTime() async throws {
+        let visit = "2025-12-31T22:58:00"
+        let (model, transport, _) = try await mobileScenario(visitDate: ISO8601DateFormatter().date(from: visit + "Z"))
+        await model.createEntryForSelectedPatient()
+        let post = try XCTUnwrap(transport.entryCreates.first)
+        XCTAssertTrue(try XCTUnwrap(json(post)["date"] as? String).hasPrefix(visit))
     }
 
     @MainActor
@@ -448,10 +458,12 @@ final class PairedDiarySaveTests: XCTestCase {
 
     @MainActor
     func testMobileVisitConfirmedAbsenceAllowsOnlyExplicitIdenticalPayloadRetry() async throws {
-        let (model, transport, id) = try await mobileScenario()
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2025-12-31T22:58:00Z"))
+        let (model, transport, id) = try await mobileScenario(visitDate: date)
         transport.writeStatus = 503
         await model.createEntryForSelectedPatient()
         XCTAssertFalse(model.canCreateEntry)
+        XCTAssertEqual(try model.mobileVisit!.vault.unresolvedImport(recordID: id).visitDate, date)
         transport.writeStatus = nil
         await model.mobileVisit!.reconcile(id)
         XCTAssertEqual(transport.entryCreates.count, 1, "404 reconciliation itself cannot write")

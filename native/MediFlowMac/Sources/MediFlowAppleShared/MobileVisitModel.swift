@@ -142,23 +142,40 @@ final class MobileVisitModel: ObservableObject {
     }
 
     func saveNote(_ text: String) {
+        guard text != noteText, let selectedNote else { return }
         do {
             guard text.count <= 100_000 else { throw MobileVisitError.tooLarge }
-            guard let key, let selectedID, let index = records.firstIndex(where: { $0.id == selectedID }) else {
-                throw MobileVisitError.locked
+            let instant = now()
+            try updateRecord(selectedNote.id) { record in
+                if record.note.visitDate == nil {
+                    guard record.note.text.isEmpty else { throw MobileVisitError.missingVisitDate }
+                    record.note.visitDate = Date(timeIntervalSince1970: floor(instant.timeIntervalSince1970))
+                }
+                record.note.text = text
+                record.note.revision += 1
+                record.note.updatedAt = instant
             }
-            guard text != records[index].note.text else { return }
-            var saved = records
-            saved[index].note.text = text
-            saved[index].note.revision += 1
-            saved[index].note.updatedAt = now()
-            try store.write(saved, key: key)
-            records = saved
-            refreshPresentation()
             noteText = text
             onlineReview = nil
             reviewID = nil
-            statusMessage = "Appunto salvato cifrato sul dispositivo. Non registrato in cartella."
+            statusMessage = "Appunto salvato solo sul dispositivo."
+            errorMessage = nil
+        } catch { show(error) }
+    }
+
+    func setVisitDate(_ date: Date) {
+        guard let selectedNote, !noteText.isEmpty, !isBusy else { return }
+        do {
+            let instant = now()
+            guard date <= instant else { throw MobileVisitError.futureVisitDate }
+            let value = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970))
+            guard value != selectedNote.visitDate else { return }
+            try updateRecord(selectedNote.id) { record in
+                record.note.visitDate = value
+                record.note.revision += 1
+                record.note.updatedAt = instant
+            }
+            if reviewID == selectedNote.id { reviewedRevision = self.selectedNote?.revision }
             errorMessage = nil
         } catch { show(error) }
     }
@@ -179,6 +196,8 @@ final class MobileVisitModel: ObservableObject {
             guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
             guard latest.context == record.dossier.context,
                   latest.isReadable(at: now(), lastOpenedAt: latest.acquiredAt) else { throw MobileVisitError.invalidContext }
+            selectedID = id
+            refreshPresentation()
             onlineReview = latest
             errorMessage = nil
             reviewID = id
@@ -209,6 +228,7 @@ final class MobileVisitModel: ObservableObject {
                 self.reviewID = nil
                 throw MobileVisitError.changed
             }
+            guard self.reviewID == reviewID, selectedNote?.revision == reviewedRevision else { throw MobileVisitError.changed }
             let request = try prepareImport(recordID: reviewID)
             try insertIntoOrdinaryComposer(request)
             errorMessage = nil
@@ -240,13 +260,15 @@ final class MobileVisitModel: ObservableObject {
         guard !registrations.contains(where: { $0.noteRevision == record.note.revision && $0.phase == .registered }) else {
             throw MobileVisitError.alreadyRegistered
         }
+        guard let date = record.note.visitDate else { throw MobileVisitError.missingVisitDate }
+        guard date <= now() else { throw MobileVisitError.futureVisitDate }
         let registration = registrations.first(where: { $0.noteRevision == record.note.revision })
             ?? MobileVisitRegistration(entryID: UUID().uuidString, noteRevision: record.note.revision, phase: .draft)
         if !registrations.contains(where: { $0.entryID == registration.entryID }) {
             try updateRecord(recordID) { $0.registrations = registrations + [registration] }
         }
         return MobileVisitImport(recordID: recordID, noteID: record.note.id, revision: record.note.revision,
-            entryID: registration.entryID, context: record.note.context, text: record.note.text)
+            entryID: registration.entryID, context: record.note.context, text: record.note.text, visitDate: date)
     }
 
     func registration(for binding: MobileVisitImport) throws -> MobileVisitRegistration {
@@ -264,6 +286,8 @@ final class MobileVisitModel: ObservableObject {
               (registration.payload != nil || records.first(where: { $0.id == binding.recordID })?.note.revision == binding.revision) else { throw MobileVisitError.changed }
         guard registration.composerDigest == nil || registration.composerDigest == composerDigest else { throw MobileVisitError.changed }
         let frozen = registration.payload ?? MobileVisitEntryPayload(candidate)
+        guard frozen.date <= now() else { throw MobileVisitError.futureVisitDate }
+        guard frozen.date == binding.visitDate else { throw MobileVisitError.changed }
         try updateRegistration(binding) {
             $0.payload = frozen
             $0.composerDigest = composerDigest
@@ -300,11 +324,12 @@ final class MobileVisitModel: ObservableObject {
 
     func unresolvedImport(recordID: UUID) throws -> MobileVisitImport {
         guard let record = records.first(where: { $0.id == recordID }),
-              let registration = record.registrations?.first(where: { $0.phase == .uncertain || ($0.phase == .draft && $0.payload != nil) }) else {
+              let registration = record.registrations?.first(where: { $0.phase == .uncertain || ($0.phase == .draft && $0.payload != nil) }),
+              let date = registration.payload?.date else {
             throw MobileVisitError.changed
         }
         return MobileVisitImport(recordID: recordID, noteID: record.note.id, revision: registration.noteRevision,
-            entryID: registration.entryID, context: record.note.context, text: record.note.text)
+            entryID: registration.entryID, context: record.note.context, text: record.note.text, visitDate: date)
     }
 
     private func updateRegistration(_ binding: MobileVisitImport, _ change: (inout MobileVisitRegistration) throws -> Void) throws {
@@ -330,7 +355,7 @@ final class MobileVisitModel: ObservableObject {
         retainedNoteIDs = records.filter { !$0.note.text.isEmpty }.map(\.id)
         retainedNotes = records.map { record in
             MobileVisitRetainedNote(id: record.id, label: record.note.patientLabel ?? record.note.context.patientID,
-                context: record.note.context, revision: record.note.revision, updatedAt: record.note.updatedAt,
+                context: record.note.context, revision: record.note.revision, updatedAt: record.note.updatedAt, visitDate: record.note.visitDate,
                 dossierExpired: !record.dossier.isReadable(at: instant, lastOpenedAt: record.lastOpenedAt),
                 registrations: record.registrations ?? [])
         }
