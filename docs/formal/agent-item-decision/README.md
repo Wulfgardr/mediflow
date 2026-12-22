@@ -56,3 +56,7 @@ codice fiscale cifrato e la verifica resta nel browser sbloccato (ADR 0190).
 ## Raccordo WUL-1006. Prova di lettura dei campi cifrati
 
 Nella stessa transazione `immediate`, dopo il controllo di versione della scheda, `decideAgentVisitItem` e `applyAgentVisit` rifiutano con 409 una diagnosi o un'esenzione che sostituirebbe un campo cifrato senza l'impronta dell'involucro letto (`lib/locked-field-read-proof.ts`). È un diniego senza effetti, come una scheda cambiata: voci, scheda e audit restano invariati e la consegna successiva vede lo stesso stato.
+
+## Provenienza clinica
+
+Le due voci rappresentano una diagnosi e un’allergia. PendingUntouched controlla che una voce rinviata rimanga senza scrittura e senza decisione. La scelta esplicita del sospetto è verificata nel client, prima di SendVisit. Il server riceve solo liste cifrate.

@@ -35,3 +35,7 @@ Le guardie del modello riassumono più confronti del prodotto. Il mutante esegui
 `updateEntryOperationInTransaction` aggiunge, dopo l’autorità di rete, il diniego per un campo cifrato sostituito senza prova di lettura. `lib/agent-visit-confirmation-browser.ts` usa l’impronta SHA-256 condivisa al posto della copia locale, con lo stesso risultato. Destinatario, ordine e conferma della prima visita non cambiano.
 
 `commitAgentVisit` e `decideAgentVisitItem` rifiutano con 409 una diagnosi o un'esenzione che sostituirebbe un campo cifrato non letto; `lib/agent-incoming.ts` allega le impronte della scheda del paziente destinatario all'applicazione, alla conferma nativa e alla decisione per voce. Il destinatario non cambia: la prova si calcola sulla scheda già scelta.
+
+## Provenienza clinica
+
+Le liste cifrate di allergie e diagnosi seguono lo stesso destinatario di writeAgentItem. La scelta della provenienza precede Show. Non cambia la verifica della versione, della sessione o della generazione alla consegna.
