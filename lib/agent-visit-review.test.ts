@@ -199,6 +199,10 @@ for (const [kind, field, values, quote] of [
         assert.ok(review.proposalBlockers.includes(UNREADABLE_LIST[field]));
         assert.equal(review.currentSummary.get(item.id), 'Dato protetto');
         assert.equal(await prepareAgentApplication(review, signal), null);
+        for (const decided of [{ appliedItemIds: [item.id] }, { discardedItemIds: [item.id] }]) {
+            const settled = await inspectAgentVisit({ ...f.row, ...decided }, [unreadable], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
+            assert.deepEqual([settled.itemBlockers.size, settled.proposalBlockers], [0, []]);
+        }
     } finally { get.mock.restore(); f.close(); }
 });
 

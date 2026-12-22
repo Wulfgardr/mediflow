@@ -113,7 +113,7 @@ function* sentenceSpans(text: string, start: number, end: number) {
         if (match[0] === '.') {
             const next = text[at + 1] ?? '';
             if (/[\p{L}\p{N}]/u.test(next)) continue;
-            const word = normalize(/[\p{L}\p{M}]+$/u.exec(text.slice(0, at))?.[0] ?? '');
+            const word = normalize(/[\p{L}\p{M}]+$/u.exec(text.slice(Math.max(0, at - 32), at))?.[0] ?? '');
             if (next && (abbreviations.has(word) || expandedAbbreviation(word, text, at))) continue;
         }
         const to = at + 1;
@@ -273,7 +273,12 @@ export function visitSubject(source: string, start: number, end: number) {
     return { excluded, by, passage } as const;
 }
 
-const separateFinding = /^(?:nega|senza)\s+(?!(?:di|che|il|la|lo|tutto|alcun\w*|conferm\w*|eviden\w*|riscontr\w*|document\w*|prov[ae]|certezz\w*)\b)\p{L}/iu;
+const finding = String.raw`\s+(?!(?:di|che|il|la|lo|tutto|alcun\w*|conferm\w*|eviden\w*|riscontr\w*|document\w*|prov[ae]|certezz\w*)\b)\p{L}`;
+const separateFinding = new RegExp('^(?:nega|senza)' + finding, 'iu');
+const denial = String.raw`(?:nega|senza|nessun[oa]?|non\s+(?:riferisce|lamenta|accusa|presenta|ha(?!\s+\p{L}*(?:[aeiu]t|[lnrst]t|[es]s)[oa](?!\p{L}))))(?!\s+(?:mai|più|ancora|reazion))`;
+const statement = String.raw`(?:(?:(?:il|la)\s+)?paziente|è|ha|prende|assume|usa|continua|prosegue|presenta|soffre|riferisce|risulta|sta|porta|prescrivo|richiedo|programmo|confermo)(?!\p{L})`;
+export const separateDenial = new RegExp(String.raw`(?<=(?:^|[,;:.!?\n])\s*(?:(?:il|la)\s+paziente\s+)?|\se\s+)${denial}`
+    + String.raw`(?=(${finding}[^,;:.!?…\n]*?)(?:$|\n|[.!?](?![\p{L}\p{N}])|(?:[,;:]\s*(?:(?:e|ma)\s+)?|\s(?:e|ma)\s+)(?:${denial}|${statement})))`, 'giu');
 const deniesBefore = /^(?:esclus|escluder|negat|negativ|assent|no$)/iu;
 
 export function visitNegation(source: string, start: number, end: number, name: string): 'denied' | 'unclear' | undefined {

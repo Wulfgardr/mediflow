@@ -2,7 +2,7 @@ import { isDictation, type Attestation } from './clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
 import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
 import { therapyEvidence } from './domain/documents/therapy-evidence';
-import { clinicalFactContext, clinicalSentence, visitNegation, visitSubject, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
+import { clinicalFactContext, clinicalSentence, visitNegation, visitSubject, contextReview, isHistoricalTherapy, separateDenial } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { declaresDoubt, dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
 import { catalogObservationCode } from './domain/documents/dossier-sections';
@@ -24,7 +24,16 @@ function literalQuote(source: string, quote: string): RegExpExecArray[] {
 const comparable = (value: string) => value.normalize('NFC').replace(/[’‘]/gu, "'").replace(/[‐‑]/gu, '-').replace(/\u00ad/gu, '');
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
     'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
-const dictated = (value: string) => value.normalize('NFKC').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign);
+const dictated = (value: string) => value.normalize('NFKC').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign).replace(/\.{2,}/gu, '…');
+
+function spokenText(transcripts: string[], quote: string) {
+    const cited = [...quote.matchAll(/\p{L}{4,}|\p{Lu}{2,}/gu)].map(([word]) => word.slice(0, 5).toLowerCase());
+    return dictated(transcripts.join('\n\n'))
+        .replace(/(?<![.!?]\s*)(?<=(^[\p{L} '’(),/.-]*:)?)\s*[\r\n]\s*(?=\p{Ll})/gmu, (_, heading?: string) => heading ? '\n' : ' ')
+        .replace(/(?<=[.!?…])\s+(?=(?:il|la) paziente\b)/giu, '\n')
+        .replace(separateDenial, (cue: string, object: string) => cited.some(word => object.toLowerCase().includes(word)) ? cue : '');
+}
+
 const normalized = (value: string) => comparable(value).replace(/\s+/gu, ' ').trim().toLocaleLowerCase('it-IT');
 
 const labelledDate = /\bdata(?:\s+(?:(?:del|della|di)\s+)?(?:prescrizione|visita|prelievo|referto|esame|emissione|dimissione|documento|accettazione|refertazione))?\s*[:.]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/giu;
@@ -39,12 +48,11 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const written = readAgentFact(kind, input, pdfText, literal, fileName, date);
     if (!written || !transcripts.length) return written;
     const spoken = Object.fromEntries(Object.entries(input).map(([field, value]) => [field, dictated(value)]));
-    const speech = dictated(transcripts.join('\n\n')).replace(/\r?\n(?=[ \t]*\p{Ll})/gu, ' ');
-    const heard = readAgentFact(kind, spoken, speech, dictated(literal), 'trascrizione-visita.pdf', date);
-    if (!heard && !isDictation(fileName)) return written;
-    const rows = heard ? [written, heard] : [written];
-    const doubts = !heard ? ['Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.']
-        : written.values.status && written.values.status !== heard.values.status ? [STATUS_UNCLEAR] : [];
+    const heard = readAgentFact(kind, spoken, spokenText(transcripts, literal), dictated(literal), 'trascrizione-visita.pdf', date);
+    if (!heard) return !isDictation(fileName) ? written
+        : { ...written, reviewBlockers: [...written.reviewBlockers, 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.'] };
+    const rows = [written, heard], { status } = written.values;
+    const doubts = status && (heard.conditional || heard.values.status && heard.values.status !== status) ? [STATUS_UNCLEAR] : [];
     return { ...written, reviewBlockers: [...new Set([...rows.flatMap(row => row.reviewBlockers), ...doubts])], excluded: rows.some(row => row.excluded),
         attestation: rows.find(row => row.attestation?.status === 'to_verify')?.attestation ?? written.attestation };
 }
@@ -59,7 +67,7 @@ function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: strin
     const context = matches.map(match => clinicalFactContext(kind, values, source, match.index, match.index + match[0].length));
     const blockers: string[] = [];
     let attestation: Attestation | undefined;
-    let excluded = false;
+    let excluded = false, conditional = false;
     if (kind === 'diagnosis' || kind === 'allergy') {
         const document = Boolean(fileName && !isDictation(fileName));
         const readings = matches.map(hit => {
@@ -83,7 +91,7 @@ function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: strin
                 || !/\ballergic?[oaie]?\b/iu.test(quote) || values.reaction && !written(values.reaction)) {
                 blockers.push('Controlla sostanza, reazione e gravità nella fonte.');
             }
-            return { values, reviewBlockers: blockers, askPhysician: [], excluded, attestation };
+            return { values, reviewBlockers: blockers, askPhysician: [], excluded, attestation, conditional };
         }
     }
     const fix = ['therapy', 'observation', 'diagnosis'].includes(kind) ? 'correggi la voce o scartala' : 'scarta la voce e inseriscila dalla scheda';
@@ -92,6 +100,7 @@ function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: strin
     if (kind === 'therapy') {
         const evidence = matches.map((hit, index) => therapyEvidence(clinicalSentence(source, hit.index, hit.index + hit[0].length).passage, context[index]!.suspended, isDictation(fileName)));
         const first = evidence[0]!;
+        conditional = evidence.some(row => row.conditional);
         delete values.documentedSuspension;
         delete values.startDate;
         delete values.reportedOn;
@@ -157,5 +166,5 @@ function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: strin
         const contextualValues = { ...values, ...(kind === 'diagnosis' && values.code ? { documentCode: values.code, documentSystem: values.system, codeSelection: 'document' } : {}), contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };
         blockers.push(...dossierFactBlockers({ factId: '', kind, values: contextualValues, negated: evidence.negated, origin: 'prepared', evidence: null, decision: 'pending' }, { askPhysician: kind === 'therapy' && (date || values.documentedSuspension) ? [...askPhysician, 'startDate'] : askPhysician, phrase }));
     }
-    return { values, reviewBlockers: [...new Set(blockers)], askPhysician, attestation, excluded };
+    return { values, reviewBlockers: [...new Set(blockers)], askPhysician, attestation, excluded, conditional };
 }

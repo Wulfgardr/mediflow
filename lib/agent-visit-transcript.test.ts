@@ -6,6 +6,7 @@ import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto'
 import { AGENT_OPERATIONS } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { db, type Patient } from './db';
+import { reviewAgentFact } from './agent-visit-facts';
 import { agentVisitAwaitsReview, clearVisitItems, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision } from './agent-visit-review';
 
 const cf = 'CF_TEST_00000007', signal = new AbortController().signal;
@@ -13,6 +14,7 @@ const patient: Patient = { id: 'synthetic-' + cf, taxCode: cf, firstName: 'Perso
     address: '', phone: '', updatedAt: new Date(), createdAt: new Date(), version: 1 };
 const wrongSubject = 'Controlla a chi si riferisce il passaggio.';
 const reread = 'Rileggi il passaggio e aggiungi il dato a mano se pertinente.';
+const unclearStatus = 'Verifica lo stato della terapia nella fonte.';
 const unheard = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
 
 type Proposal = { kind: 'allergy' | 'therapy' | 'diagnosis' | 'observation' | 'exemption'; values: Record<string, string>; quote: string };
@@ -59,10 +61,27 @@ async function inspect(proposal: Proposal, transcripts: string[], options: { fil
 
 for (const [transcript, proposal, message, excluded] of [
     ['La moglie allergica alla penicillina.', allergy, wrongSubject, true],
+    ['La moglie è… allergica alla penicillina.', allergy, wrongSubject, true],
+    ['La moglie è...\nallergica alla penicillina.', allergy, wrongSubject, true],
+    ['Da un mese non… prende ramipril 5 mg al mattino.', therapy, reread, false],
+    ['Oggi la moglie è\n\nallergica alla penicillina.', allergy, wrongSubject, true],
+    ['Oggi la moglie è\rallergica alla penicillina.', allergy, wrongSubject, true],
+    ['La moglie, 72 anni:\nallergica alla penicillina.', allergy, wrongSubject, true],
+    ['La moglie sta bene;\nprende ramipril 5 mg al mattino.', therapy, reread, false],
+    ['Anamnesi familiare:\n\npsoriasi volgare sintetica', diagnosis, wrongSubject, true],
+    ['Anamnesi familiare:\ndiabete mellito.\npsoriasi volgare sintetica.', diagnosis, wrongSubject, true],
+    ['La paziente non è, che lei sappia, allergica alla penicillina.', allergy, wrongSubject, false],
+    ['Non ha ipertensione, psoriasi volgare sintetica, cardiopatia.', diagnosis, wrongSubject, false],
+    ['Non ha psoriasi volgare sintetica, prende ramipril.', diagnosis, wrongSubject, true],
+    ['È allergica alla penicillina, non ha allergie note.', allergy, wrongSubject, false],
+    ['Prende ramipril 5 mg al mattino, non lo tollera.', therapy, reread, false],
+    ['Prende ramipril 5 mg al mattino, non ha mai iniziato.', therapy, reread, false],
+    ['Prende ramipril 5 mg al mattino, non ha continuato.', therapy, reread, false],
+    ['La moglie non ha febbre, prende ramipril 5 mg al mattino.', therapy, reread, false],
     ['La moglie prende ramipril 5 mg al mattino.', therapy, reread, false],
     ['Oggi la moglie è\r\nallergica alla penicillina.', allergy, wrongSubject, true],
     ['Da un mese non prende ramipril 5 mg al mattino.', therapy, reread, false],
-    ['Dovrebbe dire se prende ramipril 5 mg al mattino.', therapy, 'Verifica lo stato della terapia nella fonte.', false],
+    ['Dovrebbe dire se prende ramipril 5 mg al mattino.', therapy, unclearStatus, false],
     ['Il padre aveva psoriasi volgare sintetica.', diagnosis, wrongSubject, true],
     ['La sorella ha psoriasi volgare sintetica, la paziente no.', diagnosis, wrongSubject, true],
     ['Anamnesi familiare:\npsoriasi volgare sintetica', diagnosis, wrongSubject, true],
@@ -82,13 +101,32 @@ for (const [transcript, proposal, message, excluded] of [
     assert.equal((await prepareAgentItemDecision(review, itemId, 'discard', signal))?.decision, 'discard');
 });
 
-for (const [proposal, transcript] of [
+for (const [parts, proposal, message] of [
+    [['Oggi la moglie è', 'allergica alla penicillina.'], allergy, wrongSubject],
+    [['Da un mese non', 'prende ramipril 5 mg al mattino.'], therapy, reread],
+    [['Anamnesi familiare:', 'psoriasi volgare sintetica'], diagnosis, wrongSubject],
+] as const) test('una frase divisa fra due trascrizioni conserva il soggetto: ' + parts.join(' / '), async () => {
+    const { messages, deferred } = await inspect(proposal, [...parts]);
+    assert.ok(messages.includes(message), messages.join(' | '));
+    assert.equal(deferred, true);
+});
+
+const mixed = 'La paziente non ha febbre e prende ramipril 5 mg al mattino, nessun edema, senza tosse, è allergica alla penicillina e non lamenta prurito, presenta psoriasi volgare sintetica.';
+const inline = 'Anamnesi familiare: padre iperteso, madre diabetica. La paziente ha psoriasi volgare sintetica. È allergica alla penicillina. Prende ramipril 5 mg al mattino.';
+for (const [proposal, ...transcripts] of [
     [allergy, 'La paziente è allergica alla penicillina. La moglie sta bene.'],
     [allergy, 'La moglie sta bene.\n\nallergica alla penicillina, peso stabile'],
+    [allergy, 'La moglie sta bene', 'La paziente è allergica alla penicillina.'],
+    [allergy, 'La moglie sta bene… La paziente è allergica alla penicillina.'],
     [therapy, 'La paziente prende ramipril 5 mg al mattino.'],
+    [therapy, 'Confermo che prende ramipril 5 mg al mattino. Ripeto, prende ramipril 5 mg al mattino.'],
+    [therapy, 'Anamnesi familiare: padre iperteso.\nprende ramipril 5 mg al mattino.'],
+    [therapy, 'Prende ramipril 5 mg al mattino, non ha effetti collaterali e dorme bene.'],
     [diagnosis, 'Presenta psoriasi volgare sintetica in trattamento.'],
-] as const) test('la stessa voce del paziente resta chiara: ' + transcript, async () => {
-    const { review, itemId, messages, deferred } = await inspect(proposal, [transcript]);
+    [diagnosis, mixed], [allergy, mixed], [therapy, mixed],
+    [diagnosis, inline], [allergy, inline], [therapy, inline],
+] as const) test('la voce ' + proposal.kind + ' del paziente resta chiara: ' + transcripts.join(' / '), async () => {
+    const { review, itemId, messages, deferred } = await inspect(proposal, transcripts);
     assert.deepEqual(messages, []);
     assert.equal(deferred, false);
     assert.equal(agentVisitAwaitsReview(review), true);
@@ -99,6 +137,24 @@ test('una terapia fermata dal dettato resta correggibile dal medico', async () =
     const { review, itemId } = await inspect(therapy, ['La moglie prende ramipril 5 mg al mattino.']);
     const decision = await prepareAgentItemDecision(review, itemId, 'correct', signal, { dosage: '10 mg al mattino' });
     assert.equal(decision?.decision, 'correct');
+});
+
+const dose: Proposal = { kind: 'therapy', values: { drugName: 'ramipril', dosage: '5 mg al mattino' }, quote: 'ramipril 5 mg al mattino' };
+for (const [fileName, pdf] of [
+    ['nota-visita.pdf', notePdf('Prosegue ramipril 5 mg al mattino.')],
+    ['referto.pdf', `Paziente CF ${cf}\nData referto: 12/12/2026\nLa paziente è in terapia con ramipril 5 mg al mattino.`],
+] as const) test('lo stato scritto nella fonte cede solo a un dettato diverso o ipotetico: ' + fileName, async () => {
+    const read = async (transcript: string) => (await inspect(dose, [transcript], { fileName, pdf })).messages;
+    for (const silent of ['Confermo ramipril 5 mg al mattino.', 'Terapia: ramipril 5 mg al mattino, bisoprololo 2,5 mg.']) assert.deepEqual(await read(silent), []);
+    for (const other of ['Ha smesso ramipril 5 mg al mattino.', 'Forse prende ramipril 5 mg al mattino.']) assert.ok((await read(other)).includes(unclearStatus), other);
+});
+
+test('un dettato lungo su una sola riga si rilegge senza bloccare la pagina', () => {
+    const speech = 'Sta bene e cammina ogni giorno per mezz’ora. '.repeat(2600) + 'Presenta psoriasi volgare sintetica.';
+    const start = performance.now();
+    const fact = reviewAgentFact('diagnosis', diagnosis.values, notePdf(diagnosis.quote), diagnosis.quote, 'nota-visita.pdf', [speech]);
+    assert.deepEqual(fact?.reviewBlockers, []);
+    assert.ok(performance.now() - start < 3000);
 });
 
 test('un sospetto dettato prima della citazione chiede la scelta del medico', async () => {
