@@ -214,7 +214,7 @@ function IntelligenceSettings() {
 
             <section className={lume.island} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
                 <h2 id="intelligence-table-title" className={lume.islandTitle}>Funzioni</h2>
-                <p className={styles.note}>Gli interruttori regolano Quadro paziente, Sintesi dei documenti e Importazione assistita nell’app iPhone e iPad (modello sul Mac e ChatGPT); la scheda Web non offre queste funzioni. Spegnere un interruttore ferma entrambi i percorsi dell’app.</p>
+                <p className={styles.note}>Quadro paziente, Sintesi dei documenti e Importazione assistita si usano nell’app per iPhone e iPad. Se spegni l’interruttore si fermano sia con il modello sul Mac sia con ChatGPT.</p>
                 <WhoDoesWhatTable rows={overview.rows} control={control} />
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
                 {view.saved ? <p role="status">Impostazioni salvate.</p> : null}

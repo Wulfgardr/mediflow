@@ -147,7 +147,7 @@ function egressPaths(readings: IntelligenceReadings): EgressPath[] {
     const remote = read(readings.chatgpt);
     if (remote?.length) paths.push({
         id: 'chatgpt', label: 'OpenAI con l’abbonamento ChatGPT',
-        when: remote.map(id => SWITCH_TITLES[id]).join(', ') + '. Si avviano dall’app iPhone e iPad scegliendo ChatGPT e confermando il testo da inviare.',
+        when: remote.map(id => SWITCH_TITLES[id]).join(', ') + '. Le avvii dall’app per iPhone e iPad, scegli ChatGPT e confermi il testo da inviare.',
         href: '/settings/ai/chatgpt', action: 'Vedi l’account', expiresAt: null,
     });
     const sending = activeMandates(read(readings.mandates) ?? [], readings.now).filter(grant => grant.allowsClinicalEgress);
