@@ -5,7 +5,7 @@ import { patientDisplayName } from '@/lib/patient-identity';
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
-import { applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
+import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
 import { agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import type { AgentCassetteIndexEntry, AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
@@ -405,7 +405,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                 )}
 
                 {review.patient && !review.blockers.length && visit.items.some(item => item.kind === 'note' || item.kind === 'transcription') &&
-                    <VisitCoverage key={review.patient.id + visit.cassette.revision} patient={review.patient} sources={agentVisitSources(review)} />}
+                    <VisitCoverage key={review.patient.id + visit.cassette.revision} patient={review.patient} sources={agentVisitSources(review)} refresh={() => { void refreshAgentIncoming(); }} />}
                 {notes.map(item => {
                     const noteText = typeof item.value.text === 'string' ? item.value.text : '';
                     const soap = parseSoapSections(noteText);

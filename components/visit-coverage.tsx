@@ -24,7 +24,7 @@ export function DiaryCoverage({ patient, entries }: { patient: Patient; entries:
     return sources.length ? <VisitCoverage key={patient.id} patient={patient} sources={sources} /> : null;
 }
 
-export function VisitCoverage({ patient, sources }: { patient: Patient; sources: VisitSource[] }) {
+export function VisitCoverage({ patient, sources, refresh }: { patient: Patient; sources: VisitSource[]; refresh?: () => void }) {
     const [selected, select] = useState<VisitMention>();
     const close = () => select(undefined);
     const plain = useMemo(() => sources.map(s => isClinicalRichTextHtml(s.text) ? { ...s, text: clinicalRichTextToPlainText(s.text) } : s), [sources]);
@@ -37,14 +37,15 @@ export function VisitCoverage({ patient, sources }: { patient: Patient; sources:
         {mentions.map((m, i) => <article className="my-3" key={i}>
             <strong>{destinations[m.kind]} · {reasons[m.reason]}</strong>
             {m.references.map(r => <p key={r.sourceId + ':' + r.start}>{r.title} · {day(r.date)} · «{r.quote}»</p>)}
-            {m.label && m.kind in actions && m.reason !== 'unreadable' && !m.suspended && m.reason !== 'different' && !selected &&
+            {m.therapyId && <a className="mf-button-text" href={refresh ? `/patients/${encodeURIComponent(patient.id)}/modules#terapie` : '#terapie'}>Apri terapie · {m.label}</a>}
+            {!m.therapyId && m.label && m.kind in actions && m.reason !== 'unreadable' && !m.suspended && m.reason !== 'different' && !selected &&
                 <button {...tooltipProps('Apre il modulo con i dati della visita')} className="mf-button-text" type="button" onClick={() => select(m)}>{actions[m.kind]}</button>}
         </article>)}
         {selected && <section>
             <p>{selected.quote}</p>
             {selected.kind === 'therapy' ? <TherapyManager patient={patient} patientId={patient.id} register={register} prefill={{ ...selected, close }} /> : <>
                 <button {...tooltipProps('Chiude il modulo senza salvare')} type="button" className="mf-button-text" onClick={close}>Chiudi verifica</button>
-                {checks.data && !checks.error ? <PatientEditForm initialRecord={{ ...patient, checkups: checks.data }} prefill={selected} onSaved={close} onReloaded={close} />
+                {checks.data && !checks.error ? <PatientEditForm initialRecord={{ ...patient, checkups: checks.data }} prefill={selected} onSaved={() => { close(); refresh?.(); }} onReloaded={close} />
                     : <p role="alert">Controlli non disponibili. Riapri la scheda.</p>}
             </>}
         </section>}

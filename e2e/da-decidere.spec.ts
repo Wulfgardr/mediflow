@@ -588,3 +588,38 @@ test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa
         for (const id of [stepwise!, ready, second!]) expect(applied.get(id)).toBe(1);
     } finally { database.close(); }
 });
+
+test('copertura visita: una terapia pendente e una sola allergia da registrare', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(120000);
+    const { credentials, agentRef } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID();
+    const directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const therapy = 'Assume ramipril 5 mg';
+    const note = 'S: Allergica alla penicillina.\nP: ' + therapy;
+    const source = syntheticSources(directory);
+    const visitNote = await source(['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-17', ...note.split('\n')], '2026-11-17', [
+        { kind: 'document_entry', values: { text: note, date: '2026-11-17' }, quote: note },
+        { kind: 'therapy', values: { drugName: 'ramipril', dosage: '5 mg', status: 'active' }, quote: therapy },
+    ], true);
+    const extraction = path.join(directory, 'estrazione-preparata.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1',
+        preparedAt: new Date().toISOString(), preparedBy: 'Ambulatorio sintetico', sources: [visitNote] }));
+    const receipt = await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    expect(receipt.status).toBe('closed');
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    await expect(visit.getByRole('heading', { name: 'Terapia proposta' })).toBeVisible({ timeout: 30000 });
+    const summary = visit.getByText('Dalle visite · 1 da verificare', { exact: true });
+    await summary.click();
+    await expect(visit.getByRole('button', { name: 'Verifica farmaco' })).toHaveCount(0);
+    await visit.getByRole('button', { name: 'Verifica allergia' }).click();
+    await expect(visit.locator('input[name="allergies.0.substance"]')).toHaveValue('penicillina');
+    await visit.getByRole('button', { name: 'Aggiorna scheda' }).click();
+    await expect(summary).toHaveCount(0);
+    const loaded = page.waitForResponse(res => res.url().includes('/clinical-entry/catalogs?part=diagnoses') && res.ok());
+    await openDaDecidere(page, isolatedRuntime.url);
+    await loaded;
+    await expect(visit.getByRole('heading', { name: 'Terapia proposta' })).toBeVisible({ timeout: 30000 });
+    await expect(visit.getByText(/Dalle visite ·/)).toHaveCount(0);
+});
