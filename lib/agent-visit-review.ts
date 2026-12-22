@@ -408,31 +408,33 @@ function sourcesAvailable(review: AgentVisitReview, items: ReviewItem[]) {
 }
 
 type StoredDiagnosis = NonNullable<Patient['diagnoses']>[number];
-type ProposedProfile = { allergies: PatientAllergy[] | null; diagnoses: StoredDiagnosis[] | null; exemptions: string[] | null };
-function withProposedProfile(patient: Patient | null | undefined, items: ReviewItem[]): ProposedProfile {
+type ProposedProfile = { allergies: PatientAllergy[] | null; diagnoses: StoredDiagnosis[] | null; exemptions: string[] | null; repeated: Set<string> };
+function withProposedProfile(patient: Pick<Patient, 'diagnoses' | 'exemptions' | 'allergies'> | null | undefined, items: ReviewItem[]): ProposedProfile {
     const allergies = readEncryptedList<PatientAllergy>(patient?.allergies)?.slice() ?? null;
     const diagnoses = readEncryptedList<StoredDiagnosis>(patient?.diagnoses)?.slice() ?? null;
     const exemptions = readEncryptedList<string>(patient?.exemptions)?.slice() ?? null;
+    const repeated = new Set<string>(), known = diagnoses?.length ?? 0;
     for (const item of items) {
+        if (!isProfileKind(item.kind)) continue;
+        const value = values(item);
         if (item.kind === 'allergy' && allergies) {
-            const value = values(item);
-            if (!allergies.some(row => allergyIncluded(row, value))) {
-                allergies.push(patientAllergySchema.parse({ ...value, id: item.id, attestation: item.attestation }));
-            }
+            if (allergies.some(row => allergyIncluded(row, value))) repeated.add(item.id);
+            else allergies.push(patientAllergySchema.parse({ ...value, id: item.id, attestation: item.attestation }));
         }
         if (item.kind === 'diagnosis' && diagnoses) {
-            const value = values(item);
             if (!value.description) throw new Error('Manca il nome della diagnosi.');
-            const code = value.code ?? '', system = value.system ?? '';
-            if (!diagnoses.some(stored => code ? stored.code === code && stored.system === system
-                : !stored.code && normalized(stored.description) === normalized(value.description))) {
-                diagnoses.push({ id: item.id, ...(item.attestation && { attestation: item.attestation }), code, system,
-                    description: value.description, date: value.date ? new Date(value.date) : null });
-            }
+            const code = value.code ?? '', system = value.system ?? '', date = value.date ? new Date(value.date) : null;
+            const sameName = (row: StoredDiagnosis) => normalized(row.description) === normalized(value.description);
+            if (diagnoses.some((row, index) => (code ? row.code === code && row.system === system : !row.code && sameName(row))
+                && (index < known || sameName(row) && Number(row.date) === Number(date)))) repeated.add(item.id);
+            else diagnoses.push({ id: item.id, ...(item.attestation && { attestation: item.attestation }), code, system, description: value.description, date });
         }
-        if (item.kind === 'exemption' && exemptions) { const value = values(item); if (!exemptions.includes(value.code)) exemptions.push(value.code); }
+        if (item.kind === 'exemption' && exemptions) {
+            if (exemptions.includes(value.code)) repeated.add(item.id);
+            else exemptions.push(value.code);
+        }
     }
-    return { diagnoses, exemptions, allergies };
+    return { diagnoses, exemptions, allergies, repeated };
 }
 
 async function sealProfileList<T>(list: T[] | null, field: keyof typeof UNREADABLE_LIST): Promise<string> {
@@ -517,9 +519,10 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
             if (!origin || !value.title?.trim() || !/^\d{4}-\d{2}-\d{2}$/u.test(value.date ?? '')) throw new Error(CHECKUP_SOURCE_UNVERIFIED);
             return { ...base, values: { title: value.title.trim(), date: value.date, notes: await db.sealLocalDraft(desktopProvenanceNote(origin)) } };
         }
-        case 'allergy': return { ...base, values: { allergies: await sealProfileList(profile.allergies, 'allergies') } };
-        case 'diagnosis': return { ...base, values: { diagnoses: await sealProfileList(profile.diagnoses, 'diagnoses') } };
-        case 'exemption': return { ...base, values: { exemptions: await sealProfileList(profile.exemptions, 'exemptions') } };
+        case 'allergy': case 'diagnosis': case 'exemption': {
+            const field = profileFields[item.kind];
+            return { ...base, values: profile.repeated.has(item.id) ? {} : { [field]: await sealProfileList(profile[field], field) } };
+        }
         case 'observation': {
             const value = values(item);
             return { ...base, values: { codeSystem: 'LOINC', code: value.code, display: value.display, value: value.value,
@@ -562,12 +565,8 @@ const storedAllergies = (patient: Pick<Patient, 'allergies'>, item: ReviewItem) 
     : readEncryptedList<PatientAllergy>(patient.allergies)?.filter(row => normalized(row.substance) === normalized(values(item).substance ?? ''));
 export function agentItemAlreadyInRecord(patient: Pick<Patient, 'diagnoses' | 'exemptions' | 'allergies'>, item: ReviewItem): boolean {
     if (item.kind === 'allergy') return Boolean(storedAllergies(patient, item)?.some(row => allergyIncluded(row, values(item))));
-    if (!isProfileKind(item.kind)) return false;
-    if (item.kind === 'diagnosis' && !values(item).description) return false;
-    const field = profileFields[item.kind];
-    const stored = readEncryptedList(patient[field]);
-    if (!stored) return false;
-    return withProposedProfile(patient as Patient, [item])[field]?.length === stored.length;
+    if (!isProfileKind(item.kind) || item.kind === 'diagnosis' && !values(item).description) return false;
+    return withProposedProfile(patient, [item]).repeated.has(item.id);
 }
 function suppliedPhysicianValues(needs: readonly AgentPhysicianField[], correction: Record<string, string>): Record<string, string> | null {
     const supplied: Record<string, string> = {};

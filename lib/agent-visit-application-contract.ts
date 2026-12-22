@@ -32,9 +32,9 @@ export const agentApplicationItemSchema = z.discriminatedUnion('kind', [
     z.object({ id, kind: z.literal('service'), values: servicePrescriptionCreateSchema.omit({ id: true, patientId: true }).extend({
         lineItems: z.array(z.object({ serviceName: sealed }).strict()).max(128).default([]),
     }).strict() }).strict(),
-    z.object({ id, kind: z.literal('allergy'), values: z.object({ allergies: sealed }).strict() }).strict(),
-    z.object({ id, kind: z.literal('diagnosis'), values: z.object({ diagnoses: sealed }).strict() }).strict(),
-    z.object({ id, kind: z.literal('exemption'), values: z.object({ exemptions: sealed }).strict() }).strict(),
+    z.object({ id, kind: z.literal('allergy'), values: z.object({ allergies: sealed.optional() }).strict() }).strict(),
+    z.object({ id, kind: z.literal('diagnosis'), values: z.object({ diagnoses: sealed.optional() }).strict() }).strict(),
+    z.object({ id, kind: z.literal('exemption'), values: z.object({ exemptions: sealed.optional() }).strict() }).strict(),
     z.object({ id, kind: z.literal('observation'), values: z.object({ codeSystem: z.string().min(1).max(128), code: z.string().min(1).max(128),
         display: z.string().min(1).max(4096), unitSystem: z.string().min(1).max(128), unitCode: z.string().min(1).max(128),
         value: z.string().min(1).max(4096), observedAt: dateInputSchema,

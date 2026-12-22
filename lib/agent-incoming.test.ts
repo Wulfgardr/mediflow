@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import test, { mock } from 'node:test';
+import test, { mock, type TestContext } from 'node:test';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENT_OPERATIONS } from './agent-mandate-contract';
+import { VISIT_OPERATIONS } from './agent-mandate-contract';
 import { agentBase64, type AgentItemKind } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
 import { db, type Patient } from './db';
+import { readEncryptedList } from './encrypted-list';
+import type { PatientAllergy } from './patient-allergies';
 import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
 import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
@@ -105,9 +107,9 @@ async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgres
     const wrapped = await encryptData(agentBase64(raw), masterKey); raw.fill(0);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const mandates = createAgentMandateStore(database), pairings = createAgentPairingStore(database), store = createAgentCassetteStore(database);
-    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider, allowsClinicalEgress,
+    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...VISIT_OPERATIONS], provider, allowsClinicalEgress,
         publicKey, wrappedPrivateKey: `ENC:${wrapped.iv}:${wrapped.data}` }, actor, generation);
-    const pairing = pairings.request('Synthetic incoming agent', [...AGENT_OPERATIONS]);
+    const pairing = pairings.request('Synthetic incoming agent', [...VISIT_OPERATIONS]);
     pairings.approve(pairing.request.id, pairing.request.code, mandate.id, actor, generation);
     const principal = database.transaction(() => pairings.principal(pairings.poll(pairing.request.id, pairing.claim).credential!.token)!).immediate();
     const visitId = randomUUID();
@@ -505,6 +507,63 @@ test('L3 L4: the native confirmation shows note, dictation and the text of every
         assert.ok(['review', 'confirmation:codex-macos', 'cassette_complete'].every(flag => flags.includes(flag)));
         assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
     });
+});
+
+async function chart() {
+    const row = database.prepare<[string], Record<'diagnoses' | 'allergies' | 'exemptions', string | null>>('SELECT diagnoses, allergies, exemptions FROM patients WHERE id=?')
+        .get(fixture.patientId);
+    const open = async (sealed?: string | null) => sealed ? db.openLocalDraft(sealed) : [];
+    return { ...patient(), diagnoses: readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(await open(row?.diagnoses)) ?? [],
+        allergies: readEncryptedList<PatientAllergy>(await open(row?.allergies)) ?? [], exemptions: readEncryptedList<string>(await open(row?.exemptions)) ?? [] };
+}
+const asthma = { description: 'Asma bronchiale', code: 'J45.9', system: 'ICD-10', date: '2026-11-17' };
+const proposal = (kind: DepositedItem['kind'], quote: string, values: Record<string, string>) => ({ kind, quote, values });
+const diagnosis = (values: Partial<typeof asthma> = {}) => {
+    const { description, code, system, date } = { ...asthma, ...values };
+    return proposal('diagnosis', `${description} ${code} ${system} ${date}`, { description, code, system, date });
+};
+const allergy = (reaction: string) => proposal('allergy', `Allergia a Nichel con ${reaction}`, { substance: 'Nichel', reaction });
+const exemption = proposal('exemption', 'Esenzione 013 riconosciuta', { code: '013' });
+const therapy = (dosage: string) => proposal('therapy', `Continua Farmaco doppio ${dosage}`, { drugName: 'Farmaco doppio', dosage });
+async function visitWith(t: TestContext, proposals: readonly ReturnType<typeof proposal>[]) {
+    database.prepare('UPDATE patients SET diagnoses=NULL, allergies=NULL, exemptions=NULL WHERE id=?').run(fixture.patientId);
+    database.prepare('DELETE FROM therapies').run();
+    t.mock.method(db.patients, 'query', () => ({ toArray: async () => [await chart()] }));
+    t.mock.method(db.patients, 'toArray', async () => [await chart()]);
+    t.mock.method(db.patients, 'get', chart);
+    t.mock.method(db.therapies, 'query', () => ({ toArray: async () => [] }));
+    const report = syntheticPdf(['Paziente CF ' + cf, 'Data visita: 17/11/2026', ...new Set(proposals.map(({ quote }) => quote))].join('\n'));
+    const f = await depositCassette('local', false, [{ kind: 'pdf', value: { name: 'referto.pdf' }, pdf: report },
+        ...proposals.map(({ kind, ...value }) => ({ kind, value: { ...value, source: { sha256: pdfHash(report), fileName: 'referto.pdf' } } }))]);
+    await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+    assert.deepEqual([shownVisit(f.visitId)?.blockers, shownVisit(f.visitId)?.proposalBlockers], [[], []]);
+    await applyReviewedAgentVisits([f.visitId]);
+    const { diagnoses, allergies, exemptions } = await chart();
+    const written = [diagnoses, allergies, exemptions, database.prepare('SELECT id FROM therapies').all()].reduce((sum, list) => sum + list.length, 0);
+    return { ...f, written, receipt: readVisitConfirmationReceipt(f.principal, f.visitId) };
+}
+
+for (const [name, proposals, stored] of [
+    ['due diagnosi con lo stesso codice, descrizione e data diverse', [diagnosis(), diagnosis({ description: 'Asma allergica', date: '2026-10-02' })], 2],
+    ['due diagnosi con lo stesso codice e descrizione diversa', [diagnosis(), diagnosis({ description: 'Asma allergica' })], 2],
+    ['due diagnosi con lo stesso codice e data diversa', [diagnosis(), diagnosis({ date: '2026-10-02' })], 2],
+    ['due diagnosi identiche', [diagnosis(), diagnosis()], 1],
+    ['due allergie con reazione diversa', [allergy('orticaria'), allergy('nausea')], 2],
+    ['due allergie identiche', [allergy('orticaria'), allergy('orticaria')], 1],
+    ['due esenzioni identiche', [exemption, exemption], 1],
+    ['due terapie identiche', [therapy('5 mg'), therapy('5 mg')], 1],
+] as const) test('la visita con ' + name + ' dichiara registrate solo le voci scritte in scheda', async t => {
+    const f = await visitWith(t, proposals);
+    assert.equal(f.written, stored);
+    assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
+    assert.deepEqual(f.receipt, { reference: f.visitId, status: 'applied',
+        outcome: { stato: 'registrata', registrate: 1 + stored, corrette: 0, scartate: 0, restano: 0 } });
+});
+
+test('due dosi diverse dello stesso farmaco fermano la visita: niente entra in scheda e ogni voce resta da decidere', async t => {
+    const f = await visitWith(t, [therapy('5 mg'), therapy('10 mg')]);
+    assert.equal(f.written, 0);
+    assert.deepEqual(f.receipt.outcome, { stato: 'in_attesa', registrate: 0, corrette: 0, scartate: 0, restano: 3 });
 });
 
 test('il posto del riquadro resta libero per una visita già decisa, anche in parte, e il riferimento sopravvive al riavvio', async () => {
