@@ -199,3 +199,26 @@ test('reopening and saving a legacy undated diagnosis leaves the archive field u
     assert.equal((await session.submit(submitted, memory.port, newId)).status, 'complete');
     assert.deepEqual(memory.calls, [{ kind: 'patient', id: reread.id, changes: { version: 3, firstName: 'Updated' } }]);
 });
+
+test('salva il profilo senza ridatare un controllo esistente privo di data', async () => {
+    const record = fixture();
+    record.checkups[0]!.date = '';
+    const session = new PatientEditSession(record);
+    const memory = recorder();
+    const draft = session.getDefaultValues();
+    assert.equal(draft.checkups[0]!.date, '');
+    draft.firstName = 'Qakk';
+    await session.submit(patientSchema.parse(draft), memory.port, newId);
+    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, firstName: 'Qakk' } }]);
+});
+
+test('il modulo non cancella una data né crea un nuovo controllo senza data', async () => {
+    for (const id of ['synthetic-schema-checkup', '']) {
+        const session = new PatientEditSession(fixture());
+        const memory = recorder();
+        const draft = session.getDefaultValues();
+        Object.assign(draft.checkups[0]!, { id, date: '' });
+        await assert.rejects(session.submit(patientSchema.parse(draft), memory.port, newId), /data/i);
+        assert.deepEqual(memory.calls, []);
+    }
+});
