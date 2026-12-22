@@ -238,6 +238,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     );
     const attachments = attachmentSnapshot?.records;
     const therapyRegister = useTherapyRegister(id);
+    const [coverageSlot, setCoverageSlot] = useState<HTMLElement | null>(null);
     const { data: therapySnapshot, loading: therapiesLoading, error: therapiesError } = therapyRegister;
     const therapies = therapySnapshot?.records;
     const activeTherapies = useMemo(
@@ -817,10 +818,9 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
 
                 <PluginLocalUiNavigation key={id} patientId={id} patientVersion={patient.version} patientLabel={patientDisplayName(patient, 'given-first')} />
                 <FolderTray kind="diario">
-                {!writing && patient.id === id && entries && <DiaryCoverage patient={patient} entries={entries} />}
                 <PatientSynopticSheet
-                    clinicalSupport={<PatientProposalsSummary hasInsightProposal={hasInsightProposal} patientId={patient.id} preview={currentInsightPreview}
-                            hasSmartImportProposal={smartImportProposalCapture !== null && smartImportProposalCapture === smartImportFabricCaptureInput} />}
+                    clinicalSupport={<><div ref={setCoverageSlot} /><PatientProposalsSummary hasInsightProposal={hasInsightProposal} patientId={patient.id} preview={currentInsightPreview}
+                            hasSmartImportProposal={smartImportProposalCapture !== null && smartImportProposalCapture === smartImportFabricCaptureInput} /></>}
                     therapyChanges={therapyChangesSinceVisit(id, therapiesError ? undefined : therapies, visitReference, comparisonReadAt)}
                     notesContent={<PatientProfileNotes patientId={id} patientVersion={patient.version} />}
                     problems={{ data: diagnosisItems, loading: patientLoading, error: patientError }}
@@ -851,6 +851,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                     summary={patientSummary}
                     openSource={openSummarySource}
                 />
+                {!writing && patient.id === id && entries && <DiaryCoverage patient={patient} entries={entries} slot={coverageSlot} />}
 
                 </FolderTray>
 

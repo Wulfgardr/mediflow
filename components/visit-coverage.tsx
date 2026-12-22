@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { clinicalRichTextToPlainText, isClinicalRichTextHtml } from '@/lib/clinical-rich-text';
 import type { ClinicalEntry, Patient } from '@/lib/db';
 import type { VisitMention, VisitSource } from '@/lib/domain/documents/visit-coverage';
@@ -15,24 +16,31 @@ const actions: Partial<Record<VisitMention['kind'], string>> = { allergy: 'Verif
 const reasons = { missing: 'Voce non trovata', different: 'Diversa dalla scheda', uncertain: 'Da chiarire', unreadable: 'Elenco non leggibile' };
 const day = (date?: string) => date ? new Date(date).toLocaleDateString('it-IT') : 'Data non indicata';
 
-export function DiaryCoverage({ patient, entries }: { patient: Patient; entries: ClinicalEntry[] }) {
+export function DiaryCoverage({ patient, entries, slot }: { patient: Patient; entries: ClinicalEntry[]; slot: HTMLElement | null }) {
     const sources = useMemo(() => entries.filter(e => e.patientId === patient.id && !e.deletedAt && e.type === 'visit').map(e => {
         const origin = e.metadata?.provenance;
         const visitId = origin && typeof origin === 'object' && 'visitId' in origin && typeof origin.visitId === 'string' ? origin.visitId : e.id;
         return { visitId, sourceId: e.id, text: e.content, title: e.title, date: new Date(e.date).toISOString() };
     }), [entries, patient.id]);
-    return sources.length ? <VisitCoverage key={patient.id} patient={patient} sources={sources} /> : null;
+    return sources.length ? <VisitCoverage key={patient.id} patient={patient} sources={sources} slot={slot} /> : null;
 }
 
-export function VisitCoverage({ patient, sources, refresh }: { patient: Patient; sources: VisitSource[]; refresh?: () => void }) {
+export function VisitCoverage({ patient, sources, refresh, slot }: { patient: Patient; sources: VisitSource[]; refresh?: () => void; slot?: HTMLElement | null }) {
+    const summary = useRef<HTMLElement>(null);
     const [selected, select] = useState<VisitMention>();
     const close = () => select(undefined);
     const plain = useMemo(() => sources.map(s => isClinicalRichTextHtml(s.text) ? { ...s, text: clinicalRichTextToPlainText(s.text) } : s), [sources]);
     const { mentions, register, checks, failed } = useVisitCoverage(patient, plain);
     if (failed) return <p role="status">Cataloghi non disponibili. Verifica le visite nel diario.</p>;
     if (!mentions?.length || patient.isArchived) return null;
+    const title = `Dalle visite · ${mentions.length} da verificare`;
+    const open = () => {
+        summary.current?.closest('details')?.setAttribute('open', '');
+        summary.current?.focus();
+    };
     return <details className="type-body">
-        <summary>Dalle visite · {mentions.length} da verificare</summary>
+        <summary ref={summary}>{title}</summary>
+        {slot && createPortal(<button {...tooltipProps('Mostra le voci citate nelle visite e assenti dalla scheda')} type="button" className="mf-button-text" onClick={open}>{title}</button>, slot)}
         <p className="type-meta">Testi esaminati dal {day(sources.at(-1)?.date)} al {day(sources[0]?.date)}. Alcune voci possono sfuggire.</p>
         {mentions.map((m, i) => <article className="my-3" key={i}>
             <strong>{destinations[m.kind]} · {reasons[m.reason]}</strong>
