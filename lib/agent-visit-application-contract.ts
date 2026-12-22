@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { dateInputSchema } from './api-schemas/common';
-import { therapyCreateSchema } from './api-schemas/clinical-writes';
+import { visitTherapySchema } from './api-schemas/clinical-writes';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
 import type { AgentCassette } from './agent-cassette-contract';
 import { clinicalContentAllowed } from './agent-mandate-contract';
@@ -26,7 +26,8 @@ export const agentApplicationItemSchema = z.discriminatedUnion('kind', [
     z.object({ id, kind: z.literal('transcription'), values: noteValues }).strict(),
     z.object({ id, kind: z.literal('pdf'), values: z.object({ name: sealed, size: z.number().int().positive(),
         data: z.string().regex(/^ENC2:/u) }).strict() }).strict(),
-    z.object({ id, kind: z.literal('therapy'), values: therapyCreateSchema.omit({ id: true, patientId: true }).strict() }).strict(),
+    z.object({ id, kind: z.literal('therapy'), values: visitTherapySchema,
+        suspension: z.object({ therapyId: z.string().min(1), expectedVersion: z.number().int().positive() }).strict().optional() }).strict(),
     z.object({ id, kind: z.literal('service'), values: servicePrescriptionCreateSchema.omit({ id: true, patientId: true }).extend({
         lineItems: z.array(z.object({ serviceName: sealed }).strict()).max(128).default([]),
     }).strict() }).strict(),
@@ -46,9 +47,12 @@ const uniqueItems = (value: { items: Array<{ id: string }> }) => new Set(value.i
 export const agentApplicationSchema = applicationFields.refine(uniqueItems);
 export const AGENT_ITEM_DECISIONS = ['keep', 'correct', 'discard'] as const;
 export const reviewedAgentApplicationSchema = applicationFields.extend({
+    applicationId: id.optional(),
+    deferredItemIds: z.array(id).max(128).optional(),
     newPatient: newAgentPatientSchema.optional(),
     decisions: z.array(z.object({ itemId: id, decision: z.enum(AGENT_ITEM_DECISIONS) }).strict()).min(1).max(128).optional(),
-}).refine(uniqueItems).refine(value => !value.decisions || (value.newPatient
+}).refine(uniqueItems).refine(value => Boolean(value.applicationId) === Boolean(value.deferredItemIds))
+    .refine(value => !value.decisions || ((value.newPatient || value.applicationId)
     && new Set(value.decisions.map(decision => decision.itemId)).size === value.decisions.length
     && value.decisions.every(decision => (decision.decision !== 'discard') === value.items.some(item => item.id === decision.itemId))));
 export type ReviewedAgentApplicationInput = z.input<typeof reviewedAgentApplicationSchema>;
