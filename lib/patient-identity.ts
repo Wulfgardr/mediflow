@@ -78,6 +78,7 @@ export const PATIENT_NAMESAKE_REVIEW = {
     error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.',
 } as const;
 export const foldPatientName = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const seenChart = ({ id, version }: { id: string; version?: number }) => `${id}:${version}`;
 const nameWords = (value: string) => foldPatientName(value).split(/\P{L}+/u).filter(Boolean);
 const covers = (words: string[], other: string[]) =>
     words.toSorted((a, b) => b.length - a.length).reduce((left, word) => left.replace(word, ''), other.join('')) === '';

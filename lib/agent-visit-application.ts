@@ -9,7 +9,7 @@ import { dbServer } from './db-server';
 import { patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { findPatientNamesakes, hasPatientIdentifierConflict } from './patient-identifier-conflict';
-import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode, PATIENT_NAMESAKE_REVIEW } from './patient-identity';
+import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode, PATIENT_NAMESAKE_REVIEW, seenChart } from './patient-identity';
 import { createAgentMandateStore } from './agent-mandate-store';
 import { AGENT_CASSETTE_COMPLETE, agentCassetteDiscardReceipt, agentCassetteReviewStatus, readAgentCassette } from './agent-cassette-store';
 import { cassetteItems } from './agent-cassette-contract';
@@ -260,7 +260,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
                 || tx.select({ id: patientRetiredIds.id }).from(patientRetiredIds).where(eq(patientRetiredIds.id, id)).get()
                 || tx.select({ id: patients.id }).from(patients).where(eq(patients.id, id)).get()
                 || hasPatientIdentifierConflict(tx, { id, ambulatoryId, taxCode, identifierType: 'cf' })) throw new AgentApplicationDenied(409);
-            const namesakes = findPatientNamesakes(tx, input.newPatient, ambulatoryId).filter(patient => !declared.includes(patient.id));
+            const namesakes = findPatientNamesakes(tx, input.newPatient, ambulatoryId).filter(patient => !declared.includes(seenChart(patient)));
             if (namesakes.length) throw new AgentApplicationDenied(409, { ...PATIENT_NAMESAKE_REVIEW, namesakes });
             tx.insert(patients).values({ id, firstName: formatPatientNamePart(firstName), lastName: formatPatientNamePart(lastName),
                 taxCode, identifierType: 'cf', ambulatoryId,

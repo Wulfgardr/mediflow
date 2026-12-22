@@ -82,7 +82,7 @@ export function findPatientIdentifierConflict(
 
 export function findPatientNamesakes(tx: Reader, identity: Parameters<typeof isPatientNamesake>[0], ambulatoryId: string) {
     return tx.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, taxCode: patients.taxCode,
-        birthDate: patients.birthDate, birthYear: patients.birthYear, isArchived: patients.isArchived }).from(patients)
+        birthDate: patients.birthDate, birthYear: patients.birthYear, isArchived: patients.isArchived, version: patients.version }).from(patients)
         .innerJoin(patientsToAmbulatories, eq(patientsToAmbulatories.patientId, patients.id))
         .where(and(eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), activePatients())).orderBy(patients.id).all()
         .filter(patient => isPatientNamesake(identity, patient));

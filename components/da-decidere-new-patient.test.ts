@@ -14,7 +14,7 @@ registerHooks({
 const deposited = 'CF_TEST_00000007', corrected = 'CF_TEST_00000011';
 const xdemo = { firstName: 'Xdemo', lastName: 'Zcase' }, unnamed = { firstName: '', lastName: '' };
 const otherCode = 'la visita non si collega: è stata depositata con un altro codice fiscale.';
-const chart = (id: string, fields: Partial<ListedPatient> = {}): ListedPatient => ({ id, ...xdemo, taxCode: '', ...fields });
+const chart = (id: string, fields: Partial<ListedPatient> = {}): ListedPatient => ({ id, ...xdemo, taxCode: '', version: 1, ...fields });
 const draw = async (identity: AgentPatientIdentity, patients: ListedPatient[] = [], text = '', physicianTaxCode?: string) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).NewPatient, {
     id: 'visita', patients, identity, disabled: false, onChange: () => {}, documentLabel: name => name,
     review: { proposed: { ...unnamed, taxCode: deposited }, ambulatoryId: 'sede', birthDate: null, physicianTaxCode, pdfIdentities: [], sources: [{ document: null, text }] },
@@ -55,4 +55,14 @@ test('nome e codice si dicono della stessa persona solo quando il nome nei campi
     const mismatch = await draw({ firstName: 'Xdata', lastName: 'Casoy', taxCode: deposited }, [], text);
     assert.ok(!mismatch.includes(claim));
     assert.match(mismatch, /Nome e codice fiscale non coincidono: controlla\./u);
+});
+
+test('«È un’altra persona» vale per la scheda vista: se cambia, il medico la ricontrolla', async () => {
+    const { namesakeBlock } = await import('@/app/da-decidere/new-patient');
+    const declared = { ...xdemo, taxCode: deposited, namesakes: ['simile:1'] };
+    const seen = chart('simile', { birthYear: 1950 }), changed = chart('simile', { birthYear: 1980, version: 2 });
+    assert.equal(namesakeBlock([seen], declared), undefined);
+    assert.match(await draw(declared, [seen]), /type="checkbox"[^>]*checked=""/u);
+    assert.equal(namesakeBlock([changed], declared), 'Controlla le schede con un nome simile.');
+    assert.doesNotMatch(await draw(declared, [changed]), /checked=""/u);
 });

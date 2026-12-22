@@ -411,12 +411,12 @@ test('a note-only visit and the named new chart commit together within the revie
     assert.throws(() => applyAgentVisit(request, fixture.session, namesakePlan, ambulatoryId), { refusal: { code: 'PATIENT_NAMESAKE_REVIEW_REQUIRED',
         error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', namesakes: [namesake(f.id)] } });
     assert.deepEqual(snapshot(), beforeDuplicate);
-    assert.equal(applyAgentVisit(request, fixture.session, { ...namesakePlan, newPatient: { ...namesakePlan.newPatient, namesakes: [f.id] } }, ambulatoryId).status, 'applied');
+    assert.equal(applyAgentVisit(request, fixture.session, { ...namesakePlan, newPatient: { ...namesakePlan.newPatient, namesakes: [f.id + ':' + namesake(f.id)?.version] } }, ambulatoryId).status, 'applied');
 });
 
 function namesake(id: string) {
     return dbServer.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, taxCode: patients.taxCode,
-        birthDate: patients.birthDate, birthYear: patients.birthYear, isArchived: patients.isArchived }).from(patients).where(eq(patients.id, id)).get();
+        birthDate: patients.birthDate, birthYear: patients.birthYear, isArchived: patients.isArchived, version: patients.version }).from(patients).where(eq(patients.id, id)).get();
 }
 
 test('ogni omonimo dell’ambulatorio ferma la nuova scheda con zero scritture finché il medico non lo ha dichiarato', async () => {
@@ -450,9 +450,16 @@ test('ogni omonimo dell’ambulatorio ferma la nuova scheda con zero scritture f
             });
         assert.deepEqual(snapshot(), before);
         assert.deepEqual(agentAppliedItemIds(f.id), []);
-        declared.push(id);
+        declared.push(id + ':1');
     }
-    assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: [other] } }, here), { status: 409 });
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: [other + ':1'] } }, here), { status: 409 });
+    const [seen = ''] = declared, chartId = seen.slice(0, -2);
+    database.prepare("UPDATE patients SET first_name='Xdemo', birth_year=1980, version=2 WHERE id=?").run(chartId);
+    const changed = snapshot();
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: declared } }, here),
+        { status: 409, refusal: { code: 'PATIENT_NAMESAKE_REVIEW_REQUIRED', error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', namesakes: [namesake(chartId)] } });
+    assert.deepEqual(snapshot(), changed);
+    declared.push(chartId + ':2');
     assert.equal(applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: declared } }, here).status, 'applied');
     assert.deepEqual(database.prepare('SELECT first_name AS name FROM patients WHERE id=?').get(f.id), { name: 'Xdemo' });
 });
