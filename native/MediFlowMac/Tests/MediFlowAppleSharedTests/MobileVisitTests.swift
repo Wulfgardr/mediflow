@@ -42,6 +42,54 @@ final class MobileVisitTests: XCTestCase {
         return (model, try XCTUnwrap(model.selected?.id))
     }
 
+    func testFirstWritingSurvivesMidnightAndRepeatedHourUntilImport() async throws {
+        for (start, end) in [("2026-12-31T23:59:55+01:00", "2027-01-01T00:05:00+01:00"),
+                             ("2026-10-25T02:45:00+02:00", "2026-10-25T02:15:00+01:00")] {
+            let visit = try XCTUnwrap(ISO8601DateFormatter().date(from: start))
+            var clock = visit.addingTimeInterval(-60)
+            let mobile = model(now: { clock })
+            await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier(at: clock)), consent: true)
+            let id = try XCTUnwrap(mobile.selected?.id)
+            XCTAssertNil(mobile.selectedNote?.visitDate)
+            clock = visit
+            mobile.saveNote("Inizio")
+            clock = try XCTUnwrap(ISO8601DateFormatter().date(from: end))
+            mobile.saveNote("Fine")
+            mobile.lock()
+            let reopened = model(now: { clock })
+            await reopened.unlock()
+            reopened.open(id)
+            XCTAssertEqual(reopened.selectedNote?.visitDate, visit)
+            let latest = VisitTestReader(dossier: dossier(at: clock), login: 2)
+            await reopened.reviewOnline(id: id, freshLogin: { _ in latest })
+            var imported: Date?
+            await reopened.importReviewedNote(confirmed: true, freshLogin: { _ in latest },
+                insertIntoOrdinaryComposer: { imported = $0.visitDate })
+            XCTAssertEqual(imported, visit)
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    func testLegacyNoteRequiresExplicitDateAndFutureCannotBeImported() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Appunto precedente")
+        mobile.lock()
+        var saved = try store.read(key: key)
+        saved[0].note.visitDate = nil
+        try store.write(saved, key: key)
+        await mobile.unlock()
+        mobile.open(id)
+        XCTAssertNil(mobile.selectedNote?.visitDate)
+        XCTAssertThrowsError(try mobile.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .missingVisitDate) }
+        mobile.setVisitDate(instant.addingTimeInterval(1))
+        XCTAssertNil(mobile.selectedNote?.visitDate)
+        mobile.setVisitDate(try XCTUnwrap(mobile.selectedNote?.updatedAt))
+        XCTAssertEqual(try mobile.prepareImport(recordID: id).visitDate, instant)
+        let earlier = model(now: { self.instant.addingTimeInterval(-1) })
+        await earlier.unlock()
+        XCTAssertThrowsError(try earlier.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .futureVisitDate) }
+    }
+
     func testRestartOfflineRestoresEncryptedNoteWithoutHostSession() async throws {
         let (first, id) = try await prepared()
         first.saveNote("Appunto sanitario solo sintetico")
