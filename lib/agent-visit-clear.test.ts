@@ -1,0 +1,208 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { patientSchema, diagnosisSchema } from './schemas.ts';
+import { reviewAgentFact } from './agent-visit-facts.ts';
+
+test('telefono e diagnosi descrittiva', () => {
+    const diagnosis = { code: '', system: '', description: 'Descrizione sintetica' };
+    assert.equal(patientSchema.parse({ firstName: 'Ada', lastName: 'Test', taxCode: 'A'.repeat(16), phone: '123', diagnoses: [diagnosis] }).phone, '123');
+    for (const partial of [{ system: 'ICD-11' }, { code: 'BA00' }, { description: ' ' }]) {
+        assert.equal(diagnosisSchema.safeParse({ ...diagnosis, ...partial }).success, false);
+    }
+});
+
+for (const quote of ['Prescritto Farmaco se febbre', 'Si consiglia Farmaco', 'Prescritto Farmaco', 'Somministrato Farmaco in pronto soccorso', 'Assume Farmaco se dolore']) {
+    test(quote, () => {
+        const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'active' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+        assert.notEqual(fact.values.status, 'active');
+        assert.ok(fact.askPhysician.length || fact.blockers.length);
+    });
+}
+test('assunzione riferita dal caregiver senza inizio noto', () => {
+    const quote = 'Il caregiver riferisce che assume Farmaco';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual([fact.values.status, fact.values.reportSource, fact.values.reportedOn, fact.values.startDate || null], ['active', 'caregiver', '2026-12-12', null]);
+});
+
+import { readFileSync } from 'node:fs';
+import { parseWhoTabulation } from './reference-data/icd11-embedded-parser.ts';
+import aliases from '../assets/reference-data/icd11/visit-aliases.json' with { type: 'json' };
+import { normalizeVisitTitle, visitDiagnosisCodes } from './visit-diagnosis-codes.ts';
+import { compareTherapies } from './domain/documents/therapy-evidence.ts';
+
+const catalog = parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip'));
+const titles = new Map(catalog.entries.map(row => [row.code, row.title]));
+const signal = new AbortController().signal;
+const lookup = async (code: string) => titles.get(code);
+for (const row of aliases.aliases) test('OMS ' + row.alias, async () => {
+    assert.equal(catalog.manifest.releaseId, aliases.release);
+    assert.equal(titles.get(row.code), row.title);
+    const values = { description: row.alias, proposedCode: row.code };
+    const quote = 'Diagnosi: ' + row.alias;
+    const fact = reviewAgentFact('diagnosis', values, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.deepEqual(fact.blockers, []);
+    const result = await visitDiagnosisCodes(fact.values, true, signal, lookup);
+    assert.deepEqual(result?.options.map(option => option.code), [row.code, ...row.alternatives]);
+    assert.equal(result?.clear?.code, row.alternatives.length || row.review ? undefined : row.code);
+});
+for (const description of ['amputazione', 'lesione cutanea', 'sospetto iperparatiroidismo secondario', 'insufficienza renale cronica', 'iperparatiroidismo secondario']) {
+    test('Il codice esistente non basta per ' + description, async () => {
+        const values = { description, subject: 'paziente', proposedCode: 'GB61.5' };
+        assert.equal((await visitDiagnosisCodes(values, true, signal, lookup))?.clear, null);
+    });
+}
+test('certezza incerta e sospensione esplicita', () => {
+    const quote = 'Diagnosi: iperparatiroidismo secondario';
+    assert.ok(reviewAgentFact('diagnosis', { description: 'iperparatiroidismo secondario', certainty: 'incerta' }, 'Data visita 12/12/2026\n' + quote, quote)?.blockers.length);
+    const text = 'Ha sospeso Farmaco';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'suspended' }, 'Data visita 12/12/2026\n' + text, text)!;
+    assert.deepEqual(fact.blockers, []);
+    assert.equal(fact.values.documentedSuspension, 'true');
+    const row = { id: 'a', drugName: 'Farmaco', status: 'active', version: 4 };
+    const stop = { drugName: 'Farmaco', status: 'suspended', documentedSuspension: 'true' };
+    assert.ok(compareTherapies([], stop).reason);
+    assert.deepEqual(compareTherapies([row], stop).target, { therapyId: 'a', expectedVersion: 4 });
+    assert.ok(compareTherapies([row, { ...row, id: 'b' }], stop).reason);
+});
+
+test('una terapia nuova non più in corso richiede l’inizio', () => {
+    for (const status of ['suspended', 'completed']) {
+        const drug = { drugName: 'Farmaco', dosage: '5 mg', status };
+        assert.match(compareTherapies([], drug).reason!, /data di inizio/u);
+        assert.equal(compareTherapies([], { ...drug, startDate: '2026-01-01' }).reason, undefined);
+    }
+    for (const status of ['active', 'unverified']) assert.equal(compareTherapies([], { drugName: 'Farmaco', status }).reason, undefined);
+});
+
+test('i titoli OMS non univoci offrono tutte le alternative', async () => {
+    const grouped = Map.groupBy(catalog.entries, entry => normalizeVisitTitle(entry.title));
+    const duplicates = [...grouped.values()].filter(rows => rows.length > 1).map(rows => rows.map(row => row.code));
+    assert.deepEqual(aliases.ambiguousTitles, duplicates);
+    for (const codes of duplicates) {
+        const values = { subject: 'paziente', description: titles.get(codes[0]!)!, proposedCode: codes[0]! };
+        const result = await visitDiagnosisCodes(values, true, signal, lookup);
+        assert.equal(result?.clear, null);
+        assert.deepEqual(result?.options.map(row => row.code), codes.filter(code => !code.startsWith('X')));
+    }
+});
+test('una posologia al bisogno non annulla una dichiarazione esplicita di uso', () => {
+    const quote = 'Alla visita risulta in uso Farmaco 500 mg al bisogno';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.equal(fact.values.status, 'active');
+    assert.deepEqual(fact.blockers, []);
+});
+
+for (const [quote, source] of [
+    ['Il paziente riferisce di assumere Farmaco', 'patient'],
+    ['Il medico conferma che assume Farmaco', 'clinician'],
+    ['Terapia domiciliare con Farmaco', 'document'],
+] as const) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual([fact.values.status, fact.values.reportSource, fact.values.startDate ?? null], ['active', source, null]);
+});
+
+for (const verb of ['Prende', 'Sta prendendo', 'In cura con', 'Continua', 'In trattamento con', 'Usa', 'Ha iniziato', 'Assume']) {
+    test('Nota di visita: ' + verb, () => {
+        const quote = verb + ' Farmaco al bisogno';
+        const result = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+        assert.deepEqual(result.blockers, []);
+        assert.deepEqual([result.values.status, result.values.reportSource], ['active', 'clinician']);
+        assert.match(result.values.dosage!, /al bisogno/iu);
+    });
+}
+for (const [quote, status, source] of [
+    ['La figlia riferisce che assume Farmaco', 'active', 'caregiver'],
+    ['Il paziente riferisce che prende Farmaco', 'active', 'patient'],
+    ['Ha smesso Farmaco', 'suspended', undefined],
+    ['Ha interrotto Farmaco', 'suspended', undefined],
+] as const) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual([fact.values.status, fact.values.reportSource], [status, source]);
+});
+for (const quote of ['La madre assume Farmaco', 'Dovrebbe assumere Farmaco', 'Inizia da domani Farmaco', 'Continua Farmaco se febbre', 'Usa Farmaco in PS']) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'active' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.ok(fact.blockers.length || fact.askPhysician.length);
+});
+
+for (const prefix of ['Madre con ', 'Il vicino ha ', 'Sospetto di ', 'Esclusa ']) test('Soggetto o contesto non certo: ' + prefix, async () => {
+    const description = 'insufficienza renale cronica G5';
+    const fact = reviewAgentFact('diagnosis', { description, proposedCode: 'GB61.5' }, prefix + description, description)!;
+    assert.ok(fact.blockers.length);
+});
+
+test('un terzo che assume il farmaco non è un informatore', () => {
+    for (const quote of ['Il caregiver assume Farmaco', 'Un amico usa Farmaco', 'La badante prende Farmaco']) {
+        const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+        assert.ok(fact.blockers.length, quote);
+    }
+});
+
+test('una nota sul paziente non attesta che abbia riferito di persona', () => {
+    const quote = 'Il paziente assume Farmaco';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+    assert.equal(fact.values.reportSource, 'clinician');
+});
+
+test('un alias esatto richiede riscontro e soggetto paziente', async () => {
+    const values = { description: 'iperparatiroidismo secondario', proposedCode: '5A51.1' };
+    assert.equal((await visitDiagnosisCodes(values, false, signal, lookup))?.clear, null);
+    assert.equal((await visitDiagnosisCodes({ ...values, subject: 'familiare' }, true, signal, lookup))?.clear, null);
+});
+for (const [quote, description, blocked] of [
+    ['Insufficienza renale cronica stadio 3a al terzo controllo', 'Insufficienza renale cronica stadio 3a', false],
+    ['Blocco AV di terzo grado', 'Blocco AV di terzo grado', false],
+    ['Dolore vicino al ginocchio', 'Dolore vicino al ginocchio', false],
+    ['Un terzo ha ipertensione arteriosa', 'ipertensione arteriosa', true],
+    ['La vicina ha ipertensione arteriosa', 'ipertensione arteriosa', true],
+    ['Vicino di casa con ipertensione arteriosa', 'ipertensione arteriosa', true],
+] as const) test(quote, () => {
+    const fact = reviewAgentFact('diagnosis', { description }, 'Data visita 12/12/2026\n' + quote, description)!;
+    assert.equal(Boolean(fact.blockers.length), blocked);
+});
+test('il familiare che parla di un altro familiare non è il paziente', () => {
+    const quote = 'Il figlio riferisce che la madre assume ramipril';
+    const fact = reviewAgentFact('therapy', { drugName: 'ramipril' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+    assert.ok(fact.blockers.length);
+    assert.equal(fact.values.reportSource, 'caregiver');
+});
+for (const quote of ['Forse assume Farmaco', 'Da domani prende Farmaco', 'Potrebbe essere in cura con Farmaco', 'Dovrebbe essere in trattamento con Farmaco']) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.equal(fact.values.status, '');
+    assert.deepEqual(fact.askPhysician, ['status']);
+});
+
+for (const [name, stored, drug, expected] of [
+    ['dose nel nome della confezione', [['Apixaban 5 mg cpr', '1 cp ogni 12 ore', 'active']], ['apixaban', '5 mg', 'active'], 'equivalent'],
+    ['dose diversa dal nome della confezione', [['Apixaban 5 mg cpr', '1 cp ogni 12 ore', 'active']], ['apixaban', '2,5 mg', 'active'], 'reason'],
+    ['posologia nuova della stessa confezione', [['Apixaban 5 mg cpr', '1 cp ogni 12 ore', 'active']], ['apixaban', '5 mg 1 cp al mattino', 'active'], { dosage: '5 mg 1 cp al mattino' }],
+    ['la sospensione non riscrive la dose', [['Ramipril', '5 mg al mattino', 'active']], ['ramipril', '2,5 mg', 'suspended'], { status: 'suspended' }],
+    ['la riga sospesa non conta se una è attiva', [['Ramipril', '5 mg', 'active'], ['Ramipril', '10 mg', 'suspended']], ['ramipril', '7,5 mg', 'active'], { dosage: '7,5 mg' }],
+    ['5 mg non è contenuto in 2,5 mg', [['Ramipril', '2,5 mg una cp', 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }],
+    ['una terapia conclusa non è quella attuale', [['Ramipril', '5 mg', 'completed']], ['ramipril', '5 mg', 'active'], 'new'],
+    ['dose diversa nel nome', [['Ramipril 5 mg', '1 cp/die', 'active']], ['Ramipril 10 mg', '1 cp/die', 'active'], 'reason'],
+    ['dose diversa nel nome senza posologia', [['Ramipril 5 mg', '1 cp/die', 'active']], ['Ramipril 10 mg', '', 'active'], 'reason'],
+    ['stessa dose nel nome, confezione indicata', [['Ramipril 5 mg', '1 cp/die', 'active']], ['RAMIPRIL 5MG 28 CPR', '', 'active'], 'equivalent'],
+    ['confezione prima della dose', [['Ramipril 28 cpr 5 mg', '1 cp/die', 'active']], ['Ramipril 28 cpr 10 mg', '1 cp/die', 'active'], 'reason'],
+    ['dose nel nome già nella posologia', [['Ramipril', '5 mg', 'active']], ['Ramipril 5 mg', '', 'active'], 'equivalent'],
+    ['dose nel nome diversa dalla posologia', [['Ramipril', '5 mg', 'active']], ['Ramipril 10 mg', '', 'active'], 'reason'],
+    ['dose nel nome assente dalla scheda', [['Ramipril', '', 'active']], ['Ramipril 5 mg', '', 'active'], 'reason'],
+    ['la posologia non cancella la dose', [['Ramipril', '5 mg', 'active']], ['Ramipril 5 mg', '1 cp/die', 'active'], 'reason'],
+    ['associazione con secondo dosaggio diverso', [['Olmesartan/amlodipina 40/5 mg', '1 cp', 'active']], ['Olmesartan/amlodipina 40/10 mg', '1 cp', 'active'], 'reason'],
+    ['associazione con dosaggi invertiti', [['Perindopril/amlodipina 5 mg/10 mg', '1 cp', 'active']], ['Perindopril/amlodipina 10 mg/5 mg', '1 cp', 'active'], 'reason'],
+    ['dosaggio senza unità', [['Eutirox 75', '1 cp', 'active']], ['Eutirox 100', '1 cp', 'active'], 'reason'],
+    ['concentrazione percentuale', [['Betametasone 0,05%', '1 applicazione', 'active']], ['Betametasone 0,1%', '1 applicazione', 'active'], 'reason'],
+    ['il numero nel nome non è la dose', [['Omega 3', '1 cp/die', 'active']], ['Omega 3', '2 cp/die', 'active'], { dosage: '2 cp/die' }],
+    ['il rapporto della miscela non è la dose', [['Insulina 70/30', '10 UI', 'active']], ['Insulina 70/30', '12 UI', 'active'], { dosage: '12 UI' }],
+    ['sospensione di una confezione diversa', [['Ramipril 5 mg', '1 cp/die', 'active']], ['Ramipril 10 mg', '', 'suspended'], 'reason'],
+] as const) test('Terapia in scheda: ' + name, () => {
+    const rows = stored.map(([drugName, dosage, status], id) => ({ id: String(id), drugName, dosage, status, version: 2 }));
+    const [drugName, dosage, status] = drug;
+    const result = compareTherapies(rows, { drugName, dosage, status });
+    if (typeof expected === 'object') {
+        assert.deepEqual(result.changes, expected);
+        assert.deepEqual(result.target, { therapyId: '0', expectedVersion: 2 });
+    } else assert.deepEqual([result.equivalent, Boolean(result.reason), Boolean(result.target)], [expected === 'equivalent', expected === 'reason', false]);
+});

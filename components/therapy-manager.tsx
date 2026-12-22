@@ -1,5 +1,7 @@
 'use client';
 
+import { therapyLabel } from '@/lib/clinical-attestation';
+import { reportLabels } from '@/lib/therapy-report-labels';
 import { clinicalDayInRome } from '@/lib/clinical-date';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { Button } from '@/components/ui/button';
@@ -45,10 +47,6 @@ const stageLabels = {
     registered: 'Registrata', writing: 'Registrazione in corso', reading: 'Rilettura in corso',
     conflict: 'Conflitto', rejected: 'Modifica non registrata', reviewed: 'Terapia riletta',
 };
-const reportLabels: Record<string, string> = {
-    patient: 'Riferita dal paziente', caregiver: 'Riferita dal caregiver', document: 'Da documento', clinician: 'Confermata dal medico',
-};
-
 const therapySchema = z.object({
     drugName: z.string().min(2, "Il nome del farmaco è richiesto"),
 
@@ -78,8 +76,8 @@ const quietButtonClassName = 'mf-button-secondary';
 const recoveryButtonClassName = `${quietButtonClassName} whitespace-normal text-left`;
 const chipClassName = 'mf-button-secondary';
 
-export default function TherapyManager({ patientId, patient, register: therapyRegister, embedded = false, before, surfaceClassName = '' }: { patient: Patient | undefined; register: ReturnType<typeof useTherapyRegister>; patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
-    const [isAdding, setIsAdding] = useState(false);
+export default function TherapyManager({ prefill, patientId, patient, register: therapyRegister, embedded = false, before, surfaceClassName = '' }: { prefill?: { label: string; dosage: string; close: () => void }; patient: Patient | undefined; register: ReturnType<typeof useTherapyRegister>; patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
+    const [isAdding, setIsAdding] = useState(!!prefill);
     const formRef = useRef<HTMLFormElement>(null);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [isGalenic, setIsGalenic] = useState(false); // Toggle for Free Text vs AIFA
@@ -94,9 +92,9 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     /* WUL-UIUX: protezione doppio submit e nome farmaco corrente in edit. */
     const [isSaving, setIsSaving] = useState(false);
     const saving = useRef(false);
-    const [editingDrugName, setEditingDrugName] = useState('');
-    const [draft, setDraft] = useState<TherapyDraft | null>(null);
-    const activeDraft = useRef<TherapyDraft | null>(null);
+    const [editingDrugName, setEditingDrugName] = useState(prefill?.label ?? '');
+    const [draft, setDraft] = useState<TherapyDraft | null>(() => prefill ? { patientId, id: uuidv4(), editing: false } : null);
+    const activeDraft = useRef<TherapyDraft | null>(draft);
     const currentPatientId = useRef(patientId);
     const [recovery, setRecovery] = useState<TherapyRecovery | null>(null);
     const [isReading, setIsReading] = useState(false);
@@ -196,6 +194,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     const endedTherapies = visibleTherapies.filter(t => t.status === 'completed');
 
     const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<TherapyFormValues>({
+        ...(prefill && { defaultValues: { dosage: prefill.dosage, status: 'unverified' } }),
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         resolver: zodResolver(therapySchema) as any,
     });
@@ -219,8 +218,9 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     };
 
     useLayoutEffect(() => {
+        if (prefill) activeDraft.current = draft;
         if (isAdding) formRef.current?.querySelector<HTMLInputElement>('input:not([type="hidden"]):not([type="checkbox"]):not([readonly]):not(:disabled)')?.focus();
-    }, [isAdding, editingId]);
+    }, [isAdding, editingId, prefill, draft]);
 
     const awaitingReview = useWatch({ control, name: 'status' }) === 'unverified';
     const primaryAction = isAdding ? 'mf-button-secondary' : 'mf-button-primary';
@@ -252,6 +252,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
     };
 
     const cancelEditing = () => {
+        prefill?.close();
         activeDraft.current = null;
         setDraft(null);
         setRecovery(null);
@@ -376,7 +377,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                     && patient && patient.id === context.patientId && currentDiagnoses
                     && !currentDiagnoses.some(diagnosis => diagnosis.code === selectedDiagnosis.code)) {
                     await db.patients.update(context.patientId, {
-                        diagnoses: [...currentDiagnoses, { code: selectedDiagnosis.code, description: selectedDiagnosis.title, system: 'ICD-11', date: new Date() }],
+                        diagnoses: [...currentDiagnoses, { id: crypto.randomUUID(), attestation: { status: 'reported', by: 'clinician' }, code: selectedDiagnosis.code, description: selectedDiagnosis.title, system: 'ICD-11', date: new Date() }],
                         version: patient.version,
                     });
                 }
@@ -439,67 +440,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
         data-tooltip="Aggiungi una nuova terapia farmacologica" data-tooltip-shortcut="T"
         disabled={isAdding || actionsDisabled}>Nuova terapia</Button>;
 
-    const content = (
-        <section className={styles.register} data-clinical-register="therapies">
-            {!embedded && <header className={`${styles.therapyHeading} ${surface.islandHeader}`}>
-                <span className={surface.islandIcon} aria-hidden="true"><Pill size={16} /></span>
-                <h2>Terapie farmacologiche <span>{count}</span></h2>{newButton}
-            </header>}
-
-            {deleteRecovery && deleteRecovery.phase !== 'prompt' && (
-                <div ref={deleteRef} role="alert" aria-atomic="true" aria-label="Recupero eliminazione terapia" tabIndex={-1} className="mf-alert mf-alert-critical mb-6 focus-visible:shadow-[var(--lume-focus-ring)]">
-                    <p className="font-semibold">{deleteRecovery.phase === 'conflict' ? 'Eliminazione rifiutata: terapia aggiornata altrove' : 'Eliminazione da verificare'}</p>
-                    <p>{deleteRecovery.phase === 'conflict'
-                        ? 'La richiesta è stata rifiutata. La motivazione è conservata: rileggi la terapia e confronta i dati prima di decidere.'
-                        : deleteRecovery.phase === 'ready'
-                            ? 'Terapia riletta. Confronta i dati attuali prima di decidere. Un nuovo invio richiede una motivazione e la tua conferma.'
-                            : deleteRecovery.phase === 'absent'
-                                ? 'La terapia non compare nella cartella. Questo non conferma che la richiesta di eliminazione sia riuscita. Non puoi inviarla di nuovo; verifica la cartella.'
-                                : deleteRecovery.phase === 'unavailable'
-                                    ? 'Verifica non riuscita, dati non leggibili o sessione non più valida. Un nuovo invio resta bloccato finché la rilettura non riesce.'
-                                    : deleteRecovery.phase === 'writing' ? 'Invio dell’eliminazione in corso…'
-                                        : deleteRecovery.phase === 'reading' ? 'Rilettura della cartella in corso…'
-                                            : 'L’esito non è confermato: la richiesta potrebbe essere stata registrata. Rileggi la terapia prima di continuare.'}</p>
-                    <p className="mt-3 break-words">{deleteRecovery.reason
-                        ? <><strong>Motivazione conservata:</strong> {deleteRecovery.reason}</>
-                        : 'La motivazione precedente è stata scartata. Dopo la rilettura, un nuovo invio richiede una nuova motivazione.'}</p>
-                    <div className="my-3 grid gap-3 md:grid-cols-2">
-                        {[{ title: 'Terapia prima della richiesta', therapy: deleteRecovery.original }, ...(deleteRecovery.current ? [{ title: 'Terapia attualmente registrata', therapy: deleteRecovery.current }] : [])].map(({ title, therapy }) => (
-                            <div key={title} className="space-y-1 break-words" aria-label={title}>
-                                <p className="font-semibold">{title}</p>
-                                <p><strong>Farmaco:</strong> {therapy.drugName}</p>
-                                <p><strong>Principio attivo:</strong> {therapy.activePrinciple || 'Non indicato'}</p>
-                                {therapy.aic && <p><strong>Codice AIC:</strong> {therapy.aic}</p>}
-                                <p><strong>Posologia:</strong> {therapy.dosage}</p>
-                                <p><strong>Stato:</strong> {statusLabels[therapy.status]}</p>
-                                <p><strong>Indicazione o nota:</strong> {therapy.motivation || 'Non indicata'}</p>
-                                <p><strong>Diagnosi:</strong> {therapy.diagnosisName || 'Non collegata'}</p>
-                            </div>
-                        ))}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                        <button {...tooltipProps('Rilegge la terapia salvata prima di decidere')} type="button" disabled={deleteBusy} onClick={() => deletion.reread()} className={recoveryButtonClassName}>Rileggi terapia</button>
-                        {deleteRecovery.phase === 'ready' && (
-                            <button {...tooltipProps('Sposta nel cestino la terapia riletta')} type="button" onClick={() => deletion.retry(() => confirm({
-                                title: `Eliminare la terapia riletta «${deleteRecovery.current?.drugName ?? deleteRecovery.original.drugName}»?`,
-                                message: deleteRecovery.reason
-                                    ? 'La terapia riletta verrà spostata nel cestino con la motivazione conservata.'
-                                    : 'La terapia riletta verrà spostata nel cestino. Indica una nuova motivazione per eliminarla.',
-                                confirmLabel: 'Elimina terapia riletta', tone: 'danger',
-                                requireReason: !deleteRecovery.reason,
-                                reasonLabel: "Motivazione dell'eliminazione",
-                                reasonPlaceholder: 'Es. inserimento duplicato',
-                            }))} className={recoveryButtonClassName}>{deleteRecovery.reason
-                                ? 'Ho confrontato i dati: elimina con questa motivazione'
-                                : 'Ho confrontato i dati: indica una nuova motivazione'}</button>
-                        )}
-                        <button {...tooltipProps('Chiude il recupero senza eliminare nulla')} type="button" disabled={deleteBusy} onClick={() => deletion.cancel()} className={recoveryButtonClassName}>Annulla recupero e scarta la motivazione</button>
-                    </div>
-                    <p className="mt-2">Annullare il recupero elimina solo la motivazione conservata in questa vista; non annulla un’eventuale eliminazione già registrata.</p>
-                </div>
-            )}
-
-            {isAdding && (
+    const form = isAdding && (
                 <div className={styles.form}>
                     <div className="mb-5 flex items-start justify-between gap-3 border-b border-[color:var(--lume-rule)] pb-4">
                         <h3 className="type-section-heading">
@@ -706,7 +647,69 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                         </div>
                     </form>
                 </div>
+            );
+    if (prefill) return form;
+    const content = (
+        <section className={styles.register} data-clinical-register="therapies">
+            {!embedded && <header className={`${styles.therapyHeading} ${surface.islandHeader}`}>
+                <span className={surface.islandIcon} aria-hidden="true"><Pill size={16} /></span>
+                <h2>Terapie farmacologiche <span>{count}</span></h2>{newButton}
+            </header>}
+
+            {deleteRecovery && deleteRecovery.phase !== 'prompt' && (
+                <div ref={deleteRef} role="alert" aria-atomic="true" aria-label="Recupero eliminazione terapia" tabIndex={-1} className="mf-alert mf-alert-critical mb-6 focus-visible:shadow-[var(--lume-focus-ring)]">
+                    <p className="font-semibold">{deleteRecovery.phase === 'conflict' ? 'Eliminazione rifiutata: terapia aggiornata altrove' : 'Eliminazione da verificare'}</p>
+                    <p>{deleteRecovery.phase === 'conflict'
+                        ? 'La richiesta è stata rifiutata. La motivazione è conservata: rileggi la terapia e confronta i dati prima di decidere.'
+                        : deleteRecovery.phase === 'ready'
+                            ? 'Terapia riletta. Confronta i dati attuali prima di decidere. Un nuovo invio richiede una motivazione e la tua conferma.'
+                            : deleteRecovery.phase === 'absent'
+                                ? 'La terapia non compare nella cartella. Questo non conferma che la richiesta di eliminazione sia riuscita. Non puoi inviarla di nuovo; verifica la cartella.'
+                                : deleteRecovery.phase === 'unavailable'
+                                    ? 'Verifica non riuscita, dati non leggibili o sessione non più valida. Un nuovo invio resta bloccato finché la rilettura non riesce.'
+                                    : deleteRecovery.phase === 'writing' ? 'Invio dell’eliminazione in corso…'
+                                        : deleteRecovery.phase === 'reading' ? 'Rilettura della cartella in corso…'
+                                            : 'L’esito non è confermato: la richiesta potrebbe essere stata registrata. Rileggi la terapia prima di continuare.'}</p>
+                    <p className="mt-3 break-words">{deleteRecovery.reason
+                        ? <><strong>Motivazione conservata:</strong> {deleteRecovery.reason}</>
+                        : 'La motivazione precedente è stata scartata. Dopo la rilettura, un nuovo invio richiede una nuova motivazione.'}</p>
+                    <div className="my-3 grid gap-3 md:grid-cols-2">
+                        {[{ title: 'Terapia prima della richiesta', therapy: deleteRecovery.original }, ...(deleteRecovery.current ? [{ title: 'Terapia attualmente registrata', therapy: deleteRecovery.current }] : [])].map(({ title, therapy }) => (
+                            <div key={title} className="space-y-1 break-words" aria-label={title}>
+                                <p className="font-semibold">{title}</p>
+                                <p><strong>Farmaco:</strong> {therapy.drugName}</p>
+                                <p><strong>Principio attivo:</strong> {therapy.activePrinciple || 'Non indicato'}</p>
+                                {therapy.aic && <p><strong>Codice AIC:</strong> {therapy.aic}</p>}
+                                <p><strong>Posologia:</strong> {therapy.dosage}</p>
+                                <p><strong>Stato:</strong> {statusLabels[therapy.status]}</p>
+                                <p><strong>Indicazione o nota:</strong> {therapy.motivation || 'Non indicata'}</p>
+                                <p><strong>Diagnosi:</strong> {therapy.diagnosisName || 'Non collegata'}</p>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <button {...tooltipProps('Rilegge la terapia salvata prima di decidere')} type="button" disabled={deleteBusy} onClick={() => deletion.reread()} className={recoveryButtonClassName}>Rileggi terapia</button>
+                        {deleteRecovery.phase === 'ready' && (
+                            <button {...tooltipProps('Sposta nel cestino la terapia riletta')} type="button" onClick={() => deletion.retry(() => confirm({
+                                title: `Eliminare la terapia riletta «${deleteRecovery.current?.drugName ?? deleteRecovery.original.drugName}»?`,
+                                message: deleteRecovery.reason
+                                    ? 'La terapia riletta verrà spostata nel cestino con la motivazione conservata.'
+                                    : 'La terapia riletta verrà spostata nel cestino. Indica una nuova motivazione per eliminarla.',
+                                confirmLabel: 'Elimina terapia riletta', tone: 'danger',
+                                requireReason: !deleteRecovery.reason,
+                                reasonLabel: "Motivazione dell'eliminazione",
+                                reasonPlaceholder: 'Es. inserimento duplicato',
+                            }))} className={recoveryButtonClassName}>{deleteRecovery.reason
+                                ? 'Ho confrontato i dati: elimina con questa motivazione'
+                                : 'Ho confrontato i dati: indica una nuova motivazione'}</button>
+                        )}
+                        <button {...tooltipProps('Chiude il recupero senza eliminare nulla')} type="button" disabled={deleteBusy} onClick={() => deletion.cancel()} className={recoveryButtonClassName}>Annulla recupero e scarta la motivazione</button>
+                    </div>
+                    <p className="mt-2">Annullare il recupero elimina solo la motivazione conservata in questa vista; non annulla un’eventuale eliminazione già registrata.</p>
+                </div>
             )}
+
+            {form}
 
             {therapies !== undefined && therapiesError ? <ViewState state="error" title="Impossibile aggiornare le terapie." action={{ label: 'Riprova', onClick: refreshTherapies }} /> : null}
             {therapies === undefined ? (therapiesError
@@ -731,7 +734,7 @@ export default function TherapyManager({ patientId, patient, register: therapyRe
                                 {t.startDate && <div>{group.status === 'unverified' ? 'Data registrata' : 'Dal'} {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
                                 {group.status === 'completed' && <div>Conclusa il {formatCalendarDate(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy')}</div>}
                                 {!t.startDate && <div>Inizio non noto</div>}
-                                {t.reportedOn && t.reportSource && <small>{reportLabels[t.reportSource]} · Riscontro del {t.reportedOn.split('-').reverse().join('/')}</small>}
+                                {therapyLabel(t) && <small>{therapyLabel(t)}{t.reportedOn && ' · ' + t.reportedOn.split('-').reverse().join('/')}</small>}
                             </td>
                             <td><div className={styles.therapyActions}>
                                 {group.status === 'active' ? <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>

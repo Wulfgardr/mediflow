@@ -4,6 +4,8 @@ CONSTANTS Increment, CheckRevision, CheckOpen
 VARIABLES items, revision, closed, queued, closeAt, audits, late, replay
 vars == <<items, revision, closed, queued, closeAt, audits, late, replay>>
 Ids == {1,2}
+Requested == Ids \cup {3}
+PermittedOnly == items \subseteq Ids
 Init == /\ items = {} /\ revision = 1 /\ closed = FALSE /\ queued = [i \in Ids |-> 0]
         /\ closeAt = 0 /\ audits = 0 /\ late = "none" /\ replay = FALSE
 Prepare(i) == /\ queued[i] # revision /\ queued' = [queued EXCEPT ![i] = revision]
@@ -21,7 +23,7 @@ PrepareClose == /\ ~closed /\ items # {} /\ closeAt # revision /\ closeAt' = rev
                 /\ UNCHANGED <<items,revision,closed,queued,audits,late,replay>>
 Close == /\ ~closed /\ closeAt = revision /\ closed' = TRUE /\ revision' = revision + 1
          /\ UNCHANGED <<items,queued,closeAt,audits,late,replay>>
-Next == PrepareClose \/ Close \/ (\E i \in Ids: Prepare(i) \/ Deliver(i))
+Next == PrepareClose \/ Close \/ (\E i \in Requested: i \in Ids /\ (Prepare(i) \/ Deliver(i)))
 Spec == Init /\ [][Next]_vars
 OneRevisionPerItem == revision = 1 + Cardinality(items) + (IF closed THEN 1 ELSE 0) /\ audits = Cardinality(items)
 StaleDeliveryInert == late # "staleWrite"

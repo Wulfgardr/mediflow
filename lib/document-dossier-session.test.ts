@@ -1386,8 +1386,30 @@ test('WUL-928: the operator path deposits evidence but leaves an ICD-11 proposal
         { factId: proposal.factId, target: 'patient_diagnoses', outcome: 'applied' },
     ]);
     assert.deepEqual((await ports.getPatient('pa', live.signal))!.diagnoses, [
-        { code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
+        { attestation: { status: 'documented', evidence: { attachmentId, quote: `Diagnosi: ${description}` } },
+            code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
     ]);
+});
+
+for (const [quote, expected] of [
+    ['Sospetta Ipertensione arteriosa essenziale', { status: 'to_verify' }],
+    ['La paziente riferisce Ipertensione arteriosa essenziale', { status: 'reported', by: 'patient' }],
+    ['Padre con Ipertensione arteriosa essenziale', null],
+] as const) test('la provenienza segue il documento: ' + quote, async () => {
+    const description = 'Ipertensione arteriosa essenziale';
+    const text = letterText(CF_A).replace(`Diagnosi: ${description}`, quote);
+    const { ports, files } = setup([['sintetico/lettera.pdf', text]]);
+    const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'diagnosis', values: { description }, quote }] }]);
+    const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+    assert.ok(group);
+    await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    const read = async () => (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0]!;
+    const { attachment } = await read();
+    await saveDossierReview(ports, { patientId: 'pa', attachmentId: attachment.id, expected: attachment.currentness!, ...live,
+        change: record => ({ ...record, facts: record.facts.map(fact => fact.kind === 'diagnosis' ? decideByPhysician(fact, 'accepted') : fact) }) });
+    await applyDossierDocument(ports, { patientId: 'pa', attachmentId: attachment.id, expected: (await read()).attachment.currentness!, ...live });
+    const labels = (await ports.getPatient('pa', live.signal))!.diagnoses!.map(row => row.attestation);
+    assert.deepEqual(labels, expected ? [{ ...expected, evidence: { attachmentId: attachment.id, quote } }] : []);
 });
 
 test('WUL-928: an unavailable catalog cannot commit a selected candidate and the same fact can be retried', async () => {
@@ -1424,7 +1446,8 @@ test('WUL-928: an unavailable catalog cannot commit a selected candidate and the
     assert.deepEqual((await apply()).outcomes.map(item => item.outcome), ['applied']);
     assert.deepEqual((await apply()).outcomes, []);
     assert.deepEqual((await ports.getPatient('pa', live.signal))!.diagnoses, [
-        { code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
+        { attestation: { status: 'documented', evidence: { attachmentId, quote: quote } },
+            code: 'BA00', system: 'ICD-11', description, date: '2026-10-20T00:00:00.000Z' },
     ]);
 });
 
@@ -2035,6 +2058,7 @@ test('WUL-1039: il blocco e il rientro vincolano la diagnosi alla propria frase'
             assert.equal(viewed.decision, valid ? 'accepted' : 'pending', label);
             assert.equal(viewed.decidedBy, valid ? 'accept_verified' : undefined, label);
             assert.deepEqual(x.patient.diagnoses, valid ? [{
+                attestation: { status: 'documented', evidence: { attachmentId: x.item.meta.id, quote: body } },
                 code: proposal ? '' : 'G62.9', system: proposal ? '' : 'ICD-10',
                 description: proposal?.description ?? description, date: (proposal?.date ?? '2026-11-03') + 'T00:00:00.000Z',
             }] : [], label);

@@ -1,4 +1,4 @@
-import { headingQualifiers, negationCues } from './clinical-context-lexicon';
+import { ANY_RELATIVE, RELATIVE_FORMS, headingQualifiers, negationCues } from './clinical-context-lexicon';
 import {
     normalizeStepEntryDate, parseStepReference,
     type DossierStepEntriesAbstention, type DossierStepEntriesResponse, type DossierStepEntry,
@@ -130,20 +130,8 @@ function dateWritten(iso: string, text: string): boolean {
     return numeric.test(text) || written.test(text) || text.includes(iso);
 }
 
-const RELATIVE_FORMS: Readonly<Record<DossierStepEntryRelative, RegExp>> = {
-    mother: /\b(?:madre|mamma)\b/u,
-    father: /\b(?:padre|papa)\b/u,
-    spouse: /\b(?:coniuge|moglie|marito|consorte|compagn[oa]|convivente)\b/u,
-    son: /\bfigli[oi]\b/u,
-    daughter: /\bfigli[ae]\b/u,
-    brother: /\bfratell[oi]\b/u,
-    sister: /\bsorell[ae]\b/u,
-    other_relative: /\b(?:familiar[ei]|nonn[oaie]|zi[oaie]|nipot[ei]|cugin[oaie]|suocer[oaie]|cognat[oaie]|genitor[ei])\b/u,
-    companion: /\b(?:accompagnat(?:ore|rice)|caregiver|badante|amic[oa])\b/u,
-};
-
-const ANY_RELATIVE = new RegExp(Object.values(RELATIVE_FORMS).map((form) => form.source).join('|'), 'u');
-const PATIENT_MARKER = /\b(?:paziente|assistit[oa]|persona)\b/u;
+export { ANY_RELATIVE };
+export const PATIENT_MARKER = /\b(?:paziente|assistit[oa]|persona)\b/u;
 const OWNERSHIP = String.raw`[^.;]{0,40}?\b(?:assum\w*|prend\w*|ricev\w*|soffr\w*|affett[oa]|in terapia)\b[^.;]{0,60}?`;
 
 const PATIENT_OWNERSHIP = String.raw`[^.;]{0,30}?\b(?:ha avuto|ha presentato|presenta|assume|soffre|lamenta|(?:e )?affett[oa])\b[^.;]{0,40}?`;

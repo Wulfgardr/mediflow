@@ -1,4 +1,5 @@
 'use client';
+import { statusLabels, informants } from '@/lib/clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS } from '@/lib/patient-allergies';
 import { IDENTIFIER_LABELS, IDENTIFIER_TYPES, patientAgeLabel } from '@/lib/patient-identity';
 
@@ -19,6 +20,7 @@ import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
 interface PatientFormProps {
+    prefill?: { kind: string; label: string };
     defaultValues?: PatientFormSeed;
     onSubmit: (data: PatientFormValues) => Promise<void>;
     isSubmitting?: boolean;
@@ -56,6 +58,21 @@ function PatientBirthAgeHint({ control }: { control: Control<PatientFormValues> 
     return ageLabel ? <p className={styles.ageHint}>{ageLabel}</p> : null;
 }
 
+function Provenance({ control, name }: { control: Control<PatientFormValues>; name: `${'diagnoses' | 'allergies'}.${number}.attestation` }) {
+    return <Controller control={control} name={name} render={({ field: { value, onChange } }) => <>
+        <select className="mf-input" aria-label="Provenienza" value={value?.status ?? ''}
+            onChange={event => onChange(event.target.value ? { ...value, status: event.target.value } : undefined)}>
+            <option value="">Senza etichetta</option>
+            {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key} disabled={key === 'documented' && value?.status !== key}>{label}</option>)}
+        </select>
+        {value && <select className="mf-input" aria-label="Riferito da" value={value.by ?? ''}
+            onChange={event => onChange({ ...value, by: event.target.value || undefined })}>
+            <option value="">Fonte non indicata</option>
+            {Object.entries(informants).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>}
+    </>} />;
+}
+
 function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onRemove, evaluation }: {
     evaluation?: ReactNode;
     index: number;
@@ -74,10 +91,12 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
     const release = reference?.releaseId ?? '2026-01';
     return <div className={styles.patientRow} data-row="diagnosis">
         <div className="min-w-0">
-            <label className={FORM_LABEL_CLASS} htmlFor={`diagnosis-${fieldId}-code`}>Codice <span className="type-meta">{system}</span></label>
+            <label className={FORM_LABEL_CLASS} htmlFor={`diagnosis-${fieldId}-code`}>Codice <span className="type-meta">{code ? system : ''}</span></label>
             <input
                 id={`diagnosis-${fieldId}-code`}
-                {...register(`diagnoses.${index}.code`)}
+                {...register(`diagnoses.${index}.code`, {
+                    onChange: event => setValue(`diagnoses.${index}.system`, event.target.value.trim() ? system : '', { shouldDirty: true }),
+                })}
                 readOnly={!!canonicalUri}
                 placeholder="Es. 8A80.0"
                 className="mf-input lume-code"
@@ -93,7 +112,7 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
                 onChange={(val) => {
                     setValue(`diagnoses.${index}.code`, val.code, { shouldDirty: true });
                     setValue(`diagnoses.${index}.description`, val.description, { shouldDirty: true });
-                    setValue(`diagnoses.${index}.system`, diagnosisSystem(val.system), { shouldDirty: true });
+                    setValue(`diagnoses.${index}.system`, val.code ? diagnosisSystem(val.system) : '', { shouldDirty: true });
                     setValue(`diagnoses.${index}.canonicalUri`, val.canonicalUri, { shouldDirty: true });
                     setValue(`diagnoses.${index}.reference`, val.reference, { shouldDirty: true });
                 }}
@@ -105,6 +124,7 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
                 <p>Per cambiare codice, sostituisci o cancella la selezione nella ricerca.</p>
             </details>}
             {errors.diagnoses?.[index]?.description && <span className="mf-field-error block">Campo obbligatorio</span>}
+            <Provenance control={control} name={`diagnoses.${index}.attestation`} />
             {evaluation}
             {system === 'ICD-11' && Boolean(code) && <WhoCodeCheck key={`${code}-${release}`} code={code || ''} release={release} />}
         </div>
@@ -122,7 +142,7 @@ function DiagnosesSection({ control, register, errors, setValue, evaluate, confi
     }
     return <section aria-labelledby="patient-section-diagnoses" className={styles.patientSection}>
         <SectionHeading id="patient-section-diagnoses" title="Diagnosi" action={
-            <button {...tooltipProps('Aggiunge una riga per una nuova diagnosi')} type="button" onClick={() => append({ code: '', description: '', system: 'ICD-11', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
+            <button {...tooltipProps('Aggiunge una riga per una nuova diagnosi')} type="button" onClick={() => append({ code: '', description: '', system: '', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
         } />
         {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna diagnosi registrata.</p> : <div className={styles.patientRows}>
             {fields.map((field, index) => <DiagnosisRow key={field.id} index={index} fieldId={field.id} control={control} register={register} errors={errors} setValue={setValue} evaluation={evaluate?.(index)} onRemove={() => void removeDiagnosis(index)} />)}
@@ -142,6 +162,7 @@ function AllergiesSection({ control, register, errors, identify }: { identify: (
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-substance`}>Sostanza <Required /></label>
                         <input id={`allergy-${field.id}-substance`} {...register(`allergies.${index}.substance`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.allergies?.[index]?.substance} />
+                        <Provenance control={control} name={`allergies.${index}.attestation`} />
                         {errors.allergies?.[index]?.substance ? <p className="mf-field-error" role="alert">{errors.allergies[index]?.substance?.message}</p> : null}
                     </div>
                     <div className="min-w-0">
@@ -177,7 +198,7 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
                 <div className={styles.checkupFields}>
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-date`}>Data prevista</label>
-                        <input type="date" id={`checkup-${field.id}-date`} {...register(`checkups.${index}.date`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.date} />
+                        <input type="date" required={!field.id} id={`checkup-${field.id}-date`} {...register(`checkups.${index}.date`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.checkups?.[index]?.date} />
                     </div>
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`checkup-${field.id}-title`}>Prossimo passaggio</label>
@@ -199,13 +220,20 @@ function CheckupsSection({ control, register, errors }: { control: Control<Patie
     </section>;
 }
 
-export default function PatientForm({ confirmRemoval, evaluate, defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
+export default function PatientForm({ prefill, confirmRemoval, evaluate, defaultValues, onSubmit, isSubmitting = false, isEditMode = false, disabled = false, thresholdStart, prioritizeBirthOrder = false }: PatientFormProps) {
     const [formattedDefaults] = useState(() => patientFormDefaults(defaultValues));
     const [formSchema] = useState(() => createPatientSchema(isEditMode ? formattedDefaults : undefined));
+    const [draft] = useState(() => {
+        const values = structuredClone(formattedDefaults);
+        if (prefill?.kind === 'allergy') values.allergies.push({ substance: prefill.label });
+        if (prefill?.kind === 'diagnosis') values.diagnoses.push({ code: '', description: prefill.label, system: '', date: null });
+        if (prefill?.kind === 'checkup') values.checkups.push({ id: undefined, date: '', title: prefill.label, notes: '', status: 'pending', source: 'manual' });
+        return values;
+    });
     const submittingRef = useRef(false);
     const { register, control, handleSubmit, getValues, setValue, formState: { errors, isDirty, isSubmitting: formSubmitting } } = useForm<PatientFormValues>({
         resolver: zodResolver(formSchema) as unknown as Resolver<PatientFormValues>,
-        defaultValues: formattedDefaults as unknown as DefaultValues<PatientFormValues>,
+        defaultValues: draft as unknown as DefaultValues<PatientFormValues>,
     });
     const submitting = isSubmitting || formSubmitting;
     useRuntimeTwinPendingForm(isDirty);

@@ -10,7 +10,7 @@ import { agentRequest, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAge
 import { parseAgentCommand, agentCommandFailure } from './commands';
 import { agentBytes, openAgentItem } from '../../../lib/agent-cassette-crypto';
 import { decryptData } from '../../../lib/security/security';
-import { AGENT_OPERATIONS, MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
+import { AGENT_OPERATIONS, VISIT_OPERATIONS, MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
 import { createAgentMandateStore } from '../../../lib/agent-mandate-store';
 import { readAgentCassetteIndex } from '../../../lib/agent-cassette-store';
 import { ambulatorioFixture, cf, fixture, sentinel, syntheticPdf } from './ambulatorio.test-support.ts';
@@ -69,7 +69,7 @@ test('the real CLI reuses the kit extraction and deposits separate encrypted PDF
     } finally { await f.cleanup(); }
 });
 
-test('WUL-928: agent deposit seals the documented diagnosis with its source and ignores the kit candidate', async () => {
+test('WUL-928: agent deposit seals the documented diagnosis with its source and keeps the kit candidate separate', async () => {
     const f = await fixture();
     try {
         const source = f.extraction.sources[0];
@@ -94,7 +94,7 @@ test('WUL-928: agent deposit seals the documented diagnosis with its source and 
             const [item] = JSON.parse(row.itemsCiphertext).filter((item: { kind: string }) => item.kind === 'diagnosis');
             const opened = JSON.parse(new TextDecoder().decode(await openAgentItem(key, { mandateRef: row.mandateRef,
                 visitId: row.id, itemId: item.id, kind: 'diagnosis' }, item.envelope)));
-            assert.deepEqual(opened, { values: documented, quote,
+            assert.deepEqual(opened, { values: diagnosis.values, quote,
                 source: { sha256: source.sha256, fileName: source.fileName, documentDate: source.documentDate } });
             assert.deepEqual(reviewAgentFact('diagnosis', opened.values, text, quote)?.blockers, []);
             const unlabelledQuote = 'Diagnosi: I10 Ipertensione arteriosa essenziale';
@@ -446,7 +446,7 @@ test('cancellation after one committed note leaves an open recoverable cassette 
 });
 
 test('CLI pairing prints only the comparison code and completes only after approval, retaining the secret in owner-only files', async () => {
-    const f = await fixture();
+    const f = await fixture('local', [...VISIT_OPERATIONS]);
     try {
         const requested = await cli(['collega', '--credenziali', f.credentials, '--origine', f.origin, '--nome', 'Synthetic CLI pairing'], f.root);
         assert.equal(requested.code, 0, requested.stderr); const receipt = JSON.parse(requested.stdout);
@@ -513,7 +513,7 @@ test('oversized or empty stdin is refused without depositing or echoing its cont
 });
 
 test('the CLI saves a renewable registration privately and pulls the current mandate without printing its tokens', async () => {
-    const f = await fixture();
+    const f = await fixture('local', [...VISIT_OPERATIONS]);
     try {
         const requested = await cli(['collega', '--credenziali', f.credentials, '--origine', f.origin, '--nome', 'Synthetic renewable CLI'], f.root);
         assert.equal(requested.code, 0, requested.stderr);
@@ -691,6 +691,34 @@ for (const lead of ['Il coniuge assume', 'Non assume']) {
         } finally { await f.dispose(); }
     });
 }
+
+test('Ambulatorio deposita allergie, sospetti e fatti riferiti e rifiuta quelli altrui o negati', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const said = {
+            allergy: 'La figlia riferisce allergia alla Penicillina con Orticaria moderata.', doubt: 'Sospetta ipertensione arteriosa da confermare.',
+            asthma: 'La figlia riferisce asma bronchiale nel paziente.', mother: 'La madre è allergica a Ibuprofene da anni.', denied: 'Nega cardiopatia ischemica in passato.',
+        };
+        const visitId = await openAmbulatorio(f, Object.values(said).join(' '));
+        const scheda = syntheticSheet('Rivalutazione al controllo.'), file = 'trascrizione-visita.pdf';
+        for (const fact of [
+            { file, kind: 'allergy', values: { substance: 'Ibuprofene' }, quote: said.mother },
+            { file, kind: 'allergy', values: { substance: 'Penicillina', reaction: 'Anafilassi' }, quote: said.allergy },
+            { file, kind: 'diagnosis', values: { description: 'cardiopatia ischemica' }, quote: said.denied },
+        ]) assert.deepEqual(await f.send('mediflow_prepara_dossier', { visitId, scheda, fatti: [fact] }), { error: 'DOSSIER_VERIFICA_FALLITA' }, fact.quote);
+        const dossier = await f.send('mediflow_prepara_dossier', { visitId, scheda, fatti: [
+            { file, kind: 'allergy', values: { substance: 'Penicillina', reaction: 'Orticaria', severity: 'moderate' }, quote: said.allergy },
+            { file, kind: 'diagnosis', values: { description: 'ipertensione arteriosa' }, quote: said.doubt },
+            { file, kind: 'diagnosis', values: { description: 'asma bronchiale' }, quote: said.asthma },
+        ] });
+        assert.equal(dossier.stato, 'verificato', JSON.stringify(dossier));
+        assert.equal(dossier.verified, 4);
+        const receipt = await f.send('mediflow_deposita_visita', { visitId });
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.deepEqual(receipt.skipped.map((row: { kind: string }) => row.kind), ['allergy']);
+        assert.deepEqual(receipt.proposteInArrivo.elementi.map((row: { tipo: string }) => row.tipo), ['nota', 'diagnosi', 'diagnosi']);
+    } finally { await f.dispose(); }
+});
 
 test('Ambulatorio conserva Unicode nella nota PDF e nella citazione', { skip: process.platform === 'win32' }, async () => {
     const f = await ambulatorioFixture();
@@ -882,4 +910,21 @@ test('Ambulatorio verifica i permessi di tutte le buste prima di riprendere la v
         assert.deepEqual(f.events, ['visita.apri']);
         assert.deepEqual(JSON.parse(f.rows()[0]?.itemsCiphertext ?? 'null'), []);
     } finally { await f.dispose(); }
+});
+
+for (const allowed of [true, false]) test('allergia, permesso e ripresa ' + allowed, async () => {
+    const f = await fixture('local', allowed ? [...AGENT_OPERATIONS, 'visita.proponi.allergia'] : undefined);
+    try {
+        const source = f.extraction.sources[0]!;
+        const allergy = { kind: 'allergy', values: { substance: 'Polline' }, quote: 'Allergia al polline' };
+        fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [...source.facts, allergy] }] }));
+        const id = randomUUID();
+        f.drop(allowed ? 'visita.proponi.allergia' : 'visita.nota');
+        await assert.rejects(prepareAndDepositAgentVisit(f.credentials, f.principal.agentRef, f.file, cf, undefined, id));
+        const resumed = await resumeAgentVisit(f.credentials, f.principal.agentRef, id);
+        assert.equal(resumed.itemCount, allowed ? 7 : 6);
+        assert.deepEqual('skipped' in resumed ? resumed.skipped : [], allowed ? [] : [{ kind: 'allergy', position: 2, operation: 'visita.proponi.allergia' }]);
+        assert.deepEqual(await resumeAgentVisit(f.credentials, f.principal.agentRef, id), resumed);
+        assert.equal(f.rows().length, 1);
+    } finally { await f.cleanup(); }
 });

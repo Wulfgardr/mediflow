@@ -1,9 +1,15 @@
 import fs from 'node:fs';
+import { reviewAgentFact } from '../../lib/agent-visit-facts.ts';
 import { parsePreparedExtraction, preparedDossierFacts, preparedPatientKey } from '../../lib/domain/documents/dossier-prepared.ts';
 import { clinicalFactContext, contextReview, isHistoricalTherapy } from '../../lib/domain/documents/clinical-context-lexicon.ts';
 import { collectDossierTaxCodes, splitDossierUnits } from '../../lib/domain/documents/dossier-import.ts';
 
 const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+const allergies = new Map();
+for (const source of payload.extraction.sources) {
+  allergies.set(source.sha256, source.facts.filter(fact => fact.kind === 'allergy'));
+  source.facts = source.facts.filter(fact => fact.kind !== 'allergy');
+}
 const parsed = parsePreparedExtraction(JSON.stringify(payload.extraction));
 if (!parsed.ok) throw Error(parsed.error);
 const counts = { verified: 0, approximate: 0, rifiutati: 0 };
@@ -32,7 +38,16 @@ for (const source of parsed.value.sources) {
   const text = fromTranscript ? payload.transcript : file.text;
   const result = preparedDossierFacts({ source, text, units: splitDossierUnits(text, null).units, documentDate: null, parserFacts: [], now: new Date() });
   if (result.facts.length !== source.facts.length) throw Error('Fatti persi o sintesi non prevista');
-  for (const [index, fact] of result.facts.entries()) {
+  for (const [index, fact] of [...result.facts, ...allergies.get(source.sha256)].entries()) {
+    if (fact.kind === 'diagnosis' || fact.kind === 'allergy') {
+      const { values, quote } = source.facts[index] ?? fact;
+      const review = reviewAgentFact(fact.kind, values, file.text, quote ?? '', source.fileName);
+      const accepted = fact.kind === 'allergy' || ['verified', 'approximate', 'subject_conflict'].includes(fact.values.preparedCheck);
+      const refused = !review ? 'not_found' : review.excluded ? 'negata_o_di_altri' : review.reviewBlockers[0] ?? (accepted ? undefined : fact.values.preparedCheck);
+      if (refused) { counts.rifiutati++; reasons.push(refused); }
+      else counts[fact.values.preparedCheck === 'approximate' ? 'approximate' : 'verified']++;
+      continue;
+    }
     let reason = fact.negated ? 'negation' : fact.values.contextReview;
     if (fromTranscript && !reason) {
       const input = source.facts[index];

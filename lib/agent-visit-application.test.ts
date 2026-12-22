@@ -46,7 +46,7 @@ const snapshot = () => tables.map(table => database.prepare(`SELECT * FROM ${tab
 const version = () => (database.prepare('SELECT version FROM patients WHERE id=?').get(fixture.patientId) as { version: number }).version;
 test.after(() => { database.close(); rmSync(directory, { recursive: true, force: true }); });
 
-async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed') {
+async function visit(provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = false, content: 'all' | 'note' | 'transcription' | 'open' = 'all', depositTime = Date.now(), kitCredential?: 'initial' | 'renewed', drugName = 'Farmaco sintetico ' + randomUUID()) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const now = () => depositTime;
@@ -83,7 +83,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
         { id: randomUUID(), kind: 'transcription', values: { ...note, title: await field('Trascrizione sintetica') } },
         { id: randomUUID(), kind: 'pdf', values: { name: await field('synthetic.pdf'), data: file.data, size: 45 } },
         { id: randomUUID(), kind: 'pdf', values: { name: await field('nota-visita.pdf'), data: file.data, size: 45 } },
-        { id: randomUUID(), kind: 'therapy', values: { drugName: 'Farmaco sintetico', dosage: '1', startDate: '2026-11-17', status: 'active', motivation: await field('Fonte sintetica') } },
+        { id: randomUUID(), kind: 'therapy', values: { drugName, dosage: '1', startDate: '2026-11-17', status: 'active', motivation: await field('Fonte sintetica') } },
         { id: randomUUID(), kind: 'service', values: { serviceName: await field('Prestazione sintetica'), prescribedAt: '2026-11-17',
             lineItems: [{ serviceName: await field('Prima prestazione sintetica') }, { serviceName: await field('Seconda prestazione sintetica') }] } },
         { id: randomUUID(), kind: 'diagnosis', values: { diagnoses: await field([{ code: 'SYNTHETIC', description: 'Diagnosi sintetica', system: 'synthetic', date: '2026-11-17' }]) } },
@@ -333,6 +333,8 @@ test('native approval commits and audits exactly one plan, and a valid proof can
         { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64') };
     const before = snapshot();
     const grant = { challenge, proof, assertLive() {} };
+    assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, { ...plan, applicationId: randomUUID(),
+        deferredItemIds: [plan.items[0]!.id], items: plan.items.slice(1) }, grant), /AGENT_APPLICATION_DENIED/);
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, { ...grant, proof: { policy, signature: '' } }));
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, { ...plan, items: plan.items.toReversed() }, grant));
     assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, { ...grant,
@@ -558,4 +560,126 @@ test('disconnect preserves physician review of completed initial and renewed dep
         assert.deepEqual(readAgentCassette(database, f.id, actor), closed);
         f.kit.finishDisconnect(agent, f.generation);
     }
+});
+
+test('Web: partizione esatta, retry e secondo gruppo della stessa visita', async () => {
+    const plan = (await visit()).whole();
+    const deferredItemIds = plan.items.slice(3).map(item => item.id);
+    const first = { ...plan, applicationId: randomUUID(), items: plan.items.slice(0, 3), deferredItemIds };
+    const before = snapshot();
+    for (const ids of [[...deferredItemIds, randomUUID()], deferredItemIds.slice(1), [...deferredItemIds, deferredItemIds[0]], [randomUUID(), ...deferredItemIds.slice(1)], [plan.items[0]!.id, ...deferredItemIds.slice(1)]]) {
+        assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, deferredItemIds: ids }), /AGENT_APPLICATION_DENIED/);
+        assert.deepEqual(snapshot(), before);
+    }
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, deferredItemIds: undefined }), /AGENT_APPLICATION_DENIED/);
+    const receipt = applyAgentVisit(request, fixture.session, first);
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, deferredItemIds: deferredItemIds.toReversed() }), /AGENT_APPLICATION_DENIED/);
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...first, expectedVersion: first.expectedVersion + 1 }), /AGENT_APPLICATION_DENIED/);
+    assert.equal(agentAppliedItemIds(plan.visitId).length, 3);
+    assert.deepEqual(applyAgentVisit(request, fixture.session, first), receipt);
+    const foreign = (await visit()).whole();
+    const unchanged = snapshot();
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...foreign, applicationId: first.applicationId, deferredItemIds: [] }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), unchanged);
+    const next = { ...plan, applicationId: first.applicationId, expectedVersion: receipt.patientVersion, items: plan.items.slice(3), deferredItemIds: [] };
+    assert.throws(() => applyAgentVisit(request, fixture.session, next), /AGENT_APPLICATION_DENIED/);
+    applyAgentVisit(request, fixture.session, { ...next, applicationId: randomUUID() });
+    assert.equal(agentAppliedItemIds(plan.visitId).length, plan.items.length);
+    assert.deepEqual(applyAgentVisit(request, fixture.session, first), receipt);
+});
+
+test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta', async () => {
+    const f = await visit('local', false, 'all', Date.now(), undefined, 'Farmaco ripetuto'), plan = f.whole();
+    const ambulatoryId = 'synthetic-two-groups';
+    database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Sintetico');
+    const newPatient = { ambulatoryId, taxCode: 'VRDLGI80A01F205H', firstName: 'Ada', lastName: 'Sintetica', birthDate: null };
+    const therapy = plan.items.find(row => row.kind === 'therapy')!;
+    const first = { ...plan, patientId: f.id, expectedVersion: 1, newPatient, applicationId: randomUUID(), items: [plan.items[0]],
+        deferredItemIds: plan.items.slice(1).map(item => item.id) };
+    const receipt = applyAgentVisit(request, fixture.session, first, ambulatoryId);
+    assert.ok(readAgentCassetteIndex(database, fixture.session.userId, null).visits.some(row => row.id === f.id));
+    const second = { ...plan, patientId: f.id, expectedVersion: receipt.patientVersion, applicationId: randomUUID(), deferredItemIds: [],
+        items: [{ ...therapy, values: { ...therapy.values, startDate: null, reportedOn: '2026-11-17', reportSource: 'patient' } }],
+        decisions: plan.items.slice(1).filter(row => row !== therapy).map(row => ({ itemId: row.id, decision: 'discard' })) };
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...second, patientId: fixture.patientId, expectedVersion: version() }));
+    const saved = applyAgentVisit(request, fixture.session, second);
+    const read = () => database.prepare('SELECT patient_id, status, start_date, reported_on, report_source, version FROM therapies WHERE id=?').get(therapy.id);
+    const expected = { patient_id: f.id, status: 'active', start_date: null, reported_on: '2026-11-17', report_source: 'patient', version: 1 };
+    assert.deepEqual(read(), expected);
+    const other = (await visit('local', false, 'all', Date.now(), undefined, 'Farmaco ripetuto')).whole();
+    const change = other.items.find(row => row.kind === 'therapy')!;
+    let patientVersion = saved.patientVersion;
+    const suspend = (expectedVersion: number, therapyId = therapy.id) => decideAgentVisitItem(request, fixture.session, {
+        visitId: other.visitId, cassetteRevision: other.cassetteRevision, patientId: f.id, expectedVersion: patientVersion, decision: 'keep',
+        item: { ...change, values: { ...change.values, status: 'suspended' }, therapyTarget: { therapyId, expectedVersion } } });
+    const unchanged = snapshot();
+    assert.throws(() => suspend(1, randomUUID()), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), unchanged);
+    assert.throws(() => suspend(2), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(read(), expected);
+    const duplicate = { ...other, patientId: f.id, expectedVersion: patientVersion,
+        applicationId: randomUUID(), deferredItemIds: other.items.filter(row => row !== change).map(row => row.id), items: [change] };
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...duplicate, items: [{ ...change, values: { ...change.values, dosage: '2' } }] }));
+    assert.deepEqual(snapshot(), unchanged);
+    const repeated = (await visit('local', false, 'all', Date.now(), undefined, 'Farmaco ripetuto')).whole();
+    const copy = repeated.items.find(row => row.kind === 'therapy')!;
+    patientVersion = applyAgentVisit(request, fixture.session, { ...duplicate, visitId: repeated.visitId, items: [copy], deferredItemIds: repeated.items.filter(row => row !== copy).map(row => row.id) }).patientVersion;
+    assert.equal(database.prepare('SELECT count(*) FROM therapies WHERE patient_id=?').pluck().get(f.id), 1);
+    assert.deepEqual(agentAppliedItemIds(repeated.visitId), [copy.id]);
+    suspend(1);
+    assert.deepEqual(read(), { ...expected, status: 'suspended', version: 2 });
+});
+
+for (const dosage of ['1 cp/die', 'non indicata nel documento']) test('Server, terapia: dose diversa nel nome, ' + dosage, async () => {
+    const plan = (await visit()).whole();
+    const proposal = plan.items.find(item => item.kind === 'therapy')!;
+    const id = randomUUID();
+    database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)')
+        .run(id, fixture.patientId, 'Ramipril 5 mg', '1 cp/die', 'active', 1700000000);
+    const item = { ...proposal, values: { ...proposal.values, drugName: 'Ramipril 10 mg', dosage } };
+    const before = snapshot();
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, applicationId: randomUUID(), items: [item],
+        deferredItemIds: plan.items.filter(other => other.id !== item.id).map(other => other.id) }));
+    for (const therapyTarget of [undefined, { therapyId: id, expectedVersion: 1 }]) assert.throws(() => decideAgentVisitItem(request, fixture.session, {
+        visitId: plan.visitId, cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep', item: { ...item, therapyTarget } }));
+    assert.deepEqual(snapshot(), before);
+});
+import { therapyCases } from './test-fixtures/visit-therapy-cases';
+for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test('Server, terapia: ' + label, async () => {
+    const plan = (await visit()).whole();
+    const proposal = plan.items.find(item => item.kind === 'therapy')!;
+    const { drugName } = proposal.values;
+    const id = randomUUID();
+    const insert = database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)');
+    insert.run(id, fixture.patientId, drugName, stored, status, 1700000000);
+    if (extra) insert.run(randomUUID(), fixture.patientId, drugName, '2,5 mg', extra, 1700000000);
+    const item = { ...proposal, values: { ...proposal.values, dosage: dosage || 'non indicata nel documento' } };
+    const group = { ...plan, applicationId: randomUUID(), items: [item], deferredItemIds: plan.items.filter(other => other.id !== item.id).map(other => other.id) };
+    const update = (expectedVersion: number, therapyId = id) => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId,
+        cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep',
+        item: { ...item, therapyTarget: { therapyId, expectedVersion } } });
+    const before = snapshot();
+    if (outcome === 'same') applyAgentVisit(request, fixture.session, group);
+    else {
+        assert.throws(() => applyAgentVisit(request, fixture.session, group));
+        assert.throws(() => applyAgentVisit(request, fixture.session, { ...group, items: [{ ...item, therapyTarget: { therapyId: id, expectedVersion: 1 } }] }));
+        assert.throws(() => update(1, randomUUID()));
+        assert.throws(() => update(2));
+        assert.deepEqual(snapshot(), before);
+        if (outcome === 'blocked') {
+            assert.throws(() => update(1));
+            assert.deepEqual(snapshot(), before);
+            return;
+        }
+        database.prepare('UPDATE therapies SET version=2 WHERE id=?').run(id);
+        const changed = snapshot();
+        assert.throws(() => update(1));
+        assert.deepEqual(snapshot(), changed);
+        update(2);
+    }
+    assert.deepEqual(agentAppliedItemIds(plan.visitId), [item.id]);
+    assert.equal(database.prepare('SELECT count(*) FROM therapies WHERE drug_name=?').pluck().get(drugName), extra ? 2 : 1);
+    assert.deepEqual(database.prepare('SELECT dosage,status,version,start_date FROM therapies WHERE id=?').get(id),
+        { dosage: outcome === 'same' || !dosage ? stored : dosage, status: 'active', version: outcome === 'same' ? 1 : 3, start_date: 1700000000 });
+    assert.equal(database.prepare("SELECT count(*) FROM audit_events WHERE event_type='therapy.updated' AND subject_ref=?").pluck().get(id), Number(outcome === 'update'));
 });

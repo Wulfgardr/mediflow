@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
+import { attestationSchema, attestationLabel } from './clinical-attestation.ts';
+
 export const patientAllergySchema = z.object({
+    attestation: attestationSchema.optional(),
     id: z.string().min(1).max(256).optional(),
     substance: z.string().trim().min(1, 'Indica la sostanza.').max(200, 'Usa al massimo 200 caratteri.'),
     reaction: z.string().max(500, 'Usa al massimo 500 caratteri.').optional(),
@@ -14,7 +17,7 @@ export const ALLERGY_SEVERITY_LABELS = { mild: 'Lieve', moderate: 'Moderata', se
 export function patientAllergiesForHeader(value: unknown): { allergies?: string[]; allergiesUnavailable?: boolean } {
     if (value == null) return { allergies: [] };
     const parsed = patientAllergiesSchema.safeParse(value);
-    return parsed.success ? { allergies: parsed.data.map(row => row.substance) } : { allergiesUnavailable: true };
+    return parsed.success ? { allergies: parsed.data.map(row => [row.substance, attestationLabel(row.attestation)].filter(Boolean).join(' · ')) } : { allergiesUnavailable: true };
 }
 
 export function isSealedPatientAllergies(value: unknown): value is string | null | undefined {

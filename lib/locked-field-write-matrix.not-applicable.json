@@ -21,13 +21,11 @@
         "POST ai/document-synthesis/preview",
         "POST ai/local-provider/onboarding",
         "POST ai/patient-insight/preview",
-        "POST ai/pull",
         "POST ai/smart-import/ingest",
         "POST ai/smart-import/preview",
         "POST ai/smart-import/selection",
         "POST attachments/[id]/local-extraction",
         "DELETE attachments/[id]/local-extraction",
-        "POST attachments/[id]/ocr-replay",
         "POST context",
         "POST documents/dossier-extraction",
         "POST local-voice/[id]/audio",
@@ -35,10 +33,7 @@
         "POST local-voice/[id]/reviewed-visit",
         "DELETE local-voice/[id]",
         "POST local-voice",
-        "POST ocr/extract",
-        "POST pdf-extract",
         "POST proxy/ollama/chat",
-        "POST proxy/ollama/generate",
         "POST siss/context",
         "POST siss/prescription",
         "POST v1/network/ai/authority-retirement",
@@ -90,17 +85,10 @@
     {
       "reason": "Credenziali, sessione, associazione o configurazione. Nessun valore clinico classificato in ingresso.",
       "methods": [
-        "POST auth/ambulatory-commands/begin",
-        "POST auth/ambulatory-commands/close",
-        "POST auth/ambulatory-commands/execute",
-        "POST auth/ambulatory-commands/preview",
-        "POST auth/ambulatory-commands/receipt",
-        "POST auth/ambulatory-commands/retire",
         "POST auth/change-pin",
         "POST auth/lock",
         "POST auth/login",
         "POST auth/logout",
-        "POST auth/native/chat-access-confirmation",
         "POST auth/native/login",
         "POST auth/native/logout",
         "POST auth/passphrase/change",
@@ -149,15 +137,8 @@
       ]
     },
     {
-      "reason": "Il comando accetta riferimento, data e titolo fisso, senza note o motivazioni.",
-      "methods": [
-        "POST auth/native/checkup-booking"
-      ]
-    },
-    {
       "reason": "Cambia lo stato della terapia senza ricevere testo da conservare nei campi classificati.",
       "methods": [
-        "POST auth/native/therapy-status",
         "POST therapy-status-commands/[commandId]/execute"
       ]
     },
@@ -206,7 +187,6 @@
         "POST system/intelligent-host/checkup-active-role",
         "DELETE system/intelligent-host/checkup-active-role",
         "POST system/recovery-backup",
-        "POST system/redaction",
         "PUT system/retention",
         "POST system/retention",
         "PUT system/territorial-packs"
@@ -241,12 +221,6 @@
       "reason": "Corregge le associazioni alla sede senza assegnare campi classificati.",
       "methods": [
         "POST system/fix-orphans"
-      ]
-    },
-    {
-      "reason": "Migrazione di archivio. Conserva i testi originali.",
-      "methods": [
-        "POST system/migrate"
       ]
     },
     {
@@ -299,7 +273,6 @@
     "POST agent-mandates/confirmation": "agent-visit-application.test.ts",
     "POST agent-mandates/incoming": "agent-visit-application.test.ts",
     "POST agent-mandates/incoming/items": "agent-visit-application.test.ts",
-    "POST auth/native/patient-document": "patient-document-create-command.test.ts",
     "POST documents/dossier-acquisition": "dossier-acquisition-protocol.test.ts",
     "POST patients/document-create": "patient-document-create-command.test.ts",
     "POST patients/[id]/visit-commit": "visit-commit.test.ts",
@@ -331,9 +304,6 @@
       "siss_handoff_events": 1
     },
     "app/api/system/fix-orphans/route.ts": {
-      "patients": 1
-    },
-    "app/api/system/migrate/route.ts": {
       "patients": 1
     },
     "app/api/system/migrate-m2m/route.ts": {

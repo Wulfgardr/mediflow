@@ -8,13 +8,13 @@ import { createInterface } from 'node:readline';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { AgentMandateDenied } from '../../../lib/agent-mandate-store';
 import { AgentCassetteDenied } from '../../../lib/agent-cassette-store';
-import { MANDATE_MAX_DURATION_MS } from '../../../lib/agent-mandate-contract';
+import { MANDATE_MAX_DURATION_MS, type AgentOperation } from '../../../lib/agent-mandate-contract';
 import { agentCassetteFixture } from '../../../lib/test-fixtures/agent-cassette';
 import { saveAgentCredential, saveAgentRegistration } from './credentials';
 
 export const cf = 'RSSMRA80A01H501U', sentinel = 'SYNTHETIC_CLI_VISIT_ONLY_6742';
-export async function fixture(model: 'local' | 'openai' = 'local') {
-    const f = await agentCassetteFixture(undefined, model), root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-agent-command-'));
+export async function fixture(model: 'local' | 'openai' = 'local', scopes?: AgentOperation[]) {
+    const f = await agentCassetteFixture(scopes, model), root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-agent-command-'));
     const files = path.join(root, 'input'), credentials = path.join(root, 'private'); fs.mkdirSync(files); fs.mkdirSync(credentials, { mode: 0o700 });
     const pdf = Buffer.from('%PDF-1.4\nCodice fiscale paziente: ' + cf + '\n' + sentinel);
     fs.writeFileSync(path.join(files, 'nota-visita.pdf'), pdf);

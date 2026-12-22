@@ -12,7 +12,7 @@ const ts = require('typescript');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const temporary = await mkdtemp(path.join(tmpdir(), 'mediflow-ui06-domain-'));
 const entries = UI06_DOMAIN_FILES;
-const files = [...entries, 'tests/ui06/synthetic-scale.ts', 'lib/scale-validation.ts', 'lib/scales/scale-use-contract.ts', 'lib/scale-submission.ts', 'lib/scale-definitions.ts', 'lib/scale-history.ts', 'lib/scales/tinetti-poma28-v1.ts', 'lib/encrypted-list.ts', 'lib/locked-field-guard.ts', 'lib/clinical-date.ts', 'lib/patient-structured-fields.ts', 'lib/clinical-statement-text.ts', 'lib/principal-problem.ts', 'lib/patient-workspace.ts'];
+const files = [...entries, 'tests/ui06/synthetic-scale.ts', 'lib/scale-validation.ts', 'lib/scales/scale-use-contract.ts', 'lib/scale-submission.ts', 'lib/scale-definitions.ts', 'lib/scale-history.ts', 'lib/scales/tinetti-poma28-v1.ts', 'lib/encrypted-list.ts', 'lib/clinical-attestation.ts', 'lib/locked-field-guard.ts', 'lib/clinical-date.ts', 'lib/patient-structured-fields.ts', 'lib/clinical-statement-text.ts', 'lib/principal-problem.ts', 'lib/patient-workspace.ts'];
 try {
     // Never reuse a user data directory. This runner owns both data and emitted code.
     const dataDir = path.join(temporary, 'synthetic-data'); await mkdir(dataDir);
@@ -28,7 +28,7 @@ try {
     }
     console.log(`UI06 real pure modules; Node ${process.version}; TypeScript ${ts.version}; MEDIFLOW_DATA_DIR is a fresh owned temporary directory.`);
     const result = spawnSync(process.execPath, ['--test', ...entries.map(file => path.join(temporary, file.replace(/\.ts$/, '.js')))], {
-        cwd: root, env: { ...process.env, MEDIFLOW_DATA_DIR: dataDir }, encoding: 'utf8',
+        cwd: root, env: { ...process.env, MEDIFLOW_DATA_DIR: dataDir, NODE_PATH: path.join(root, 'node_modules') }, encoding: 'utf8',
     });
     process.stdout.write(result.stdout ?? ''); process.stderr.write(result.stderr ?? '');
     if (result.error) throw result.error;

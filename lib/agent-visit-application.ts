@@ -1,7 +1,9 @@
+import { parseTherapyStatus } from './status-normalization';
+import { compareTherapies } from './domain/documents/therapy-evidence';
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
-import { normalizeTherapyCreateInput, normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
+import { normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
@@ -15,7 +17,7 @@ import { agentApplicationSchema, agentItemDecisionSchema, agentVisitDiscardSchem
     type AgentItemDecisionReceipt, type AgentVisitDecisionState, type AgentVisitDiscardReceipt } from './agent-visit-application-contract';
 import type { AgentCassette } from './agent-cassette-contract';
 import { createEntryOperationInTransaction } from './entry-write-operation';
-import { createTherapyOperationInTransaction } from './therapy-write-operation';
+import { createTherapyOperationInTransaction, updateTherapyOperationInTransaction } from './therapy-write-operation';
 import { createObservationOperationInTransaction } from './observation-write-operation';
 import { createCheckupOperationInTransaction } from './checkup-write-operation';
 import { createWebAttachmentInTransaction } from './attachment-web-create';
@@ -110,11 +112,11 @@ function admitAgentItemFields(item: AgentApplication['items'][number]): void {
 }
 function admitAgentProfileItems(request: Request, patientId: string, items: readonly AgentApplication['items'][number][]): void {
     for (const item of items) {
-        const refused = item.kind === 'diagnosis' || item.kind === 'exemption' ? rejectUnreadFieldWrite('patients', item.values, request, patientId) : null;
+        const refused = item.kind === 'allergy' || item.kind === 'diagnosis' || item.kind === 'exemption' ? rejectUnreadFieldWrite('patients', item.values, request, patientId) : null;
         if (refused) throw new AgentApplicationDenied(409, refused.value);
     }
 }
-function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number): number {
+function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number, single = false): number {
     const { request, session, audit, provenance } = write;
     const base = { id: item.id, patientId: write.patientId };
     let result: { status: number };
@@ -124,9 +126,25 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
                 changedFields: ['title', 'content'], mode: 'web', audit }); break;
         case 'pdf':
             result = createWebAttachmentInTransaction(tx, request, session, { ...base, ...item.values, type: 'application/pdf' }, provenance); break;
-        case 'therapy':
-            result = createTherapyOperationInTransaction(tx, { patientId: base.patientId, therapyId: item.id, values: normalizedValues(normalizeTherapyCreateInput(item.values, base)),
-                changedFields: Object.keys(item.values), mode: 'web', audit }); break;
+        case 'therapy': {
+            const { startDate, endDate, ...fields } = item.values;
+            const status = parseTherapyStatus(fields.status ?? 'active');
+            if (!status) throw new AgentApplicationDenied(409);
+            const rows = tx.select().from(therapies).where(eq(therapies.patientId, base.patientId)).all();
+            const { equivalent, target, changes, reason } = compareTherapies(rows, { ...fields, status, startDate: startDate ? 'nota' : '' });
+            if (reason || target && !single || target?.therapyId !== item.therapyTarget?.therapyId
+                || target?.expectedVersion !== item.therapyTarget?.expectedVersion) throw new AgentApplicationDenied(409);
+            if (equivalent) return version;
+            if (target) {
+                result = updateTherapyOperationInTransaction(tx, { ...target, patientId: base.patientId, request: write.request,
+                    values: changes, changedFields: Object.keys(changes), mode: 'web', audit });
+            } else {
+                result = createTherapyOperationInTransaction(tx, { patientId: base.patientId, therapyId: item.id,
+                    values: { ...base, ...fields, status, startDate: startDate ? new Date(startDate) : null, endDate: endDate ? new Date(endDate) : null },
+                    changedFields: Object.keys(item.values), mode: 'web', audit });
+            }
+            break;
+        }
         case 'service': {
             const { lineItems, ...values } = item.values;
             const context = { request, session, agentProvenance: provenance };
@@ -146,7 +164,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             result = createCheckupOperationInTransaction(tx, { patientId: base.patientId, checkupId: item.id, mode: 'web', audit,
                 values: { ...base, title: item.values.title, date: new Date(item.values.date), notes: item.values.notes, status: 'pending', source: 'ai_suggestion' },
                 changedFields: Object.keys(item.values) }); break;
-        case 'diagnosis': case 'exemption':
+        case 'allergy': case 'diagnosis': case 'exemption':
             result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
                 patientId: base.patientId, expectedVersion: version++, values: item.values, setPrimaryAmbulatory: false, audit }); break;
     }
@@ -177,7 +195,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
     return dbServer.transaction(tx => {
         const { cassette, generation, agentDisconnected } = admittedCassette(session, input.visitId, input.cassetteRevision);
         const confirmationFlags: string[] = [];
-        let receiptRequestId = input.phase + ':' + input.patientId;
+        let receiptRequestId = input.applicationId ? 'group:' + input.applicationId : input.phase + ':' + input.patientId;
         if (confirmation) {
             if (agentDisconnected) throw new AgentApplicationDenied(403);
             confirmation.assertLive();
@@ -196,6 +214,9 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const deposited = cassetteItems(cassette);
         const prior = tx.select().from(auditEvents).where(and(eq(auditEvents.eventType, 'agent.visit.applied'),
             eq(auditEvents.subjectRef, cassette.id), eq(auditEvents.requestId, receiptRequestId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'))).all();
+        if (input.applicationId && tx.select({ visitId: auditEvents.subjectRef }).from(auditEvents)
+            .where(and(eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.requestId, receiptRequestId)))
+            .all().some(event => event.visitId !== cassette.id)) throw new AgentApplicationDenied(409);
         const replay = prior.find(row => row.actorRef === session.userId && row.mandateRef === cassette.mandateRef && row.proposerRef === cassette.agentRef);
         const appliedIds = agentAppliedItemIds(cassette.id);
         const discardedIds = agentDiscardedItemIds(cassette.id);
@@ -206,9 +227,14 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const requestedDiscards = input.decisions?.filter(decision => decision.decision === 'discard').length ?? 0;
         const decisionReceipt = discardedItemCount ? { discardedItemCount } : {};
         const selected = (replay ? deposited : pending).filter(item => input.items.some(prepared => prepared.id === item.id));
+        const deferred = new Set(input.deferredItemIds);
+        if (deferred.size !== (input.deferredItemIds?.length ?? 0)
+            || !replay && pending.some(item => deferred.has(item.id) === (decisions.get(item.id) === 'discard' || input.items.some(row => row.id === item.id)))) {
+            throw new AgentApplicationDenied(409);
+        }
         if (selected.length !== input.items.length || selected.some(item => !input.items.some(prepared => prepared.id === item.id && prepared.kind === item.kind))
             || discardedItemCount !== requestedDiscards
-            || !replay && pending.length !== selected.length + discardedItemCount) throw new AgentApplicationDenied(409);
+            || !replay && pending.length !== selected.length + discardedItemCount + deferred.size) throw new AgentApplicationDenied(409);
         const provenance = { proposerRef: cassette.agentRef, mandateRef: cassette.mandateRef, modelProvider: cassette.modelProvider };
         if (replay) {
             if (confirmation) throw new AgentApplicationDenied(409);
@@ -328,7 +354,7 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
             admitAgentProfileItems(request, input.patientId, [input.item]);
             const audit: RequiredAuditContext = { actorType: 'user', actorRef: session.userId, sourceSurface: 'agent', archiveGeneration: generation,
                 agentProvenance: provenance, requestId: cassette.id, flags };
-            let version = writeAgentItem(tx, { request, session, patientId: input.patientId, audit, provenance }, input.item, input.expectedVersion);
+            let version = writeAgentItem(tx, { request, session, patientId: input.patientId, audit, provenance }, input.item, input.expectedVersion, true);
             if (version === input.expectedVersion) version = touchPatient(tx, input.patientId, version, audit);
             patientVersion = version;
             eventId = writeAuditEventInTransaction(tx, { eventType: 'agent.item.applied', outcome: 'success', actorType: 'user', actorRef: session.userId,

@@ -513,3 +513,21 @@ test('Togliere una diagnosi identificata conserva la provenienza delle altre', a
     await session.submit(draft, memory.port, newId);
     assert.deepEqual(memory.patient.diagnoses, [linked]);
 });
+
+for (const field of ['phone', 'description', 'code', 'substance'] as const) test('provenienza dopo modifica di ' + field, async () => {
+    const record = fixture();
+    const attestation = { status: 'documented', evidence: { attachmentId: 'a', quote: 'Fonte sintetica' } } as const;
+    record.diagnoses![0] = { ...record.diagnoses![0]!, id: 'd', attestation };
+    record.allergies = [{ id: 'a', substance: 'Polline', attestation }];
+    record.checkups = [];
+    const memory = store(record);
+    const session = new PatientEditSession(record);
+    const draft = { ...session.getDefaultValues(), checkups: [] };
+    if (field === 'phone') draft.phone = '123456';
+    else if (field === 'substance') draft.allergies[0]!.substance = 'Nichel';
+    else draft.diagnoses[0]![field] = 'Test B';
+    await session.submit(draft, memory.port, newId);
+    const patch = memory.calls[0]!.changes!;
+    if (field === 'phone') assert.deepEqual(patch, { version: 3, phone: '123456' });
+    else assert.equal(JSON.stringify(patch).includes('attestation'), false);
+});

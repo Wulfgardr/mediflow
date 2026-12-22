@@ -164,6 +164,7 @@ export interface VisitExemption {
 }
 
 export interface Diagnosis {
+    attestation?: import('./clinical-attestation').Attestation;
     id?: string;
     sourceEntryId?: string;
     code: string;
