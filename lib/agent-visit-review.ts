@@ -54,7 +54,9 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
         if (block) return block;
     }
     if (review.birthDate && !birthDateMatchesTaxCode(taxCode, review.birthDate)) return 'Controlla la data di nascita nei PDF.';
-    if (!identity.firstName.trim() || !identity.lastName.trim()) return 'Inserisci nome e cognome per creare la scheda.';
+    const lengths = [identity.firstName, identity.lastName].map(name => name.trim().length);
+    if (Math.min(...lengths) === 0) return 'Inserisci nome e cognome per creare la scheda.';
+    if (Math.max(...lengths) > 120) return 'Accorcia nome o cognome: al massimo 120 caratteri.';
     return undefined;
 }
 
