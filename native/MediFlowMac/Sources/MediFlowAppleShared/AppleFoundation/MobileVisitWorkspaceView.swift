@@ -102,9 +102,22 @@ struct MobileVisitWorkspaceView: View {
                             model.open(note.id)
                         } label: {
                             VStack(alignment: .leading) {
-                                Text(note.label)
-                                Text("Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))").font(.caption)
+                                Text(note.label).font(.headline)
+                                if let date = note.visitDate {
+                                    Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: date))")
+                                } else {
+                                    Text("Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))")
+                                }
+                                if note.preview.isEmpty {
+                                    Text("Nessun appunto")
+                                } else {
+                                    Text(note.preview).lineLimit(2)
+                                    Text(note.confirmed ? "Registrato" : note.submitted ? "Invio da verificare" : "Non registrato")
+                                        .font(.subheadline.bold())
+                                }
                             }
+                            .multilineTextAlignment(.leading)
+                            .privacySensitive()
                         }
                         .accessibilityIdentifier("mobile-visit-open-note")
                         if model.retainedNoteIDs.contains(note.id) { actions(note) }
@@ -178,7 +191,7 @@ struct MobileVisitWorkspaceView: View {
     }
 
     @ViewBuilder private func actions(_ note: MobileVisitRetainedNote) -> some View {
-        if let registration = note.registrations.first(where: \.awaitingReceipt) ?? note.registrations.last {
+        if model.selectedNote != nil, let registration = note.registrations.first(where: \.awaitingReceipt) ?? note.registrations.last {
             Text(receiptLine(registration, revision: note.revision)).accessibilityIdentifier("mobile-visit-receipt")
         }
         if model.onlineReview == nil {

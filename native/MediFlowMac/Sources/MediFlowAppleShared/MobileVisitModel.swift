@@ -378,7 +378,8 @@ final class MobileVisitModel: ObservableObject {
         retainedNoteIDs = records.filter { !$0.note.text.isEmpty || $0.pending }.map(\.id)
         retainedNotes = records.map { record in
             MobileVisitRetainedNote(id: record.id, label: record.note.patientLabel ?? record.note.context.patientID,
-                context: record.note.context, revision: record.note.revision, updatedAt: record.note.updatedAt, visitDate: record.note.visitDate,
+                preview: String(record.note.text.prefix(90)).split(whereSeparator: \.isWhitespace).joined(separator: " "),
+                confirmed: record.confirmed, context: record.note.context, revision: record.note.revision, updatedAt: record.note.updatedAt, visitDate: record.note.visitDate,
                 dossierExpired: !record.dossier.isReadable(at: instant, lastOpenedAt: record.lastOpenedAt),
                 registrations: record.registrations ?? [])
         }

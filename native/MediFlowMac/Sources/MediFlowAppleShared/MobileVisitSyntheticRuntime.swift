@@ -42,14 +42,23 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
             let copy = MobileVisitDossier(id: UUID(), context: context, patientName: "Sintetico Paziente", acquiredAt: date,
                 expiresAt: date.addingTimeInterval(86400), sections: [], omissions: [])
             let note = MobileVisitNote(id: UUID(), context: context, text: "Appunto sintetico", revision: mode == "edited" ? 2 : 1,
-                updatedAt: date, patientLabel: copy.patientName, visitDate: mode == "edited" ? date : nil)
+                updatedAt: date, patientLabel: copy.patientName, visitDate: mode == "legacy" ? nil : date)
             let payload = HomeBaseEntryCreatePayload(id: UUID().uuidString, type: "note", date: date, content: "Sintetico")
             let receipt = MobileVisitRegistration(entryID: payload.id, noteRevision: 1, phase: .registered,
                 payload: MobileVisitEntryPayload(payload), acknowledgedVersion: 1, confirmedAt: date)
             let previous = MobileVisitRegistration(entryID: UUID().uuidString, noteRevision: 0, phase: .registered,
                 acknowledgedVersion: 1, confirmedAt: date.addingTimeInterval(-60))
-            try store.write([MobileVisitRecord(dossier: copy, note: note, preparationLoginDigest: Data(repeating: 1, count: 32),
-                lastOpenedAt: date, registrations: mode == "legacy" ? [previous, receipt] : [receipt])], key: Self.key)
+            var records = [MobileVisitRecord(dossier: copy, note: note, preparationLoginDigest: Data(repeating: 1, count: 32),
+                lastOpenedAt: date, registrations: mode == "legacy" ? [previous, receipt] : [receipt])]
+            if mode == "two" {
+                let next = MobileVisitDossier(id: UUID(), context: context, patientName: copy.patientName,
+                    acquiredAt: date, expiresAt: copy.expiresAt, sections: [], omissions: [])
+                let second = MobileVisitNote(id: UUID(), context: context, text: "Controllo successivo", revision: 1,
+                    updatedAt: date, patientLabel: copy.patientName, visitDate: date.addingTimeInterval(600))
+                records.append(MobileVisitRecord(dossier: next, note: second, preparationLoginDigest: Data(repeating: 1, count: 32),
+                    lastOpenedAt: date))
+            }
+            try store.write(records, key: Self.key)
         }
         return Self.key
     }

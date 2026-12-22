@@ -112,6 +112,23 @@ final class MobileVisitProductUITests: XCTestCase {
         return app
     }
 
+    func testTwoVisitsShowDatePreviewAndCurrentReceiptInList() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+                                 "MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE": "1", "MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT": "two"]
+        app.launch()
+        openVisit(app)
+        waitForUIReady(app.buttons["mobile-visit-unlock"], in: app)
+        app.buttons["mobile-visit-unlock"].tap()
+        let rows = app.buttons.matching(identifier: "mobile-visit-open-note")
+        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 5))
+        let labels = rows.allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(labels.allSatisfy { $0.contains("Visita del ") }, "\(labels)")
+        XCTAssertTrue(labels.contains { $0.contains("Appunto sintetico") && $0.contains("Registrato") })
+        XCTAssertTrue(labels.contains { $0.contains("Controllo successivo") && $0.contains("Non registrato") })
+        capture(app, "visita-elenco")
+    }
+
     func testEditedNoteDoesNotShowOldReceiptAsCurrent() {
         let app = savedReceipt("edited")
         let receipt = app.staticTexts["mobile-visit-receipt"]

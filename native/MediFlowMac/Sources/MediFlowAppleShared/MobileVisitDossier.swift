@@ -155,6 +155,8 @@ struct MobileVisitImport: Equatable {
 struct MobileVisitRetainedNote: Identifiable, Equatable {
     let id: UUID
     let label: String
+    let preview: String
+    let confirmed: Bool
     let context: MobileVisitContext
     let revision: Int
     let updatedAt: Date
