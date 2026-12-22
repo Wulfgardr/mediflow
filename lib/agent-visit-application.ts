@@ -132,7 +132,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             if (!status) throw new AgentApplicationDenied(409);
             if (item.suspension) {
                 const rows = tx.select().from(therapies).where(eq(therapies.patientId, base.patientId)).all();
-                const target = suspensionTarget(rows, fields);
+                const target = suspensionTarget(rows, { drugName: fields.drugName, activePrinciple: fields.activePrinciple ?? null });
                 if (status !== 'suspended' || !target || target.therapyId !== item.suspension.therapyId
                     || target.expectedVersion !== item.suspension.expectedVersion) throw new AgentApplicationDenied(409);
                 result = updateTherapyOperationInTransaction(tx, { ...target, patientId: base.patientId, request: write.request,
