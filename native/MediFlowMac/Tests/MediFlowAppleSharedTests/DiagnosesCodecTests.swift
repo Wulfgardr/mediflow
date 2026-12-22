@@ -3,7 +3,7 @@ import XCTest
 
 final class DiagnosesCodecTests: XCTestCase {
     func testUnknownFieldsSurviveAnotherAddition() throws {
-        let raw = #"[{"description":"Asma","future":{"x":true},"attestation":{"status":"reported","by":"patient"}}]"#
+        let raw = #"[{"description":"Asma","date":"2020-01-01","future":{"x":true},"attestation":{"status":"reported","by":"patient"}}]"#
         let rows = DiagnosesCodec.decode(raw) + [ClinicalDiagnosis(code: "", description: "B", system: nil)]
         let encoded = try XCTUnwrap(DiagnosesCodec.encode(rows, defaultDate: "2026-01-01"))
         let objects = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(encoded.utf8)) as? [NSDictionary])
