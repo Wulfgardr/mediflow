@@ -144,15 +144,8 @@ public actor HomeBasePatientsClient {
         try value.validate(); return value
     }
 
-    public func login(
-        username: String?, password: String, credentials: HomeBasePairedCredentials
-    ) async throws -> HomeBaseLoginResult {
+    private func authCheck(credentials: HomeBasePairedCredentials) async throws -> AuthUnlockCheck {
         guard Self.hasPairedCredentials(credentials) else { throw HomeBaseClientError.contract }
-        let url = try configuration.serverURL()
-            .appendingPathComponent("api")
-            .appendingPathComponent("auth")
-            .appendingPathComponent("native")
-            .appendingPathComponent("login")
         let checkURL = try configuration.serverURL().appendingPathComponent("api/auth/check")
         let (checkData, _) = try await send(to: checkURL,
             headers: pairedLoginHeaders(credentials: credentials).merging(["Cache-Control": "no-store"]) { _, new in new },
@@ -160,7 +153,33 @@ public actor HomeBasePatientsClient {
         if let failure = try? JSONDecoder().decode(AuthHealthFailure.self, from: checkData), failure.status == "error" {
             throw HomeBaseClientError.httpStatus(503, failure.publicMessage)
         }
-        let check = try decode(AuthUnlockCheck.self, from: checkData)
+        return try decode(AuthUnlockCheck.self, from: checkData)
+    }
+
+    static func verifyPairing(configuration: HomeBaseConnectionConfiguration, credentials: HomeBasePairedCredentials) async throws -> String {
+        let options = URLSessionConfiguration.ephemeral
+        options.httpShouldSetCookies = false
+        options.urlCredentialStorage = nil
+        options.timeoutIntervalForResource = 8
+        let delegate = HomeBaseTLSSessionDelegate(expectedPin: configuration.normalizedTLSPin, rejectsRedirects: true)
+        let session = URLSession(configuration: options, delegate: delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let client = HomeBasePatientsClient(configuration: configuration, session: session)
+        let check = try await client.authCheck(credentials: credentials)
+        guard check.status == "ok", check.isSetup, check.unlock != nil,
+              let generation = check.archiveGeneration, !generation.isEmpty else { throw HomeBaseClientError.contract }
+        return generation
+    }
+
+    public func login(
+        username: String?, password: String, credentials: HomeBasePairedCredentials
+    ) async throws -> HomeBaseLoginResult {
+        let url = try configuration.serverURL()
+            .appendingPathComponent("api")
+            .appendingPathComponent("auth")
+            .appendingPathComponent("native")
+            .appendingPathComponent("login")
+        let check = try await authCheck(credentials: credentials)
         guard check.status == "ok", check.isSetup, let parameters = check.unlock else { throw HomeBaseClientError.contract }
         let material: CryptoService.UnlockMaterial?
         let body: Data
