@@ -9,6 +9,7 @@ import { storedReadProofs } from '../../lib/test-fixtures/read-proofs.ts';
 const sessionId = `synthetic-child-${process.pid}`;
 bindSyntheticArchiveSessions(sessionId);
 const [mode, patientId, prescriptionId, itemId] = process.argv.slice(2);
+if (!patientId || !prescriptionId || !itemId) throw new Error('Missing synthetic identifiers');
 const read = new Request('http://localhost/test', { headers: { 'x-mediflow-read-proofs': storedReadProofs(dbServer.$client, 'service_prescriptions') } });
 if (mode === 'update' || mode === 'receive') {
     process.stdout.write('READY\n');

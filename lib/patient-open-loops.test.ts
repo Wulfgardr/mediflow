@@ -292,7 +292,7 @@ test('old prescriptions without children are read-only and dates use the appoint
     const before = structuredClone(input);
     const { groups } = deriveOpenLoopProjection(input);
     assert.deepEqual(groups.map(group => group.loops.map(loop => [loop.label, loop.status.elapsedDays])), [[['Esame storico', 30]], [['Glicemia', 20]]]);
-    assert.equal(groups[0].loops[0].readOnly, true);
+    assert.equal(groups[0]?.loops[0]?.readOnly, true);
     assert.deepEqual(input, before);
     for (const change of [{ status: 'cancelled' }, { status: 'report_received' }, { reportReceivedAt: now }, { scheduledAt: now }]) {
         assert.deepEqual(deriveOpenLoopProjection({ ...input, prescriptions: [{ ...historical, ...change }], items: [] }).groups, []);
