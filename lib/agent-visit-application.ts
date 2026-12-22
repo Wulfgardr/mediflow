@@ -131,7 +131,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             const status = parseTherapyStatus(fields.status ?? 'active');
             if (!status) throw new AgentApplicationDenied(409);
             const rows = tx.select().from(therapies).where(eq(therapies.patientId, base.patientId)).all();
-            const { equivalent, target, changes, reason } = compareTherapies(rows, { ...fields, status });
+            const { equivalent, target, changes, reason } = compareTherapies(rows, { ...fields, status, startDate: startDate ? 'nota' : '' });
             if (reason || target && !single || target?.therapyId !== item.therapyTarget?.therapyId
                 || target?.expectedVersion !== item.therapyTarget?.expectedVersion) throw new AgentApplicationDenied(409);
             if (equivalent) return version;

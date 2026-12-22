@@ -182,20 +182,21 @@ test('the first visit uses only the chosen therapy status and still requires the
         const review = await inspectAgentVisit(f.row(), [], null, signal, pdfText(recipeText), 'synthetic-ambulatory');
         assert.ok(review.newPatient);
         const identity = { taxCode: cf, firstName: 'Ada', lastName: 'Sintetica' };
-        const choices = { [f.proposalId]: { status: 'suspended', drugName: 'Altro', dosage: '1 compressa' } };
+        const choices = { [f.proposalId]: { status: 'active', drugName: 'Altro', dosage: '1 compressa' } };
         assert.equal(await prepareAgentApplication(review, signal, identity), null);
         assert.equal(await prepareAgentApplication(review, signal, identity, {}, { [f.proposalId]: { status: 'altro' } }), null);
+        assert.equal(await prepareAgentApplication(review, signal, identity, {}, { [f.proposalId]: { status: 'suspended' } }), null);
         const plan = await prepareAgentApplication(review, signal, identity, {}, choices);
         assert.ok(plan?.newPatient);
         const therapy = plan.items.find(item => item.id === f.proposalId);
         assert.equal(therapy?.kind, 'therapy');
         if (therapy?.kind !== 'therapy') assert.fail('Synthetic therapy missing');
-        assert.equal(therapy.values.status, 'suspended');
+        assert.equal(therapy.values.status, 'active');
         assert.equal(therapy.values.drugName, 'FARMACO SINTETICO 150MG');
         assert.equal(therapy.values.dosage, 'non indicata nel documento');
         assert.deepEqual(JSON.parse(String(await f.opened(therapy.values.motivation))).physicianFields, ['status']);
         assert.equal(await prepareAgentApplication(review, signal, { ...identity, taxCode: 'RSSMRA85T10A562S' }, {
-            [f.proposalId]: { decision: 'correct', correction: { status: 'suspended' } },
+            [f.proposalId]: { decision: 'correct', correction: { status: 'active' } },
         }), null);
     } finally { f.close(); }
 });

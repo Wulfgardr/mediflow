@@ -513,9 +513,17 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     await openDaDecidere(page, isolatedRuntime.url);
     const visit = page.getByRole('region', { name: 'Visita ' + visitId });
     const apply = visit.getByRole('button', { name: 'Crea scheda e applica la visita', exact: true });
-    await expect(apply).toBeDisabled();
+    await expect(visit.getByRole('button', { name: 'Crea scheda e applica le voci chiare', exact: true })).toBeEnabled();
+    await expect(apply).toHaveCount(0);
     await expect(visit.getByRole('button', { name: 'Tieni', exact: true }).first()).toBeVisible();
     await visit.getByRole('radio', { name: 'Sospesa', exact: true }).check();
+    await expect(visit.getByText(/serve la data di inizio/u)).toBeVisible();
+    await expect(apply).toHaveCount(0);
+    await visit.getByRole('button', { name: 'Correggi', exact: true }).click();
+    const correction = visit.getByRole('form', { name: 'Correggi terapia proposta' });
+    await correction.getByLabel('Dal', { exact: true }).fill('2026-10-01');
+    await correction.getByLabel('Stato', { exact: true }).selectOption('suspended');
+    await correction.getByRole('button', { name: 'Tieni corretta', exact: true }).click();
     await expect(apply).toBeEnabled();
     await expect(page.getByRole('button', { name: /^Applica (la visita pronta|le \d+ visite pronte)$/u })).toHaveCount(0);
     await apply.click();

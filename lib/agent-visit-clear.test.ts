@@ -66,6 +66,15 @@ test('certezza incerta e sospensione esplicita', () => {
     assert.ok(compareTherapies([row, { ...row, id: 'b' }], stop).reason);
 });
 
+test('una terapia nuova non più in corso richiede l’inizio', () => {
+    for (const status of ['suspended', 'completed']) {
+        const drug = { drugName: 'Farmaco', dosage: '5 mg', status };
+        assert.match(compareTherapies([], drug).reason!, /data di inizio/u);
+        assert.equal(compareTherapies([], { ...drug, startDate: '2026-01-01' }).reason, undefined);
+    }
+    for (const status of ['active', 'unverified']) assert.equal(compareTherapies([], { drugName: 'Farmaco', status }).reason, undefined);
+});
+
 test('i titoli OMS non univoci offrono tutte le alternative', async () => {
     const grouped = Map.groupBy(catalog.entries, entry => normalizeVisitTitle(entry.title));
     const duplicates = [...grouped.values()].filter(rows => rows.length > 1).map(rows => rows.map(row => row.code));

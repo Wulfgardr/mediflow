@@ -43,6 +43,8 @@ export function compareTherapies<T extends TherapyRow>(rows: T[], drug: Record<s
     const reason = !equivalent && status && !target && (row || drug.documentedSuspension)
         ? matches.length > 1 ? 'Ci sono più terapie compatibili. Verifica quale modificare nella scheda.'
         : otherPack ? 'La dose riferita non corrisponde al nome del farmaco in scheda. Modifica la terapia nella scheda.'
-        : 'Non trovo una sola terapia in corso da modificare.' : undefined;
+        : 'Non trovo una sola terapia in corso da modificare.'
+        : !equivalent && !row && (status === 'suspended' || status === 'completed') && !drug.startDate
+            ? 'Per una terapia sospesa o conclusa serve la data di inizio. Premi Correggi e compila «Dal», oppure scegli «Da verificare».' : undefined;
     return { matches, equivalent, target, changes, reason };
 }
