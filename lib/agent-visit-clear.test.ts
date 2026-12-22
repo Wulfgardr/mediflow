@@ -38,13 +38,13 @@ const lookup = async (code: string) => titles.get(code);
 for (const row of aliases.aliases) test('OMS ' + row.alias, async () => {
     assert.equal(catalog.manifest.releaseId, aliases.release);
     assert.equal(titles.get(row.code), row.title);
-    const values = { description: row.alias, subject: 'paziente', proposedCode: row.code };
+    const values = { description: row.alias, proposedCode: row.code };
     const quote = 'Diagnosi: ' + row.alias;
     const fact = reviewAgentFact('diagnosis', values, 'Data visita 12/12/2026\n' + quote, quote)!;
     assert.deepEqual(fact.blockers, []);
     const result = await visitDiagnosisCodes(fact.values, true, signal, lookup);
     assert.deepEqual(result?.options.map(option => option.code), [row.code, ...row.alternatives]);
-    assert.equal(result?.clear?.code, row.alternatives.length ? undefined : row.code);
+    assert.equal(result?.clear?.code, row.alternatives.length || row.review ? undefined : row.code);
 });
 for (const description of ['amputazione', 'lesione cutanea', 'sospetto iperparatiroidismo secondario', 'insufficienza renale cronica', 'iperparatiroidismo secondario']) {
     test('Il codice esistente non basta per ' + description, async () => {
@@ -73,7 +73,7 @@ test('i titoli OMS non univoci offrono tutte le alternative', async () => {
         const values = { subject: 'paziente', description: titles.get(codes[0]!)!, proposedCode: codes[0]! };
         const result = await visitDiagnosisCodes(values, true, signal, lookup);
         assert.equal(result?.clear, null);
-        assert.equal(result?.options.length, codes.length);
+        assert.deepEqual(result?.options.map(row => row.code), codes.filter(code => !code.startsWith('X')));
     }
 });
 test('una posologia al bisogno non annulla una dichiarazione esplicita di uso', () => {
@@ -91,4 +91,34 @@ for (const [quote, source] of [
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
     assert.deepEqual(fact.blockers, []);
     assert.deepEqual([fact.values.status, fact.values.reportSource, fact.values.startDate ?? null], ['active', source, null]);
+});
+
+for (const verb of ['Prende', 'Sta prendendo', 'In cura con', 'Continua', 'In trattamento con', 'Usa', 'Ha iniziato', 'Assume']) {
+    test('Nota di visita: ' + verb, () => {
+        const quote = verb + ' Farmaco al bisogno';
+        const result = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+        assert.deepEqual(result.blockers, []);
+        assert.deepEqual([result.values.status, result.values.reportSource], ['active', 'clinician']);
+        assert.match(result.values.dosage!, /al bisogno/iu);
+    });
+}
+for (const [quote, status, source] of [
+    ['La figlia riferisce che assume Farmaco', 'active', 'caregiver'],
+    ['Il paziente riferisce che prende Farmaco', 'active', 'patient'],
+    ['Ha smesso Farmaco', 'suspended', undefined],
+    ['Ha interrotto Farmaco', 'suspended', undefined],
+] as const) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
+    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual([fact.values.status, fact.values.reportSource], [status, source]);
+});
+for (const quote of ['La madre assume Farmaco', 'Dovrebbe assumere Farmaco', 'Inizia da domani Farmaco', 'Continua Farmaco se febbre', 'Usa Farmaco in PS']) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'active' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.ok(fact.blockers.length || fact.askPhysician.length);
+});
+
+for (const prefix of ['Madre con ', 'Il vicino ha ', 'Sospetto di ', 'Esclusa ']) test('Soggetto o contesto non certo: ' + prefix, async () => {
+    const description = 'insufficienza renale cronica G5';
+    const fact = reviewAgentFact('diagnosis', { description, proposedCode: 'GB61.5' }, prefix + description, description)!;
+    assert.ok(fact.blockers.length);
 });

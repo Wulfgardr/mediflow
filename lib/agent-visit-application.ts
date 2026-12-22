@@ -1,5 +1,5 @@
 import { parseTherapyStatus } from './status-normalization';
-import { suspensionTarget } from './domain/documents/therapy-evidence';
+import { compareTherapies, suspensionTarget } from './domain/documents/therapy-evidence';
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
@@ -130,14 +130,17 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             const { startDate, endDate, ...fields } = item.values;
             const status = parseTherapyStatus(fields.status ?? 'active');
             if (!status) throw new AgentApplicationDenied(409);
+            const rows = tx.select().from(therapies).where(eq(therapies.patientId, base.patientId)).all();
             if (item.suspension) {
-                const rows = tx.select().from(therapies).where(eq(therapies.patientId, base.patientId)).all();
                 const target = suspensionTarget(rows, { drugName: fields.drugName, activePrinciple: fields.activePrinciple ?? null });
                 if (status !== 'suspended' || !target || target.therapyId !== item.suspension.therapyId
                     || target.expectedVersion !== item.suspension.expectedVersion) throw new AgentApplicationDenied(409);
                 result = updateTherapyOperationInTransaction(tx, { ...target, patientId: base.patientId, request: write.request,
                     values: { status }, changedFields: ['status'], mode: 'web', audit });
             } else {
+                const { matches, equivalent } = compareTherapies(rows, { ...fields, status });
+                if (equivalent) return version;
+                if (matches.length) throw new AgentApplicationDenied(409);
                 result = createTherapyOperationInTransaction(tx, { patientId: base.patientId, therapyId: item.id,
                     values: { ...base, ...fields, status, startDate: startDate ? new Date(startDate) : null, endDate: endDate ? new Date(endDate) : null },
                     changedFields: Object.keys(item.values), mode: 'web', audit });

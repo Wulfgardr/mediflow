@@ -626,12 +626,12 @@ test('copertura visita: una terapia pendente e una sola allergia da registrare',
 
 test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(150000);
-    const { credentials, agentRef } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
     const visitId = randomUUID(), directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
     const note = 'Controllo sintetico della terapia.';
     const diagnosis = (description: string, proposedCode: string) => ({ kind: 'diagnosis', quote: 'Diagnosi: ' + description,
-        values: { description, proposedCode, proposedSystem: 'ICD-11', codeStatus: 'proposto', subject: 'paziente' } });
+        values: { description, proposedCode, proposedSystem: 'ICD-11', codeStatus: 'proposto' } });
     const clear = diagnosis('insufficienza renale cronica G5', 'GB61.5');
     const unclear = diagnosis('ipertensione arteriosa', 'BA00');
     const therapy = { kind: 'therapy', quote: 'Prescritto Farmaco se febbre', values: { drugName: 'Farmaco', status: 'active' } };
@@ -650,6 +650,11 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
         expect(applied()).toBe(0);
         await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
         await expect.poll(applied).toBe(3);
+        await page.goto(isolatedRuntime.url + '/patients/' + patient.id + '/edit');
+        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+        await expect(page.locator('input[name="diagnoses.0.code"]')).toHaveValue('GB61.5');
+        await expect(page.locator('input[name="diagnoses.0.description"]')).toHaveValue(clear.values.description);
         await openDaDecidere(page, isolatedRuntime.url);
         await visit.getByRole('radio', { name: /BA00 · Essential hypertension/u }).check();
         await visit.getByRole('button', { name: 'Conferma diagnosi' }).click();
