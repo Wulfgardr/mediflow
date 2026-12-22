@@ -231,44 +231,58 @@ test('Intelligenza: con ChatGPT, mandato con invio e rete locale la risposta ele
     } finally { await mock.close(); }
 });
 
-test('Intelligenza: gli invii a OpenAI si consentono e si revocano dalla pagina', async ({ page, baseURL }) => {
+test('Intelligenza: gli invii a OpenAI si consentono e si revocano, anche con due finestre aperte', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
     requireSynthetic(baseURL);
-    const mock = await installFunctionsMocks(page, baseURL, 'configured');
     const scenario = { current: ALL_LOCAL };
-    await installReadings(page, scenario);
     const writes: unknown[] = [];
     let refuse = false;
-    await page.route('**/api/settings/ai/chatgpt/ordinary/policy', route => {
-        const body = route.request().postDataJSON();
-        writes.push(body);
-        if (refuse) return route.fulfill({ status: 503, json: { code: 'consent_stale' } });
-        scenario.current = { ...ALL_LOCAL, chatgpt: body.enabled ? 'connected' : 'disconnected' };
-        return route.fulfill({ json: ordinarySettings(body.enabled) });
-    });
+    const other = await page.context().newPage();
+    const mocks = [];
+    for (const view of [page, other]) {
+        mocks.push(await installFunctionsMocks(view, baseURL, 'configured'));
+        await installReadings(view, scenario);
+        await view.route('**/api/settings/ai/chatgpt/ordinary/policy', route => {
+            const body = route.request().postDataJSON();
+            writes.push(body);
+            if (refuse) return route.fulfill({ status: 503, json: { code: 'consent_stale' } });
+            scenario.current = { ...ALL_LOCAL, chatgpt: body.enabled ? 'connected' : 'disconnected' };
+            return route.fulfill({ json: ordinarySettings(body.enabled) });
+        });
+    }
     try {
-        await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-        await openUnlockedDocument(page, '/settings/intelligenza');
+        for (const view of [page, other]) {
+            await bootstrapUnlockedSession(view, process.env.E2E_PIN || '1234');
+            await openUnlockedDocument(view, '/settings/intelligenza');
+        }
+        const control = (view: Page) => view.getByTestId('openai-permission');
+        const permission = control(page).getByRole('switch', { name: 'Consenti a queste tre funzioni di inviare dati a OpenAI', exact: true });
+        const mirrored = control(other).getByRole('switch');
         const egress = page.getByTestId('intelligence-egress-answer');
-        const permission = egress.getByRole('switch', { name: 'Consenti gli invii a OpenAI da questo Mac', exact: true });
         await expect(permission).toHaveAttribute('aria-checked', 'false');
-        await expect(egress).toContainText('Nessun invio abilitato');
-        await permission.click();
+        await expect(mirrored).toHaveAttribute('aria-checked', 'false');
+        await page.bringToFront();
+        await permission.focus();
+        await permission.press('Space');
         await expect(permission).toHaveAttribute('aria-checked', 'true');
-        await expect(egress).toContainText('OpenAI con l’abbonamento ChatGPT');
+        await expect(permission).toBeFocused();
+        await expect(mirrored).toHaveAttribute('aria-checked', 'true');
+        await expect(egress.locator('a[href="#invii-openai"]')).toHaveText('Gestisci il permesso');
         await capture(page, 'openai-consentito');
         refuse = true;
         await permission.click();
-        await expect(egress.getByRole('alert')).toContainText('non è stata salvata');
+        await expect(control(page).getByRole('alert')).toContainText('non è stata salvata');
         await expect(permission).toHaveAttribute('aria-checked', 'true');
         refuse = false;
         await permission.click();
         await expect(permission).toHaveAttribute('aria-checked', 'false');
-        await expect(egress.getByRole('alert')).toHaveCount(0);
+        await expect(mirrored).toHaveAttribute('aria-checked', 'false');
+        await expect(control(page).getByRole('alert')).toHaveCount(0);
         await expect(egress).toContainText('Nessun invio abilitato');
         const command = { expectedRevision: ordinarySettings(false).revision, retention: 'chatgpt_service_terms_apply' };
         expect(writes).toEqual([{ ...command, enabled: true }, { ...command, enabled: false }, { ...command, enabled: false }]);
-        expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]);
-    } finally { await mock.close(); }
+        for (const mock of mocks) { expect(mock.preferenceWrites).toEqual([]); expect(mock.blocked).toEqual([]); }
+    } finally { for (const mock of mocks) await mock.close(); await other.close(); }
 });
 
 test('Intelligenza: una lettura fallita dice «Non letto» e mai «No» finché la rilettura non riesce', async ({ page, baseURL }) => {

@@ -1,6 +1,6 @@
 import 'server-only';
 import { assertFunctionAvailableInRelease } from '../ai-function-availability';
-import { FUNCTION_MODEL_CONFIGURATION_GENERATION_KEY, readFunctionModelConfigurationGeneration } from '../ai-providers/fabric/function-model-configuration-generation';
+import { FUNCTION_MODEL_CONFIGURATION_GENERATION_KEY, nextFunctionModelConfigurationGeneration, readFunctionModelConfigurationGeneration } from '../ai-providers/fabric/function-model-configuration-generation';
 /* named setting, default OFF; no bearer capabilities are persisted. */
 import * as owner from '../security/web-auth-lifecycle-owner-adapter';
 import { createHash } from 'node:crypto';
@@ -82,6 +82,11 @@ export async function writeOrdinaryCloudSettings(session: owner.WebSessionProjec
         // No await from the authenticated commit through the immediate transaction.
         dbServer.insert(settings).values({ key: ORDINARY_CLOUD_SETTINGS_KEY, value: JSON.stringify(after) })
             .onConflictDoUpdate({ target: settings.key, set: { value: JSON.stringify(after) } }).run();
+        if (after.enabled !== before.enabled) {
+            const generation = nextFunctionModelConfigurationGeneration(configuration);
+            dbServer.insert(settings).values({ key: FUNCTION_MODEL_CONFIGURATION_GENERATION_KEY, value: generation })
+                .onConflictDoUpdate({ target: settings.key, set: { value: generation } }).run();
+        }
         } finally { owner.abortResourceUse(use); }
     });
     } finally { owner.releaseResourcePort(port); }

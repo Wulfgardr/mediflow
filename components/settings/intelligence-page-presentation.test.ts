@@ -77,58 +77,75 @@ const read: View = { dto: preferences(true), proposed: null, busy: false, error:
 
 type PermissionReading = overview.Reading<overview.ChatGptPermission>;
 
-function mountPermission(reading: PermissionReading, outcome: PermissionOutcome | 'rejected' = 'saved', loading = false) {
+function mountPermission(reading: PermissionReading, outcome: PermissionOutcome | 'rejected' = 'saved', pending = false) {
     const writes: Array<[boolean, string]> = [];
-    let settled = 0;
+    const after: string[] = [];
+    const props: Record<string, unknown> = { reading, pending, onSettled: () => { after.push('reread'); } };
     const harness = mountContract('app/settings/intelligenza/openai-permission.tsx', 'OpenAiPermission', {
-        props: { reading, loading, onSettled: () => { settled++; } },
+        props,
         imports: { '@/lib/function-models/ordinary-permission': {
+            announcePermissionChange: () => { after.push('announce'); },
             writeOrdinaryPermission: async (enabled: boolean, expected: string) => { writes.push([enabled, expected]); if (outcome === 'rejected') throw new TypeError('rete'); return outcome; },
         } },
     });
-    const toggle = () => find(harness.render(), node => node.props.role === 'switch');
+    const button = () => find(harness.render(), node => node.type === 'button');
     const press = async () => {
-        const { onClick } = toggle().props;
+        const { onClick } = button().props;
         assert.ok(typeof onClick === 'function');
         onClick();
         await new Promise(resolve => setImmediate(resolve));
     };
-    return { render: harness.render, toggle, press, writes, settled: () => settled };
+    const read = (next: PermissionReading, waiting = false) => { props.reading = next; props.pending = waiting; };
+    return { render: harness.render, button, press, read, writes, after };
 }
 const permission = (enabled: boolean): PermissionReading => ({ kind: 'read', value: { revision, enabled, functions: [] } });
 
 test('gli invii a OpenAI si consentono e si revocano dalla pagina con la revisione letta', async () => {
     for (const enabled of [false, true]) {
         const control = mountPermission(permission(enabled));
-        assert.equal(control.toggle().props['aria-checked'], enabled);
-        assert.equal(control.toggle().props.disabled, false);
-        assert.match(text(control.render()), enabled ? /Consentiti/u : /Non consentiti/u);
+        assert.equal(control.button().props.role, 'switch');
+        assert.equal(control.button().props['aria-checked'], enabled);
+        assert.match(text(control.render()), enabled ? / Consentiti/u : /Non consentiti/u);
         await control.press();
         assert.deepEqual(control.writes, [[!enabled, revision]]);
-        assert.equal(control.settled(), 1);
+        assert.deepEqual(control.after, ['reread', 'announce']);
         assert.equal(flatten(control.render()).some(node => node.props.role === 'alert'), false);
     }
 });
 
-test('una scelta su OpenAI non confermata resta visibile e lo stato si rilegge', async () => {
+test('una scelta su OpenAI non confermata resta visibile e avvisa anche le altre finestre', async () => {
     for (const [outcome, message] of [['stale', /cambiate nel frattempo/u], ['unconfirmed', /non ha confermato/u], ['rejected', /non ha confermato/u]] as const) {
         const control = mountPermission(permission(true), outcome);
         await control.press();
         assert.match(text(find(control.render(), node => node.props.role === 'alert')), message);
-        assert.equal(control.toggle().props['aria-checked'], true);
-        assert.equal(control.settled(), 1);
+        assert.deepEqual(control.after, ['reread', 'announce']);
     }
 });
 
-test('senza la lettura del permesso il comando su OpenAI resta fermo', async () => {
-    for (const [loading, label] of [[true, /Lettura/u], [false, /Non letto/u]] as const) {
-        const control = mountPermission({ kind: 'unread' }, 'saved', loading);
-        assert.equal(control.toggle().props.disabled, true);
+test('il permesso per OpenAI non letto non appare spento e il pulsante conserva il fuoco', async () => {
+    for (const [pending, label] of [[true, /Lettura/u], [false, /Non letto/u]] as const) {
+        const control = mountPermission({ kind: 'unread' }, 'saved', pending);
+        const { role, disabled, 'aria-checked': checked, 'aria-disabled': inactive } = control.button().props;
+        assert.deepEqual([role, checked, inactive, disabled], [undefined, undefined, true, undefined]);
         assert.match(text(control.render()), label);
         await control.press();
-        assert.deepEqual(control.writes, []);
-        assert.equal(control.settled(), 0);
+        assert.deepEqual([control.writes, control.after], [[], []]);
     }
+});
+
+test('dopo una scelta il permesso precedente sparisce finché il Mac non risponde; una semplice rilettura lo conserva', async () => {
+    const control = mountPermission(permission(true), 'unconfirmed');
+    control.render();
+    control.read({ kind: 'unread' }, true);
+    assert.equal(control.button().props['aria-checked'], true);
+    control.read(permission(true));
+    await control.press();
+    control.read({ kind: 'unread' }, true);
+    assert.equal(control.button().props['aria-checked'], undefined);
+    control.read({ kind: 'unread' });
+    assert.match(text(control.render()), /Non letto/u);
+    control.read(permission(false));
+    assert.equal(control.button().props['aria-checked'], false);
 });
 
 test('lo switch in attesa resta attivo durante l’anteprima e annulla la proposta senza scrivere', () => {

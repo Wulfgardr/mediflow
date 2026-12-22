@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { Disclosure } from '@/components/disclosure';
 import PrivacyBlur from '@/components/privacy-blur';
+import { classifyInsightReadability } from '@/lib/patient-insight-view-model';
 
 const ClinicalMarkdown = dynamic(() => import('@/components/clinical-markdown').then(module => module.ClinicalMarkdown), { loading: () => null });
 
@@ -70,11 +71,11 @@ export function PatientHistoricalSummary({ summary, generatedAt, patientUpdatedA
             <section className="space-y-3 py-2 text-sm leading-relaxed text-[color:var(--lume-ink)]" data-testid="patient-insight-historical-summary">
                 <p className="text-[color:var(--lume-ink-muted)]">{formatHistoricalSummaryOrigin(generatedAt)}</p>
                 {stale ? <p className="text-[color:var(--lume-ink-muted)]">Dati modificati dopo la generazione</p> : null}
-                <div className="prose prose-sm max-w-none text-[color:var(--lume-ink)] prose-headings:text-[color:var(--lume-ink)] prose-strong:text-[color:var(--lume-ink)]">
+                {classifyInsightReadability(summary) === 'unreadable' ? <p>Il testo salvato non è leggibile. Resta conservato in archivio.</p> : <div className="prose prose-sm max-w-none text-[color:var(--lume-ink)] prose-headings:text-[color:var(--lume-ink)] prose-strong:text-[color:var(--lume-ink)]">
                     <PrivacyBlur intensity="sm">
                         <ClinicalMarkdown>{summary.replace(/Quadro attuale/g, 'Stato attuale')}</ClinicalMarkdown>
                     </PrivacyBlur>
-                </div>
+                </div>}
             </section>
         </Disclosure>
     );

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { element, find, mountContract, text } from './settings/settings-presentation.test-support.ts';
+import * as insight from '../lib/patient-insight-view-model.ts';
+import { element, find, flatten, mountContract, text } from './settings/settings-presentation.test-support.ts';
 
 function renderSummary(props: Record<string, unknown>) {
     const mounted = mountContract('components/patient-historical-summary.tsx', 'PatientHistoricalSummary', {
@@ -13,6 +14,7 @@ function renderSummary(props: Record<string, unknown>) {
             '@/components/disclosure': {
                 Disclosure: (childProps: Record<string, unknown>) => element('section', childProps),
             },
+            '@/lib/patient-insight-view-model': insight,
             '@/components/privacy-blur': {
                 default: (childProps: Record<string, unknown>) => element('div', { ...childProps, 'data-stub': 'privacy-blur' }),
             },
@@ -78,6 +80,15 @@ test('PatientHistoricalSummary mostra l’avviso quando i dati della scheda sono
         assert.ok(rendered.includes('Scritto da un modello il 3 marzo 2026 alle 10:20. Non si aggiorna.'), rendered);
         assert.ok(rendered.includes('Dati modificati dopo la generazione'), rendered);
     }
+});
+
+test('un riepilogo salvato che non si legge lo dice e non mostra il contenuto grezzo', () => {
+    const tree = renderSummary({ summary: '{"choices":[{"message":{"content":', generatedAt: new Date(2026, 2, 3, 10, 20, 0) });
+    const rendered = text(tree);
+    assert.match(rendered, /non è leggibile\. Resta conservato/u);
+    assert.match(rendered, /Scritto da un modello il 3 marzo 2026/u);
+    assert.doesNotMatch(rendered, /choices/u);
+    assert.equal(flatten(tree).some(node => node.props['data-stub'] === 'privacy-blur'), false);
 });
 
 test('PatientHistoricalSummary non monta alcun blocco senza riepilogo salvato', () => {
