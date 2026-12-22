@@ -24,6 +24,20 @@ test('omonimi: spazi, apostrofi, accenti, secondi nomi e cognomi e stessa sigla 
     assert.equal(isPatientNamesake({ firstName: '', lastName: 'Zcase', taxCode: code }, { firstName: 'Xdemo', lastName: 'Zcase' }), false);
     assert.equal(isPatientNamesake({ firstName: 'a '.repeat(60), lastName: 'aa '.repeat(40), taxCode: code }, { firstName: 'a'.repeat(119), lastName: 'b' }), false);
 });
+test('un nome contenuto in un altro, con lo stesso cognome, chiede la scelta del medico nei due versi', () => {
+    const code = 'CF_TEST_00000040';
+    const review = (entered: readonly [string, string], stored: readonly [string, string]) =>
+        isPatientNamesake({ firstName: entered[0], lastName: entered[1], taxCode: code }, { firstName: stored[0], lastName: stored[1] });
+    const both = (one: readonly [string, string], other: readonly [string, string], expected: boolean) => {
+        assert.deepEqual([review(one, other), review(other, one)], [expected, expected], `${one} / ${other}`);
+    };
+    for (const [one, other] of [['Xone', 'Xonexdema'], ['Xone', 'Xone Xdema'], ['Xone Xdema', 'Xonexdema'], ['Xtwoxset', 'Xtwo Xset'], ['Xtwoxset', 'Xset'], ['Xdemaxgroup', 'Xdema'],
+        ['Xdemaxgroup', 'Xgroup'], ['Xdema-Xgroup', 'Xdemaxgroup'], ['Xtopxunit', 'Xunit'], ['Xdema Xone', 'Xonexdema']] as const) both([one, 'Zcase'], [other, 'Zcase'], true);
+    both(['Xonexdema', 'Zcase'], ['Xone', 'Zcase Zsample'], true);
+    both(['Xonexdema', 'De Xset'], ['XONE', 'DEXSET'], true);
+    for (const [one, other] of [['Xdemo', 'Xdema'], ['Xlogg', 'Xloga'], ['Xform', 'Nomez'], ['Xone', 'Xdata'], ['Xonebeta', 'Xonexdema'], ['Xset', 'Xdata']] as const) both([one, 'Zcase'], [other, 'Zcase'], false);
+    for (const family of ['Casoqay', 'Zsample', 'Zcaso']) both(['Xonexdema', 'Zcase'], ['Xone', family], false);
+});
 test('nome e codice fiscale si confrontano sulle prime sei lettere', () => {
     assert.equal(nameMatchesTaxCode({ firstName: 'Xalphà', lastName: 'De Xset' }, ' cf_test_00000057 '), true);
     assert.equal(nameMatchesTaxCode({ firstName: 'Xone Xdema', lastName: 'D’Ztest' }, 'CF_TEST_00000050'), true);

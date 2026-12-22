@@ -437,7 +437,7 @@ test('ogni omonimo dell’ambulatorio ferma la nuova scheda con zero scritture f
     const plan = { ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient };
     const declared: string[] = [];
     for (const [firstName, lastName, options] of [['Xdemo Xunit', 'Zcase', { birthYear: 1950 }], ['Xdema', 'Zcase', { archived: 1 }],
-        ['Xdemo', 'Zcase Zsample', { taxCode: 'CF_TEST_00000011', type: 'cf' }]] as const) {
+        ['Xdemo', 'Zcase Zsample', { taxCode: 'CF_TEST_00000011', type: 'cf' }], ['Giamxdemo', 'Zcase', {}]] as const) {
         const id = chart(firstName, lastName, options);
         const before = snapshot();
         assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan, newPatient: { ...newPatient, namesakes: declared } }, here),
