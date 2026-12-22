@@ -14,7 +14,7 @@ import dynamic from 'next/dynamic';
 import { useRuntimeTwinFolder } from '@/components/runtime-twin-design';
 import { useEntryDraftOnOpen } from '@/lib/hooks/effects/use-entry-draft-on-open';
 import { useParams, useSearchParams } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useSissHandoff } from '@/hooks/use-siss-handoff';
 import { tooltipProps } from '@/lib/ui/tooltip';
 import { normalizeSissPatientTaxCode } from '@/lib/siss-patient-context-shared';
@@ -22,9 +22,8 @@ import { SISS_ACTION_LIST, getSissActionDescriptor } from '@/lib/siss-catalog';
 import { ExternalLink, Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Clock3, FileText as DraftIcon, FolderOpen, HeartPulse, History, Mic, Plus, UserRound } from 'lucide-react';
 
 import { PluginLocalUiNavigation, PluginPrescribingGuide } from '@/components/plugin-local-ui-navigation';
-import { PatientClinicalSupport, PatientProposalsSummary } from '@/components/patient-clinical-support';
-import type { PatientInsightCardPreview } from '@/components/ai-patient-insight';
 import { AttentionGroup } from '@/components/attention-group';
+import PrivacyBlur from '@/components/privacy-blur';
 import { useLocalVoiceConfigured } from '@/components/local-voice-configured';
 import type { ClinicalEditorFocus } from '@/components/clinical-rich-text-editor';
 import { PatientSynopticSheet } from '@/components/patient-synoptic-sheet';
@@ -45,7 +44,6 @@ import { patientAllergiesForHeader } from '@/lib/patient-allergies';
 import { PatientHeaderActions } from '@/components/patient-header-actions';
 import { EntrySurface, type EntrySurfaceOpening } from '@/components/entry-surface/entry-surface';
 import PatientReviewQueueSummaryPanel from '@/components/patient-review-queue-summary';
-import { PatientSmartImportFabricPreviewCard } from '@/components/patient-smart-import-fabric-preview-card';
 import ProstheticPrescriptionManager from '@/components/prosthetic-prescription-manager';
 import ServicePrescriptionManager from '@/components/service-prescription-manager';
 import sissStyles from '@/components/siss-workspace.module.css';
@@ -55,9 +53,6 @@ import { Kree8WorkspaceShell, type Kree8WorkspaceNavItem } from '@/components/kr
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
 /* WUL-678: scoped to the new-scale targets below. */
 import scaleStyles from '@/components/scales/scale-workspace.module.css';
-import { AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, isAiDocumentSynthesisEnabledValue } from '@/lib/ai-document-synthesis-kill-switch';
-import { AI_PATIENT_INSIGHT_KILL_SWITCH_KEY, isAiPatientInsightEnabledValue } from '@/lib/ai-patient-insight-kill-switch';
-import { AI_SMART_IMPORT_KILL_SWITCH_KEY, isAiSmartImportEnabledValue } from '@/lib/ai-smart-import-kill-switch';
 import { db, type Checkup } from '@/lib/db';
 import { readExemptionDescriptions } from '@/components/exemption-selector';
 import { buildValidationMessage, type ValidatePatientExportResponse } from '@/lib/fse-validate-patient-contract';
@@ -68,23 +63,18 @@ import { useLiveQuery, useLiveQueryState } from '@/lib/live-query';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import { buildPatientReviewQueueSummary } from '@/lib/domain/documents/patient-review-queue-summary';
-import {
-    type PatientSmartImportProjectionCaptureInput,
-    buildPatientSmartImportProjectionCaptureInput,
-    countUsableSources,
-} from '@/lib/domain/documents/patient-smart-import-projection-capture';
-import { classifyInsightReadability } from '@/lib/patient-insight-view-model';
 import { resolveStaticTerminology } from '@/lib/terminology';
 import { projectFollowupSuggestions } from '@/lib/patient-followup-projection';
 import { deriveOpenLoopProjection, type OpenLoop } from '@/lib/patient-open-loops';
 import { buildPatientModuleRailGroups, filterTerritorialRailGroups } from '@/lib/patient-module-rail-mapping';
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
+import { PatientHistoricalSummary } from '@/components/patient-historical-summary';
 import { patientIdentifierLabel } from '@/lib/patient-identifier-label';
 
 /* These helpers are invoked only from explicit UI events. Keeping their
    time and navigation side effects outside render makes that boundary visible
    to React's purity checks. */
-const DOCUMENT_SECTION_ANCHORS = ['document-synthesis', 'document-insights'] as const;
+const DOCUMENT_SECTION_ANCHORS = ['document-insights'] as const;
 const DesktopChatConsent = dynamic(() => import('@/components/desktop-chat-consent').then(module => module.DesktopChatConsent), { loading: () => null });
 const ClinicalRiverTimeline = dynamic(() => import('@/components/clinical-river-timeline').then(module => module.ClinicalRiverTimeline), { loading: () => null });
 const ServicePackageProposals = dynamic(() => import('@/components/service-package-proposals'), { loading: () => null });
@@ -177,11 +167,6 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
             if (!writing) requestAnimationFrame(() => sourceTrigger.current?.focus());
         },
     };
-    const [smartImportProposalCapture, setSmartImportProposalCapture] = useState<PatientSmartImportProjectionCaptureInput | null>(null);
-    const [insightProposal, setInsightProposal] = useState<{ key: string; preview: PatientInsightCardPreview } | null>(null);
-    const onInsightProposalChange = useCallback((key: string | null, preview?: PatientInsightCardPreview | null) => {
-        setInsightProposal(key && preview ? { key, preview } : null);
-    }, []);
     const [isExportModalOpen, setIsExportModalOpen] = useState(false);
     /* Whether this browser can actually hand a file to the system.
        Probed rather than assumed: the Web Share API accepts files on iOS, iPadOS
@@ -277,14 +262,6 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
         },
         [serviceCatalogItemIds], undefined, ['service_catalog_entries'],
     );
-    // Un'unica lettura alimenta l'ultima osservazione e la sua variazione.
-    const datedObservations = useMemo(
-        () => observations
-            ?.filter((observation) => !observation.deletedAt && observation.observedAt)
-            .sort((left, right) => new Date(right.observedAt).getTime() - new Date(left.observedAt).getTime()),
-        [observations],
-    );
-    const latestObservation = datedObservations?.[0];
     /* WUL-UIUX: conteggi leggeri per i chip delle sezioni collassabili. */
     const prestazioniCount = servicePrescriptions?.length;
     const protesicaCount = prostheticPrescriptions?.length;
@@ -293,21 +270,6 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     const sissHandoffCount = useLiveQuery(
         () => territorialPacks.lombardy ? db.sissHandoffs.query({ patientId: id }).count() : undefined,
         [id, territorialPacks.lombardy], undefined, ['siss_handoff_events'],
-    );
-    const { data: documentSynthesisKillSwitch, loading: documentSynthesisKillSwitchLoading } = useLiveQueryState(
-        () => db.settings.get(AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, { signal: db.getSessionReadSignal() }),
-        [], undefined, ['settings'],
-    );
-    /* LUME-104/68: non derivare lo stato fail-closed del pannello mentre
-       la preferenza e ancora in caricamento: aprirebbe la sezione per un falso
-       "bloccato" e CollapsibleSection, correttamente, non la richiuderebbe. */
-    const { data: patientInsightKillSwitch, loading: patientInsightKillSwitchLoading } = useLiveQueryState(
-        () => db.settings.get(AI_PATIENT_INSIGHT_KILL_SWITCH_KEY),
-        [], undefined, ['settings'],
-    );
-    const smartImportKillSwitch = useLiveQuery(
-        () => db.settings.get(AI_SMART_IMPORT_KILL_SWITCH_KEY),
-        [], undefined, ['settings'],
     );
     const exemptionCodes = Array.isArray(patient?.exemptions) ? patient.exemptions : [];
     const exemptionDetails = useLiveQuery(
@@ -354,14 +316,6 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     const serviceCatalogById = useMemo(
         () => new Map((linkedServiceCatalogEntries ?? []).map((entry) => [entry.id, entry])),
         [linkedServiceCatalogEntries],
-    );
-    /* Smart Import production receives one pure host projection. The
-       legacy generator/apply service is deliberately absent from this page. */
-    const smartImportFabricCaptureInput = useMemo(
-        () => patient && entries && attachments && activeTherapies
-            ? buildPatientSmartImportProjectionCaptureInput(patient, entries, attachments, activeTherapies)
-            : null,
-        [patient, entries, attachments, activeTherapies],
     );
 
     if (!patient) {
@@ -439,62 +393,26 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
         setObservationPrefill(prefill);
         navigateToObservationForm();
     };
-    /* WUL-262: review-queue summary derived from the same data the panels
-       below already receive: read-only aggregation, no automatic write. */
     const attachmentItems = attachments ?? [];
     const attachmentsWithTextCount = attachmentItems.filter((attachment) => attachment.summarySnapshot?.trim()).length;
-    const smartImportSourceCount = countUsableSources(patient, entries, attachmentsWithTextCount);
-    // Staleness insight: l'insight e piu vecchio dell'ultimo dato clinico? Euristica
-    // sui timestamp gia caricati. Epsilon di 5s per non falsare subito dopo la
-    // generazione (la stessa update bumpa patient.updatedAt insieme a generatedAt).
-    const insightGeneratedAt = patient.aiSummaryGeneratedAt ? new Date(patient.aiSummaryGeneratedAt).getTime() : null;
-    const clinicalTimestamps: number[] = [
-        patient.updatedAt ? new Date(patient.updatedAt).getTime() : 0,
-        ...activeEntries.map((entry) => (entry.date ? new Date(entry.date).getTime() : 0)),
-        ...(activeTherapies ?? []).map((therapy) => new Date(therapy.updatedAt ?? therapy.startDate ?? therapy.createdAt).getTime()),
-        /* WUL-UIUX: usa il max tra prelievo e registrazione, cosi una misura
-           retrodatata trascritta oggi rende comunque stale l'insight. */
-        latestObservation
-            ? Math.max(
-                latestObservation.observedAt ? new Date(latestObservation.observedAt).getTime() : 0,
-                latestObservation.createdAt ? new Date(latestObservation.createdAt).getTime() : 0,
-            )
-            : 0,
-    ];
-    const maxClinicalTimestamp = clinicalTimestamps.reduce((max, value) => (value > max ? value : max), 0);
-    const insightStale = Boolean(patient.aiSummary?.trim())
-        && insightGeneratedAt !== null
-        && maxClinicalTimestamp > insightGeneratedAt + 5000;
-    const currentInsightPreview = insightProposal?.key === `${patient.id}:${patient.version ?? 'unknown'}` ? insightProposal.preview : null;
-    const hasInsightProposal = currentInsightPreview !== null;
+    const latestObservation = observations
+        ?.filter((observation) => !observation.deletedAt && observation.observedAt)
+        .sort((left, right) => new Date(right.observedAt).getTime() - new Date(left.observedAt).getTime())[0];
     const reviewQueueProjection = buildPatientReviewQueueSummary({
-        insight: {
-            enabled: isAiPatientInsightEnabledValue(patientInsightKillSwitch?.value),
-            hasSummary: Boolean(patient.aiSummary?.trim()),
-            stale: insightStale,
-            readable: classifyInsightReadability(patient.aiSummary) !== 'unreadable',
-        },
         evidence: documentInsights.map((insight) => ({
             qualityLevel: insight.quality?.level,
             appliedDiagnosesCount: insight.autofill?.appliedDiagnoses?.length ?? 0,
         })),
-        smartImport: {
-            enabled: isAiSmartImportEnabledValue(smartImportKillSwitch?.value),
-            sourceCount: smartImportSourceCount,
-        },
         archive: {
             attachmentsCount: attachmentItems.length,
             missingTextCount: attachmentItems.length - attachmentsWithTextCount,
         },
     });
-    /* WUL-678: route existing review actions to their presented domain, without changing queue state. */
     const reviewQueueSummary = {
         ...reviewQueueProjection,
-        rows: reviewQueueProjection.rows.map((row) => row.anchor && (row.id === 'insight' || row.id === 'smart-import')
-            ? { ...row, anchor: row.id === 'insight' ? '#patient-insight' : '#smart-import' }
-            : row.anchor && row.id === 'evidence' && documentInsights.length > 0
-                ? { ...row, anchor: '#document-insights' }
-                : row),
+        rows: reviewQueueProjection.rows.map((row) => row.anchor && row.id === 'evidence' && documentInsights.length > 0
+            ? { ...row, anchor: '#document-insights' }
+            : row),
     };
     const reviewQueueAttentionRows = reviewQueueSummary.rows.filter((row) =>
         ['da-rivedere', 'bloccato', 'serve-testo'].includes(row.state),
@@ -502,15 +420,13 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const openLoopCount = openLoopProjection.groups.reduce((total, group) => total + group.loops.length, 0)
         + openLoopProjection.standaloneLoops.length;
-    /* WUL-560 L7B / D-WebRail-01: ordine raggruppato esplicito; ogni
-       oggetto conserva href, label e meta del caller senza binding inferiti. */
     const scaleCount = entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined;
     const sissCount = sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined;
     const eventCount = entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined;
     const diaryCount = entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined;
     const workspaceNavItems: Kree8WorkspaceNavItem[] = [
         { href: '#quadro', label: 'Quadro' },
-        { href: '#attenzione', label: 'Attenzione', meta: formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount + Number(hasInsightProposal), 'elemento', 'elementi') },
+        { href: '#attenzione', label: 'Attenzione', meta: formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount, 'elemento', 'elementi') },
         { href: '#identita', label: 'Anagrafica' },
         { href: '#clinica', label: 'Clinica', meta: formatCountLabel(diagnosisItems.length, 'diagnosi', 'diagnosi') },
         { href: '#amministrazione', label: 'Amministrazione', meta: formatCountLabel(exemptionCodes.length, 'esenzione', 'esenzioni') },
@@ -708,7 +624,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                 identifierLabel: patientIdentifierLabel(patient.taxCode, patient.identifierType),
                 identifierAbsent: !patient.taxCode,
             }}
-            recordVisit={{ id, reference: visitReference?.latest ?? undefined, today: comparisonReadAt, proposals: Number(hasInsightProposal) }}
+            recordVisit={{ id, reference: visitReference?.latest ?? undefined, today: comparisonReadAt }}
             prescriptionAction={!writing ? <><PatientSheetMenu label="Prescrivi" trigger={props => <button {...tooltipProps('Apre i servizi SISS e i moduli di prescrizione')} {...props} className="mf-button-secondary"><ClipboardPenLine size={15} aria-hidden />Prescrivi</button>}>
                 {territorialPacks.lombardy && <>
                     <div className="type-meta px-3 py-1">Apri sul SISS · CF copiato</div>
@@ -751,14 +667,14 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                     sources={loadingSource ? undefined : sourceSelection} entries={entriesError ? undefined : entries}
                     chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
-                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || hasInsightProposal} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
+                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
                         <div className={disclosure.attentionHeading}>
 
                             <span className={`${surface.islandIcon} ${disclosure.folderOnly}`} aria-hidden="true"><Activity size={16} /></span>
                             <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{'Da rivedere'}</h2>
                             <span className={disclosure.folderOnly}>
-                                {formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount + Number(hasInsightProposal), 'elemento', 'elementi')}
+                                {formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount, 'elemento', 'elementi')}
                             </span>
                         </div>
                     </div>
@@ -804,14 +720,13 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                                     </button>
                                 );
                             })}
-                            {!hasInsightProposal && reviewQueueSummary.attentionCount === 0
+                            {reviewQueueSummary.attentionCount === 0
                                 && openLoopProjection.groups.length === 0
                                 && openLoopProjection.standaloneLoops.length === 0 ? (
                                 <p className={workspaceStyles.mutedText}>Nessuna decisione o attesa aperta al momento.</p>
                             ) : null}
                         </div>
                     </div>
-                    <PatientClinicalSupport patient={patient} enabled={isAiPatientInsightEnabledValue(patientInsightKillSwitch?.value)} stale={insightStale} onProposalChange={onInsightProposalChange} />
                 </section>
 
                 </FolderTray>
@@ -819,8 +734,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                 <PluginLocalUiNavigation key={id} patientId={id} patientVersion={patient.version} patientLabel={patientDisplayName(patient, 'given-first')} />
                 <FolderTray kind="diario">
                 <PatientSynopticSheet
-                    clinicalSupport={<><div ref={setCoverageSlot} /><PatientProposalsSummary hasInsightProposal={hasInsightProposal} patientId={patient.id} preview={currentInsightPreview}
-                            hasSmartImportProposal={smartImportProposalCapture !== null && smartImportProposalCapture === smartImportFabricCaptureInput} /></>}
+                    clinicalSupport={<div ref={setCoverageSlot} />}
                     therapyChanges={therapyChangesSinceVisit(id, therapiesError ? undefined : therapies, visitReference, comparisonReadAt)}
                     notesContent={<PatientProfileNotes patientId={id} patientVersion={patient.version} />}
                     problems={{ data: diagnosisItems, loading: patientLoading, error: patientError }}
@@ -844,8 +758,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                         loading={entries === undefined || therapies === undefined || observations === undefined || attachments === undefined}
                         showFullDiary={writing ? showFullDiary : undefined}
                         openDiary={entryId => sourceSelection.select({ kind: 'entry', id: entryId })}
-                        openSource={openSummarySource}
-                        proposalDate={patient.aiSummary?.trim() ? patient.aiSummaryGeneratedAt : undefined} />}
+                        openSource={openSummarySource} />}
                     measures={{ data: observations, loading: observationsLoading, error: observationsError }}
                     checkups={{ data: checkups, loading: checkupsLoading, error: checkupsError }}
                     summary={patientSummary}
@@ -925,14 +838,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                         : attachments === undefined ? 'Caricamento documenti…'
                         : attachments.length > 0 ? undefined : 'Nessun documento ancora caricato.'}
                     surfaceClassName={workspaceStyles.clinicalSection}
-                    defaultOpen={!documentSynthesisKillSwitchLoading
-                        && !patientInsightKillSwitchLoading
-                        && (!documentSynthesisKillSwitch || isAiDocumentSynthesisEnabledValue(documentSynthesisKillSwitch.value))
-                        && (Boolean(patient.aiSummary?.trim())
-                            || smartImportSourceCount > 0
-                            || reviewQueueSummary.rows.some((row) => row.id === 'insight' && row.state === 'bloccato'))}
                 >
-                    {/* WUL-678: upload, source list, then review; no duplicated evidence tiles. */}
                     <MountOnSectionOpen anchors={DOCUMENT_SECTION_ANCHORS}>
                         <DocumentUpload patientId={id}>
                             {documentInsights.length > 0 ? (
@@ -940,20 +846,17 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                                     <DocumentInsightsPanel patient={patient} />
                                 </Disclosure>
                             ) : null}
+                            <PatientHistoricalSummary
+                                summary={patient.aiSummary}
+                                generatedAt={patient.aiSummaryGeneratedAt}
+                                patientUpdatedAt={patient.updatedAt}
+                                entryDates={activeEntries.map((entry) => entry.date)}
+                                therapyDates={(activeTherapies ?? []).map((therapy) => therapy.updatedAt ?? therapy.startDate ?? therapy.createdAt)}
+                                latestObservation={latestObservation}
+                                className={disclosure.disclosure}
+                            />
                         </DocumentUpload>
                     </MountOnSectionOpen>
-                    {smartImportSourceCount > 0 && smartImportFabricCaptureInput ? <Disclosure id="smart-import" className={disclosure.clinicalSupport}
-                        title={smartImportProposalCapture === smartImportFabricCaptureInput ? 'Smart Import · 1 proposta' : 'Smart Import'}>
-                        <PatientSmartImportFabricPreviewCard patientId={patient.id}
-                            captureInput={smartImportFabricCaptureInput}
-                            enabled={isAiSmartImportEnabledValue(smartImportKillSwitch?.value)}
-                            onProposalChange={setSmartImportProposalCapture} />
-                    </Disclosure> : <section id="smart-import" className={`hidden target:block ${disclosure.clinicalSupport}`}>
-                        <h3>Smart Import</h3>
-                        <p>{entriesError || attachmentsError || therapiesError ? 'Fonti non disponibili.'
-                            : !smartImportFabricCaptureInput ? 'Caricamento fonti…'
-                            : 'Aggiungi fonti cliniche alla cartella per preparare una proposta.'}</p>
-                    </section>}
                 </CollapsibleSection>
 
                     <CollapsibleSection

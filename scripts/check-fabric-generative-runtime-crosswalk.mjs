@@ -17,8 +17,14 @@ const EXPECTED_IDS = Object.freeze([
   'dossier_step_entries',
   'patient_summary_synthesis',
 ]);
-const UNWIRED_IDS = Object.freeze(['dossier_step_entries', 'patient_summary_synthesis']);
-const CLAIM_CEILING = 'local source runtime crosswalk for three review-only proposals and two review-only proposals without request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
+const UNWIRED_IDS = Object.freeze([
+  'patient_insight',
+  'smart_import',
+  'document_synthesis',
+  'dossier_step_entries',
+  'patient_summary_synthesis',
+]);
+const CLAIM_CEILING = 'local source runtime crosswalk for five review-only proposals without web request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
 const HISTORICAL_SHA256 = '74e876832199b39e29e17f33df4a101a0f5cfc9d4f023036870ba6f2952ef7fc';
 const TOP_LEVEL_KEYS = Object.freeze([
   'schema',
@@ -197,8 +203,15 @@ function validateUnwiredCapability(row, catalogBlock, sources) {
     fail(`${row.id}: descriptor entryPoint o disposition in drift nel catalogo live`);
   }
   if (row.requestPath !== null || row.uiEvidence !== null) fail(`${row.id}: una capability senza percorso di richiesta non dichiara route o interfaccia`);
-  const routeDirectory = `app/api/ai/${row.id.replaceAll('_', '-')}/route.ts`;
-  if (sources.exists(routeDirectory)) fail(`${row.id}: route runtime non prevista ${routeDirectory}`);
+  const routeSlug = row.id.replaceAll('_', '-');
+  for (const forbiddenRoute of [
+    `app/api/ai/${routeSlug}/route.ts`,
+    `app/api/ai/${routeSlug}/preview/route.ts`,
+    `app/api/ai/${routeSlug}/ingest/route.ts`,
+    `app/api/ai/${routeSlug}/capture/route.ts`,
+  ]) {
+    if (sources.exists(forbiddenRoute)) fail(`${row.id}: route runtime non prevista ${forbiddenRoute}`);
+  }
   const production = ensureFile(sources, productionRoot, `${row.id}: production root`);
   requireLiteralList(production, row.productionRootLiterals, `${row.id}: production root`, 2);
   exactKeys(row.wireEvidence, ['path', 'requiredLiterals'], `${row.id}: wire evidence`);
