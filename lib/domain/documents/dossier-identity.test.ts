@@ -71,6 +71,7 @@ test('le sei lettere del codice dettato con i numeri a parole, compitate o spezz
         'REA LEO diciassette A zero uno.', 'REA LEO ottanta A diciotto.', 'REA LEO ottanta A diciannove.']) {
         assert.deepEqual(names(text, leo), [], text);
     }
+    for (const month of ['bi', 'ci', 'di', 'pi', 'ti', 'elle', 'emme', 'erre', 'esse']) assert.deepEqual(names(`Rea Leo ottanta ${month} zero uno.`, leo), [], month);
     assert.deepEqual(names('Paziente Leo, codice REA LEO ottanta A zero uno.', leo), []);
     for (const text of ['Mario Rssmra ottanta A zero uno.', 'Mario Rss-Mra ottanta A zero uno.', 'MARIO R-S-S-M-R-A ottanta A zero uno.', 'Rossi M-R-A ottanta.']) assert.deepEqual(names(text), [], text);
     for (const text of ['MARIO NRE MRA ottanta A zero uno.', 'Codice NRE MRA.']) assert.deepEqual(names(text, mra), [], text);
