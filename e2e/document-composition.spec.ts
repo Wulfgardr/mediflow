@@ -41,32 +41,27 @@ async function documents(page: Page) {
     return { docs, names, original: page.getByRole('complementary', { name: 'Originale del documento' }) };
 }
 
-test('Documenti: apertura e scelta della sintesi conservano la stessa fonte, senza generazione implicita', async ({ page }, info) => {
+test('Documenti: apertura e chiusura dell’originale senza richieste AI', async ({ page }, info) => {
     const { docs, names, original } = await documents(page);
     const generations: string[] = [];
     page.on('request', request => {
         if (request.method() === 'POST' && /\/api\/ai\/document-synthesis\//u.test(request.url())) generations.push(request.url());
     });
-    const source = docs.getByRole('combobox', { name: /^Documento da sintetizzare/u });
-    await openDocumentActions(page, names[0]);
-    await docs.getByRole('menuitem', { name: `Prepara sintesi di ${names[0]}`, exact: true }).click();
-    await expect(source.locator('option:checked')).toHaveText(names[0]);
+    await docs.getByRole('button', { name: `Visualizza ${names[0]}`, exact: true }).click();
     await expect(original.getByTestId('document-preview-text')).toContainText('Originale sintetico A.');
     await docs.getByRole('button', { name: `Visualizza ${names[1]}`, exact: true }).click();
     if (process.env.W12_CAPTURE_DIR) await page.screenshot({ path: `${process.env.W12_CAPTURE_DIR}/${info.project.name || 'chromium'}-source.png`, fullPage: true });
-    await expect(source.locator('option:checked')).toHaveText(names[1]);
     await expect(original.getByTestId('document-preview-text')).toContainText('Originale sintetico B.');
-    await source.selectOption('');
+    await original.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.getByTestId('document-viewer')).toHaveCount(0);
-    await expect(docs.getByText('Scegli un documento per preparare una nuova sintesi.', { exact: true })).toBeVisible();
+    await expect(original.getByText('Apri un documento dall’elenco per consultare l’originale.', { exact: true })).toBeVisible();
     expect(generations).toEqual([]);
 });
 
-test('Documenti: storico separato dalla nuova proposta e sorgente archiviata distinta dall’originale', async ({ page }) => {
+test('Documenti: storico separato e sorgente archiviata distinta dall’originale', async ({ page }) => {
     const { docs } = await documents(page);
     const archive = docs.locator('[data-document-area="archive"]');
     await expect(archive).toBeVisible();
-    await expect(docs.locator('[data-document-area="summary"] [data-testid="document-insights-archive"]')).toHaveCount(0);
     await archive.getByRole('button', { name: 'Sintesi archiviate · 1', exact: true }).click();
     await archive.getByRole('button').filter({ hasText: 'Fonte storica senza allegato.txt' }).click();
     await expect(archive.getByText('Sintesi storica sintetica. Nessun dato reale.', { exact: true })).toBeVisible();
@@ -76,9 +71,9 @@ test('Documenti: storico separato dalla nuova proposta e sorgente archiviata dis
 });
 
 test('Documenti: errore elenco, fonte scomparsa e rilettura non diventano un falso vuoto', async ({ page }) => {
-    const { docs, names } = await documents(page);
-    await openDocumentActions(page, names[0]);
-    await docs.getByRole('menuitem', { name: `Prepara sintesi di ${names[0]}`, exact: true }).click();
+    const { docs, names, original } = await documents(page);
+    await docs.getByRole('button', { name: `Visualizza ${names[0]}`, exact: true }).click();
+    await expect(original.getByTestId('document-preview-text')).toContainText('Originale sintetico A.');
     let mode: 'error' | 'empty' | 'current' = 'error';
     await page.route('**/api/attachments?**', async route => {
         if (route.request().method() !== 'GET' || mode === 'current') return route.continue();
@@ -93,20 +88,17 @@ test('Documenti: errore elenco, fonte scomparsa e rilettura non diventano un fal
     await expect(page.getByTestId('document-viewer')).toHaveCount(0);
     mode = 'empty';
     await docs.getByRole('button', { name: 'Riprova elenco', exact: true }).click();
-    await expect(docs.getByText('La fonte selezionata non è più disponibile nell’elenco. Rileggi l’elenco o scegli un altro documento.', { exact: true })).toBeVisible();
-    await expect(docs.getByRole('combobox', { name: /^Documento da sintetizzare/u })).toHaveValue('');
+    await expect(original.getByText('Questo documento non è più nell’elenco.', { exact: true })).toBeVisible();
     await expect(page.getByTestId('document-viewer')).toHaveCount(0);
     mode = 'current';
-    await docs.getByRole('button', { name: 'Rileggi elenco', exact: true }).click();
-    await expect(docs.getByRole('combobox', { name: /^Documento da sintetizzare/u }).locator('option:checked')).toHaveText(names[0]);
+    await original.getByRole('button', { name: 'Rileggi elenco', exact: true }).click();
     await expect(page.getByTestId('document-preview-text')).toContainText('Originale sintetico A.');
 });
 
 test('Documenti: nomi e azioni leggibili a 320 punti e testo ingrandito', async ({ page }) => {
-    const { docs, names } = await documents(page);
+    const { docs, names, original } = await documents(page);
     await page.setViewportSize({ width: 320, height: 800 });
-    await openDocumentActions(page, names[1]);
-    await docs.getByRole('menuitem', { name: `Prepara sintesi di ${names[1]}`, exact: true }).click();
+    await docs.getByRole('button', { name: `Visualizza ${names[1]}`, exact: true }).click();
     await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }, { label: 'Documenti', selector: '[data-testid="patient-documents"]' }]);
     const row = docs.locator('[data-document-id]').filter({ has: page.getByRole('heading', { name: names[1], exact: true }) });
     const cells = row.locator('tr').first().locator('td');
@@ -115,17 +107,16 @@ test('Documenti: nomi e azioni leggibili a 320 punti e testo ingrandito', async 
     expect(actionsBox!.y).toBeGreaterThanOrEqual(nameBox!.y + nameBox!.height - 1);
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
     await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }, { label: 'Documenti', selector: '[data-testid="patient-documents"]' }]);
-    await expect(docs.getByRole('combobox', { name: /^Documento da sintetizzare/u })).toBeVisible();
+    await expect(original.getByTestId('document-preview-text')).toBeVisible();
 });
 
 test('Documenti: composizione nei due temi, fonti assenti e viewport compatti', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
-    const { docs, names } = await documents(page);
+    const { docs, names, original } = await documents(page);
     await expect(page).toHaveURL(/\/patients\/[^/]+\/modules#documenti$/u);
     await expect(page).toHaveTitle(/MediFlow/u);
-    await openDocumentActions(page, names[0]);
-    await docs.getByRole('menuitem', { name: `Prepara sintesi di ${names[0]}`, exact: true }).click();
+    await docs.getByRole('button', { name: `Visualizza ${names[0]}`, exact: true }).click();
     for (const theme of ['giorno', 'grafite']) {
         for (const width of [1440, 768, 390, 320]) {
             await page.setViewportSize({ width, height: 960 });
@@ -139,7 +130,7 @@ test('Documenti: composizione nei due temi, fonti assenti e viewport compatti', 
             if (process.env.W12_CAPTURE_DIR) {
                 await docs.locator('[data-document-area="list"]').scrollIntoViewIfNeeded();
                 await page.screenshot({ path: `${process.env.W12_CAPTURE_DIR}/${theme}-${width}-list.png` });
-                await docs.locator('[data-document-area="summary"]').scrollIntoViewIfNeeded();
+                await original.scrollIntoViewIfNeeded();
                 await page.screenshot({ path: `${process.env.W12_CAPTURE_DIR}/${theme}-${width}-source.png` });
             }
         }
@@ -149,8 +140,7 @@ test('Documenti: composizione nei due temi, fonti assenti e viewport compatti', 
     await page.getByRole('dialog').getByRole('button', { name: 'Elimina', exact: true }).click();
     await expect(docs.getByRole('heading', { name: names[0], exact: true })).toHaveCount(0);
     await expect(page.getByTestId('document-viewer')).toHaveCount(0);
-    await expect(page.getByTestId('document-synthesis-fabric-result')).toHaveCount(0);
-    await expect(docs.getByRole('combobox', { name: /^Documento da sintetizzare/u })).toHaveValue('');
+    await expect(original.getByText('Apri un documento dall’elenco per consultare l’originale.', { exact: true })).toBeVisible();
     await expect(page.getByText('Runtime Error', { exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
 });
@@ -166,12 +156,12 @@ test('Documenti: Altro mantiene ordine, tastiera e focus dopo la conferma annull
     await page.keyboard.press('ArrowDown');
     const menu = page.getByRole('menu', { name: `Azioni documento ${names[0]}`, exact: true });
     const items = menu.getByRole('menuitem');
-    await expect(items).toHaveText(['Estrai testo', 'Prepara sintesi', 'Elimina']);
+    await expect(items).toHaveText(['Estrai testo', 'Elimina']);
     await expect(items.first()).toHaveAccessibleName(`Estrai testo localmente da ${names[0]}`);
     await expect(items.first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(items.nth(1)).toHaveAccessibleName(`Prepara sintesi di ${names[0]}`);
-    await expect(items.nth(1)).toBeFocused();
+    await expect(items.last()).toHaveAccessibleName(`Elimina ${names[0]}`);
+    await expect(items.last()).toBeFocused();
     await page.keyboard.press('End');
     await expect(items.last()).toHaveAccessibleName(`Elimina ${names[0]}`);
     await expect(items.last()).toBeFocused();
@@ -262,10 +252,11 @@ test('Documenti: un duplicato richiede una scelta e le copie restano distinguibi
     await dialog.getByRole('button', { name: 'Carica altre copie' }).click();
     await expect(rows).toHaveCount(3);
     await expect(docs.getByText(/Possibile duplicato: stesso nome e dimensione/u)).toHaveCount(2);
-    const choices = await docs.getByRole('combobox', { name: /^Documento da sintetizzare/u }).locator('option').allTextContents();
-    const copies = choices.filter(label => label.includes(names[0]));
-    expect(copies).toHaveLength(2);
-    expect(new Set(copies).size).toBe(2);
+    const duplicateRows = rows.filter({ has: page.getByRole('heading', { name: names[0], exact: true }) });
+    await expect(duplicateRows).toHaveCount(2);
+    const identities = await duplicateRows.locator('[id^="document-identity-"]').allTextContents();
+    expect(identities).toHaveLength(2);
+    expect(new Set(identities).size).toBe(2);
 });
 
 test('Documenti: maschere PDF grandi rifiutano tutta l’anteprima', async ({ page }) => {
