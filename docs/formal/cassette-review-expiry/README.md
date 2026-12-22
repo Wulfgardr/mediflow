@@ -21,3 +21,5 @@ La cassetta chiusa e ammessa è il punto di partenza di [agent-item-decision](..
 ## Provenienza clinica
 
 La nuova operazione richiede un permesso al deposito. La decisione su un’allergia passa da Review come ogni altra proposta chiusa. La validità della fonte clinica è distinta dalla prova di autorizzazione evidence del modello.
+
+Il confronto della dose scritta nel nome del farmaco aggiunge un 409 prima del commit, già previsto dal modello. Scadenza, revoca e sessione medica non cambiano.
