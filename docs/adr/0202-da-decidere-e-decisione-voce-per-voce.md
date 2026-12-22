@@ -151,13 +151,17 @@ corrispondente. Le prove sul codice stanno in
 - Il browser cerca nella trascrizione e nei PDF già aperti i nomi compatibili
   con le prime sei lettere del codice fiscale scritto nel campo
   (`findTaxCodeNames` in `lib/domain/documents/dossier-identity.ts`). Il codice
-  conferma un nome letto, non lo produce. I PDF generati dal deposito a partire
-  dalla nota e dalla trascrizione non contano come fonte.
+  conferma un nome letto, non lo produce: il codice scritto nel testo, anche a
+  gruppi o con le cifre a parole, è escluso dalla ricerca. I PDF generati dal
+  deposito a partire dalla nota e dalla trascrizione non contano come fonte.
 - Nessun nome letto riempie i campi da solo: ognuno è un pulsante con la sua
   frase, e la frase che nomina un familiare o un accompagnatore lo segnala. Il
   nome scritto nel deposito resta nei campi.
 - La ricerca si rifà quando cambia il codice. Se non trova nomi, la schermata
   lo dice.
+- Codice, nome e dichiarazioni sugli omonimi stanno in `lib/agent-incoming.ts`,
+  legati a visita e revisione. Il medico può aprire una scheda simile e tornare
+  senza riscriverli; alla chiusura della sessione si perdono.
 - Un nome simile (`isPatientNamesake` in `lib/patient-identity.ts`) o la stessa
   sigla ferma la creazione finché il medico non dichiara che è un’altra persona.
   Il server ripete il confronto nella transazione che crea la scheda e risponde
@@ -165,9 +169,14 @@ corrispondente. Le prove sul codice stanno in
 - Browser e server guardano le stesse schede: quelle assegnate all’ambulatorio
   in `patients_to_ambulatories`, archiviate comprese, eliminate escluse. Un nome
   simile in un altro ambulatorio non viene chiesto né mostrato.
+- La visita si abbina con il codice del deposito, non con quello corretto nel
+  campo. La schermata invita a completare una scheda esistente solo quando
+  l’abbinamento poi avviene: codice del deposito valido e scheda senza codice.
 
 ## Limiti
 
+- Una visita depositata con un codice sbagliato non si collega alla scheda che
+  ha quello giusto. La schermata lo dice; l’abbinamento manca ancora.
 - I nomi dettati senza maiuscole, con particelle minuscole («de Xset») o con
   un’iniziale puntata non si trovano: il medico li scrive.
 
