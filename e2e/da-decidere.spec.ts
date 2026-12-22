@@ -405,12 +405,14 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     test.setTimeout(240000);
     const { visit, deposit } = await openVisitDecisionFixture(page, isolatedRuntime, info);
     const code = 'CF_TEST_00000011', otherCode = 'CF_TEST_00000040';
-    const addChart = (firstName: string) => page.evaluate(async name => {
+    const addChart = (firstName: string, lastName: string, birthYear: number) => page.evaluate(async chart => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: name, lastName: 'Zcase', identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', birthYear: 1950, address: '', phone: '', diagnoses: [] }) });
+            body: JSON.stringify({ ...chart, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', address: '', phone: '', diagnoses: [] }) });
         if (!response.ok) throw new Error('SYNTHETIC_PATIENT_SETUP_FAILED');
-    }, firstName);
-    await addChart('Xdemo Xunit');
+        return (await response.json() as { id: string }).id;
+    }, { firstName, lastName, birthYear });
+    await addChart('Xdemo Xunit', 'Zcase', 1950);
+    const unlinked = await addChart('Xunit', 'Zsample', 1978);
     const named = await deposit({ fiscalCode: code }, [['transcription', { text: `È qui la figlia, la signora Xdema Zcase. Visito il signor Xdemo Zcase, stabile. Codice fiscale ${code}.` }]]);
     const unnamed = await deposit({ fiscalCode: otherCode }, [['transcription', { text: 'Controllo sintetico, stabile.' }]]);
     await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
@@ -438,13 +440,15 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     await expect(section.getByText('Dal codice: uomo, nato il 10/12/85', { exact: true })).toBeVisible();
     await expect(daughter).toHaveAccessibleDescription(/figlia, la signora Xdema Zcase[\s\S]*familiare o un accompagnatore/u);
     await expect(patientName).toHaveAttribute('aria-pressed', 'false');
-    await expect(section.getByText('Nome e codice sono della stessa persona: verifica che sia il paziente.', { exact: true })).toBeVisible();
+    const samePerson = section.getByText('Nome e codice sono della stessa persona: verifica che sia il paziente.', { exact: true });
+    await expect(samePerson).toHaveCount(0);
     await expect(visit(unnamed).getByRole('status').filter({ hasText: 'Nel dettato e nei documenti non c’è un nome che corrisponde al codice.' })).toBeVisible();
     await layouts('nomi-letti');
 
     await field('Codice fiscale').fill(otherCode);
     await expect(patientName).toHaveCount(0);
     await expect(section.getByText('Il codice non è scritto nel dettato né nei documenti.', { exact: true })).toBeVisible();
+    await expect(similar.getByRole('listitem').filter({ hasText: 'Zsample Xunit' })).toContainText('Se è la stessa persona, la visita non si collega: è stata depositata con un altro codice fiscale.');
     await field('Codice fiscale').fill(code);
     await patientName.focus();
     await page.keyboard.press('Enter');
@@ -452,11 +456,13 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     await expect(patientName).toHaveAttribute('aria-pressed', 'true');
     await expect(field('Nome')).toHaveValue('Xdemo');
     await expect(field('Cognome')).toHaveValue('Zcase');
+    await expect(samePerson).toBeVisible();
     await expect(create).toBeDisabled();
     await expect(section.getByText('Controlla le schede con un nome simile.', { exact: true })).toBeVisible();
     const distinct = similar.getByRole('checkbox', { name: 'È un’altra persona', exact: true });
     await expect(distinct).toHaveCount(1);
     await expect(distinct).not.toBeChecked();
+    await expect(distinct).toHaveAccessibleDescription(/Zcase Xdemo Xunit.*anno stimato 1950 · senza codice fiscale/u);
     await layouts('omonimo');
     await distinct.focus();
     await page.keyboard.press('Space');
@@ -464,6 +470,15 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
     await field('Cognome').fill('Zcase ');
     await expect(distinct).not.toBeChecked();
     await distinct.check();
+    await field('Codice fiscale').fill(code.toLowerCase());
+    await distinct.check();
+    await similar.getByRole('link', { name: 'Apri scheda', exact: true }).click();
+    await expect(page).toHaveURL(/\/patients\/[^/]+\/modules/u);
+    await page.goBack();
+    await expect(field('Codice fiscale')).toHaveValue(code.toLowerCase());
+    await expect(field('Nome')).toHaveValue('Xdemo');
+    await expect(field('Cognome')).toHaveValue('Zcase ');
+    await expect(distinct).toBeChecked();
 
     const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
     try {
@@ -471,7 +486,7 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
         let before: unknown[] | undefined;
         await page.route('**/api/agent-mandates/incoming', async route => {
             if (route.request().method() === 'POST' && !before) {
-                await addChart('Xdemo');
+                await addChart('Xdemo', 'Zcase', 1985);
                 before = written();
             }
             await route.continue();
@@ -482,6 +497,7 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
         await expect(section.getByText('C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', { exact: true })).toBeVisible();
         expect(written()).toEqual(before);
         await expect(distinct).toHaveCount(2);
+        for (const year of [1950, 1985]) await expect(similar.getByRole('listitem').filter({ hasText: `anno stimato ${year}` })).toHaveCount(1);
         await expect(create).toBeDisabled();
         await layouts('omonimo-dopo-conferma');
         await similar.getByRole('checkbox', { checked: false }).check();
@@ -490,7 +506,18 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
         expect(database.prepare('SELECT first_name AS firstName, last_name AS lastName, tax_code AS taxCode FROM patients WHERE id = ?').get(named))
             .toEqual({ firstName: 'Xdemo', lastName: 'Zcase', taxCode: code });
         expect(database.prepare('SELECT count(*) FROM entries WHERE patient_id = ?').pluck().get(named)).toBe(1);
-        await expect(visit(unnamed)).toBeVisible();
+        await expect(visit(unnamed).getByRole('listitem').filter({ hasText: 'Zsample Xunit' }))
+            .toContainText('Se è la stessa persona, scrivi il codice fiscale nella sua scheda: la visita si collega da sola.');
+        await page.goto(isolatedRuntime.url + '/patients/' + unlinked + '/edit');
+        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+        await page.getByLabel('Identificativo', { exact: true }).selectOption('cf');
+        await page.getByLabel('Codice fiscale', { exact: true }).fill(otherCode);
+        await page.getByRole('button', { name: 'Aggiorna scheda', exact: true }).click();
+        await expect.poll(() => database.prepare('SELECT tax_code FROM patients WHERE id = ?').pluck().get(unlinked)).toBe(otherCode);
+        await openDaDecidere(page, isolatedRuntime.url);
+        await expect(visit(unnamed).getByRole('heading', { name: 'Zsample Xunit', exact: true })).toBeVisible({ timeout: 30000 });
+        await expect(visit(unnamed).getByRole('heading', { name: 'Nuova scheda', exact: true })).toHaveCount(0);
     } finally { database.close(); }
 });
 
