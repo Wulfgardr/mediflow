@@ -201,7 +201,7 @@ test('paired allergies: sealed update, omitted preservation, conflict and reject
     assert.equal((await updateNetworkScopedPatient(makeContext(), { version: 4, phone: null, notes: null })).status, 200);
     row = dbServer.select().from(patients).all()[0];
     assert.equal(row.allergies, allergies);
-    assert.equal(row.diagnoses, diagnoses);
+    assert.equal(row?.diagnoses, diagnoses);
     assert.equal((await updateNetworkScopedPatient(makeContext(), { version: 5, allergies: null })).status, 200);
     assert.equal(dbServer.select().from(patients).all()[0].allergies, null);
 });
