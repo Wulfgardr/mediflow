@@ -208,7 +208,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                     validatedVisits.set(summary.id, { tag: response.headers.get('ETag'), row });
                     cassette = JSON.stringify({ ...row, anchorCiphertext: undefined, itemsCiphertext: undefined });
                     const known = snapshot.visits.find(value => value.visit.cassette.id === row.id && inspected.get(value) === cassette + chart(value));
-                    if (known) { visits.push(known); continue; }
+                    if (known && !known.blockers.length) { visits.push(known); continue; }
                     review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId);
                 } catch (error) {
                     if (signal.aborted) throw error;
@@ -335,7 +335,7 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
                 appliedCount++;
                 const drafts = { ...snapshot.drafts };
                 delete drafts[id];
-                if (!receipt.partial) publish({ ...snapshot, visits: snapshot.visits.filter(value => value !== review), drafts });
+                publish({ ...snapshot, visits: receipt.partial ? snapshot.visits : snapshot.visits.filter(value => value !== review), drafts });
             } catch (error) {
                 if (signal.aborted) return;
                 const message = error instanceof Error ? error.message : notApplied;

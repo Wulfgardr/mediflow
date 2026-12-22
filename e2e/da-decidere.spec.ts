@@ -650,8 +650,7 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
         expect(applied()).toBe(0);
         await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
         await expect.poll(applied).toBe(3);
-        await page.reload();
-        if (await page.getByLabel('Passphrase', { exact: true }).isVisible()) await openDaDecidere(page, isolatedRuntime.url);
+        await openDaDecidere(page, isolatedRuntime.url);
         await visit.getByRole('radio', { name: /BA00 · Essential hypertension/u }).check();
         await visit.getByRole('button', { name: 'Conferma diagnosi' }).click();
         await expect.poll(applied).toBe(4);

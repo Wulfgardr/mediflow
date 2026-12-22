@@ -625,13 +625,15 @@ test('a therapy without a stated status keeps the native confirmation out; «App
             const shown = shownVisit(f.visitId)!;
             assert.equal(agentVisitAwaitsReview(shown), false);
             await applyReviewedAgentVisits([f.visitId]);
-            assert.equal(posts.length, 0);
+            assert.equal(posts.length, 1);
+            assert.deepEqual(posts[0].deferredItemIds, [therapyId]);
             await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+            assert.deepEqual(pending(shownVisit(f.visitId)!), [therapyId]);
             await applyReviewedAgentVisits([f.visitId], { [therapyId]: { status: 'active' } });
             assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
             assert.deepEqual(database.prepare('SELECT patient_id AS patientId, status FROM therapies WHERE id=?').all(therapyId), [{ patientId: fixture.patientId, status: 'active' }]);
             assert.equal(database.prepare("SELECT count(*) FROM audit_events WHERE event_type='therapy.created' AND subject_ref=?").pluck().get(therapyId), 1);
-            assert.equal(visitApplied(f.visitId).length, 1);
+            assert.equal(visitApplied(f.visitId).length, 2);
             await applyReviewedAgentVisits([f.visitId], { [therapyId]: { status: 'active' } });
             assert.equal(database.prepare('SELECT count(*) FROM therapies WHERE id=?').pluck().get(therapyId), 1);
         });

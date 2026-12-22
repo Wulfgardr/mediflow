@@ -78,7 +78,9 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
             <label className={FORM_LABEL_CLASS} htmlFor={`diagnosis-${fieldId}-code`}>Codice <span className="type-meta">{code ? system : ''}</span></label>
             <input
                 id={`diagnosis-${fieldId}-code`}
-                {...register(`diagnoses.${index}.code`)}
+                {...register(`diagnoses.${index}.code`, {
+                    onChange: event => setValue(`diagnoses.${index}.system`, event.target.value.trim() ? system : '', { shouldDirty: true }),
+                })}
                 readOnly={!!canonicalUri}
                 placeholder="Es. 8A80.0"
                 className="mf-input lume-code"
