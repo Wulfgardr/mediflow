@@ -19,7 +19,6 @@ import { randomSyntheticTaxCode } from '../lib/patient-identity.test-support.ts'
 
 const success = { content: [{ type: 'text', text: 'continue_in_mediflow' }], structuredContent: { status: 'continue_in_mediflow' } };
 const denial = { isError: true, content: [{ type: 'text', text: 'MediFlow navigation unavailable. Complete startup or pairing in MediFlow, then retry. This request is no longer pending.' }] };
-const unknownIntent = { isError: true, content: [{ type: 'text', text: 'MediFlow destination not available. Valid destinations: search, identity, history, prescribing, new_patient_from_documents.' }] };
 
 function mcp(child) {
     let id = 0;
@@ -269,7 +268,7 @@ test('real packaged local-ui requests reveal the three Web functions after confi
     assert.deepEqual(await client.navigate({ intent: 'identity', source: 'SYNTHETIC_EXTRA' }), denial);
     await expect(confirmation).toHaveCount(0);
     for (const retired of ['patient_insight', 'document_synthesis', 'smart_import']) {
-        assert.deepEqual(await client.navigate({ intent: retired }), unknownIntent);
+        assert.deepEqual(await client.navigate({ intent: retired }), denial);
     }
 
     await openFolder(withSources);
