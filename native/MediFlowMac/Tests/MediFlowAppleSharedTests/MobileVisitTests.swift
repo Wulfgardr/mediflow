@@ -423,6 +423,26 @@ extension MobileVisitTests {
         XCTAssertNil(mobile.onlineReview)
     }
 
+    func testDossierDistinguishesMissingAndUnreadableDiagnosesWithoutRepeatingNameOrLimits() async throws {
+        let codes = try XCTUnwrap(CryptoService.encryptField(#"[{"code":"X","description":"Prova"}]"#, masterKey: key))
+        for (value, expected) in [(nil, "Nessuna diagnosi registrata"), ("ENC:invalid:data", "Diagnosi non leggibili"),
+                                  ("{}", "Diagnosi non leggibili"), (codes, "X - Prova")] {
+            let adapter = wireAdapter(VisitWireFixture(diagnoses: value))
+            let copy = try await adapter.acquire(patientID: "synthetic-patient", forImport: false)
+            let profile = try XCTUnwrap(copy.sections.first { $0.id == "profile" }?.rows.first?.text)
+            XCTAssertTrue(profile.contains(expected), profile)
+            XCTAssertFalse(profile.contains(copy.patientName))
+            XCTAssertFalse(copy.omissions.contains("Funzioni intelligenti"))
+            XCTAssertFalse(copy.sections.contains { $0.limitation?.contains("100") == true })
+        }
+    }
+
+    func testEveningPreparationCoversNextAfternoonButNotFollowingEvening() {
+        let copy = dossier()
+        XCTAssertTrue(copy.isReadable(at: instant.addingTimeInterval(21 * 3600), lastOpenedAt: instant))
+        XCTAssertFalse(copy.isReadable(at: instant.addingTimeInterval(25 * 3600), lastOpenedAt: instant))
+    }
+
     func testCanonicalAdapterAcquiresRealProfileTherapyAndDiaryWithVersionsAndNoWrites() async throws {
         let wire = VisitWireFixture()
         let adapter = wireAdapter(wire)
@@ -473,7 +493,12 @@ private final class VisitWireFixture: @unchecked Sendable {
     private var profileReads = 0
     let mode: String
     let allergies: String?
-    init(mode: String = "normal", allergies: String? = nil) { self.mode = mode; self.allergies = allergies }
+    let diagnoses: String?
+    init(mode: String = "normal", allergies: String? = nil, diagnoses: String? = nil) {
+        self.mode = mode
+        self.allergies = allergies
+        self.diagnoses = diagnoses
+    }
     var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
     var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
 
@@ -509,7 +534,7 @@ private final class VisitWireFixture: @unchecked Sendable {
                        "status": "active", "startDate": "2026-10-25T09:00:00.000Z", "version": 7]] as [[String: Any]]
         } else if path.hasSuffix("/synthetic-patient") {
             object = ["id": mode == "wrong-patient" ? "patient-b" : "synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
-                      "taxCode": "SYNTHETIC", "allergies": allergies as Any, "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
+                      "taxCode": "SYNTHETIC", "allergies": allergies as Any, "diagnoses": diagnoses as Any, "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         return (response, try JSONSerialization.data(withJSONObject: object))
