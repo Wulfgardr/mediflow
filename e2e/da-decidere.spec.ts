@@ -409,7 +409,8 @@ test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonim
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...chart, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', address: '', phone: '', diagnoses: [] }) });
         if (!response.ok) throw new Error('SYNTHETIC_PATIENT_SETUP_FAILED');
-        return (await response.json() as { id: string }).id;
+        const { id }: { id: string } = await response.json();
+        return id;
     }, { firstName, lastName, birthYear });
     await addChart('Mario Luigi', 'Rossi', 1950);
     const unlinked = await addChart('Luigi', 'Bianchi', 1978);

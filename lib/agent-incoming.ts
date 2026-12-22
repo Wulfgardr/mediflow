@@ -25,6 +25,7 @@ type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean 
 export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'birthYear' | 'isArchived'>;
 
 const noPatients: ListedPatient[] = [];
+const noIdentities: Partial<Record<string, AgentPatientIdentity>> = {};
 const noApplicationErrors: ReadonlyMap<string, ApplicationError> = new Map();
 const empty = {
     visits: [] as AgentVisitReview[],
@@ -34,7 +35,7 @@ const empty = {
     refreshing: false,
     batch: null as BatchApplication | null,
     drafts: {} as Partial<Record<string, VisitDraft>>,
-    identities: {} as Partial<Record<string, AgentPatientIdentity>>,
+    identities: noIdentities,
     error: null as string | null,
     applicationErrors: noApplicationErrors,
 };
@@ -119,10 +120,9 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
         body: JSON.stringify(input), signal }).catch(() => Response.error());
     if (!response.ok) {
-        const refusal: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
+        const { code, namesakes: refused }: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
         signal.throwIfAborted();
-        if (refusal.code !== PATIENT_NAMESAKE_REVIEW.code || !refusal.namesakes) throw new Error(notApplied);
-        const refused = refusal.namesakes;
+        if (code !== PATIENT_NAMESAKE_REVIEW.code || !refused) throw new Error(notApplied);
         publish({ ...snapshot, patients: [...snapshot.patients.filter(({ id }) => !refused.some(patient => patient.id === id)), ...refused] });
         throw new Error(PATIENT_NAMESAKE_REVIEW.error);
     }
