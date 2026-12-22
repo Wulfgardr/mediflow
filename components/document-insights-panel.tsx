@@ -91,7 +91,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
     const handleRemoveInsight = async (insightId: string, fileName: string) => {
         const { confirmed } = await confirm({
             title: 'Rimuovere la sintesi archiviata?',
-            message: `La sintesi di "${fileName}" verrà rimossa. Gli allegati della cartella restano disponibili.`,
+            message: `La sintesi di "${fileName}" verrà rimossa e non si potrà ricreare dalla scheda. Gli allegati della cartella restano disponibili.`,
             tone: 'danger',
             confirmLabel: 'Rimuovi'
         });
@@ -104,7 +104,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
     const handleClearArchive = async () => {
         const { confirmed } = await confirm({
             title: 'Svuotare le sintesi archiviate?',
-            message: 'Le sintesi archiviate verranno rimosse. Gli allegati della cartella restano disponibili.',
+            message: 'Le sintesi archiviate verranno rimosse e non si potranno ricreare dalla scheda. Gli allegati della cartella restano disponibili.',
             tone: 'danger',
             confirmLabel: 'Svuota'
         });

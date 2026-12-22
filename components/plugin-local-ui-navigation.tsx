@@ -2,7 +2,6 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createLocalUiWork, readLocalUiWorkScope, LOCAL_UI_REVOKE_EVENT, type LocalUiWorkScope } from '@/lib/plugin-local-ui-work';
-import { PluginLocalUiWorkContext } from './use-plugin-local-ui-work';
 import { Disclosure } from './disclosure';
 import PrivacyBlur from './privacy-blur';
 import { useSecurity } from './security-provider';
@@ -11,6 +10,7 @@ import { isLocalUiIntent } from '@/packages/mcp/src/local-ui-intents.mjs';
 import type { LocalUiIntent } from '@/packages/mcp/src/local-ui-contract';
 
 const PluginLocalUiRuntime = createContext(false);
+const PluginLocalUiWorkContext = createContext<ReturnType<typeof createLocalUiWork> | null>(null);
 
 export function PluginLocalUiRuntimeProvider({ enabled, children }: Readonly<{ enabled: boolean; children: ReactNode }>) {
   const [work] = useState(createLocalUiWork);
@@ -21,14 +21,12 @@ export function PluginLocalUiRuntimeProvider({ enabled, children }: Readonly<{ e
 
 const labels: Record<LocalUiIntent, string> = { search: 'Ricerca locale', identity: 'Anagrafica',
   history: 'Storia clinica e fonti', prescribing: 'Guida alla prescrizione',
-  patient_insight: 'Quadro paziente', document_synthesis: 'Sintesi dei documenti', smart_import: 'Smart Import',
   new_patient_from_documents: 'Nuova scheda dai documenti' };
 const routes = { search: '/?area=incarico', new_patient_from_documents: '/patients/new#documento' };
 type RouteIntent = keyof typeof routes;
 const opensRoute = (intent: LocalUiIntent): intent is RouteIntent => Object.hasOwn(routes, intent);
 const anchors = {
   identity: 'identita', history: 'timeline', prescribing: 'plugin-prescribing',
-  patient_insight: 'patient-insight', document_synthesis: 'document-synthesis', smart_import: 'smart-import',
 };
 async function selectionEpoch(signal: AbortSignal): Promise<number> {
   const response = await fetch('/api/patient-profile/selection-epoch', { cache: 'no-store', signal, credentials: 'same-origin' });

@@ -41,7 +41,7 @@ test.beforeEach(async ({ page }) => {
   await bootstrapUnlockedSession(page, pin);
 });
 
-test('Riepilogo: identità, problemi, terapie attive e Quadro paziente senza una visita di riferimento', async ({ page }) => {
+test('Riepilogo: identità, problemi e terapie attive senza una visita di riferimento', async ({ page }) => {
   const id = await syntheticPatient(page, { taxCode: '', identifierType: 'none', birthDatePrecision: 'estimated', birthYear: 1984 });
   await openSheet(page, id);
 
@@ -50,11 +50,7 @@ test('Riepilogo: identità, problemi, terapie attive e Quadro paziente senza una
   await expect(header).toContainText('Nascita anno stimato 1984');
   await expect(header).toContainText('Nessun identificativo per ora');
 
-  const proposals = page.getByTestId('patient-proposals-summary');
-  await expect(proposals).toHaveCount(1);
-  await expect(proposals).toContainText('Nessuna proposta da rivedere');
-  const quadro = proposals.getByRole('link', { name: 'Apri il Quadro e le fonti', exact: true });
-  expect(await insideWorkArea(quadro)).toBe(true);
+  await expect(page.getByTestId('patient-proposals-summary')).toHaveCount(0);
   const problems = page.locator('#quadro').getByRole('table', { name: 'Problemi' });
   await expect(problems).toBeVisible();
   await expect(page.getByText('Nessuna visita registrata.', { exact: true })).toBeVisible();
@@ -62,10 +58,6 @@ test('Riepilogo: identità, problemi, terapie attive e Quadro paziente senza una
   const active = page.locator('#quadro').getByRole('table', { name: 'Terapie attive' });
   await expect(active.getByRole('row')).toHaveCount(2);
   await expect(active).not.toContainText('Farmaco sintetico sospeso');
-
-  await quadro.click();
-  await expect(page.locator('#patient-insight [data-disclosure-control]').first()).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#patient-insight')).toBeVisible();
 });
 
 test('Terapie: indicazione, periodo e codici si leggono nella riga, e le sezioni restano raggiungibili', async ({ page }) => {

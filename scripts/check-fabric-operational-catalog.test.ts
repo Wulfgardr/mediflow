@@ -110,10 +110,15 @@ const openable = [
     ['smart_import', 'lib/domain/documents/patient-smart-import-host-capability.ts', 'smart-import'],
 ] as const;
 
-function navigationFixture() {
+function navigationFixture(withAiIntents = true) {
     const sources = fixture();
     sources.set('plugins/synthetic/client.ts', "export const read = () => fetch('/api/synthetic');");
-    for (const file of navigationFiles) sources.set(file, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+    if (withAiIntents) {
+        sources.set(navigationFiles[0], `export const LOCAL_UI_INTENT = Object.freeze({ search: 'search', patient_insight: 'patient_insight', document_synthesis: 'document_synthesis', smart_import: 'smart_import' });`);
+        sources.set(navigationFiles[1], `const anchors = { identity: 'identita', patient_insight: 'patient-insight', document_synthesis: 'document-synthesis', smart_import: 'smart-import' };`);
+    } else {
+        for (const file of navigationFiles) sources.set(file, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+    }
     for (const [, service] of openable) {
         sources.set(service, 'export function preview() { requireSession(); }');
         sources.set(service.replace('.ts', '.test.ts'), `import { preview } from '@/${service}';`);
@@ -132,7 +137,7 @@ function catalogRows(sources: Map<string, string>) {
 }
 
 test('documents the product-declared Web opening separately from a plugin service call', () => {
-    const { column, text } = catalogRows(navigationFixture());
+    const { column, text } = catalogRows(navigationFixture(true));
     for (const [id, , anchor] of openable) {
         assert.equal(column(id, 'Apertura Web dal plugin'), `\`${id}\` → \`#${anchor}\``);
         assert.equal(column(id, 'Chat/plugin · chiamate al servizio'), 'Nessun percorso rilevato');
@@ -143,14 +148,9 @@ test('documents the product-declared Web opening separately from a plugin servic
 });
 
 test('the catalog requires both the declared plugin intent and the Web anchor mapping', () => {
-    const sources = navigationFixture();
-    sources.set(navigationFiles[0], sources.get(navigationFiles[0])!.replace("  patient_insight: 'patient_insight',", ''));
-    sources.set(navigationFiles[1], sources.get(navigationFiles[1])!
-        .replace("document_synthesis: 'document-synthesis',", "")
-        .replace('const anchors = {', "const anchors = { icd_lookup: 'icd',"));
+    const sources = navigationFixture(false);
     const { column } = catalogRows(sources);
-    for (const id of ['patient_insight', 'document_synthesis', 'icd_lookup']) {
+    for (const id of ['patient_insight', 'document_synthesis', 'smart_import', 'icd_lookup']) {
         assert.equal(column(id, 'Apertura Web dal plugin'), 'Nessun percorso rilevato');
     }
-    assert.equal(column('smart_import', 'Apertura Web dal plugin'), '`smart_import` → `#smart-import`');
 });

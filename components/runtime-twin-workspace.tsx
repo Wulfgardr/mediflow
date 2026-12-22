@@ -7,7 +7,7 @@ import { useEntryDraftMarker } from '@/hooks/use-entry-local-draft';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Activity, BookOpen, CalendarDays, CircleDashed, ChevronDown, CircleHelp, ClipboardList, FolderOpen, Inbox, LockKeyhole, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, Search, Sun, Users, X } from 'lucide-react';
+import { Activity, BookOpen, CalendarDays, ChevronDown, CircleHelp, ClipboardList, FolderOpen, Inbox, LockKeyhole, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, Search, Sun, Users, X } from 'lucide-react';
 import { db, type Patient } from '@/lib/db';
 import { currentWorkspaceDestination, openPatientRecordId } from '@/lib/workspace-destination';
 import { useLiveQuery } from '@/lib/live-query';
@@ -64,10 +64,10 @@ export function useRuntimeWorkspaceCommand(handler: CommandHandler) {
   return publish !== null && handler !== null;
 }
 
-type RecordCrumb = { id: string; proposals: number | undefined };
+type RecordCrumb = { id: string };
 const RecordCrumbContext = createContext<((value: RecordCrumb | null) => void) | null>(null);
-export function useRecordCrumb(id: string | undefined, proposals?: number) {
-  const crumb = useMemo(() => id ? { id, proposals } : null, [id, proposals]);
+export function useRecordCrumb(id: string | undefined) {
+  const crumb = useMemo(() => id ? { id } : null, [id]);
   useWorkspaceRegistration(useContext(RecordCrumbContext), crumb);
 }
 
@@ -290,13 +290,6 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
           {destinations.map(({ href, label, icon: Icon }, index) => <Fragment key={href}>
             {(index === 0 || index === 4) ? <span className={styles.railGroup}>{index === 0 ? 'Lavoro' : 'Archivio'}</span> : null}
             <WorkspaceIntentLink key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} aria-label={label} {...(railOpen ? {} : tooltipProps(label))} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</WorkspaceIntentLink></Fragment>)}
-          {patientId ? <div className={styles.proposalNav}>
-            <span className={styles.railGroup}>Proposte del modello</span>
-            <Link prefetch={false} href={`/patients/${patientId}/modules#patient-insight`} {...tooltipProps('Apri il Quadro paziente proposto dal modello')}>
-              <CircleDashed size={15} aria-hidden /><span>Quadro paziente</span>
-              {currentRecord?.proposals ? <small>{currentRecord.proposals}</small> : null}
-            </Link>
-          </div> : null}
           <details className={styles.mobileMore} onToggle={event => setMobileMoreOpen(event.currentTarget.open)} onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
             <summary aria-current={currentInMore && !mobileMoreOpen ? 'page' : undefined} aria-label={['Altro', ...(incomingCount > 0 ? [`${incomingCount} in Da decidere`] : []), ...(currentDestinationHref === '/settings' ? ['Impostazioni'] : [])].join(' · ')}><MoreHorizontal size={20} aria-hidden /><span>Altro{incomingCount > 0 && <small className={styles.moreCount}>{incomingCount}</small>}</span></summary>
             <div className={styles.mobileMenu} onClick={event => { if (event.target instanceof Element && event.target.closest('a, button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>

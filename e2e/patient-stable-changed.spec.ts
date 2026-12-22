@@ -190,7 +190,7 @@ test('D: dalla lista, primo sguardo al ritorno e cartella senza storico al cambi
     await expect(changes).toContainText('Terapia sospesa sintetica');
     await expect(changes).not.toContainText('Terapia corrente sintetica');
     const items = await Promise.all([problems.getByText('Problema stabile sintetico').boundingBox(), changes.getByText('Terapia sospesa sintetica').boundingBox(),
-        page.getByRole('link', { name: 'Apri il Quadro e le fonti', exact: true }).boundingBox()]);
+        page.locator('#riepilogo-contesto').boundingBox()]);
     const [stable, changed, context] = items.map((item, index) => {
         expect(item).not.toBeNull();
         expect(item!.y).toBeGreaterThan(0);
