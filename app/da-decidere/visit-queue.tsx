@@ -24,6 +24,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
 import { decisionBusy } from './decision-busy';
+import { namesakeBlock, NewPatient } from './new-patient';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
@@ -189,20 +190,9 @@ function focusNextDecision(section: Element | null | undefined) {
     next?.focus();
 }
 
-function NewPatientFields({ identity, onChange, disabled }: {
-    identity: AgentPatientIdentity; onChange(identity: AgentPatientIdentity): void; disabled: boolean;
-}) {
-    return <fieldset className={`${surface.island} ${css.newPatient}`} disabled={disabled}>
-        <legend>Nuova scheda</legend>
-        {([['taxCode', 'Codice fiscale', 16], ['firstName', 'Nome', 120], ['lastName', 'Cognome', 120]] as const).map(([field, label, maxLength]) => <label key={field}>{label}
-            <input className="mf-input" value={identity[field]} maxLength={maxLength} onChange={event => onChange({ ...identity, [field]: event.target.value })} />
-        </label>)}
-    </fieldset>;
-}
-
 export const useVisitLabels = () => useState<Record<string, string>>({});
 
-export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshing, applicationErrors, drafts, labelState }: Snapshot & { labelState?: ReturnType<typeof useVisitLabels> }) {
+export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy, refreshing, applicationErrors, drafts, labelState }: Snapshot & { labelState?: ReturnType<typeof useVisitLabels> }) {
     const confirm = useConfirm();
     const { showToast } = useToast();
     const [applying, setApplying] = useState<string | null>(null);
@@ -338,7 +328,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
             const decisions = draft?.revision === visit.cassette.revision ? draft.decisions : {};
             const identityKey = visit.cassette.id + ':' + visit.cassette.revision;
             const identity = review.newPatient && (identities[identityKey] ?? review.newPatient.proposed);
-            const identityBlock = review.newPatient && identity ? newAgentPatientBlock(review.newPatient, identity) : undefined;
+            const identityBlock = review.newPatient && identity ? newAgentPatientBlock(review.newPatient, identity) ?? namesakeBlock(patients, identity) : undefined;
             const statusKey = (itemId: string) => identityKey + ':' + itemId;
             const physicianChoices = Object.fromEntries(visit.items.map(({ id: itemId }) => [
                 itemId, { status: chosenStatus[statusKey(itemId)] ?? '', attestation: labels[statusKey(itemId)] ?? '' },
@@ -352,7 +342,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
             const batchErrorId = `visita-${visit.cassette.id}-rifiutata`;
             const actionDescriptions = [batchError ? batchErrorId : null, review.blockers.length > 0 ? visitBlockersId : null,
                 actionMessages.length > 0 ? actionMessagesId : null].filter(Boolean).join(' ');
-            const isApplicable = agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
+            const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
             const fiscalCode = typeof visit.anchor.fiscalCode === 'string' ? visit.anchor.fiscalCode : null;
             const hasPatientName = Boolean(review.patient && (review.patient.firstName || review.patient.lastName));
             const status = visit.cassette.status !== 'closed'
@@ -399,6 +389,9 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                         {review.blockers.map((message, index) => <p role="alert" key={index}>{message}</p>)}
                     </div>
                 )}
+
+                {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={patients} identity={identity} disabled={busy}
+                    documentLabel={pdfLabel} onChange={value => setIdentities(current => ({ ...current, [identityKey]: value }))} />}
 
                 {pdfItems.length > 0 && (
                     <section className={surface.island} aria-label="PDF della visita">
@@ -579,8 +572,6 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                 )}
 
                 <footer className={css.visitFooterBlock}>
-                    {identity && <NewPatientFields identity={identity} disabled={busy}
-                        onChange={value => setIdentities(current => ({ ...current, [identityKey]: value }))} />}
                     {actionMessages.length > 0 && (
                         <div id={actionMessagesId} className={`${surface.island} ${css.blockers}`}>
                             {actionMessages.map((message, index) => <p role="alert" key={index}>{message}</p>)}

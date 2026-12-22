@@ -1,0 +1,90 @@
+'use client';
+
+import { useMemo } from 'react';
+import Link from 'next/link';
+import { UserPlus } from 'lucide-react';
+import type { ListedPatient } from '@/lib/agent-incoming';
+import type { AgentPatientIdentity, NewAgentPatientReview } from '@/lib/agent-visit-review';
+import { findTaxCodeNames, findTaxCodePassage, type IdentityPassage } from '@/lib/domain/documents/dossier-identity';
+import { isPatientNamesake, nameMatchesTaxCode, patientDisplayName, taxCodeBirthDetails } from '@/lib/patient-identity';
+import surface from '@/components/record-surface.module.css';
+import { Button } from '@/components/ui/button';
+import { tooltipProps } from '@/lib/ui/tooltip';
+import css from './da-decidere.module.css';
+
+const normalCode = (value: string) => value.trim().toUpperCase();
+const sameCode = (patient: ListedPatient, identity: AgentPatientIdentity) => Boolean(patient.taxCode) && normalCode(patient.taxCode) === normalCode(identity.taxCode);
+const similarCharts = (patients: readonly ListedPatient[], identity: AgentPatientIdentity) =>
+    patients.filter(patient => sameCode(patient, identity) || isPatientNamesake(identity, patient));
+
+export function namesakeBlock(patients: readonly ListedPatient[], identity: AgentPatientIdentity): string | undefined {
+    const charts = similarCharts(patients, identity);
+    if (charts.some(patient => sameCode(patient, identity))) return 'Il codice fiscale è già in un’altra scheda.';
+    return charts.some(patient => !identity.namesakes?.includes(patient.id)) ? 'Controlla le schede con un nome simile.' : undefined;
+}
+
+function Passage({ id, passage, label }: { id?: string; passage: IdentityPassage; label(name: string): string }) {
+    return <div id={id} className={css.identityPassage}>
+        <blockquote className={css.quote}>{passage.text}</blockquote>
+        <span className={css.correctionNote}>{passage.document === null ? 'Trascrizione' : label(passage.document)}</span>
+        {passage.relative && <strong className={css.itemBlocker}>La frase nomina un familiare o un accompagnatore.</strong>}
+    </div>;
+}
+
+export function NewPatient({ id, review, patients, identity, onChange, disabled, documentLabel }: {
+    id: string; review: NewAgentPatientReview; patients: readonly ListedPatient[]; identity: AgentPatientIdentity;
+    onChange(identity: AgentPatientIdentity): void; disabled: boolean; documentLabel(name: string): string;
+}) {
+    const code = normalCode(identity.taxCode);
+    const birth = code === review.physicianTaxCode ? null : taxCodeBirthDetails(code);
+    const readable = birth !== null;
+    const names = useMemo(() => readable ? findTaxCodeNames(review.sources, code) : [], [readable, review.sources, code]);
+    const passage = useMemo(() => readable ? findTaxCodePassage(review.sources, code) : undefined, [readable, review.sources, code]);
+    const change = (fields: Partial<AgentPatientIdentity>) => onChange({ ...identity, namesakes: undefined, ...fields });
+    const named = Boolean(identity.firstName.trim() && identity.lastName.trim());
+    const mismatch = named && !nameMatchesTaxCode(identity, code);
+    const charts = similarCharts(patients, identity);
+    return <section className={surface.island} aria-labelledby={id}>
+        <div className={surface.islandHeader}>
+            <span className={surface.islandIcon} aria-hidden="true"><UserPlus size={15} /></span>
+            <h3 id={id}>Nuova scheda</h3>
+        </div>
+        <fieldset className={css.newPatient} disabled={disabled} aria-labelledby={id}>
+            {([['taxCode', 'Codice fiscale', 16], ['firstName', 'Nome', 120], ['lastName', 'Cognome', 120]] as const).map(([field, label, maxLength]) => <label key={field}>{label}
+                <input className="mf-input" value={identity[field]} maxLength={maxLength} onChange={event => change({ [field]: event.target.value })} />
+            </label>)}
+        </fieldset>
+        {birth && <>
+            <p className={css.correctionNote}>{birth.sex === 'M' ? 'Dal codice: uomo, nato il ' : 'Dal codice: donna, nata il '}
+                {[birth.day, birth.month, birth.yearSuffix].map(part => String(part).padStart(2, '0')).join('/')}</p>
+            {passage ? <Passage passage={passage} label={documentLabel} /> : <p className={css.correctionNote}>Il codice non è scritto nel dettato né nei documenti.</p>}
+            <p role="status" className={css.identityStatus}>{names.length ? 'Nomi che corrispondono al codice' : 'Nel dettato e nei documenti non c’è un nome che corrisponde al codice.'}</p>
+            {names.length > 0 && <ul className={css.identityOptions}>{names.map((name, index) => {
+                const passageId = `${id}-nome-${index}`;
+                return <li key={passageId}>
+                    <Button {...tooltipProps('Scrive questo nome nella nuova scheda')} variant="secondary" disabled={disabled} aria-describedby={passageId}
+                        aria-pressed={identity.firstName === name.firstName && identity.lastName === name.lastName}
+                        onClick={() => change({ firstName: name.firstName, lastName: name.lastName })}>{patientDisplayName(name)}</Button>
+                    <Passage id={passageId} passage={name.passage} label={documentLabel} />
+                </li>;
+            })}</ul>}
+            <p role="status" className={mismatch ? css.itemBlocker : css.identityStatus}>{mismatch ? 'Nome e codice fiscale non coincidono: controlla.'
+                : (named || names.length > 0) && 'Nome e codice sono della stessa persona: verifica che sia il paziente.'}</p>
+        </>}
+        {charts.length > 0 && <fieldset className={css.namesakes} disabled={disabled}>
+            <legend>Schede con un nome simile</legend>
+            <ul className={css.identityOptions}>{charts.map(patient => <li key={patient.id}>
+                <strong>{patientDisplayName(patient)}</strong>
+                <span className={css.correctionNote}>{[patient.birthDate && new Date(patient.birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' }),
+                    patient.taxCode || 'senza codice fiscale', patient.isArchived && 'archiviata'].filter(Boolean).join(' · ')}</span>
+                <Link {...tooltipProps('Apre la scheda con il nome simile')} href={`/patients/${patient.id}/modules`} className={surface.islandAction}>Apri scheda</Link>
+                {sameCode(patient, identity) ? <span className={css.itemBlocker}>Ha lo stesso codice fiscale.</span> : <label>
+                    <input type="checkbox" checked={identity.namesakes?.includes(patient.id) ?? false}
+                        onChange={event => onChange({ ...identity, namesakes: event.target.checked ? [...identity.namesakes ?? [], patient.id] : identity.namesakes?.filter(value => value !== patient.id) })} />
+                    È un’altra persona
+                </label>}
+            </li>)}</ul>
+            <p className={css.correctionNote}>Se è la stessa persona, scrivi il codice fiscale nella sua scheda: la visita si collega da sola.</p>
+        </fieldset>}
+    </section>;
+}

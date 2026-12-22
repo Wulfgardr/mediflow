@@ -1,7 +1,8 @@
 'use client';
 
 import { clientArchiveGeneration } from './security/client-auth-api';
-import { db } from './db';
+import { db, type Patient } from './db';
+import { PATIENT_NAMESAKE_REVIEW } from './patient-identity';
 import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
 import { READ_PROOF_HEADER, readProofsFor } from './read-proof-ledger';
@@ -21,10 +22,14 @@ type BatchApplication = { processed: number; total: number; result?: never } | {
 type VisitDraft = { revision: number; decisions: DraftAgentVisitDecisions };
 type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean };
 
+export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'isArchived'>;
+
+const noPatients: ListedPatient[] = [];
 const noApplicationErrors: ReadonlyMap<string, ApplicationError> = new Map();
 const empty = {
     visits: [] as AgentVisitReview[],
     unreadableVisits: [] as AgentCassetteIndexEntry[],
+    patients: noPatients,
     busy: false,
     refreshing: false,
     batch: null as BatchApplication | null,
@@ -112,7 +117,14 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     signal.throwIfAborted();
     const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
         body: JSON.stringify(input), signal }).catch(() => Response.error());
-    if (!response.ok) throw new Error(notApplied);
+    if (!response.ok) {
+        const refusal: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
+        signal.throwIfAborted();
+        if (refusal.code !== PATIENT_NAMESAKE_REVIEW.code || !refusal.namesakes) throw new Error(notApplied);
+        const refused = refusal.namesakes;
+        publish({ ...snapshot, patients: [...snapshot.patients.filter(({ id }) => !refused.some(patient => patient.id === id)), ...refused] });
+        throw new Error(PATIENT_NAMESAKE_REVIEW.error);
+    }
     const receipt: AgentApplicationReceipt = await response.json();
     signal.throwIfAborted();
     const discarded = input.decisions?.filter(item => item.decision === 'discard') ?? [];
@@ -160,7 +172,7 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
     }
 }
 
-function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: AgentCassetteIndexEntry[]) {
+function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: AgentCassetteIndexEntry[], patients: ListedPatient[]) {
     const draftable = [
         ...visits.filter(review => review.newPatient).map(({ visit }) => visit.cassette),
         ...unreadableVisits,
@@ -173,7 +185,7 @@ function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: Age
     for (const id of Object.keys(snapshot.drafts)) {
         if (!drafts[id] && !applicationErrors.has(id)) applicationErrors.set(id, { message: notDecided });
     }
-    publish({ ...snapshot, visits, unreadableVisits, drafts, applicationErrors, refreshing: false, error: null });
+    publish({ ...snapshot, visits, unreadableVisits, patients, drafts, applicationErrors, refreshing: false, error: null });
 }
 
 async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
@@ -184,7 +196,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
         let page = await fetchIncoming<AgentCassetteIndexPage>('', signal);
         if (!page.visits.length) {
             signal.throwIfAborted();
-            publishIncomingVisits([], []);
+            publishIncomingVisits([], [], []);
             return;
         }
         const [patients, profileResponse, contextResponse] = await Promise.all([readWorkspacePatientDirectory(signal),
@@ -227,7 +239,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
             page = await fetchIncoming<AgentCassetteIndexPage>('?after=' + page.next, signal);
         }
         signal.throwIfAborted();
-        publishIncomingVisits(visits, unreadableVisits);
+        publishIncomingVisits(visits, unreadableVisits, patients);
     } catch (error) {
         if (!signal.aborted) publish({ ...snapshot, refreshing: false, error: error instanceof Error ? error.message : 'Cassetta non disponibile. Riprova.' });
     }
