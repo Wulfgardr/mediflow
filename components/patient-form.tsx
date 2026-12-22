@@ -75,7 +75,7 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
     const release = reference?.releaseId ?? '2026-01';
     return <div className={styles.patientRow} data-row="diagnosis">
         <div className="min-w-0">
-            <label className={FORM_LABEL_CLASS} htmlFor={`diagnosis-${fieldId}-code`}>Codice <span className="type-meta">{system}</span></label>
+            <label className={FORM_LABEL_CLASS} htmlFor={`diagnosis-${fieldId}-code`}>Codice <span className="type-meta">{code ? system : ''}</span></label>
             <input
                 id={`diagnosis-${fieldId}-code`}
                 {...register(`diagnoses.${index}.code`)}
@@ -94,7 +94,7 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
                 onChange={(val) => {
                     setValue(`diagnoses.${index}.code`, val.code, { shouldDirty: true });
                     setValue(`diagnoses.${index}.description`, val.description, { shouldDirty: true });
-                    setValue(`diagnoses.${index}.system`, diagnosisSystem(val.system), { shouldDirty: true });
+                    setValue(`diagnoses.${index}.system`, val.code ? diagnosisSystem(val.system) : '', { shouldDirty: true });
                     setValue(`diagnoses.${index}.canonicalUri`, val.canonicalUri, { shouldDirty: true });
                     setValue(`diagnoses.${index}.reference`, val.reference, { shouldDirty: true });
                 }}
@@ -123,7 +123,7 @@ function DiagnosesSection({ control, register, errors, setValue, evaluate, confi
     }
     return <section aria-labelledby="patient-section-diagnoses" className={styles.patientSection}>
         <SectionHeading id="patient-section-diagnoses" title="Diagnosi" action={
-            <button {...tooltipProps('Aggiunge una riga per una nuova diagnosi')} type="button" onClick={() => append({ code: '', description: '', system: 'ICD-11', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
+            <button {...tooltipProps('Aggiunge una riga per una nuova diagnosi')} type="button" onClick={() => append({ code: '', description: '', system: '', date: new Date() })} className="mf-button-text">Aggiungi diagnosi</button>
         } />
         {fields.length === 0 ? <p className={styles.emptyLine}>Nessuna diagnosi registrata.</p> : <div className={styles.patientRows}>
             {fields.map((field, index) => <DiagnosisRow key={field.id} index={index} fieldId={field.id} control={control} register={register} errors={errors} setValue={setValue} evaluation={evaluate?.(index)} onRemove={() => void removeDiagnosis(index)} />)}
@@ -206,7 +206,7 @@ export default function PatientForm({ prefill, confirmRemoval, evaluate, default
     const [draft] = useState(() => {
         const values = structuredClone(formattedDefaults);
         if (prefill?.kind === 'allergy') values.allergies.push({ substance: prefill.label });
-        if (prefill?.kind === 'diagnosis') values.diagnoses.push({ code: '', description: prefill.label, system: 'ICD-11', date: null });
+        if (prefill?.kind === 'diagnosis') values.diagnoses.push({ code: '', description: prefill.label, system: '', date: null });
         if (prefill?.kind === 'checkup') values.checkups.push({ id: undefined, date: '', title: prefill.label, notes: '', status: 'pending', source: 'manual' });
         return values;
     });
