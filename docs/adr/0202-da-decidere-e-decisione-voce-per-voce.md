@@ -146,7 +146,30 @@ Togliere a turno ciascuna delle quattro guardie del server viola la regola
 corrispondente. Le prove sul codice stanno in
 `lib/agent-visit-item-decision.test.ts`.
 
+## Identità della nuova scheda
+
+- Il browser cerca nella trascrizione e nei PDF già aperti i nomi compatibili
+  con le prime sei lettere del codice fiscale scritto nel campo
+  (`findTaxCodeNames` in `lib/domain/documents/dossier-identity.ts`). Il codice
+  conferma un nome letto, non lo produce. I PDF generati dal deposito a partire
+  dalla nota e dalla trascrizione non contano come fonte.
+- Nessun nome letto riempie i campi da solo: ognuno è un pulsante con la sua
+  frase, e la frase che nomina un familiare o un accompagnatore lo segnala. Il
+  nome scritto nel deposito resta nei campi.
+- La ricerca si rifà quando cambia il codice. Se non trova nomi, la schermata
+  lo dice.
+- Un nome simile (`isPatientNamesake` in `lib/patient-identity.ts`) o la stessa
+  sigla ferma la creazione finché il medico non dichiara che è un’altra persona.
+  Il server ripete il confronto nella transazione che crea la scheda e risponde
+  409 con le schede non ancora dichiarate; il browser le mostra.
+- Browser e server guardano le stesse schede: quelle assegnate all’ambulatorio
+  in `patients_to_ambulatories`, archiviate comprese, eliminate escluse. Un nome
+  simile in un altro ambulatorio non viene chiesto né mostrato.
+
 ## Limiti
+
+- I nomi dettati senza maiuscole, con particelle minuscole («de Xset») o con
+  un’iniziale puntata non si trovano: il medico li scrive.
 
 - I due controlli del punto 6 stanno nel browser che prepara la scrittura, come
   la verifica dell'identità: il server riceve valori cifrati. Le prove sono in

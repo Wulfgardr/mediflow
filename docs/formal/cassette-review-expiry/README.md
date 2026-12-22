@@ -23,3 +23,7 @@ La cassetta chiusa e ammessa è il punto di partenza di [agent-item-decision](..
 La nuova operazione richiede un permesso al deposito. La decisione su un’allergia passa da Review come ogni altra proposta chiusa. La validità della fonte clinica è distinta dalla prova di autorizzazione evidence del modello.
 
 Il confronto della dose scritta nel nome del farmaco aggiunge un 409 prima del commit, già previsto dal modello. Scadenza, revoca e sessione medica non cambiano.
+
+## Raccordo WUL-852: omonimi nella nuova scheda
+
+`commitAgentVisit` rifiuta con 409 una nuova scheda se nell’ambulatorio c’è un omonimo che il medico non ha dichiarato come altra persona. È un diniego prima del commit, già previsto dal modello: scheda, cassetta e audit restano invariati. Scadenza, revoca, sessione medica e revisione esplicita non cambiano.
