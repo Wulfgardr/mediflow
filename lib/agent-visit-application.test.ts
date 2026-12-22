@@ -416,16 +416,16 @@ test('a note-only visit and the named new chart commit together within the revie
 
 function namesake(id: string) {
     return dbServer.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, taxCode: patients.taxCode,
-        birthDate: patients.birthDate, isArchived: patients.isArchived }).from(patients).where(eq(patients.id, id)).get();
+        birthDate: patients.birthDate, birthYear: patients.birthYear, isArchived: patients.isArchived }).from(patients).where(eq(patients.id, id)).get();
 }
 
 test('ogni omonimo dell’ambulatorio ferma la nuova scheda con zero scritture finché il medico non lo ha dichiarato', async () => {
     const here = 'synthetic-namesake-clinic', elsewhere = 'synthetic-namesake-elsewhere';
     for (const id of [here, elsewhere]) database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(id, id);
-    const chart = (firstName: string, lastName: string, { taxCode = '', type = 'none', clinic = here, archived = 0, deleted = 0 } = {}) => {
+    const chart = (firstName: string, lastName: string, { taxCode = '', type = 'none', clinic = here, archived = 0, deleted = 0, birthYear = 0 } = {}) => {
         const id = randomUUID();
-        database.prepare('INSERT INTO patients (id, first_name, last_name, tax_code, identifier_type, ambulatory_id, is_archived, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-            .run(id, firstName, lastName, taxCode, type, clinic, archived, deleted || null);
+        database.prepare('INSERT INTO patients (id, first_name, last_name, tax_code, identifier_type, ambulatory_id, is_archived, deleted_at, birth_year) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(id, firstName, lastName, taxCode, type, clinic, archived, deleted || null, birthYear || null);
         database.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(id, clinic);
         return id;
     };
@@ -436,7 +436,7 @@ test('ogni omonimo dell’ambulatorio ferma la nuova scheda con zero scritture f
     const newPatient = { ambulatoryId: here, taxCode: 'RSSMRA80A01F205X', firstName: 'Mario', lastName: 'Rossi', birthDate: null };
     const plan = { ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient };
     const declared: string[] = [];
-    for (const [firstName, lastName, options] of [['Mario Luigi', 'Rossi', {}], ['Maria', 'Rossi', { archived: 1 }],
+    for (const [firstName, lastName, options] of [['Mario Luigi', 'Rossi', { birthYear: 1950 }], ['Maria', 'Rossi', { archived: 1 }],
         ['Mario', 'Rossi Bianchi', { taxCode: 'RSSMRA85T10A562S', type: 'cf' }]] as const) {
         const id = chart(firstName, lastName, options);
         const before = snapshot();
