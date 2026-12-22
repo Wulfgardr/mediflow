@@ -51,7 +51,11 @@ struct MobileVisitWorkspaceView: View {
                                 .accessibilityIdentifier("mobile-visit-dossier-expired")
                         }
                         Text("Appunto sul dispositivo").font(.headline)
-                        if !model.noteText.isEmpty {
+                        if note.submitted {
+                            if let date = note.visitDate {
+                                Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: date))")
+                            }
+                        } else if !model.noteText.isEmpty {
                             DatePicker("Data della visita", selection: Binding(
                                 get: { note.visitDate ?? note.updatedAt },
                                 set: { model.setVisitDate($0); reviewed = false }
@@ -64,16 +68,18 @@ struct MobileVisitWorkspaceView: View {
                         }
                         if model.onlineReview != nil {
                             Text(model.noteText)
-                            Toggle("Ho confrontato le fonti aggiornate e rivisto l’appunto", isOn: $reviewed)
-                            Button("Prepara una nuova voce del diario") {
-                                Task {
-                                    await coordinator.importNote(confirmed: reviewed)
-                                    if workspace.mobileVisitDraft != nil { onOpenComposer() }
-                                    reviewed = false
+                            if !note.submitted {
+                                Toggle("Ho confrontato le fonti aggiornate e rivisto l’appunto", isOn: $reviewed)
+                                Button("Prepara una nuova voce del diario") {
+                                    Task {
+                                        await coordinator.importNote(confirmed: reviewed)
+                                        if workspace.mobileVisitDraft != nil { onOpenComposer() }
+                                        reviewed = false
+                                    }
                                 }
+                                .disabled(!reviewed || model.isBusy || note.visitDate == nil)
+                                .accessibilityIdentifier("mobile-visit-import")
                             }
-                            .disabled(!reviewed || model.isBusy || note.visitDate == nil)
-                            .accessibilityIdentifier("mobile-visit-import")
                         } else {
                             TextEditor(text: Binding(get: { model.noteText }, set: { model.saveNote($0) }))
                                 .disabled(!model.noteText.isEmpty && note.visitDate == nil)

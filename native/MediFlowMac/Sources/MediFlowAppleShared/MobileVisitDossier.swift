@@ -142,4 +142,6 @@ struct MobileVisitRetainedNote: Identifiable, Equatable {
     let visitDate: Date?
     let dossierExpired: Bool
     let registrations: [MobileVisitRegistration]
+
+    var submitted: Bool { registrations.contains { $0.noteRevision == revision && $0.payload != nil } }
 }
