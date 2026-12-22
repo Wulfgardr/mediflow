@@ -134,3 +134,38 @@ test('Prestazioni: composizione, bozza, dettagli e conferma nei due temi e allo 
         await test.info().attach('surface-matrix.json', { contentType: 'application/json', body: JSON.stringify({ revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), baseline, zoomMechanism: 'chrome.tabs.setZoom/getZoom', surfaces }) });
     } finally { await zoom.close(); }
 });
+
+test('Dalla scheda chiudo un solo esame, poi riapro anche dopo aver riletto la scheda', async ({ page }) => {
+    await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+    const patientId = await createPatient(page);
+    const path = `/patients/${patientId}/modules`;
+    await openUnlockedDocument(page, path);
+    await openPatientSection(page, 'prestazioni');
+    const pane = page.locator('#prestazioni');
+    await pane.getByRole('button', { name: 'Nuova prestazione' }).click();
+    await pane.getByLabel('Nome prestazione (raggruppa le voci)').fill('Controllo sintetico');
+    await pane.getByLabel('Voci richieste - una per riga, opzionale CODICE NOME').fill('Esame alfa\nEsame beta\nEsame gamma');
+    await pane.getByLabel('Data prescrizione', { exact: true }).fill('2020-01-01');
+    await pane.getByRole('button', { name: 'Salva prestazione' }).click();
+    await expect(pane.getByText('Controllo sintetico', { exact: true })).toBeVisible();
+    const waits = page.locator('#attenzione');
+    await expect(waits).toContainText('3 esami senza risultato');
+    const receive = (name: string) => waits.getByRole('button', { name: 'Referto ricevuto per Esame ' + name }).click();
+    await receive('beta');
+    await expect(waits).toContainText('2 esami senza risultato');
+    await expect(waits).not.toContainText('Esame beta');
+    await receive('alfa');
+    await expect(waits).toContainText('1 esame senza risultato');
+    await receive('gamma');
+    await expect(waits).not.toContainText('Esame gamma');
+    await openUnlockedDocument(page, path);
+    await openPatientSection(page, 'prestazioni');
+    const row = pane.getByRole('row').filter({ hasText: 'Controllo sintetico' });
+    await expect(row).toContainText('Referto ricevuto');
+    await row.getByRole('button', { name: 'Dettagli, referti e documenti' }).click();
+    await row.getByRole('button', { name: 'Riapri Esame beta' }).click();
+    await expect(waits).toContainText('1 esame senza risultato');
+    await expect(waits).toContainText('Esame beta');
+    await expect(row.getByRole('cell').nth(2)).toContainText('Prescritta');
+    await expect(row.getByRole('button', { name: /Riapri Esame/ })).toHaveCount(2);
+});
