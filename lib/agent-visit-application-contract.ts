@@ -19,7 +19,7 @@ export const newAgentPatientSchema = z.object({
     lastName: z.string().trim().min(1).max(120),
     taxCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{16}$/u),
     birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
-    namesakes: z.array(z.string().min(1).max(256)).max(256).optional(),
+    namesakes: z.array(z.string().min(3).max(280)).max(256).optional(),
 }).strict();
 export type NewAgentPatient = z.output<typeof newAgentPatientSchema>;
 export const agentApplicationItemSchema = z.discriminatedUnion('kind', [

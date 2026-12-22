@@ -22,7 +22,7 @@ type BatchApplication = { processed: number; total: number; result?: never } | {
 type VisitDraft = { revision: number; decisions: DraftAgentVisitDecisions };
 type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean };
 
-export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'birthYear' | 'isArchived'>;
+export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'birthYear' | 'isArchived' | 'version'>;
 
 const noPatients: ListedPatient[] = [];
 const noIdentities: Partial<Record<string, AgentPatientIdentity>> = {};

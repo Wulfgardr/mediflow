@@ -6,7 +6,7 @@ import { UserPlus } from 'lucide-react';
 import type { ListedPatient } from '@/lib/agent-incoming';
 import type { AgentPatientIdentity, NewAgentPatientReview } from '@/lib/agent-visit-review';
 import { findTaxCodeNames, findTaxCodePassage, type IdentityPassage } from '@/lib/domain/documents/dossier-identity';
-import { isPatientNamesake, nameMatchesTaxCode, patientDisplayName, taxCodeBirthDetails } from '@/lib/patient-identity';
+import { isPatientNamesake, nameMatchesTaxCode, patientDisplayName, seenChart, taxCodeBirthDetails } from '@/lib/patient-identity';
 import surface from '@/components/record-surface.module.css';
 import { Button } from '@/components/ui/button';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -20,7 +20,7 @@ const similarCharts = (patients: readonly ListedPatient[], identity: AgentPatien
 export function namesakeBlock(patients: readonly ListedPatient[], identity: AgentPatientIdentity): string | undefined {
     const charts = similarCharts(patients, identity);
     if (charts.some(patient => sameCode(patient, identity))) return 'Il codice fiscale è già in un’altra scheda.';
-    return charts.some(patient => !identity.namesakes?.includes(patient.id)) ? 'Controlla le schede con un nome simile.' : undefined;
+    return charts.some(patient => !identity.namesakes?.includes(seenChart(patient))) ? 'Controlla le schede con un nome simile.' : undefined;
 }
 
 function Passage({ id, passage, label }: { id?: string; passage: IdentityPassage; label(name: string): string }) {
@@ -86,7 +86,7 @@ export function NewPatient({ id, review, patients, identity, onChange, disabled,
         {charts.length > 0 && <fieldset className={css.namesakes} disabled={disabled}>
             <legend>Schede con un nome simile</legend>
             <ul className={css.identityOptions}>{charts.map(patient => {
-                const detailsId = `${id}-simile-${patient.id}`;
+                const detailsId = `${id}-simile-${patient.id}`, seen = seenChart(patient);
                 return <li key={patient.id}>
                     <div id={detailsId} className={css.identityPassage}>
                         <strong>{patientDisplayName(patient)}</strong>
@@ -95,8 +95,8 @@ export function NewPatient({ id, review, patients, identity, onChange, disabled,
                     </div>
                     <Link {...tooltipProps('Apre la scheda con il nome simile')} href={`/patients/${patient.id}/modules`} className={surface.islandAction} aria-describedby={detailsId}>Apri scheda</Link>
                     {sameCode(patient, identity) ? <span className={css.itemBlocker}>Ha lo stesso codice fiscale.</span> : <label>
-                        <input type="checkbox" aria-describedby={detailsId} checked={declared.includes(patient.id)}
-                            onChange={event => onChange({ ...identity, namesakes: event.target.checked ? [...declared, patient.id] : declared.filter(value => value !== patient.id) })} />
+                        <input type="checkbox" aria-describedby={detailsId} checked={declared.includes(seen)}
+                            onChange={event => onChange({ ...identity, namesakes: event.target.checked ? [...declared, seen] : declared.filter(value => value !== seen) })} />
                         È un’altra persona
                     </label>}
                     <p className={css.correctionNote}>{samePersonHint(patient, birth !== null && code === review.proposed.taxCode)}</p>
