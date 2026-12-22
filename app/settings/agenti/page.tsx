@@ -42,6 +42,11 @@ async function readFailureMessage(response: Response): Promise<string> {
     return 'Operazione non riuscita. Riprova.';
 }
 
+async function send(path: string, method: string, body?: object, headers?: Record<string, string>): Promise<void> {
+    const response = await fetch(`/api/agent-mandates${path}`, { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!response.ok) throw new Error(await readFailureMessage(response));
+}
+
 const SECTIONS = ['page', 'kit', 'mandate', 'pairings', 'clients', 'mandates'] as const;
 type Section = typeof SECTIONS[number];
 type ActionKey = `${Section}:${string}`;
@@ -63,6 +68,30 @@ const operationLabels: Record<AgentOperation, string> = {
     'visita.proponi.osservazione': 'Proporre osservazioni', 'visita.chiudi': 'Chiudere una visita', 'visita.proponi.allergia': 'Proporre allergie', 'visita.proponi.controllo': 'Proporre controlli',
     'chat.claude': 'Chat con Claude Desktop', 'chat.codex': 'Chat con Codex in ChatGPT',
 };
+
+type PinEntry = ReturnType<typeof useConfirmationPin>;
+
+function PinField({ label, entry, error, errorId, onEdit }: { label: string; entry: PinEntry; error: string | null; errorId: string; onEdit?: () => void }) {
+    return <>
+        <label className="block">{label}<input className={SETTINGS_INPUT_CLASS} type="password" inputMode="text" autoComplete="off" required
+            aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} value={entry.pin} onChange={event => { entry.setPin(event.target.value); onEdit?.(); }} /></label>
+        {entry.legacyControl}
+        {error && <p id={errorId} role="alert">{error}</p>}
+    </>;
+}
+
+function NewPermissions({ agent, busy, action, onAuthorize }: { agent: AgentRegistration; busy: boolean; action: string; onAuthorize: (pin: string, headers: Record<string, string>) => void }) {
+    const entry = useConfirmationPin('numeric');
+    if (!agent.addable.length) return null;
+    return <details className="w-full border-t border-[var(--lume-record-island-rule)] pt-3">
+        <summary className="min-h-11 cursor-pointer content-center font-semibold">Nuovi permessi: {agent.addable.map(operation => operationLabels[operation].toLowerCase()).join(', ')}</summary>
+        <form className="mt-3 space-y-3" onSubmit={event => { event.preventDefault(); entry.setPin(''); onAuthorize(entry.pin, entry.headers); }}>
+            <PinField label={`PIN per ${agent.name}`} entry={entry} error={entry.error} errorId={`nuovi-permessi-${agent.id}`} />
+            <p>Valgono dalla prossima visita. L’accesso si rinnova per 24 ore.</p>
+            <button {...tooltipProps("Autorizza i nuovi permessi con il PIN")} type="submit" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !entry.valid}>{action}</button>
+        </form>
+    </details>;
+}
 
 const channels = [{ label: 'Agente per le visite', recipient: null }, ...desktopChannels];
 
@@ -167,11 +196,19 @@ export default function AgentSettingsPage() {
     async function revokeMandate(mandate: AgentMandate) {
         if (!(await confirm({ title: 'Revocare il mandato?', message: mandate.provider, confirmLabel: 'Conferma revoca', tone: 'danger' })).confirmed) return;
         await run(`mandates:${mandate.id}`, async () => {
-            const response = await fetch('/api/agent-mandates', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: mandate.id }) });
-            if (!response.ok) throw new Error('denied'); await refresh();
+            await send('', 'DELETE', { id: mandate.id });
+            await refresh();
             return 'Mandato revocato.';
         });
     }
+    const newPermissions = (agent: AgentRegistration) => {
+        const key: ActionKey = `${agent.id === localKit?.agentRef ? 'kit' : 'clients'}:permissions:${agent.id}`;
+        return <NewPermissions key={key} agent={agent} busy={busy} action={label(key, 'Autorizza', 'Autorizzazione…')} onAuthorize={(entered, headers) => void run(key, async () => {
+            await send('/registrations', 'POST', { id: agent.id, operations: agent.addable, pin: entered }, headers);
+            await refresh();
+            return 'Permessi aggiunti.';
+        })} />;
+    };
     useAgentSettingsLoad(() => refresh().catch(() => { setOutcome({ section: 'page', tone: 'error', text: 'Operazione non riuscita. Riprova.' }); }));
     const localKitConnected = Boolean(localKit?.connected);
     const localKitCleanupPending = Boolean(localKit?.cleanupPending);
@@ -229,9 +266,7 @@ export default function AgentSettingsPage() {
                     ) : localKitCleanupPending ? (
                         <button {...tooltipProps("Riprova a rimuovere i contesti dal kit")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => void run('kit:disconnect', async () => {
                             if (!localKit.agentRef) return;
-                            const response = await fetch('/api/agent-mandates/registrations', { method: 'DELETE',
-                                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: localKit.agentRef }) });
-                            if (!response.ok) throw new Error(await readFailureMessage(response));
+                            await send('/registrations', 'DELETE', { id: localKit.agentRef });
                             await refresh();
                             return 'Pulizia completata.';
                         })}>
@@ -242,8 +277,7 @@ export default function AgentSettingsPage() {
                             {!localKitActive ? (
                                 <button {...tooltipProps("Estendi l’accesso di Codex")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => {
                                     void run('kit:renew', async () => {
-                                        const response = await fetch('/api/agent-mandates/local-kit', { method: 'PATCH', headers: { 'Content-Type': 'application/json' } });
-                                        if (!response.ok) throw new Error(await readFailureMessage(response));
+                                        await send('/local-kit', 'PATCH');
                                         await refresh();
                                         return 'Mandato rinnovato.';
                                     });
@@ -286,12 +320,7 @@ export default function AgentSettingsPage() {
                             },
                         };
                         if (kitPathValue.trim()) payload.kitPath = kitPathValue.trim();
-                        const response = await fetch('/api/agent-mandates/local-kit', {
-                            method: 'POST',
-                            headers: { ...localKitPinEntry.headers, 'Content-Type': 'application/json' },
-                            body: JSON.stringify(payload),
-                        });
-                        if (!response.ok) throw new Error(await readFailureMessage(response));
+                        await send('/local-kit', 'POST', payload, localKitPinEntry.headers);
                         setLocalKitConfirming(false);
                         await refresh();
                         return 'Codex collegato.';
@@ -301,28 +330,14 @@ export default function AgentSettingsPage() {
                     <ul className="list-disc pl-5 text-sm">
                         {VISIT_OPERATIONS.map(operation => <li key={operation}>{operationLabels[operation]}</li>)}
                     </ul>
-                    <label className="block">
-                        PIN per collegare Codex
-                        <input
-                            className={SETTINGS_INPUT_CLASS}
-                            type="password"
-                            inputMode="text"
-                            autoComplete="off"
-                            required
-                            aria-invalid={Boolean(localKitPinError)}
-                            aria-describedby={localKitPinError ? 'local-kit-pin-error' : undefined}
-                            value={localKitPin}
-                            onChange={event => { setLocalKitPin(event.target.value); setLocalKitPinSubmitError(null); }}
-                        />
-                    </label>
-                    {localKitPinEntry.legacyControl}
-                    {localKitPinError && <p id="local-kit-pin-error" role="alert">{localKitPinError}</p>}
+                    <PinField label="PIN per collegare Codex" entry={localKitPinEntry} error={localKitPinError} errorId="local-kit-pin-error" onEdit={() => setLocalKitPinSubmitError(null)} />
                     <div className="flex flex-wrap items-center justify-end gap-2">
                         <button {...tooltipProps("Chiudi senza collegare Codex")} type="button" className="mf-button-text" disabled={busy} onClick={() => setLocalKitConfirming(false)}>Annulla</button>
                         <button {...tooltipProps("Autorizza il collegamento con il PIN")} type="submit" className={SETTINGS_PRIMARY_BUTTON_CLASS} disabled={busy || !localKitPinEntry.valid}>{label('kit:connect', 'Consenti', 'Autorizzazione…')}</button>
                     </div>
                 </form>
             )}
+            {registrations.filter(agent => agent.id === localKit?.agentRef).map(newPermissions)}
             {!localKitCleanupPending && (contextUnavailable || (localKitContextCount ?? 0) > 0) ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--lume-record-island-rule)] py-2">
                     <p className="[font:var(--type-meta)]">
@@ -354,12 +369,7 @@ export default function AgentSettingsPage() {
                     event.preventDefault();
                     const sent = kitPathValue;
                     void run('kit:path', async () => {
-                        const response = await fetch('/api/agent-mandates/local-kit', {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ kitPath: sent.trim() }),
-                        });
-                        if (!response.ok) throw new Error(await readFailureMessage(response));
+                        await send('/local-kit', 'PUT', { kitPath: sent.trim() });
                         await refresh();
                         setKitPathDraft(current => current === sent ? null : current);
                         return 'Percorso salvato.';
@@ -387,10 +397,8 @@ export default function AgentSettingsPage() {
             if (pinProblem) { setPinSubmitError(pinProblem); return; }
             void run('mandate:create', async () => {
                 const keys = await generateMandateKeys();
-                const response = await fetch('/api/agent-mandates', { method: 'POST', headers: { ...pinEntry.headers, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ pin, mandate: { id: crypto.randomUUID(), durationMs: Number(hours) * 3600000,
-                        operations, provider, allowsClinicalEgress: provider !== 'local' && egress, ...keys } }) });
-                if (!response.ok) throw new Error('denied');
+                await send('', 'POST', { pin, mandate: { id: crypto.randomUUID(), durationMs: Number(hours) * 3600000,
+                    operations, provider, allowsClinicalEgress: provider !== 'local' && egress, ...keys } }, pinEntry.headers);
                 await refresh();
                 setEgress(false);
                 return desktop ? `Mandato creato per ${desktop.label}. Per collegare l’app, apri «Collega ${desktop.label}.command» nel pacchetto.` : 'Mandato creato.';
@@ -431,11 +439,7 @@ export default function AgentSettingsPage() {
             </label>)}</fieldset>
             </>}
             <p>Rivedi le proposte in «Da decidere» prima di inserirle in scheda.</p>
-            <label className="block">PIN di conferma<input className={SETTINGS_INPUT_CLASS} type="password" inputMode="text" autoComplete="off" required aria-invalid={Boolean(pinError)} aria-describedby={pinError ? 'agent-mandate-pin-error' : undefined} value={pin} onChange={event => {
-                setPin(event.target.value); setPinSubmitError(null);
-            }} /></label>
-            {pinEntry.legacyControl}
-            {pinError && <p id="agent-mandate-pin-error" role="alert">{pinError}</p>}
+            <PinField label="PIN di conferma" entry={pinEntry} error={pinError} errorId="agent-mandate-pin-error" onEdit={() => setPinSubmitError(null)} />
             <ActionOutcome outcome={outcome} section="mandate" />
             <div className="flex justify-end">
                 <button {...tooltipProps("Autorizza le funzioni selezionate per la durata indicata")} className={showLocalKitConfirmation ? SETTINGS_SECONDARY_BUTTON_CLASS : SETTINGS_PRIMARY_BUTTON_CLASS}
@@ -476,12 +480,7 @@ export default function AgentSettingsPage() {
                     </label>
                     {renewOnUnlock && <>
                         <p>Dal prossimo sblocco il client riceve un mandato di 24 ore con queste operazioni. Il blocco per inattività non lo ferma; «Blocca» lo revoca.</p>
-                        <label className="block">PIN per {pairing.name}<input className={SETTINGS_INPUT_CLASS} type="password"
-                            inputMode="text" autoComplete="off" aria-invalid={Boolean(approvalPinError)} value={approvalPin} onChange={event => {
-                                setApprovalPin(event.target.value); setApprovalPinSubmitError(null);
-                            }} /></label>
-                        {approvalPinEntry.legacyControl}
-                        {approvalPinError && <p role="alert">{approvalPinError}</p>}
+                        <PinField label={`PIN per ${pairing.name}`} entry={approvalPinEntry} error={approvalPinError} errorId="approval-pin-error" onEdit={() => setApprovalPinSubmitError(null)} />
                     </>}
                     <button {...tooltipProps("Conferma dopo aver confrontato i codici")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy || !selected || (renewOnUnlock && !approvalPinEntry.valid)} onClick={() => {
                         if (renewOnUnlock) {
@@ -489,9 +488,8 @@ export default function AgentSettingsPage() {
                             if (approvalProblem) { setApprovalPinSubmitError(approvalProblem); return; }
                         }
                         void run(approveKey, async () => {
-                            const response = await fetch('/api/agent-mandates/pairings', { method: 'POST', headers: { ...approvalPinEntry.headers, 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ requestId: pairing.id, code: pairing.code, mandateRef: selected, ...(renewOnUnlock ? { renewOnUnlock, pin: approvalPin } : {}) }) });
-                            if (!response.ok) throw new Error('denied'); await refresh();
+                            await send('/pairings', 'POST', { requestId: pairing.id, code: pairing.code, mandateRef: selected, ...(renewOnUnlock ? { renewOnUnlock, pin: approvalPin } : {}) }, approvalPinEntry.headers);
+                            await refresh();
                             return `${pairing.name} abbinato.`;
                         });
                     }}>{label(approveKey, `Approva ${pairing.code}`, 'Autorizzazione…')}</button>
@@ -508,6 +506,7 @@ export default function AgentSettingsPage() {
                 </div>
                 {registration.revokedAt === null && <button {...tooltipProps("Revoca l’accesso dell’app")} type="button" className="mf-button-text" disabled={busy}
                     aria-label={`Revoca ${registration.name}`} onClick={() => void run(`clients:${registration.id}`, () => revokeAgent(registration.id, registration.name))}>{label(`clients:${registration.id}`, 'Revoca', 'Revoca…')}</button>}
+                {registration.id === localKit?.agentRef ? null : newPermissions(registration)}
             </li>)}</ul>
         </section>}
         <section id="mandati" className={`${SETTINGS_CARD_CLASS} space-y-3`}><h3 className="[font:var(--type-record-island)]">Mandati</h3>
