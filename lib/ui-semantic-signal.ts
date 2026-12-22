@@ -49,12 +49,6 @@ export function catalogFreshnessSignal(freshness: CatalogFreshness): SemanticSig
   }
 }
 
-export type TherapySuggestionState = 'active' | 'transition' | 'uncertain' | 'inactive';
-
-export function therapySuggestionStateSignal(state: TherapySuggestionState): SemanticSignal {
-  return state === 'transition' ? 'warning' : 'neutral';
-}
-
 export function sharedKillSwitchSignal(enabled: boolean): SemanticSignal {
   return enabled ? 'success' : 'critical';
 }
