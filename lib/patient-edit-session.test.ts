@@ -519,9 +519,10 @@ for (const field of ['phone', 'description', 'code', 'substance'] as const) test
     const attestation = { status: 'documented', evidence: { attachmentId: 'a', quote: 'Fonte sintetica' } } as const;
     record.diagnoses![0] = { ...record.diagnoses![0]!, id: 'd', attestation };
     record.allergies = [{ id: 'a', substance: 'Polline', attestation }];
+    record.checkups = [];
     const memory = store(record);
     const session = new PatientEditSession(record);
-    const draft = session.getDefaultValues();
+    const draft = { ...session.getDefaultValues(), checkups: [] };
     if (field === 'phone') draft.phone = '123456';
     else if (field === 'substance') draft.allergies[0]!.substance = 'Nichel';
     else draft.diagnoses[0]![field] = 'Test B';

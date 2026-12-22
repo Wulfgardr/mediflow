@@ -7,7 +7,8 @@ type CheckupStatus = 'pending' | 'completed' | 'cancelled';
 type CheckupSource = 'manual' | 'ai_suggestion';
 
 type DiagnosisInput = {
-    attestation?: import('./clinical-attestation').Attestation; id?: string; code: string; description: string; system: string; date?: DateInput | null;
+    attestation?: import('./clinical-attestation').Attestation;
+    id?: string; code: string; description: string; system: string; date?: DateInput | null;
     canonicalUri?: string | null; reference?: WhoReference | null };
 export type CheckupFormInput = {
     id?: string;
@@ -256,12 +257,14 @@ export class PatientEditSession {
         }
         const next = patientFormDefaults(draft);
         for (const row of next.diagnoses) {
-            const previous = this.defaults.diagnoses.find(item => row.id ? item.id === row.id : equal(item.attestation, row.attestation));
-            if (previous && (previous.description !== row.description || previous.code !== row.code || previous.system !== row.system)) delete row.attestation;
+            if (!row.attestation) continue;
+            const previous = this.defaults.diagnoses.filter(item => row.id ? item.id === row.id : item.attestation && equal(item.attestation, row.attestation));
+            if (previous.length && !previous.some(item => item.description === row.description && item.code === row.code && item.system === row.system)) delete row.attestation;
         }
         for (const row of next.allergies) {
-            const previous = this.defaults.allergies.find(item => row.id && item.id === row.id || equal(item.attestation, row.attestation) && !item.id);
-            if (previous && previous.substance !== row.substance) delete row.attestation;
+            if (!row.attestation) continue;
+            const previous = this.defaults.allergies.filter(item => item.id ? item.id === row.id : item.attestation && equal(item.attestation, row.attestation));
+            if (previous.length && !previous.some(item => item.substance === row.substance)) delete row.attestation;
         }
         const operations: Operation[] = [];
         const changes: Record<string, unknown> & { version: number } = { version: this.initial.version! };

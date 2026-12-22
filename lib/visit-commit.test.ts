@@ -133,6 +133,7 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     assert.deepEqual(diagnoses[0], legacyDiagnosis);
     assert.equal(diagnoses[1].sourceEntryId, sourceEntryId);
     assert.equal(diagnoses[1].code, who.code);
+    assert.deepEqual(diagnoses[1].attestation, { status: 'reported', by: 'clinician' });
     const [grant] = await open(patient.exemptionDetails!) as Array<Record<string, unknown>>;
     assert.deepEqual([grant.id, grant.code, grant.sourceEntryId, grant.startDate], [receipt.items[3].id, 'SYN', sourceEntryId, '2026-02-01']);
     const notes = db.select().from(entries).where(eq(entries.patientId, patientId)).all();
@@ -313,7 +314,7 @@ test('Decisioni diagnostiche confermate, originali immutati, successione e revoc
     const catalog = getWhoCatalogStore();
     const who = catalog.findCode('CA22')!;
     const selection = { code: who.code, description: who.title, canonicalUri: who.uri, datasetSnapshotId: 'sha256:' + catalog.status().manifest!.sha256 };
-    const original = { ...legacyDiagnosis, description: 'Formulazione originale' };
+    const original = { ...legacyDiagnosis, attestation: { status: 'reported', by: 'caregiver' } as const, description: 'Formulazione originale' };
     db.update(patients).set({ diagnoses: await seal([original]) }).where(eq(patients.id, patientId)).run();
     const input = { confirmed: true, ambulatoryId, mode: 'per_atti', interpretation: 'Interpretazione sintetica', selection } as const;
     const initial = await prepareDiagnosisDecision({ id: patientId, version: 1, diagnoses: [original] }, original, [], input, seal);

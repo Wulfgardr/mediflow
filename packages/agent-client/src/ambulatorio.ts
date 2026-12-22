@@ -48,18 +48,19 @@ class AmbulatorioError extends Error {}
 const visit = { visitId: z.string().uuid() };
 const fact = z.object({
     file: z.string().regex(/^(?:trascrizione-visita|nota-visita|[a-f0-9]{64})\.pdf$/u),
-    kind: z.enum(['therapy', 'service_prescription', 'diagnosis', 'exemption']),
+    kind: z.enum(['therapy', 'service_prescription', 'diagnosis', 'exemption', 'allergy', 'checkup']),
     values: z.record(z.string(), z.string().max(12000)),
     quote: z.string().min(12).max(600).refine(value => value.trim().split(/\s+/u).length >= 3),
 }).strict();
 const nextProposals = z.object({
     stato: z.literal('da_verificare_in_mediflow'),
-    elementi: z.array(z.object({ tipo: z.enum(['nota', 'terapia', 'prestazione', 'diagnosi', 'esenzione']), fonte: z.string() })),
+    elementi: z.array(z.object({ tipo: z.enum(['nota', 'terapia', 'prestazione', 'diagnosi', 'esenzione', 'allergia', 'controllo']), fonte: z.string() })),
 });
 const depositResult = z.object({
     ...visit, mandateRef: z.string().uuid(), agentRef: z.string().uuid(),
     status: z.literal('closed'), revision: z.number(), itemCount: z.number(),
     modelProvider: z.literal('openai'), allowsClinicalEgress: z.literal(true),
+    skipped: z.array(z.object({ kind: z.string(), position: z.int().positive(), operation: z.string() })).optional(),
     proposteInArrivo: nextProposals,
     copieLocali: z.object({ stato: z.literal('senza_scadenza'), motivo: z.enum(['RICEVUTA_NON_VALIDA', 'PROMEMORIA_NON_REGISTRATO']) }).optional(),
 });

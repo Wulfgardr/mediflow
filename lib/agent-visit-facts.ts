@@ -57,14 +57,14 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         const by = person.by ?? (document ? undefined : 'clinician');
         const confirmed = document && (!person.by || /\b(?:confermat[oa]|documentat[oa])\b/iu.test(person.passage));
         attestation = { status: uncertain ? 'to_verify' : confirmed ? 'documented' : 'reported', ...(by ? { by } : {}) };
-        if (excluded || matches.length !== 1) blockers.push('Controlla a chi si riferisce il passaggio.');
-        if (!excluded && matches.length === 1) context[0]!.family = false;
+        if (excluded) blockers.push('Controlla a chi si riferisce il passaggio.');
+        if (!excluded) context[0]!.family = false;
         if (kind === 'allergy') {
             if (!patientAllergySchema.safeParse(values).success || !written(values.substance)
                 || !/\ballergic?[oaie]?\b/iu.test(quote) || values.reaction && !written(values.reaction)) {
                 blockers.push('Controlla sostanza e reazione nella fonte.');
             }
-            return { values, blockers, askPhysician: [], excluded, attestation };
+            return { values, blockers, reviewBlockers: blockers, askPhysician: [], excluded, attestation };
         }
     }
     const fix = ['therapy', 'observation', 'diagnosis'].includes(kind) ? 'correggi la voce o scartala' : 'scarta la voce e inseriscila dalla scheda';
@@ -91,9 +91,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     } else if (kind !== 'exemption') {
         values[factDateFields[kind]] ||= date ?? '';
     }
-    if (kind === 'diagnosis' && (declaresDoubt(values.certainty) || matches.length !== 1)) {
-        blockers.push('Verifica la diagnosi nel documento.');
-    }
+
     const { serviceName = '', items = '' } = values;
     if (kind === 'service_prescription') {
         values.category ||= dossierServiceItemCategory(serviceName);
@@ -128,9 +126,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const verified = kind === 'service_prescription'
         ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], { ...citation, date: date ?? null })
         : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
-    const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length)
-        || /\b(?:un terzo|il vicino(?!\s+al)|la vicina(?!\s+al)|vicin[oa] di casa|se|qualora|sospett\w*|possibile)\b/iu.test(clinicalSentence(source, m.index, m.index + m[0].length).passage));
-    if (doubtful) blockers.push('Verifica la diagnosi nel documento.');
+
     if (verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
         blockers.push(`Valori o persona diversi dal passaggio citato: ${fix}.`);
     }
@@ -143,5 +139,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         const contextualValues = { ...values, ...(kind === 'diagnosis' && values.code ? { documentCode: values.code, documentSystem: values.system, codeSelection: 'document' } : {}), contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };
         blockers.push(...dossierFactBlockers({ factId: '', kind, values: contextualValues, negated: evidence.negated, origin: 'prepared', evidence: null, decision: 'pending' }, { askPhysician: kind === 'therapy' && (date || values.documentedSuspension) ? [...askPhysician, 'startDate'] : askPhysician, phrase }));
     }
-    return { values, blockers: [...new Set(blockers)], askPhysician, attestation, excluded };
+    const reviewBlockers = [...new Set(blockers)];
+    if (attestation?.status === 'to_verify') blockers.push('Verifica la diagnosi nel documento.');
+    return { values, blockers: [...new Set(blockers)], reviewBlockers, askPhysician, attestation, excluded };
 }
