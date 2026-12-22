@@ -74,7 +74,7 @@ struct MobileVisitWorkspaceView: View {
         .onChange(of: model.onlineReview?.id) { _ in reviewed = false }
         .overlay {
             if scenePhase != .active {
-                Rectangle().fill(.background).overlay { Label("Dati protetti", systemImage: "lock") }
+                Rectangle().fill(.background).ignoresSafeArea().overlay { Label("Dati protetti", systemImage: "lock") }
             }
         }
     }
