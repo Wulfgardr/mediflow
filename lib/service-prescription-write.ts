@@ -3,6 +3,7 @@ import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import {
     servicePrescriptionCreateSchema,
@@ -446,6 +447,39 @@ const CASCADE_DATE_FIELDS = ['scheduledAt', 'performedAt', 'reportReceivedAt'] a
 type ServicePrescriptionWriteTx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type ServicePrescriptionItemRow = typeof servicePrescriptionItems.$inferSelect;
 
+const waitingStates = ['prescribed', 'booked', 'performed'] as const;
+
+function receiptFlags(previous: string, next: string | undefined) {
+    return next === 'report_received' && waitingStates.some(state => state === previous) ? [`report-from:${previous}`] : [];
+}
+
+function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, current: string) {
+    const rows = tx.select({ status: servicePrescriptionItems.status, date: servicePrescriptionItems.reportReceivedAt })
+        .from(servicePrescriptionItems).where(eq(servicePrescriptionItems.prescriptionId, id)).all();
+    if (!rows.length) return;
+    const active = rows.filter(row => row.status !== 'cancelled');
+    if (!active.length) return { status: 'cancelled', reportReceivedAt: null };
+    const pending = active.filter(row => row.status !== 'report_received');
+    if (pending.length) {
+        const earliest = waitingStates.find(state => pending.some(row => row.status === state));
+        return { status: waitingStates.some(state => state === current) ? current : earliest ?? 'prescribed', reportReceivedAt: null };
+    }
+    const latest = active.reduce<Date | null>((date, row) => row.date && (!date || row.date > date) ? row.date : date, null);
+    return { status: 'report_received', reportReceivedAt: latest };
+}
+
+function reconcilePrescription(tx: ServicePrescriptionWriteTx, context: HostContext | NetworkWriteContext, surface: 'host' | 'network',
+    parent: typeof servicePrescriptions.$inferSelect) {
+    const result = prescriptionResult(tx, parent.id, parent.status);
+    if (!result || (parent.status === result.status && parent.reportReceivedAt?.getTime() === result.reportReceivedAt?.getTime())) return;
+    const version = parent.version + 1;
+    const updated = tx.update(servicePrescriptions).set({ ...result, updatedAt: new Date(), version })
+        .where(and(eq(servicePrescriptions.id, parent.id), eq(servicePrescriptions.version, parent.version))).run();
+    if (updated.changes !== 1) throw new Error('Prescription reconciliation failed');
+    writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription.updated', 'service_prescription', parent.id,
+        { changedFields: Object.keys(result), resourceVersion: version, reasonCode: 'item_status' }));
+}
+
 type ReviewedPrescriptionItems = ReadonlyArray<{ id: string; version: number }>;
 
 function matchPrescriptionItems(
@@ -508,7 +542,7 @@ function applyServicePrescriptionItemCascade(
             .where(and(eq(servicePrescriptionItems.id, child.id), eq(servicePrescriptionItems.version, child.version))).run();
         if (moved.changes !== 1) throw new Error('Service prescription item cascade did not write exactly one row');
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', child.id, {
-            changedFields, resourceVersion: child.version + 1, ...(reasonCode ? { reasonCode } : {}),
+            changedFields, flags: receiptFlags(child.status, values.status), resourceVersion: child.version + 1, ...(reasonCode ? { reasonCode } : {}),
         }));
     }
 }
@@ -539,14 +573,17 @@ async function updateServicePrescription(
         if (body.items && nextStatus === undefined) return badRequest('Items cascade requires a status');
         const cascade = body.items === undefined ? null : matchPrescriptionItems(tx, existing.id, body.items);
         if (cascade && !cascade.ok) return cascade.response;
-        const updated = tx.update(servicePrescriptions).set({ ...normalized.values, version: expectedVersion + 1 })
-            .where(and(eq(servicePrescriptions.id, context.id), eq(servicePrescriptions.version, expectedVersion))).run();
-        if (updated.changes !== 1) throw new Error('Service prescription update did not write exactly one row');
         if (nextStatus !== undefined && nextStatus !== existing.status) {
             const moves = cascade ? cascade.children.filter(child => child.status === existing.status)
                 : planImplicitServicePrescriptionItemCascade(tx, existing);
             applyServicePrescriptionItemCascade(tx, context, surface, moves, normalized.values, cascade ? undefined : IMPLICIT_CASCADE_REASON);
         }
+        if (nextStatus === 'report_received' || nextStatus === 'cancelled') {
+            Object.assign(normalized.values, prescriptionResult(tx, existing.id, nextStatus));
+        }
+        const updated = tx.update(servicePrescriptions).set({ ...normalized.values, version: expectedVersion + 1 })
+            .where(and(eq(servicePrescriptions.id, context.id), eq(servicePrescriptions.version, expectedVersion))).run();
+        if (updated.changes !== 1) throw new Error('Service prescription update did not write exactly one row');
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription.updated', 'service_prescription', context.id, {
             changedFields: listChangedFields(body as Record<string, unknown>, ['version', 'items']), resourceVersion: expectedVersion + 1,
         }));
@@ -737,13 +774,35 @@ function createServicePrescriptionItemInTransaction(tx: ServicePrescriptionWrite
     return { status: 201, value: { id: normalized.values.id, version: 1 } };
 }
 
+const reportCommand = z.strictObject({ version: z.int().positive(), patientId: z.string().min(1), reportAction: z.enum(['receive', 'reopen']) });
+
 export async function updateHostServicePrescriptionItem(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
+    if (hasOwn(rawBody, 'reportAction')) {
+        const command = reportCommand.safeParse(rawBody);
+        if (!command.success) return badRequest('Payload non valido');
+        return updateServicePrescriptionItem(context, { version: command.data.version }, 'host', command.data);
+    }
     const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescriptionItem(context, parsed.data, 'host');
 }
 
 const ITEM_ECHO_FIELDS = new Set(['version', 'status', ...CASCADE_DATE_FIELDS]);
+
+function lastItemEvent(tx: ServicePrescriptionWriteTx, id: string) {
+    return tx.select({ type: auditEvents.eventType, outcome: auditEvents.outcome, actor: auditEvents.actorRef, source: auditEvents.sourceSurface,
+        metadata: auditEvents.redactedMetadata }).from(auditEvents)
+        .where(and(eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, id)))
+        .orderBy(desc(sql`rowid`)).limit(1).get();
+}
+
+function previousStatus(tx: ServicePrescriptionWriteTx, item: ServicePrescriptionItemRow) {
+    const last = lastItemEvent(tx, item.id);
+    if (item.status !== 'report_received' || last?.type !== 'service.prescription_item.updated' || last.outcome !== 'success') return;
+    const receipt = parseRedactedMetadata(last.metadata);
+    if (receipt?.resourceVersion !== item.version) return;
+    return waitingStates.find(state => receipt.flags?.includes(`report-from:${state}`));
+}
 
 function isAlreadyAppliedItemEcho(
     tx: ServicePrescriptionWriteTx, context: NetworkWriteContext, body: ServicePrescriptionItemUpdatePayload,
@@ -759,17 +818,15 @@ function isAlreadyAppliedItemEcho(
         const requestedTime = requested === null ? null : Math.floor(requested.getTime() / 1000) * 1000;
         if (requestedTime !== storedTime) return false;
     }
-    const last = tx.select({ type: auditEvents.eventType, actor: auditEvents.actorRef, source: auditEvents.sourceSurface,
-        metadata: auditEvents.redactedMetadata }).from(auditEvents)
-        .where(and(eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, existing.id)))
-        .orderBy(desc(sql`rowid`)).limit(1).get();
+    const last = lastItemEvent(tx, existing.id);
     if (last?.type !== 'service.prescription_item.updated' || last.actor !== context.session.userId || last.source !== 'native') return false;
     const receipt = parseRedactedMetadata(last.metadata);
     return receipt?.reasonCode === IMPLICIT_CASCADE_REASON && receipt.resourceVersion === existing.version
         && receipt.flags?.includes(`paired-client:${context.pairedClient.clientId}`) === true;
 }
 
-async function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload, surface: 'host' | 'network'): Promise<MutationResponse> {
+async function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload, surface: 'host' | 'network',
+    command?: z.infer<typeof reportCommand>): Promise<MutationResponse> {
     const expectedVersion = parsePrescriptionExpectedVersion(body.version);
     if (expectedVersion === null) return badRequest('Version is required');
     const unread = rejectUnreadFieldWrite('service_prescription_items', body, context.request, context.id);
@@ -782,22 +839,35 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         if (denial) return denial;
         const existing = tx.select().from(servicePrescriptionItems).where(eq(servicePrescriptionItems.id, context.id)).get();
         if (!existing) return { status: 404, value: { error: surface === 'host' ? 'Service prescription item not found' : 'Not found' } };
-        const parent = tx.select({ patientId: servicePrescriptions.patientId, status: servicePrescriptions.status }).from(servicePrescriptions).where(eq(servicePrescriptions.id, existing.prescriptionId)).get();
-        if (!parent || parent.patientId !== existing.patientId || !activeParentExists(tx, existing.patientId) || (surface === 'network' && !patientIsInScope(tx, existing.patientId, (context as NetworkWriteContext).scopeAmbulatoryId))) return { status: 404, value: { error: 'Not found' } };
-        const nextStatus = normalized.values.status;
+        const parent = tx.select().from(servicePrescriptions).where(eq(servicePrescriptions.id, existing.prescriptionId)).get();
+        if (!parent || (command && command.patientId !== existing.patientId) || parent.patientId !== existing.patientId || !activeParentExists(tx, existing.patientId) || (surface === 'network' && !patientIsInScope(tx, existing.patientId, (context as NetworkWriteContext).scopeAmbulatoryId))) return { status: 404, value: { error: 'Not found' } };
         if (existing.version !== expectedVersion) {
             if (surface === 'network' && isAlreadyAppliedItemEcho(tx, context as NetworkWriteContext, body, normalized.values, existing, parent.status)) return { status: 200, value: { success: true } };
             return { status: 409, value: buildPrescriptionVersionConflictPayload('service_prescription_item', expectedVersion, context.id, selectServicePrescriptionItemConflictSnapshot(tx, context.id)) };
         }
-        if (nextStatus !== undefined && !isServicePrescriptionTransitionAllowed(existing.status, nextStatus)) {
+        const values = normalized.values;
+        const changed = { status: 409, value: { error: 'Questa attesa è cambiata. Rileggi la prescrizione.', code: 'report_changed' } } as const;
+        if (command?.reportAction === 'reopen') {
+            const previous = previousStatus(tx, existing);
+            if (!previous) return changed;
+            values.status = previous;
+            values.reportReceivedAt = null;
+        } else if (command) {
+            if (!waitingStates.some(state => state === existing.status) || existing.reportReceivedAt) return changed;
+            values.status = 'report_received';
+            values.reportReceivedAt = new Date();
+        }
+        const nextStatus = values.status;
+        if (command?.reportAction !== 'reopen' && nextStatus !== undefined && !isServicePrescriptionTransitionAllowed(existing.status, nextStatus)) {
             return statusTransitionDenial('service_prescription_item', existing.status, nextStatus);
         }
         const updated = tx.update(servicePrescriptionItems).set({ ...normalized.values, version: expectedVersion + 1 })
             .where(and(eq(servicePrescriptionItems.id, context.id), eq(servicePrescriptionItems.version, expectedVersion))).run();
         if (updated.changes !== 1) throw new Error('Service prescription item update did not write exactly one row');
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', context.id, {
-            changedFields: listChangedFields(body as Record<string, unknown>, ['version']), resourceVersion: expectedVersion + 1,
+            changedFields: listChangedFields(values, ['updatedAt']), resourceVersion: expectedVersion + 1, flags: receiptFlags(existing.status, nextStatus),
         }));
+        if (nextStatus !== undefined || values.reportReceivedAt !== undefined) reconcilePrescription(tx, context, surface, parent);
         return { status: 200, value: { success: true } };
     }, { behavior: 'immediate' });
 }
@@ -938,6 +1008,7 @@ export async function createNetworkScopedServicePrescriptionItem(context: Networ
 export async function updateNetworkScopedServicePrescriptionItem(context: NetworkItemContext, rawBody: Record<string, unknown>): Promise<MutationResponse> {
     const unsealed = firstUnsealedField('service_prescription_items', rawBody);
     if (unsealed) return unsealedPrescriptionRefusal(unsealed);
+    if (hasOwn(rawBody, 'reportAction')) return badRequest('Payload non valido');
     const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
     return updateServicePrescriptionItem({ ...context, id: context.itemId }, parsed.data, 'network');
