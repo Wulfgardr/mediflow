@@ -504,7 +504,7 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                             selected={choice?.selection ?? choice?.code} documentCode={shownValues.code} documentSystem={shownValues.system}
                                             chooseCode={(code, system, selection) => setCodeChoices(current => ({ ...current, [statusKey(item.id)]: { code, system, selection } }))} />
                                         <Button {...tooltipProps('Conferma la diagnosi con la scelta indicata')} variant="secondary" disabled={busy || !choice || !agentItemCanWrite(review)}
-                                            onClick={() => { void decide(review, item.id, 'correct', { code: choice.code, system: choice.system }); }}>Conferma diagnosi</Button>
+                                            onClick={() => { if (choice) void decide(review, item.id, 'correct', { code: choice.code, system: choice.system }); }}>Conferma diagnosi</Button>
                                     </>}
                                     {!decision && itemBlockers.map(message => <p key={message} className={css.itemBlocker}>{message}</p>)}
                                     {review.itemNeeds.get(item.id)?.includes('status') && !edit && !decision ? <>

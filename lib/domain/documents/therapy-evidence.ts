@@ -7,7 +7,7 @@ export function therapyEvidence(passage: string, suspended: boolean) {
         : /\b(?:paziente|riferisce|riferito dal paziente|assumo)\b/iu.test(passage) ? 'patient' : 'document';
     const conditional = /\b(?:se|qualora|eventualmente|consigli\w*|in caso|pronto soccorso|somministrat\w*|da sospendere)\b/iu.test(passage)
         || /\bal bisogno\b/iu.test(passage) && !/\brisulta in uso\b/iu.test(passage);
-    const taking = /\b(?:assume|assumo|assunzione in corso|risulta in uso|sta assumendo|prosegue|in terapia|terapia domiciliare)\b/iu.test(passage);
+    const taking = /\b(?:assume|assumo|riferisce di assumere|riferisce assunzione|assunzione in corso|risulta in uso|sta assumendo|prosegue|in terapia|terapia domiciliare)\b/iu.test(passage);
     const status = conditional ? '' : suspended ? 'suspended' : taking ? 'active' : '';
     return { status, reportSource, conditional };
 }

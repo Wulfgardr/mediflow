@@ -82,3 +82,13 @@ test('una posologia al bisogno non annulla una dichiarazione esplicita di uso', 
     assert.equal(fact.values.status, 'active');
     assert.deepEqual(fact.blockers, []);
 });
+
+for (const [quote, source] of [
+    ['Il paziente riferisce di assumere Farmaco', 'patient'],
+    ['Il medico conferma che assume Farmaco', 'clinician'],
+    ['Terapia domiciliare con Farmaco', 'document'],
+] as const) test(quote, () => {
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual([fact.values.status, fact.values.reportSource, fact.values.startDate ?? null], ['active', source, null]);
+});
