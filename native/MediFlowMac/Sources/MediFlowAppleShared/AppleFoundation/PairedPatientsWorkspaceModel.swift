@@ -2338,7 +2338,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             phone: encryptedPatientPatchValue(editPatientPhone.trimmedOrNil, field: .phone, masterKey: masterKey),
             caregiver: encryptedPatientPatchValue(editPatientCaregiver.trimmedOrNil, field: .caregiver, masterKey: masterKey),
             notes: encryptedPatientPatchValue(editPatientNotes.trimmedOrNil, field: .notes, masterKey: masterKey),
-            diagnoses: encryptedPatientPatchValue(
+            diagnoses: editPatientDiagnoses == DiagnosesCodec.decode(current.diagnoses) ? .omit : encryptedPatientPatchValue(
                 DiagnosesCodec.encode(editPatientDiagnoses, defaultDate: Self.nowISODate()),
                 field: .diagnoses, masterKey: masterKey, structured: true),
             exemptions: encryptedPatientPatchValue(
@@ -2727,7 +2727,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             phone: editPatientPhone.trimmedOrNil,
             caregiver: editPatientCaregiver.trimmedOrNil,
             exemptions: canEditPatientField(.exemptions) ? ExemptionCodesCodec.encode(editPatientExemptions) : current.exemptions,
-            diagnoses: canEditPatientField(.diagnoses) ? DiagnosesCodec.encode(editPatientDiagnoses, defaultDate: Self.nowISODate()) : current.diagnoses,
+            diagnoses: canEditPatientField(.diagnoses) && editPatientDiagnoses != DiagnosesCodec.decode(current.diagnoses) ? DiagnosesCodec.encode(editPatientDiagnoses, defaultDate: Self.nowISODate()) : current.diagnoses,
             monitoringProfile: current.monitoringProfile,
             statusReason: current.statusReason,
             notes: editPatientNotes.trimmedOrNil,
