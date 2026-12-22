@@ -204,8 +204,8 @@ final class MobileVisitModel: ObservableObject {
             reviewedRevision = record.note.revision
             noteText = record.note.text
             statusMessage = latest.hasSameSources(as: record.dossier)
-                ? "Fonti rilette online. Rivedi l’appunto prima di importarlo."
-                : "Fonti cambiate: confronta il dossier aggiornato e rivedi l’appunto prima di importarlo."
+                ? "Scheda aggiornata dal Mac."
+                : "Fonti cambiate. Rileggi la scheda prima di preparare la voce del diario."
         } catch { if ticket == epoch { show(error) } }
         if ticket == epoch { isBusy = false }
     }
@@ -232,7 +232,7 @@ final class MobileVisitModel: ObservableObject {
             let request = try prepareImport(recordID: reviewID)
             try insertIntoOrdinaryComposer(request)
             errorMessage = nil
-            statusMessage = "Appunto importato per revisione nel diario. La copia locale resta conservata; registra con il comando ordinario."
+            statusMessage = "Bozza pronta nel diario. Rivedila prima di registrarla."
             onlineReview = nil
             self.reviewID = nil
             noteText = ""
