@@ -30,7 +30,8 @@ export type ResultsPendingOpenLoop = {
         code?: never;
         codeSystem?: never;
     };
-    suggestedAction: 'insert_results';
+    readOnly?: true;
+    suggestedAction: 'insert_results' | null;
 };
 
 export type SeriesStalledOpenLoop = {
@@ -78,6 +79,11 @@ export type OpenLoopServicePrescriptionItem = {
 export type OpenLoopServicePrescription = {
     id: string;
     prescribedAt: Date | string;
+    patientId?: string;
+    serviceName?: string;
+    status?: string;
+    scheduledAt?: Date | string | null;
+    reportReceivedAt?: Date | string | null;
 };
 
 export type OpenLoopObservation = {
@@ -115,6 +121,7 @@ function utcDayIndex(date: Date): number {
  */
 export function deriveOpenLoops(input: {
     items: OpenLoopServicePrescriptionItem[];
+    prescriptions?: OpenLoopServicePrescription[];
     observations: OpenLoopObservation[];
     now: Date;
 }): OpenLoop[] {
@@ -126,7 +133,15 @@ export function deriveOpenLoops(input: {
     );
     const loops: OpenLoop[] = [];
 
-    for (const item of input.items) {
+    const parents = new Map(input.prescriptions?.map(row => [row.id, row]));
+    const withItems = new Set(input.items.map(item => item.prescriptionId));
+    const items = [...input.items];
+    for (const row of parents.values()) {
+        if (withItems.has(row.id) || !row.serviceName || !row.patientId || !row.status) continue;
+        items.push({ id: row.id, prescriptionId: row.id, patientId: row.patientId, serviceName: row.serviceName,
+            status: row.status, reportReceivedAt: row.reportReceivedAt ?? null });
+    }
+    for (const item of items) {
         /*
          * Qui la domanda è «quale referto manca»: prescritta, prenotata o eseguita
          * restano aperte finché non arriva il referto. La lista delle prescrizioni
@@ -135,8 +150,10 @@ export function deriveOpenLoops(input: {
          * 1/11/2026, WUL-799.
          */
         if (!REPORT_AWAITED_STATUSES.has(item.status)) continue;
-        if (validDate(item.reportReceivedAt) || linkedItemIds.has(item.id)) continue;
-        const referenceDate = validDate(item.scheduledAt) ?? validDate(item.createdAt);
+        const parent = parents.get(item.prescriptionId);
+        const readOnly = !withItems.has(item.prescriptionId);
+        if (validDate(item.reportReceivedAt) || (!readOnly && linkedItemIds.has(item.id))) continue;
+        const referenceDate = validDate(item.scheduledAt) ?? validDate(parent?.scheduledAt) ?? validDate(parent?.prescribedAt) ?? validDate(item.createdAt);
         if (!referenceDate) continue;
         const elapsedDays = Math.floor((input.now.getTime() - referenceDate.getTime()) / DAY_MS);
         if (elapsedDays < RESULTS_PENDING_AFTER_DAYS) continue;
@@ -156,7 +173,7 @@ export function deriveOpenLoops(input: {
                 prescriptionId: item.prescriptionId,
                 serviceName,
             },
-            suggestedAction: 'insert_results',
+            ...(readOnly ? { readOnly: true, suggestedAction: null } as const : { suggestedAction: 'insert_results' } as const),
         });
     }
 
