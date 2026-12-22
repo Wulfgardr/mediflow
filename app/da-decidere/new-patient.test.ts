@@ -15,9 +15,9 @@ const deposited = 'RSSMRA80A01F205X', corrected = 'RSSMRA85T10A562S';
 const mario = { firstName: 'Mario', lastName: 'Rossi' }, unnamed = { firstName: '', lastName: '' };
 const otherCode = 'la visita non si collega: è stata depositata con un altro codice fiscale.';
 const chart = (id: string, fields: Partial<ListedPatient> = {}): ListedPatient => ({ id, ...mario, taxCode: '', ...fields });
-const draw = async (identity: AgentPatientIdentity, patients: ListedPatient[] = [], text = '') => renderToStaticMarkup(createElement((await import('./new-patient')).NewPatient, {
+const draw = async (identity: AgentPatientIdentity, patients: ListedPatient[] = [], text = '', physicianTaxCode?: string) => renderToStaticMarkup(createElement((await import('./new-patient')).NewPatient, {
     id: 'visita', patients, identity, disabled: false, onChange: () => {}, documentLabel: name => name,
-    review: { proposed: { ...unnamed, taxCode: deposited }, ambulatoryId: 'sede', birthDate: null, physicianTaxCode: undefined, pdfIdentities: [], sources: [{ document: null, text }] },
+    review: { proposed: { ...unnamed, taxCode: deposited }, ambulatoryId: 'sede', birthDate: null, physicianTaxCode, pdfIdentities: [], sources: [{ document: null, text }] },
 }));
 
 test('invita a scrivere il codice in una scheda solo quando la visita poi si collega', async () => {
@@ -33,6 +33,7 @@ test('invita a scrivere il codice in una scheda solo quando la visita poi si col
         assert.ok(html.includes(otherCode), patient.id);
         assert.doesNotMatch(html, /si collega da sola/u);
     }
+    assert.doesNotMatch(await draw(same, [chart('senza-codice')], '', deposited), /scrivi il codice fiscale|si collega da sola/u);
 });
 
 test('ogni scheda simile si distingue per nascita, anche stimata, e per lettore di schermo', async () => {
