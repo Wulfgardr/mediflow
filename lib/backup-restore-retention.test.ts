@@ -389,5 +389,5 @@ test('il ripristino conserva una visita parziale e una sola voce applicata', asy
     assert.equal((await execute(artifact, randomUUID(), selection.expectedSnapshot)).status, 200);
     assert.deepEqual(readAgentCassette(sqlite, cassette.id, cassette.actorRef), cassette);
     assert.deepEqual(sqlite.prepare("SELECT subject_ref FROM audit_events WHERE request_id=? AND event_type='agent.item.applied'").all(cassette.id),
-        [{ subject_ref: cassetteItems(cassette)[0].id }]);
+        [{ subject_ref: cassetteItems(cassette)[0]!.id }]);
 });
