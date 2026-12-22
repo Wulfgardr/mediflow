@@ -35,7 +35,7 @@ const review: AgentVisitReview = {
     currentSummary: new Map(), blockers: [], proposalBlockers: [], itemBlockers: new Map(), itemNeeds: new Map(), inRecordItemIds: [],
 };
 let snapshot: ComponentProps<typeof VisitQueue> = { visits: [review], unreadableVisits: [], patients: [], busy: false, refreshing: false,
-    applicationErrors: new Map(), drafts: {}, batch: null, error: null };
+    applicationErrors: new Map(), drafts: {}, identities: {}, batch: null, error: null };
 
 export async function decideAgentVisitItem(current: AgentVisitReview, itemId: string, decision: AgentItemDecision,
     correction?: Record<string, string>, onCommitted?: (receipt: AgentItemDecisionReceipt) => void) {

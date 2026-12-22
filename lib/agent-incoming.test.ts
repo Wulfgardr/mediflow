@@ -31,7 +31,8 @@ const { createEntryOperationInTransaction } = await import('./entry-write-operat
 const { createWebAttachmentInTransaction } = await import('./attachment-web-create.ts');
 const { writeAuditEventInTransaction } = await import('./security/audit.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
-const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, applyReviewedAgentVisitAndCreatePatient, attemptNativeConfirmation, stageNewAgentVisitItem } = await import('./agent-incoming.ts');
+const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, applyReviewedAgentVisitAndCreatePatient, attemptNativeConfirmation, stageNewAgentVisitItem,
+    keepNewPatientIdentity, startAgentIncoming } = await import('./agent-incoming.ts');
 const { findTaxCodeNames } = await import('./domain/documents/dossier-identity.ts');
 const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication } = await import('./agent-visit-review.ts');
 
@@ -752,7 +753,8 @@ test('un omonimo comparso fra revisione e conferma ferma la nuova scheda, si mos
     const ambulatoryId = 'synthetic-namesake-clinic', chartId = randomUUID();
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
     let directoryAvailable = true;
-    t.mock.method(db.patients, 'query', () => ({ toArray: async () => directoryAvailable ? [] : Promise.reject(new Error('SYNTHETIC_OFFLINE')) }));
+    let directory: ReturnType<typeof patient>[] = [];
+    t.mock.method(db.patients, 'query', () => ({ toArray: async () => directoryAvailable ? directory : Promise.reject(new Error('SYNTHETIC_OFFLINE')) }));
     t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) =>
         input === '/api/context' ? Promise.resolve(Response.json({ ambulatoryId })) : realFetch(input, init));
     t.after(() => { selectedAmbulatory = undefined; });
@@ -767,6 +769,8 @@ test('un omonimo comparso fra revisione e conferma ferma la nuova scheda, si mos
     database.prepare("INSERT INTO patients (id, first_name, last_name, tax_code, identifier_type, ambulatory_id) VALUES (?, 'Mario Luigi', 'Rossi', '', 'none', ?)").run(chartId, ambulatoryId);
     database.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(chartId, ambulatoryId);
     const before = snapshot();
+    const identityKey = visit.visitId + ':' + review.visit.cassette.revision;
+    keepNewPatientIdentity(identityKey, identity);
     directoryAvailable = false;
     assert.equal(await confirm(), 0);
     assert.deepEqual(snapshot(), before);
@@ -774,9 +778,16 @@ test('un omonimo comparso fra revisione e conferma ferma la nuova scheda, si mos
     assert.equal(agentIncomingSnapshot().applicationErrors.get(visit.visitId)?.message, 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.');
     assert.ok(shownVisit(visit.visitId));
     directoryAvailable = true;
+    directory = [{ ...patient(), id: chartId, taxCode: '', firstName: 'Mario Luigi', lastName: 'Rossi Bianchi' }];
+    await refreshAgentIncoming();
+    assert.deepEqual(agentIncomingSnapshot().patients, directory);
+    assert.deepEqual(agentIncomingSnapshot().identities, { [identityKey]: identity });
     assert.equal(await confirm([chartId]), 1);
     assert.deepEqual(agentAppliedItemIds(visit.visitId), visit.ids);
     assert.deepEqual(database.prepare('SELECT first_name AS firstName, last_name AS lastName, tax_code AS taxCode FROM patients WHERE id=?').get(visit.visitId), identity);
+    Object.assign(document, { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} });
+    startAgentIncoming()();
+    assert.deepEqual([agentIncomingSnapshot().identities, agentIncomingSnapshot().patients], [{}, []]);
 });
 
 test('first visit recipient follows the reviewed chart across selection and archive changes', async t => {

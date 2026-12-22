@@ -7,7 +7,7 @@ import { patientDisplayName } from '@/lib/patient-identity';
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
-import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
+import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
 import { visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, agentVisitItemsBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import type { AgentCassetteIndexEntry, AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
@@ -192,7 +192,7 @@ function focusNextDecision(section: Element | null | undefined) {
 
 export const useVisitLabels = () => useState<Record<string, string>>({});
 
-export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy, refreshing, applicationErrors, drafts, labelState }: Snapshot & { labelState?: ReturnType<typeof useVisitLabels> }) {
+export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy, refreshing, applicationErrors, drafts, identities, labelState }: Snapshot & { labelState?: ReturnType<typeof useVisitLabels> }) {
     const confirm = useConfirm();
     const { showToast } = useToast();
     const [applying, setApplying] = useState<string | null>(null);
@@ -268,7 +268,6 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         });
         if (confirmed) await discardIncomingAgentVisit(cassette);
     };
-    const [identities, setIdentities] = useState<Record<string, AgentPatientIdentity>>({});
     const listedIds = new Set([...visits.map(({ visit }) => visit.cassette.id), ...unreadableVisits.map(visit => visit.id)]);
     const displayed = [...visits];
     if (feedback?.complete && feedback.current() && !listedIds.has(feedback.review.visit.cassette.id)) {
@@ -391,7 +390,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 )}
 
                 {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={patients} identity={identity} disabled={busy}
-                    documentLabel={pdfLabel} onChange={value => setIdentities(current => ({ ...current, [identityKey]: value }))} />}
+                    documentLabel={pdfLabel} onChange={value => keepNewPatientIdentity(identityKey, value)} />}
 
                 {pdfItems.length > 0 && (
                     <section className={surface.island} aria-label="PDF della visita">

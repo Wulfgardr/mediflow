@@ -34,6 +34,7 @@ const empty = {
     refreshing: false,
     batch: null as BatchApplication | null,
     drafts: {} as Partial<Record<string, VisitDraft>>,
+    identities: {} as Partial<Record<string, AgentPatientIdentity>>,
     error: null as string | null,
     applicationErrors: noApplicationErrors,
 };
@@ -384,6 +385,10 @@ export function stageNewAgentVisitItem(visitId: string, revision: number, itemId
     else delete drafts[visitId];
     publish({ ...snapshot, drafts, applicationErrors: applicationErrorsWithout([visitId]) });
     return true;
+}
+
+export function keepNewPatientIdentity(visitRevision: string, identity: AgentPatientIdentity) {
+    publish({ ...snapshot, identities: { ...snapshot.identities, [visitRevision]: identity } });
 }
 
 export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Promise<void> {
