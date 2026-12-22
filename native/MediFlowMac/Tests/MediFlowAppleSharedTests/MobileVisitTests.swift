@@ -389,6 +389,22 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertEqual(try store.read(key: key).first?.note.text, "Conservato prima del logout")
     }
 
+    func testPreviewNormalizesSpacesAndStopsAtTheLastWholeWord() async throws {
+        let (mobile, _) = try await prepared()
+        let ninety = Array(repeating: "parola", count: 12).joined(separator: " ") + " finale"
+        XCTAssertEqual(ninety.count, 90)
+        for (text, expected) in [
+            (String(repeating: " \n", count: 60) + "Dose\n\n  serale", "Dose serale"),
+            ("Controllo a domicilio, condizioni stabili, si alimenta. Ho portato la dose serale a 18 unità.",
+             "Controllo a domicilio, condizioni stabili, si alimenta. Ho portato la dose serale a 18…"),
+            (ninety, ninety), (ninety + " \n ", ninety), (ninety + " e", ninety + "…"),
+            (String(repeating: "a", count: 91), String(repeating: "a", count: 90) + "…"), (" \n ", "")
+        ] {
+            mobile.saveNote(text)
+            XCTAssertEqual(mobile.selectedNote?.preview, expected)
+        }
+    }
+
     func testPatientSwitchAndRepreparationNeverLoseOrRebaseSavedNote() async throws {
         let (mobile, id) = try await prepared()
         mobile.saveNote("Primo paziente")

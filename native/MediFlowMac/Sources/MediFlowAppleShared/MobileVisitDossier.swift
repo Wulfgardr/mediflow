@@ -93,6 +93,20 @@ struct MobileVisitNote: Codable, Equatable, Sendable {
     var updatedAt: Date
     var patientLabel: String? = nil
     var visitDate: Date? = nil
+
+    var preview: String {
+        var line = ""
+        for word in text.split(maxSplits: Self.previewLimit, whereSeparator: \.isWhitespace) {
+            let next = line.isEmpty ? String(word) : "\(line) \(word)"
+            guard next.count <= Self.previewLimit else {
+                return (line.isEmpty ? String(word.prefix(Self.previewLimit)) : line) + "…"
+            }
+            line = next
+        }
+        return line
+    }
+
+    private static let previewLimit = 90
 }
 
 struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
