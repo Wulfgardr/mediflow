@@ -225,3 +225,12 @@ test('il modulo non cancella una data né crea un nuovo controllo senza data', a
         assert.deepEqual(memory.calls, []);
     }
 });
+
+test('modificare il telefono lascia intatta la diagnosi descrittiva', async () => {
+    const record = fixture();
+    record.diagnoses = [{ ...record.diagnoses![0], code: '', system: '' }];
+    const session = new PatientEditSession(record), memory = recorder();
+    const parsed = patientSchema.parse({ ...session.getDefaultValues(), phone: '1234567' });
+    await session.submit(parsed, memory.port, newId);
+    assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, phone: '1234567' } }]);
+});
