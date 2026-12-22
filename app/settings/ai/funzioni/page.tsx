@@ -52,7 +52,7 @@ export default function SettingsAiFunctionsPage() {
         <section className={styles.page} data-testid="settings-ai-functions-section">
             <SettingsSectionIntro
                 title="Funzioni cliniche"
-                description="Scegli quali funzioni usare nella cartella."
+                description="Preferenze dei modelli per ChatGPT e verifiche locali."
             />
             <aside className={styles.notice} aria-label="Intelligenza e riservatezza" data-testid="functions-overview-link">
                 <p>Per accendere o spegnere le funzioni e sapere se qualche dato esce dal Mac, usa Intelligenza e riservatezza.</p>

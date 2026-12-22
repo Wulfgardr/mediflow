@@ -68,8 +68,8 @@ clinica è inclusa; WUL-759 riserva il contatto a Leonardo.
 ## Percorso del medico
 
 Chiedi “Apri la ricerca locale di MediFlow”. Il tool accetta soltanto un
-intento fra `search`, `identity`, `history`, `prescribing`, `patient_insight`,
-`document_synthesis`, `smart_import`, `new_patient_from_documents` e, quando accettato, torna
+intento fra `search`, `identity`, `history`, `prescribing`,
+`new_patient_from_documents` e, quando accettato, torna
 `continue_in_mediflow`. La ricevuta non attesta apertura o un esito clinico.
 Il primo comando avvia il launcher ordinario staccato, con lo stesso ingresso di
 `MediFlow.command`. L'invocazione effettiva è:

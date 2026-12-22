@@ -51,7 +51,7 @@ type Kree8WorkspaceShellProps = {
   patientLabel?: string;
   patientAtoms?: string[];
   patientDetails?: PatientHeaderDetails;
-  recordVisit?: { id: string; reference?: { date: Date; author?: string }; today: Date; proposals?: number };
+  recordVisit?: { id: string; reference?: { date: Date; author?: string }; today: Date };
   prescriptionAction?: ReactNode;
   navItems?: Kree8WorkspaceNavItem[];
   navigationClassName?: string;
@@ -113,7 +113,7 @@ export function Kree8WorkspaceShell({
   const visibleFolder = isClinical ? (writing ? 'quadro' : folderSection) : undefined;
   const visit = recordVisit?.reference;
   const titledRecordId = !isClinical && patientLabel ? openPatientRecordId(pathname) ?? undefined : undefined;
-  useRecordCrumb(isClinical ? recordVisit?.id : titledRecordId, isClinical ? recordVisit?.proposals : undefined);
+  useRecordCrumb(isClinical ? recordVisit?.id : titledRecordId);
   useWorkspaceCrumb(isClinical ? undefined : parent?.href, parent?.label);
 
   /* a patient route may unmount the invoking control before the title

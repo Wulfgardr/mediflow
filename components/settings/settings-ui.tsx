@@ -12,9 +12,7 @@ export const SETTINGS_SECONDARY_BUTTON_CLASS = 'mf-button-secondary';
 /* WUL-676: proposal copy is explicit and presentation-only. The
    original description remains available on every non-proposal surface and
    inside the proposal disclosure when the short copy differs. */
-const PROPOSAL_INTRO_COPY: Record<string, string> = {
-    'Funzioni cliniche': 'Scegli quali funzioni usare nella cartella.',
-};
+const PROPOSAL_INTRO_COPY: Record<string, string> = {};
 
 export function SettingsSectionIntro({
     title,
