@@ -133,19 +133,17 @@ test('il permesso per OpenAI non letto non appare spento e il pulsante conserva 
     }
 });
 
-test('dopo una scelta il permesso precedente sparisce finché il Mac non risponde; una semplice rilettura lo conserva', async () => {
-    const control = mountPermission(permission(true), 'unconfirmed');
-    control.render();
-    control.read({ kind: 'unread' }, true);
-    assert.equal(control.button().props['aria-checked'], true);
+test('durante una rilettura lenta o fallita il permesso precedente non resta visibile', () => {
+    const control = mountPermission(permission(false));
+    assert.match(text(control.render()), /Non consentiti/u);
+    for (const [pending, label] of [[true, /Lettura/u], [false, /Non letto/u], [true, /Lettura/u]] as const) {
+        control.read({ kind: 'unread' }, pending);
+        assert.equal(control.button().props['aria-checked'], undefined);
+        assert.match(text(control.render()), label);
+        assert.doesNotMatch(text(control.render()), /Non consentiti/u);
+    }
     control.read(permission(true));
-    await control.press();
-    control.read({ kind: 'unread' }, true);
-    assert.equal(control.button().props['aria-checked'], undefined);
-    control.read({ kind: 'unread' });
-    assert.match(text(control.render()), /Non letto/u);
-    control.read(permission(false));
-    assert.equal(control.button().props['aria-checked'], false);
+    assert.equal(control.button().props['aria-checked'], true);
 });
 
 test('lo switch in attesa resta attivo durante l’anteprima e annulla la proposta senza scrivere', () => {

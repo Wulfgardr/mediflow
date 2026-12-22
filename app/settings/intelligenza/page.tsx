@@ -219,7 +219,7 @@ function IntelligenceSettings() {
                 <WhoDoesWhatTable rows={overview.rows} control={control} />
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
                 {view.saved ? <p role="status">Impostazioni salvate.</p> : null}
-                <OpenAiPermission reading={readings.chatgpt} pending={readings.chatgptPending} onSettled={reread} />
+                <OpenAiPermission reading={readings.chatgpt} pending={readings.chatgptPending} onSettled={rereadStatus} />
                 <details className={styles.disclosure} data-testid="intelligence-fixed-rules">
                     <summary>{overview.fixedRules ? `${overview.fixedRules.length} funzioni con regole fisse, sempre sul Mac` : 'Funzioni con regole fisse'}</summary>
                     {overview.fixedRules

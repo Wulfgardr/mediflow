@@ -16,16 +16,12 @@ export function OpenAiPermission({ reading, pending, onSettled }: { reading: Rea
     const id = useId();
     const [busy, setBusy] = useState(false);
     const [outcome, setOutcome] = useState<PermissionOutcome>('saved');
-    const [held, setHeld] = useState(reading);
-    if (reading.kind === 'read' && held !== reading) setHeld(reading);
-    const shown = pending ? held : reading;
-    const permission = shown.kind === 'read' ? shown.value : null;
+    const permission = reading.kind === 'read' ? reading.value : null;
     const change = async () => {
         if (busy || !permission) return;
         setBusy(true);
         await writeOrdinaryPermission(!permission.enabled, permission.revision).then(setOutcome, () => setOutcome('unconfirmed'));
         setBusy(false);
-        setHeld({ kind: 'unread' });
         onSettled();
         announcePermissionChange();
     };
