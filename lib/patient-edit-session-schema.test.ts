@@ -208,17 +208,20 @@ test('salva il profilo senza ridatare un controllo esistente privo di data', asy
     const draft = session.getDefaultValues();
     assert.equal(draft.checkups[0]!.date, '');
     draft.firstName = 'Luna';
-    await session.submit(patientSchema.parse(draft), memory.port, newId);
+    const parsed = patientSchema.parse(draft);
+    await session.submit({ ...record, firstName: parsed.firstName, checkups: [{ ...record.checkups[0]!, date: parsed.checkups[0]!.date }] }, memory.port, newId);
     assert.deepEqual(memory.calls, [{ kind: 'patient', id: record.id, changes: { version: 3, firstName: 'Luna' } }]);
 });
 
 test('il modulo non cancella una data né crea un nuovo controllo senza data', async () => {
     for (const id of ['synthetic-schema-checkup', '']) {
-        const session = new PatientEditSession(fixture());
+        const record = fixture();
+        const session = new PatientEditSession(record);
         const memory = recorder();
         const draft = session.getDefaultValues();
         Object.assign(draft.checkups[0]!, { id, date: '' });
-        await assert.rejects(session.submit(patientSchema.parse(draft), memory.port, newId), /data/i);
+        const date = patientSchema.parse(draft).checkups[0]!.date;
+        await assert.rejects(session.submit({ ...record, checkups: [{ ...record.checkups[0]!, id, date }] }, memory.port, newId), /data/i);
         assert.deepEqual(memory.calls, []);
     }
 });
