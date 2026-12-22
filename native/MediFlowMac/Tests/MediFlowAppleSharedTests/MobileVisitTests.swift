@@ -335,15 +335,44 @@ extension MobileVisitTests {
             })
     }
 
+    func testAllergiesIncludeReactionAndSeverityAndDistinguishUnreadableFromAbsent() async throws {
+        let json = #"[{"substance":"Sostanza A","reaction":"Orticaria","severity":"severe"}]"#
+        let sealed = try XCTUnwrap(CryptoService.encryptField(json, masterKey: key))
+        for (raw, expected) in [(sealed, "Sostanza A · Orticaria · Grave"),
+                                ("ENC:invalid:unreadable", "Allergie presenti ma non leggibili"),
+                                ("{}", "Allergie presenti ma non leggibili"),
+                                ("[]", "Nessuna allergia registrata nella scheda")] {
+            let adapter = wireAdapter(VisitWireFixture(allergies: raw))
+            let result = try await adapter.acquire(patientID: "synthetic-patient", forImport: false)
+            XCTAssertEqual(result.sections.first?.rows.first?.text, expected)
+        }
+    }
+
+    func testChangedAllergiesRequireReviewEvenAtSameVersion() async throws {
+        let mobile = model(now: { self.instant })
+        let first = try await wireAdapter(VisitWireFixture()).acquire(patientID: "synthetic-patient", forImport: false)
+        let second = try await wireAdapter(VisitWireFixture(allergies: #"[{"substance":"A"}]"#))
+            .acquire(patientID: "synthetic-patient", forImport: true)
+        XCTAssertEqual(first.revisions, second.revisions)
+        XCTAssertNil(dossier().allergies)
+        await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: first), consent: true)
+        mobile.saveNote("Appunto sintetico")
+        await mobile.reviewOnline(id: first.id, freshLogin: { _ in VisitTestReader(dossier: second, login: 2) })
+        XCTAssertTrue(mobile.statusMessage?.contains("Fonti cambiate") == true)
+        await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in VisitTestReader(dossier: first, login: 2) },
+            insertIntoOrdinaryComposer: { _ in XCTFail("Allergie cambiate dopo la rilettura") })
+        XCTAssertNil(mobile.onlineReview)
+    }
+
     func testCanonicalAdapterAcquiresRealProfileTherapyAndDiaryWithVersionsAndNoWrites() async throws {
         let wire = VisitWireFixture()
         let adapter = wireAdapter(wire)
         let acquired = try await adapter.acquire(patientID: "synthetic-patient", forImport: true)
         XCTAssertEqual(acquired.context.archiveGeneration, "archive-a")
-        XCTAssertEqual(acquired.sections.map(\.id), ["profile", "therapies", "diary"])
+        XCTAssertEqual(acquired.sections.map(\.id), ["allergies", "therapies", "profile", "diary"])
         XCTAssertEqual(acquired.revisions["therapies"]?["therapy-a"], 7)
         XCTAssertEqual(acquired.revisions["diary"]?["entry-a"], 3)
-        XCTAssertTrue(acquired.sections[2].rows[0].text.contains("campo non decifrabile"))
+        XCTAssertTrue(acquired.sections.last!.rows[0].text.contains("campo non decifrabile"))
         XCTAssertEqual(acquired.expiresAt.timeIntervalSince(acquired.acquiredAt), 86_400)
         XCTAssertFalse(acquired.omissions.isEmpty)
         XCTAssertEqual(wire.requests.count, 10)
@@ -384,7 +413,8 @@ private final class VisitWireFixture: @unchecked Sendable {
     private var valid = true
     private var profileReads = 0
     let mode: String
-    init(mode: String = "normal") { self.mode = mode }
+    let allergies: String?
+    init(mode: String = "normal", allergies: String? = nil) { self.mode = mode; self.allergies = allergies }
     var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
     var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
 
@@ -420,7 +450,7 @@ private final class VisitWireFixture: @unchecked Sendable {
                        "status": "active", "startDate": "2026-10-25T09:00:00.000Z", "version": 7]] as [[String: Any]]
         } else if path.hasSuffix("/synthetic-patient") {
             object = ["id": mode == "wrong-patient" ? "patient-b" : "synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
-                      "taxCode": "SYNTHETIC", "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
+                      "taxCode": "SYNTHETIC", "allergies": allergies as Any, "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         return (response, try JSONSerialization.data(withJSONObject: object))

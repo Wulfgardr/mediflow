@@ -41,6 +41,12 @@ struct MobileVisitDossier: Codable, Equatable, Identifiable, Sendable {
     let sections: [MobileVisitSection]
     let omissions: [String]
 
+    var allergies: MobileVisitSection? { sections.first { $0.id == "allergies" } }
+
+    func hasSameSources(as other: Self) -> Bool {
+        revisions == other.revisions && allergies?.rows == other.allergies?.rows
+    }
+
     var revisions: [String: [String: Int]] {
         Dictionary(uniqueKeysWithValues: sections.map { section in
             (section.id, Dictionary(uniqueKeysWithValues: section.rows.map { ($0.id, $0.version) }))

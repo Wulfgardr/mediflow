@@ -21,7 +21,6 @@ struct MobileVisitWorkspaceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Prepara una visita e conserva gli appunti sul dispositivo. La cartella originale resta sul computer che conserva l’archivio.")
                 if coordinator.needsAuthentication {
                     authentication
                 } else {
@@ -38,7 +37,7 @@ struct MobileVisitWorkspaceView: View {
                         Button { model.open(note.id); reviewed = false } label: {
                             VStack(alignment: .leading) {
                                 Text(note.label)
-                                Text("Appunto versione \(note.revision) · \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))")
+                                Text("Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: note.updatedAt))")
                                     .font(.caption)
                             }
                         }
@@ -47,8 +46,6 @@ struct MobileVisitWorkspaceView: View {
                     if let dossier = model.onlineReview ?? model.selected { dossierContent(dossier) }
                     if let note = model.selectedNote {
                         Text(note.label).font(.headline)
-                        Text("Appunto dell’operatore · \(note.context.serverURL) · ambulatorio \(note.context.scopeID)")
-                            .font(.caption)
                         if note.dossierExpired {
                             Text("Dossier scaduto: i suoi dati non sono disponibili. Puoi continuare a leggere e modificare il tuo appunto, che non è una voce della cartella.")
                                 .accessibilityIdentifier("mobile-visit-dossier-expired")
@@ -152,9 +149,9 @@ struct MobileVisitWorkspaceView: View {
 
     private func receiptLine(_ registration: MobileVisitRegistration) -> String {
         switch registration.phase {
-        case .draft: return "Appunto versione \(registration.noteRevision): preparato per il diario, registrazione non confermata."
-        case .uncertain: return "Appunto versione \(registration.noteRevision): esito incerto. Verifica online prima di qualsiasi nuovo invio."
-        case .registered: return "Appunto versione \(registration.noteRevision): registrato in cartella e confermato con rilettura online (versione della voce \(registration.acknowledgedVersion.map(String.init) ?? "?"))."
+        case .draft: return "Bozza preparata per il diario."
+        case .uncertain: return "Esito incerto. Verifica sul Mac prima di riprovare."
+        case .registered: return "Appunto registrato in cartella e confermato sul Mac."
         }
     }
 
@@ -162,21 +159,18 @@ struct MobileVisitWorkspaceView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(dossier.patientName).font(.headline)
             Text("Acquisito \(ClinicalDatePresentation.timestamp.string(from: dossier.acquiredAt)) · scade \(ClinicalDatePresentation.timestamp.string(from: dossier.expiresAt))").font(.caption)
-            Text("Copia storica: variazioni dell’archivio successive all’acquisizione non verificate.")
-            ForEach(dossier.sections) { section in
+            Text("Allergie").font(.headline)
+            Text(dossier.allergies?.rows.first?.text ?? "Questa copia non include le allergie.")
+                .accessibilityIdentifier("mobile-visit-allergies")
+            ForEach(dossier.sections.filter { $0.id != "allergies" }) { section in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(section.id == "profile" ? "Profilo" : section.id == "therapies" ? "Terapie" : "Diario").font(.headline)
-                    DisclosureGroup("Dettagli della fonte") { Text(section.source).font(.caption).foregroundStyle(.secondary) }
                     if let limitation = section.limitation { Text(limitation).font(.caption) }
-                    if section.rows.isEmpty { Text("Nessuna voce restituita dalla fonte in questa acquisizione limitata.") }
-                    ForEach(section.rows) { row in
-                        Text(row.text)
-                        Text("Versione \(row.version)").font(.caption)
-                    }
+                    if section.rows.isEmpty { Text("Nessuna voce in questa copia.") }
+                    ForEach(section.rows) { row in Text(row.text) }
                 }
             }
-            Text("Non acquisiti: \(dossier.omissions.joined(separator: "; ")).").font(.callout)
+            Text("Non inclusi nella copia: \(dossier.omissions.joined(separator: ", ")).").font(.callout)
         }
-        .accessibilityIdentifier("mobile-visit-dossier")
     }
 }

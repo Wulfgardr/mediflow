@@ -184,7 +184,7 @@ final class MobileVisitModel: ObservableObject {
             reviewID = id
             reviewedRevision = record.note.revision
             noteText = record.note.text
-            statusMessage = latest.revisions == record.dossier.revisions
+            statusMessage = latest.hasSameSources(as: record.dossier)
                 ? "Fonti rilette online. Rivedi l’appunto prima di importarlo."
                 : "Fonti cambiate: confronta il dossier aggiornato e rivedi l’appunto prima di importarlo."
         } catch { if ticket == epoch { show(error) } }
@@ -204,7 +204,9 @@ final class MobileVisitModel: ObservableObject {
             let latest = try await online.acquire(patientID: record.dossier.context.patientID, forImport: true)
             guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
             guard latest.context == record.dossier.context else { throw MobileVisitError.invalidContext }
-            guard latest.isReadable(at: now(), lastOpenedAt: latest.acquiredAt), latest.revisions == reviewed.revisions else {
+            guard latest.isReadable(at: now(), lastOpenedAt: latest.acquiredAt), latest.hasSameSources(as: reviewed) else {
+                onlineReview = nil
+                self.reviewID = nil
                 throw MobileVisitError.changed
             }
             let request = try prepareImport(recordID: reviewID)
@@ -286,7 +288,7 @@ final class MobileVisitModel: ObservableObject {
             $0.acknowledgedVersion = entry.version
             $0.confirmedAt = now()
         }
-        statusMessage = "Registrata in cartella: versione \(entry.version), confermata con rilettura online. L’appunto locale resta conservato."
+        statusMessage = "Registrazione confermata sul Mac. L’appunto resta sul dispositivo."
     }
 
     func allowExplicitRetry(_ binding: MobileVisitImport) throws {
