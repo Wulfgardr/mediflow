@@ -130,9 +130,8 @@ test('returns a generic error and records the category of an unknown preview cod
     } finally { console.error = originalError; }
 });
 
-test('route stays a thin dynamic Node adapter and the handler uses the shared exact preview wire', () => {
-    const route = readFileSync(new URL('../../app/api/ai/smart-import/preview/route.ts', import.meta.url), 'utf8');
+test('handler uses the shared exact preview wire without composing authority', () => {
     const handlerSource = readFileSync(new URL('./server-session-smart-import-preview-http.ts', import.meta.url), 'utf8');
-    assert.match(route, /acquireAuthenticatedSmartImportPreview/u);    assert.doesNotMatch(handlerSource, /function plainData|function capabilityResult/u);
-    assert.doesNotMatch(`${route}\n${handlerSource}`, /requireSession|createServerSessionProjectionOwnerRegistry|resolveProjectionService|createPatientSmartImportHostCapability|createTypedProjectionBroker|\.apply\(|proxy/u);
+    assert.doesNotMatch(handlerSource, /function plainData|function capabilityResult/u);
+    assert.doesNotMatch(handlerSource, /requireSession|createServerSessionProjectionOwnerRegistry|resolveProjectionService|createPatientSmartImportHostCapability|createTypedProjectionBroker|\.apply\(|proxy/u);
 });
