@@ -683,3 +683,15 @@ for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test
         { dosage: outcome === 'same' || !dosage ? stored : dosage, status: 'active', version: outcome === 'same' ? 1 : 3, start_date: 1700000000 });
     assert.equal(database.prepare("SELECT count(*) FROM audit_events WHERE event_type='therapy.updated' AND subject_ref=?").pluck().get(id), Number(outcome === 'update'));
 });
+
+test('a single service without explicit lines creates one matching item and a replay never adds another', async () => {
+    const input = (await visit()).whole();
+    const service = input.items.find(item => item.kind === 'service')!;
+    service.values.lineItems = [];
+    service.values.status = 'booked';
+    service.values.scheduledAt = '2026-12-15';
+    const receipt = applyAgentVisit(request, fixture.session, input);
+    assert.equal(applyAgentVisit(request, fixture.session, input).eventId, receipt.eventId);
+    assert.deepEqual(database.prepare('SELECT patient_id, service_name, status, scheduled_at FROM service_prescription_items WHERE prescription_id=?').all(service.id),
+        [{ patient_id: fixture.patientId, service_name: service.values.serviceName, status: 'booked', scheduled_at: Date.parse('2026-12-15') / 1000 }]);
+});
