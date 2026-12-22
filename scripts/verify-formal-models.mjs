@@ -198,7 +198,7 @@ function withCodeCopy(outputDir, name, verify) {
     const scratch = fs.mkdtempSync(path.join(outputDir, name + '-code-'));
     try {
         for (const entry of [
-            'lib', 'packages', 'scripts', 'components', 'native/contracts',
+            'lib', 'packages', 'scripts', 'components', 'native/contracts', 'assets/reference-data/icd11/visit-aliases.json',
             'native/MediFlowMac/Sources/MediFlowAppleShared/Resources/confirmation-pin.json',
         ]) {
             fs.cpSync(path.join(ROOT, entry), path.join(scratch, entry), { recursive: true });
