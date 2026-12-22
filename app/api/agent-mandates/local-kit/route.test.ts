@@ -327,7 +327,7 @@ for (const [agent, register] of [['il kit collegato', connectedKit], ['un agente
         { ...gesture, operations: ['visita.proponi.futuro'] }]) await refuse(400, body);
     await refuse(403, gesture, other.controlId);
     for (const headers of [{ 'x-mediflow-archive-generation': 'generazione-precedente' }, { Authorization: 'Bearer ' + token },
-        { Origin: 'http://foreign.invalid' }]) await refuse(403, gesture, context.controlId, headers);
+        { Origin: 'http://localhost:8080' }]) await refuse(403, gesture, context.controlId, headers);
     assert.equal(attempts.get(actor.id), 0);
     await refuse(403, { ...gesture, pin: wrongPin });
     assert.equal(attempts.get(actor.id), 1);
