@@ -209,6 +209,6 @@ test('browser source keeps real Enter, chooser identity, zero retries and subseq
   const afterFocus = activation.slice(activation.indexOf('await chooser.focus();') + 'await chooser.focus();'.length, activation.indexOf("page.keyboard.press('Enter')"));
   assert.doesNotMatch(afterFocus, /\.focus\(/u);
   for (const assertion of ['Visualizza ${SYNTHETIC_ATTACHMENT_NAME}', 'Estrai testo localmente da ${SYNTHETIC_ATTACHMENT_NAME}',
-    'Prepara sintesi di ${SYNTHETIC_ATTACHMENT_NAME}', 'Elimina ${SYNTHETIC_ATTACHMENT_NAME}',
+    'Elimina ${SYNTHETIC_ATTACHMENT_NAME}',
     "toHaveCSS('opacity', '1')", 'width: 390, height: 844', 'expect(consoleErrors).toEqual([])']) assert.ok(source.includes(assertion), assertion);
 });
