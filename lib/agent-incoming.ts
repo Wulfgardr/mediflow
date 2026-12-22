@@ -123,6 +123,7 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
         const { code, namesakes: refused }: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
         signal.throwIfAborted();
         if (code !== PATIENT_NAMESAKE_REVIEW.code || !refused) throw new Error(notApplied);
+        notifyDbChange('patients');
         publish({ ...snapshot, patients: [...snapshot.patients.filter(({ id }) => !refused.some(patient => patient.id === id)), ...refused] });
         throw new Error(PATIENT_NAMESAKE_REVIEW.error);
     }
