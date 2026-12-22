@@ -492,15 +492,58 @@ for (const [dosage, status, equivalent] of [['5mg', 'active', true], ['10 mg', '
     test('Confronto con la terapia in scheda ' + dosage + ' ' + status, async () => {
         const quote = 'Assume Farmaco sintetico 5 mg';
         const f = await fixture(cfA, false, { kind: 'therapy', quote, values: { drugName: 'Farmaco sintetico', dosage: '5 mg' } });
-        const query = mock.method(db.therapies, 'query', () => ({ toArray: async () => [{ drugName: 'Farmaco sintetico', dosage, status }] }));
+        const query = mock.method(db.therapies, 'query', () => ({ toArray: async () => [{ id: 'riga', version: 1, drugName: 'Farmaco sintetico', dosage, status }] }));
         try {
             const review = await inspectAgentVisit(f.row, [patient(cfA)], null, new AbortController().signal,
                 pdfText('Paziente CF ' + cfA + '\nData visita 12/12/2026\n' + quote));
             const item = review.visit.items.find(row => row.kind === 'therapy')!;
             assert.equal(review.inRecordItemIds.includes(item.id), equivalent);
-            assert.equal(review.itemBlockers.has(item.id), !equivalent);
+            assert.equal(review.itemBlockers.has(item.id), false);
             assert.equal(agentVisitAwaitsReview(review), equivalent);
             assert.match(review.currentSummary.get(item.id)!, /Farmaco sintetico/);
         } finally { query.mock.restore(); f.close(); }
     });
 }
+
+import { therapyCases } from './test-fixtures/visit-therapy-cases';
+for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test('Revisione, terapia: ' + label, async () => {
+    const drugName = 'Ramipril', quote = ('Continua Ramipril ' + dosage).trim();
+    const f = await fixture(cfA, false, { kind: 'therapy', quote, values: { drugName, ...(dosage && { dosage }) } });
+    const row = { id: 'a', drugName, dosage: stored, status, version: 2 };
+    const query = mock.method(db.therapies, 'query', () => ({ toArray: async () => extra ? [row, { ...row, id: 'b', dosage: '2,5 mg', status: extra }] : [row] }));
+    const get = mock.method(db.patients, 'get', async () => patient(cfA));
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA + '\nData visita 12/12/2026\n' + quote));
+        const id = review.visit.items.find(item => item.kind === 'therapy')!.id;
+        assert.equal(agentVisitAwaitsReview(review), outcome === 'same');
+        assert.equal(review.inRecordItemIds.includes(id), outcome === 'same');
+        const plan = await prepareAgentApplication(review, signal, undefined, {}, {}, true);
+        assert.equal(plan?.items.some(item => item.id === id), outcome === 'same');
+        if (outcome !== 'same') assert.deepEqual(plan?.deferredItemIds, [id]);
+        const single = await prepareAgentItemDecision(review, id, 'keep', signal);
+        if (outcome === 'blocked') assert.equal(single, null);
+        else {
+            assert.ok(single && single.decision === 'keep' && single.item.kind === 'therapy');
+            assert.deepEqual(single.item.therapyTarget, outcome === 'same' ? undefined : { therapyId: 'a', expectedVersion: 2 });
+        }
+    } finally { query.mock.restore(); get.mock.restore(); f.close(); }
+});
+
+test('lo stato scelto confronta la dose prima della decisione', async () => {
+    const quote = 'Prescritto Ramipril 5 mg', drugName = 'Ramipril';
+    const f = await fixture(cfA, false, { kind: 'therapy', quote, values: { drugName, dosage: '5 mg' } });
+    const query = mock.method(db.therapies, 'query', () => ({ toArray: async () => [{ id: 'a', version: 3, drugName, dosage: '2,5 mg', status: 'active' }] }));
+    const get = mock.method(db.patients, 'get', async () => patient(cfA));
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText('Paziente CF ' + cfA + '\nData visita 12/12/2026\n' + quote));
+        const id = review.visit.items.find(item => item.kind === 'therapy')!.id;
+        assert.deepEqual(review.itemNeeds.get(id), ['status']);
+        const choice = { status: 'active' };
+        assert.equal(await prepareAgentApplication(review, signal, undefined, {}, { [id]: choice }), null);
+        const single = await prepareAgentItemDecision(review, id, 'keep', signal, choice);
+        assert.ok(single && single.decision === 'keep' && single.item.kind === 'therapy');
+        assert.deepEqual(single.item.therapyTarget, { therapyId: 'a', expectedVersion: 3 });
+    } finally { query.mock.restore(); get.mock.restore(); f.close(); }
+});

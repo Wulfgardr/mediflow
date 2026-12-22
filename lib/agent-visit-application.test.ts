@@ -609,9 +609,9 @@ test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta'
     const other = (await visit('local', false, 'all', Date.now(), undefined, 'Farmaco ripetuto')).whole();
     const change = other.items.find(row => row.kind === 'therapy')!;
     let patientVersion = saved.patientVersion;
-    const suspend = (expectedVersion: number, therapyId = therapy.id) => applyAgentVisit(request, fixture.session, { ...other, patientId: f.id, expectedVersion: patientVersion,
-        applicationId: randomUUID(), deferredItemIds: other.items.filter(row => row !== change).map(row => row.id),
-        items: [{ ...change, values: { ...change.values, status: 'suspended' }, suspension: { therapyId, expectedVersion } }] });
+    const suspend = (expectedVersion: number, therapyId = therapy.id) => decideAgentVisitItem(request, fixture.session, {
+        visitId: other.visitId, cassetteRevision: other.cassetteRevision, patientId: f.id, expectedVersion: patientVersion, decision: 'keep',
+        item: { ...change, values: { ...change.values, status: 'suspended' }, therapyTarget: { therapyId, expectedVersion } } });
     const unchanged = snapshot();
     assert.throws(() => suspend(1, randomUUID()), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(snapshot(), unchanged);
@@ -628,4 +628,44 @@ test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta'
     assert.deepEqual(agentAppliedItemIds(repeated.visitId), [copy.id]);
     suspend(1);
     assert.deepEqual(read(), { ...expected, status: 'suspended', version: 2 });
+});
+
+import { therapyCases } from './test-fixtures/visit-therapy-cases';
+for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test('Server, terapia: ' + label, async () => {
+    const plan = (await visit()).whole();
+    const proposal = plan.items.find(item => item.kind === 'therapy')!;
+    const { drugName } = proposal.values;
+    const id = randomUUID();
+    const insert = database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)');
+    insert.run(id, fixture.patientId, drugName, stored, status, 1700000000);
+    if (extra) insert.run(randomUUID(), fixture.patientId, drugName, '2,5 mg', extra, 1700000000);
+    const item = { ...proposal, values: { ...proposal.values, dosage: dosage || 'non indicata nel documento' } };
+    const group = { ...plan, applicationId: randomUUID(), items: [item], deferredItemIds: plan.items.filter(other => other.id !== item.id).map(other => other.id) };
+    const update = (expectedVersion: number, therapyId = id) => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId,
+        cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep',
+        item: { ...item, therapyTarget: { therapyId, expectedVersion } } });
+    const before = snapshot();
+    if (outcome === 'same') applyAgentVisit(request, fixture.session, group);
+    else {
+        assert.throws(() => applyAgentVisit(request, fixture.session, group));
+        assert.throws(() => applyAgentVisit(request, fixture.session, { ...group, items: [{ ...item, therapyTarget: { therapyId: id, expectedVersion: 1 } }] }));
+        assert.throws(() => update(1, randomUUID()));
+        assert.throws(() => update(2));
+        assert.deepEqual(snapshot(), before);
+        if (outcome === 'blocked') {
+            assert.throws(() => update(1));
+            assert.deepEqual(snapshot(), before);
+            return;
+        }
+        database.prepare('UPDATE therapies SET version=2 WHERE id=?').run(id);
+        const changed = snapshot();
+        assert.throws(() => update(1));
+        assert.deepEqual(snapshot(), changed);
+        update(2);
+    }
+    assert.deepEqual(agentAppliedItemIds(plan.visitId), [item.id]);
+    assert.equal(database.prepare('SELECT count(*) FROM therapies WHERE drug_name=?').pluck().get(drugName), extra ? 2 : 1);
+    assert.deepEqual(database.prepare('SELECT dosage,status,version,start_date FROM therapies WHERE id=?').get(id),
+        { dosage: outcome === 'same' || !dosage ? stored : dosage, status: 'active', version: outcome === 'same' ? 1 : 3, start_date: 1700000000 });
+    assert.equal(database.prepare("SELECT count(*) FROM audit_events WHERE event_type='therapy.updated' AND subject_ref=?").pluck().get(id), Number(outcome === 'update'));
 });

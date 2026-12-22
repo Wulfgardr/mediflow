@@ -106,7 +106,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], { ...citation, date: date ?? null })
         : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
     const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length)
-        || /\b(?:terz[oi]|vicin[oa]|se|qualora|sospett\w*|possibile)\b/iu.test(clinicalSentence(source, m.index, m.index + m[0].length).passage));
+        || /\b(?:un terzo|il vicino(?!\s+al)|la vicina(?!\s+al)|vicin[oa] di casa|se|qualora|sospett\w*|possibile)\b/iu.test(clinicalSentence(source, m.index, m.index + m[0].length).passage));
     if (doubtful || verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
         blockers.push(`Valori o persona diversi dal passaggio citato: ${fix}.`);
     }

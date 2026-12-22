@@ -1,5 +1,7 @@
+import { isTherapyTransitionAllowed } from '../../clinical-status-transitions';
 import { therapyInformant } from './clinical-context-lexicon';
-import { sameDrug, sameDosage } from './dossier-clinical-equality';
+import { normalizeDosage, sameDrug } from './dossier-clinical-equality';
+import { AGENT_DOSAGE_NOT_STATED } from '../../agent-visit-review-labels';
 import { parseTherapyStatus } from '../../status-normalization';
 
 export function therapyEvidence(passage: string, suspended: boolean, note = false) {
@@ -12,15 +14,26 @@ export function therapyEvidence(passage: string, suspended: boolean, note = fals
     return { status, reportSource, conditional };
 }
 
-export function compareTherapies<T extends Row>(rows: T[], drug: Record<string, string | null | undefined>) {
-    const matches = rows.filter(row => !row.deletedAt && sameDrug(row, drug));
-    const equivalent = matches.length > 0 && matches.every(row =>
-        parseTherapyStatus(row.status) === drug.status && sameDosage(row.dosage, drug.dosage));
-    return { matches, equivalent };
+export type TherapyRow = { id: string; drugName: string; dosage?: string | null; activePrinciple?: string | null; deletedAt?: unknown; status?: string | null; version?: number };
+
+function doseIncluded(stored: string | null | undefined, dosage: string) {
+    if (!dosage || dosage === AGENT_DOSAGE_NOT_STATED) return true;
+    const full = normalizeDosage(stored), part = normalizeDosage(dosage);
+    return full === part || /^\d+(?:\.\d+)?(?:mg|mcg|g|ml|ui|u|µg)\b/u.test(part)
+        && (full.startsWith(part + ' ') || full === part + '/die');
 }
 
-type Row = { id: string; drugName: string; dosage?: string | null; activePrinciple?: string | null; deletedAt?: unknown; status?: string | null; version?: number };
-export function suspensionTarget(rows: Row[], drug: Pick<Row, 'drugName' | 'activePrinciple'>) {
-    const matches = rows.filter(row => !row.deletedAt && parseTherapyStatus(row.status) === 'active' && sameDrug(row, drug));
-    return matches.length === 1 && matches[0]!.version ? { therapyId: matches[0]!.id, expectedVersion: matches[0]!.version } : null;
+export function compareTherapies<T extends TherapyRow>(rows: T[], drug: Record<string, string | null | undefined>) {
+    const same = rows.filter(row => !row.deletedAt && sameDrug(row, drug));
+    const byStatus = (status: string) => same.filter(row => parseTherapyStatus(row.status) === status);
+    const active = byStatus('active'), matches = active.length ? active : byStatus('suspended');
+    const status = parseTherapyStatus(drug.status), dosage = drug.dosage ?? '';
+    const equivalent = matches.some(row => parseTherapyStatus(row.status) === status && doseIncluded(row.dosage, dosage));
+    const [row] = matches;
+    const target = !equivalent && matches.length === 1 && row?.version && status && isTherapyTransitionAllowed(row.status ?? '', status)
+        ? { therapyId: row.id, expectedVersion: row.version } : undefined;
+    const changes = { ...(status && status !== row?.status && { status }), ...(!doseIncluded(row?.dosage, dosage) && { dosage }) };
+    const reason = !equivalent && status && !target && (row || drug.documentedSuspension)
+        ? (matches.length > 1 ? 'Ci sono più terapie compatibili. Verifica quale modificare nella scheda.' : 'Non trovo una sola terapia in corso da modificare.') : undefined;
+    return { matches, equivalent, target, changes, reason };
 }

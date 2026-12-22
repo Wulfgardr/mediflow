@@ -1,5 +1,5 @@
 import { parseTherapyStatus } from './status-normalization';
-import { compareTherapies, suspensionTarget } from './domain/documents/therapy-evidence';
+import { compareTherapies } from './domain/documents/therapy-evidence';
 import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
@@ -116,7 +116,7 @@ function admitAgentProfileItems(request: Request, patientId: string, items: read
         if (refused) throw new AgentApplicationDenied(409, refused.value);
     }
 }
-function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number): number {
+function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentApplication['items'][number], version: number, single = false): number {
     const { request, session, audit, provenance } = write;
     const base = { id: item.id, patientId: write.patientId };
     let result: { status: number };
@@ -131,16 +131,14 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             const status = parseTherapyStatus(fields.status ?? 'active');
             if (!status) throw new AgentApplicationDenied(409);
             const rows = tx.select().from(therapies).where(eq(therapies.patientId, base.patientId)).all();
-            if (item.suspension) {
-                const target = suspensionTarget(rows, { drugName: fields.drugName, activePrinciple: fields.activePrinciple ?? null });
-                if (status !== 'suspended' || !target || target.therapyId !== item.suspension.therapyId
-                    || target.expectedVersion !== item.suspension.expectedVersion) throw new AgentApplicationDenied(409);
+            const { equivalent, target, changes, reason } = compareTherapies(rows, { ...fields, status });
+            if (reason || target && !single || target?.therapyId !== item.therapyTarget?.therapyId
+                || target?.expectedVersion !== item.therapyTarget?.expectedVersion) throw new AgentApplicationDenied(409);
+            if (equivalent) return version;
+            if (target) {
                 result = updateTherapyOperationInTransaction(tx, { ...target, patientId: base.patientId, request: write.request,
-                    values: { status }, changedFields: ['status'], mode: 'web', audit });
+                    values: changes, changedFields: Object.keys(changes), mode: 'web', audit });
             } else {
-                const { matches, equivalent } = compareTherapies(rows, { ...fields, status });
-                if (equivalent) return version;
-                if (matches.length) throw new AgentApplicationDenied(409);
                 result = createTherapyOperationInTransaction(tx, { patientId: base.patientId, therapyId: item.id,
                     values: { ...base, ...fields, status, startDate: startDate ? new Date(startDate) : null, endDate: endDate ? new Date(endDate) : null },
                     changedFields: Object.keys(item.values), mode: 'web', audit });
@@ -356,7 +354,7 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
             admitAgentProfileItems(request, input.patientId, [input.item]);
             const audit: RequiredAuditContext = { actorType: 'user', actorRef: session.userId, sourceSurface: 'agent', archiveGeneration: generation,
                 agentProvenance: provenance, requestId: cassette.id, flags };
-            let version = writeAgentItem(tx, { request, session, patientId: input.patientId, audit, provenance }, input.item, input.expectedVersion);
+            let version = writeAgentItem(tx, { request, session, patientId: input.patientId, audit, provenance }, input.item, input.expectedVersion, true);
             if (version === input.expectedVersion) version = touchPatient(tx, input.patientId, version, audit);
             patientVersion = version;
             eventId = writeAuditEventInTransaction(tx, { eventType: 'agent.item.applied', outcome: 'success', actorType: 'user', actorRef: session.userId,
