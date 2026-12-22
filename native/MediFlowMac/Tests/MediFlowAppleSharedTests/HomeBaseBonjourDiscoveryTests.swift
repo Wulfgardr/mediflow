@@ -69,7 +69,6 @@ final class HomeBaseBonjourDiscoveryTests: XCTestCase {
     }
 }
 
-#if os(iOS)
 private final class ResolvedFixtureService: NetService {
     override var hostName: String? { "127.0.0.1" }
     override var port: Int { 3443 }
@@ -79,6 +78,13 @@ private final class ResolvedFixtureService: NetService {
 }
 
 private extension NetServiceBrowser {
+    @objc func resolveTwoServices(_ type: String, inDomain domain: String) {
+        for name in ["Primo", "Secondo"] {
+            let service = ResolvedFixtureService(domain: domain, type: type, name: name)
+            (delegate as? HomeBaseBonjourDiscovery)?.netServiceDidResolveAddress(service)
+        }
+    }
+
     @objc func resolveFixtureService(_ type: String, inDomain domain: String) {
         let service = ResolvedFixtureService(domain: domain, type: type, name: "Fixture")
         (delegate as? HomeBaseBonjourDiscovery)?.netServiceDidResolveAddress(service)
@@ -86,8 +92,21 @@ private extension NetServiceBrowser {
 }
 
 extension HomeBaseBonjourDiscoveryTests {
+    @MainActor func testConcurrentBonjourAnswersAreNotAChoice() async throws {
+        let search = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.searchForServices(ofType:inDomain:))))
+        let fixture = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.resolveTwoServices(_:inDomain:))))
+        method_exchangeImplementations(search, fixture)
+        defer { method_exchangeImplementations(search, fixture) }
+        do {
+            _ = try await HomeBaseBonjourDiscovery().discoverFirst(timeout: 0.5)
+            XCTFail("Due risposte non identificano un solo Mac")
+        } catch { XCTAssertTrue(error is HomeBaseDiscoveryError) }
+    }
+
     @MainActor func testDiscoveryProposesTheNewBaseAndKeepsItsPinPendingReview() async throws {
         let model = try LockReadHarness(test: self).model
+        model.pairedClientId = ""
+        model.pairedClientToken = ""
         model.tlsPin = "previously-confirmed"
         let search = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.searchForServices(ofType:inDomain:))))
         let fixture = try XCTUnwrap(class_getInstanceMethod(NetServiceBrowser.self, #selector(NetServiceBrowser.resolveFixtureService(_:inDomain:))))
@@ -99,4 +118,3 @@ extension HomeBaseBonjourDiscoveryTests {
         XCTAssertTrue(model.discoveryMessage?.contains("synthetic-candidate") == true)
     }
 }
-#endif
