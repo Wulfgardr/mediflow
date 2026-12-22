@@ -10,6 +10,13 @@ final class DiagnosesCodecTests: XCTestCase {
         XCTAssertEqual(objects.first, (try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [NSDictionary])?.first)
     }
 
+    func testClinicalLabels() {
+        let raw = #"[{"description":"Asma","attestation":{"status":"reported","by":"caregiver"}},{"description":"B"}]"#
+        XCTAssertEqual(DiagnosesCodec.decode(raw).map(\.provenance), ["Riferito · familiare o assistente", nil])
+        let allergies = #"[{"substance":"A","attestation":{"status":"to_verify"}},{"substance":"B"}]"#
+        XCTAssertEqual(PatientAllergiesCodec.decodeResult(allergies).values?.map(\.displayText), ["A · Da accertare", "B"])
+    }
+
     func testDecodesCanonicalObjectArray() {
         let raw = """
         [{"code":"E11.9","description":"Diabete tipo 2","system":"ICD-10","date":"2026-01-01T00:00:00.000Z"},\
