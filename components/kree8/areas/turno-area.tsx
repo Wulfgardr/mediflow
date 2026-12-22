@@ -16,7 +16,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-import { ClinicalAgendaBridgePanel } from '../cockpit-shared';
+import { ClinicalAgendaBridgePanel, ENTRY_STATE_PILL } from '../cockpit-shared';
 import type {
   ClinicalAgendaBridgeClientState,
   Kree8AgendaClientState,
@@ -209,9 +209,9 @@ function OggiDiarioRecente({
                   {...(isPrivacyMode ? { 'aria-label': 'Apri voce del diario' } : {})}>
                   <span className={agendaStyles.subject}>
                     <strong><PrivacyBlur>{entry.title}</PrivacyBlur></strong>
-                    <PrivacyBlur>{entry.patientName}</PrivacyBlur>
+                    <span><PrivacyBlur>{entry.patientName}</PrivacyBlur> · {entry.typeLabel}</span>
                   </span>
-                  <span className={surface.pillNeutral}>{entry.typeLabel}</span>
+                  {entry.presentation ? <span className={ENTRY_STATE_PILL[entry.presentation.state]}>{entry.presentation.stateLabel}</span> : null}
                 </Link>
               </li>
             ))}
