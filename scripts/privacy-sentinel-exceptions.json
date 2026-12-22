@@ -1,5 +1,10 @@
 [
   {
+    "file": "lib/chat-checkup-booking.test.ts",
+    "sentinel": "Testo libero",
+    "reason": "Il test verificava la proiezione delle sole date e degli stati nella chat GPUI. La rotta e la proiezione sono state rimosse insieme."
+  },
+  {
     "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/RIVALUTAZIONE DIABETOLOGICA/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."

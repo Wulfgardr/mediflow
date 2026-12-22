@@ -149,12 +149,6 @@
       ]
     },
     {
-      "reason": "Il comando accetta riferimento, data e titolo fisso, senza note o motivazioni.",
-      "methods": [
-        "POST auth/native/checkup-booking"
-      ]
-    },
-    {
       "reason": "Cambia lo stato della terapia senza ricevere testo da conservare nei campi classificati.",
       "methods": [
         "POST auth/native/therapy-status",
