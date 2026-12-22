@@ -756,7 +756,7 @@ test('esito: una visita aperta è incompleta finché non viene scartata, anche s
     assert.deepEqual(await ask(empty.token, empty.id), { status: 'not_applied', outcome: counts('scartata', 0, 0, 0, 0) });
 });
 
-test('esito: la correzione rimasta aperta dopo la decisione sull’originale resta incompleta', async () => {
+test('esito: la correzione resta incompleta se l’originale ha voci registrate o è stato scartato per intero', async () => {
     for (const decide of ['discard', 'keep'] as const) {
         const f = await visit(), correction = f.prepareCorrection();
         assert.deepEqual(await ask(f.token, f.id), { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, 9) });
@@ -765,6 +765,19 @@ test('esito: la correzione rimasta aperta dopo la decisione sull’originale res
         assert.throws(correction.close, /AGENT_CASSETTE_DENIED/);
         assert.deepEqual(await ask(f.token, correction.replacement), { status: 'unavailable', outcome: { stato: 'incompleta' } });
         assert.equal((await ask(f.token, f.id)).outcome.stato, decide === 'keep' ? 'registrata' : 'scartata');
+    }
+});
+
+test('esito: se il medico ha solo scartato singole voci la correzione già aperta può chiudersi e l’originale diventa sostituita', async () => {
+    for (const [status, outcome] of [['unavailable', counts('parziale', 0, 0, 1, 8)], ['not_applied', counts('scartata', 0, 0, 9, 0)]] as const) {
+        const f = await visit(), correction = f.prepareCorrection(), { items, cassetteRevision } = f.whole();
+        for (const { id: itemId, kind } of items.slice(0, outcome.scartate))
+            decideAgentVisitItem(request, fixture.session, { visitId: f.id, cassetteRevision, decision: 'discard', itemId, kind });
+        assert.deepEqual(await ask(f.token, f.id), { status, outcome });
+        assert.deepEqual(await ask(f.token, correction.replacement), { status: 'unavailable', outcome: { stato: 'incompleta' } });
+        correction.close();
+        assert.deepEqual(await ask(f.token, f.id), { status: 'unavailable', outcome: { stato: 'sostituita', da: correction.replacement } });
+        assert.deepEqual(await ask(f.token, correction.replacement), { status: 'waiting', outcome: counts('in_attesa', 0, 0, 0, 1) });
     }
 });
 

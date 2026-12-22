@@ -488,7 +488,7 @@ d'audit restano invariati. Il campo `outcome` accompagna `status`:
 | `registrata` | Ogni voce è decisa e almeno una è stata tenuta. |
 | `scartata` | Nessuna voce è stata tenuta e nessuna resta da decidere. |
 | `sostituita` | Una correzione chiusa ha preso il posto della visita. `da` è il suo identificativo. |
-| `incompleta` | Il deposito non è stato completato. Vale anche per una correzione rimasta aperta dopo la decisione sull'originale, che non può più chiudersi. |
+| `incompleta` | Il deposito non è stato completato. Vale anche per una correzione ancora aperta, qualunque sia la decisione sull'originale. |
 | `da_verificare` | MediFlow non riconosce la visita per chi la chiede. |
 
 I primi quattro stati portano `registrate`, `corrette`, `scartate` e
@@ -496,6 +496,11 @@ I primi quattro stati portano `registrate`, `corrette`, `scartate` e
 `corrette` conta quelle, fra le registrate, che il medico ha modificato:
 il valore valido è quello in scheda, non quello proposto dalla chat.
 L'esito descrive la decisione e non le modifiche fatte dopo in scheda.
+
+Una correzione aperta non può più chiudersi se l'originale ha voci registrate
+o è stato scartato per intero. Se il medico ne ha scartato singole voci, anche
+tutte, senza registrarne alcuna, la correzione può ancora chiudersi: l'originale
+passa a `sostituita` e la correzione arriva in «Da decidere».
 
 - **Riferimento.** La richiesta di conferma restituisce l'identificativo
   della visita. Il codice legato alla prova nativa resta fra server, pagina
