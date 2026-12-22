@@ -48,7 +48,7 @@ final class MobileDictationStore {
     private let owner = "mobile-dictation-owner-v1"
     private var authority: Data?
     private var writer: MobileDictation?
-    private var interruption: (() -> Void)?
+    private var interruption: ((Outcome?) -> Void)?
     private(set) var generation = UUID()
     private var cleanup: Task<Void, Never>?
     private static var production: MobileDictationStore?
@@ -90,8 +90,8 @@ final class MobileDictationStore {
 
     func lock() {
         generation = UUID()
+        interruptWriter(nil)
         authority = nil
-        interruptWriter()
         keys.lock()
     }
 
@@ -224,7 +224,7 @@ final class MobileDictationStore {
     }
 
     private func erase(_ id: UUID) {
-        if writer?.id == id { interruptWriter() }
+        if writer?.id == id { interruptWriter(ledger[id]?.outcome ?? .discarded) }
         removed.send((id, ledger[id]?.outcome ?? .discarded))
         var ids = Set(defaults.stringArray(forKey: pending) ?? [])
         ids.insert(id.uuidString)
@@ -269,10 +269,12 @@ final class MobileDictationStore {
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
     }
 
-    private func interruptWriter() {
+    private func interruptWriter(_ outcome: Outcome?) {
         let callback = interruption
+        interruption = nil
+        if outcome != nil { writer = nil }
+        callback?(outcome)
         if let writer { end(writer) }
-        callback?()
     }
 
     func end(_ recording: MobileDictation) {
@@ -282,7 +284,7 @@ final class MobileDictationStore {
         if let entry = try? keys.index(recording.id), entry.samples == 0 { remove(recording, outcome: nil) }
     }
 
-    func begin(stop: UUID, onInterrupt: @escaping () -> Void = {}) throws -> MobileDictation {
+    func begin(stop: UUID, onInterrupt: @escaping (Outcome?) -> Void = { _ in }) throws -> MobileDictation {
         guard let authority else { throw Failure.locked }
         guard writer == nil else { throw Failure.busy }
         try sweep()
@@ -331,11 +333,11 @@ final class MobileDictationStore {
         }
     }
 
-    func append(_ pcm: Data, to recording: MobileDictation, final: Bool, limited: Bool = false) throws {
+    func append(_ pcm: Data, to recording: MobileDictation, final: Bool, limited: Bool = false, interrupted: Bool = false) throws {
         var index = try inspect(recording)
         guard recording == writer, !index.finished, index.samples % Self.blockSamples == 0,
               pcm.count.isMultiple(of: 2), pcm.count <= 2 * Self.blockSamples,
-              final || pcm.count == 2 * Self.blockSamples, index.samples + pcm.count / 2 <= Self.limit,
+              final || interrupted || pcm.count == 2 * Self.blockSamples, index.samples + pcm.count / 2 <= Self.limit,
               index.samples + pcm.count / 2 > 0 else { throw Failure.invalidBlock }
         if !pcm.isEmpty {
             let number = index.samples / Self.blockSamples
