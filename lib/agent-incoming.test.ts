@@ -34,6 +34,7 @@ const { archiveGenerationForSession } = await import('./security/archive-session
 const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, applyReviewedAgentVisitAndCreatePatient, attemptNativeConfirmation, stageNewAgentVisitItem,
     keepNewPatientIdentity, startAgentIncoming } = await import('./agent-incoming.ts');
 const { findTaxCodeNames } = await import('./domain/documents/dossier-identity.ts');
+const { readWorkspacePatientDirectory } = await import('./workspace-patient-directory.ts');
 const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication } = await import('./agent-visit-review.ts');
 
 const database = dbServer.$client, actor = fixture.session.userId, cf = 'CF_TEST_00000001';
@@ -752,11 +753,14 @@ test('un omonimo comparso fra revisione e conferma ferma la nuova scheda, si mos
     const realFetch = globalThis.fetch;
     const ambulatoryId = 'synthetic-namesake-clinic', chartId = randomUUID();
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Ambulatorio sintetico');
-    let directoryAvailable = true;
     let directory: ReturnType<typeof patient>[] = [];
-    t.mock.method(db.patients, 'query', () => ({ toArray: async () => directoryAvailable ? directory : Promise.reject(new Error('SYNTHETIC_OFFLINE')) }));
-    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-        input === '/api/context' ? Promise.resolve(Response.json({ ambulatoryId })) : realFetch(input, init));
+    let readDirectory = async () => directory, onContext = () => {};
+    t.mock.method(db.patients, 'query', () => ({ toArray: () => readDirectory() }));
+    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input !== '/api/context') return realFetch(input, init);
+        onContext();
+        return Promise.resolve(Response.json({ ambulatoryId }));
+    });
     t.after(() => { selectedAmbulatory = undefined; });
     selectedAmbulatory = ambulatoryId;
     await refreshAgentIncoming();
@@ -771,13 +775,21 @@ test('un omonimo comparso fra revisione e conferma ferma la nuova scheda, si mos
     const before = snapshot();
     const identityKey = visit.visitId + ':' + review.visit.cassette.revision;
     keepNewPatientIdentity(identityKey, identity);
-    directoryAvailable = false;
+    readDirectory = () => Promise.reject(new Error('SYNTHETIC_OFFLINE'));
     assert.equal(await confirm(), 0);
     assert.deepEqual(snapshot(), before);
     assert.deepEqual(agentIncomingSnapshot().patients.map(({ id, firstName, lastName }) => [id, firstName, lastName]), [[chartId, 'Xdemo Xunit', 'Zcase']]);
     assert.equal(agentIncomingSnapshot().applicationErrors.get(visit.visitId)?.message, 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.');
     assert.ok(shownVisit(visit.visitId));
-    directoryAvailable = true;
+    const earlier = Promise.withResolvers<typeof directory>();
+    readDirectory = () => earlier.promise;
+    const reading = Promise.allSettled([readWorkspacePatientDirectory(db.getSessionReadSignal())]);
+    onContext = () => earlier.resolve([]);
+    directory = [{ ...patient(), id: chartId, version: 1, taxCode: '', firstName: 'Xdemo Xunit', lastName: 'Zcase' }];
+    readDirectory = async () => directory;
+    assert.equal(await confirm(), 0);
+    assert.deepEqual(agentIncomingSnapshot().patients, directory);
+    await reading;
     directory = [{ ...patient(), id: chartId, version: 1, taxCode: '', firstName: 'Xdemo Xunit', lastName: 'Zcase Zsample' }];
     await refreshAgentIncoming();
     assert.deepEqual(agentIncomingSnapshot().patients, directory);
