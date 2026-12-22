@@ -85,7 +85,7 @@ test('a proposal without a verified source cannot be kept as is, but can be corr
     } finally { get.mock.restore(); query.mock.restore(); f.close(); }
 });
 
-const therapyQuote = 'Prescrivo Eutirox levotiroxina 50 mcg una compressa al mattino, AIC 023935010, ATC H03AA01.';
+const therapyQuote = 'Assume Eutirox levotiroxina 50 mcg una compressa al mattino, AIC 023935010, ATC H03AA01.';
 const therapy = { drugName: 'Eutirox', activePrinciple: 'levotiroxina', dosage: '50 mcg una compressa al mattino', status: 'active', startDate: '2026-11-17', aic: '023935010', atc: 'H03AA01' };
 
 test('a correction that changes the drug drops the deposited AIC and ATC codes; a dose correction keeps them', async () => {
@@ -153,12 +153,13 @@ test('a therapy from a prescription that states no status asks the physician for
         assert.equal(kept.item.values.dosage, 'non indicata nel documento');
         assert.equal(kept.item.values.drugName, 'FARMACO SINTETICO 150MG');
         assert.deepEqual(JSON.parse(String(await f.opened(kept.item.values.motivation))).physicianFields, ['status']);
-        assert.equal(new Date(kept.item.values.startDate).toISOString().slice(0, 10), '2026-11-23');
+        assert.equal(kept.item.values.startDate, null);
+        assert.equal(kept.item.values.reportedOn, '2026-11-23');
     } finally { get.mock.restore(); query.mock.restore(); f.close(); }
 });
 
 test('a therapy whose source states the status is kept as deposited, without asking', async () => {
-    const quoteInUse = 'Prescrivo FARMACO SINTETICO 150MG una compressa al giorno';
+    const quoteInUse = 'Assume FARMACO SINTETICO 150MG una compressa al giorno';
     const f = await fixture({ kind: 'therapy', values: { drugName: 'FARMACO SINTETICO 150MG', dosage: 'una compressa al giorno' }, quote: quoteInUse });
     const query = mock.method(db.therapies, 'query', () => ({ toArray: async () => [] }));
     const get = mock.method(db.patients, 'get', async () => patient());

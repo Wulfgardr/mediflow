@@ -1,5 +1,8 @@
 'use client';
 
+import { suspensionTarget } from './domain/documents/therapy-evidence';
+import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
+
 import { db, type Patient } from './db';
 import { isClinicalRichTextBlank, isClinicalRichTextHtml, sanitizeClinicalRichTextHtml } from './clinical-rich-text';
 import { cassetteItems } from './agent-cassette-contract';
@@ -18,6 +21,8 @@ import { desktopProposalItem, desktopProposalOriginSchema, type DesktopProposalO
 
 export type AgentVisitDocument = AgentVisitPdf & { id: string; name: string; hash: string };
 export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
+    candidates?: Map<string, CodeCandidate[]>;
+    suspensions?: Map<string, { therapyId: string; expectedVersion: number }>;
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
     itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
@@ -47,7 +52,7 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
     return undefined;
 }
 
-export const AGENT_THERAPY_STATUSES = ['active', 'suspended', 'completed'] as const;
+export const AGENT_THERAPY_STATUSES = ['active', 'suspended', 'completed', 'unverified'] as const;
 const AGENT_PHYSICIAN_FIELD_VALUES = { status: AGENT_THERAPY_STATUSES } as const;
 export type AgentPhysicianField = keyof typeof AGENT_PHYSICIAN_FIELD_VALUES;
 export const AGENT_THERAPY_STATUS_NEEDED = 'Il documento non indica lo stato della terapia.';
@@ -159,6 +164,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             ambulatoryId, birthDate: dates[0] ?? null, physicianTaxCode: physician, pdfIdentities,
         };
     }
+    const candidates = new Map<string, CodeCandidate[]>();
     const itemBlockers = new Map<string, string[]>();
     const itemNeeds = new Map<string, AgentPhysicianField[]>();
     for (const item of visit.items) {
@@ -194,6 +200,17 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
         const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote));
         const found = fact ? fact.blockers : ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + (proposalLabels[item.kind] ?? 'la proposta') + ' o scartala.' : 'scarta ' + (proposalLabels[item.kind] ?? 'la proposta') + '.')];
+        if (fact && item.kind === 'diagnosis') {
+            const result = await visitDiagnosisCodes(fact.values, !blockers.length && !found.length && Boolean(patient), signal);
+            if (result) {
+                candidates.set(item.id, result.options);
+                if (result.clear) {
+                    fact.values.code = result.clear.code;
+                    fact.values.system = 'ICD-11';
+                    fact.values.proposedTitle = result.clear.title;
+                } else found.push('Scegli il codice o registra solo la descrizione.');
+            }
+        }
         if (fact) item.value.values = fact.values;
         if (found.length) itemBlockers.set(item.id, found);
         if (fact && fact.askPhysician.length) {
@@ -214,6 +231,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const currentSummary = new Map<string, string>();
     const inRecordItemIds = patient ? visit.items.filter(item => !row.appliedItemIds.includes(item.id) && !discardedItemIds.includes(item.id)
         && agentItemAlreadyInRecord(patient, item)).map(item => item.id) : [];
+    const suspensions = new Map<string, { therapyId: string; expectedVersion: number }>();
     if (patient) {
         const [therapies, services, observations, checkups] = await Promise.all([
             visit.items.some(item => item.kind === 'therapy') ? db.therapies.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
@@ -225,6 +243,10 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         for (const item of visit.items.filter(item => agentStructuredKind(item.kind))) {
             const value = values(item);
             let before: string[] = [];
+            if (item.kind === 'therapy' && value.documentedSuspension) {
+                const target = suspensionTarget(therapies, { drugName: value.drugName, activePrinciple: value.activePrinciple });
+                if (target) suspensions.set(item.id, target);
+            }
             if (item.kind === 'therapy') before = therapies.filter(stored => !stored.deletedAt && normalized(stored.drugName) === normalized(value.drugName ?? '')).map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
             if (item.kind === 'service') before = services.filter(stored => normalized(stored.serviceName) === normalized(value.serviceName ?? '')).map(stored => stored.serviceName + ' (' + status(stored.status) + ')');
             if (item.kind === 'observation') before = observations.filter(stored => !stored.deletedAt && stored.code === value.code).map(stored => stored.display + ': ' + stored.value + ' ' + stored.unitCode);
@@ -236,7 +258,13 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             currentSummary.set(item.id, before.join('; ') || 'Non presente');
         }
     }
-    return { visit, patient, newPatient, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
+    for (const item of visit.items) {
+        if (item.kind !== 'therapy' || !values(item).documentedSuspension || suspensions.has(item.id)) continue;
+        const reason = 'Non trovo una sola terapia in corso da sospendere.';
+        itemBlockers.set(item.id, [...itemBlockers.get(item.id) ?? [], reason]);
+        proposalBlockers.push(reason);
+    }
+    return { visit, patient, newPatient, candidates, suspensions, documents: [...documents.values()], appliedItemIds: row.appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers, itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
 }
 export async function reopenReviewedAgentItems(review: AgentVisitReview, row: IncomingAgentCassette): Promise<AgentVisitReview['visit']['items'] | null> {
     const visit = await openAgentVisit(row);
@@ -272,6 +300,20 @@ export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgen
     return undefined;
 }
 
+export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
+    const deferredItemIds: string[] = [];
+    const items = review.visit.items.filter(item => {
+        if (agentItemDecided(review, item.id)) return false;
+        const draft = review.newPatient && drafts[item.id];
+        if (draft?.decision === 'discard' || draft?.decision === 'correct') return true;
+        if (!review.itemBlockers.has(item.id) && (draft || desktopProposalOrigin(review, item)?.basis !== 'model')
+            && suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {})) return true;
+        deferredItemIds.push(item.id);
+        return false;
+    });
+    return { deferredItemIds, selected: { ...review, visit: { ...review.visit, items } } };
+}
+
 export function agentVisitAwaitsReview(review: AgentVisitReview, identity?: AgentPatientIdentity, drafts: DraftAgentVisitDecisions = {},
     choices: AgentPhysicianChoices = {}): boolean {
     const patientReady = review.newPatient ? identity && !newAgentPatientBlock(review.newPatient, identity) : !identity && review.patient?.version;
@@ -292,7 +334,9 @@ export function agentItemDiscardAdmitted(review: AgentVisitReview): boolean {
 }
 
 export async function prepareAgentApplication(review: AgentVisitReview, signal: AbortSignal, identity?: AgentPatientIdentity,
-    drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}): Promise<ReviewedAgentApplicationInput | null> {
+    drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}, allowGroups = false): Promise<ReviewedAgentApplicationInput | null> {
+    const { deferredItemIds, selected: group } = clearVisitItems(review, drafts, choices);
+    if (allowGroups && deferredItemIds.length) review = group;
     if (!agentVisitAwaitsReview(review, identity, drafts, choices)) return null;
     const newPatient = identity && review.newPatient && newAgentPatientSchema.parse({
         ...identity, ambulatoryId: review.newPatient.ambulatoryId, birthDate: review.newPatient.birthDate,
@@ -320,6 +364,7 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
     signal.throwIfAborted();
     return reviewedAgentApplicationSchema.parse({ visitId: review.visit.cassette.id, phase: 'review',
         patientId: patient?.id ?? review.visit.cassette.id, expectedVersion: patient?.version ?? 1,
+        ...(deferredItemIds.length ? { applicationId: crypto.randomUUID(), deferredItemIds } : {}),
         ...(newPatient ? { newPatient } : {}),
         ...(decisions.length ? { decisions } : {}),
         cassetteRevision: review.visit.cassette.revision, items: prepared });
@@ -407,11 +452,14 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
         case 'therapy': {
             const value = values(item);
             const status = value.status;
-            if (status !== 'active' && status !== 'suspended' && status !== 'completed') throw new Error('Stato della terapia da verificare.');
+            if (status !== 'active' && status !== 'suspended' && status !== 'completed' && status !== 'unverified') throw new Error('Stato della terapia da verificare.');
             const data = await db.therapies.prepareWritePayload({ drugName: value.drugName, activePrinciple: value.activePrinciple || undefined,
-                aic: value.aic || undefined, atc: value.atc || undefined, dosage: value.dosage, status, startDate: new Date(value.startDate),
+                aic: value.aic || undefined, atc: value.atc || undefined, dosage: value.dosage, status, startDate: value.startDate ? new Date(value.startDate) : null,
+                ...(status !== 'unverified' && value.reportedOn ? { reportedOn: value.reportedOn, reportSource: value.reportSource } : {}),
                 endDate: value.endDate ? new Date(value.endDate) : null, motivation: JSON.stringify(provenance) });
-            return { ...base, values: data };
+            const suspension = review.suspensions?.get(item.id);
+            if (status === 'suspended' && value.documentedSuspension && !suspension) throw new Error('Verifica la terapia da sospendere.');
+            return { ...base, values: data, ...(status === 'suspended' && suspension ? { suspension } : {}) };
         }
         case 'service': {
             const value = values(item);

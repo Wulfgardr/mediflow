@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { patientSchema, diagnosisSchema } from './schemas.ts';
+import { reviewAgentFact } from './agent-visit-facts.ts';
+
+test('telefono e diagnosi descrittiva', () => {
+    const diagnosis = { code: '', system: '', description: 'Descrizione sintetica' };
+    assert.equal(patientSchema.parse({ firstName: 'Ada', lastName: 'Test', taxCode: 'A'.repeat(16), phone: '123', diagnoses: [diagnosis] }).phone, '123');
+    for (const partial of [{ system: 'ICD-11' }, { code: 'BA00' }, { description: ' ' }]) {
+        assert.equal(diagnosisSchema.safeParse({ ...diagnosis, ...partial }).success, false);
+    }
+});
+
+for (const quote of ['Prescritto Farmaco se febbre', 'Si consiglia Farmaco', 'Prescritto Farmaco', 'Somministrato Farmaco in pronto soccorso', 'Assume Farmaco se dolore']) {
+    test(quote, () => {
+        const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'active' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+        assert.notEqual(fact.values.status, 'active');
+        assert.ok(fact.askPhysician.length || fact.blockers.length);
+    });
+}
+test('assunzione riferita dal caregiver senza inizio noto', () => {
+    const quote = 'Il caregiver riferisce che assume Farmaco';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual([fact.values.status, fact.values.reportSource, fact.values.reportedOn, fact.values.startDate || null], ['active', 'caregiver', '2026-12-12', null]);
+});
+
+import { readFileSync } from 'node:fs';
+import { parseWhoTabulation } from './reference-data/icd11-embedded-parser.ts';
+import aliases from '../assets/reference-data/icd11/visit-aliases.json' with { type: 'json' };
+import { visitDiagnosisCodes } from './visit-diagnosis-codes.ts';
+import { suspensionTarget } from './domain/documents/therapy-evidence.ts';
+
+const catalog = parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip'));
+const titles = new Map(catalog.entries.map(row => [row.code, row.title]));
+const signal = new AbortController().signal;
+const lookup = async (code: string) => titles.get(code);
+for (const row of aliases.aliases) test('OMS ' + row.alias, async () => {
+    assert.equal(catalog.manifest.releaseId, aliases.release);
+    assert.equal(titles.get(row.code), row.title);
+    const values = { description: row.alias, subject: 'paziente', proposedCode: row.code };
+    const quote = 'Diagnosi: ' + row.alias;
+    const fact = reviewAgentFact('diagnosis', values, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.deepEqual(fact.blockers, []);
+    const result = await visitDiagnosisCodes(fact.values, true, signal, lookup);
+    assert.deepEqual(result?.options.map(option => option.code), [row.code, ...row.alternatives]);
+    assert.equal(result?.clear?.code, row.alternatives.length ? undefined : row.code);
+});
+for (const description of ['amputazione', 'lesione cutanea', 'sospetto iperparatiroidismo secondario', 'insufficienza renale cronica', 'iperparatiroidismo secondario']) {
+    test('Il codice esistente non basta per ' + description, async () => {
+        const values = { description, subject: 'paziente', proposedCode: 'GB61.5' };
+        assert.equal((await visitDiagnosisCodes(values, true, signal, lookup))?.clear, null);
+    });
+}
+test('certezza incerta e sospensione esplicita', () => {
+    const quote = 'Diagnosi: iperparatiroidismo secondario';
+    assert.ok(reviewAgentFact('diagnosis', { description: 'iperparatiroidismo secondario', certainty: 'incerta' }, 'Data visita 12/12/2026\n' + quote, quote)?.blockers.length);
+    const text = 'Ha sospeso Farmaco';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'suspended' }, 'Data visita 12/12/2026\n' + text, text)!;
+    assert.deepEqual(fact.blockers, []);
+    assert.equal(fact.values.documentedSuspension, 'true');
+    const row = { id: 'a', drugName: 'Farmaco', status: 'active', version: 4 };
+    assert.equal(suspensionTarget([], row), null);
+    assert.deepEqual(suspensionTarget([row], row), { therapyId: 'a', expectedVersion: 4 });
+    assert.equal(suspensionTarget([row, { ...row, id: 'b' }], row), null);
+});

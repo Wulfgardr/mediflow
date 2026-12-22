@@ -1,0 +1,212 @@
+{
+  "release": "2026-01",
+  "aliases": [
+    {
+      "alias": "insufficienza renale cronica G1",
+      "code": "GB61.0",
+      "title": "Chronic kidney disease, stage 1",
+      "required": [
+        "cronica",
+        "G1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 1",
+      "code": "GB61.0",
+      "title": "Chronic kidney disease, stage 1",
+      "required": [
+        "cronica",
+        "stadio 1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G1",
+      "code": "GB61.0",
+      "title": "Chronic kidney disease, stage 1",
+      "required": [
+        "cronica",
+        "stadio G1"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G2",
+      "code": "GB61.1",
+      "title": "Chronic kidney disease, stage 2",
+      "required": [
+        "cronica",
+        "G2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 2",
+      "code": "GB61.1",
+      "title": "Chronic kidney disease, stage 2",
+      "required": [
+        "cronica",
+        "stadio 2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G2",
+      "code": "GB61.1",
+      "title": "Chronic kidney disease, stage 2",
+      "required": [
+        "cronica",
+        "stadio G2"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G3a",
+      "code": "GB61.2",
+      "title": "Chronic kidney disease, stage 3a",
+      "required": [
+        "cronica",
+        "G3a"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 3a",
+      "code": "GB61.2",
+      "title": "Chronic kidney disease, stage 3a",
+      "required": [
+        "cronica",
+        "stadio 3a"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G3a",
+      "code": "GB61.2",
+      "title": "Chronic kidney disease, stage 3a",
+      "required": [
+        "cronica",
+        "stadio G3a"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G3b",
+      "code": "GB61.3",
+      "title": "Chronic kidney disease, stage 3b",
+      "required": [
+        "cronica",
+        "G3b"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 3b",
+      "code": "GB61.3",
+      "title": "Chronic kidney disease, stage 3b",
+      "required": [
+        "cronica",
+        "stadio 3b"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G3b",
+      "code": "GB61.3",
+      "title": "Chronic kidney disease, stage 3b",
+      "required": [
+        "cronica",
+        "stadio G3b"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G4",
+      "code": "GB61.4",
+      "title": "Chronic kidney disease, stage 4",
+      "required": [
+        "cronica",
+        "G4"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 4",
+      "code": "GB61.4",
+      "title": "Chronic kidney disease, stage 4",
+      "required": [
+        "cronica",
+        "stadio 4"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G4",
+      "code": "GB61.4",
+      "title": "Chronic kidney disease, stage 4",
+      "required": [
+        "cronica",
+        "stadio G4"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica G5",
+      "code": "GB61.5",
+      "title": "Chronic kidney disease, stage 5",
+      "required": [
+        "cronica",
+        "G5"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio 5",
+      "code": "GB61.5",
+      "title": "Chronic kidney disease, stage 5",
+      "required": [
+        "cronica",
+        "stadio 5"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "insufficienza renale cronica stadio G5",
+      "code": "GB61.5",
+      "title": "Chronic kidney disease, stage 5",
+      "required": [
+        "cronica",
+        "stadio G5"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "iperparatiroidismo secondario",
+      "code": "5A51.1",
+      "title": "Secondary hyperparathyroidism",
+      "required": [
+        "secondario"
+      ],
+      "alternatives": []
+    },
+    {
+      "alias": "ipertensione arteriosa",
+      "code": "BA00",
+      "title": "Essential hypertension",
+      "required": [],
+      "alternatives": [
+        "BA04"
+      ]
+    },
+    {
+      "alias": "mielomeningocele",
+      "code": "LA02.00",
+      "title": "Myelomeningocele with hydrocephalus",
+      "required": [],
+      "alternatives": [
+        "LA02.01"
+      ]
+    }
+  ]
+}
