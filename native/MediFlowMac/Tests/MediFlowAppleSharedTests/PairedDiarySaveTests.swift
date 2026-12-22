@@ -558,6 +558,7 @@ final class PairedDiarySaveTests: XCTestCase {
         transport.writeStatus = nil
         await model.mobileVisit!.reconcile(id)
         XCTAssertEqual(transport.entryCreates.count, 1, "404 reconciliation itself cannot write")
+        XCTAssertTrue(model.mobileVisit?.message?.contains("riprovare") == true, model.mobileVisit?.message ?? "")
         XCTAssertTrue(model.canCreateEntry)
         await model.createEntryForSelectedPatient()
         XCTAssertEqual(transport.entryCreates.count, 2)
@@ -673,11 +674,9 @@ final class PairedDiarySaveTests: XCTestCase {
         restarted.password = transport.legacyPasscode
         await coordinator.authenticateAndReview()
         XCTAssertNotNil(coordinator.vault.onlineReview, coordinator.message ?? "Review assente")
-        do {
-            try await restarted.reconcileMobileVisit(binding)
-        } catch {
-            XCTFail("A confirmed 404 restored before background must still restore after restart: \(error)")
-        }
+        await coordinator.reconcile(binding.recordID)
+        XCTAssertTrue(coordinator.message?.contains("riprovare") == true, coordinator.message ?? "")
+        XCTAssertEqual(coordinator.message, coordinator.vault.statusMessage)
         XCTAssertEqual(restarted.mobileVisitDraft?.entryID, binding.entryID)
         XCTAssertTrue(restarted.canCreateEntry)
         XCTAssertEqual(transport.entryCreates.count, 1, "Restart and reconciliation cannot send automatically")
@@ -1185,6 +1184,7 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertThrowsError(try vault.prepareImport(recordID: id))
         await model.mobileVisit!.reconcile(id)
         XCTAssertEqual(try vault.registration(for: original).phase, .registered)
+        XCTAssertTrue(vault.statusMessage?.contains("modifiche successive non sono registrate") == true)
         let next = try vault.prepareImport(recordID: id)
         XCTAssertNotEqual(next.entryID, original.entryID)
         XCTAssertGreaterThan(next.revision, original.revision)

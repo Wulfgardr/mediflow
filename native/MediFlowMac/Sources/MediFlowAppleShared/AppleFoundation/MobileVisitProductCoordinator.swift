@@ -69,6 +69,11 @@ final class MobileVisitProductCoordinator: ObservableObject {
         } catch { show(error) }
     }
 
+    func closeDossier() {
+        message = nil
+        vault.closeDossier()
+    }
+
     func requestOnlineReview(_ id: UUID) {
         guard !isWorking, let workspace else { return }
         do { try workspace.requireMobileVisitReviewAvailability() }
@@ -134,7 +139,7 @@ final class MobileVisitProductCoordinator: ObservableObject {
             guard current.context == binding.context else { throw MobileVisitError.invalidContext }
             try await workspace.reconcileMobileVisit(binding, isCurrent: { [weak self] in self?.requestID == ticket })
             guard requestID == ticket, !Task.isCancelled else { return }
-            message = vault.statusMessage ?? "Nessuna voce trovata per quell’ID. Puoi riprovare esplicitamente la stessa registrazione, conservando il contenuto originale."
+            message = vault.statusMessage
         } catch { if requestID == ticket, !Task.isCancelled { show(error) } }
     }
 
