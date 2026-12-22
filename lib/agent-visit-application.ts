@@ -213,6 +213,9 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const deposited = cassetteItems(cassette);
         const prior = tx.select().from(auditEvents).where(and(eq(auditEvents.eventType, 'agent.visit.applied'),
             eq(auditEvents.subjectRef, cassette.id), eq(auditEvents.requestId, receiptRequestId), eq(auditEvents.outcome, 'success'), eq(auditEvents.sourceSurface, 'agent'))).all();
+        if (input.applicationId && tx.select({ visitId: auditEvents.subjectRef }).from(auditEvents)
+            .where(and(eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.requestId, receiptRequestId)))
+            .all().some(event => event.visitId !== cassette.id)) throw new AgentApplicationDenied(409);
         const replay = prior.find(row => row.actorRef === session.userId && row.mandateRef === cassette.mandateRef && row.proposerRef === cassette.agentRef);
         const appliedIds = agentAppliedItemIds(cassette.id);
         const discardedIds = agentDiscardedItemIds(cassette.id);

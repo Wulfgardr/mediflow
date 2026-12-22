@@ -1,3 +1,4 @@
+import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
 import { therapyEvidence } from './domain/documents/therapy-evidence';
 import { clinicalFactContext, clinicalSentence, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
@@ -7,7 +8,7 @@ import { SERVICE_PRESCRIPTION_CATEGORIES } from './prescription-domain';
 import { agentReviewFieldLabels } from './agent-visit-review-labels';
 
 type Kind = 'therapy' | 'diagnosis' | 'observation' | 'exemption' | 'service_prescription';
-const factDateFields = { therapy: 'startDate', service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
+const factDateFields = { service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
 
 function literalQuote(source: string, quote: string): RegExpExecArray[] {
     if (quote.length < 12 || quote.length > 600) return [];
@@ -54,10 +55,11 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
         delete values.startDate;
         delete values.reportedOn;
         delete values.reportSource;
-        if (input.startDate && /\b(?:dal|iniziat\w* il)\s+/iu.test(quote) && written(input.startDate)) values.startDate = input.startDate;
+        const start = /\b(?:dal|iniziat\w* il)\s+(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/iu.exec(quote);
+        if (start && input.startDate && writtenIsoDates(start[1]).has(input.startDate)) values.startDate = input.startDate;
         values.status = first.status || (!first.conditional && values.startDate && input.status === 'active' && !/\bprescri\w*/iu.test(quote) ? 'active' : '');
         if (first.status === 'suspended') values.documentedSuspension = 'true';
-        if (date) {
+        if (date && first.status !== 'suspended') {
             values.reportedOn = date;
             values.reportSource = first.reportSource;
         }
@@ -66,7 +68,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     } else if (kind !== 'exemption') {
         values[factDateFields[kind]] ||= date ?? '';
     }
-    if (kind === 'diagnosis' && (declaresDoubt(values.certainty) || matches.length !== 1 || /\b(?:se|qualora|sospett\w*|possibile)\b/iu.test(quote))) {
+    if (kind === 'diagnosis' && (declaresDoubt(values.certainty) || matches.length !== 1)) {
         blockers.push('Verifica la diagnosi nel documento.');
     }
     const { serviceName = '', items = '' } = values;
@@ -103,7 +105,8 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const verified = kind === 'service_prescription'
         ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], { ...citation, date: date ?? null })
         : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
-    const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length));
+    const doubtful = kind === 'diagnosis' && matches.some(m => doubtfulDiagnosis(source, m.index, m.index + m[0].length)
+        || /\b(?:se|qualora|sospett\w*|possibile)\b/iu.test(clinicalSentence(source, m.index, m.index + m[0].length).passage));
     if (doubtful || verified.check !== 'ok' || verified.drop.length || values.subject && values.subject !== 'paziente') {
         blockers.push(`Valori o persona diversi dal passaggio citato: ${fix}.`);
     }

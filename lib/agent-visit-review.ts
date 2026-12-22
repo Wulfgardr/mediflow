@@ -201,6 +201,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote));
         const found = fact ? fact.blockers : ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + (proposalLabels[item.kind] ?? 'la proposta') + ' o scartala.' : 'scarta ' + (proposalLabels[item.kind] ?? 'la proposta') + '.')];
         if (fact && item.kind === 'diagnosis') {
+            delete fact.values.proposedTitle;
             const result = await visitDiagnosisCodes(fact.values, !blockers.length && !found.length && Boolean(patient), signal);
             if (result) {
                 candidates.set(item.id, result.options);
@@ -285,33 +286,29 @@ export type DraftAgentVisitDecisions = Partial<Record<string, DraftAgentItemDeci
 export type AgentPhysicianChoices = Partial<Record<string, Record<string, string>>>;
 
 export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgentVisitDecisions, choices: AgentPhysicianChoices): string | undefined {
-    const pendingDrafts = review.newPatient ? drafts : {};
-    const retained = review.visit.items.filter(item => !agentItemDecided(review, item.id) && pendingDrafts[item.id]?.decision !== 'discard');
-    if (review.newPatient && !retained.some(item => !agentStructuredKind(item.kind))) {
-        return 'Tieni una nota, una trascrizione o un PDF per creare la scheda.';
-    }
-    if (retained.some(item => {
-        const draft = pendingDrafts[item.id];
-        if (draft?.decision === 'correct') return false;
-        return review.itemBlockers.has(item.id)
-            || suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}) === null;
-    })) return 'Decidi prima le voci segnate.';
-    if (retained.some(item => !pendingDrafts[item.id] && desktopProposalOrigin(review, item)?.basis === 'model')) return MODEL_HYPOTHESIS_NEEDS_DECISION;
-    return undefined;
+    return clearVisitItems(review, drafts, choices).block;
 }
 
 export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
     const deferredItemIds: string[] = [];
+    let block: string | undefined;
+    let hasDocument = false;
     const items = review.visit.items.filter(item => {
         if (agentItemDecided(review, item.id)) return false;
         const draft = review.newPatient && drafts[item.id];
-        if (draft?.decision === 'discard' || draft?.decision === 'correct') return true;
-        if (!review.itemBlockers.has(item.id) && (draft || desktopProposalOrigin(review, item)?.basis !== 'model')
-            && suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {})) return true;
-        deferredItemIds.push(item.id);
-        return false;
+        if (draft?.decision === 'discard') return true;
+        const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
+        if (draft?.decision !== 'correct' && (hypothesis || review.itemBlockers.has(item.id)
+            || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}))) {
+            block ??= hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : 'Decidi prima le voci segnate.';
+            deferredItemIds.push(item.id);
+            return false;
+        }
+        if (!agentStructuredKind(item.kind)) hasDocument = true;
+        return true;
     });
-    return { deferredItemIds, selected: { ...review, visit: { ...review.visit, items } } };
+    if (review.newPatient && !hasDocument) block = 'Tieni una nota, una trascrizione o un PDF per creare la scheda.';
+    return { deferredItemIds, block, selected: { ...review, visit: { ...review.visit, items } } };
 }
 
 export function agentVisitAwaitsReview(review: AgentVisitReview, identity?: AgentPatientIdentity, drafts: DraftAgentVisitDecisions = {},
@@ -505,7 +502,10 @@ export function agentCorrectionDropsDrugCodes(item: ReviewItem, correction: Reco
 }
 function correctedValues(item: ReviewItem, correction: Record<string, string>): Record<string, string> {
     const corrected = { ...values(item), ...correction };
-    if (item.kind === 'diagnosis') corrected.description = diagnosisName(corrected.description);
+    if (item.kind === 'diagnosis') {
+        corrected.description = diagnosisName(corrected.description);
+        if (Boolean(corrected.code) !== Boolean(corrected.system)) throw new Error('Indica codice e sistema oppure lascia entrambi vuoti.');
+    }
     if (agentCorrectionDropsDrugCodes(item, correction)) for (const field of DRUG_CODE_FIELDS) delete corrected[field];
     return corrected;
 }
