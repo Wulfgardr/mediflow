@@ -207,6 +207,7 @@ final class MobileVisitProductUITests: XCTestCase {
         openVisit(app)
         waitForUIReady(app.buttons["mobile-visit-unlock"], in: app)
         app.buttons["mobile-visit-unlock"].tap()
+        XCTAssertTrue(app.buttons["mobile-visit-find-mac"].firstMatch.waitForExistence(timeout: 5))
         let review = app.buttons["mobile-visit-review"].firstMatch
         scrollTo(review, in: app)
         review.tap()

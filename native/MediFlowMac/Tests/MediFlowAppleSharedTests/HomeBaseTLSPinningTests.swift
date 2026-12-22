@@ -30,6 +30,68 @@ final class HomeBaseTLSPinningTests: XCTestCase {
         super.tearDown()
     }
 
+    @MainActor func testRediscoveryRequiresSavedPairingAndTLSBeforeChangingOnlyAddress() async throws {
+        let pin = Self.legitimateIdentity.sha256Fingerprint
+        let token = UUID().uuidString
+        for mode in ["valid", "wrong-pin", "copied-pin", "revoked", "different-token", "other-archive", "stale", "cancelled", "changed-during-check", "other-device", "foreign-host"] {
+            let server = try LocalLoopbackTLSServer(identity: mode == "copied-pin" ? Self.impostorIdentity : Self.legitimateIdentity) { _ in
+                .init(statusLine: mode == "revoked" ? "401 Unauthorized" : "200 OK",
+                      body: Data(#"{"status":"ok","isSetup":true,"archiveGeneration":"archive","unlock":{"credential":"pin"}}"#.utf8))
+            }
+            defer { server.stop() }
+            let name = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let store = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(token) },
+                keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
+            let settings = HomeBasePairedSettings(serverURL: "https://mac.local:3443", tlsPin: pin,
+                pairedClientId: "device", username: "operatore", ambulatoryId: "scope")
+            try store.save(settings: settings, pairedClientToken: token)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let local = MobileVisitStore(directory: directory)
+            let workspace = PairedPatientsWorkspaceModel(pairedStore: store,
+                cacheStore: HomeBasePatientCacheStore(cacheDirectory: directory, keyProvider: { OfflineCacheFixture.key }),
+                mobileVisitStore: local)
+            workspace.password = "Riservata"
+            let visit = MobileVisitContext(serverURL: settings.serverURL, tlsPin: pin, pairedClientID: mode == "other-device" ? "other" : "device",
+                pairedTokenDigest: Data(SHA256.hash(data: Data((mode == "different-token" ? "other" : token).utf8))),
+                archiveGeneration: mode == "other-archive" ? "other" : "archive", operatorID: "op", scopeID: "scope", patientID: "patient")
+            let now = Date()
+            let dossier = MobileVisitDossier(id: UUID(), context: visit, patientName: "Sintetico", acquiredAt: now,
+                expiresAt: now.addingTimeInterval(3600), sections: [], omissions: [])
+            let note = MobileVisitNote(id: UUID(), context: visit, text: "Appunto sintetico", revision: 1, updatedAt: now, visitDate: now)
+            let key = SymmetricKey(size: .bits256)
+            try local.write([MobileVisitRecord(dossier: dossier, note: note, preparationLoginDigest: Data(repeating: 1, count: 32),
+                                               lastOpenedAt: now)], key: key)
+            let target = mode == "foreign-host" ? "https://example.invalid:3443" : "https://127.0.0.1:\(server.port)"
+            let candidate = HomeBaseDiscoveryCandidate(serviceName: "Mac", displayName: "Mac", serverURLString: target,
+                tlsPin: mode == "wrong-pin" ? String(repeating: "0", count: 64) : pin, nodeId: nil, protocolVersion: nil, operatingMode: nil)
+            await workspace.discoverHomeBase(for: visit, isCurrent: {
+                mode != "cancelled" && (mode != "changed-during-check" || server.snapshotRequests().isEmpty)
+            }) {
+                if mode == "stale" { workspace.pairedClientId = "other" }
+                return candidate
+            }
+            XCTAssertEqual(try local.read(key: key).first?.note, note, mode)
+            var expected = settings
+            if mode == "valid" { expected.serverURL = target }
+            XCTAssertEqual(try store.loadSnapshot(), HomeBasePairedSnapshot(settings: expected, pairedClientToken: token), mode)
+            XCTAssertEqual(workspace.serverURL, expected.serverURL, mode)
+            XCTAssertEqual(workspace.tlsPin, pin)
+            if ["valid", "revoked", "other-archive", "changed-during-check"].contains(mode) {
+                let requests = server.snapshotRequests()
+                XCTAssertEqual(requests.count, 1, mode)
+                let check = try XCTUnwrap(requests.first)
+                XCTAssertTrue(check.contains("GET /api/auth/check "))
+                XCTAssertTrue(check.contains(token))
+                XCTAssertFalse(check.contains("Riservata") || check.contains("patient") || check.contains("Cookie:"))
+            } else {
+                XCTAssertEqual(server.receivedApplicationByteCount(), 0, mode)
+            }
+        }
+    }
+
     func testExpectedCertificateDeliversPairedRequest() async throws {
         let nodePayload = #"{"nodeId":"synthetic-node-1","displayName":"Ambulatorio Sintetico","role":"home-base","operatingMode":"network-home-base","protocolVersion":"1","transport":{"apiBasePath":"/api/v1","tlsRequired":true,"localTlsPort":3443}}"#
         let server = try LocalLoopbackTLSServer(identity: Self.legitimateIdentity) { _ in
