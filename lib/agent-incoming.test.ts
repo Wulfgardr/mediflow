@@ -802,6 +802,23 @@ test('un omonimo comparso fra revisione e conferma ferma la nuova scheda, si mos
     assert.deepEqual([agentIncomingSnapshot().identities, agentIncomingSnapshot().patients], [{}, []]);
 });
 
+test('il blocco della sessione svuota coda, nomi e dichiarazioni anche se la lettura periodica non è attiva', async t => {
+    const visit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Nota sintetica prima del blocco' } }]);
+    const realFetch = globalThis.fetch;
+    t.after(() => db.setKey(masterKey));
+    await refreshAgentIncoming();
+    assert.ok(shownVisit(visit.visitId));
+    keepNewPatientIdentity(visit.visitId + ':1', { taxCode: cf, firstName: 'Xdemo', lastName: 'Zcase', namesakes: ['simile:1'] });
+    db.setKey(null);
+    const { visits, patients, identities, drafts } = agentIncomingSnapshot();
+    assert.deepEqual({ visits, patients, identities, drafts }, { visits: [], patients: [], identities: {}, drafts: {} });
+    db.setKey(masterKey);
+    t.mock.method(globalThis, 'fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        input === inbox ? Promise.resolve(new Response(null, { status: 403 })) : realFetch(input, init));
+    await refreshAgentIncoming();
+    assert.deepEqual([agentIncomingSnapshot().visits, agentIncomingSnapshot().identities], [[], {}]);
+});
+
 test('first visit recipient follows the reviewed chart across selection and archive changes', async t => {
     const { restoreBackupArtifact } = await import('./backup-restore-executor.ts');
     const { createEmptyDataset, parseBackupArtifact, serializeBackupArtifact } = await import('./backup-artifact.ts');

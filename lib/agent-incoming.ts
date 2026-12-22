@@ -49,6 +49,8 @@ export const agentIncomingServerSnapshot = () => empty;
 export function subscribeAgentIncoming(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 function publish(value: typeof empty) { snapshot = value; publishAgentIncomingCount(value.visits.length + value.unreadableVisits.length); for (const listener of listeners) listener(); }
 
+function emptyAgentIncoming() { validatedVisits.clear(); publish(empty); }
+
 function applicationErrorsWithout(visitIds: readonly string[]) {
     const errors = new Map(snapshot.applicationErrors);
     for (const id of visitIds) errors.delete(id);
@@ -249,6 +251,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
 
 export async function refreshAgentIncoming(signal = db.getSessionReadSignal(), readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
     if (inFlight) return inFlight;
+    signal.addEventListener('abort', emptyAgentIncoming, { once: true });
     reading = new AbortController();
     const task = Promise.resolve().then(() => readAgentIncoming(AbortSignal.any([signal, reading.signal]), readPdf));
     inFlight = task;
@@ -284,9 +287,8 @@ export function startAgentIncoming(): () => void {
     };
     const resume = () => { void run(); };
     document.addEventListener('visibilitychange', resume);
-    signal.addEventListener('abort', () => validatedVisits.clear(), { once: true });
     void run();
-    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); publish(empty); };
+    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); emptyAgentIncoming(); };
 }
 type ConfirmedAgentPatient = { visitId: string; revision: number; identity: AgentPatientIdentity };
 export function applyReviewedAgentVisitAndCreatePatient(confirmation: ConfirmedAgentPatient, choices?: AgentPhysicianChoices): Promise<number> {
