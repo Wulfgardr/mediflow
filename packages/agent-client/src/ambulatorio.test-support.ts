@@ -111,7 +111,7 @@ export async function fixture(model: 'local' | 'openai' = 'local', scopes?: Agen
         onClose: (change: Record<string, unknown>) => { closingOverride = change; }, pulls: () => pulls, contexts: () => contexts,
         afterContext: (action: () => void) => { afterContext = action; }, rotate: (next: string) => { token = next; },
         installRegistration: () => saveAgentRegistration(credentials, { agentRef: f.principal.agentRef, origin, token: longToken }),
-        root, files, credentials, file, transcription, extraction, bodies, events, origin, afterNote: (action: () => void | Promise<void>) => { afterNote = action; }, drop: (operation = 'visita.nota') => { droppedOperation = operation; }, deny: () => { denied = true; }, allow: () => { denied = false; }, scope: () => { operations = ['visita.apri', 'visita.nota', 'visita.chiudi']; },
+        root, files, credentials, file, transcription, extraction, bodies, events, origin, afterNote: (action: () => void | Promise<void>) => { afterNote = action; }, drop: (operation = 'visita.nota') => { droppedOperation = operation; }, deny: () => { denied = true; }, allow: () => { denied = false; }, scope: (allowed: AgentOperation[] = ['visita.apri', 'visita.nota', 'visita.chiudi']) => { operations = allowed; },
         async cleanup() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); f.database.close(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
