@@ -68,19 +68,23 @@ final class MobileVisitProductUITests: XCTestCase {
         app.buttons["mobile-visit-prepare"].tap()
         waitForUIReady(app.buttons["Acconsento e preparo il dossier"], in: app)
         app.buttons["Acconsento e preparo il dossier"].tap()
-        let note = app.textViews["mobile-visit-note"]
-        XCTAssertTrue(note.waitForExistence(timeout: 10))
-        note.tap()
-        note.typeText("Appunto solo sintetico conservato senza rete.")
+        let allergies = app.staticTexts["mobile-visit-allergies"]
+        XCTAssertTrue(allergies.waitForExistence(timeout: 10))
         app.terminate()
         app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] = "1"
-        app.launch()
-        openVisit(app)
-        waitForUIReady(app.buttons["mobile-visit-unlock"], in: app)
-        app.buttons["mobile-visit-unlock"].tap()
-        XCTAssertTrue(app.buttons["mobile-visit-open-note"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["mobile-visit-open-note"].firstMatch.tap()
-        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        openOfflineDossier(app)
+        XCTAssertEqual(allergies.label, "Sostanza sintetica · Orticaria · Grave")
+        let note = app.textViews["mobile-visit-note"]
+        scrollTo(note, in: app)
+        waitForUIReady(note, in: app)
+        note.tap()
+        let start = floor(Date().timeIntervalSince1970)
+        note.typeText("Appunto solo sintetico conservato senza rete.")
+        let end = Date().timeIntervalSince1970
+        app.terminate()
+        openOfflineDossier(app)
+        XCTAssertTrue(app.descendants(matching: .any)["mobile-visit-date"].firstMatch.waitForExistence(timeout: 5))
+        scrollTo(note, in: app)
         XCTAssertEqual(note.value as? String, "Appunto solo sintetico conservato senza rete.")
         let offline = XCTAttachment(screenshot: app.screenshot())
         offline.name = "real-app-synthetic-offline-note"
@@ -88,16 +92,10 @@ final class MobileVisitProductUITests: XCTestCase {
         add(offline)
         app.terminate()
         app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] = nil
-        app.launch()
-        openVisit(app)
-        waitForUIReady(app.buttons["mobile-visit-unlock"], in: app)
-        app.buttons["mobile-visit-unlock"].tap()
-        let review = app.buttons["mobile-visit-review"].firstMatch
-        scrollTo(review, in: app)
-        review.tap()
-        app.secureTextFields["mobile-visit-password"].tap()
-        app.secureTextFields["mobile-visit-password"].typeText(String(Int.random(in: 1000...9999)))
-        app.buttons["mobile-visit-authenticate"].tap()
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_LOST_ACK"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_STARTED"] = String(start)
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_VISIT_ENDED"] = String(end)
+        reviewOnline(app)
         let consent = app.switches["Ho confrontato le fonti aggiornate e rivisto l’appunto"]
         scrollTo(consent, in: app)
         XCTAssertTrue(consent.waitForExistence(timeout: 10))
@@ -115,13 +113,16 @@ final class MobileVisitProductUITests: XCTestCase {
         let title = app.textFields["homebase-new-entry-title-field"]
         XCTAssertEqual(title.value as? String, "Appunto visita")
         save.tap()
-        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "Appunto visita"), object: title)
-        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 15), .completed)
+        let blocked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [blocked], timeout: 15), .completed)
+        XCTAssertEqual(title.value as? String, "Appunto visita")
         app.terminate()
-        app.launch()
-        openVisit(app)
-        waitForUIReady(app.buttons["mobile-visit-unlock"], in: app)
-        app.buttons["mobile-visit-unlock"].tap()
+        reviewOnline(app)
+        let check = app.buttons["mobile-visit-reconcile"]
+        scrollTo(check, in: app)
+        waitForUIReady(check, in: app)
+        XCTAssertTrue(app.staticTexts["mobile-visit-receipt"].label.contains("Esito incerto"))
+        check.tap()
         let receipt = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "registrato in cartella e confermato")).firstMatch
         scrollTo(receipt, in: app)
         XCTAssertTrue(receipt.waitForExistence(timeout: 10))
@@ -129,6 +130,32 @@ final class MobileVisitProductUITests: XCTestCase {
         confirmed.name = "real-app-synthetic-confirmed-receipt"
         confirmed.lifetime = .keepAlways
         add(confirmed)
+    }
+
+    private func openOfflineDossier(_ app: XCUIApplication) {
+        app.launch()
+        openVisit(app)
+        waitForUIReady(app.buttons["mobile-visit-unlock"], in: app)
+        app.buttons["mobile-visit-unlock"].tap()
+        let open = app.buttons["mobile-visit-open-note"].firstMatch
+        waitForUIReady(open, in: app)
+        open.tap()
+        XCTAssertTrue(app.staticTexts["mobile-visit-allergies"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["mobile-visit-choose-patient"].exists)
+    }
+
+    private func reviewOnline(_ app: XCUIApplication) {
+        app.launch()
+        openVisit(app)
+        waitForUIReady(app.buttons["mobile-visit-unlock"], in: app)
+        app.buttons["mobile-visit-unlock"].tap()
+        let review = app.buttons["mobile-visit-review"].firstMatch
+        scrollTo(review, in: app)
+        review.tap()
+        app.secureTextFields["mobile-visit-password"].tap()
+        app.secureTextFields["mobile-visit-password"].typeText(String(Int.random(in: 1000...9999)))
+        app.buttons["mobile-visit-authenticate"].tap()
+        XCTAssertTrue(app.staticTexts["mobile-visit-allergies"].waitForExistence(timeout: 15))
     }
 
     private func openVisit(_ app: XCUIApplication) {
