@@ -164,3 +164,21 @@ for (const quote of ['Forse assume Farmaco', 'Da domani prende Farmaco', 'Potreb
     assert.equal(fact.values.status, '');
     assert.deepEqual(fact.askPhysician, ['status']);
 });
+
+for (const [name, stored, drug, expected] of [
+    ['dose nel nome della confezione', [['Apixaban 5 mg cpr', '1 cp ogni 12 ore', 'active']], ['apixaban', '5 mg', 'active'], 'equivalent'],
+    ['dose diversa dal nome della confezione', [['Apixaban 5 mg cpr', '1 cp ogni 12 ore', 'active']], ['apixaban', '2,5 mg', 'active'], 'reason'],
+    ['posologia nuova della stessa confezione', [['Apixaban 5 mg cpr', '1 cp ogni 12 ore', 'active']], ['apixaban', '5 mg 1 cp al mattino', 'active'], { dosage: '5 mg 1 cp al mattino' }],
+    ['la sospensione non riscrive la dose', [['Ramipril', '5 mg al mattino', 'active']], ['ramipril', '2,5 mg', 'suspended'], { status: 'suspended' }],
+    ['la riga sospesa non conta se una è attiva', [['Ramipril', '5 mg', 'active'], ['Ramipril', '10 mg', 'suspended']], ['ramipril', '7,5 mg', 'active'], { dosage: '7,5 mg' }],
+    ['5 mg non è contenuto in 2,5 mg', [['Ramipril', '2,5 mg una cp', 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }],
+    ['una terapia conclusa non è quella attuale', [['Ramipril', '5 mg', 'completed']], ['ramipril', '5 mg', 'active'], 'new'],
+] as const) test('Terapia in scheda: ' + name, () => {
+    const rows = stored.map(([drugName, dosage, status], id) => ({ id: String(id), drugName, dosage, status, version: 2 }));
+    const [drugName, dosage, status] = drug;
+    const result = compareTherapies(rows, { drugName, dosage, status });
+    if (typeof expected === 'object') {
+        assert.deepEqual(result.changes, expected);
+        assert.deepEqual(result.target, { therapyId: '0', expectedVersion: 2 });
+    } else assert.deepEqual([result.equivalent, Boolean(result.reason), Boolean(result.target)], [expected === 'equivalent', expected === 'reason', false]);
+});
