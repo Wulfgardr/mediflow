@@ -480,7 +480,7 @@ test('la visita sigilla la diagnosi senza provenienza e rifiuta una correzione d
         await assert.rejects(correct('Documentato 16/11/2026; data del documento 16/11/2026'), /nome della diagnosi/u);
         assert.equal(sealed.length, 0);
         await correct('Diabete mellito di tipo 2 · Documentato 16/11/2026');
-        assert.deepEqual(sealed, [[{ ...baseDiagnosis.values, date: new Date('2026-12-03') }]]);
+        assert.deepEqual(sealed, [[{ ...baseDiagnosis.values, id: diagnosisId, date: new Date('2026-12-03') }]]);
     } finally { read.mock.restore(); seal.mock.restore(); f.close(); }
     const polluted = await desktopFixture({ diagnosis: { ...baseDiagnosis, values: { ...baseDiagnosis.values, description: 'Diabete mellito di tipo 2 · Documentato 16/11/2026' } } });
     const readPolluted = mock.method(db.patients, 'get', async () => patient(cfA));

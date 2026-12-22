@@ -1,4 +1,4 @@
-import { attestationLabel } from './clinical-attestation';
+import { attestationLabel, therapyLabel } from './clinical-attestation';
 import { diagnosisHistory } from './diagnosis-decision';
 import type {
     Attachment, Checkup, ClinicalEntry, Diagnosis, Observation, Patient, ProstheticPrescription, ServicePrescription, ServicePrescriptionItem, Therapy, VisitExemption,
@@ -186,7 +186,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
         rows.push(...active.map(therapy => {
             const documents = sourcesForRecord(index, 'therapy', therapy.id);
             return {
-                key: therapySummaryKey(therapy.id), kind: 'therapy' as const, label: 'In corso', title: therapy.drugName, detail: therapy.dosage?.trim() || undefined,
+                key: therapySummaryKey(therapy.id), kind: 'therapy' as const, label: 'In corso', title: therapy.drugName, detail: [therapy.dosage?.trim(), therapyLabel(therapy)].filter(Boolean).join(' · ') || undefined,
                 ...therapyDating(therapy, documents.length > 0),
                 sources: sources(record('therapies', therapy.id), [...entrySource(index, 'therapy', therapy, input.entries), ...documents]),
             };

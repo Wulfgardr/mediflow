@@ -1,4 +1,5 @@
 'use client';
+import { statusLabels, informants } from '@/lib/clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS } from '@/lib/patient-allergies';
 import { IDENTIFIER_LABELS, IDENTIFIER_TYPES, patientAgeLabel } from '@/lib/patient-identity';
 
@@ -57,6 +58,21 @@ function PatientBirthAgeHint({ control }: { control: Control<PatientFormValues> 
     return ageLabel ? <p className={styles.ageHint}>{ageLabel}</p> : null;
 }
 
+function Provenance({ control, name }: { control: Control<PatientFormValues>; name: `${'diagnoses' | 'allergies'}.${number}.attestation` }) {
+    return <Controller control={control} name={name} render={({ field: { value, onChange } }) => <>
+        <select className="mf-input" aria-label="Provenienza" value={value?.status ?? ''}
+            onChange={event => onChange(event.target.value ? { ...value, status: event.target.value } : undefined)}>
+            <option value="">Senza etichetta</option>
+            {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key} disabled={key === 'documented' && value?.status !== key}>{label}</option>)}
+        </select>
+        {value && <select className="mf-input" aria-label="Riferito da" value={value.by ?? ''}
+            onChange={event => onChange({ ...value, by: event.target.value || undefined })}>
+            <option value="">Fonte non indicata</option>
+            {Object.entries(informants).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>}
+    </>} />;
+}
+
 function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onRemove, evaluation }: {
     evaluation?: ReactNode;
     index: number;
@@ -108,6 +124,7 @@ function DiagnosisRow({ index, fieldId, control, register, errors, setValue, onR
                 <p>Per cambiare codice, sostituisci o cancella la selezione nella ricerca.</p>
             </details>}
             {errors.diagnoses?.[index]?.description && <span className="mf-field-error block">Campo obbligatorio</span>}
+            <Provenance control={control} name={`diagnoses.${index}.attestation`} />
             {evaluation}
             {system === 'ICD-11' && Boolean(code) && <WhoCodeCheck key={`${code}-${release}`} code={code || ''} release={release} />}
         </div>
@@ -145,6 +162,7 @@ function AllergiesSection({ control, register, errors, identify }: { identify: (
                     <div className="min-w-0">
                         <label className={FORM_LABEL_CLASS} htmlFor={`allergy-${field.id}-substance`}>Sostanza <Required /></label>
                         <input id={`allergy-${field.id}-substance`} {...register(`allergies.${index}.substance`)} className={FORM_INPUT_CLASS} aria-invalid={!!errors.allergies?.[index]?.substance} />
+                        <Provenance control={control} name={`allergies.${index}.attestation`} />
                         {errors.allergies?.[index]?.substance ? <p className="mf-field-error" role="alert">{errors.allergies[index]?.substance?.message}</p> : null}
                     </div>
                     <div className="min-w-0">

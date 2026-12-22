@@ -10,6 +10,7 @@ import { DrugLabel } from './drug-label';
 import { SheetDiaryReadingContext } from './sheet-diary-reading';
 import { MeasureTrend, measureSeries } from './measure-trend';
 import { InkSectionHeading } from '@/components/ui/ink-state';
+import { attestationLabel, therapyLabel } from '@/lib/clinical-attestation';
 import { problemSummaryKey, summarySection, therapySummaryKey, type PatientSummary, type SummaryRow, type SummarySectionId } from '@/lib/patient-summary';
 import { SummaryRegister, SummarySourceButtons, useVisitContext, VisitContextSwitch, type SummarySourceOpener, type VisitContext } from './patient-summary-rows';
 import register from './clinical-register.module.css';
@@ -101,7 +102,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
             <table role="table" className={`${register.table} ${reading.problems}`} aria-label="Problemi">
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Descrizione</th><th role="columnheader" scope="col">Codice</th><th role="columnheader" scope="col" className={secondary}>Registrata il</th></tr></thead>
                 <tbody role="rowgroup">{problems.data?.map((problem, index) => <tr role="row" key={`${problem.system}-${problem.code}-${index}`}>
-                    <td role="cell"><PrivacyBlur>{problem.description}</PrivacyBlur>{overview ? <small><DateCell date={problem.date} prefix="Registrata il " missing="Data sconosciuta" /></small> : null}{sourceButtons(problemSummaryKey(problem))}</td>
+                    <td role="cell"><PrivacyBlur>{problem.description}</PrivacyBlur>{problem.attestation && <small>{attestationLabel(problem.attestation)}</small>}{overview ? <small><DateCell date={problem.date} prefix="Registrata il " missing="Data sconosciuta" /></small> : null}{sourceButtons(problemSummaryKey(problem))}</td>
                     <td role="cell" className={`lume-code ${reading.codeColumn}`}>{known.find(row => row.key === problemSummaryKey(problem))?.detail ?? problem.code}</td>
                     <td role="cell" className={secondary}><DateCell date={problem.date} missing="Data sconosciuta" /></td>
                 </tr>)}</tbody>
@@ -114,7 +115,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                     const change = therapyChanges?.get(therapy.id);
                     return <tr role="row" key={therapy.id} data-changed={change ? 'true' : undefined}>
                         <td role="cell">{overview ? <DrugLabel name={therapy.drugName} /> : <PrivacyBlur>{therapy.drugName}</PrivacyBlur>}{overview && therapy.atc ? <small className="lume-code">{therapy.atc}</small> : null}{sourceButtons(therapySummaryKey(therapy.id))}</td>
-                        <td role="cell"><PrivacyBlur>{therapy.dosage}</PrivacyBlur></td>
+                        <td role="cell"><PrivacyBlur>{therapy.dosage}</PrivacyBlur>{therapyLabel(therapy) && <small>{therapyLabel(therapy)}</small>}</td>
                         <td role="cell" className={`${secondary} lume-code`}>{therapy.atc}</td>
                         {overview && change ? <td role="cell" className={reading.rowStatus}><span className={reading.chipChange}>{change}</span></td> : null}
                     </tr>;
