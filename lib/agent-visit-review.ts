@@ -413,33 +413,22 @@ function withProposedProfile(patient: Pick<Patient, 'diagnoses' | 'exemptions' |
     const allergies = readEncryptedList<PatientAllergy>(patient?.allergies)?.slice() ?? null;
     const diagnoses = readEncryptedList<StoredDiagnosis>(patient?.diagnoses)?.slice() ?? null;
     const exemptions = readEncryptedList<string>(patient?.exemptions)?.slice() ?? null;
-    const repeated = new Set<string>(), known = diagnoses?.length ?? 0;
+    const repeated = new Set<string>(), charted = new Set(diagnoses);
+    const enter = <T>(id: string, list: T[] | null, present: (row: T) => boolean, row: () => T) => { if (list?.some(present)) repeated.add(id); else list?.push(row()); };
     for (const item of items) {
         if (!isProfileKind(item.kind)) continue;
-        const value = values(item);
-        if (item.kind === 'allergy' && allergies) {
-            if (allergies.some(row => allergyIncluded(row, value))) repeated.add(item.id);
-            else allergies.push(patientAllergySchema.parse({ ...value, id: item.id, attestation: item.attestation }));
-        }
-        if (item.kind === 'diagnosis' && diagnoses) {
-            if (!value.description) throw new Error('Manca il nome della diagnosi.');
-            const code = value.code ?? '', system = value.system ?? '', date = value.date ? new Date(value.date) : null;
-            const sameName = (row: StoredDiagnosis) => normalized(row.description) === normalized(value.description);
-            if (diagnoses.some((row, index) => (code ? row.code === code && row.system === system : !row.code && sameName(row))
-                && (index < known || sameName(row) && Number(row.date) === Number(date)))) repeated.add(item.id);
-            else diagnoses.push({ id: item.id, ...(item.attestation && { attestation: item.attestation }), code, system, description: value.description, date });
-        }
-        if (item.kind === 'exemption' && exemptions) {
-            if (exemptions.includes(value.code)) repeated.add(item.id);
-            else exemptions.push(value.code);
+        const { id, attestation } = item, value = values(item);
+        if (item.kind === 'allergy') enter(id, allergies, row => allergyIncluded(row, value), () => patientAllergySchema.parse({ ...value, id, attestation }));
+        if (item.kind === 'exemption') enter(id, exemptions, row => row === value.code, () => value.code);
+        if (item.kind === 'diagnosis') {
+            const { code = '', system = '', description } = value, date = value.date ? new Date(value.date) : null;
+            if (!description) throw new Error('Manca il nome della diagnosi.');
+            const sameName = (row: StoredDiagnosis) => normalized(row.description) === normalized(description);
+            enter(id, diagnoses, row => (code ? row.code === code && row.system === system : !row.code && sameName(row))
+                && (charted.has(row) || sameName(row) && Number(row.date) === Number(date)), () => ({ id, ...(attestation && { attestation }), code, system, description, date }));
         }
     }
     return { diagnoses, exemptions, allergies, repeated };
-}
-
-async function sealProfileList<T>(list: T[] | null, field: keyof typeof UNREADABLE_LIST): Promise<string> {
-    if (!list) throw new Error(UNREADABLE_LIST[field]);
-    return db.sealLocalDraft(list);
 }
 
 export function agentItemListUnreadable(review: Pick<AgentVisitReview, 'patient'>, item: Pick<ReviewItem, 'kind'>): boolean {
@@ -520,8 +509,9 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
             return { ...base, values: { title: value.title.trim(), date: value.date, notes: await db.sealLocalDraft(desktopProvenanceNote(origin)) } };
         }
         case 'allergy': case 'diagnosis': case 'exemption': {
-            const field = profileFields[item.kind];
-            return { ...base, values: profile.repeated.has(item.id) ? {} : { [field]: await sealProfileList(profile[field], field) } };
+            const field = profileFields[item.kind], list = profile[field];
+            if (!list) throw new Error(UNREADABLE_LIST[field]);
+            return { ...base, values: profile.repeated.has(item.id) ? {} : { [field]: await db.sealLocalDraft(list) } };
         }
         case 'observation': {
             const value = values(item);

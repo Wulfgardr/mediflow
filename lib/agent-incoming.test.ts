@@ -653,6 +653,7 @@ for (const [name, withdraw] of [
     ['il mandato revocato', ({ principal }: DepositedVisit) => createAgentMandateStore(database).revoke(principal.mandateRef, actor, generation)],
     ['il mandato scaduto', ({ principal }: DepositedVisit) => database.prepare('UPDATE agent_mandates SET expires_at=? WHERE id=?').run(Date.now(), principal.mandateRef)],
     ['l’agente scollegato', ({ principal }: DepositedVisit) => database.prepare('UPDATE agent_clients SET revoked_at=? WHERE id=?').run(Date.now(), principal.agentRef)],
+    ['il deposito non verificabile', ({ principal }: DepositedVisit) => database.prepare('UPDATE agent_clients SET revoked_at=1 WHERE id=?').run(principal.agentRef)],
 ] as const) test('con ' + name + ' la richiesta si ritira e la visita successiva prende il posto', async () => {
     const note: DepositedItem[] = [{ kind: 'note', value: { text: soap } }];
     await withNativeConfirmation(async () => {

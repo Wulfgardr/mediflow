@@ -116,17 +116,13 @@ function matchesSession(pending: Confirmation, session: ServerSession): boolean 
 }
 
 export function nextVisitConfirmation(session: ServerSession): VisitConfirmationTicket | null {
-    for (const pending of requests.values()) {
-        if (occupied(pending) && pending.state.kind === 'waiting' && matchesSession(pending, session)) {
-            return { reference: pending.reference, visitId: pending.visitId, revision: pending.revision };
-        }
-    }
-    return null;
+    const pending = [...requests.values()].find(request => occupied(request) && request.state.kind === 'waiting' && matchesSession(request, session));
+    return pending ? { reference: pending.reference, visitId: pending.visitId, revision: pending.revision } : null;
 }
 
 export async function prepareVisitConfirmation(session: ServerSession, reference: string, patientId: string, patientVersion: number, signal: AbortSignal) {
     const pending = requests.get(reference);
-    if (!pending || !waiting(pending) || pending.state.kind !== 'waiting' || !matchesSession(pending, session) || !fromCassette(pending)) throw denied();
+    if (!pending || !occupied(pending) || pending.state.kind !== 'waiting' || !matchesSession(pending, session)) throw denied();
     const patientState = agentConfirmationPatientState(patientId, patientVersion);
     const prepared = Object.freeze({ sessionId: session.id, patientId, patientVersion, patientState, fiscalCode: agentConfirmationFiscalCode(patientId) });
     const port = mintResourcePort(session);
