@@ -2,8 +2,8 @@
   "files": {
     "docs/formal/first-visit-recipient/FirstVisitRecipient.tla": "1ed51b097911ba41c00abd60b261077cf8d72a32ef18b3231ef5ba4adef5974c",
     "docs/formal/first-visit-recipient/MC.cfg": "481615cf8ecc27e2df050098c4c0a569b8aa669ada8a6db71a9639faee97b4f9",
-    "lib/agent-incoming.test.ts": "bc52acf91fd1ec4ae7ce99079981164e72ff15c25b67428641ded8bddfab4bb1",
-    "lib/agent-incoming.ts": "52238bfd6e4f5f98942632d9f53c290d61f264dae89f24dc1ca85fb3bca7dd36",
+    "lib/agent-incoming.test.ts": "dcbc7983b4cb0f73e20ac4464b67133e2b214e2d732b1b47209097b43dc4a5ba",
+    "lib/agent-incoming.ts": "f7862a75f01055b9287461a3577235a5206bd7898d7e46122f8610dbd1fa6c0e",
     "lib/agent-visit-application.ts": "2115574d9e3dbf4189f21c480a6c9d6041a025904ac1f7eea8207bae93869f3d",
     "lib/agent-visit-confirmation-browser.ts": "ee4ded5fd5feab3a3fd97f8aacc6c755f74ae26670bd53aa5b9001c9d7bda723",
     "lib/agent-visit-confirmation-proof.ts": "9aaea977a0939f4eee1c4ff32e5291f1c9e0a10ad6dcce04232ffeb32ccbf1ca",
@@ -14,5 +14,5 @@
     "lib/entry-write-operation.ts": "e3ddbcec4fb13a8db6f136f968943ebb4e160660c5c1c34dbfcf3d93d12b7148",
     "lib/security/archive-session-generation.ts": "a2f58006964de24ec6452f383132ff9b7faf58f8b173c38e55fb48e65e187248"
   },
-  "filesSha256": "e4e19e72e3d58b40ac95df20a5d93e9637a5bd4711947658ad21c41426d5fad4"
+  "filesSha256": "2058fa044d8709e775f3419cc6dcf22d677b3761571c97b4c42b5ad58ebd92d0"
 }
