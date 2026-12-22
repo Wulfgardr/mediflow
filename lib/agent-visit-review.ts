@@ -274,7 +274,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             if (agentItemListUnreadable({ patient }, item)) { currentSummary.set(item.id, 'Dato protetto'); continue; }
             if (item.kind === 'allergy') {
                 before = storedAllergies(patient, item).map(stored => [stored.substance, stored.reaction, stored.severity && ALLERGY_SEVERITY_LABELS[stored.severity]].filter(Boolean).join(', '));
-                if (before.length && !inRecordItemIds.includes(item.id)) {
+                if (before.length && ![...row.appliedItemIds, ...discardedItemIds, ...inRecordItemIds].includes(item.id)) {
                     itemBlockers.set(item.id, [...(itemBlockers.get(item.id) ?? []), ALLERGY_DETAILS_DIFFER]);
                     proposalBlockers.push(ALLERGY_DETAILS_DIFFER);
                 }

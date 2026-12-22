@@ -263,6 +263,8 @@ for (const [name, stored, proposed, outcome] of [
         assert.deepEqual(inspected.itemBlockers.get(item!.id), outcome === 'blocked' ? [ALLERGY_DETAILS_DIFFER] : undefined);
         assert.equal(inspected.proposalBlockers.includes(ALLERGY_DETAILS_DIFFER), outcome === 'blocked');
         assert.deepEqual(clearVisitItems(inspected).deferredItemIds, outcome === 'blocked' ? [item!.id] : []);
+        const decided = await inspectAgentVisit({ ...f.row, appliedItemIds: [item!.id] }, [chart], null, signal, pdfText(`Paziente CF ${cfA}\nData visita: 17/11/2026\n${quote}`));
+        assert.equal(decided.itemBlockers.has(item!.id) || decided.proposalBlockers.includes(ALLERGY_DETAILS_DIFFER), false);
         const review = { ...inspected, appliedItemIds: [pdf!.id] };
         if (outcome === 'new') {
             assert.ok(await prepareAgentItemDecision(review, item!.id, 'keep', signal));

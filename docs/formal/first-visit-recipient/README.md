@@ -39,3 +39,5 @@ Le guardie del modello riassumono più confronti del prodotto. Il mutante esegui
 ## Provenienza clinica
 
 Le liste cifrate di allergie e diagnosi seguono lo stesso destinatario di writeAgentItem. La scelta della provenienza precede Show. Non cambia la verifica della versione, della sessione o della generazione alla consegna.
+
+Un'allergia già in scheda con reazione o gravità diverse, o una terapia con una dose diversa nel nome, ferma la voce prima di Show. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi.
