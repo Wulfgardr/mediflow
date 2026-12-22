@@ -28,7 +28,7 @@ test('assunzione riferita dal caregiver senza inizio noto', () => {
 import { readFileSync } from 'node:fs';
 import { parseWhoTabulation } from './reference-data/icd11-embedded-parser.ts';
 import aliases from '../assets/reference-data/icd11/visit-aliases.json' with { type: 'json' };
-import { visitDiagnosisCodes } from './visit-diagnosis-codes.ts';
+import { normalizeVisitTitle, visitDiagnosisCodes } from './visit-diagnosis-codes.ts';
 import { suspensionTarget } from './domain/documents/therapy-evidence.ts';
 
 const catalog = parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip'));
@@ -63,4 +63,22 @@ test('certezza incerta e sospensione esplicita', () => {
     assert.equal(suspensionTarget([], row), null);
     assert.deepEqual(suspensionTarget([row], row), { therapyId: 'a', expectedVersion: 4 });
     assert.equal(suspensionTarget([row, { ...row, id: 'b' }], row), null);
+});
+
+test('i titoli OMS non univoci offrono tutte le alternative', async () => {
+    const grouped = Map.groupBy(catalog.entries, entry => normalizeVisitTitle(entry.title));
+    const duplicates = [...grouped.values()].filter(rows => rows.length > 1).map(rows => rows.map(row => row.code));
+    assert.deepEqual(aliases.ambiguousTitles, duplicates);
+    for (const codes of duplicates) {
+        const values = { subject: 'paziente', description: titles.get(codes[0]!)!, proposedCode: codes[0]! };
+        const result = await visitDiagnosisCodes(values, true, signal, lookup);
+        assert.equal(result?.clear, null);
+        assert.equal(result?.options.length, codes.length);
+    }
+});
+test('una posologia al bisogno non annulla una dichiarazione esplicita di uso', () => {
+    const quote = 'Alla visita risulta in uso Farmaco 500 mg al bisogno';
+    const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
+    assert.equal(fact.values.status, 'active');
+    assert.deepEqual(fact.blockers, []);
 });
