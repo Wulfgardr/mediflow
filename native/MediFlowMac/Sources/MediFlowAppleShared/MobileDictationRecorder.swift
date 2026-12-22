@@ -66,7 +66,7 @@ final class MobileDictationRecorder: ObservableObject {
             guard let self, let recording = self.recording, id == nil || id == recording.id else { return }
             self.confirmedSamples = 0
             self.totalSamples = 0
-            if self.state == .interrupted(.locked) { return }
+            if self.active || self.state == .interrupted(.locked) { return }
             switch outcome {
             case .expired: self.state = .expired
             case .lostKey: self.state = .lostKey
