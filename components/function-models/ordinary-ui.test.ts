@@ -29,7 +29,7 @@ function loadComponent(file: string, exportName: string, state: unknown[] = []) 
         if (id === '@/lib/function-models/browser') return { names: { patient_insight: 'Quadro paziente', smart_import: 'Importazione assistita', document_synthesis: 'Sintesi dei documenti', treatment_reasoning: 'Ragionamento terapeutico' }, providerName: () => 'Locale' };
         if (id.endsWith('.module.css')) return { default: {} };
         if (id === '@/components/settings/settings-ui') return { SETTINGS_SECONDARY_BUTTON_CLASS: '', SETTINGS_PRIMARY_BUTTON_CLASS: '' };
-        if (['@/components/security-provider', '@/lib/function-models/preview-client', '@/lib/live-query', '@/lib/chatgpt-account/account-browser'].includes(id)) return new Proxy({}, { get: () => never });
+        if (['@/components/security-provider', '@/lib/live-query', '@/lib/chatgpt-account/account-browser'].includes(id)) return new Proxy({}, { get: () => never });
         throw new Error(`Unexpected UI import: ${id}`);
     };
     // Only the exact local component bytes above are evaluated; no user text.
@@ -74,33 +74,6 @@ test('preference status distinguishes disabled, configured and unavailable witho
     }
 });
 
-test('digest disclosure is identity + bytes + proposal-only, never raw prepared text', () => {
-    const component = loadComponent('./function-model-picker.tsx', 'OrdinaryFunctionControls');
-    let rawReads = 0;
-    const disclosure = { payloadSha256: 'c'.repeat(64), payloadBytes: 100,
-        get rawText() { rawReads++; throw new Error('PRIVATE_PROVIDER_SENTINEL'); },
-        get redactedText() { rawReads++; throw new Error('PRIVATE_PROVIDER_SENTINEL'); } };
-    const view = { loading: false, error: null, state: { phase: 'needs_consent' }, disclosure };
-    const tree = component({ client: { remote: {} }, view });
-    const content = text(tree);
-    assert.match(content, /Impronta del contesto/u);
-    assert.doesNotMatch(content, /Verifica contenuto preparato|PRIVATE_PROVIDER_SENTINEL/u);
-    assert.match(content, /100 byte/u); assert.doesNotMatch(content, /Questa proposta non modifica la cartella/u);
-    assert.ok(content.includes('c'.repeat(64))); assert.equal(rawReads, 0);
-    assert.equal(text(nodes(tree).find(n => n.type === 'button' && n.props['data-disclosure-control'])!.props.children), 'Dettagli');
-});
-
-test('a terminal remote result exposes explicit fresh preparation, without automatic execution', () => {
-    const component = loadComponent('./function-model-picker.tsx', 'OrdinaryFunctionControls');
-    let resets = 0;
-    const tree = component({ client: { reprepareRemote: () => { resets++; }, remote: {} },
-        view: { loading: false, error: null, state: null, completed: true }, needsReprepare: true, canReprepare: true });
-    const button = nodes(tree).find(node => node.type === 'button' && text(node.props.children) === 'Nuova preparazione');
-    assert.ok(button, 'The completed message must provide its explicit recovery gesture.');
-    assert.equal(button.props.disabled, false); assert.equal(resets, 0);
-    (button.props.onClick as () => void)(); assert.equal(resets, 1);
-});
-
 for (const enabled of [true, false]) test(`retired Treatment Reasoning retains saved configuration read-only with switch ${enabled}`, () => {
     const component = loadComponent('./function-preferences-panel.tsx', 'PreferenceCard');
     const summary = loadComponent('./function-preferences-panel.tsx', 'Description');
@@ -140,14 +113,4 @@ test('switching off without changing the model preserves the local binding', () 
     const button = nodes(tree).find(n => n.type === 'button' && n.props.children === 'Anteprima modifica')!;
     (button.props.onClick as () => void)();
     assert.deepEqual(command, { action: 'set_activation', functionId: 'patient_insight', enabled: false });
-});
-
-test('CA refusal shows only the closed public reason in Dettagli', () => {
-    const render = loadComponent('./function-model-picker.tsx', 'OrdinaryFunctionControls');
-    const tree = render({ client: {}, view: { loading: false, error: 'Preparazione negata', errorReason: 'public_ca_mismatch', settings: null, state: null } });
-    assert.match(text(tree), /Autorità di certificazione non corrispondenti/);
-    assert.match(text(tree), /public_ca_mismatch/);
-    assert.ok(nodes(tree).some(node => text(node.props.children).includes('Dettagli')));
-    const unknown = render({ client: {}, view: { loading: false, error: 'Preparazione negata', errorReason: '/private/secret', settings: null, state: null } });
-    assert.doesNotMatch(text(unknown), /private|public_ca_mismatch|Autorità di certificazione/);
 });

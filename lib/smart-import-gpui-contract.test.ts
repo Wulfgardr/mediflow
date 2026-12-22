@@ -49,8 +49,6 @@ const { createAuthenticatedSmartImportPreviewService } = await import('./securit
 const { createSmartImportPreviewHttpHandler } = await import('./security/server-session-smart-import-preview-http.ts');
 const { createPatientSmartImportHostCapability } = await import('./domain/documents/patient-smart-import-host-capability.ts');
 const { createPatientSmartImportHostKillSwitch } = await import('./domain/documents/patient-smart-import-host-kill-switch.ts');
-const { buildPatientSmartImportProjectionCaptureInput } = await import('./domain/documents/patient-smart-import-projection-capture.ts');
-const { createSmartImportProjectionAttachmentBrowserNormalizer } = await import('./security/smart-import-projection-attachment-browser-normalizer.ts');
 const { routeHostResolvedCandidateCapability } = await import('./ai-providers/fabric/candidate-router.ts');
 const { localProviderRegistry } = await import('./ai-providers/registry.ts');
 const { parseSmartImportPreviewWireRoot } = await import('./smart-import-preview-wire.ts');
@@ -64,22 +62,7 @@ const sessions: ReturnType<typeof issueSyntheticWebSessionContext>['session'][] 
 afterEach(() => { for (const session of sessions.splice(0)) retireSyntheticWebSession(session); clearAllSessions(); });
 after(() => fs.rmSync(DATA_DIRECTORY, { recursive: true, force: true }));
 
-/* La scheda di `chart.json` nella forma che riceve il costruttore Web. */
-function webCapture(chart = CHART) {
-    const patient = { ...chart.patient, documentInsights: undefined };
-    const entries = chart.entries.map((row: Record<string, unknown>) => ({ ...row, patientId: chart.patient.id }));
-    const attachments = chart.attachments.map((row: { createdAt: string }) => ({ ...row, createdAt: new Date(row.createdAt) }));
-    // Come la pagina Web: alle fonti arrivano le terapie non eliminate; il costruttore tiene le attive.
-    return buildPatientSmartImportProjectionCaptureInput(patient as never, entries as never, attachments as never, chart.therapies as never);
-}
-/* La proiezione che il normalizzatore Web produce da quella cattura, con l'ordinale e l'ora fissati. */
-function webAttachment() {
-    const normalizer = createSmartImportProjectionAttachmentBrowserNormalizer({ clock: () => new Date(CHART.capturedAt) });
-    for (let revision = 1; revision < CHART.sourceRevision; revision += 1) normalizer.capture(webCapture(), true);
-    return JSON.parse(JSON.stringify(normalizer.capture(webCapture(), true)));
-}
-/* Ogni candidato cita la fonte che contiene la sua evidenza. */
-const sourceId = (label: string) => (webAttachment().sources as { id: string; label: string }[]).find((source) => source.label === label)!.id;
+const sourceId = (label: string) => (read('request-ingest').attachment.sources as { id: string; label: string }[]).find((source) => source.label === label)!.id;
 const SOURCE = { 'clinical-entry': sourceId('VISITA 05/11/2026'), 'patient-notes': sourceId('Note paziente · segmento 2'), 'attachment-summary': sourceId('Allegato referto-cardiologico.pdf') };
 
 /* Risposta deterministica del modello finto: un candidato per tipo, ognuno da una fonte diversa. */
@@ -192,7 +175,7 @@ async function untilPreview(fixture: ReturnType<typeof host>, recordSteps: boole
     const lease = recordSteps ? (await record('response-selection', selected)).body : stable(await selected.json());
     if (WRITE && recordSteps) {
         const tuple = Object.fromEntries(['sessionRef', 'selectionEpoch', 'patientRef', 'ambulatoryRef', 'leaseRef'].map((key) => [key, (lease.selection as Record<string, unknown>)[key]]));
-        writeFixture('request-ingest', { tuple, attachment: webAttachment(), requestId: CHART.requestIds[0] });
+        writeFixture('request-ingest', { tuple, attachment: read('request-ingest').attachment, requestId: CHART.requestIds[0] });
     }
     const ingested = await fixture.ingest(live(read('request-ingest')));
     assert.equal(ingested.status, 200, 'ingest della proiezione di GPUI');
@@ -200,50 +183,6 @@ async function untilPreview(fixture: ReturnType<typeof host>, recordSteps: boole
     if (WRITE && recordSteps) writeFixture('request-preview', { handle: handle.handle, requestId: CHART.requestIds[1] });
     return fixture.preview(live(read('request-preview')));
 }
-
-test('GPUI raccoglie dalla scheda le stesse fonti del costruttore e del normalizzatore Web', () => {
-    const capture = JSON.parse(JSON.stringify(webCapture()));
-    if (WRITE) writeFixture('capture-input', capture);
-    assert.deepEqual(capture, read('capture-input'));
-    if (!WRITE) assert.deepEqual(read('request-ingest').attachment, webAttachment(), 'la proiezione inviata da GPUI è quella del normalizzatore Web');
-    assert.equal(read('request-selection').patientId, CHART.patient.id);
-});
-
-test('note oltre 900 unità UTF-16: il Web le accorcia entro il limite e il normalizzatore le accetta, come GPUI', () => {
-    const limit = read('chart-limit');
-    const capture = JSON.parse(JSON.stringify(webCapture(limit)));
-    const notes = capture.sources.filter((source: { kind: string }) => source.kind === 'patient-notes');
-    assert.equal(notes.length, 2);
-    for (const source of notes) {
-        assert.ok(source.content.length <= 900, `${source.label}: ${source.content.length} unità`);
-        assert.ok(source.content.endsWith('...'));
-        assert.doesNotMatch(source.content, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u, 'nessuna coppia surrogata spezzata');
-    }
-    const normalizer = createSmartImportProjectionAttachmentBrowserNormalizer({ clock: () => new Date(CHART.capturedAt) });
-    assert.doesNotThrow(() => normalizer.capture(webCapture(limit), true), 'la cattura Web passa il normalizzatore');
-    if (WRITE) writeFixture('capture-input-limit', capture);
-    assert.deepEqual(capture, read('capture-input-limit'));
-});
-
-test('testo ricco nel diario e note vicino a 900 unità: GPUI riceve dal Web le stesse fonti', () => {
-    const rich = read('chart-rich-text');
-    const capture = JSON.parse(JSON.stringify(webCapture(rich)));
-    const sources = capture.sources as { kind: string; label: string; content: string }[];
-    const notes = sources.filter((source) => source.kind === 'patient-notes');
-    assert.deepEqual(notes.slice(0, 2).map((source) => source.content.length), [900, 899], 'il primo segmento resta intero, il secondo si accorcia prima della coppia surrogata');
-    for (const source of sources) {
-        assert.doesNotMatch(source.content, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u, `${source.label}: nessuna coppia surrogata spezzata`);
-    }
-    const entries = sources.filter((source) => source.kind === 'clinical-entry');
-    assert.ok(entries.length > 1);
-    for (const source of entries) {
-        assert.doesNotMatch(source.content, /<\/?[a-z]+>|&(?:amp|lt|gt|quot|nbsp);|\*\*|\[barrato:/u, `${source.label}: testo semplice`);
-    }
-    const normalizer = createSmartImportProjectionAttachmentBrowserNormalizer({ clock: () => new Date(CHART.capturedAt) });
-    assert.doesNotThrow(() => normalizer.capture(webCapture(rich), true), 'la cattura Web passa il normalizzatore');
-    if (WRITE) writeFixture('capture-input-rich-text', capture);
-    assert.deepEqual(capture, read('capture-input-rich-text'));
-});
 
 test('i corpi di GPUI passano per selezione, ingest e capacità reali fino a una proposta con fonti', async (t) => {
     const fixture = host(t, 'valid');

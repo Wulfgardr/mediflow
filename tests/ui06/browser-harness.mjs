@@ -38,10 +38,6 @@ export async function createHarness() {
             ['@/components/settings/settings-search', 'SettingsSearchOverlay, useSettingsSearch'],
             ['@/components/privacy-blur', 'FixturePrivacy as default'],
             ['@/components/security-provider', 'useSecurity'], ['./security-provider', 'useSecurity'],
-            ['@/components/function-models/function-model-picker', 'FunctionModelPicker, useFunctionModelPicker'],
-            ['@/lib/ai-providers/fabric/document-synthesis-review-browser-controller', 'createDocumentSynthesisReviewBrowserController, DocumentSynthesisReviewBrowserControllerError'],
-            ['@/lib/ai-providers/fabric/document-synthesis-browser-orchestrator', 'DocumentSynthesisBrowserOrchestratorError'],
-            ['@/lib/security/smart-import-selection-browser-adapter', 'SmartImportSelectionBrowserAdapterError'],
         ]);
         const built = await build({
             absWorkingDir: root, entryPoints: ['tests/ui06/browser-fixture.tsx'], bundle: true,

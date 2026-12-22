@@ -115,11 +115,6 @@
     "owner": "@Wulfgardr"
   },
   {
-    "path": "e2e/ordinary-chatgpt-ui-fixture.ts",
-    "reason": "WUL-729: Synthetic transport and UI helper imported by the four-functions spec.",
-    "owner": "@Wulfgardr"
-  },
-  {
     "path": "e2e/utils.ts",
     "reason": "WUL-729: Session bootstrap and UI assertions consumed by specs, no standalone registration.",
     "owner": "@Wulfgardr"
