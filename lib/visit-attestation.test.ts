@@ -18,7 +18,7 @@ for (const [kind, name, values] of [
         const fact = reviewAgentFact(kind, values, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf');
         assert.ok(fact);
         if (!expected) return assert.equal(fact.excluded, true);
-        assert.deepEqual(fact.blockers, []);
+        assert.deepEqual(fact.reviewBlockers, []);
         assert.deepEqual(fact.attestation, { status: 'reported', by: expected });
     });
     for (const [prefix, status] of [['Sospetta ', 'to_verify'], ['Diagnosi di ', 'documented']] as const) test(kind + ' ' + status, () => {

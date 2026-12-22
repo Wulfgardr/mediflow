@@ -52,8 +52,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const rows = heard ? [written, heard] : [written];
     const doubts = !heard ? ['Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.']
         : written.values.status && written.values.status !== heard.values.status ? [STATUS_UNCLEAR] : [];
-    const merged = (field: 'blockers' | 'reviewBlockers') => [...new Set([...rows.flatMap(row => row[field]), ...doubts])];
-    return { ...written, blockers: merged('blockers'), reviewBlockers: merged('reviewBlockers'), excluded: rows.some(row => row.excluded),
+    return { ...written, reviewBlockers: [...new Set([...rows.flatMap(row => row.reviewBlockers), ...doubts])], excluded: rows.some(row => row.excluded),
         attestation: rows.find(row => row.attestation?.status === 'to_verify')?.attestation ?? written.attestation };
 }
 
@@ -91,7 +90,7 @@ function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: strin
                 || !/\ballergic?[oaie]?\b/iu.test(quote) || values.reaction && !written(values.reaction)) {
                 blockers.push('Controlla sostanza, reazione e gravità nella fonte.');
             }
-            return { values, blockers, reviewBlockers: blockers, askPhysician: [], excluded, attestation };
+            return { values, reviewBlockers: blockers, askPhysician: [], excluded, attestation };
         }
     }
     const fix = ['therapy', 'observation', 'diagnosis'].includes(kind) ? 'correggi la voce o scartala' : 'scarta la voce e inseriscila dalla scheda';
@@ -165,7 +164,5 @@ function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: strin
         const contextualValues = { ...values, ...(kind === 'diagnosis' && values.code ? { documentCode: values.code, documentSystem: values.system, codeSelection: 'document' } : {}), contextReview: contextReview(evidence, kind === 'therapy' && isHistoricalTherapy(values.status)) };
         blockers.push(...dossierFactBlockers({ factId: '', kind, values: contextualValues, negated: evidence.negated, origin: 'prepared', evidence: null, decision: 'pending' }, { askPhysician: kind === 'therapy' && (date || values.documentedSuspension) ? [...askPhysician, 'startDate'] : askPhysician, phrase }));
     }
-    const reviewBlockers = [...new Set(blockers)];
-    if (attestation?.status === 'to_verify') blockers.push('Verifica la diagnosi nel documento.');
-    return { values, blockers: [...new Set(blockers)], reviewBlockers, askPhysician, attestation, excluded };
+    return { values, reviewBlockers: [...new Set(blockers)], askPhysician, attestation, excluded };
 }

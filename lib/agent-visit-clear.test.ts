@@ -15,13 +15,13 @@ for (const quote of ['Prescritto Farmaco se febbre', 'Si consiglia Farmaco', 'Pr
     test(quote, () => {
         const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'active' }, 'Data visita 12/12/2026\n' + quote, quote)!;
         assert.notEqual(fact.values.status, 'active');
-        assert.ok(fact.askPhysician.length || fact.blockers.length);
+        assert.ok(fact.askPhysician.length || fact.reviewBlockers.length);
     });
 }
 test('assunzione riferita dal caregiver senza inizio noto', () => {
     const quote = 'Il caregiver riferisce che assume Farmaco';
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
-    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual(fact.reviewBlockers, []);
     assert.deepEqual([fact.values.status, fact.values.reportSource, fact.values.reportedOn, fact.values.startDate || null], ['active', 'caregiver', '2026-12-12', null]);
 });
 
@@ -41,7 +41,7 @@ for (const row of aliases.aliases) test('OMS ' + row.alias, async () => {
     const values = { description: row.alias, proposedCode: row.code };
     const quote = 'Diagnosi: ' + row.alias;
     const fact = reviewAgentFact('diagnosis', values, 'Data visita 12/12/2026\n' + quote, quote)!;
-    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual(fact.reviewBlockers, []);
     const result = await visitDiagnosisCodes(fact.values, true, signal, lookup);
     assert.deepEqual(result?.options.map(option => option.code), [row.code, ...row.alternatives]);
     assert.equal(result?.clear?.code, row.alternatives.length || row.review ? undefined : row.code);
@@ -54,10 +54,10 @@ for (const description of ['amputazione', 'lesione cutanea', 'sospetto iperparat
 }
 test('certezza incerta e sospensione esplicita', () => {
     const quote = 'Diagnosi: iperparatiroidismo secondario';
-    assert.ok(reviewAgentFact('diagnosis', { description: 'iperparatiroidismo secondario', certainty: 'incerta' }, 'Data visita 12/12/2026\n' + quote, quote)?.blockers.length);
+    assert.equal(reviewAgentFact('diagnosis', { description: 'iperparatiroidismo secondario', certainty: 'incerta' }, 'Data visita 12/12/2026\n' + quote, quote)?.attestation?.status, 'to_verify');
     const text = 'Ha sospeso Farmaco';
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'suspended' }, 'Data visita 12/12/2026\n' + text, text)!;
-    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual(fact.reviewBlockers, []);
     assert.equal(fact.values.documentedSuspension, 'true');
     const row = { id: 'a', drugName: 'Farmaco', status: 'active', version: 4 };
     const stop = { drugName: 'Farmaco', status: 'suspended', documentedSuspension: 'true' };
@@ -90,7 +90,7 @@ test('una posologia al bisogno non annulla una dichiarazione esplicita di uso', 
     const quote = 'Alla visita risulta in uso Farmaco 500 mg al bisogno';
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
     assert.equal(fact.values.status, 'active');
-    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual(fact.reviewBlockers, []);
 });
 
 for (const [quote, source] of [
@@ -99,7 +99,7 @@ for (const [quote, source] of [
     ['Terapia domiciliare con Farmaco', 'document'],
 ] as const) test(quote, () => {
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote)!;
-    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual(fact.reviewBlockers, []);
     assert.deepEqual([fact.values.status, fact.values.reportSource, fact.values.startDate ?? null], ['active', source, null]);
 });
 
@@ -107,7 +107,7 @@ for (const verb of ['Prende', 'Sta prendendo', 'In cura con', 'Continua', 'In tr
     test('Nota di visita: ' + verb, () => {
         const quote = verb + ' Farmaco al bisogno';
         const result = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
-        assert.deepEqual(result.blockers, []);
+        assert.deepEqual(result.reviewBlockers, []);
         assert.deepEqual([result.values.status, result.values.reportSource], ['active', 'clinician']);
         assert.match(result.values.dosage!, /al bisogno/iu);
     });
@@ -119,24 +119,24 @@ for (const [quote, status, source] of [
     ['Ha interrotto Farmaco', 'suspended', undefined],
 ] as const) test(quote, () => {
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
-    assert.deepEqual(fact.blockers, []);
+    assert.deepEqual(fact.reviewBlockers, []);
     assert.deepEqual([fact.values.status, fact.values.reportSource], [status, source]);
 });
 for (const quote of ['La madre assume Farmaco', 'Dovrebbe assumere Farmaco', 'Inizia da domani Farmaco', 'Continua Farmaco se febbre', 'Usa Farmaco in PS']) test(quote, () => {
     const fact = reviewAgentFact('therapy', { drugName: 'Farmaco', status: 'active' }, 'Data visita 12/12/2026\n' + quote, quote)!;
-    assert.ok(fact.blockers.length || fact.askPhysician.length);
+    assert.ok(fact.reviewBlockers.length || fact.askPhysician.length);
 });
 
 for (const prefix of ['Madre con ', 'Il vicino ha ', 'Sospetto di ', 'Esclusa ']) test('Soggetto o contesto non certo: ' + prefix, async () => {
     const description = 'insufficienza renale cronica G5';
     const fact = reviewAgentFact('diagnosis', { description, proposedCode: 'GB61.5' }, prefix + description, description)!;
-    assert.ok(fact.blockers.length);
+    assert.ok(fact.reviewBlockers.length);
 });
 
 test('un terzo che assume il farmaco non è un informatore', () => {
     for (const quote of ['Il caregiver assume Farmaco', 'Un amico usa Farmaco', 'La badante prende Farmaco']) {
         const fact = reviewAgentFact('therapy', { drugName: 'Farmaco' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
-        assert.ok(fact.blockers.length, quote);
+        assert.ok(fact.reviewBlockers.length, quote);
     }
 });
 
@@ -160,12 +160,12 @@ for (const [quote, description, blocked] of [
     ['Vicino di casa con ipertensione arteriosa', 'ipertensione arteriosa', true],
 ] as const) test(quote, () => {
     const fact = reviewAgentFact('diagnosis', { description }, 'Data visita 12/12/2026\n' + quote, description)!;
-    assert.equal(Boolean(fact.blockers.length), blocked);
+    assert.equal(Boolean(fact.reviewBlockers.length), blocked);
 });
 test('il familiare che parla di un altro familiare non è il paziente', () => {
     const quote = 'Il figlio riferisce che la madre assume ramipril';
     const fact = reviewAgentFact('therapy', { drugName: 'ramipril' }, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf')!;
-    assert.ok(fact.blockers.length);
+    assert.ok(fact.reviewBlockers.length);
     assert.equal(fact.values.reportSource, 'caregiver');
 });
 for (const quote of ['Forse assume Farmaco', 'Da domani prende Farmaco', 'Potrebbe essere in cura con Farmaco', 'Dovrebbe essere in trattamento con Farmaco']) test(quote, () => {

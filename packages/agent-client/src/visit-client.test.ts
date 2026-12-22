@@ -96,9 +96,9 @@ test('WUL-928: agent deposit seals the documented diagnosis with its source and 
                 visitId: row.id, itemId: item.id, kind: 'diagnosis' }, item.envelope)));
             assert.deepEqual(opened, { values: diagnosis.values, quote,
                 source: { sha256: source.sha256, fileName: source.fileName, documentDate: source.documentDate } });
-            assert.deepEqual(reviewAgentFact('diagnosis', opened.values, text, quote)?.blockers, []);
+            assert.deepEqual(reviewAgentFact('diagnosis', opened.values, text, quote)?.reviewBlockers, []);
             const unlabelledQuote = 'Diagnosi: I10 Ipertensione arteriosa essenziale';
-            assert.ok(reviewAgentFact('diagnosis', opened.values, unlabelledQuote, unlabelledQuote)?.blockers.includes('Codice della diagnosi da verificare sulla fonte.'));
+            assert.ok(reviewAgentFact('diagnosis', opened.values, unlabelledQuote, unlabelledQuote)?.reviewBlockers.includes('Codice della diagnosi da verificare sulla fonte.'));
         } finally { privateBytes.fill(0); }
     } finally { await f.cleanup(); }
 });

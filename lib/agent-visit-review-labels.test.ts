@@ -22,12 +22,12 @@ test('a blocked visit proposal tells the physician what to do and never names an
     const quote = 'Esame Emoglobina valore non riportato';
     const reviewed = reviewAgentFact('observation', { display: 'Emoglobina', unit: 'g/dL', value: '' }, 'Paziente\n' + quote, quote);
     assert.ok(reviewed);
-    const messages = reviewed.blockers.join(' | ');
+    const messages = reviewed.reviewBlockers.join(' | ');
     assert.match(messages, /Manca «Valore»: correggi la voce o scartala\./u);
     assert.doesNotMatch(messages, /\b(?:value|unitCode|observedAt|status|Campo obbligatorio)\b/u);
     const service = reviewAgentFact('service_prescription', { serviceName: 'visita pneumologica', prescribedAt: '2026-13-40' }, 'Prescritta visita pneumologica di controllo.', 'Prescritta visita pneumologica di controllo.');
     assert.ok(service);
-    assert.match(service.blockers.join(' | '), /Data «Prescritta il» non valida: scarta la voce e inseriscila dalla scheda\./u);
+    assert.match(service.reviewBlockers.join(' | '), /Data «Prescritta il» non valida: scarta la voce e inseriscila dalla scheda\./u);
 });
 
 for (const [code, description, suffix] of [
@@ -36,21 +36,21 @@ for (const [code, description, suffix] of [
 ] as const) test(`la revisione dell’agente ritrova il codice ${code} nella citazione originale`, () => {
     const quote = `ICD-10 ${code} ${description} ${suffix}.`;
     const pdf = `Data referto: 20/12/2026.\nDiagnosi: ${quote}\nControllo fra sei mesi.`;
-    assert.deepEqual(reviewAgentFact('diagnosis', { description, code, system: 'ICD-10' }, pdf, quote)?.blockers, []);
-    assert.deepEqual(reviewAgentFact('diagnosis', { description }, pdf, quote)?.blockers, []);
+    assert.deepEqual(reviewAgentFact('diagnosis', { description, code, system: 'ICD-10' }, pdf, quote)?.reviewBlockers, []);
+    assert.deepEqual(reviewAgentFact('diagnosis', { description }, pdf, quote)?.reviewBlockers, []);
 });
 
 test('la revisione dell’agente non attribuisce un codice vicino o una diagnosi dubbia', () => {
     const values = { description: 'Diabete mellito', code: 'E11.9', system: 'ICD-10' };
     for (const quote of ['ICD-10 E11.9 altra diagnosi con Diabete mellito', 'ICD-10 E11.9\nDiabete mellito', 'Ipotesi di ICD-10 E11.9 Diabete mellito']) {
         const result = reviewAgentFact('diagnosis', values, 'Data referto: 20/12/2026.\nDiagnosi: ' + quote, quote);
-        assert.ok(result && result.blockers.length > 0, quote);
+        assert.ok(result && (result.reviewBlockers.length > 0 || result.attestation?.status === 'to_verify'), quote);
     }
 });
 
 test('il sistema ICD dopo il codice deve concordare e chiudere la diagnosi', () => {
     const values = { description: 'Diabete mellito', code: 'E11.9', system: 'ICD-10', date: '2026-11-17' };
-    const check = (quote: string) => reviewAgentFact('diagnosis', values, 'Diagnosi: ' + quote, quote)?.blockers;
+    const check = (quote: string) => reviewAgentFact('diagnosis', values, 'Diagnosi: ' + quote, quote)?.reviewBlockers;
     assert.deepEqual(check('Diabete mellito E11.9 ICD-10 confermata.'), []);
     for (const quote of ['ICD-10 Diabete mellito E11.9 ICD-11 confermata.', 'Diabete mellito E11.9 ICD-10 confermata altra diagnosi']) {
         assert.ok(check(quote)?.length, quote);
@@ -74,5 +74,5 @@ for (const [suffix, allowed] of [
     const quote = `${values.description} ${suffix}`;
     const result = reviewAgentFact('diagnosis', values, `Referto sintetico\n${quote}\nEsenzione 013`, quote);
     assert.ok(result);
-    assert.equal(result.blockers.length === 0, allowed, result.blockers.join(', '));
+    assert.equal(result.reviewBlockers.length === 0, allowed, result.reviewBlockers.join(', '));
 });
