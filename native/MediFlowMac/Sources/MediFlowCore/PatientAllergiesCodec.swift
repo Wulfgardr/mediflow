@@ -12,6 +12,7 @@ public struct PatientAllergy: Codable, Equatable, Sendable {
 func clinicalLabel(_ value: HomeBaseJSONValue?) -> String? {
     guard case .object(let fields) = value, case .string(let status) = fields["status"],
           let label = ["documented": "Con riscontro", "reported": "Riferito", "to_verify": "Da accertare"][status] else { return nil }
+    if status == "reported", fields["by"] == .string("clinician") { return "Valutazione del medico" }
     guard case .string(let by) = fields["by"],
           let speaker = ["patient": "paziente", "caregiver": "familiare o assistente", "clinician": "medico"][by] else { return label }
     return label + " · " + speaker

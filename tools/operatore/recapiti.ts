@@ -125,9 +125,7 @@ async function piano(p: Richiesta, r: Patient, signal: AbortSignal) {
             const { releaseId, language, bindingId, datasetSnapshotId } = receipt;
             if (d.code === codice && d.system === 'ICD-11') continue;
             if (d.code || d.system || d.reference || d.canonicalUri) return null;
-            const updated = { ...d, code: codice, system: 'ICD-11', canonicalUri: entry.stemUri, reference: { releaseId, language, bindingId, datasetSnapshotId } };
-            delete updated.attestation;
-            lista[lista.indexOf(d)] = updated;
+            lista[lista.indexOf(d)] = { ...d, code: codice, system: 'ICD-11', canonicalUri: entry.stemUri, reference: { releaseId, language, bindingId, datasetSnapshotId } };
             campi.push('diagnosi');
         }
         if (campi.length) patch.diagnoses = lista;

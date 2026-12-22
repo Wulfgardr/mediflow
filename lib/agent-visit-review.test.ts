@@ -5,7 +5,7 @@ import { getEventListeners } from 'node:events';
 import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
-import { agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
+import { clearVisitItems, agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
     agentVisitItemsBlock, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
 import { AGENT_OPERATIONS, type AgentMandateInput } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
@@ -211,6 +211,47 @@ for (const [kind, field, values, quote, correction] of [
         await assert.rejects(prepareAgentItemDecision(readable, sameItem.id, kind === 'diagnosis' ? 'correct' : 'keep', signal, correction), new RegExp(UNREADABLE_LIST[field].slice(0, 30)));
         assert.equal(seal.mock.calls.filter(call => Array.isArray(call.arguments[0])).length, 0);
     } finally { seal.mock.restore(); get.mock.restore(); f.close(); }
+});
+
+for (const [name, quote, correction, expected] of [
+    ['il codice scelto conserva la provenienza', 'La figlia riferisce Asma bronchiale nota', { code: 'CA23', system: 'ICD-11' }, { status: 'reported', by: 'caregiver', evidence: true }],
+    ['il testo cambiato perde la provenienza', 'La figlia riferisce Asma bronchiale nota', { description: 'Asma allergica' }, undefined],
+    ['il testo cambiato conserva solo la scelta del medico', 'La figlia riferisce Asma bronchiale nota', { description: 'Asma allergica', attestation: 'to_verify' }, { status: 'to_verify' }],
+    ['il sospetto aspetta una scelta', 'Sospetta Asma bronchiale', {}, null],
+    ['il sospetto non diventa un riscontro', 'Sospetta Asma bronchiale', { attestation: 'documented' }, null],
+    ['il sospetto resta da accertare', 'Sospetta Asma bronchiale', { attestation: 'to_verify' }, { status: 'to_verify', evidence: true }],
+    ['il medico scioglie il sospetto', 'Sospetta Asma bronchiale', { attestation: 'reported' }, { status: 'reported', by: 'clinician' }],
+    ['la negazione certa non si registra', 'Nega Asma bronchiale', {}, null],
+    ['la negazione incerta si corregge', 'Asma bronchiale, non dispnea', {}, undefined],
+] as const) test(name, async () => {
+    const f = await fixture(cfA, false, { kind: 'diagnosis', values: { description: 'Asma bronchiale' }, quote });
+    const get = mock.method(db.patients, 'get', async () => patient(cfA));
+    const seal = mock.method(db, 'sealLocalDraft');
+    try {
+        const signal = new AbortController().signal;
+        const inspected = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText(`Paziente CF ${cfA}\nData visita: 17/11/2026\n${quote}`));
+        const [pdf, item] = inspected.visit.items;
+        const review = { ...inspected, appliedItemIds: [pdf!.id] };
+        const decision = await prepareAgentItemDecision(review, item!.id, 'correct', signal, correction);
+        if (expected === null) return assert.equal(decision, null);
+        assert.ok(decision);
+        const written = seal.mock.calls.map(call => call.arguments[0]).find(Array.isArray)?.[0];
+        const { evidence, ...label } = expected && 'evidence' in expected ? expected : { ...expected, evidence: false };
+        assert.deepEqual(written.attestation, expected && { ...label, ...(evidence && { evidence: { attachmentId: pdf!.id, quote } }) });
+    } finally { seal.mock.restore(); get.mock.restore(); f.close(); }
+});
+
+test('una negazione incerta ferma il gesto unico e non offre codici', async () => {
+    const quote = 'Asma bronchiale, non dispnea';
+    const f = await fixture(cfA, false, { kind: 'diagnosis', values: { description: 'Asma bronchiale', proposedCode: 'CA23', proposedSystem: 'ICD-11' }, quote });
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectAgentVisit(f.row, [patient(cfA)], null, signal, pdfText(`Paziente CF ${cfA}\nData visita: 17/11/2026\n${quote}`));
+        const item = review.visit.items.find(candidate => candidate.kind === 'diagnosis')!;
+        assert.equal(review.candidates?.has(item.id), false);
+        assert.deepEqual(clearVisitItems(review).deferredItemIds, [item.id]);
+        assert.equal(await prepareAgentItemDecision(review, item.id, 'keep', signal), null);
+    } finally { f.close(); }
 });
 
 for (const [kind, field, other, stored, values, quote] of [

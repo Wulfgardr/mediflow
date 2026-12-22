@@ -11,8 +11,13 @@ export const informants = { patient: 'paziente', caregiver: 'familiare o assiste
 
 export function attestationLabel(value?: Attestation) {
     if (!value) return '';
+    if (value.status === 'reported' && value.by === 'clinician') return 'Valutazione del medico';
     return [statusLabels[value.status], value.by && informants[value.by]].filter(Boolean).join(' · ');
 }
+
+type Fact = { description?: string; substance?: string; code?: string; system?: string };
+export const sameFact = (before: Fact, after: Fact) => before.description === after.description && before.substance === after.substance
+    && (!before.code || !after.code || before.code === after.code && before.system === after.system);
 
 export function therapyLabel(row: { status?: string; reportSource?: string | null; reportedOn?: string | null }) {
     if (row.status === 'unverified') return statusLabels.to_verify;

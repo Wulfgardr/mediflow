@@ -44,7 +44,7 @@ export function toFhirCondition(
             }] } : {}),
             text: diagnosis.description
         },
-        ...(diagnosis.attestation && diagnosis.attestation.status !== 'documented' ? {
+        ...(diagnosis.attestation && diagnosis.attestation.status !== 'documented' && !(diagnosis.attestation.status === 'reported' && diagnosis.attestation.by === 'clinician') ? {
             verificationStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-ver-status', code: 'unconfirmed' }] },
         } : {}),
         recordedDate,

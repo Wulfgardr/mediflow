@@ -1,6 +1,6 @@
 'use client';
 
-import { attestationSchema, type Attestation } from './clinical-attestation';
+import { attestationSchema, sameFact, type Attestation } from './clinical-attestation';
 import { patientAllergySchema, type PatientAllergy } from './patient-allergies';
 import { compareTherapies, type TherapyRow } from './domain/documents/therapy-evidence';
 import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
@@ -213,11 +213,11 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         if (fact?.attestation && source && !fact.excluded && !fact.reviewBlockers.length) {
             const evidence = { attachmentId: source.id, quote: text(item.value.quote) };
-            if (fact.attestation.status === 'to_verify') proposalBlockers.push('Scegli Da accertare per registrare il sospetto.');
+            if (fact.attestation.status === 'to_verify') proposalBlockers.push('Scegli come registrare il sospetto.');
             attestations.set(item.id, { ...fact.attestation, evidence });
         }
         const found = fact ? fact.reviewBlockers : ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + (proposalLabels[item.kind] ?? 'la proposta') + ' o scartala.' : 'scarta ' + (proposalLabels[item.kind] ?? 'la proposta') + '.')];
-        if (fact && item.kind === 'diagnosis' && !fact.excluded) {
+        if (fact && item.kind === 'diagnosis' && !found.length) {
             delete fact.values.proposedTitle;
             const result = await visitDiagnosisCodes(fact.values, !blockers.length && !found.length && Boolean(patient), signal);
             if (result) {
@@ -318,7 +318,7 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
         if (draft?.decision === 'discard') return true;
         const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
         const therapy = visitTherapy(review, item, choices[item.id]?.status);
-        const pending = review.attestations?.get(item.id)?.status === 'to_verify' && (draft?.correction ?? choices[item.id])?.attestation !== 'to_verify';
+        const pending = review.attestations?.get(item.id)?.status === 'to_verify' && !(draft?.correction ?? choices[item.id])?.attestation;
         if (pending || review.excluded?.has(item.id) || draft?.decision !== 'correct' && (therapy?.target || therapy?.reason || hypothesis || review.itemBlockers.has(item.id)
             || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}))) {
             block = hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : block ?? 'Decidi prima le voci segnate.';
@@ -582,12 +582,12 @@ function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, de
         : needs.length ? { ...original, value: { ...original.value, values: { ...values(original), ...supplied } } } : original;
     const proposed = review.attestations?.get(original.id);
     if (!proposed) return visitTherapy(review, item)?.reason ? null : { item, corrected: decision === 'correct', needs };
-    const status = correction.attestation || proposed.status;
-    if (proposed.status === 'to_verify' && correction.attestation !== 'to_verify' || status === 'documented' && proposed.status !== status) return null;
-    const changedFact = ['description', 'code', 'system'].some(key => key in changed && changed[key] !== (values(original)[key] ?? ''));
-    const attestation = changedFact ? { status: 'to_verify' as const } : attestationSchema.parse({ ...proposed, status });
-    if (changedFact && proposed.status !== 'to_verify') return { item, corrected: true, needs };
-    return { item: { ...item, attestation }, corrected: decision === 'correct', needs };
+    const chosen = attestationSchema.shape.status.safeParse(correction.attestation).data;
+    const status = chosen ?? (proposed.status === 'to_verify' ? undefined : proposed.status);
+    if (!status || status === 'documented' && proposed.status !== status) return null;
+    const attestation: Attestation | undefined = !sameFact(values(original), values(item)) ? chosen && status !== 'documented' ? { status } : undefined
+        : status === 'reported' && proposed.status === 'to_verify' ? { status, by: 'clinician' } : { ...proposed, status };
+    return { item: { ...item, ...(attestation && { attestation }) }, corrected: decision === 'correct', needs };
 }
 
 export async function prepareAgentItemDecision(review: AgentVisitReview, itemId: string, decision: AgentItemDecision,

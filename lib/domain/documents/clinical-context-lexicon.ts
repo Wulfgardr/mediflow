@@ -259,16 +259,37 @@ export function contextReview(context: ClinicalContext, allowsSuspension = false
 export const legacyIcdPattern = new RegExp(String.raw`\bICD[-\s]?(9|10)(?:[-\s]?CM)?\s*[:.]?\s*([A-Z]?\d{2,3}(?:\.\d{1,2})?)\b`
     + String.raw`\s*[-–:]?\s*((?:(?!\bICD\b|\bICD[-\s]?\d|\b(?:${lexicon.legacyIcdDescriptionStop})\w*\b)[^\n.;]){0,160})`, 'giu');
 
-const accompanied = new RegExp(String.raw`accompagnat[oa]\s+da(?:l|lla|llo)?\s+(?:${ANY_RELATIVE.source})\s*,`, 'iu');
-const otherPerson = new RegExp(ANY_RELATIVE.source, 'iu');
+const accompanied = new RegExp(String.raw`(?:(?:accompagnat|assistit)[oa]\s+da(?:l|lla|llo)?|(?:vive|abita)\s+con(?:\s+(?:il|la|i|le))?)\s+(?:${ANY_RELATIVE.source})\s*,(?!\s*(?:affett|portat|con\b|che\b|anche\b|a sua volta\b|(?:il|la) quale\b))`, 'iu');
+const visitInformant = new RegExp(String.raw`${therapyInformant.source}|\b(?:secondo\s+(?:il|la|lo)|riferit[oaie]\s+da(?:l|lla|llo)?)\s+(?:${ANY_RELATIVE.source})`, 'iu');
+const otherPerson = new RegExp(String.raw`${ANY_RELATIVE.source}|\b(?:un terzo|il vicino(?!\s+al)|la vicina(?!\s+al)|vicin[oa] di casa|collega|coinquilin[oa]|familiarità|in famiglia)\b`, 'iu');
 
 export function visitSubject(source: string, start: number, end: number) {
     const passage = clinicalSentencesAround(source, start, end);
-    const speaker = therapyInformant.exec(passage);
-    const rest = passage.replace(accompanied, '').replace(therapyInformant, '');
+    const speaker = visitInformant.exec(passage);
+    const rest = passage.replace(accompanied, '').replace(visitInformant, '');
     const excluded = otherPerson.test(rest) || headingQualifiers(rest).family || headingQualifiers(contextHeading(source, start)).family
-        || /\b(?:un terzo|il vicino(?!\s+al)|la vicina(?!\s+al)|vicin[oa] di casa|familiarità|nega|esclus[oaie])\b/iu.test(rest)
         || Boolean(speaker && /^(?:\s+di\b|\s+che\s+(?!(?:il|la) paziente\b)|\s+(?:sua|suo|propri[oa])\b)/iu.test(passage.slice(speaker.index + speaker[0].length)));
     const by = speaker ? 'caregiver' : /\b(?:riferisce|riferit[oa]|segnala|racconta|dice)\b/iu.test(rest) ? 'patient' : undefined;
     return { excluded, by, passage } as const;
+}
+
+const separateFinding = /^(?:nega|senza)\s+(?!(?:di|che|il|la|lo|tutto|alcun\w*|conferm\w*|eviden\w*|riscontr\w*|document\w*|prov[ae]|certezz\w*)\b)\p{L}/iu;
+const deniesBefore = /^(?:esclus|escluder|negat|negativ|assent|no$)/iu;
+
+export function visitNegation(source: string, start: number, end: number, name: string): 'denied' | 'unclear' | undefined {
+    const named = name.trim() ? new RegExp(labelSource(name.trim()), 'iu').exec(source.slice(start, end)) : null;
+    const from = start + (named?.index ?? 0), to = named ? from + named[0].length : end;
+    let result: 'unclear' | undefined;
+    for (const span of sentenceSpans(source, from, to)) {
+        if (headingQualifiers(contextHeading(source, span.start)).negated) return 'denied';
+        for (const cue of negationCues(source.slice(span.start, span.end))) {
+            const at = span.start + cue.index, after = at + cue.text.length;
+            if (at > from && after <= to) continue;
+            const before = at <= from;
+            const joined = !/[,;:]/u.test(before ? source.slice(after, from) : source.slice(to, at));
+            if (joined && (before || deniesBefore.test(cue.text))) return 'denied';
+            if (before || !separateFinding.test(source.slice(at, span.end))) result = 'unclear';
+        }
+    }
+    return result;
 }

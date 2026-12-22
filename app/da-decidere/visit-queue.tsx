@@ -480,13 +480,13 @@ export function VisitQueue({ visits, unreadableVisits, busy: storeBusy, refreshi
                                             <p className={css.headline}>{proposalHeadline(item, pdfLabels, shownValues)}</p>
                                             {item.kind === 'therapy' && therapyLabel(shownValues) && <small>{therapyLabel(shownValues)}</small>}
                                             {proposed && !decision && <fieldset className={css.statusChoice}>
-                                                <legend>{attestationLabel(proposed)}</legend>
+                                                <legend>Provenienza</legend>
                                                 {Object.entries(statusLabels).map(([key, label]) => <label key={key}>
                                                     <input type="radio" name={'fonte-' + item.id} value={key}
                                                         checked={(chosen ?? (proposed.status === 'to_verify' ? '' : proposed.status)) === key}
-                                                        disabled={busy || key === 'documented' && proposed.status !== key || proposed.status === 'to_verify' && key !== proposed.status}
+                                                        disabled={busy || key === 'documented' && proposed.status !== key}
                                                         onChange={() => setLabels(current => ({ ...current, [statusKey(item.id)]: key }))} />
-                                                    {label}
+                                                    {key === 'reported' ? attestationLabel({ status: key, by: proposed.status === 'to_verify' ? 'clinician' : proposed.by }) : label}
                                                 </label>)}
                                             </fieldset>}
                                             {currentInRecord !== undefined && <p className={css.current}>In scheda: {currentInRecord}</p>}

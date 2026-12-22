@@ -1,3 +1,4 @@
+import { sameFact } from './clinical-attestation.ts';
 import { effectiveBirthDatePrecision, inferIdentifierType, type PatientIdentifierType, type BirthDatePrecision } from './patient-identity.ts';
 import { patientAllergiesSchema, type PatientAllergy } from './patient-allergies.ts';
 import type { WhoReference } from './reference-data/icd11-reference';
@@ -256,15 +257,14 @@ export class PatientEditSession {
             submittedIds.add(row.id);
         }
         const next = patientFormDefaults(draft);
-        for (const row of next.diagnoses) {
-            if (!row.attestation) continue;
-            const previous = this.defaults.diagnoses.filter(item => row.id ? item.id === row.id : item.attestation && equal(item.attestation, row.attestation));
-            if (previous.length && !previous.some(item => item.description === row.description && item.code === row.code && item.system === row.system)) delete row.attestation;
-        }
-        for (const row of next.allergies) {
-            if (!row.attestation) continue;
-            const previous = this.defaults.allergies.filter(item => item.id ? item.id === row.id : item.attestation && equal(item.attestation, row.attestation));
-            if (previous.length && !previous.some(item => item.substance === row.substance)) delete row.attestation;
+        for (const [rows, before] of [[next.diagnoses, this.defaults.diagnoses], [next.allergies, this.defaults.allergies]] as const) {
+            for (const row of rows) {
+                const label = row.attestation;
+                const previous = before.filter(item => row.id ? item.id === row.id : item.attestation && equal(item.attestation, label));
+                if (!label || !previous.length || previous.some(item => sameFact(item, row))) continue;
+                if (label.status === 'documented' || previous.some(item => equal(item.attestation, label))) delete row.attestation;
+                else row.attestation = { status: label.status, ...(label.by && { by: label.by }) };
+            }
         }
         const operations: Operation[] = [];
         const changes: Record<string, unknown> & { version: number } = { version: this.initial.version! };
