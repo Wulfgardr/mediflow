@@ -30,23 +30,23 @@ const adjective = new Map([
     ['epilettic', 'epilessia'], ['asmatic', 'asma'], ['ipotiroide', 'ipotiroidismo'],
 ]);
 const condition = /\b(?:(diabetic|ipertes|cardiopatic|epilettic|asmatic|ipotiroide)[oa](?: (?:di )?tipo (1|2|I{1,2}))?|epilessia|fibrillazione atriale|ictus ischemico|infarto miocardico|morbo di parkinson|demenza senile|ipertensione arteriosa)\b/giu;
-const nominal = /\b(?:\p{L}{2,}(?:ite|osi|patia|emia|ismo|oma|paresi|plegia|penia)|insufficienza|sindrome|malattia|stenosi|ulcera|neoplasia|frattura|apnee|gozzo|vescica neurologica)\b/giu;
+const nominal = /\b(?:\p{L}{2,}(?:ite|osi|patia|emia|ismo|oma|paresi|plegia|penia)|insufficienza|sindrome|malattia|stenosi|ulcera|piaga|tumore|neoplasia|frattura|apnee|gozzo|vescica neurologica)\b/giu;
 const common = /^(?:diagnosi|prognosi|dosi|ipnosi|glicemia|uricemia|limite|visite|seguite|organismo|meccanismo|riferite|eseguite|ferite|perdite|uscite|tramite|numerosi|riposi|roma|diploma|chioma|aroma|dolorosi|nervosi|venosi|riuscite)$/iu;
-const modifier = /^(?:\s+(?:di |del(?:l[aoei])? |degli |dei |dell['’])(?!(?:primo|secondo|terzo|quarto|quinto) stadio)\p{L}+|\s+(?!presente)\p{L}{2,}(?:ic[oaie]|al[ei]|ar[ei]|os[oaie]|iv[oaie]|ent[ei]|ant[ei])|\s+(?:destr[ao]|sinistr[ao]|lieve|grave|moderata|severa|acuta)){1,5}\b/iu;
+const modifier = /^(?:\s+(?:di |del(?:l[aoei])? |degli |dei |dell['’])(?!(?:primo|secondo|terzo|quarto|quinto) stadio)\p{L}+|\s+(?!presente)\p{L}{2,}(?:ic[oaie]|al[ei]|ar[ei]|os[oaie]|iv[oaie]|ori[oaie]|ent[ei]|ant[ei]|oid[ei])|\s+(?:notturn[ae]|multipl[ao]|destr[ao]|sinistr[ao]|lieve|grave|moderata|severa|acuta)){1,5}\b/iu;
 const labValue = /^\s*[:=]?\s*(?:[<>]\s*)?\d/iu;
 const stage = /^\s+(?:(?:allo? |di )?stadio\s+)?(?:G[1-5][ab]?|[1-5]|I{1,3}|IV|V)\b|^\s+(?:di )?(?:primo|secondo|terzo|quarto|quinto) stadio\b/iu;
-const allergen = /\b(?:(?:reazion[ei]\s+)?allergi(?:[ae]|c[oaie]|che)|intolleranz[ae]|intollerant[ei])\b(?:\s+e\s+intolleranz[ae])?(?:\s+(?:not[ae]|riferit[ae]|farmacologiche|alimentari|documentat[ae]|ai farmaci))?\s*:?\s*/iu;
-const preposition = /^(?:a(?:d|l|llo|lla|i|gli|lle)?\s+|all['’]\s*)/iu;
+const allergen = /\b(?:(?:shock\s+anafilattico|anafilassi)(?=\s+da)|(?:orticaria|rash|angioedema)\s+dopo(?:\s+(?:assunzione|somministrazione)\s+di)?|(?:reazion[ei]\s+)?(?<!\b(?:asma|rinite|congiuntivite|dermatite)\s)allergi(?:[ae]|c[oaie]|che)|intolleranz[ae]|intollerant[ei])\b(?:\s+e\s+intolleranz[ae])?(?:\s+(?:not[ae]|riferit[ae]|farmacologiche|alimentari|documentat[ae]|ai farmaci))?\s*:?\s*/iu;
+const preposition = /^(?:d?a(?:d|l|llo|lla|i|gli|lle)?\s+|d?all['’]\s*)/iu;
 const plan = /\b(?:controllo|rivalutare|ricontrollare|follow[- ]?up|ci (?:rivediamo|sentiamo|vediamo) (?:a|tra|fra)|torn[ai] (?:fra|tra)|rivedere (?:fra|tra))\b/iu;
 const exam = /\b(?:\p{L}+(?:grafia|scopia|metria|gramma)|visita (?:specialistica|\p{L}+ica|\p{L}+atra)|ecografia|ecodoppler|ecocardiogramma|radiografia|risonanza magnetica|TC|TAC|RMN?|RX|ECG|elettrocardiogramma|emocromo|creatinina|elettroliti|glicemia|emoglobina glicata|HbA1c|TSH|esame urine|profilo (?:lipidico|glicemico)|esami (?:ematici|del sangue|di laboratorio))\b/iu;
 const directRequest = /\b(?:impegnativa per|(?:da )?confermare con|per conferma)\b/iu;
 const requests = /\b(?:chiedo|programmo|prescriv\w*|eseguire|richied\w*|programmare|prenotare|consiglio|da fare|si richiede)\b/iu;
-const measures = /^(?:PA|glicemia|SpO2|FC|HbA1c)\s*[:=]?\s*\d/iu;
+const measures = /^(?:PA|pressione|saturazione|peso|temperatura|glicemia|SpO2|FC|HbA1c)\s*[:=]?\s*\d/iu;
 const change = /\b(?:sostitui(?:to|sce|re)\s+(.+?)\s+con|passa(?:to)?\s+da\s+(.+?)\s+a)\s+/iu;
-const stop = /\b(?:non (?:prende|assume) più|sospes[oa]|interrott[oa]|smette|sospende|interrompe)(?!\p{L})/iu;
-const newAssertion = /^(?:(?:ora|ma|e|attualmente)\s+)*(?:assume|prosegue|prende|ha|presenta|continua|riferisce|(?:il |la )?(?:paziente|assistit[oa]))\b/iu;
+const stop = /\b(?:non (?:prende|assume) più|sospes[oa]|interrott[oa]|smett[eo]|smess[oa]|sospende|interrompe)(?!\p{L})/iu;
+const newAssertion = /^(?:(?:ora|ma|e|attualmente|quindi|perciò)\s+)*(?:assume|prosegue|prende|ha|presenta|continua|riferisce|(?:il |la )?(?:paziente|assistit[oa]))\b/iu;
 const relativeReport = /\b(?:riferisce|segnala|dice|racconta) (?:che |di )/iu;
-const reaction = /^(?:bruciore|rinite|rash|orticaria|gonfiore|edema|reazione|anafilassi|eritema|prurito|pomfi|con |ha avuto|comparsa|riferisce )/iu;
+const reaction = /^(?:che |da consider|bruciore|rinite|rash|orticaria|gonfiore|edema|reazione|anafilassi|eritema|prurito|pomfi|con |ha avuto|comparsa|riferisce )/iu;
 const excludedText = /\b(?:opuscolo|materiale informativo|brochure|educazione sanitaria|familiari|terzi|vicin[oa]|amic[oa])\b|familiarità/iu;
 const doubts = /\b(?:se|consigli\w*|occasionale|al bisogno|in ps|pronto soccorso|somministrat\w*|forse|esiti di)\b/iu;
 const clause = /(?:[^.,]|[.,](?=\d))+?(?=\s+(?:ma|e|però)\s+(?=(?:ora )?(?:assume|prosegue|prende|ha|presenta|continua|(?:il |la )?paziente)\b)|[.,](?!\d)|$)/giu;
@@ -78,7 +78,10 @@ function* fragments(text: string) {
                 allergyList = true;
                 if (!body || marker[0].includes(':')) heading = 'allergie';
             }
-            if (newAssertion.test(body)) excluded = false;
+            if (newAssertion.test(body)) {
+                excluded = false;
+                if (heading !== 'allergie') allergyList = false;
+            }
             if (PATIENT_MARKER.test(body.toLowerCase())) family = false;
             const relative = ANY_RELATIVE.test(quote.toLowerCase()) || /\bcaregiver\b/iu.test(quote);
             const report = relative && relativeReport.test(quote);
@@ -99,12 +102,15 @@ type Add = (kind: Kind, label: string, uncertain?: boolean, dosage?: string, sus
 
 function diagnoses(body: string, heading: string, matches: ClinicalCandidate[], add: Add) {
     const covered = new Set<number>();
+    let end = 0;
     for (const hit of body.matchAll(nominal)) {
         covered.add(hit.index);
+        if (hit.index < end) continue;
         const tail = body.slice(hit.index + hit[0].length);
         if (common.test(hit[0]) || labValue.test(tail)) continue;
         const extra = leading(tail, modifier);
         const suffix = leading(tail.slice(extra.length), stage);
+        end = hit.index + hit[0].length + extra.length;
         add('diagnosis', hit[0] + extra + suffix, true);
     }
     for (const hit of body.matchAll(condition)) {
@@ -137,7 +143,7 @@ function medications({ body, heading, section }: Fragment, matches: ClinicalCand
     const stopped = stop.test(body) || hasSuspension(body) || /sospes/iu.test(section?.label ?? '');
     const taking = extractVisitMedicationCandidates(body)[0];
     const list = section?.kind === 'medication' || heading === 'farmaci';
-    const context = /\b(?:terapia (?:abituale |domiciliare )?con|in cura con|assum[eo]|prend[eo]|usa|prosegue|inizia)\b/iu;
+    const context = /\b(?:terapia (?:abituale |domiciliare )?con|in cura con|assum[eo]|prend[eo]|usa|prosegue|inizia|avvio|prescrivo)\b/iu;
     const conditional = /^[\p{L}-]+ se .+/iu.test(body);
     const form = /\b(?:compress[ae]|capsul[ae]|sciroppo|gocce|bustin[ae]|fial[ae]|pomata|cerotto)\b/iu.test(body);
     const drugs = drugSpans(body, matches);
@@ -166,8 +172,13 @@ function medications({ body, heading, section }: Fragment, matches: ClinicalCand
         const label = body.slice(span.start, span.end);
         const dosage = ambiguousDose ? '' : parseMedicationItem(segment).dosage || leading(segment, /\d+(?:[.,]\d+)?\s*unità/iu);
         const suspended = swap ? span.start < swap.index + swap[0].length : stopped;
-        if (dosage || evidence) add('therapy', label, ambiguousDose || conditional, dosage, suspended);
+        const certain = Boolean(dosage || evidence);
+        if (certain || !/\bdel(?:l[oa]\s+|['’]|\s+)$/iu.test(body.slice(0, span.start))) add('therapy', label, ambiguousDose || conditional || !certain, dosage, suspended);
     }
+    const before = body.slice(0, drugs[0]?.start).replace(/\s+(?:e|ed|con|più)\s*$/iu, '');
+    const verb = context.exec(before);
+    const first = verb ? parseMedicationItem(before.slice(verb.index + verb[0].length)) : undefined;
+    if (first?.dosage) add('therapy', first.drugName, true, first.dosage, stopped);
 }
 
 function extract(fragment: Fragment, index: ClinicalEntryIndex, add: Add) {

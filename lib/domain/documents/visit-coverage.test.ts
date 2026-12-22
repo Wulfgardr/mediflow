@@ -153,3 +153,26 @@ test('sospetto e richiesta sono distinti e i familiari non diventano pazienti', 
     assert.equal(scan('Integratore di magnesio 200 mg')[0]?.kind, 'therapy');
     assert.deepEqual(scan('Carcinoma del fegato').map(m => m.kind), ['diagnosis']);
 });
+
+test('un farmaco del catalogo citato senza dose resta da chiarire', () => {
+    assert.deepEqual(scan('Ipotiroidismo in metformina').filter(m => m.kind === 'therapy').map(m => [m.label, m.reason]), [['metformina', 'uncertain']]);
+    assert.deepEqual(scan('Ha smesso la metformina per la nausea').map(m => [m.label, m.suspended]), [['metformina', true]]);
+    assert.deepEqual(scan('Assume Fantasina 2,5 mg al mattino e metformina 500 mg').map(m => [m.label, m.dosage]), [['metformina', '500 mg'], ['Fantasina', '2,5 mg al mattino']]);
+    assert.deepEqual(scan('Carcinoma della metformina').map(m => m.kind), ['diagnosis']);
+});
+
+test('una malattia allergica non è una sostanza e un nuovo verbo chiude l’elenco', () => {
+    assert.deepEqual(scan("Il paziente ha asma allergico dall'infanzia").map(m => m.kind), ['diagnosis']);
+    assert.deepEqual(scan('Shock anafilattico da amoxicillina').map(m => [m.kind, m.label]), [['allergy', 'amoxicillina']]);
+    assert.deepEqual(scan('Intolleranza alle statine, quindi prende metformina 500 mg').map(m => [m.kind, m.label]), [['allergy', 'statine'], ['therapy', 'metformina']]);
+    assert.deepEqual(scan('Orticaria dopo assunzione di amoxicillina, da considerarsi allergica').map(m => [m.kind, m.label]), [['allergy', 'amoxicillina']]);
+    assert.deepEqual(scan('Intollerante alla metformina, che le dà nausea').map(m => m.label), ['metformina']);
+    assert.ok(scan('Allergie: prende amoxicillina e compare orticaria').every(m => m.kind !== 'therapy'));
+});
+
+test('misure dettate per esteso e sintagmi diagnostici completi', () => {
+    assert.deepEqual(scan('Pressione 130 su 70, saturazione 96, peso 62 chili').map(m => m.kind), ['observation', 'observation', 'observation']);
+    for (const label of ['Sclerosi multipla', 'Artrite reumatoide', 'Insufficienza respiratoria', 'Tumore della mammella', 'Sindrome delle apnee notturne']) {
+        assert.deepEqual(scan(label).map(m => m.label), [label], label);
+    }
+});
