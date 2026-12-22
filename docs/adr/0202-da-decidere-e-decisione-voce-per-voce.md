@@ -153,10 +153,11 @@ corrispondente. Le prove sul codice stanno in
   (`findTaxCodeNames` in `lib/domain/documents/dossier-identity.ts`). Il codice
   conferma un nome letto, non lo produce: il codice scritto nel testo, anche a
   gruppi, compitato o con le cifre a parole, è escluso dalla ricerca. Le sei
-  lettere contano come codice quando la parola «codice» (o «CF») le precede di
-  poco nella stessa frase, oppure quando le seguono anno, mese e giorno: un nome
-  uguale altrove nel testo resta trovabile. I PDF generati dal deposito a
-  partire dalla nota e dalla trascrizione non contano come fonte.
+  lettere, nell’ordine del codice, contano come codice quando la parola «codice»
+  (o «CF») sta nella stessa frase o in quella precedente, oppure quando le
+  seguono anno, mese e giorno: un nome uguale altrove nel testo resta trovabile.
+  I PDF generati dal deposito a partire dalla nota e dalla trascrizione non
+  contano come fonte.
 - Nessun nome letto riempie i campi da solo: ognuno è un pulsante con la sua
   frase, e la frase che nomina un familiare o un accompagnatore lo segnala. Il
   nome scritto nel deposito resta nei campi.
@@ -188,8 +189,9 @@ corrispondente. Le prove sul codice stanno in
   ha quello giusto. La schermata lo dice; l’abbinamento manca ancora.
 - I nomi dettati senza maiuscole, con particelle minuscole («de Luca») o con
   un’iniziale puntata non si trovano: il medico li scrive.
-- Un nome uguale alle sei lettere del codice non si trova se compare solo subito
-  dopo la parola «codice»: il medico lo scrive.
+- Un nome uguale alle sei lettere del codice, con il cognome per primo, non si
+  trova se compare solo nella frase che nomina il codice o in quella dopo: il
+  medico lo scrive.
 
 - I due controlli del punto 6 stanno nel browser che prepara la scrittura, come
   la verifica dell'identità: il server riceve valori cifrati. Le prove sono in
