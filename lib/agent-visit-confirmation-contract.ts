@@ -22,8 +22,8 @@ export const visitConfirmationActionSchema = z.discriminatedUnion('action', [
 export type VisitConfirmationRegistration = z.infer<typeof visitRegistrationSchema>;
 export type VisitConfirmationProof = z.infer<typeof visitProofSchema>;
 export type VisitConfirmationReceipt = { reference: string; status: 'waiting' | 'applied' | 'not_applied' | 'unavailable' };
-export type AgentVisitOutcome = { stato: 'registrata' | 'parziale' | 'in_attesa' | 'scartata'; registrate: number; corrette: number; scartate: number; restano: number }
-    | { stato: 'sostituita'; da: string } | { stato: 'incompleta' | 'da_verificare' };
+export type AgentVisitOutcome = { stato: 'registrata' | 'parziale' | 'in_attesa' | 'scartata'; registrate: number; giaInScheda: number; corrette: number; scartate: number; restano: number }
+    | { stato: 'sostituita'; da: string } | { stato: 'registrata' | 'parziale' | 'in_attesa' | 'scartata' | 'incompleta' | 'da_verificare' };
 export type VisitConfirmationTicket = { reference: string; visitId: string; revision: number };
 export type VisitConfirmationShownItem = { id: string; kind: AgentApplication['items'][number]['kind'] };
 export type VisitConfirmationPresentation = {

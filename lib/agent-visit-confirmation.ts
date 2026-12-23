@@ -35,7 +35,7 @@ type VisitOutcomeReceipt = VisitConfirmationReceipt & { outcome: AgentVisitOutco
 function installedClientStatus(outcome: AgentVisitOutcome): VisitConfirmationReceipt['status'] {
     if (outcome.stato === 'in_attesa') return 'waiting';
     if (outcome.stato === 'scartata') return 'not_applied';
-    return outcome.stato === 'registrata' && !outcome.corrette && !outcome.scartate ? 'applied' : 'unavailable';
+    return outcome.stato === 'registrata' && 'corrette' in outcome && !outcome.corrette && !outcome.scartate ? 'applied' : 'unavailable';
 }
 
 function sameAgent(first: AgentIdentity, second: AgentIdentity): boolean {
@@ -78,14 +78,17 @@ function fromCassette(request: Confirmation): boolean {
 }
 
 function occupied(request: Confirmation): boolean {
-    if (waiting(request) && fromCassette(request)) return true;
-    retire(request, 'denied', 'visit_not_confirmable');
+    let reason = 'visit_not_confirmable';
+    try {
+        if (waiting(request) && fromCassette(request)) return true;
+    } catch { reason = 'cassette_unreadable'; }
+    retire(request, 'denied', reason);
     return false;
 }
 
 export function readVisitConfirmationReceipt(principal: AgentPrincipal, reference: string): VisitOutcomeReceipt {
-    requests.forEach(request => occupied(request));
     const outcome = agentVisitOutcome(principal, reference);
+    requests.forEach(request => occupied(request));
     return { reference, status: installedClientStatus(outcome), outcome };
 }
 

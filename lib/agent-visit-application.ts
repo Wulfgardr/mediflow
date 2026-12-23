@@ -31,7 +31,7 @@ import type { ServerSession } from './security/server-session';
 import { confirmationDigest, verifyVisitConfirmationProof, type VisitConfirmationChallenge } from './agent-visit-confirmation-proof';
 import type { AgentVisitOutcome, VisitConfirmationProof } from './agent-visit-confirmation-contract';
 
-const confirmationAuditFlag = 'confirmation:codex-macos', alreadyInRecordFlag = 'already_in_record';
+const confirmationAuditFlag = 'confirmation:codex-macos', alreadyInRecordFlag = 'already_in_record', writtenFlag = 'written';
 type Transaction = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type NativeConfirmation = { challenge: VisitConfirmationChallenge; proof: VisitConfirmationProof; assertLive(): void };
 
@@ -173,7 +173,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
                 patientId: base.patientId, expectedVersion: version++, values: item.values, setPrimaryAmbulatory: false, audit }); break;
     }
     if (result.status !== 200 && result.status !== 201) throw new AgentApplicationDenied(409);
-    return { version, flags: audit.flags };
+    return { version, flags: [...audit.flags, writtenFlag] };
 }
 function touchPatient(tx: Transaction, patientId: string, version: number, audit: RequiredAuditContext): number {
     const result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
@@ -293,15 +293,15 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
 
 function visitDecisions(cassette: AgentCassette) {
     const applied = agentAppliedItemIds(cassette.id), discarded = agentDiscardedItemIds(cassette.id);
-    const registrate = applied.length - itemEventIds('agent.item.applied', cassette.id, alreadyInRecordFlag).length, scartate = discarded.length;
+    const [registrate, giaInScheda] = [writtenFlag, alreadyInRecordFlag].map(flag => itemEventIds('agent.item.applied', cassette.id, flag).length);
     const restano = cassetteItems(cassette).filter(item => !applied.includes(item.id) && !discarded.includes(item.id)).length;
-    const stato = restano ? (applied.length + scartate ? 'parziale' : 'in_attesa') : (applied.length ? 'registrata' : 'scartata');
-    return { stato, registrate, corrette: agentCorrectedItemIds(cassette.id).length, scartate, restano } as const;
+    const stato = restano ? (applied.length + discarded.length ? 'parziale' : 'in_attesa') : (applied.length ? 'registrata' : 'scartata');
+    return registrate + giaInScheda === applied.length ? { stato, registrate, giaInScheda, corrette: agentCorrectedItemIds(cassette.id).length, scartate: discarded.length, restano } as const
+        : { stato } as const;
 }
 
 function visitDecisionState(cassette: AgentCassette): AgentVisitDecisionState {
-    const { stato, scartate } = visitDecisions(cassette);
-    return ({ in_attesa: 'pending', parziale: 'partial', registrata: scartate ? 'decided' : 'applied', scartata: 'decided' } as const)[stato];
+    return ({ in_attesa: 'pending', parziale: 'partial', registrata: agentDiscardedItemIds(cassette.id).length ? 'decided' : 'applied', scartata: 'decided' } as const)[visitDecisions(cassette).stato];
 }
 
 function visitOfConfirmation(reference: string): string {
