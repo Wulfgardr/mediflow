@@ -37,10 +37,12 @@ final class MobilePairedStatusOverrideUITests: XCTestCase {
             app.launchEnvironment = [
                 "MEDIFLOW_APPLE_UITEST_PATIENTS": "1",
                 "MEDIFLOW_APPLE_UITEST_PAIRED_STATUS": state,
-                "MEDIFLOW_APPLE_UITEST_OPEN_PATIENT_INDEX": "0",
                 "MEDIFLOW_APPLE_UITEST_PATIENT_ALLERGIES": "recorded",
             ]
             app.launch()
+            let row = app.buttons["patient-cell-uitest-1"]
+            XCTAssertTrue(row.waitForExistence(timeout: 20))
+            row.tap()
             XCTAssertTrue(app.descendants(matching: .any)["patient-detail-name"].firstMatch.waitForExistence(timeout: 20))
             XCTAssertEqual(app.descendants(matching: .any)["patient-data-pending"].firstMatch.waitForExistence(timeout: 2), expected)
             let shot = XCTAttachment(screenshot: app.screenshot())
