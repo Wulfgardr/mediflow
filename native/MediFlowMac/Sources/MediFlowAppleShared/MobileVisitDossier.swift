@@ -131,11 +131,13 @@ struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
     var registrations: [MobileVisitRegistration]? = nil
     var id: UUID { dossier.id }
     var pending: Bool { registrations?.contains(where: \.awaitingReceipt) == true }
+    var sent: Bool { pending || registrations?.contains { $0.phase == .registered } == true }
+    var sentDate: Date? { registrations?.last { $0.payload != nil }?.payload?.date }
     var confirmed: Bool { registrations?.contains { $0.noteRevision == note.revision && $0.phase == .registered } == true }
     var status: MobileVisitNoteStatus {
         if pending { return .awaitingReceipt }
         if confirmed { return .registered }
-        if registrations?.contains(where: { $0.phase == .registered }) == true { return .editedAfterRegistration }
+        if sent { return .editedAfterRegistration }
         return note.preview.isEmpty ? .empty : .notRegistered
     }
 }

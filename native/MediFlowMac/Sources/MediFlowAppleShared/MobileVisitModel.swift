@@ -201,10 +201,11 @@ final class MobileVisitModel: ObservableObject {
             let instant = now()
             try updateRecord(id) { record in
                 guard record.note.visitDate != nil || record.note.text.isEmpty else { throw MobileVisitError.missingVisitDate }
-                if !record.pending {
+                let keepsDate = record.sent && record.note.visitDate != nil
+                if !keepsDate {
                     if text.isEmpty { record.note.visitDate = nil }
                     else if record.note.text.isEmpty {
-                        record.note.visitDate = Date(timeIntervalSince1970: floor(instant.timeIntervalSince1970))
+                        record.note.visitDate = record.sentDate ?? Date(timeIntervalSince1970: floor(instant.timeIntervalSince1970))
                     }
                 }
                 record.note.text = text
