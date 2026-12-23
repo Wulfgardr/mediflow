@@ -77,20 +77,19 @@ test('le sei lettere del codice dettato con i numeri a parole, compitate o spezz
     for (const text of ['XDEMO ZRW XDM ottanta A zero uno.', 'Codice ZRW XDM.']) assert.deepEqual(names(text, mra), [], text);
 });
 
-test('le sei lettere del codice non sono un nome nella frase che nomina il codice né in quella dopo', () => {
+test('le sei lettere nell’ordine del codice non sono un nome se il testo nomina un codice', () => {
     const qaa = taxCode('CF_TEST_0000163'), mra = taxCode('CF_TEST_0000160');
     for (const text of ['Il codice fiscale è questo. Qee Qaa, anno ottantadue, mese bi, giorno dodici.', 'Il codice fiscale del signore è questo. Qee Qaa, anno ottantadue.',
-        'Ecco il codice, lo leggo dalla tessera sanitaria che mi porge adesso: Qee Qaa, anno ottantadue.', 'CF.\nZeu Qaa, anno ottantadue.', 'C.F. Qee Qaa, anno ottantadue.', 'Qee Qaa, anno ottantadue: questo è il codice.',
+        'Ecco il codice, lo leggo dalla tessera sanitaria che mi porge adesso: Qee Qaa, anno ottantadue.', 'CF.\nZeu Qaa, anno ottantadue.', 'C.F. Qee Qaa, anno ottantadue.', 'C. F. Qee Qaa, anno ottantadue.', 'Il C.F. è questo. Qee Qaa, anno ottantadue.',
+        `Il codice fiscale, che leggo dalla tessera${' portata oggi dal signore e molto sbiadita'.repeat(8)}, è il seguente: Qee Qaa, anno ottantadue.`, 'Paziente: Qee Qaa. Codice fiscale CF_ESEMPIO_037.', 'Qee Qaa, anno ottantadue: questo è il codice.',
         'Codice fiscale paziente: Qee Qaa, anno ottantadue.', `Codice fiscale ${qaa} Cognome e nome QEE QAA`, `Codice fiscale del signor Qee Qaa: ${qaa}`]) assert.deepEqual(names(text, qaa), [], text);
     assert.deepEqual(names('Il codice fiscale è questo. Zrw Xdm, anno ottanta, mese a, giorno uno.', mra), []);
-    for (const text of ['Il codice fiscale è questo. Qee Qaa, anno ottantadue. Visito Qee Qaa.', 'Il codice fiscale è questo. Qaa Qee è il paziente.']) {
-        assert.deepEqual(names(text, qaa), [['Qaa', 'Qee']], text);
-    }
+    assert.deepEqual(names('Il codice fiscale è questo. Qee Qaa, anno ottantadue. Qaa Qee è il paziente.', qaa), [['Qaa', 'Qee']]);
 });
 
 test('chi si chiama con le stesse lettere del codice resta trovabile altrove nel testo', () => {
     const qaa = taxCode('CF_TEST_0000165');
-    for (const text of ['Paziente: Qee Qaa. Codice fiscale CF_ESEMPIO_037.', 'Codice fiscale QEE QAA ottanta A zero uno. Visito Qaa Qee, ottanta anni.', 'Visito Qee Qaa, ottanta anni.', 'Qee Qaa ha due figli.', 'Qee Qaa, tre giorni di febbre.', 'QEE QAA 01/01/1980 M',
+    for (const text of ['Codice fiscale QEE QAA ottanta A zero uno. Visito Qaa Qee, ottanta anni.', 'Visito Qee Qaa, ottanta anni.', 'Qee Qaa ha due figli.', 'Qee Qaa, tre giorni di febbre.', 'QEE QAA 01/01/1980 M',
         'QEE QAA 46 anni', 'Codice fiscale: Cognome QEE Nome QAA']) {
         assert.deepEqual(names(text, qaa), [['Qaa', 'Qee']], text);
     }

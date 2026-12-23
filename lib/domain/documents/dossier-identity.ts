@@ -114,7 +114,7 @@ const TENS = String.raw`(?:dieci|(?:un|do|tre|quattor|quin|se)dici|dici\p{L}+|(?
 const TWO_DIGITS = `(?:${spaced(ANY_DIGIT, ANY_DIGIT)}|${spaced(TENS, `${ANY_DIGIT}?`)})`;
 const MONTH_LETTER = String.raw`(?:[A-EHLMPR-T]|acca|elle|emme|erre|esse|[bcdpt]i)(?:\s+(?:come|di)\s+\p{L}+)?`;
 const CODE_SHAPE = spaced('[A-Z]{3}', '[A-Z]{3}', `(?:[\\dLMNP-V]{2}[A-EHLMPR-T][\\dLMNP-V]{2}|${spaced(TWO_DIGITS, MONTH_LETTER, TWO_DIGITS)})`);
-const CODE_WORD = /\b(?:codice|c\.?f)\b/iu;
+const CODE_WORD = /\b(?:codice|c\.?\s?f)\b/iu;
 const CAPITALISED = /(?<![\p{L}\p{M}\d])\p{Lu}[\p{L}\p{M}'’ʼ\p{Pd}]+(?![\p{L}\p{M}\d])/gu;
 const NOT_A_NAME = /^(?:[^aeiouy]+|\p{L}(?:\p{Pd}\p{L})+|(?:cog)?nome|nat[oa]|cf|codice|fiscale|data|nascita|eta|sesso|indirizzo|residen(?:te|za)|via|telefono|paziente|signora?)$/u;
 const SAME_LINE = /^[^\S\n]+$/u;
@@ -128,9 +128,10 @@ function identityPassage({ document, text }: IdentitySource, start: number, end:
 
 function nameRuns(text: string, taxCode: string) {
     const prefix = taxCode.slice(0, 6);
+    const namesCode = CODE_WORD.test(text);
     const letters = `(${spaced(prefix.slice(0, 3), prefix.slice(3))})(?![\\p{L}\\d])`;
-    const readable = text.replace(new RegExp(`(?<![\\p{L}\\d])(?:${writtenCode(taxCode)}|${CODE_SHAPE}|${letters})`, 'giu'), (code, bare, index) =>
-        bare && !CODE_WORD.test(identityPassage({ document: null, text }, index, index + code.length).text) ? code : '0'.repeat(code.length));
+    const readable = text.replace(new RegExp(`(?<![\\p{L}\\d])(?:${writtenCode(taxCode)}|${CODE_SHAPE}|${letters})`, 'giu'), (code, bare) =>
+        bare && !namesCode ? code : '0'.repeat(code.length));
     const runs: Array<{ words: NameWord[]; continues: boolean }> = [];
     let end = 0;
     for (const { 0: word, index } of readable.matchAll(CAPITALISED)) {
