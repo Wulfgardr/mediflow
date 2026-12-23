@@ -970,7 +970,7 @@ test('la voce ripetuta nella stessa frase si legge fino oltre l’ultima volta',
 });
 
 test('un testo breve non passa per già letto dentro un’altra parola o con un altro segno', async () => {
-    for (const [speech, row] of [['no.', allergyNoun.quote], ['No.', allergyNoun.quote], [claim + '?', claim + '.']] as const) {
+    for (const [speech, row] of [['no.', allergyNoun.quote], ['No.', allergyNoun.quote], [claim + '?', claim + '.'], ['no', 'La nonna parla di allergia alla penicillina.']] as const) {
         const { review, itemId, messages } = await inspect(allergyNoun, [speech], { pdf: notePdf(row) });
         assert.ok(messages.some(message => message.includes('«' + speech + '»')), JSON.stringify(messages));
         assert.ok(review.attributable?.has(itemId));
