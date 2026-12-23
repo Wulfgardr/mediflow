@@ -599,7 +599,7 @@ for (const [proposal, line] of [
     else if (proposal.kind !== 'observation') assert.ok(review.attributable?.has(itemId));
 });
 
-for (const who of ['La figlia riferisce', 'Secondo la figlia,', 'La moglie dice che la paziente ha']) test('il familiare racconta: ' + who, async () => {
+for (const who of ['La figlia riferisce', 'Secondo la figlia,', 'La moglie dice che la paziente ha']) test('il familiare racconta: ' + who, () => {
     const quote = who + ' Fibrillazione atriale nota.';
     const fact = reviewVisitFact('diagnosis', { description: 'Fibrillazione atriale' }, notePdf(quote), quote, 'nota-visita.pdf', [quote]);
     assert.deepEqual(fact?.messages, []);
@@ -616,6 +616,15 @@ test('la negazione nella prestazione non ammette la conferma della persona', () 
 test('la conferma non sblocca un valore assente quando la fonte nomina un familiare', () => {
     const quote = 'La madre è allergica alla penicillina.';
     const fact = reviewVisitFact('allergy', { substance: 'lattice' }, notePdf(quote), quote, 'nota-visita.pdf');
-    assert.ok(fact?.messages.includes('Controlla sostanza, reazione e gravità nella fonte.'));
+    assert.ok(fact && fact.messages.includes('Controlla sostanza, reazione e gravità nella fonte.'));
     assert.ok(!fact.attribution);
+});
+
+for (const [description, line] of [
+    ['trombosi venosa profonda', 'Patologie escluse: embolia polmonare. Metodica: angiotomografia. Trombosi venosa profonda.'],
+    ['ipertensione arteriosa', 'Patologie escluse dal dr. Zsample: angina. Ipertensione arteriosa.'],
+] as const) test('il titolo di esclusione conserva il gesto dopo la punteggiatura: ' + line, async () => {
+    const { review, itemId, deferred } = await inspect({ kind: 'diagnosis', values: { description }, quote: description }, [], { pdf: notePdf(line) });
+    assert.equal(deferred, true);
+    assert.equal(review.attributable?.get(itemId), 'È confermata');
 });
