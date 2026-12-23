@@ -156,7 +156,7 @@
 .editor [data-lume-editor-surface="toolbar"] > div { margin-left: 0; gap: 4px; }
 .embedded { container-type: inline-size; }
 .embedded .form { padding: 14px; }
-.embedded .editor { border-color: var(--lume-ink-muted); }
+.embedded .editor { border-color: var(--lume-field-rule); }
 @media (width > 680px) {
     .embedded .editor [data-lume-editor-surface="field"] { min-height: 120px; }
 }
@@ -185,7 +185,7 @@
     border-radius: 14px;
     background: var(--lume-record-island);
 }
-.notesReview :global(.mf-input):not([aria-invalid='true']) { border-color: var(--lume-ink-muted); border-radius: 10px; }
+.notesReview :global(.mf-input):not([aria-invalid='true']) { border-color: var(--lume-field-rule); border-radius: 10px; }
 .notesReview { width: min(100%, 48rem); margin-inline: auto; }
 .notesReview > section { margin: 0; max-width: none; }
 .notesReview h2 { font: var(--type-record-island); }

@@ -443,7 +443,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
                             <p>L’elenco dei documenti è cambiato dopo l’ultima lettura: il documento non è stato eliminato. Controlla l’elenco aggiornato prima di riprovare.</p>
                             <button {...tooltipProps("Aggiorna gli allegati della scheda")} type="button" className={disclosure.documentAction} data-lume-action="quiet" onClick={refreshAttachments} disabled={listLoading}>Rileggi elenco</button>
                         </div>}
-                        {extractingId === file.id && <div className="mt-3 flex flex-wrap items-center gap-3" role="status">
+                        {extractingId === file.id && <div className="mt-3 grid justify-items-start" role="status">
                             <span>Estrazione locale in corso.</span>
                             <button {...tooltipProps("Smetti di attendere l’estrazione")} type="button" onClick={interruptLocalExtraction} className={disclosure.documentAction} data-lume-action="quiet">Interrompi attesa</button>
                         </div>}

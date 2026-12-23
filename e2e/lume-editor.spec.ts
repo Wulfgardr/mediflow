@@ -127,8 +127,8 @@ async function assertEditorComposition(page: Page, viewCase: ViewCase): Promise<
   await expect(draftState).toHaveText('Bozza non registrata');
   await field.focus();
   await expect(field).toBeFocused();
-  await expect(canvas).not.toHaveCSS('box-shadow', 'none');
-  const expectedSurfaceSelector = '[data-lume-editor-surface="canvas"]';
+  const expectedSurfaceSelector = '[data-testid="lume-clinical-editor"]';
+  await expect(workflow.locator(expectedSurfaceSelector)).not.toHaveCSS('box-shadow', 'none');
   const shadowOwners = await workflow.evaluate((context, selector) => {
     const expected = context.querySelector<HTMLElement>(selector);
 
@@ -137,7 +137,6 @@ async function assertEditorComposition(page: Page, viewCase: ViewCase): Promise<
       .map((element) => ({
         expected: element === expected,
         shadow: getComputedStyle(element).boxShadow,
-        surface: element.getAttribute('data-lume-editor-surface'),
         tag: element.tagName.toLowerCase(),
       }));
   }, expectedSurfaceSelector);
@@ -145,7 +144,6 @@ async function assertEditorComposition(page: Page, viewCase: ViewCase): Promise<
   expect(shadowOwners).toHaveLength(1);
   expect(shadowOwners[0]).toMatchObject({
     expected: true,
-    surface: 'canvas',
     tag: 'div',
   });
 

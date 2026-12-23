@@ -69,13 +69,14 @@
     top: 0;
     z-index: 2;
     display: grid;
-    gap: 12px;
-    padding-bottom: 14px;
+    gap: 6px;
+    margin-inline: -10px;
+    padding: 10px 10px 6px;
     background: var(--lume-record-rail);
 }
 
 .desktopScrollHint {
-    padding: 12px 2px 6px;
+    padding: 0 2px;
 }
 
 .searchButton, .mobileStripSearch {
@@ -85,7 +86,7 @@
     gap: 6px;
     min-height: var(--lume-control-height);
     padding: 6px 8px;
-    border: 1px solid var(--lume-ink-muted);
+    border: 1px solid var(--lume-field-rule);
     border-radius: 10px;
     background: var(--lume-surface-field);
     color: var(--lume-ink);
@@ -97,29 +98,29 @@
 .searchButton svg, .mobileStripSearch svg { flex: none; width: 16px; height: 16px; }
 .mobileStripSearch { margin-block: 6px; }
 .shortcut { white-space: nowrap; color: var(--lume-ink-muted); font: var(--type-record-meta); }
-.groups { display: grid; gap: 14px; }
+.groups { display: grid; gap: 10px; }
 .groupLabel { padding: 0 8px 4px; color: var(--lume-ink-muted); font: var(--type-record-label); }
-.items { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.items { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .item {
     display: flex;
     align-items: center;
-    min-height: 36px;
-    padding: 8px 10px;
+    min-height: 32px;
+    padding: 5px 10px;
     border-radius: 10px;
     color: var(--lume-ink-muted);
     font: var(--type-record-data);
     text-decoration: none;
 }
 
-.advanced { padding-top: 14px; border-top: 1px solid var(--lume-record-island-rule); }
+.advanced { padding-top: 10px; border-top: 1px solid var(--lume-record-island-rule); }
 .branchHead { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
-.branch > .items { margin-top: 6px; }
+.branch > .items { margin-top: 2px; }
 .branch > .items[hidden] { display: none; }
 .branchToggle {
     display: inline-grid;
     place-items: center;
     width: 32px;
-    min-height: 36px;
+    min-height: 32px;
     border-radius: 10px;
     color: var(--lume-ink-muted);
 }
@@ -142,9 +143,9 @@
 
 .workspace + :global([role='presentation']) :global([data-testid='settings-search-overlay']) { border-radius: 16px; }
 .workspace + :global([role='presentation']) :global([data-testid='settings-search-overlay']) > div:first-child {
-    margin: 10px;
-    padding: 7px 10px;
-    border: 1px solid var(--lume-ink-muted);
+    margin: 14px 14px 4px;
+    padding: 7px 11px;
+    border: 1px solid var(--lume-field-rule);
     border-radius: 10px;
 }
 .workspace + :global([role='presentation']) :global([data-testid='settings-search-overlay']) > div:first-child:focus-within {
@@ -173,26 +174,25 @@
 @media (min-width: 1024px) {
     :global(html[data-runtime-twin-design='proposal']) .workspace.workspace[data-runtime-settings],
     .workspace[data-runtime-settings] {
-        grid-template-columns: 228px minmax(0, 1fr);
+        grid-template-columns: 260px minmax(0, 1fr);
         align-items: start;
-        gap: 18px;
+        gap: 16px;
     }
     .workspace[data-runtime-settings] > .indexPane,
     :global(html[data-runtime-twin-design='proposal']) .workspace.workspace[data-runtime-settings] > .indexPane {
         position: sticky;
         top: 0;
         height: auto;
-        max-height: calc(100dvh - 132px);
+        max-height: calc(100% - 16px);
         overflow: auto;
         padding: 0 10px 10px;
         border: 1px solid var(--lume-record-island-rule);
         border-radius: 16px;
         background: var(--lume-record-rail);
     }
-    :global(html[data-runtime-twin-design='proposal']) .workspace.workspace[data-runtime-settings] > .indexPane { max-height: 100%; }
-    :global(html[data-runtime-twin-design='proposal']) .workspace.workspace[data-runtime-settings] > .content { padding: 0 4px 12px 0; }
+    :global(html[data-runtime-twin-design='proposal']) .workspace.workspace[data-runtime-settings] > .content { padding: 0 24px 24px 0; }
     .returnLink { display: none; }
-    .desktopSidebar { display: grid; gap: 12px; }
+    .desktopSidebar { display: grid; gap: 6px; }
     .mobileStrip, .mobileTools { display: none; }
 }
 
