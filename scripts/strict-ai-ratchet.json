@@ -1655,7 +1655,7 @@
     "type-assertion": 1
   },
   "lib/agent-registration-store.ts": {
-    "type-assertion": 5
+    "type-assertion": 4
   },
   "lib/agent-visit-application.test.ts": {
     "no-unchecked-indexed-access": 5,
