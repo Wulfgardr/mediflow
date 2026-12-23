@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import test from 'node:test';
 import { createAgentMandateHttp } from './agent-mandate-http';
+import { isCurrentAgentSettingsSession, requireAgentSettingsSession } from './agent-settings-session';
 import { createAgentMandateStore } from '../agent-mandate-store';
 import { installLoopbackIngress } from './loopback-ingress.mjs';
 import { AGENT_OPERATIONS } from '../agent-mandate-contract';
@@ -32,6 +33,7 @@ const handlers = createAgentMandateHttp({ session: async () => current,
         if (sessionAfterPin !== undefined) current = sessionAfterPin;
         return result.kind === 'verified' ? result.account.id : null;
     }, store: () => createAgentMandateStore(database) });
+let probe: ((request: Request) => Promise<Response>) | undefined;
 installLoopbackIngress();
 const server = createServer(async (incoming, outgoing) => {
     try {
@@ -39,7 +41,7 @@ const server = createServer(async (incoming, outgoing) => {
         for await (const chunk of incoming) chunks.push(Buffer.from(chunk));
         const request = new Request(new URL(incoming.url ?? '/', 'http://127.0.0.1'), { method: incoming.method,
             headers: incoming.headers as Record<string, string>, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
-        const handler = handlers[incoming.method as keyof typeof handlers];
+        const handler = probe ?? handlers[incoming.method as keyof typeof handlers];
         const response = handler ? await handler(request) : new Response(null, { status: 405 });
         outgoing.writeHead(response.status, Object.fromEntries(response.headers));
         outgoing.end(Buffer.from(await response.arrayBuffer()));
@@ -140,4 +142,23 @@ test('session retirement during PIN verification cannot publish a new mandate', 
         finally { current = context.session; sessionAfterPin = undefined; }
     }
     retireSyntheticWebSession(later);
+});
+
+test('la rilettura dopo il PIN riconosce solo la stessa sessione, lo stesso medico e lo stesso archivio', async () => {
+    const readSession = async () => current;
+    probe = async request => {
+        const access = await requireAgentSettingsSession(request, true, readSession);
+        assert.ok(access);
+        const { session, generation } = access;
+        const reread = (seen: typeof access) => isCurrentAgentSettingsSession(request, seen, readSession);
+        return Response.json({
+            stessa: await reread(access),
+            altraSessione: await reread({ session: { ...session, id: randomUUID() }, generation }),
+            altroMedico: await reread({ session: { ...session, userId: 'altro-medico' }, generation }),
+            altroArchivio: await reread({ session, generation: 'altro-archivio' }),
+        });
+    };
+    try {
+        assert.deepEqual(await (await post(await candidate())).json(), { stessa: true, altraSessione: false, altroMedico: false, altroArchivio: false });
+    } finally { probe = undefined; }
 });
