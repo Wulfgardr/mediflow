@@ -41,3 +41,9 @@ Le guardie del modello riassumono più confronti del prodotto. Il mutante esegui
 Le liste cifrate di allergie e diagnosi seguono lo stesso destinatario di writeAgentItem. La scelta della provenienza precede Show. Non cambia la verifica della versione, della sessione o della generazione alla consegna.
 
 Un'allergia già in scheda con reazione o gravità diverse, o una terapia con una dose diversa nel nome, ferma la voce prima di Show. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi.
+
+## Raccordo WUL-852: nome trovato e omonimi nella nuova scheda
+
+`inspectAgentVisit` aggiunge alla nuova scheda i testi in cui cercare il nome. `lib/agent-incoming.ts` pubblica l’elenco dei pazienti già riletto e, quando il server rifiuta per un omonimo, aggiunge le schede ricevute e rilegge l’elenco dopo il rifiuto. `commitAgentVisit` confronta gli omonimi solo quando crea la scheda, prima di inserirla. La dichiarazione «È un’altra persona» indica scheda e versione mostrata: se la scheda cambia, la creazione è rifiutata di nuovo. Codice, nome e dichiarazioni scritti dal medico restano nella coda, legati a visita e revisione, servono solo a preparare la nuova scheda e si cancellano con la fine della sessione. La conferma nativa resta riservata alle visite già associate a una scheda: destinatario presentato, versione, sessione e generazione non cambiano, e il modello continua a escludere la creazione della scheda.
+
+Le letture della coda, del profilo e dell’ambulatorio in `lib/agent-incoming.ts` segnalano la sessione negata con la sessione catturata all’inizio. È l’`EndSession` del modello riconosciuta prima dal browser: non aggiunge scritture, e la preparazione e la consegna della conferma restano verificate dal server.
