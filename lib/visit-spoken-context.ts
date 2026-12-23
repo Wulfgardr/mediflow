@@ -15,7 +15,7 @@ const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<-
 const spaced = (value: string) => value.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n');
 const dictated = (value: string) => spaced(comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign))).replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
 const printed = (value: string) => spaced(value.normalize('NFC').replace(/\p{Cf}/gu, ''));
-const contains = (text: string, whole: string) => / \r[.,;:!?…)»"]* /u.test(` ${text} `.split(whole).join('\r'));
+const contains = (text: string, whole: string) => / \r(?:[\p{L}\p{N}][.,;:!?…)»"]*|[^\p{L}\p{N}]) /u.test(` ${text} `.split(whole).join('\r' + whole.slice(-1)));
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
 const nearby = String.raw`(?:(?:accompagnat|assistit)[oa]\s+da(?:l|lla|llo)?|(?:vive|abita)\s+con(?:\s+(?:il|la|i|le))?)\s+`;
