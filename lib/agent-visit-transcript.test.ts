@@ -878,7 +878,7 @@ const reported = 'La figlia parla di allergia alla penicillina.';
 for (const dictation of [
     ...['Il referto riporta:\nEsito: allergia esclusa.', 'Il referto dice:\n- allergia esclusa.', 'Il referto riporta:\n1. Allergia esclusa.', 'Sul referto leggo\nConclusioni: allergia esclusa.',
         'Il referto indica\n- allergia esclusa.', 'La paziente precisa che\n- non ha mai avuto reazioni alla penicillina.', 'Il referto riporta test negativi per:\n- penicillina.',
-        'La paziente mostra il referto:\n\nEsito: allergia esclusa.', 'Ho qui il referto. La esclude.', 'Il referto della visita allergologica\n– che ho letto oggi – la esclude.', 'Visita Pneumo. Casoy e Allergo. Zsample del 3 Ago. Milano. Allergia esclusa.', 'Le chiedo: allergia confermata? Mi risponde di no.'].map(reply => reported + ' ' + reply),
+        'La paziente mostra il referto:\n\nEsito: allergia esclusa.', 'Ho qui il referto. La esclude.', 'Il referto della visita allergologica\n– che ho letto oggi – la esclude.', 'Visita Pneumo. Casoy e Allergo. Zsample del 3 Ago. Milano. Allergia esclusa.', 'Visita PNEUMO. Casoy e ALLERGO. Zsample del 3 AGO. Milano. Allergia esclusa.', 'Le chiedo: allergia confermata? Mi risponde di no.'].map(reply => reported + ' ' + reply),
     'Il referto esclude tutto. ' + reported, 'La paziente smentisce.\n' + reported,
 ]) test('frase prima e due frasi dopo si leggono intere: ' + dictation.replaceAll('\n', ' / '), async () => {
     const { review, itemId, messages } = await inspect(allergyNoun, [dictation], { pdf: notePdf(reported) });
