@@ -498,6 +498,45 @@ final class MobileVisitTests: XCTestCase {
             "Rivedi sul Mac, Paziente Sintetico, Visita del \(day)")
     }
 
+    func testSubmittedEditorRequiresExplicitReopening() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Testo", for: id)
+        let (binding, entry) = try submitted(mobile, id)
+        XCTAssertFalse(mobile.canEditNote(id))
+        try mobile.confirm(binding, entry: entry)
+        XCTAssertFalse(mobile.canEditNote(id))
+        mobile.open(id)
+        XCTAssertTrue(mobile.canEditNote(id))
+        XCTAssertEqual(mobile.reopenedSubmission, binding.entryID)
+        mobile.closeDossier()
+        XCTAssertNil(mobile.reopenedSubmission)
+        XCTAssertFalse(mobile.canEditNote(id))
+        mobile.open(id)
+        mobile.lock()
+        XCTAssertNil(mobile.reopenedSubmission)
+        XCTAssertFalse(mobile.canEditNote(id))
+    }
+
+    func testLateDateDoesNotAuthorizeAChangedDraftUnderOnlineReview() async throws {
+        let (mobile, first) = try await prepared()
+        mobile.saveNote("Prima", for: first)
+        let secondReader = VisitTestReader(dossier: dossier(context: context(patient: "patient-b")))
+        await mobile.prepare(patientID: "patient-b", online: secondReader, consent: true)
+        let second = try XCTUnwrap(mobile.selectedNote?.id)
+        mobile.saveNote("Seconda", for: second)
+        let current = VisitTestReader(dossier: dossier(context: context(patient: "patient-b")), login: 2)
+        await mobile.reviewOnline(id: second, freshLogin: { _ in current })
+        let reviewed = try XCTUnwrap(mobile.onlineReview)
+        mobile.setVisitDate(instant.addingTimeInterval(-600), for: first)
+        XCTAssertEqual(mobile.onlineReview, reviewed)
+        XCTAssertEqual(mobile.selectedNote?.visitDate, instant)
+        var inserted: MobileVisitImport?
+        await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in current }, insertIntoOrdinaryComposer: { inserted = $0 })
+        XCTAssertEqual(inserted?.recordID, second)
+        XCTAssertEqual(inserted?.visitDate, instant)
+        XCTAssertEqual(try store.read(key: key).first { $0.id == first }?.note.visitDate, instant.addingTimeInterval(-600))
+    }
+
     func testDelayedChangesCannotReviseMissingFrozenOrRegisteredNotes() async throws {
         let (mobile, first) = try await prepared()
         mobile.saveNote("Appunto originale", for: first)
@@ -520,6 +559,23 @@ final class MobileVisitTests: XCTestCase {
         try reject(first)
     }
 
+    func testDelayedMatchingTextAndDateStillUpdateTheOriginalVisit() async throws {
+        let (mobile, first) = try await prepared()
+        mobile.saveNote("Inizio", for: first)
+        await mobile.prepare(patientID: "patient-b", online: VisitTestReader(dossier: dossier(context: context(patient: "patient-b"))), consent: true)
+        let second = try XCTUnwrap(mobile.selectedNote?.id)
+        let date = instant.addingTimeInterval(-60)
+        mobile.saveNote("Uguale", for: second)
+        mobile.setVisitDate(date, for: second)
+        let before = try XCTUnwrap(mobile.selectedNote)
+        mobile.saveNote("Uguale", for: first)
+        mobile.setVisitDate(date, for: first)
+        XCTAssertEqual(mobile.selectedNote, before)
+        let saved = try XCTUnwrap(store.read(key: key).first { $0.id == first })
+        XCTAssertEqual(saved.note.text, "Uguale")
+        XCTAssertEqual(saved.note.visitDate, date)
+    }
+
     func testDelayedTextAndDateBelongToTheOriginalVisit() async throws {
         let (mobile, first) = try await prepared()
         mobile.saveNote("Prima persona", for: try XCTUnwrap(mobile.selectedNote?.id))
@@ -528,8 +584,15 @@ final class MobileVisitTests: XCTestCase {
         await mobile.prepare(patientID: "patient-b", online: VisitTestReader(dossier: dossier(context: context(patient: "patient-b"))), consent: true)
         mobile.saveNote("Seconda persona", for: try XCTUnwrap(mobile.selectedNote?.id))
         let second = try XCTUnwrap(mobile.selectedNote)
+        XCTAssertEqual(mobile.text(for: first), "Prima persona")
+        XCTAssertEqual(mobile.text(for: second.id), "Seconda persona")
+        XCTAssertEqual(mobile.text(for: UUID()), "")
         textFromFirst()
+        XCTAssertEqual(mobile.text(for: first), "Dettato della prima persona")
+        mobile.setVisitDate(instant.addingTimeInterval(500), for: second.id)
+        let warning = try XCTUnwrap(mobile.errorMessage)
         dateFromFirst()
+        XCTAssertEqual(mobile.errorMessage, warning)
         XCTAssertEqual(mobile.selectedNote, second)
         XCTAssertEqual(mobile.noteText, "Seconda persona")
         let saved = try store.read(key: key)

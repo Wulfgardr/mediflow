@@ -174,10 +174,15 @@ struct MobileVisitWorkspaceView: View {
                 .accessibilityIdentifier("mobile-visit-import")
             }
         } else {
+            let editable = model.canEditNote(note.id)
+            if !editable {
+                Button("Riapri per correggere") { model.open(note.id) }
+                    .accessibilityIdentifier("mobile-visit-reopen")
+            }
             TextEditor(text: Binding(get: { model.text(for: note.id) },
                                      set: { model.saveNote($0, for: note.id) }))
                 .id(note.id)
-                .disabled(!model.noteText.isEmpty && note.visitDate == nil)
+                .disabled(!editable || (!model.noteText.isEmpty && note.visitDate == nil))
                 .frame(minHeight: 145)
                 .focused($writing)
                 .overlay(RoundedRectangle(cornerRadius: LumeGeometry.writingRadius, style: .continuous).stroke(.secondary.opacity(0.5)))
