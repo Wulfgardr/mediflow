@@ -36,7 +36,7 @@ async function selectionEpoch(signal: AbortSignal): Promise<number> {
   return value.selectionEpoch;
 }
 
-type Pending = { intent: LocalUiIntent; epoch: number | null; expiresAt: number; generation: number; scope: LocalUiWorkScope | null };
+type Pending = { intent: LocalUiIntent; epoch: number | null; expiresAt: number; generation: number };
 export function PluginLocalUiNavigation({ patientId, patientVersion, patientLabel }: Readonly<{
   patientId?: string; patientVersion?: number; patientLabel?: string;
 }>) {
@@ -65,18 +65,12 @@ export function PluginLocalUiNavigation({ patientId, patientVersion, patientLabe
       if (pendingScope?.link === link) clear();
       work?.revoke(link);
     };
-    const reset = () => { clear(); work?.reset(); };
     const onRevoke = (event: Event) => revoke((event as CustomEvent<string>).detail);
-    const onMove = () => work?.move(window.location.hash);
     clear();
     events.onmessage = event => {
       if (event.data === 'revoke') { revoke(event.lastEventId); return; }
       if (event.data === 'reset') {
-        if (!event.lastEventId) { clear(); work?.open(null); }
-        else {
-          if (pendingScope?.request === event.lastEventId) clear();
-          work?.cancel(event.lastEventId);
-        }
+        if (!event.lastEventId || pendingScope?.request === event.lastEventId) clear();
         return;
       }
       clear(); setMessage('');
@@ -90,7 +84,7 @@ export function PluginLocalUiNavigation({ patientId, patientVersion, patientLabe
       const requestSignal = AbortSignal.any([signal, read.signal]);
       const publish = (epoch: number | null) => {
         if (!current || requestSignal.aborted || token !== generation.current || expiresAt <= Date.now()) return;
-        setPending({ intent, epoch, generation: token, expiresAt, scope });
+        setPending({ intent, epoch, generation: token, expiresAt });
       };
       if (!patientId || opensRoute(intent)) publish(null);
       else void selectionEpoch(requestSignal).then(publish).catch(() => { if (current && token === generation.current) clear(); });
@@ -98,17 +92,15 @@ export function PluginLocalUiNavigation({ patientId, patientVersion, patientLabe
     const onVisibility = () => { if (document.visibilityState !== 'visible') clear(); };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener(LOCAL_UI_REVOKE_EVENT, onRevoke);
-    window.addEventListener('hashchange', onMove);
-    window.addEventListener('pagehide', reset);
-    events.onerror = () => { reset(); events.close(); };
-    signal.addEventListener('abort', reset, { once: true });
+    window.addEventListener('pagehide', clear);
+    events.onerror = () => { clear(); events.close(); };
+    signal.addEventListener('abort', clear, { once: true });
     return () => {
-      current = false; reset(); events.close();
+      current = false; clear(); events.close();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener(LOCAL_UI_REVOKE_EVENT, onRevoke);
-      window.removeEventListener('hashchange', onMove);
-      window.removeEventListener('pagehide', reset);
-      signal.removeEventListener('abort', reset);
+      window.removeEventListener('pagehide', clear);
+      signal.removeEventListener('abort', clear);
     };
   }, [pluginLocalUi, patientId, patientVersion, user?.id, isAuthenticated, isLocked, signal, work]);
   const confirm = async () => {
@@ -119,12 +111,10 @@ export function PluginLocalUiNavigation({ patientId, patientVersion, patientLabe
       if (request.epoch !== null && await selectionEpoch(signal) !== request.epoch) throw new Error('context_changed');
       if (signal.aborted || request.generation !== generation.current || request.expiresAt <= Date.now() || document.visibilityState !== 'visible') return;
       if (opensRoute(request.intent) || !patientId) {
-        work?.open(null);
         window.location.assign(opensRoute(request.intent) ? routes[request.intent] : routes.search);
         return;
       }
       const anchor = anchors[request.intent];
-      work?.open(request.scope ? { scope: request.scope, intent: request.intent, patientId, anchor: `#${anchor}` } : null);
       if (window.location.hash === `#${anchor}`) window.dispatchEvent(new HashChangeEvent('hashchange'));
       else window.location.hash = anchor;
     } catch { setMessage('La selezione è cambiata o non è disponibile. Richiedi di nuovo il percorso.'); }

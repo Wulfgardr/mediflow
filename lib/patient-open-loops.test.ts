@@ -71,7 +71,7 @@ test('cancelled items and received reports never signal a missing report', () =>
     }
 });
 
-test('closes a pending result with a linked observation or a received report', () => {
+test('a linked observation closes the wait, a date alone does not', () => {
     assert.deepEqual(
         deriveOpenLoops({
             items: [item()],
@@ -80,14 +80,7 @@ test('closes a pending result with a linked observation or a received report', (
         }),
         [],
     );
-    assert.deepEqual(
-        deriveOpenLoops({
-            items: [item({ reportReceivedAt: '2026-06-10T00:00:00.000Z' })],
-            observations: [],
-            now,
-        }),
-        [],
-    );
+    assert.equal(deriveOpenLoops({ items: [item({ reportReceivedAt: now })], observations: [], now }).length, 1);
 });
 
 test('does not signal a regular measurement series', () => {
@@ -283,4 +276,25 @@ test('the paired open-loop route denies either missing read grant before accessi
     const before = reads;
     assert.equal((await exports.GET!(new Request('http://127.0.0.1/synthetic', { signal: cancelled.signal }), { params: Promise.resolve({ id: 'patient-a' }) })).status, 409);
     assert.equal(reads, before);
+});
+
+test('old prescriptions without children are read-only and dates use the appointment or prescription before creation', async () => {
+    const historical = { id: 'old', prescribedAt: '2026-06-01', status: 'prescribed', patientId: 'patient-1', serviceName: 'Esame storico' };
+    const input = { prescriptions: [historical, { ...historical, id: 'prescription-1', prescribedAt: '2026-06-11' }],
+        items: [item({ createdAt: now })], observations: [], now };
+    const before = structuredClone(input);
+    const { readPatientOpenLoopProjection } = await import('./patient-open-loops-read');
+    const network = readPatientOpenLoopProjection({ ...input, patientId: 'patient-1', ambulatoryId: 'a' });
+    assert.deepEqual(network.groups.map(row => row.prescriptionId), ['prescription-1']);
+    assert.equal(network.groups[0]?.loops[0]?.elapsedDays, 20);
+    const { groups } = deriveOpenLoopProjection(input);
+    assert.deepEqual(groups.map(group => group.loops.map(loop => [loop.label, loop.status.elapsedDays])), [[['Esame storico', 30]], [['Glicemia', 20]]]);
+    assert.equal(groups[0]?.loops[0]?.readOnly, true);
+    assert.deepEqual(input, before);
+    for (const change of [{ status: 'cancelled' }, { status: 'report_received' }, { reportReceivedAt: now }, { scheduledAt: now }]) {
+        assert.deepEqual(deriveOpenLoopProjection({ ...input, prescriptions: [{ ...historical, ...change }], items: [] }).groups, []);
+    }
+    for (const change of [{ status: 'cancelled' }, { status: 'report_received' }, { scheduledAt: now }]) {
+        assert.deepEqual(deriveOpenLoopProjection({ ...input, items: [item({ prescriptionId: 'old', ...change })], prescriptions: [historical] }).groups, []);
+    }
 });
