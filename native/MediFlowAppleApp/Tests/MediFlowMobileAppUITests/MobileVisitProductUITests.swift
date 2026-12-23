@@ -83,9 +83,9 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertTrue(app.buttons["patient-spread-open-chart"].waitForNonExistence(timeout: 8))
         XCTAssertLessThan(app.frame.width, 600)
         let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
-        waitForUIReady(row, in: app)
         XCTAssertFalse(app.buttons["homebase-open-new-entry-button"].firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any)["patient-detail-name"].firstMatch.exists)
+        waitForUIReady(row, in: app)
         row.tap()
         waitForUIReady(app.buttons["homebase-open-new-entry-button"].firstMatch, in: app)
     }
