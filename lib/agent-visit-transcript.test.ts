@@ -62,7 +62,7 @@ async function inspect(proposal: Proposal, transcripts: string[], options: { fil
     return { review, itemId, messages: [...review.itemBlockers.get(itemId) ?? [], review.statusMessages?.get(itemId)].filter((value): value is string => Boolean(value)), deferred: clearVisitItems(review).deferredItemIds.includes(itemId) };
 }
 
-for (const [transcript, proposal, message, shown = transcript.replace('...', '…').replace(/(?<=…)[\r\n]+/gu, ' ').replace(/[\r\n]+/gu, ' / ')] of [
+for (const [transcript, proposal, message, shown = transcript.replace(/(?<=\.\.\.)[\r\n]+/gu, ' ').replace(/[\r\n]+/gu, ' / ')] of [
     ['La moglie allergica alla penicillina.', allergy, subject],
     ['La moglie è… allergica alla penicillina.', allergy, subject],
     ['La moglie è...\nallergica alla penicillina.', allergy, subject],
@@ -1072,6 +1072,50 @@ test('accanto al gesto si legge il testo com’è stato scritto, segno per segno
         const text = `${said}. ${written}`, row = notePdf(claim);
         const { review, itemId, messages } = await inspect(allergyNoun, spoken ? [text] : [], { pdf: spoken ? row : row.replace('Visita sintetica di controllo.', text) });
         assert.ok(messages.some(message => message.includes(written.replace('\u00a0', ' '))), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('la stessa citazione scritta con spazi diversi mostra sempre il testo intorno', async () => {
+    for (const [first, second] of [['La madre ha allergia  alla penicillina G,\ncontrollata.', 'Il paziente nega allergia alla penicillina G'], ['La madre ha allergia alla\n\npenicillina', 'G, il paziente nega allergia alla penicillina G']]) for (const parts of [[first!, second!], [second!, first!]]) {
+        const { review, itemId, messages } = await inspect({ ...allergy, quote: 'allergia alla penicillina G' }, parts);
+        assert.ok(messages.some(message => message.includes('paziente nega allergia alla penicillina G')), JSON.stringify(messages));
+        assert.ok(messages.some(message => message.includes('La madre ha allergia')), JSON.stringify(messages));
+        assert.ok(messages.every(message => !message.includes('«»')), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('un segno, una maiuscola o una cifra diversi dalla citazione si leggono', async () => {
+    for (const [cited, said] of [['dose di prova 1 mUI', 'dose di prova 1 MUI'], ["l'assunzione", 'l’assunzione'], ['anti-IgE', 'anti‑IgE'], ['orticaria..', 'orticaria...']]) {
+        const quote = `allergia alla penicillina, ${cited}`, { review, itemId, messages } = await inspect({ ...allergy, quote }, [`allergia alla penicillina, ${said}`], { pdf: notePdf(`La figlia parla di ${quote}`) });
+        for (const shown of [`allergia alla penicillina, ${said}`, `La figlia parla di ${quote}`]) assert.ok(messages.some(message => message.includes(`«${shown}»`)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('una riga strutturata scritta diversamente dal dettato si legge, una identica no', async () => {
+    for (const [row, shown] of [['Dose di prova 5 MUI.', true], ['Dose di prova 5 mUI.', false], ['prova 5 mUI.', false], ['prova 5 mUI?', true]] as const) {
+        const { messages } = await inspect(allergyNoun, [`${claim}. Dose di prova 5 mUI.`], { pdf: notePdf(`${claim}.\nAltro.\nAncora.\n${row}`) });
+        assert.equal(messages.some(message => message.startsWith('Nella nota') && message.includes(row)), shown, JSON.stringify(messages));
+    }
+});
+
+test('un valore non passa per già letto dentro un decimale', async () => {
+    for (const [said, noted] of [['5 mg di prednisone.', '0,5 mg di prednisone.'], ['5 mg di prednisone.', '0.5 mg di prednisone.'], ['2 cp di prednisone.', '1/2 cp di prednisone.'], ['5 mg', '5 mg/kg di prednisone.']]) {
+        const { review, itemId, messages } = await inspect(allergyNoun, [said!], { pdf: notePdf(`La madre ha allergia alla penicillina, ha assunto ${noted}`) });
+        for (const shown of [`«${said}»`, `ha assunto ${noted}»`]) assert.ok(messages.some(message => message.includes(shown)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('l’intestazione si legge una volta sola e com’è stata scritta', async () => {
+    for (const heading of ['Madre β-talassemica:', 'Madre dell’assistita:']) for (const spoken of [true, false]) for (const filler of ['', ' Pressione regolare.'.repeat(20)]) {
+        const text = `${heading}\nPregressa reazione cutanea.${filler} allergia alla penicillina.`, row = notePdf(allergyNoun.quote);
+        const { review, itemId, messages } = await inspect(allergyNoun, spoken ? [text] : [], { pdf: spoken ? row : row.replace(/S: [^]+Ricontrollo\./u, text) });
+        const [shown = ''] = messages.filter(message => message.includes(heading));
+        assert.equal(shown.split(heading).length, 2, JSON.stringify(messages));
+        assert.ok(messages.every(message => !/beta-|dell'assistita/u.test(message)), JSON.stringify(messages));
         assert.ok(review.attributable?.has(itemId));
     }
 });
