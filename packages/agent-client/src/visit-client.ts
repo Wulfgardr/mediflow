@@ -218,12 +218,16 @@ const confirmationReceipt = z.object({
 
 export async function requestAgentVisitConfirmation(directory: string, agentRef: string,
     operation: { visitId: string } | { reference: string }, signal?: AbortSignal, origin?: string): Promise<VisitConfirmationReceipt & { outcome?: AgentVisitOutcome | undefined }> {
-    const id = 'visitId' in operation ? operation.visitId : operation.reference;
+    const reading = 'reference' in operation;
+    const id = reading ? operation.reference : operation.visitId;
     if (!isAgentId(id)) throw invalid();
-    const { result } = await withCurrentAgentCredential(directory, agentRef, signal, origin, access => 'visitId' in operation
-        ? agentRequest(access.origin, '/api/agent/v1/confirmation', 'Bearer ' + access.token, { visitId: id }, signal)
-        : agentRequest(access.origin, `/api/agent/v1/confirmation?reference=${id}`, 'Bearer ' + access.token, undefined, signal));
+    if (!fs.existsSync(directory)) throw new AgentClientError('AGENT_ACCESS_DENIED', 401);
+    const { result } = await withCurrentAgentCredential(directory, agentRef, signal, origin,
+        access => reading
+            ? agentRequest(access.origin, `/api/agent/v1/confirmation?reference=${id}`, 'Bearer ' + access.token, undefined, signal)
+            : agentRequest(access.origin, '/api/agent/v1/confirmation', 'Bearer ' + access.token, { visitId: id }, signal),
+        reading ? 'memory' : 'save');
     const receipt = confirmationReceipt.safeParse(result);
-    if (!receipt.success || ('reference' in operation && id !== receipt.data.reference)) throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
+    if (!receipt.success || (reading && id !== receipt.data.reference)) throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
     return receipt.data;
 }

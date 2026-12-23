@@ -609,6 +609,8 @@ Solo una risposta esplicita di MediFlow può dare `da_verificare`.
 Il comando `esito-conferma` usa il `visitId` della ricevuta di deposito e
 restituisce solo `status`, lo stato della visita e i conteggi disponibili.
 Il riferimento e l'identificativo della sostituzione restano nel client.
-La ricevuta di `deposita` è invariata. Il server MCP generico che chiedeva
+Il client tiene in memoria il mandato ritirato per questa lettura e lascia
+intatti i file delle credenziali e la ricevuta di `deposita`.
+Il server MCP generico che chiedeva
 il codice fiscale al modello è stato rimosso. Il plugin Ambulatorio ha un
 proprio server.
