@@ -1267,7 +1267,7 @@ test('una terapia della moglie citata senza il soggetto resta fuori da impronta,
                 const actions = ItemGestures({ ...props, ...options });
                 const confirm = Children.toArray(actions?.props.children).find(child => isValidElement<{ children: string }>(child) && child.props.children === 'È del paziente');
                 assert.ok(isValidElement<{ disabled: boolean }>(confirm) && confirm.props.disabled);
-                if ('therapy' in options) assert.ok(Children.toArray(actions?.props.children).some(child => isValidElement<{ children: string }>(child) && /scheda/u.test(child.props.children)));
+                if ('therapy' in options) assert.ok(Children.toArray(actions?.props.children).some(child => isValidElement<{ children: string }>(child) && (options.therapy?.target ? /Premi Correggi/u : /dalla scheda/u).test(child.props.children)));
             }
             assert.match(JSON.stringify(ItemGestures({ ...props, draft: { decision: 'correct', correction: { attribution: 'patient' } } })), /Da tenere/u);
             const denied = ItemGestures({ ...props, review: { ...left, attributable: new Map([[therapyId, 'È confermata']]) } });
