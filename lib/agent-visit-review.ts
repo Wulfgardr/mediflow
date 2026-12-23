@@ -10,7 +10,7 @@ import { clinicalRichTextToPlainText, isClinicalRichTextBlank, isClinicalRichTex
 import { cassetteItems } from './agent-cassette-contract';
 import { agentBytes } from './agent-cassette-crypto';
 import { openAgentVisit, type OpenedAgentVisit } from './agent-cassette-client';
-import { newAgentPatientSchema, reviewedAgentApplicationSchema, agentItemDecisionSchema, agentProfileFields, isProfileKind, agentStructuredKind, AGENT_CHART_CHANGED, type ReviewedAgentApplicationInput, type AgentCassetteIndexEntry, type IncomingAgentCassette, type NewAgentPatient,
+import { newAgentPatientSchema, reviewedAgentApplicationSchema, agentItemDecisionSchema, agentProfileFields, isProfileKind, agentStructuredKind, AGENT_CHART_CHANGED, AGENT_PLAN_VERSION, type ReviewedAgentApplicationInput, type AgentCassetteIndexEntry, type IncomingAgentCassette, type NewAgentPatient,
     type AgentItemDecisionInput, type AgentItemDecision, type AgentCassetteReviewStatus } from './agent-visit-application-contract';
 import { collectDossierTaxCodes, diagnosisName, excludedProfessionalCode } from './domain/documents/dossier-import';
 import type { IdentitySource } from './domain/documents/dossier-identity';
@@ -398,7 +398,7 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
         prepared.push(await prepareAgentItem(review, item, profile, corrected, needs));
     }
     signal.throwIfAborted();
-    return reviewedAgentApplicationSchema.parse({ visitId: review.visit.cassette.id, phase: 'review',
+    return reviewedAgentApplicationSchema.parse({ planVersion: AGENT_PLAN_VERSION, visitId: review.visit.cassette.id, phase: 'review',
         patientId: patient?.id ?? review.visit.cassette.id, expectedVersion: patient?.version ?? 1,
         ...(deferredItemIds.length ? { applicationId: crypto.randomUUID(), deferredItemIds } : {}),
         ...(newPatient ? { newPatient } : {}),

@@ -9,7 +9,7 @@ import { agentBase64 } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
 import { sealPatientDocumentFile } from './security/attachment-file-envelope';
-import type { AgentApplicationInput, AgentItemDecisionInput } from './agent-visit-application-contract';
+import { AGENT_PLAN_VERSION, type AgentApplicationInput, type AgentItemDecisionInput } from './agent-visit-application-contract';
 
 type KeepInput = Extract<AgentItemDecisionInput, { decision: 'keep' | 'correct' }>;
 type DiscardInput = Extract<AgentItemDecisionInput, { decision: 'discard' }>;
@@ -87,7 +87,7 @@ async function visit(proposed: AgentApplicationInput['items'] = [], operations: 
             return { visitId: id, cassetteRevision: revision, decision: 'discard', itemId: item.id, kind: item.kind };
         },
         rest(...decided: string[]): AgentApplicationInput {
-            return { visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: revision,
+            return { planVersion: AGENT_PLAN_VERSION, visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: revision,
                 items: items.filter(item => !decided.includes(item.kind)) };
         },
     };
