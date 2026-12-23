@@ -6,11 +6,11 @@
     "lib/agent-cassette-store.ts": "6105e5064ebcdd39bf99deb51d690205f4c61f6c8f619e4d9dd2ab8c955049db",
     "lib/agent-local-kit-store.ts": "eaf1855d7d3986ce87ec448a20c25d6712136d92b6a8f43821abb7440a1cca28",
     "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
-    "lib/agent-registration-store.ts": "d3bd052343770d58f97bdfd0bf52db19414b91430239a6a518078040da437b2f",
+    "lib/agent-registration-store.ts": "0ff1ccc0a19a19c5089df6f8ca9869d3e985a146f1a52cd4d3a63743c503377c",
     "lib/agent-visit-application-contract.ts": "08b3c2b8fc7354608379c90449071079d64ddf5b1967398d6d10f2543b6e9569",
     "lib/agent-visit-application.test.ts": "285567fd3b1807ac4b7c83821a213adc98385ec4c077254664e030257c4eeb05",
     "lib/agent-visit-application.ts": "20163851c6b7288fa43218bbd1fbf2f2889904f3165effdd5a2c31ca7caa7936",
     "lib/security/agent-channel.ts": "d69eb604605c12051fd891a8008862a4648463c74bcb403919e16cc3b5308dca"
   },
-  "filesSha256": "a6ac4df4648ba9e0f9cca5073793c318d319b92ef67187d97a9fba1c6c9319f7"
+  "filesSha256": "95bdde740d4db7c05d1730d921967ffa1da59b77e2b088655aa4a8234b9abdc4"
 }

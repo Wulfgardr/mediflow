@@ -252,8 +252,24 @@ test('il medico aggiunge un permesso allo stesso agente, che lo conserva dopo il
         f.advance(1);
         f.renew('nuovo-sblocco');
         assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, granted);
-        assert.equal(f.database.prepare('SELECT redacted_metadata FROM audit_events ORDER BY rowid DESC').pluck().get(), null);
+        assert.equal(f.database.prepare('SELECT redacted_metadata FROM audit_events ORDER BY rowid DESC').pluck().get(),
+            '{"flags":["operation:visita.proponi.allergia"]}');
         assert.deepEqual(f.addable(), ['visita.proponi.controllo']);
+    } finally { f.database.close(); }
+});
+
+test('un orologio che torna indietro o salta avanti non toglie un permesso già autorizzato', () => {
+    const f = fixture();
+    try {
+        const long = f.register();
+        f.extend('gesto', ['visita.proponi.allergia']);
+        const granted = ['visita.apri', 'visita.chiudi', 'visita.proponi.allergia'];
+        for (const [index, step] of [-60_000, 60_000, -1, 86_400_000, -86_400_000].entries()) {
+            f.advance(step);
+            f.renew('sblocco-' + index);
+            assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, granted);
+            assert.deepEqual(f.addable(), ['visita.proponi.controllo']);
+        }
     } finally { f.database.close(); }
 });
 
@@ -375,14 +391,16 @@ test('un permesso comparso nel mandato senza il gesto del medico su quell’agen
         inert('dopo-la-manomissione', requested);
         assert.deepEqual(f.addable(), ['visita.proponi.controllo', 'visita.proponi.allergia']);
         const event = f.database.prepare(`INSERT INTO audit_events(event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,
-            subject_type,subject_ref,source_surface,proposer_ref,redacted_metadata,created_at)
-            VALUES (?,1,?,?,?,'user',?,'agent_operation',?,?,?,'{"flags":["operation:visita.proponi.allergia"]}',1)`);
+            subject_type,subject_ref,source_surface,proposer_ref,mandate_ref,redacted_metadata,created_at)
+            VALUES (?,1,?,?,?,'user',?,'agent_operation',?,?,?,?,'{"flags":["operation:visita.proponi.allergia"]}',1)`);
         const renewed = 'agent.mandate.renewed';
-        for (const [type, outcome, actor, agent, surface, proposer] of [
-            [renewed, 'success', f.actor, 'altro-agente', 'web', f.id], [renewed, 'success', f.actor, f.id, 'web', 'altro-agente'],
-            [renewed, 'success', 'altro-medico', f.id, 'web', f.id], [renewed, 'failure', f.actor, f.id, 'web', f.id],
-            [renewed, 'success', f.actor, f.id, 'agent', f.id], ['agent.client.registered', 'success', f.actor, f.id, 'web', f.id],
-        ] as const) event.run(randomUUID(), type, f.now(), outcome, actor, agent, surface, proposer);
+        const current = f.retrieve(long).mandateRef;
+        for (const [type, outcome, actor, agent, surface, proposer, mandate] of [
+            [renewed, 'success', f.actor, 'altro-agente', 'web', f.id, current], [renewed, 'success', f.actor, f.id, 'web', 'altro-agente', current],
+            [renewed, 'success', 'altro-medico', f.id, 'web', f.id, current], [renewed, 'failure', f.actor, f.id, 'web', f.id, current],
+            [renewed, 'success', f.actor, f.id, 'agent', f.id, current], ['agent.client.registered', 'success', f.actor, f.id, 'web', f.id, current],
+            [renewed, 'success', f.actor, f.id, 'web', f.id, f.template.id], [renewed, 'success', f.actor, f.id, 'web', f.id, null],
+        ] as const) event.run(randomUUID(), type, f.now(), outcome, actor, agent, surface, proposer, mandate);
         inert('dopo-gli-eventi-estranei', requested);
         f.advance(1);
         f.extend('gesto', ['visita.proponi.allergia']);
@@ -390,9 +408,9 @@ test('un permesso comparso nel mandato senza il gesto del medico su quell’agen
         f.rewrite(before, all);
         const old = f.mandates.read(before)!;
         assert.deepEqual(f.registrations.operationsUnder(f.id, ['visita.apri', 'visita.chiudi'], old), requested);
-        const current = f.retrieve(long).mandateRef;
-        f.rewrite(current, requested);
-        assert.deepEqual(f.registrations.operationsUnder(f.id, ['visita.apri', 'visita.chiudi'], f.mandates.read(current)!), requested);
+        const latest = f.retrieve(long).mandateRef;
+        f.rewrite(latest, requested);
+        assert.deepEqual(f.registrations.operationsUnder(f.id, ['visita.apri', 'visita.chiudi'], f.mandates.read(latest)!), requested);
     } finally { f.database.close(); }
 });
 
