@@ -376,7 +376,8 @@ for (const [proposal, line] of [
 
 for (const line of ['Prende ramipril 5 mg al mattino, lo sostituisco con losartan.', 'Prende ramipril 5 mg al mattino, lo tolgo.',
     'Prende ramipril 5 mg al mattino. Non lo prende più.', 'Prende ramipril 5 mg al mattino al posto di losartan.',
-    'Prende ramipril 5 mg al mattino. Sospeso ieri.', 'Sospendo amlodipina e continua ramipril 5 mg al mattino.']) test('lo stato va scelto una volta: ' + line, async () => {
+    'Prende ramipril 5 mg al mattino. Sospeso ieri.', 'Sospendo amlodipina e continua ramipril 5 mg al mattino.',
+    'Sospendo amlodipina per edemi e continua ramipril 5 mg al mattino, se la pressione sale ci risentiamo.']) test('lo stato va scelto una volta: ' + line, async () => {
     const proposal = line.startsWith('Sospendo') ? { ...therapy, quote: 'continua ramipril 5 mg al mattino' } : therapy;
     const { review, itemId, deferred, messages } = await inspect(proposal, [line]);
     assert.equal(deferred, true);
@@ -401,6 +402,8 @@ for (const [proposal, speech] of [
 test('le righe del dettato restano distinte e il titolo della frase prima non si mostra', async () => {
     const { messages } = await inspect(allergy, ['Torace: libero. La madre\nAllergica alla penicillina.']);
     assert.deepEqual(messages, [subject('La madre / Allergica alla penicillina.')]);
+    const withdrawn = await inspect(allergyNoun, ['Allergia alla penicillina\nNo']);
+    assert.deepEqual(withdrawn.messages, [denied('Allergia alla penicillina / No')]);
 });
 
 test('la conferma del soggetto non supera un elenco illeggibile o una voce già presente', async () => {
