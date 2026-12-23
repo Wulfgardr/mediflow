@@ -4,7 +4,7 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
 import { normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { agentCassettes, patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
@@ -68,8 +68,8 @@ export const agentAppliedItemIds = (visitId: string) => itemEventIds('agent.item
 export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.item.discarded', visitId);
 export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
 function visitRecipients(visitId: string): string[] {
-    const updated = dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(inArray(auditEvents.eventType, ['patient.created', 'patient.updated']),
-        eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all();
+    const updated = dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
+        and(eq(auditEvents.eventType, 'patient.created'), eq(auditEvents.subjectRef, visitId))), eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all();
     const legacy = dbServer.select({ request: auditEvents.requestId, metadata: auditEvents.redactedMetadata }).from(auditEvents).innerJoin(agentCassettes,
         and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef),
             eq(agentCassettes.actorRef, auditEvents.actorRef), eq(agentCassettes.agentRef, auditEvents.proposerRef)))

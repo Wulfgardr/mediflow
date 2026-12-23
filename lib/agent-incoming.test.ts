@@ -1802,6 +1802,8 @@ for (const [name, { registry, untouched, decidedLater, elsewhere, linked, doubts
     'con il registro completo': { registry: rows => rows, linked: true },
     'con il registro privo della sola voce registrata': { registry: missing('agent.item.applied'), linked: true },
     'con la sola creazione della scheda nel registro': { registry: missing('agent.item.applied', 'patient.updated'), linked: true },
+    'con la creazione di un’altra scheda nel registro': { registry: rows => missing('agent.item.applied', 'patient.updated')(rows)
+        .map(row => row.eventType === 'patient.created' ? { ...row, eventId: randomUUID(), subjectRef: fixture.patientId } : row) },
     'con il registro privo della voce e della scheda': { registry: missing('agent.item.applied', 'patient.updated', 'patient.created') },
     'con la voce registrata ma senza la scheda nel registro': { registry: missing('patient.updated', 'patient.created'), heading: 'Visita già decisa in parte',
         doubts: ['Per completare una visita già decisa in parte, serve la scheda del paziente.'] },
