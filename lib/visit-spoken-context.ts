@@ -46,7 +46,7 @@ const dose = (value: string) => normalized(value).replace(/(?<!\p{L})(milligramm
 
 function doseStated(source: string, wanted: string) {
     const unit = String.raw`(?:\d|(?<!\p{L})(?:mc?g|g|ml|ui|cp))`;
-    const exact = new RegExp(String.raw`(?<!\p{L}|\p{N}|[.,/]|${unit} ?[/+×x-] ?)${dose(wanted).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}(?!\p{L}|\p{N}| ?[/+×]| ?[x-] ?\d)`, 'u');
+    const exact = new RegExp(String.raw`(?<!\p{L}|\p{N}|[.,/]|${unit} ?[/+×x-] ?)${dose(wanted).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}(?!\p{L}|\p{N}| ?[+×]| ?\/(?! ?(?:die|d[iì]|giorno|settimana|mese|sera|mattina|\d* ?h|\d* ?ore?)(?!\p{L}))| ?[x-] ?\d)`, 'u');
     return exact.test(dose(source));
 }
 
