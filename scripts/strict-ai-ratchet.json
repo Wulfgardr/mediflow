@@ -1833,7 +1833,7 @@
     "type-assertion": 2
   },
   "lib/ai-providers/fabric/document-synthesis-production-http.ts": {
-    "catch-discards-error": 6
+    "catch-discards-error": 4
   },
   "lib/ai-providers/fabric/document-synthesis-production-operation.test.ts": {
     "type-assertion": 1
