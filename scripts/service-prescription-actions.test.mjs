@@ -18,14 +18,14 @@ const button = tree => nodes(tree).find(node => node.type === 'Button');
 const statusText = tree => nodes(tree).find(node => node.props.role === 'status')?.props.children;
 const alert = tree => nodes(tree).find(node => node.props.role === 'alert')?.props.children;
 
-function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [item], reopenedAs = 'prescribed' } = {}) {
+function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [item], parent = 'booked', retainedIds = items.slice(0, retained).map(row => row.id), reopenedAs = 'prescribed' } = {}) {
     let cursor = 0;
     const calls = [], changes = [], state = [], inserted = [], refreshed = [], notices = [];
     const hooks = {
         useState(initial) {
             const index = cursor++;
             if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
-            return [state[index], value => { state[index] = value; }];
+            return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
         },
         useMemo: compute => compute(), useRef: current => ({ current }), useEffect() {}, useId: () => 'form',
     };
@@ -56,7 +56,7 @@ function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [it
             },
             fetch: async (url, request) => {
                 calls.push({ url, method: request.method, ...JSON.parse(request.body) });
-                return { status, ok, json: async () => ({ success: true, retained, reopenedAs }) };
+                return { status, ok, json: async () => ({ success: true, retained, retainedIds, reopenedAs }) };
             },
         });
         return exports;
@@ -67,15 +67,19 @@ function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [it
         register() { return load('../lib/hooks/use-patient-registers.ts').useServiceRegister('p'); },
         action(row, props = {}) { cursor = 0; return manager.ReportAction({ item: row, ...props }); },
         confirmation(row, notice) { return manager.ReportConfirmation({ item: row, notice, onNotice: value => notices.push(value) }); },
-        prescription() {
-            cursor = 0;
-            return manager.default({ patientId: 'p', register: { items, data: [{ ...item, id: 'rx' }] } });
+        sheet(rows = items, register = {}) {
+            cursor = 60;
+            return manager.useReportFeedback(new Map(rows.map(row => [row.id, row])), register);
         },
-        group(prescribedAt = new Date(2026, 9, 15)) {
+        prescription(props = {}) {
+            cursor = 0;
+            return manager.default({ patientId: 'p', register: { items, data: [{ ...item, status: parent, id: 'rx' }] }, ...props });
+        },
+        group(prescribedAt = new Date(2026, 9, 15), skip = 0, props = {}) {
             const rows = [item, { ...item, id: 'second', ordinal: 2 }];
-            const loops = rows.map(row => ({ sourceRef: { id: row.id }, status: { elapsedDays: 20 }, label: row.serviceName }));
+            const loops = rows.slice(skip).map(row => ({ sourceRef: { id: row.id }, status: { elapsedDays: 20 }, label: row.serviceName }));
             return load('../components/attention-group.tsx').AttentionGroup({
-                onInsertResult: loop => inserted.push(loop.sourceRef.id), group: { prescribedAt, loops }, items: new Map(rows.map(row => [row.id, row])),
+                ...props, onInsertResult: loop => inserted.push(loop.sourceRef.id), group: { prescriptionId: 'rx', prescribedAt, loops }, items: new Map(rows.map(row => [row.id, row])),
             });
         },
     };
@@ -106,7 +110,10 @@ test('a conflict survives rereading the item until the next gesture', async () =
     button(view.action(item)).props.onClick({ detail: 1 });
     await flush();
     assert.match(alert(view.action(item)), /cambiata/u);
-    assert.match(alert(view.action(next)), /cambiata/u);
+    assert.match(alert(view.action({ ...item, version: 2 })), /cambiata/u);
+    assert.equal(alert(view.action(next)), undefined);
+    assert.equal(alert(view.action({ ...item, version: 3 })), undefined);
+    assert.equal(alert(view.action({ ...next, status: 'cancelled' })), undefined);
     assert.equal(alert(view.action({ ...next, id: 'other' })), undefined);
     button(view.action(next)).props.onClick({ detail: 1 });
     assert.equal(alert(view.action(next)), undefined);
@@ -118,8 +125,8 @@ for (const ok of [true, false]) test('whole cancellation explains retained items
     const view = fixture({ ok, items: [{ ...item, status: 'performed' }] });
     nodes(view.prescription()).find(node => node.props.children === 'Annulla prestazione').props.onClick({ detail: 1 });
     await flush();
-    if (ok) assert.match(statusText(view.prescription()), /1 voce/i);
-    else assert.match(alert(view.prescription()), /non confermat/i);
+    if (ok) assert.match(statusText(view.prescription()), /Esame.*eseguit/i);
+    else assert.match(alert(view.prescription()), /cambiata altrove/i);
     assert.ok(view.changes.includes('service_prescriptions'));
     assert.ok(view.changes.includes('service_prescription_items'));
 });
@@ -158,14 +165,17 @@ test('a server error leaves the action retryable', async () => {
     assert.deepEqual(view.changes, ['service_prescriptions', 'service_prescription_items']);
 });
 
-test('saving follows the visible label and receipt moves focus to undo', async () => {
+test('saving follows the visible label and undo never gets autofocus', async () => {
     const view = fixture();
     button(view.action(item)).props.onClick({ detail: 1 });
     const saving = button(view.action(item));
     assert.equal(saving.props.children, 'Salvataggio…');
     assert.ok(saving.props['aria-label'].startsWith(saving.props.children));
     await flush();
-    assert.equal(button(view.action(next)).props.autoFocus, true);
+    assert.ok(!button(view.action(next)).props.autoFocus);
+    const focus = nodes(view.action(next)).find(node => node.props.tabIndex === -1);
+    assert.equal(focus.type, 'span');
+    assert.ok(!button(view.action({ ...next, version: 3 })).props.autoFocus);
 });
 
 test('a second row opens its own result and both actions distinguish prescriptions by date', () => {
@@ -218,7 +228,14 @@ for (const [reopenedAs, label] of [['prescribed', 'Prescritta'], ['booked', 'Pre
         const confirmation = view.confirmation(row, { id: row.id, prescribedAt: new Date(2026, 8, 12) });
         const undo = nodes(confirmation).find(node => node.type?.name === 'ReportAction');
         const command = button(undo.type(undo.props));
-        assert.equal(command.props.autoFocus, true);
+        assert.ok(!command.props.autoFocus);
+        const text = nodes(confirmation).find(node => node.props.tabIndex === -1);
+        assert.equal(text.type, 'span');
+        const later = view.confirmation({ ...row, version: 7 }, { id: row.id });
+        assert.equal(nodes(later).find(node => node.props.tabIndex === -1).props.ref, text.props.ref);
+        let focused = 0;
+        text.props.ref({ focus: () => focused++ });
+        assert.equal(focused, 1);
         assert.match(command.props['aria-label'], /12\/09\/2026/u);
         command.props.onClick({ detail: 1 });
         await flush();
@@ -229,7 +246,7 @@ for (const [reopenedAs, label] of [['prescribed', 'Prescritta'], ['booked', 'Pre
 test('a conflict remains on the sheet if the row leaves the waiting list', async () => {
     const view = fixture({ ok: false });
     const issues = new Map();
-    const props = { onIssue: (id, message) => issues.set(id, message) };
+    const props = { onIssue: (id, issue) => issues.set(id, issue.error), clearIssue: id => issues.set(id, '') };
     button(view.action(item, props)).props.onClick({ detail: 1 });
     await flush();
     assert.match(issues.get(item.id), /cambiata/u);
@@ -245,5 +262,119 @@ test('undo without an old date does not invent one', async () => {
     const view = fixture();
     button(view.action(next)).props.onClick({ detail: 1 });
     await flush();
-    assert.equal(statusText(view.action({ ...item, version: 3 })), 'Riaperta come Prescritta.');
+    assert.equal(statusText(view.action({ ...item, version: 3 })).props.children, 'Riaperta come Prescritta.');
+});
+
+const reportButton = tree => nodes(tree).find(node => node.type?.name === 'ReportAction');
+const renderReport = tree => {
+    const command = reportButton(tree);
+    return button(command.type(command.props));
+};
+
+test('la posizione nella ricetta rimane la stessa dopo il primo referto', async () => {
+    const view = fixture();
+    const group = view.group(undefined, 1, { onNotice: value => view.notices.push(value) });
+    assert.match(nodes(group).find(node => node.type === 'button').props['aria-label'], /voce 2/);
+    const command = renderReport(group);
+    assert.match(command.props['aria-label'], /voce 2/);
+    command.props.onClick({ detail: 0 });
+    await flush();
+    const notice = view.notices.at(-1);
+    assert.match(renderReport(view.confirmation({ ...next, id: 'second' }, notice)).props['aria-label'], /voce 2/);
+});
+
+test('il conflitto in Da rivedere sparisce al gesto dalla ricetta e allo stato richiesto', async () => {
+    const view = fixture({ ok: false });
+    renderReport(view.group(undefined, 0, view.sheet().feedback)).props.onClick({ detail: 1 });
+    await flush();
+    const sheet = view.sheet([{ ...item, version: 3 }]);
+    assert.ok(alert(sheet.content));
+    assert.match(JSON.stringify(alert(sheet.content)), /cambiata/);
+    const list = view.prescription({ clearIssue: sheet.feedback.clearIssue });
+    renderReport(list).props.onClick({ detail: 1 });
+    assert.equal(alert(view.sheet().content), undefined);
+    await flush();
+});
+
+test('la conferma vecchia sparisce subito al gesto successivo dalla ricetta', async () => {
+    const view = fixture();
+    view.sheet().feedback.onNotice({ id: item.id, message: 'Riaperta come Prenotata.' });
+    const sheet = view.sheet();
+    assert.match(JSON.stringify(sheet.content), /Riaperta/);
+    renderReport(view.prescription({ clearIssue: sheet.feedback.clearIssue })).props.onClick({ detail: 1 });
+    assert.doesNotMatch(JSON.stringify(view.sheet().content), /Riaperta/);
+    await flush();
+});
+
+test('Da rivedere mostra Riprova anche senza righe dopo una lettura fallita', () => {
+    const view = fixture();
+    const sheet = view.sheet([], view.register());
+    assert.ok(sheet.active);
+    const retry = nodes(sheet.content).find(node => node.props.children === 'Riprova');
+    assert.ok(retry);
+    retry.props.onClick();
+    assert.equal(view.refreshed.length, 2);
+});
+
+test('la scheda collega avvisi e cancellazione al registro', () => {
+    const page = readFileSync(new URL('../app/patients/[id]/modules/page.tsx', import.meta.url), 'utf8');
+    assert.match(page, /\{reports\.content\}/);
+    assert.match(page, /<ServicePrescriptionManager[^>]*clearIssue=\{reports\.feedback\.clearIssue\}/);
+    assert.match(page, /<AttentionGroup[^>]*\{\.\.\.reports\.feedback\}/);
+});
+
+test('annullo parziale indica la voce mantenuta dal server e il motivo', async () => {
+    const view = fixture({ items: [item, { ...item, id: 'other', serviceName: 'Esame B' }], retainedIds: ['other'] });
+    nodes(view.prescription()).find(node => node.props.children === 'Annulla prestazione').props.onClick({ detail: 1 });
+    await flush();
+    assert.match(statusText(view.prescription()), /Esame B.*risultato.*resta/);
+});
+
+for (const retained of [-1, 0.5, 2, '1']) test('rifiuta conteggio incongruente ' + retained, async () => {
+    const view = fixture({ retained });
+    nodes(view.prescription()).find(node => node.props.children === 'Annulla prestazione').props.onClick({ detail: 1 });
+    await flush();
+    assert.match(alert(view.prescription()), /non confermata/);
+    assert.equal(statusText(view.prescription()), '');
+});
+
+test('ignora il doppio clic su Segna eseguita nel menu della ricetta prescritta', async () => {
+    const view = fixture({ parent: 'prescribed' });
+    const command = nodes(view.prescription()).find(node => node.props.children === 'Segna eseguita');
+    for (const detail of [1, 2]) command.props.onClick({ detail });
+    await flush();
+    assert.deepEqual(view.calls.map(call => call.status), ['performed']);
+});
+
+for (const status of ['report_received', 'cancelled']) test('un conflitto ormai risolto non ricompare, stato ' + status, async () => {
+    const view = fixture({ ok: false });
+    renderReport(view.group(undefined, 0, view.sheet().feedback)).props.onClick({ detail: 1 });
+    await flush();
+    assert.match(JSON.stringify(alert(view.sheet().content)), /cambiata/);
+    assert.equal(alert(view.sheet([{ ...next, status }]).content), undefined);
+    assert.equal(alert(view.sheet([{ ...item, version: 3 }]).content), undefined);
+});
+
+test('una riapertura non confermata resta visibile fino alla riapertura riletta', async () => {
+    const view = fixture({ ok: false });
+    button(view.action(next)).props.onClick({ detail: 1 });
+    await flush();
+    assert.match(alert(view.action({ ...next, version: 3 })), /cambiata/);
+    assert.equal(alert(view.action({ ...item, version: 4 })), undefined);
+});
+
+test('una conferma della lista decade al nuovo gesto sulla stessa voce da Da rivedere', async () => {
+    const view = fixture();
+    button(view.action(next)).props.onClick({ detail: 1 });
+    await flush();
+    assert.match(statusText(view.action({ ...item, version: 3 })).props.children, /Riaperta/);
+    assert.ok(!statusText(view.action({ ...next, version: 4 })));
+});
+
+for (const retainedIds of [['other'], ['first', 'first'], null]) test('conteggio valido ma voci non riconosciute ' + JSON.stringify(retainedIds), async () => {
+    const view = fixture({ retained: 1, retainedIds });
+    nodes(view.prescription()).find(node => node.props.children === 'Annulla prestazione').props.onClick({ detail: 1 });
+    await flush();
+    assert.match(alert(view.prescription()), /non confermata/);
+    assert.equal(statusText(view.prescription()), '');
 });
