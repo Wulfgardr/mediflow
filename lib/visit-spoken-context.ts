@@ -161,13 +161,12 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const shown = () => excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         several ||= Boolean(severalValues(kind, sentence + (relativeDrug.test(next) ? '' : ' ' + next), input));
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
-        barred ||= kind === 'exemption' && overdue.test(next);
         if (kind === 'exemption') {
             const current = (text: string) => text.replace(/non ancora scadut[oa]/giu, ''), tail = sentence.slice(end) + ' ' + next;
             const own = current(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence);
             const over = [lapsed.test(own), closingRemark.test(tail), !severalValues(kind, sentence, input) && overdue.test(current(sentence))].some(Boolean);
+            barred = [barred, over, overdue.test(next)].some(Boolean);
             if ([over, lapsing.test(own), /^[\s,;:.]*scade(?!\p{L})/iu.test(tail)].some(Boolean)) {
-                barred ||= over;
                 doubts.set('scadenza', `Verifica la scadenza: «${shown()}»`); continue;
             }
         }
