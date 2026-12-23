@@ -154,6 +154,8 @@ public struct AppleFoundationMobileRootView: View {
         .environment(\.dynamicTypeSize, dynamicTypeSizeOverride ?? inheritedDynamicTypeSize)
         .respectsAppleMotionPreference()
         .privacyShield(
+            sessionEnded: workspaceModel.sessionEnded.eraseToAnyPublisher(),
+            hasDiaryDraft: workspaceModel.hasNewEntryDraft,
             appearance: appearance,
             gate: $foregroundGate,
             verify: { await workspaceModel.checkNetworkRevisionOnForeground() },

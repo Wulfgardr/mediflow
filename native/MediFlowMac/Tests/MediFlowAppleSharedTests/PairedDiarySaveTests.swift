@@ -85,6 +85,25 @@ final class PairedDiarySaveTests: XCTestCase {
         return (transport, url)
     }
 
+    @MainActor func testSessionExpiryDuringUnlockDoesNotPromiseLostText() async throws {
+        let unlocker = DiaryMobileUnlock()
+        let (model, transport) = try harness(mobile: true, unlocker: unlocker)
+        await model.mobileVisit?.prepare()
+        model.newEntryTitle = "Testo sintetico"
+        XCTAssertTrue(PrivacyShield.failureMessage(gate: .unlockFailed, hasDiaryDraft: model.hasNewEntryDraft)
+            .contains("La bozza è ancora nel diario."))
+        unlocker.duringUnlock = { [weak model] in
+            transport.readStatus = 401
+            _ = await model?.checkNetworkRevisionOnForeground()
+        }
+        let decision = await model.prepareOfflineExit()
+        XCTAssertEqual(decision, .unlockFailed)
+        XCTAssertFalse(model.hasNewEntryDraft)
+        XCTAssertNil(model.selectedPatient)
+        XCTAssertEqual(PrivacyShield.failureMessage(gate: .unlockFailed, hasDiaryDraft: model.hasNewEntryDraft),
+                       "Archivio delle visite non aperto.")
+    }
+
     @MainActor func testUnreadableDraftCanBeRetriedOrDiscardedWithoutDeletingVisits() async throws {
         let (transport, url) = try await storedDraft()
         let (model, _) = try harness(mobile: true, using: transport)

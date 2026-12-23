@@ -411,7 +411,13 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var didPerformAutomaticActions = false
     private var diaryArchiveGeneration: String?
     private var sessionCookie: String? {
-        didSet { if oldValue != sessionCookie { diaryArchiveGeneration = nil; invalidateMobileVisitAuthority(); discardCachedPatientPresentation() } }
+        didSet {
+            guard oldValue != sessionCookie else { return }
+            if oldValue != nil { sessionEnded.send() }
+            diaryArchiveGeneration = nil
+            invalidateMobileVisitAuthority()
+            discardCachedPatientPresentation()
+        }
     }
     @Published private(set) var cacheMetadata: HomeBasePatientCacheMetadata?
     @Published private(set) var cachedPatientProfile: HomeBasePatientDetail?
@@ -422,6 +428,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var cacheReadsInvalidated = false
     var cacheIsStale: Bool { cacheMetadata?.isStale == true || cachedProfileMetadata?.isStale == true }
     private var loginGeneration: UInt = 0
+    let sessionEnded = PassthroughSubject<Void, Never>()
     private let clinicalSessionInvalidations = PassthroughSubject<Void, Never>()
     private var mobileVisitBackgroundObserver: AnyCancellable?
     private let mobileVisitStore: MobileVisitStore?

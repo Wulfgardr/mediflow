@@ -25,6 +25,58 @@ final class MobileVisitProductUITests: XCTestCase {
         }
     }
 
+    private func onlineApp() -> XCUIApplication {
+        setTestPosture()
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1",
+                                 "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+                                 "MEDIFLOW_APPLE_UITEST_DIARY": "1",
+                                 "MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT": "edited"]
+        return app
+    }
+
+    func testLockDismissesTherapySharing() { checkShareExit("lock") }
+    func testExpiryDismissesTherapySharing() { checkShareExit("expired") }
+    func testOfflineExitDismissesTherapySharing() { checkShareExit("visits") }
+
+    private func checkShareExit(_ exit: String) {
+        let app = onlineApp()
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_SILENT_MAC"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_REVOKE"] = exit == "expired" ? "1" : "0"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_SHARE"] = "1"
+        app.launch()
+        let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
+        waitForUIReady(row, in: app)
+        row.tap()
+        let therapies = app.buttons["patient-section-therapies"].firstMatch
+        XCTAssertTrue(therapies.waitForExistence(timeout: 8))
+        let navigation = app.descendants(matching: .any)["patient-section-navigation"].firstMatch
+        for _ in 0..<5 where !therapies.isHittable { navigation.swipeLeft(velocity: .slow) }
+        therapies.tap()
+        let overflow = app.buttons["therapy-actions-overflow"].firstMatch
+        if overflow.exists {
+            scrollTo(overflow, in: app)
+            overflow.tap()
+        }
+        let export = app.buttons["export-therapy-plan-button"].firstMatch
+        scrollTo(export, in: app)
+        waitForUIReady(export, in: app)
+        export.tap()
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Copy", "Copia"])).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        sendToBackground(app)
+        app.activate()
+        if exit != "expired" {
+            let action = app.buttons[exit == "lock" ? "privacy-shield-lock" : "privacy-shield-visits"]
+            waitForUIReady(action, in: app)
+            action.tap()
+        }
+        let target = app.buttons[exit == "visits" ? "mobile-visit-unlock" : "Accedi"].firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        XCTAssertFalse(copy.exists)
+        XCTAssertTrue(target.isHittable)
+    }
+
     func testFailedResumeRequiresConfirmationToDiscard() { focusedDiary(exit: "discard") }
     func testFocusedDiaryOffline() { focusedDiary(exit: "visits") }
     func testFocusedDiaryOfflineAfterBackgroundWait() { focusedDiary(exit: "visits", waitForSuspension: true) }
