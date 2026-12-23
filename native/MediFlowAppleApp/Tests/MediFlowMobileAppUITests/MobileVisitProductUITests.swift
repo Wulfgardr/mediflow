@@ -144,7 +144,8 @@ final class MobileVisitProductUITests: XCTestCase {
         }
         let target = app.buttons[exit == "visits" ? "mobile-visit-unlock" : "Accedi"].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        XCTAssertFalse(copy.exists)
+        if copy.exists { XCTAssertFalse(copy.isHittable) }
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 2))
         XCTAssertTrue(target.isHittable)
     }
 
