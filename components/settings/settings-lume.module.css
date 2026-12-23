@@ -65,7 +65,7 @@
 .settingInput {
     width: 100%;
     min-height: var(--lume-control-height);
-    border: 1px solid var(--lume-ink-muted);
+    border: 1px solid var(--lume-field-rule);
     border-radius: 10px;
     background: var(--lume-surface-field);
     color: var(--lume-ink);
@@ -445,7 +445,7 @@
 
 .subroute :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden']), select, textarea):not([role]) {
     max-width: 100%;
-    border-color: var(--lume-ink-muted);
+    border-color: var(--lume-field-rule);
     border-radius: 10px;
 }
 

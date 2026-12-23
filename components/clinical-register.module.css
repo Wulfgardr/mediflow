@@ -35,7 +35,7 @@
 .form { min-width: 0; padding: 20px 0; border-block: 1px solid var(--lume-rule-strong); border-inline: 0; border-radius: 0; background: transparent; box-shadow: none; margin-block: 16px 28px; }
 .register pre { font-family: var(--lume-font-sans); line-height: 1.5; }
 .review input:global(.lume-code), .form input:global(.lume-code) { font: var(--type-code); }
-.form :is(input:not([type='checkbox']):not([type='radio']),select,textarea) { min-width: 0; width: 100%; min-height: 40px; height: auto; padding: 8px 10px; border: 1px solid var(--lume-ink-muted); border-radius: 10px; background: var(--lume-surface-field); color: var(--lume-ink); font: 0.875rem/1.5 var(--lume-font-sans); box-shadow: none; }
+.form :is(input:not([type='checkbox']):not([type='radio']),select,textarea) { min-width: 0; width: 100%; min-height: 40px; height: auto; padding: 8px 10px; border: 1px solid var(--lume-field-rule); border-radius: 10px; background: var(--lume-surface-field); color: var(--lume-ink); font: 0.875rem/1.5 var(--lume-font-sans); box-shadow: none; }
 .form textarea { min-height: 80px; }
 .form label { min-width: 0; font-size: 0.8125rem; }
 .form fieldset { min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
@@ -274,7 +274,7 @@ form.patientForm {
 .register[data-clinical-register='observations'] .form :is(input:not([type='checkbox']):not([type='radio']),select,textarea):focus-visible { outline: 2px solid var(--lume-ink-fresh); outline-offset: 2px; }
 
 :global([data-record-tray]) .review :is(input:not([type='checkbox'], [type='radio']), select, textarea):not([aria-invalid='true']) {
-    border-color: var(--lume-ink-muted);
+    border-color: var(--lume-field-rule);
 }
 
 :global([data-record-tray]) .register[data-clinical-register] .table th {

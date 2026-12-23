@@ -29,7 +29,7 @@
     min-height: 48px;
     padding: 12px;
     resize: none;
-    border: 1px solid var(--lume-ink-muted);
+    border: 1px solid var(--lume-field-rule);
     border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     color: var(--lume-ink);
@@ -174,7 +174,7 @@
     width: 100%;
     min-height: 36px;
     padding: 6px 8px;
-    border: 1px solid var(--lume-ink-muted);
+    border: 1px solid var(--lume-field-rule);
     border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     color: var(--lume-ink);
