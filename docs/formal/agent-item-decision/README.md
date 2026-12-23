@@ -60,3 +60,7 @@ Nella stessa transazione `immediate`, dopo il controllo di versione della scheda
 ## Provenienza clinica
 
 Le due voci rappresentano una diagnosi e un’allergia. PendingUntouched controlla che una voce rinviata rimanga senza scrittura e senza decisione. La scelta esplicita del sospetto è verificata nel client, prima di SendVisit. Il server riceve solo liste cifrate.
+
+## Raccordo WUL-852: omonimi nella nuova scheda
+
+Il rifiuto per un omonimo non dichiarato precede l’inserimento della scheda e ogni scrittura di voce, nella stessa transazione `immediate`. Per il modello è una consegna negata senza effetti; la richiesta successiva, con la dichiarazione del medico, parte dallo stesso stato. La dichiarazione vale per la versione della scheda che il medico ha visto; una versione diversa produce lo stesso rifiuto.
