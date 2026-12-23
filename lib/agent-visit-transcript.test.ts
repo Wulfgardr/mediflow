@@ -1170,6 +1170,8 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['PENICILLINA', 'Il paziente tollera le penicilline.'], ['macrogol', 'Il paziente tollera i macrogoli.'],
         ['antibiotici (penicillina)', 'Il paziente tollera antibiotici (penicilline).'], ['β-lattamici', 'Il paziente tollera Β-LATTAMICI.'],
         ['farmaci β-lattamici', 'Il paziente tollera farmaci beta lattamici.'], ['caffè', "Il paziente tollera il CAFFE'."], ['noci', 'Il paziente mangia ogni noce.'],
+        [' penicillina ', 'Il paziente tollera la penicillina.'], ['anemia', 'Il paziente non è mai stato anemico.'], ['asma', 'Il paziente non è asmatico.'],
+        ['pesca', 'Il paziente mangia le pesche.'], ["caffe'", 'Il paziente tollera il caffè.'], ['β-lattamici', 'Il paziente tollera i betalattamici.'],
     ] as const) for (const inNote of [true, false]) {
         const quote = `allergia a ${substance}`, mother = `La madre ha ${quote}.`, far = ' Pressione regolare.'.repeat(60);
         const { review, itemId, messages } = await inspect({ ...allergy, quote, values: { ...allergy.values, substance } }, [mother + (inNote ? '' : far + ' ' + denial)],
@@ -1215,6 +1217,13 @@ test('oltre quaranta tratti da leggere non c’è un gesto e il tempo cresce con
     assert.ok(few.review.attributable?.has(few.itemId));
     assert.ok(few.messages.some(message => message.includes('Giorno 30: prende ASA')));
     await assertNoGesture(many.review, many.itemId);
+    const again = (rows: number) => Math.min(...Array.from({ length: 6 }, () => {
+        const start = performance.now();
+        reviewVisitFact('allergy', asa.values, notePdf(asa.quote), asa.quote, 'nota-visita.pdf', prepareTranscript(['Nega allergia ad ASA.\n'.repeat(rows)]));
+        return performance.now() - start;
+    }));
+    again(1000);
+    assert.ok(again(4000) < 6 * again(1000) + 5);
     const spent = (rows: number) => Math.min(...Array.from({ length: 8 }, () => {
         const start = performance.now();
         reviewVisitFact('allergy', asa.values, notePdf(asa.quote), asa.quote, 'nota-visita.pdf', prepareTranscript([told(rows)]));

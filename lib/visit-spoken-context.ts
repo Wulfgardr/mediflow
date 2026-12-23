@@ -56,7 +56,7 @@ const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
 const literally = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
 const capitals: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ' }, unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
-const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(unaccented(dictated(name.toLowerCase()))).replace(/alfa|beta|gamma/gu, letter => `(?:${letter}|${capitals[letter]})`).replace(/(\p{L}{6,}?)[aeio]?(?!\p{L})/gu, String.raw`$1\p{L}*`).replace(/(?<=(?<![\p{L}\\])\p{L}{3,5})[aeio](?!\p{L})/gu, '[aeio]').replace(/[\s-]+/gu, String.raw`[\s-]+`)}(?![\p{L}\p{N}])`, 'giu');
+const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(unaccented(dictated(name.trim().toLowerCase()))).replace(/(?<=\p{L})'(?!\p{L})/gu, '').replace(/alfa|beta|gamma/gu, letter => `(?:${letter}|${capitals[letter]})`).replace(/(\p{L}{3,}?)[aeio]?(?!\p{L})/gu, String.raw`$1\p{L}*`).replace(/[\s-]+/gu, String.raw`[\s-]*`)}(?![\p{L}\p{N}])`, 'giu');
 function reportsDose(source: string, value: string) {
     const written = literally(dose(value));
     return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${written}(?!\p{L}|\p{N})`, 'u').test(dose(source));
@@ -111,7 +111,8 @@ function excerpt(text: string, hit: string, family: boolean) {
 
 export function prepareTranscript(transcripts: string[], list = '', known = saying(transcripts)) {
     const searched = dictated(list), text = printed(transcripts.join('\n\n')).replace(/\n+/gu, '\n').trimEnd(), rows = printed(list).split('\n'), original = text + '\n\n' + rows.join('\n'), source = [spokenLines(dictated(transcripts.join('\n\n'))), searched].filter(Boolean).join('\n\n'), listed = source.length - searched.length;
-    const cache = new Map<string, { passages: string[][]; missing: string; rest: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length], contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
+    const cache = new Map<string, { passages: string[][]; missing: string; rest: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length], nth = new Uint32Array(source.length + 1), contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
+    ends.forEach((from, at) => nth.fill(at, from, ends[at + 1]));
     const legible = (read: string) => read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, unreadable).replace(/(?<=[.!?…])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
     let places: { opens: Uint32Array; closes: Uint32Array; fits: boolean } | undefined;
     const align = () => {
@@ -132,7 +133,7 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
         const left = from - text.slice(Math.max(0, from - 60), from).match(/\S*$/u)![0].length, right = to + text.slice(to, to + 60).match(/^\S*/u)![0].length;
         return [unreadable, `…${added}`.repeat(Number(left > 0)) + legible(text.slice(left, right)) + `${added}…`.repeat(Number(right < text.length))][Number(fits)]!;
     };
-    const sentences = (start: number, end: number) => [ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!, ends[Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1)]!];
+    const sentences = (start: number, end: number) => [ends[Math.max(0, nth[start]! - 1)]!, ends[Math.min(nth[end - 1]! + 3, ends.length - 1)]!];
     const heading = (from: number, to: number, { opens, closes, fits } = aligned()) => [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
     const mentions = (name: string, groups = [[0, 0, 0, -1]]) => {
         for (const { index, 0: { length } } of unaccented(source.slice(0, listed)).matchAll(naming(name))) {
@@ -147,7 +148,7 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
         const key = JSON.stringify([quote, voice]);
         if (!cache.has(key)) {
             const passages = new Map<string, string[]>(), remove = minorDenials(voice), hits = literalQuote(source, quote), rest = legible(rows.filter((row, at) => [hits.some(beside(at)), !known(row)].some(Boolean)).join('\n'));
-            let reach = 0, title = '', named = [0, 0], missing = legible(text);
+            let reach = 0, ahead = 0, title = '', named = [0, 0], missing = legible(text);
             for (const { index, 0: hit } of hits) {
                 let start = index;
                 const end = index + hit.length;
@@ -158,10 +159,11 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
                 if (headingStart.test(source.slice(start, end))) title = '';
                 reach = end;
                 while (reach < source.length && !boundary(reach - 1)) reach++;
+                while (Number(hits[ahead]?.index) < reach) ahead++;
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
                 const [read, unfound] = end > listed ? [rest, missing]
-                    : [around(index, Math.max(...hits.filter(other => other.index < reach).map(other => other.index + other[0].length)), sentences(start, end)), ''];
+                    : [around(index, hits[ahead - 1]!.index + hits[ahead - 1]![0].length, sentences(start, end)), ''];
                 missing = unfound;
                 const part = [title, shown, [following(source, reach), ''][Number([list, shown.endsWith('\n')].every(Boolean))]!, read, title && heading(named[0]!, named[1]!)];
                 passages.set(part.join('\r'), part);
