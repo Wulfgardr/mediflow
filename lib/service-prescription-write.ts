@@ -56,7 +56,7 @@ export const NETWORK_SERVICE_PRESCRIPTION_READ_CAPABILITY = 'network.replica.rea
 export const NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY = 'network.replica.write-service-prescriptions';
 
 type MutationResponse =
-    | { status: 200; value: { success: true } }
+    | { status: 200; value: { success: true; retained?: number; reopenedAs?: string } }
     | { status: 201; value: { id: string; version: number } }
     | { status: 400 | 401 | 403 | 404 | 409 | 422; value: Record<string, unknown> };
 
@@ -562,13 +562,18 @@ async function updateServicePrescription(
         if (body.items && nextStatus === undefined) return badRequest('Items cascade requires a status');
         const cascade = body.items === undefined ? null : matchPrescriptionItems(tx, existing.id, body.items);
         if (cascade && !cascade.ok) return cascade.response;
+        let retained: number | undefined;
         const closing = nextStatus !== existing.status && (nextStatus === 'report_received' || nextStatus === 'cancelled');
         if (nextStatus !== undefined && nextStatus !== existing.status) {
             const children = cascade?.children ?? tx.select().from(servicePrescriptionItems)
                 .where(eq(servicePrescriptionItems.prescriptionId, existing.id)).all();
+            const linked = new Set(nextStatus === 'cancelled' ? tx.selectDistinct({ id: observations.servicePrescriptionItemId })
+                .from(observations).where(and(eq(observations.patientId, existing.patientId), isNull(observations.deletedAt),
+                    inArray(observations.servicePrescriptionItemId, children.map(child => child.id)))).all().map(row => row.id) : []);
             const moves = children.filter(child => closing
-                ? child.status !== nextStatus && isServicePrescriptionTransitionAllowed(child.status, nextStatus)
+                ? !linked.has(child.id) && child.status !== nextStatus && isServicePrescriptionTransitionAllowed(child.status, nextStatus)
                 : child.status === existing.status);
+            if (nextStatus === 'cancelled' && surface === 'host') retained = children.filter(child => child.status !== 'cancelled').length - moves.length;
             applyServicePrescriptionItemCascade(tx, context, surface, moves, normalized.values, cascade ? undefined : IMPLICIT_CASCADE_REASON);
         }
         if (closing) {
@@ -584,7 +589,7 @@ async function updateServicePrescription(
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription.updated', 'service_prescription', context.id, {
             changedFields: listChangedFields(normalized.values, ['updatedAt']), resourceVersion: expectedVersion + 1,
         }));
-        return { status: 200, value: { success: true } };
+        return { status: 200, value: { success: true, ...(retained !== undefined && { retained }) } };
     }, { behavior: 'immediate' });
 }
 
@@ -882,7 +887,7 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', context.id, {
             changedFields: listChangedFields(values, ['updatedAt']), resourceVersion: expectedVersion + 1, flags: receiptFlags(existing.status, nextStatus),
         }));
-        return { status: 200, value: { success: true } };
+        return { status: 200, value: { success: true, ...(command?.reportAction === 'reopen' && { reopenedAs: nextStatus }) } };
     }, { behavior: 'immediate' });
 }
 
