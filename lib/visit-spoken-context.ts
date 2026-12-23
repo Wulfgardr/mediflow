@@ -55,10 +55,8 @@ const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').re
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
 const literally = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
-const capitals: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ' };
-const unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
-const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(unaccented(dictated(name.toLowerCase()))).replace(/alfa|beta|gamma/gu, letter => `(?:${letter}|${capitals[letter]})`).replace(/(\p{L}{6,}?)[aeio]?(?!\p{L})/gu, String.raw`$1\p{L}*`)
-    .replace(/(?<=(?<![\p{L}\\])\p{L}{3,5})[aeio](?!\p{L})/gu, '[aeio]').replace(/[\s-]+/gu, String.raw`[\s-]+`)}(?![\p{L}\p{N}])`, 'giu');
+const capitals: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ' }, unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
+const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(unaccented(dictated(name.toLowerCase()))).replace(/alfa|beta|gamma/gu, letter => `(?:${letter}|${capitals[letter]})`).replace(/(\p{L}{6,}?)[aeio]?(?!\p{L})/gu, String.raw`$1\p{L}*`).replace(/(?<=(?<![\p{L}\\])\p{L}{3,5})[aeio](?!\p{L})/gu, '[aeio]').replace(/[\s-]+/gu, String.raw`[\s-]+`)}(?![\p{L}\p{N}])`, 'giu');
 function reportsDose(source: string, value: string) {
     const written = literally(dose(value));
     return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${written}(?!\p{L}|\p{N})`, 'u').test(dose(source));
@@ -136,8 +134,7 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
     };
     const sentences = (start: number, end: number) => [ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!, ends[Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1)]!];
     const heading = (from: number, to: number, { opens, closes, fits } = aligned()) => [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
-    const mentions = (name: string) => {
-        const groups = [[0, 0, 0, -1]];
+    const mentions = (name: string, groups = [[0, 0, 0, -1]]) => {
         for (const { index, 0: { length } } of unaccented(source.slice(0, listed)).matchAll(naming(name))) {
             const end = index + length, [before = 0, after = 0] = sentences(index, end), group = groups.at(-1)!;
             if ([before < group[3]!, after - group[2]! <= 600].every(Boolean)) group.splice(1, 3, end, group[2]!, after); else if (groups.push([index, end, before, after]) > readable + 1) return [unreadable];
@@ -208,8 +205,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const shown = () => confirmable && whole.length <= 800 ? whole : excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
         if (kind === 'exemption') {
-            const current = (text: string) => text.replace(/non ancora scadut[oa]/giu, ''), tail = sentence.slice(end) + ' ' + next;
-            const own = current(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence);
+            const current = (text: string) => text.replace(/non ancora scadut[oa]/giu, ''), tail = sentence.slice(end) + ' ' + next, own = current(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence);
             if ([lapsed.test(own), closingRemark.test(tail), overdue.test(current(sentence)), lapsing.test(own), /^[\s,;:.]*scade(?!\p{L})/iu.test(tail)].some(Boolean)) {
                 doubts.set('scadenza', `Verifica la scadenza: «${shown()}»`); continue;
             }
@@ -231,14 +227,10 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     }
     if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
     [name].filter(() => [confirmable, doubts.size, name].every(Boolean)).forEach(name => {
-        [written!.rest, ...noted.mentions(name)].forEach(read => heard.set(read, 'Nella nota'));
-        reader.mentions(name).forEach(read => heard.set(read, 'Nel dettato'));
+        for (const [origin, reads] of [['Nella nota', [written!.rest, ...noted.mentions(name)]], ['Nel dettato', reader.mentions(name)]] as const) reads.forEach(read => heard.set(read, origin));
     });
     if (heard.size > readable) heard = new Map([[unreadable, '']]);
-    const unread = () => {
-        const read = ['', ...[...doubts.values()].flatMap(message => [...message.matchAll(/«([^]*)»/gu)].map(([, text = '']) => text))];
-        return [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(cuts, ''))));
-    };
+    const unread = (read = ['', ...[...doubts.values()].flatMap(message => [...message.matchAll(/«([^]*)»/gu)].map(([, text = '']) => text))]) => [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(cuts, ''))));
     if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])].map(message => message.replaceAll(added, ' '));
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
