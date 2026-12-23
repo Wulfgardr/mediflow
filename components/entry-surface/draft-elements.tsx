@@ -40,14 +40,14 @@ export function useSurfaceChips(text: string, state: DraftItemsState, existing: 
 }
 
 function VaccinationOutcome({ vaccine, followUpDate }: Pick<DraftVaccination, 'vaccine' | 'followUpDate'>) {
-    return <><b>{followUpDate ? 'Richiamo' : 'Vaccinazione'}</b> · {vaccine}
-        <small>{followUpDate ? `→ Oggi · dal ${formatItalianCalendarDate(followUpDate)}` : 'Nessun richiamo'}</small></>;
+    const [kind, outcome] = followUpDate ? ['Richiamo', `→ Oggi · dal ${formatItalianCalendarDate(followUpDate)}`] : ['Vaccinazione', 'Nessun richiamo'];
+    return <><b>{kind}</b> · {vaccine}<small>{outcome}</small></>;
 }
 
-export function DraftElements({ recognition, state, vaccinations = [], dispatch, onAddVaccination, patientId, initialFinder }: {
+export function DraftElements({ recognition, state, vaccinations, dispatch, onAddVaccination, patientId, initialFinder }: {
     recognition: ReturnType<typeof useSurfaceChips>;
     state: DraftItemsState;
-    vaccinations?: readonly DraftVaccination[];
+    vaccinations: readonly DraftVaccination[];
     dispatch: Dispatch<DraftItemsAction>;
     onAddVaccination?: (line: string) => void;
     patientId: string;
@@ -132,10 +132,10 @@ export function DraftElements({ recognition, state, vaccinations = [], dispatch,
     </div>;
 }
 
-export function ReviewElements({ items, vaccinations = [], dispatch, assessment }: {
+export function ReviewElements({ items, vaccinations, dispatch, assessment }: {
     assessment: boolean;
     items: SurfaceItem[];
-    vaccinations?: readonly DraftVaccination[];
+    vaccinations: readonly DraftVaccination[];
     dispatch: Dispatch<DraftItemsAction>;
 }) {
     if (!items.length && !vaccinations.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
