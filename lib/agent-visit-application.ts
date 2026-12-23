@@ -171,7 +171,7 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
                 changedFields: Object.keys(item.values) }); break;
         case 'allergy': case 'diagnosis': case 'exemption':
             if (!Object.keys(item.values).length) {
-                if (tx.select().from(patients).where(eq(patients.id, base.patientId)).get()?.[agentProfileFields[item.kind]]) return repeated;
+                if (tx.select().from(patients).where(and(eq(patients.id, base.patientId), activePatients())).get()?.[agentProfileFields[item.kind]]) return repeated;
                 throw new AgentApplicationDenied(409);
             }
             result = updatePatientOperationInTransaction(tx, { operationId: PATIENT_PROFILE_UPDATE_OPERATION.id, contractVersion: PATIENT_PROFILE_UPDATE_OPERATION.version,
