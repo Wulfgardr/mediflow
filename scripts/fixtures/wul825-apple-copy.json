@@ -265,9 +265,7 @@
     "removed": [
       "Funzioni intelligenti: richiedono l’host online"
     ],
-    "added": [
-      "Funzioni intelligenti: richiedono l’home-base online"
-    ]
+    "added": []
   },
   {
     "file": "native/MediFlowMac/Sources/MediFlowAppleShared/NativeFabricDTO.swift",

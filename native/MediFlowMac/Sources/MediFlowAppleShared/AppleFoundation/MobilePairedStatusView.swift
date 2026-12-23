@@ -2,7 +2,7 @@ import SwiftUI
 
 struct MobilePairedStatusPresentation: Equatable {
     enum Phase: Equatable {
-        case loading, error, online, cached, offline, stale, sessionExpired, notLoaded
+        case loading, error, online, outdated, cached, offline, stale, sessionExpired, notLoaded
     }
 
     let phase: Phase
@@ -17,7 +17,8 @@ struct MobilePairedStatusPresentation: Equatable {
         errorMessage: String?,
         reconciliationLine: String,
         cacheIsStale: Bool = false,
-        hasPairing: Bool = false
+        hasPairing: Bool = false,
+        awaitsPatientData: Bool = false
     ) -> Self {
         if isWorking {
             return Self(phase: .loading, title: "Aggiornamento in corso", detail: "Mantieni aperto MediFlow.", symbolName: "arrow.triangle.2.circlepath", actionTitle: nil)
@@ -33,6 +34,8 @@ struct MobilePairedStatusPresentation: Equatable {
             return Self(phase: .error, title: "Aggiornamento non riuscito", detail: errorMessage, symbolName: "exclamationmark.triangle.fill", actionTitle: "Riprova")
         }
         switch connectionState {
+        case .pairedOnline where awaitsPatientData:
+            return Self(phase: .outdated, title: "Dati non ancora aggiornati", detail: "Vedi l’ultima lettura riuscita.", symbolName: "clock.badge.exclamationmark", actionTitle: "Aggiorna")
         case .pairedOnline:
             return Self(phase: .online, title: "Computer collegato", detail: reconciliationLine, symbolName: "checkmark.circle.fill", actionTitle: "Aggiorna")
         case .cached:
@@ -69,7 +72,7 @@ struct MobilePairedStatusView: View {
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(showsWorkspaceFeedback ? "mobile-connection-state-title" : "workspace-status-message")
-                    if [.offline, .error, .stale, .sessionExpired].contains(presentation.phase) {
+                    if [.offline, .error, .outdated, .stale, .sessionExpired].contains(presentation.phase) {
                         Text(presentation.detail).font(.footnote).foregroundStyle(mutedColor)
                     }
                 }
@@ -136,7 +139,7 @@ struct MobilePairedStatusView: View {
         switch presentation.phase {
         case .online: return LumePalette.success
         case .error, .stale: return LumePalette.critical
-        case .offline, .sessionExpired: return LumePalette.warning
+        case .offline, .outdated, .sessionExpired: return LumePalette.warning
         case .loading, .cached, .notLoaded: return mutedColor
         }
     }

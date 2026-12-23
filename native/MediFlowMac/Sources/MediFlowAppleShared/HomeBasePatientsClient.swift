@@ -1780,9 +1780,9 @@ public actor HomeBasePatientsClient {
         switch error.code {
         case .cancelled, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot:
             return .tlsHandshakeFailed
-        case .cannotConnectToHost, .cannotFindHost, .notConnectedToInternet:
+        case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
             return .unreachable
-        case .timedOut:
+        case .timedOut, .networkConnectionLost:
             return .timeout
         default:
             return .other(error.code.rawValue)

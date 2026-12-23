@@ -7,6 +7,7 @@ final class MobilePairedStatusOverrideUITests: XCTestCase {
     func testDebugOverrideMountsEveryPairedStatusPresentation() {
         let expectedTitles = [
             "online": "Computer collegato",
+            "outdated": "Dati non ancora aggiornati",
             "cached": "Cache locale",
             "offline": "Offline, sola lettura",
             "sessionExpired": "Sessione scaduta",
@@ -27,6 +28,23 @@ final class MobilePairedStatusOverrideUITests: XCTestCase {
                 app.staticTexts[title].waitForExistence(timeout: 5),
                 "Expected the \(state) presentation to mount."
             )
+        }
+    }
+
+    func testOpenChartSaysWhenItsDataAreNotCurrent() {
+        for (state, expected) in [("outdated", true), ("online", false)] {
+            app.terminate()
+            app.launchEnvironment = [
+                "MEDIFLOW_APPLE_UITEST_PATIENTS": "1",
+                "MEDIFLOW_APPLE_UITEST_PAIRED_STATUS": state,
+                "MEDIFLOW_APPLE_UITEST_OPEN_PATIENT_INDEX": "0",
+            ]
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["patient-workspace-header"].firstMatch.waitForExistence(timeout: 20))
+            XCTAssertEqual(app.descendants(matching: .any)["patient-data-pending"].firstMatch.waitForExistence(timeout: 2), expected)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "scheda-\(state)"; shot.lifetime = .keepAlways
+            add(shot)
         }
     }
 }
