@@ -1,53 +1,49 @@
 
 import Link from 'next/link';
-import { ChevronRight } from 'lucide-react';
+import type { ServicePrescriptionItem } from '@/lib/db';
+import { Button } from '@/components/ui/button';
+import { ReportAction, type ReportFeedback } from './service-prescription-manager';
 
 import type { OpenLoopGroup, ResultsPendingOpenLoop } from '@/lib/patient-open-loops';
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
 
 const ATTENTION_GROUP_CAP = 6;
 
-type AttentionGroupProps = {
+type AttentionGroupProps = ReportFeedback & {
     group: OpenLoopGroup;
+    items: ReadonlyMap<string, ServicePrescriptionItem>;
     onInsertResult: (loop: ResultsPendingOpenLoop) => void;
 };
 
-export function AttentionGroup({ group, onInsertResult }: AttentionGroupProps) {
+export function AttentionGroup({ group, items, onInsertResult, ...feedback }: AttentionGroupProps) {
+    const children = Array.from(items.values()).filter(item => item.prescriptionId === group.prescriptionId).sort((a, b) => a.ordinal - b.ordinal);
     const visibleLoops = group.loops.slice(0, ATTENTION_GROUP_CAP);
     const remaining = group.loops.length - visibleLoops.length;
-    const prescribedAt = group.prescribedAt.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+    const prescribedAt = group.prescribedAt.toLocaleDateString('it-IT');
     const examCount = `${group.loops.length} ${group.loops.length === 1 ? 'esame' : 'esami'} senza risultato`;
 
     return (
         <section className={workspaceStyles.attentionGroup} aria-label={`Prescrizione del ${prescribedAt}, ${examCount}`}>
             <div className={workspaceStyles.attentionGroupHead}>
-                <h3 className={workspaceStyles.attentionGroupTitle}>Prescrizione dell&apos;{prescribedAt} · {examCount}</h3>
-                <button
-                    type="button"
-                    className={workspaceStyles.attentionAction}
-                    onClick={() => onInsertResult(group.loops[0])}
-                >
-                    Inserisci risultati
-                </button>
+                <h3 className={workspaceStyles.attentionGroupTitle}>Prescrizione del {prescribedAt} · {examCount}</h3>
             </div>
             <div>
-                {visibleLoops.map((loop) => (
-                    <button
-                        key={loop.sourceRef.id}
-                        type="button"
-                        className={`${workspaceStyles.attentionRow} ${workspaceStyles.attentionRowButton}`}
-                        aria-label={`${loop.label}: inserisci risultato`}
-                        onClick={() => onInsertResult(loop)}
-                        data-lume-clinical-state="warning"
-                    >
+                {visibleLoops.map(loop => {
+                    const item = loop.readOnly ? undefined : items.get(loop.sourceRef.id);
+                    const position = children.findIndex(row => row.id === item?.id) + 1;
+                    return <div key={loop.sourceRef.id} className={workspaceStyles.attentionRow} data-lume-clinical-state="warning">
                         <span className={workspaceStyles.attentionMarker} aria-hidden="true" />
-                        <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
-                        <span className={workspaceStyles.attentionStatus}>
-                            <span className="lume-registro" data-testid="lume-register-value">atteso da {loop.status.elapsedDays} gg</span>
-                            <ChevronRight size={14} aria-hidden="true" />
-                        </span>
-                    </button>
-                ))}
+                        <div>
+                            <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
+                            <span className={workspaceStyles.attentionNote}>atteso da {loop.status.elapsedDays} giorni</span>
+                        </div>
+                        {item && <div className={workspaceStyles.attentionStatus}>
+                            <Button variant="text" onClick={() => onInsertResult(loop)}
+                                aria-label={`Inserisci risultato per ${loop.label}, voce ${position}, ricetta del ${prescribedAt}`}>Inserisci risultato</Button>
+                            <ReportAction item={item} position={position} prescribedAt={group.prescribedAt} {...feedback} />
+                        </div>}
+                    </div>;
+                })}
             </div>
             {remaining > 0 ? (
                 <Link href="#prestazioni" className={workspaceStyles.attentionMore}>+{remaining} altri esami</Link>

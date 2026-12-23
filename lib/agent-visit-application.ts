@@ -152,9 +152,11 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             const context = { request, session, agentProvenance: provenance };
             result = createHostServicePrescriptionInTransaction(tx, context, { ...base, ...values });
             if (result.status !== 201) throw new AgentApplicationDenied(409);
-            for (const [index, line] of lineItems.entries()) {
+            const lines = lineItems.length ? lineItems : [{ serviceName: values.serviceName, serviceCode: values.serviceCode, codeSystem: values.codeSystem }];
+            for (const [index, line] of lines.entries()) {
                 const created = createHostServicePrescriptionItemInTransaction(tx, context, { id: item.id + '-item-' + (index + 1),
-                    prescriptionId: item.id, ordinal: index + 1, ...line });
+                    prescriptionId: item.id, ordinal: index + 1, status: values.status, category: values.category,
+                    scheduledAt: values.scheduledAt, performedAt: values.performedAt, reportReceivedAt: values.reportReceivedAt, ...line });
                 if (created.status !== 201) throw new AgentApplicationDenied(409);
             }
             break;
