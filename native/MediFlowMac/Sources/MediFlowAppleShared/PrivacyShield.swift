@@ -97,7 +97,7 @@ private struct PrivacyShieldModifier: ViewModifier {
             }
             #if os(iOS)
             .background(PrivacyCoverAnchor(cover: PrivacyShield.coversPresentations(gate: gate)
-                ? AnyView(PrivacyGateCover(gate: gate, retry: retry, lock: lockAndVerify, visits: visits))
+                ? PrivacyGateCover(gate: gate, retry: retry, lock: lockAndVerify, visits: visits)
                 : nil))
             #endif
             .onChange(of: scenePhase) { phase in
@@ -160,7 +160,7 @@ private struct PrivacyGateCover: View {
     let gate: PrivacyShield.ForegroundGate
     let retry: () -> Void
     let lock: () -> Void
-    let visits: (@MainActor () -> Void)?
+    var visits: (@MainActor () -> Void)?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -200,7 +200,7 @@ private struct PrivacyGateCover: View {
 }
 
 private struct PrivacyCoverAnchor: UIViewRepresentable {
-    let cover: AnyView?
+    let cover: PrivacyGateCover?
 
     func makeUIView(context: Context) -> PrivacyCoverHostView { PrivacyCoverHostView() }
 
@@ -210,9 +210,11 @@ private struct PrivacyCoverAnchor: UIViewRepresentable {
 }
 
 private final class PrivacyCoverHostView: UIView {
-    var cover: AnyView? { didSet { synchronizeCover() } }
+    var cover: PrivacyGateCover? { didSet { synchronizeCover() } }
     private var coverWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
+    private weak var coveredWindow: UIWindow?
+    private var wasAccessibilityHidden = false
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -220,17 +222,27 @@ private final class PrivacyCoverHostView: UIView {
     }
 
     private func synchronizeCover() {
-        guard let cover, let scene = window?.windowScene else { return hideCover() }
-        if let host = coverWindow?.rootViewController as? UIHostingController<AnyView> {
+        guard var cover, let window, let scene = window.windowScene else { return hideCover() }
+        if let visits = cover.visits {
+            cover.visits = { [weak window] in
+                window?.rootViewController?.dismiss(animated: false)
+                visits()
+            }
+        }
+        if let host = coverWindow?.rootViewController as? UIHostingController<PrivacyGateCover> {
             host.rootView = cover
             return
         }
         let host = UIHostingController(rootView: cover)
+        host.safeAreaRegions = .container
         host.view.accessibilityViewIsModal = true
         let coverWindow = UIWindow(windowScene: scene)
         coverWindow.windowLevel = .alert + 1
-        coverWindow.overrideUserInterfaceStyle = window?.overrideUserInterfaceStyle ?? .unspecified
+        coverWindow.overrideUserInterfaceStyle = window.overrideUserInterfaceStyle
         coverWindow.rootViewController = host
+        coveredWindow = window
+        wasAccessibilityHidden = window.accessibilityElementsHidden
+        window.accessibilityElementsHidden = true
         previousKeyWindow = scene.keyWindow
         coverWindow.makeKeyAndVisible()
         self.coverWindow = coverWindow
@@ -241,6 +253,8 @@ private final class PrivacyCoverHostView: UIView {
         guard let coverWindow else { return }
         coverWindow.isHidden = true
         self.coverWindow = nil
+        coveredWindow?.accessibilityElementsHidden = wasAccessibilityHidden
+        coveredWindow = nil
         previousKeyWindow?.makeKey()
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }

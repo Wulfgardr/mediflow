@@ -45,7 +45,10 @@ final class MobileVisitProductUITests: XCTestCase {
         let offline = app.buttons["privacy-shield-visits"]
         XCTAssertTrue(visible(app.buttons["privacy-shield-lock"]))
         XCTAssertTrue(visible(offline), "La verifica in corso deve lasciare accessibili le visite")
+        waitForUIReady(offline, in: app, timeout: 3)
         XCTAssertFalse(app.buttons["privacy-shield-retry"].exists)
+        XCTAssertFalse(note.exists)
+        XCTAssertFalse(app.buttons["patient-cell-visit-synthetic-patient"].firstMatch.exists)
         offline.doubleTap()
         let unlock = app.buttons["mobile-visit-unlock"]
         XCTAssertTrue(visible(unlock))
