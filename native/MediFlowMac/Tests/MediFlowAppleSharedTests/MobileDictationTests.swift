@@ -1093,4 +1093,34 @@ extension MobileDictationTests {
         XCTAssertEqual(r.state, .saved)
         XCTAssertEqual(r.confirmedSamples, 35_200)
     }
+
+    func testOnlyItemNotFoundMeansAbsent() async throws {
+        let a = try saved()
+        func keychain(_ code: OSStatus, _ value: CFTypeRef? = nil) -> MobileDictationKeychain {
+            MobileDictationKeychain(context: LAContext(), search: { _, result in
+                result?.pointee = value
+                return code
+            })
+        }
+        let empty = keychain(errSecItemNotFound)
+        XCTAssertTrue(try empty.inventory().isEmpty)
+        XCTAssertNil(try empty.index(a.id))
+        XCTAssertThrowsError(try empty.key(a.id)) { XCTAssertEqual($0 as? MobileDictationError, .missingKey) }
+        for code in [errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled, errSecNotAvailable,
+                     errSecMissingEntitlement, errSecDecode, errSecIO, errSecParam, errSecSuccess] {
+            let denied = keychain(code)
+            let reads: [() throws -> Void] = [
+                { _ = try denied.inventory() }, { _ = try denied.index(a.id) }, { _ = try denied.key(a.id) }
+            ]
+            for read in reads {
+                XCTAssertThrowsError(try read(), "\(code)") { XCTAssertEqual($0 as? MobileDictationError, .locked) }
+            }
+        }
+        let entry: [String: Any] = [
+            kSecAttrAccount as String: a.id.uuidString, kSecAttrGeneric as String: try JSONEncoder().encode(store.inspect(a))
+        ]
+        XCTAssertEqual(try keychain(errSecSuccess, [entry] as CFArray).inventory(), [a.id])
+        XCTAssertEqual(try keychain(errSecSuccess, entry as CFDictionary).index(a.id)?.recording, a)
+        XCTAssertNoThrow(try keychain(errSecSuccess, Data(count: 32) as CFData).key(a.id))
+    }
 }

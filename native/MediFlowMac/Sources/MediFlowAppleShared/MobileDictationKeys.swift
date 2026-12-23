@@ -22,6 +22,18 @@ struct MobileDictationIndex: Codable {
     var finished = false
 }
 
+enum MobileDictationKeyStatus {
+    case present, absent, inaccessible
+
+    init(_ code: OSStatus) {
+        switch code {
+        case errSecSuccess: self = .present
+        case errSecItemNotFound: self = .absent
+        default: self = .inaccessible
+        }
+    }
+}
+
 @MainActor
 protocol MobileDictationKeys {
     func authorize() async throws
@@ -36,12 +48,16 @@ protocol MobileDictationKeys {
 
 @MainActor
 final class MobileDictationKeychain: MobileDictationKeys {
+    typealias Search = (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus
     private var context: LAContext?
     private let invalidate: (LAContext) -> Void
+    private let search: Search
 
-    init(context: LAContext? = nil, invalidate: @escaping (LAContext) -> Void = { $0.invalidate() }) {
+    init(context: LAContext? = nil, invalidate: @escaping (LAContext) -> Void = { $0.invalidate() },
+         search: @escaping Search = SecItemCopyMatching) {
         self.context = context
         self.invalidate = invalidate
+        self.search = search
     }
     private let service = "com.mediflow.mobile-dictation.v1"
 
@@ -54,6 +70,17 @@ final class MobileDictationKeychain: MobileDictationKeys {
         ]
         if let id { values[kSecAttrAccount as String] = id.uuidString }
         return values
+    }
+
+    private func find(_ request: [String: Any]) throws -> CFTypeRef? {
+        var result: CFTypeRef?
+        switch MobileDictationKeyStatus(search(request as CFDictionary, &result)) {
+        case .present:
+            guard let result else { throw MobileDictationError.locked }
+            return result
+        case .absent: return nil
+        case .inaccessible: throw MobileDictationError.locked
+        }
     }
 
     func lock() {
@@ -75,20 +102,16 @@ final class MobileDictationKeychain: MobileDictationKeys {
         var request = query(nil)
         request[kSecReturnAttributes as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitAll
-        var result: CFTypeRef?
-        let code = SecItemCopyMatching(request as CFDictionary, &result)
-        if code == errSecItemNotFound { return [] }
-        guard code == errSecSuccess, let items = result as? [[String: Any]] else { throw MobileDictationError.locked }
+        guard let found = try find(request) else { return [] }
+        guard let items = found as? [[String: Any]] else { throw MobileDictationError.locked }
         return Set(items.compactMap { ($0[kSecAttrAccount as String] as? String).flatMap(UUID.init(uuidString:)) })
     }
 
     func index(_ id: UUID) throws -> MobileDictationIndex? {
         var request = query(id)
         request[kSecReturnAttributes as String] = true
-        var result: CFTypeRef?
-        let code = SecItemCopyMatching(request as CFDictionary, &result)
-        if code == errSecItemNotFound { return nil }
-        guard code == errSecSuccess, let item = result as? [String: Any] else { throw MobileDictationError.locked }
+        guard let found = try find(request) else { return nil }
+        guard let item = found as? [String: Any] else { throw MobileDictationError.locked }
         guard let bytes = item[kSecAttrGeneric as String] as? Data else { throw MobileDictationError.invalidIndex }
         return try Self.decode(bytes, for: id)
     }
@@ -124,10 +147,8 @@ final class MobileDictationKeychain: MobileDictationKeys {
         var request = query(id)
         request[kSecUseAuthenticationContext as String] = context
         request[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        let code = SecItemCopyMatching(request as CFDictionary, &result)
-        if code == errSecItemNotFound { throw MobileDictationError.missingKey }
-        guard code == errSecSuccess, let data = result as? Data, data.count == 32 else { throw MobileDictationError.locked }
+        guard let found = try find(request) else { throw MobileDictationError.missingKey }
+        guard let data = found as? Data, data.count == 32 else { throw MobileDictationError.locked }
         return SymmetricKey(data: data)
     }
 
@@ -142,7 +163,8 @@ final class MobileDictationKeychain: MobileDictationKeys {
     }
 
     func remove(_ id: UUID?) throws {
-        let code = SecItemDelete(query(id) as CFDictionary)
-        guard code == errSecSuccess || code == errSecItemNotFound else { throw MobileDictationError.storage }
+        guard MobileDictationKeyStatus(SecItemDelete(query(id) as CFDictionary)) != .inaccessible else {
+            throw MobileDictationError.storage
+        }
     }
 }
