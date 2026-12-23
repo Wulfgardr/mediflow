@@ -14,7 +14,7 @@ import { newAgentPatientSchema, reviewedAgentApplicationSchema, agentItemDecisio
     type AgentItemDecisionInput, type AgentItemDecision, type AgentCassetteReviewStatus } from './agent-visit-application-contract';
 import { collectDossierTaxCodes, diagnosisName, excludedProfessionalCode } from './domain/documents/dossier-import';
 import type { IdentitySource } from './domain/documents/dossier-identity';
-import { prepareTranscript, reviewAgentFact } from './agent-visit-facts';
+import { prepareTranscript, reviewVisitFact } from './visit-spoken-context';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
 import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
 import { PreviewError } from '../components/document-viewer-policy';
@@ -202,7 +202,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
         const source = documents.get(sourceHash(item));
         const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
-        const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
+        const fact = source && reviewVisitFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
         if (fact?.excluded) excluded.add(item.id);
         if (fact?.attribution) attributable.set(item.id, fact.attribution);
         if (!fact || !source) {
@@ -210,7 +210,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             itemBlockers.set(item.id, ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + label + ' o scartala.' : 'scarta ' + label + '.')]);
             continue;
         }
-        const found = fact.reviewBlockers;
+        const found = fact.messages.length ? fact.messages : fact.reviewBlockers;
         if (fact.attestation?.status === 'to_verify') attestations.set(item.id, { status: 'to_verify' });
         if (fact.attestation && !fact.excluded && !found.length) {
             const evidence = { attachmentId: source.id, quote: text(item.value.quote) };

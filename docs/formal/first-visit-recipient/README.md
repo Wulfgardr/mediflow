@@ -59,3 +59,5 @@ Un dubbio sul soggetto, una negazione o una terapia ritirata fermano la conferma
 La prova in `lib/agent-incoming.test.ts` parte dalla proposta sulla terapia di un familiare, verifica che il riquadro nativo non presenti il piano e applica le altre voci. Dopo il tocco, due consegne della stessa richiesta producono una sola terapia e un solo evento per la voce. La prova rifiuta anche la richiesta senza sessione web.
 
 Il medico può confermare la coppia codice e sistema scritta nella diagnosi del documento. La scelta riguarda il contenuto della voce e precede `Show`. Restano invariati il destinatario, la sessione e la generazione dell’archivio controllati da `Commit`. La prova sul pulsante verifica anche che la visita bloccata o una scelta incompleta impediscano il gesto.
+
+La visita conserva i fermi calcolati sulla fonte originale prima di leggere la trascrizione. Il controllo delle citazioni precede ancora `Show`. La prova generativa confronta ogni esito chiaro con l’esito sulla fonte, comprese le voci per cui il medico deve scegliere lo stato. Le condizioni su destinatario, sessione, versione e generazione in `Commit` restano invariate.

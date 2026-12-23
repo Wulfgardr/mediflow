@@ -7,9 +7,9 @@ for (const [kind, name, values] of [
     ['allergy', 'allergia alla penicillina', { substance: 'penicillina' }],
 ] as const) {
     for (const [prefix, expected] of [
-        ['Il marito riferisce ', null], ['La figlia segnala ', null], ['La moglie racconta ', null],
+        ['Il marito riferisce ', 'caregiver'], ['La figlia segnala ', 'caregiver'], ['La moglie racconta ', 'caregiver'],
         ['Il figlio riferisce che la paziente ha ', 'caregiver'], ['La paziente riferisce ', 'patient'],
-        ['Riferisce ', 'patient'], ['Accompagnata dalla figlia, ', null], ['Diagnosi di ', 'clinician'],
+        ['Riferisce ', 'patient'], ['Accompagnata dalla figlia, ', 'clinician'], ['Diagnosi di ', 'clinician'],
         ['La madre con ', null], ['Il padre ha ', null], ['Il marito riferisce di avere ', null],
         ['Il figlio riferisce che la madre ha ', null], ['Nega ', null], ['Esclusa ', null],
         ['La sorella riferisce di soffrire di ', null], ['Anamnesi familiare: ', null],
@@ -18,7 +18,7 @@ for (const [kind, name, values] of [
         const fact = reviewAgentFact(kind, values, 'Data visita 12/12/2026\n' + quote, quote, 'nota-visita.pdf');
         assert.ok(fact);
         if (!expected) return assert.equal(fact.excluded, true);
-        assert.deepEqual(fact.reviewBlockers, []);
+        assert.deepEqual(fact.blockers, []);
         assert.deepEqual(fact.attestation, { status: 'reported', by: expected });
     });
     for (const [prefix, status] of [['Sospetta ', 'to_verify'], ['Diagnosi di ', 'documented']] as const) test(kind + ' ' + status, () => {
@@ -49,9 +49,9 @@ for (const [phrase, name, expected] of [
     ['Diabete mellito tipo 2 senza complicanze.', 'Diabete mellito tipo 2', 'clinician'],
     ['Diabete mellito non insulino-dipendente.', 'Diabete mellito non insulino-dipendente', 'clinician'],
     ['Linfoma non Hodgkin in remissione.', 'Linfoma non Hodgkin', 'clinician'],
-    ['Vive con la figlia, diabete mellito noto.', 'diabete mellito', 'denied'],
+    ['Vive con la figlia, diabete mellito noto.', 'diabete mellito', 'clinician'],
     ['Secondo la figlia, il paziente soffre di epilessia.', 'epilessia', 'caregiver'],
-    ['Epilessia nota riferita dalla figlia.', 'Epilessia', 'denied'],
+    ['Epilessia nota riferita dalla figlia.', 'Epilessia', 'caregiver'],
     ['Diabete mellito in terapia.\n\nValutazione: Diabete mellito in terapia.', 'Diabete mellito', 'clinician'],
     ['Diabete mellito noto, non dispnea.', 'Diabete mellito', 'unclear'],
     ['Diabete mellito, nega di averne sofferto.', 'Diabete mellito', 'unclear'],

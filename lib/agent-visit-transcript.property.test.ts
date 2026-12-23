@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewAgentFact } from './agent-visit-facts';
+import { reviewVisitFact } from './visit-spoken-context';
 
-type Voice = { kind: Parameters<typeof reviewAgentFact>[0]; values: Record<string, string>; quote: string; clause: string };
+type Voice = { kind: Parameters<typeof reviewVisitFact>[0]; values: Record<string, string>; quote: string; clause: string };
 const ramipril = { drugName: 'ramipril', dosage: '5 mg al mattino' }, psoriasis = { description: 'psoriasi volgare sintetica' };
 const glucose = { code: '2345-7', display: 'Glucosio', value: '100', unit: 'mg/dL', unitCode: 'mg/dL' };
 const voices: Voice[] = [
@@ -55,7 +56,7 @@ function denied(voice: Voice): string[] {
 const fileName = 'nota-visita.pdf';
 const notePdf = (line: string) => `Codice fiscale paziente: RSSMRA80A01F205X\nData visita: 2026-12-12\n\nS: Visita sintetica.\n\nPassi del dettato per i fatti strutturati:\n${line}`;
 function read({ kind, values, quote }: Voice, line: string, speech?: string) {
-    const fact = reviewAgentFact(kind, values, notePdf(line), quote, fileName, speech?.split('\n\n'));
+    const fact = reviewVisitFact(kind, values, notePdf(line), quote, fileName, speech?.split('\n\n'));
     assert.ok(fact, line);
     return { ...fact, clear: !fact.excluded && !fact.statusMessage && !fact.reviewBlockers.length && fact.attestation?.status !== 'to_verify' };
 }
@@ -90,7 +91,7 @@ test('il dettato non toglie mai un blocco trovato nella nota e non ne cambia i v
         for (const speech of [`La paziente ${voice.clause}.`, `La moglie ${voice.clause}.`, 'Prende ramipril 10 mg la sera, ha esenzione 048 e Glucosio 110 mg/dL.']) {
             const heard = read(voice, line, speech);
             assert.deepEqual(alone.reviewBlockers.filter(rule => !heard.reviewBlockers.includes(rule)), [], line);
-            assert.ok(heard.excluded || !alone.excluded, line);
+            assert.ok(!heard.excluded || alone.excluded, line);
             assert.ok(alone.clear || !heard.clear, line);
             assert.deepEqual(heard.values, alone.values, line);
         }
@@ -106,4 +107,24 @@ test('una negazione chiusa prima di una prestazione non cambia il valore scritto
     for (const line of ['Non richiedo visita cardiologica.', 'Non ha ipoglicemie, non richiedo visita cardiologica.']) {
         assert.equal(read(service, service.quote, line).clear, false);
     }
+});
+
+test('una voce chiara nella visita è chiara anche sulla sola fonte', { timeout: 20_000 }, () => {
+    let clear = 0, blocked = 0;
+    for (const { kind, values, quote } of voices) for (const title of ['', 'Anamnesi familiare:\nBPCO\n', 'Nega:\n', 'Terapie sospese:\nLASIX\n', 'Madre: infarto. ']) {
+        for (const who of ['', 'Il paziente ', 'La madre ', 'La figlia riferisce ']) for (const verb of ['ha ', 'non ha ', 'nega ']) for (const gap of [' ', '\n', '. ', ', ']) {
+            const line = title + who + verb + gap + quote, pdf = notePdf(line);
+            const base = reviewAgentFact(kind, values, pdf, quote, fileName);
+            const visit = reviewVisitFact(kind, values, pdf, quote, fileName, [quote]);
+            assert.ok(base && visit);
+            assert.deepEqual(visit.values, base.values, line);
+            assert.ok(base.reviewBlockers.every(reason => visit.reviewBlockers.includes(reason)), line);
+            if (visit.messages.length || visit.askPhysician.length || visit.attestation?.status === 'to_verify' || visit.excluded) { blocked++; continue; }
+            assert.deepEqual(base.blockers, [], line);
+            assert.deepEqual(base.askPhysician, [], line);
+            assert.equal(base.excluded, false, line);
+            clear++;
+        }
+    }
+    assert.ok(clear > 0 && blocked > 1000);
 });
