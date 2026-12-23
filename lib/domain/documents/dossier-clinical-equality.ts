@@ -52,7 +52,7 @@ export function sameDay(left: unknown, right: unknown): boolean { return clinica
 export function normalizeDosage(value: string | undefined | null): string {
     return collapse(value).toLocaleLowerCase('it-IT')
         .replace(/(\d),(\d)/gu, '$1.$2')
-        .replace(/(\d)\s+(?=[a-zµμ%])/gu, '$1')
+        .replace(/(\d)\s+(?=[a-zµμ%])/gu, '$1').replace(/(?<=\d)[µμ]g(?![\p{L}\d])/gu, 'mcg')
         .replace(/\s*\/\s*/gu, '/');
 }
 

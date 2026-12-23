@@ -438,7 +438,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                                 const origin = desktopProposalOrigin(review, item);
                                 const committed = active?.itemId === item.id && active.phase === 'committed';
                                 const currentInRecord = committed ? undefined : review.currentSummary.get(item.id);
-                                const therapy = visitTherapy(review, item, chosenStatus[statusKey(item.id)], decisions);
+                                const therapy = visitTherapy(review, item, physicianChoices, decisions);
                                 const itemBlockers = review.itemBlockers.get(item.id) ?? [];
                                 const decision = committed ? active : decisions[item.id];
                                 const edit = correcting?.key === statusKey(item.id) ? correcting : null;

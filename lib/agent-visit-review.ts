@@ -17,6 +17,7 @@ import type { IdentitySource } from './domain/documents/dossier-identity';
 import { reviewAgentFact } from './agent-visit-facts';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
 import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
+import { agentReviewDisplayValue } from './agent-visit-review-labels';
 import { PreviewError } from '../components/document-viewer-policy';
 import { agentVisitPdfText, type AgentVisitPdf } from './agent-visit-pdf-text';
 import { readEncryptedList, UNREADABLE_LIST } from './encrypted-list';
@@ -265,8 +266,8 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             visit.items.some(item => item.kind === 'checkup') ? db.checkups.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
         ]);
         const current = therapies.filter(stored => !stored.deletedAt);
-        therapyRows.push(...current.map(({ id, drugName, activePrinciple, dosage, status, version }) => ({ id, drugName, activePrinciple, dosage, status, version })));
-        const status = (value: string) => ({ active: 'in corso', suspended: 'sospesa', completed: 'conclusa', prescribed: 'prescritta', booked: 'prenotata', performed: 'eseguita', report_received: 'referto ricevuto', cancelled: 'annullata' }[value] ?? value);
+        therapyRows.push(...current.map(({ id, drugName, activePrinciple, dosage, status, startDate, version }) => ({ id, drugName, activePrinciple, dosage, status, startDate, version })));
+        const status = (value: string) => agentReviewDisplayValue('status', value).toLowerCase();
         for (const item of visit.items.filter(item => agentStructuredKind(item.kind))) {
             const value = values(item);
             let before: string[] = [];
@@ -313,15 +314,15 @@ export type DraftAgentVisitDecisions = Partial<Record<string, DraftAgentItemDeci
 
 export type AgentPhysicianChoices = Partial<Record<string, Record<string, string>>>;
 
-function visitTherapies(review: Pick<AgentVisitReview, 'visit' | 'appliedItemIds' | 'discardedItemIds' | 'excluded'>, rows: TherapyRow[], itemId: string, drafts: DraftAgentVisitDecisions = {}) {
+function visitTherapies(review: Pick<AgentVisitReview, 'visit' | 'appliedItemIds' | 'discardedItemIds' | 'excluded'>, rows: TherapyRow[], itemId: string, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
     return [...rows.filter(row => review.appliedItemIds.includes(row.id)),
         ...review.visit.items.filter(other => other.kind === 'therapy' && other.id !== itemId && !agentItemDecided(review, other.id)
-            && !review.excluded?.has(other.id) && drafts[other.id]?.decision !== 'discard').map(other => ({ ...values(other), ...drafts[other.id]?.correction }))];
+            && !review.excluded?.has(other.id) && drafts[other.id]?.decision !== 'discard').map(other => ({ ...values(other), ...(choices[other.id]?.status && { status: choices[other.id]?.status }), ...drafts[other.id]?.correction }))];
 }
-export function visitTherapy(review: AgentVisitReview, item: ReviewItem, choice?: string, drafts?: DraftAgentVisitDecisions) {
+export function visitTherapy(review: AgentVisitReview, item: ReviewItem, choices?: AgentPhysicianChoices, drafts?: DraftAgentVisitDecisions) {
     if (item.kind !== 'therapy') return;
-    const drug = values(item), rows = review.therapyRows ?? [];
-    return compareTherapies(rows, choice ? { ...drug, status: choice } : drug, visitTherapies(review, rows, item.id, drafts));
+    const drug = values(item), rows = review.therapyRows ?? [], status = choices?.[item.id]?.status;
+    return compareTherapies(rows, status ? { ...drug, status } : drug, visitTherapies(review, rows, item.id, drafts, choices));
 }
 
 export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
@@ -333,7 +334,7 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
         const draft = review.newPatient && drafts[item.id];
         if (draft?.decision === 'discard') return true;
         const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
-        const therapy = visitTherapy(review, item, choices[item.id]?.status, drafts);
+        const therapy = visitTherapy(review, item, choices, drafts);
         const pending = review.attestations?.get(item.id)?.status === 'to_verify' && !(draft?.correction ?? choices[item.id])?.attestation;
         if (pending || review.excluded?.has(item.id) || draft?.decision !== 'correct' && (therapy?.target || therapy?.reason || hypothesis || review.itemBlockers.has(item.id)
             || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}))) {

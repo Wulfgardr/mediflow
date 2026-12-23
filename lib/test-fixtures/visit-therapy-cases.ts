@@ -11,4 +11,9 @@ export const therapyCases = [
     ['una equivalente fra due', '5 mg', '5 mg', 'active', 'active', 'same'],
     ['unità diversa', '5 mg', '5 g', 'active', '', 'update'],
     ['concentrazione diversa', '5 mg/ml', '5 mg', 'active', '', 'update'],
+    ['una compressa prima della dose', '1 cp 5 mg', '5 mg', 'active', '', 'same'],
+    ['una volta al giorno', '5 mg 1 volta al giorno', '5 mg', 'active', '', 'same'],
+    ['microgrammi scritti in altro modo', '5 μg', '5 mcg', 'active', '', 'same'],
+    ['dose che cambia nel tempo', '5 mg a scalare', '5 mg', 'active', '', 'update'],
+    ['due compresse', '5 mg 2 cp', '5 mg', 'active', '', 'update'],
 ] as const;
