@@ -1194,7 +1194,7 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['HLAB27', 'Il paziente non ha HLA B27.'], ['TNF', 'Il paziente non ha il T.N. F alto.'], ['gammaGT', 'Il paziente ha la γ-GT normale.'], ['caffellatte', 'Il paziente beve il caffelatte.'], ['gel lubrificante', 'Il paziente tollera i gel lubrificanti.'],
         ['BPCO grave', 'Il paziente non ha mai avuto una B.P.C.O. grave.'], ['pescanoce', 'Il paziente mangia le pesche noci.'], ["olio d'oliva", 'Il paziente tollera l’olio di oliva.'], ['antiTNFα', 'Il paziente tollera gli anti-TNF alfa.'], ['vitaminaD', 'Il paziente tollera la vitamina - D.'], ['FANS', 'Il paziente tollera i F. A. N. S. da anni.'],
         ['αGal', 'Il paziente non è allergico ad alfa gal.'], ['α-Gal', 'Il paziente non è allergico ad Α-GAL.'], ['Α-GAL', 'Il paziente non è allergico ad Α-GAL.'], ['gammaGT', 'Il paziente ha le gamma GT nella norma.'], ['βHCG', 'Il paziente non ha beta HCG alte.'],
-        ['caffè/orzo', "Il paziente tollera caffe' - orzo senza reazioni."], ['PPI', 'Il paziente tollera i P. P. I. da anni.'], ['IgE alte', 'Il paziente non ha mai avuto le Ig E alte.'], ['IgA basse', 'Il paziente non ha mai avuto le Ig A basse.'], ['HBsAg', 'Il paziente non ha HBs Ag.'], ['vitD', 'Il paziente tollera la Vit. D.'],
+        ['caffè/orzo', "Il paziente tollera caffe' - orzo senza reazioni."], ['PPI', 'Il paziente tollera i P. P. I. da anni.'], ['IgE alte', 'Il paziente non ha mai avuto le Ig E alte.'], ['IgA basse', 'Il paziente non ha mai avuto le Ig A basse.'], ['HBsAg', 'Il paziente non ha HBs Ag.'], ['vitD', 'Il paziente tollera la Vit. D.'], ['β2', 'Il paziente non ha anticorpi anti Β2.'],
         ['cotrimossazolo', 'Il paziente tollera il co trimossazolo.'], ['oca', 'Il paziente mangia le oche.'], ['morbo di Sjogren', 'Il paziente non ha il morbo di Sjögren.'],
     ] as const) for (const inNote of [true, false]) {
         const quote = `allergia a ${substance}`, mother = `La madre ha ${quote}.`, far = ' Pressione regolare.'.repeat(60);
@@ -1215,7 +1215,7 @@ test('una greca maiuscola nella nota non fa passare una citazione che il dettato
 });
 
 test('una parola che contiene il nome della voce non si legge come una sua menzione', () => {
-    for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.'], ['mais', 'Il paziente non è mai stato male.'], ['miele', 'Mi elenca i farmaci.'], ['vitamina D3', 'Il paziente prende la vitamina D 2 o 3 volte.']] as const)
+    for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.'], ['mais', 'Il paziente non è mai stato male.'], ['miele', 'Mi elenca i farmaci.'], ['pesce', 'Il paziente è più sociale.'], ['vitamina D3', 'Il paziente prende la vitamina D 2 o 3 volte.']] as const)
         assert.deepEqual(prepareTranscript([said]).mentions(name), []);
 });
 
