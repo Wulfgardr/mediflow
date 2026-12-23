@@ -454,6 +454,12 @@ function receiptFlags(previous: string, next: string | undefined) {
     return next === 'report_received' && waitingStates.some(state => state === previous) ? [`report-from:${previous}`] : [];
 }
 
+function itemsWithResults(tx: ServicePrescriptionWriteTx, patientId: string, ids: string[]) {
+    const linked = tx.selectDistinct({ id: observations.servicePrescriptionItemId }).from(observations)
+        .where(and(eq(observations.patientId, patientId), isNull(observations.deletedAt), inArray(observations.servicePrescriptionItemId, ids))).all();
+    return new Set(linked.map(row => row.id));
+}
+
 function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, fallback: Date | null, current?: string, countLinked = true) {
     const i = servicePrescriptionItems;
     const rows = tx.select({ status: i.status, date: i.reportReceivedAt, linked: observations.id })
@@ -567,9 +573,7 @@ async function updateServicePrescription(
         if (nextStatus !== undefined && nextStatus !== existing.status) {
             const children = cascade?.children ?? tx.select().from(servicePrescriptionItems)
                 .where(eq(servicePrescriptionItems.prescriptionId, existing.id)).all();
-            const linked = new Set(nextStatus === 'cancelled' ? tx.selectDistinct({ id: observations.servicePrescriptionItemId })
-                .from(observations).where(and(eq(observations.patientId, existing.patientId), isNull(observations.deletedAt),
-                    inArray(observations.servicePrescriptionItemId, children.map(child => child.id)))).all().map(row => row.id) : []);
+            const linked = nextStatus === 'cancelled' ? itemsWithResults(tx, existing.patientId, children.map(child => child.id)) : new Set();
             const moves = children.filter(child => closing
                 ? !linked.has(child.id) && child.status !== nextStatus && isServicePrescriptionTransitionAllowed(child.status, nextStatus)
                 : child.status === existing.status);
@@ -873,6 +877,10 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         const nextStatus = values.status;
         if (command?.reportAction !== 'reopen' && nextStatus !== undefined && !isServicePrescriptionTransitionAllowed(existing.status, nextStatus)) {
             return statusTransitionDenial('service_prescription_item', existing.status, nextStatus);
+        }
+        if (surface === 'network' && nextStatus === 'cancelled' && existing.status !== 'cancelled'
+            && itemsWithResults(tx, existing.patientId, [existing.id]).has(existing.id)) {
+            return { status: 409, value: { code: 'linked_result', error: 'La voce ha già un risultato e resta sulla ricetta.' } };
         }
         if (existing.status === 'report_received' && nextStatus === 'performed') values.reportReceivedAt = null;
         const updated = tx.update(servicePrescriptionItems).set({ ...values, version: expectedVersion + 1 })
