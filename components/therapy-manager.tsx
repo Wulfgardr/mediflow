@@ -567,9 +567,9 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                 {/* Quick Suggestions */}
                                 {patient && (
                                     <div role="group" aria-labelledby={`therapy-diagnosis-label-${patientId}`} className="flex flex-wrap gap-3 mb-2">
-                                        {readEncryptedList<PatientDiagnosis>(patient.diagnoses)?.map(d => (
+                                        {readEncryptedList<PatientDiagnosis>(patient.diagnoses)?.map((d, index) => (
                                             <button {...tooltipProps('Collega la terapia a questa diagnosi')}
-                                                key={d.code}
+                                                key={index}
                                                 type="button"
                                                 onClick={() => chooseDiagnosis({ code: d.code, title: d.description }, true)}
                                                 aria-pressed={selectedDiagnosis?.code === d.code}

@@ -3,7 +3,7 @@
   "agent-mandates/incoming": "cassette di visita cifrate dall'agente, non ancora legate a una scheda",
   "agent-mandates/pairings": "abbinamenti e registrazioni degli agenti",
   "agent-mandates/registrations": "abbinamenti e registrazioni degli agenti",
-  "agent/v1/confirmation": "ricevuta di conferma della visita legata al mandato, senza dati della scheda",
+  "agent/v1/confirmation": "esito di una visita depositata dallo stesso agente, senza dati della scheda",
   "agent/v1/context": "descrive il mandato dell'agente, senza dati clinici",
   "agent/v1/mandate": "descrive il mandato dell'agente, senza dati clinici",
   "agent/v1/pairings": "abbinamenti e registrazioni degli agenti",
