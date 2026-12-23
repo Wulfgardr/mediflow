@@ -56,7 +56,7 @@ async function inspect(proposal: Proposal, transcripts: string[], options: { fil
     const [row] = f.rows();
     assert.ok(row);
     f.database.close();
-    const review = await inspectAgentVisit({ ...row, appliedItemIds: decided ? transcriptIds : [] }, patients, null, signal,
+    const review = await inspectAgentVisit({ ...row, appliedItemIds: decided ? transcriptIds : [], ...decided && { recipientIds: [patient.id] } }, patients, null, signal,
         async value => ({ text: new TextDecoder().decode(value), beyondText: false }), patients.length ? undefined : 'ambulatorio-sintetico');
     assert.deepEqual(review.blockers, []);
     return { review, itemId, messages: [...review.itemBlockers.get(itemId) ?? [], review.statusMessages?.get(itemId)].filter((value): value is string => Boolean(value)), deferred: clearVisitItems(review).deferredItemIds.includes(itemId) };

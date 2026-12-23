@@ -74,7 +74,7 @@ test('real loopback pairing route never emits a token before UI approval and its
 
 test('remote proxy policy denies all agent and mandate routes including encoded and decorated variants', () => {
     for (const path of ['/api/agent/v1/pairings', '/api/agent/v1/context', '/api/agent/v1/visits', '/api/agent-mandates',
-        '/api/agent-mandates/pairings', '/api/%61gent/v1/context', '/api/agent/v1/context?loopback=1']) {
+        '/api/agent-mandates/incoming?visit=' + randomUUID(), '/api/agent-mandates/pairings', '/api/%61gent/v1/context', '/api/agent/v1/context?loopback=1']) {
         for (const method of ['GET', 'POST', 'PUT', 'DELETE']) assert.equal(allowsNetworkIngress(method, path), false);
     }
 });
