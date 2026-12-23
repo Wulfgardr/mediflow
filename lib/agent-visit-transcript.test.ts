@@ -1156,3 +1156,11 @@ test('una nota lunga senza punti che nomina la voce mostra il tratto intorno e c
     assert.ok(messages.some(message => message.startsWith('Nella nota: «… ') && message.includes(denial) && message.endsWith(' …»')), JSON.stringify(messages));
     assert.ok(review.attributable?.has(itemId));
 });
+
+test('un dettato breve non passa per già letto dentro le parole dell’avviso', async () => {
+    for (const said of ['non', 'Controlla', 'nella trascrizione:']) {
+        const { review, itemId, messages } = await inspect(allergyNoun, [said]);
+        assert.ok(messages.includes(`Nel dettato: «${said}»`), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});

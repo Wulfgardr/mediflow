@@ -108,7 +108,7 @@ function excerpt(text: string, hit: string, family: boolean) {
 }
 
 export function prepareTranscript(transcripts: string[], list = '', known = saying(transcripts)) {
-    const searched = dictated(list), text = printed(transcripts.join('\n\n')).trimEnd(), rows = printed(list).split('\n'), original = text + '\n\n' + rows.join('\n'), source = [spokenLines(dictated(transcripts.join('\n\n'))), searched].filter(Boolean).join('\n\n'), listed = source.length - searched.length;
+    const searched = dictated(list), text = printed(transcripts.join('\n\n')).replace(/\n+/gu, '\n').trimEnd(), rows = printed(list).split('\n'), original = text + '\n\n' + rows.join('\n'), source = [spokenLines(dictated(transcripts.join('\n\n'))), searched].filter(Boolean).join('\n\n'), listed = source.length - searched.length;
     const cache = new Map<string, { passages: string[][]; missing: string; rest: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length], contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
     const legible = (read: string) => read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, unreadable).replace(/(?<=[.!?…])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
     let places: { opens: Uint32Array; closes: Uint32Array; fits: boolean } | undefined;
@@ -228,7 +228,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         reader.mentions(name).forEach(read => heard.set(read, 'Nel dettato'));
     });
     const unread = () => {
-        const read = ['', ...[...doubts.values()].map(message => message.slice(message.indexOf('«') + 1, message.lastIndexOf('»')))];
+        const read = ['', ...[...doubts.values()].flatMap(message => [...message.matchAll(/«([^]*)»/gu)].map(([, text = '']) => text))];
         return [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(/^… | …$/gu, ''))));
     };
     if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
