@@ -138,6 +138,14 @@ final class PairedDiarySaveTests: XCTestCase {
         let profile = await model.prepareOfflineExit()
         XCTAssertEqual(profile, .confirmProfile)
         model.cancelEditingPatient()
+        model.startCreatingPatient()
+        model.newPatientFirstName = "Sintetico"
+        let profileWasOpen = model.hasOpenProfile
+        model.isCreatingPatient = false
+        let closed = await model.prepareOfflineExit(profileWasOpen: profileWasOpen)
+        XCTAssertEqual(closed, .confirmProfile)
+        let confirmed = await model.prepareOfflineExit(confirmedProfile: true, profileWasOpen: profileWasOpen)
+        XCTAssertEqual(confirmed, .ready)
         model.newEntryTitle = "Intatto"
         failure.fail = true
         let failed = await model.prepareOfflineExit()

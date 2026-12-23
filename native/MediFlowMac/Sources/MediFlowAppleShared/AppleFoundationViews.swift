@@ -28,6 +28,7 @@ public struct AppleFoundationMobileRootView: View {
     @State private var showsAdjacentDiary = false
     @State private var showsMeasuresFirst = false
     @State private var showsOfflineVisits = false
+    @State private var profileWasOpen = false
     @State private var foregroundGate = PrivacyShield.ForegroundGate.open
     @StateObject private var navigationRouter = ClinicalNavigationRouter()
     @StateObject private var workspaceModel = PairedPatientsWorkspaceModel()
@@ -111,6 +112,9 @@ public struct AppleFoundationMobileRootView: View {
             #endif
         }
         #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            if foregroundGate == .open { profileWasOpen = workspaceModel.hasOpenProfile }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardIsVisible = true
         }
@@ -153,7 +157,10 @@ public struct AppleFoundationMobileRootView: View {
             appearance: appearance,
             gate: $foregroundGate,
             verify: { await workspaceModel.checkNetworkRevisionOnForeground() },
-            lock: { await workspaceModel.lockSessionNow() },
+            lock: {
+                profileWasOpen = false
+                await workspaceModel.lockSessionNow()
+            },
             visits: offlineVisitAction
         )
         .task(id: PatientDataObservation(
@@ -179,7 +186,8 @@ public struct AppleFoundationMobileRootView: View {
             foregroundGate = ticket
             Task { @MainActor in
                 guard foregroundGate == ticket else { return }
-                let result = await workspaceModel.prepareOfflineExit(confirmedProfile: source == .confirmProfile)
+                let result = await workspaceModel.prepareOfflineExit(
+                    confirmedProfile: source == .confirmProfile, profileWasOpen: profileWasOpen)
                 guard foregroundGate == ticket else { return }
                 switch result {
                 case .ready: openOfflineVisits()
