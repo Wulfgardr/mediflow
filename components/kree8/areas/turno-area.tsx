@@ -16,9 +16,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-import { ClinicalAgendaBridgePanel, ENTRY_STATE_PILL } from '../cockpit-shared';
+import { ENTRY_STATE_PILL } from '../cockpit-shared';
 import type {
-  ClinicalAgendaBridgeClientState,
   Kree8AgendaClientState,
   Kree8DiaryClientState,
   Kree8PatientClientState,
@@ -63,11 +62,9 @@ function OggiDaDecidere() {
 }
 
 function OggiAppuntamenti({
-  agendaBridge,
   agendaState,
   onRetry,
 }: {
-  agendaBridge: ClinicalAgendaBridgeClientState;
   agendaState: Kree8AgendaClientState;
   onRetry: () => void;
 }) {
@@ -110,14 +107,12 @@ function OggiAppuntamenti({
     }
   };
 
-  const showBridge = agendaBridge.status !== 'ready' || Boolean(agendaBridge.data?.enabled);
   const errorDetail = [hasSnapshot ? 'Impossibile aggiornare gli appuntamenti. Sono mostrati gli ultimi letti.' : '',
     agendaState.patientsUnavailable ? 'Impossibile aggiornare i dati dei pazienti per l’agenda.' : ''].filter(Boolean).join(' ');
 
   return (
     <section className={surface.tray} data-record-tray="appuntamenti" aria-labelledby={AGENDA_HEADING_ID} aria-busy={pending}>
       <h2 id={AGENDA_HEADING_ID} tabIndex={-1} className={surface.zoneTitle}>Appuntamenti</h2>
-      {showBridge ? <div className={`${surface.islandProposal} ${agendaStyles.bridge}`}><ClinicalAgendaBridgePanel bridge={agendaBridge} /></div> : null}
       {pending && <ViewState state="loading" title="Caricamento appuntamenti…"
         {...(hasSnapshot ? { detail: 'Aggiornamento in corso. Sono mostrati gli ultimi appuntamenti letti.' } : {})} />}
       {agendaState.status === 'error' && <ViewState state="error" title="Agenda non disponibile."
@@ -222,7 +217,6 @@ function OggiDiarioRecente({
 }
 
 function TurnoArea({
-  agendaBridge,
   patientState,
   agendaState,
   diaryState,
@@ -230,7 +224,6 @@ function TurnoArea({
   onRetryDiary,
   commandTrigger,
 }: {
-  agendaBridge: ClinicalAgendaBridgeClientState;
   patientState: Kree8PatientClientState;
   agendaState: Kree8AgendaClientState;
   diaryState: Kree8DiaryClientState;
@@ -257,7 +250,7 @@ function TurnoArea({
       />
       <div className={agendaStyles.stack}>
         <OggiDaDecidere />
-        <OggiAppuntamenti agendaBridge={agendaBridge} agendaState={agendaState} onRetry={onRetry} />
+        <OggiAppuntamenti agendaState={agendaState} onRetry={onRetry} />
         <OggiDiarioRecente diaryState={diaryState} onRetry={onRetryDiary} />
       </div>
     </div>
