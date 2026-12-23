@@ -165,7 +165,7 @@ export function Kree8CommandCenter({
         },
       })),
       areaCommand('patients', 'Apri Pazienti', 'Elenco in carico e anteprima', Users, 'incarico'),
-      areaCommand('agenda', 'Apri Agenda', 'Appuntamenti e controlli del giorno', CalendarClock, 'turno'),
+      areaCommand('agenda', 'Apri Oggi', 'Agenda, scaduti e ultime voci', CalendarClock, 'turno'),
       areaCommand('diary', 'Apri Diario', 'Voci cliniche recenti', FileText, 'diario'),
       { id: 'da-decidere', label: 'Apri Da decidere', hint: 'Coda visite e proposte in arrivo', icon: Inbox, href: '/da-decidere' },
       areaCommand('catalogs', 'Apri Repertori', 'Cataloghi farmaci e diagnosi', Database, 'repertori'),

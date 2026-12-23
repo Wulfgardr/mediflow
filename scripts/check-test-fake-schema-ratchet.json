@@ -13,7 +13,6 @@
   "lib/drug-search-query.test.ts": 1,
   "lib/exemption-import-followup.test.ts": 2,
   "lib/exemption-import.test.ts": 1,
-  "lib/historical-diagnosis-archive-audit.test.ts": 4,
   "lib/hooks/use-ai-settings-controller.test.ts": 1,
   "lib/patient-create-service.test.ts": 3,
   "lib/recovery-backup.test.ts": 3,

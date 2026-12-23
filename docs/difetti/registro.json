@@ -218,8 +218,8 @@
         "lib/domain/documents/dossier-import.property.test.ts#property: a professional label separated from the tax code by unrelated lines never marks it as professional_cf",
         "lib/domain/documents/dossier-import.property.test.ts#property: clinical abbreviations preserve the family subject of a diagnosis",
         "lib/domain/documents/dossier-import.property.test.ts#property: punctuation alone cannot attribute family ICD codes to the patient",
-        "lib/pdf-service.property.test.ts#property: birth labels do not borrow a later report or checkup date",
-        "lib/pdf-service.property.test.ts#property: two consecutive date markers do not act as one birth-date marker"
+        "lib/domain/documents/dossier-identity.property.test.ts#property: birth labels do not borrow a later report or checkup date",
+        "lib/domain/documents/dossier-identity.property.test.ts#property: two consecutive date markers do not act as one birth-date marker"
       ],
       "modelli": [
         "docs/formal/document-create-tuple/DocumentCreateTuple.tla"
@@ -235,8 +235,8 @@
         "lib/api-v1-clinical-write-normalization.property.test.ts#property: clinical write normalizers accept valid ISO dates across leap years and preserve exact timestamps",
         "lib/fhir/bundle-mapper.property.test.ts#property: FHIR bundles preserve the supplied export instant across UTC and local offsets",
         "lib/population-demographics.property.test.ts#property: population demographics conserve active patient counts across civil time zones and age ranges",
-        "lib/pdf-service.property.test.ts#property: labelled birth dates with a place keep the exact UTC civil day",
-        "lib/pdf-service.property.test.ts#property: an impossible birth day is never rolled into the following month",
+        "lib/domain/documents/dossier-identity.property.test.ts#property: labelled birth dates keep the exact civil day",
+        "lib/domain/documents/dossier-identity.property.test.ts#property: an impossible birth day is never rolled into the following month",
         "lib/db-attachment-create.property.test.ts#property: an attachment creation leaves any client date out of the request",
         "lib/calendar-format.test.ts#age is antisymmetric, bounded by the calendar-year difference and monotonic in the observation instant",
         "lib/calendar-format.test.ts#in UTC the age rises exactly at each anniversary instant",
@@ -257,7 +257,7 @@
         "lib/settings-navigation.property.test.ts#property: quick-jump finds the WHO catalogue across acronyms, case and spacing",
         "lib/settings-navigation.property.test.ts#property: every previous label or keyword finds its page across case and spacing",
         "lib/settings-navigation.property.test.ts#property: the product name Intelligence Fabric still leads to its page",
-        "lib/settings-navigation.property.test.ts#property: the overview then exactly seven first-view sections lead the default results"
+        "lib/settings-navigation.property.test.ts#property: the overview then exactly nine first-view sections lead the default results"
       ],
       "modelli": []
     }
@@ -449,7 +449,7 @@
       "sha": "f85cc7e78084e76ba2e674bf33059a6a8d489883",
       "classe": "K12",
       "stato": "provato",
-      "proprieta": "lib/pdf-service.property.test.ts#property: two consecutive date markers do not act as one birth-date marker",
+      "proprieta": "lib/domain/documents/dossier-identity.property.test.ts#property: two consecutive date markers do not act as one birth-date marker",
       "seme": 2026112993
     },
     {
@@ -491,7 +491,7 @@
       "sha": "e5d8cb588851dfe16d55dd4292016536bc29e490",
       "classe": "K12",
       "stato": "provato",
-      "proprieta": "lib/pdf-service.property.test.ts#property: birth labels do not borrow a later report or checkup date",
+      "proprieta": "lib/domain/documents/dossier-identity.property.test.ts#property: birth labels do not borrow a later report or checkup date",
       "seme": 2026112992
     },
     {
@@ -526,7 +526,7 @@
       "sha": "e4602c3ddd9ca27ddb27deda4a20867fff23cdf9",
       "classe": "K13",
       "stato": "provato",
-      "proprieta": "lib/pdf-service.property.test.ts#property: an impossible birth day is never rolled into the following month",
+      "proprieta": "lib/domain/documents/dossier-identity.property.test.ts#property: an impossible birth day is never rolled into the following month",
       "seme": 2026112990
     },
     {
@@ -568,7 +568,7 @@
       "sha": "3adf01bec6e39b239ab5e975ea1090fb1aab76f1",
       "classe": "K14",
       "stato": "provato",
-      "proprieta": "lib/settings-navigation.property.test.ts#property: the overview then exactly seven first-view sections lead the default results",
+      "proprieta": "lib/settings-navigation.property.test.ts#property: the overview then exactly nine first-view sections lead the default results",
       "seme": 2026112993
     },
     {

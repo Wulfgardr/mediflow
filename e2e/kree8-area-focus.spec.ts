@@ -14,14 +14,14 @@ async function expectAreaHeadingFocused(
   expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
 }
 
-test('le CTA Agenda portano tastiera e focus al titolo della destinazione', async ({ page }) => {
+test('le CTA Oggi portano tastiera e focus al titolo della destinazione', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await page.goto('/?area=turno');
 
   const mainNavigation = page.getByRole('navigation', { name: 'Navigazione principale', exact: true });
   const patientsAction = mainNavigation.getByRole('link', { name: 'Pazienti', exact: true });
-  const agendaNavigation = mainNavigation.getByRole('link', { name: 'Agenda', exact: true });
+  const todayNavigation = mainNavigation.getByRole('link', { name: 'Oggi', exact: true });
   for (let visit = 0; visit < 5; visit++) {
     await patientsAction.focus();
     await page.keyboard.press('Enter');
@@ -32,13 +32,13 @@ test('le CTA Agenda portano tastiera e focus al titolo della destinazione', asyn
       page.getByRole('heading', { name: /^Pazienti$/u, level: 1 }),
     );
 
-    await agendaNavigation.focus();
+    await todayNavigation.focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\?area=turno(?:&|$)/);
     await expectAreaHeadingFocused(
       page,
       'turno',
-      page.getByRole('heading', { name: /^Agenda/, level: 1 }),
+      page.getByRole('heading', { name: /^Oggi$/u, level: 1 }),
     );
   }
 });
@@ -48,7 +48,7 @@ test('la command palette focalizza il titolo quando il comando smonta la CTA sor
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await page.goto('/?area=turno');
 
-  const sourceAction = page.getByRole('group', { name: 'Filtri agenda', exact: true }).getByRole('button', { name: 'Tutti', exact: true });
+  const sourceAction = page.getByRole('link', { name: 'Tutto il diario', exact: true });
   await sourceAction.focus();
   await expect(sourceAction).toBeFocused();
 

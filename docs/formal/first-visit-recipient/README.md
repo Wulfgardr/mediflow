@@ -45,3 +45,9 @@ Un'allergia già in scheda con reazione o gravità diverse, o una terapia con un
 ## Raccordo WUL-918: citazione riletta nella trascrizione
 
 Prima di Show, `inspectAgentVisit` rilegge la voce citata anche nelle trascrizioni della stessa visita. Se il dettato riguarda un’altra persona, nega il fatto o non contiene il passaggio della nota, la voce resta da decidere. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi. Il motivo riporta la frase del dettato e compare solo nella revisione sul Mac, fuori dal piano e dalla presentazione. Le prove sono in `lib/agent-visit-transcript.test.ts`, in `lib/agent-visit-transcript.property.test.ts` e in `lib/agent-incoming.test.ts`.
+
+## Raccordo WUL-852: nome trovato e omonimi nella nuova scheda
+
+`inspectAgentVisit` aggiunge alla nuova scheda i testi in cui cercare il nome. `lib/agent-incoming.ts` pubblica l’elenco dei pazienti già riletto e, quando il server rifiuta per un omonimo, aggiunge le schede ricevute e rilegge l’elenco dopo il rifiuto. `commitAgentVisit` confronta gli omonimi solo quando crea la scheda, prima di inserirla. La dichiarazione «È un’altra persona» indica scheda e versione mostrata: se la scheda cambia, la creazione è rifiutata di nuovo. Codice, nome e dichiarazioni scritti dal medico restano nella coda, legati a visita e revisione, servono solo a preparare la nuova scheda e si cancellano con la fine della sessione. La conferma nativa resta riservata alle visite già associate a una scheda: destinatario presentato, versione, sessione e generazione non cambiano, e il modello continua a escludere la creazione della scheda.
+
+Le letture della coda, del profilo e dell’ambulatorio in `lib/agent-incoming.ts` segnalano la sessione negata con la sessione catturata all’inizio. È l’`EndSession` del modello riconosciuta prima dal browser: non aggiunge scritture, e la preparazione e la consegna della conferma restano verificate dal server.

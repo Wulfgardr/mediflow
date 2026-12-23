@@ -23,31 +23,31 @@ import { LEGACY_SETTINGS_MOVES, LEGACY_SETTINGS_SEARCH_TERMS, legacySettingsOwne
 const items = SETTINGS_NAV_ENTRIES.map(entry => entry.item);
 const advanced = SETTINGS_SECTIONS.find(section => section.id === SETTINGS_ADVANCED_ID);
 
-test('the first view has six everyday sections and Avanzate last', () => {
-    assert.equal(SETTINGS_SECTIONS.length, 7);
+test('the first view has everyday sections plus Repertori and Analisi, with Avanzate last', () => {
+    assert.equal(SETTINGS_SECTIONS.length, 9);
     assert.deepEqual(SETTINGS_SECTIONS.map(section => section.label), [
-        'Profilo', 'Sedi e ambulatori', 'Accesso e dispositivi', 'Backup', 'Aspetto', 'Intelligenza e riservatezza', 'Avanzate',
+        'Profilo', 'Sedi e ambulatori', 'Accesso e dispositivi', 'Backup', 'Aspetto', 'Intelligenza e riservatezza', 'Repertori', 'Analisi', 'Avanzate',
     ]);
     assert.deepEqual(SETTINGS_SECTIONS.map(section => section.href), [
-        '/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/intelligenza', '/settings/avanzate',
+        '/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/intelligenza', '/settings/repertori', '/analytics', '/settings/avanzate',
     ]);
 });
 
-test('Avanzate lists nine entries in order with the initial reset last and alone in danger tone', () => {
+test('Avanzate lists eight entries in order with the initial reset last and alone in danger tone', () => {
     assert.ok(advanced?.children);
     assert.deepEqual(advanced.children.map(item => item.label), [
-        'Elenchi e codifiche', 'Conservazione dei fascicoli', 'Modelli sul Mac', 'Regolazioni delle funzioni', 'Verifiche dei modelli',
+        'Conservazione dei fascicoli', 'Modelli sul Mac', 'Regolazioni delle funzioni', 'Verifiche dei modelli',
         'Privacy e norme', 'Stato del sistema', 'Strumenti di collaudo', 'Ripristino della configurazione iniziale',
     ]);
     assert.deepEqual(items.filter(item => item.tone === 'danger').map(item => item.id), ['zona-pericolo']);
     assert.equal(advanced.children.at(-1)?.id, 'zona-pericolo');
 });
 
-test('every nav item lives under /settings and has unique, searchable metadata', () => {
+test('every nav item points to a valid route and has unique, searchable metadata', () => {
     assert.equal(new Set(items.map(item => item.id)).size, items.length);
     assert.equal(new Set(items.map(item => item.href)).size, items.length);
     for (const item of items) {
-        assert.ok(item.href.startsWith('/settings'), `${item.id} href under /settings`);
+        assert.ok(item.href.startsWith('/settings') || item.href === '/analytics', `${item.id} href valid`);
         assert.ok(item.keywords.length > 0, `${item.id} has keywords`);
         assert.ok(item.description.length > 0, `${item.id} has a description`);
     }
@@ -103,7 +103,8 @@ test('technical words removed from titles still lead to their page', () => {
 });
 
 test('results inside Avanzate and Intelligenza show their path', () => {
-    assert.equal(searchSettingsNav('repertori')[0]?.trail, 'Avanzate › Elenchi e codifiche');
+    assert.equal(searchSettingsNav('repertori')[0]?.trail, 'Repertori');
+    assert.equal(searchSettingsNav('analisi')[0]?.trail, 'Analisi');
     assert.equal(searchSettingsNav('zona pericolo')[0]?.trail, 'Avanzate › Ripristino della configurazione iniziale');
     assert.equal(searchSettingsNav('chatgpt')[0]?.trail, 'Intelligenza e riservatezza › ChatGPT (servizio esterno)');
     assert.equal(searchSettingsNav('pin')[0]?.trail, 'Accesso e dispositivi › Cambio PIN');
@@ -151,9 +152,9 @@ test('a branch opens on its own page and on each of its pages, and nowhere else'
 });
 
 test('pages inside Avanzate return to the Avanzate index, the others to the overview', () => {
-    assert.deepEqual(settingsReturnTarget('/settings/repertori'), { href: '/settings/avanzate', label: 'Torna ad Avanzate' });
+    assert.deepEqual(settingsReturnTarget('/settings/conservazione'), { href: '/settings/avanzate', label: 'Torna ad Avanzate' });
     assert.deepEqual(settingsReturnTarget('/settings/zona-pericolo'), { href: '/settings/avanzate', label: 'Torna ad Avanzate' });
-    for (const pathname of ['/settings/avanzate', '/settings/profilo', '/settings/ai/chatgpt']) {
+    for (const pathname of ['/settings/avanzate', '/settings/profilo', '/settings/repertori', '/settings/ai/chatgpt']) {
         assert.deepEqual(settingsReturnTarget(pathname), { href: '/settings', label: 'Torna alle impostazioni' });
     }
 });
