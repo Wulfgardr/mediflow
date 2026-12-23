@@ -7,6 +7,171 @@ import XCTest
 /* Actual model/client/sealing, substituted transport; no host or UI. */
 final class PairedDiarySaveTests: XCTestCase {
     @MainActor
+    func testOrdinaryDiaryDraftSurvivesOfflineExit() async throws {
+        let (model, transport) = try harness(mobile: true)
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        await vault.prepare(patientID: DiaryFixture.patient.id, online: try model.mobileVisitReader(), consent: true)
+        XCTAssertTrue(vault.hasStoredVisits)
+        model.newEntryTitle = "Titolo inventato"
+        model.newEntryType = .visit
+        model.newEntryEditorDocument = .load(html: "<p>Bozza <strong>sintetica</strong></p>")
+        let content = model.newEntryEditorDocument.renderedHTML
+        let oldFile = try Data(contentsOf: vault.store.fileURL)
+        let exit = await model.prepareOfflineExit()
+        XCTAssertEqual(exit, .ready)
+        XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), oldFile)
+        XCTAssertEqual(model.newEntryTitle, "Titolo inventato")
+        let date = try XCTUnwrap(model.resumedDiaryDate)
+        let files = try FileManager.default.contentsOfDirectory(at: vault.store.directory, includingPropertiesForKeys: nil)
+        let encrypted = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("diary-") })
+        XCTAssertFalse(encrypted.lastPathComponent.contains(DiaryFixture.patient.id))
+        XCTAssertNil(try Data(contentsOf: encrypted).range(of: Data("Titolo inventato".utf8)))
+        XCTAssertTrue(try encrypted.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        XCTAssertThrowsError(try vault.store.readDraft(at: encrypted, key: SymmetricKey(size: .bits256)))
+        await model.lockForOfflineVisits().value
+        XCTAssertNil(model.selectedPatient)
+        let (next, _) = try harness(mobile: true, using: transport)
+        next.password = transport.legacyPasscode
+        await next.login()
+        await next.loadPatient(try XCTUnwrap(next.patients.first))
+        XCTAssertTrue(next.hasStoredDiaryDraft)
+        XCTAssertFalse(next.hasNewEntryDraft)
+        let restored = await next.resumeDiaryDraft()
+        XCTAssertTrue(restored)
+        XCTAssertEqual(next.resumedDiaryDate, date)
+        XCTAssertTrue(next.hasNewEntryDraft)
+        XCTAssertEqual(next.newEntryTitle, "Titolo inventato")
+        XCTAssertEqual(next.newEntryType, .visit)
+        XCTAssertEqual(next.newEntryEditorDocument.renderedHTML, content)
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        await next.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: encrypted.path))
+        XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), oldFile)
+    }
+
+    @MainActor
+    func testDraftAfterLostReceiptReusesTheOriginalRequest() async throws {
+        let (model, transport) = try harness(mobile: true)
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        await vault.prepare(patientID: DiaryFixture.patient.id, online: try model.mobileVisitReader(), consent: true)
+        model.newEntryEditorDocument = .load(html: "<p>Conferma persa</p>")
+        transport.loseNextCreateAcknowledgement = true
+        await model.createEntryForSelectedPatient()
+        XCTAssertTrue(model.hasNewEntryDraft)
+        let decision = await model.prepareOfflineExit()
+        XCTAssertEqual(decision, .ready)
+        await model.lockForOfflineVisits().value
+        let (next, _) = try harness(mobile: true, using: transport)
+        let restored = await next.resumeDiaryDraft()
+        XCTAssertTrue(restored)
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        await next.createEntryForSelectedPatient()
+        let original = try json(XCTUnwrap(transport.entryCreates.first))
+        let retried = try json(XCTUnwrap(transport.entryCreates.last))
+        XCTAssertEqual(transport.entryCreates.count, 2)
+        XCTAssertEqual(original as NSDictionary, retried as NSDictionary)
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+    }
+
+    @MainActor
+    func testDraftScopeAndDiscard() async throws {
+        let (model, transport) = try harness(mobile: true)
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        XCTAssertFalse(vault.hasStoredVisits)
+        await vault.prepare(patientID: DiaryFixture.patient.id, online: try model.mobileVisitReader(), consent: true)
+        model.newEntryVisitTranscript = "Trascrizione sintetica"
+        let exit = await model.prepareOfflineExit()
+        XCTAssertEqual(exit, .ready)
+        await model.lockForOfflineVisits().value
+        let (next, _) = try harness(mobile: true, using: transport)
+        func select(archive: String? = "archive-a", operatorID: String = "operator-synthetic", patient: String = DiaryFixture.patient.id) {
+            next.configurePairedOnlineForTests(credentials: .init(clientId: "diary-synthetic", clientToken: "diary-synthetic-token"),
+                sessionCookie: "mediflow_session=next", operatorId: operatorID, archiveGeneration: archive, masterKey: DiaryFixture.key,
+                selectedPatient: HomeBasePatientDetail(id: patient, firstName: "A", lastName: "B", birthDate: nil,
+                    taxCode: "SYNTHETIC", address: nil, phone: nil, caregiver: nil, exemptions: nil, diagnoses: nil,
+                    monitoringProfile: nil, statusReason: nil, notes: nil, aiSummary: nil, documentInsights: nil,
+                    isAdi: false, isArchived: false, version: 1, ambulatoryId: "scope-a", createdAt: nil, updatedAt: nil))
+        }
+        select(archive: nil)
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+        select(archive: "other")
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+        select(operatorID: "other")
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+        select(patient: "other")
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+        select()
+        XCTAssertTrue(next.hasStoredDiaryDraft)
+        next.tlsPin = String(repeating: "b", count: 64)
+        select()
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+        next.tlsPin = String(repeating: "a", count: 64)
+        select()
+        let restored = await next.resumeDiaryDraft()
+        XCTAssertTrue(restored)
+        XCTAssertEqual(next.newEntryVisitTranscript, "Trascrizione sintetica")
+        next.newEntryVisitTranscript += " aggiornata"
+        let again = await next.prepareOfflineExit()
+        XCTAssertEqual(again, .ready)
+        let (same, _) = try harness(mobile: true, using: transport)
+        let reread = await same.resumeDiaryDraft()
+        XCTAssertTrue(reread)
+        XCTAssertEqual(same.newEntryVisitTranscript, "Trascrizione sintetica aggiornata")
+        same.discardResumedDiaryDraft()
+        XCTAssertFalse(same.hasStoredDiaryDraft)
+        XCTAssertFalse(same.hasNewEntryDraft)
+        next.ambulatoryId = "scope-b"
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+        XCTAssertFalse(next.hasNewEntryDraft)
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+    }
+
+    @MainActor
+    func testDraftFailureAndProfileKeepTheSessionCovered() async throws {
+        let failure = DiaryMobilePersistenceFailure()
+        let (model, _) = try harness(mobile: true, persistenceFailure: failure)
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        await vault.prepare(patientID: DiaryFixture.patient.id, online: try model.mobileVisitReader(), consent: true)
+        model.startEditingPatient()
+        let profile = await model.prepareOfflineExit()
+        XCTAssertEqual(profile, .confirmProfile)
+        model.cancelEditingPatient()
+        model.newEntryTitle = "Intatto"
+        failure.fail = true
+        let failed = await model.prepareOfflineExit()
+        XCTAssertEqual(failed, .confirmDiaryLoss)
+        XCTAssertFalse(model.hasStoredDiaryDraft)
+        XCTAssertEqual(model.selectedPatient?.id, DiaryFixture.patient.id)
+        XCTAssertEqual(model.newEntryTitle, "Intatto")
+        try Data("corrupt".utf8).write(to: vault.store.fileURL)
+        let locked = await model.prepareOfflineExit()
+        XCTAssertEqual(locked, .unlockFailed)
+        XCTAssertEqual(model.newEntryTitle, "Intatto")
+        XCTAssertEqual(model.connectionState, .pairedOnline)
+    }
+
+    @MainActor
+    func testManualLockAlsoClosesLocalVaultWithoutSession() async throws {
+        let (model, _) = try harness(mobile: true)
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        await vault.prepare(patientID: DiaryFixture.patient.id, online: try model.mobileVisitReader(), consent: true)
+        let id = try XCTUnwrap(vault.selectedNote?.id)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        coordinator.requestOnlineReview(id)
+        XCTAssertTrue(coordinator.needsAuthentication)
+        await model.lockSessionNow()
+        XCTAssertFalse(coordinator.needsAuthentication)
+        XCTAssertNil(coordinator.message)
+        await vault.unlock()
+        XCTAssertTrue(vault.isUnlocked)
+        await model.lockSessionNow()
+        XCTAssertFalse(vault.isUnlocked)
+        XCTAssertTrue(vault.retainedNotes.isEmpty)
+    }
+
+    @MainActor
     func testDiagnosticDecisionRemainsReadableAndImmutable() async throws {
         let (model, transport) = try harness()
         let entry = DiaryFixture.entry(id: "dx1.abc.00000001.adozione.def", metadata: #"{"original":{"description":"Sintetica"},"previous":null}"#)
@@ -1404,7 +1569,7 @@ private final class DiarySaveTransport: @unchecked Sendable {
                 loginCounter += 1
                 let salt = Data(repeating: 8, count: 16)
                 let wrapped = CryptoService.wrapMasterKeyVersioned(DiaryFixture.key, pin: legacyPasscode, salt: salt, version: 2)!
-                data = try JSONSerialization.data(withJSONObject: ["success": true, "id": "operator-synthetic", "username": "synthetic",
+                data = try JSONSerialization.data(withJSONObject: ["success": true, "id": "operator-synthetic", "username": "synthetic", "archiveGeneration": "archive-a",
                     "encryptedMasterKey": wrapped, "salt": salt.base64EncodedString()])
                 request.complete(status: 200, data: data, cookie: "mediflow_session=diary-fresh-\(loginCounter); Path=/; Secure; HttpOnly")
                 return
