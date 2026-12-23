@@ -132,7 +132,7 @@ function lineHeading(line: string) {
         return { label, length: standalone[0].length, suspended: Boolean(standalone[1]), active: Boolean(standalone[4]),
             inherits: !headingStart.test(line) && !markdownHeading.test(line) };
     }
-    const inline = headingStart.exec(line) ?? /^([\p{Lu} ]{4,})$/u.exec(line);
+    const inline = headingStart.exec(line) ?? /^([\p{Lu} ]{4,}|[Aa]namnesi familiare)$/u.exec(line);
     return inline && !/^\d/u.test(line.slice(inline[0].length).trimStart())
         ? { label: inline[1], length: inline[0].length, suspended: false, active: false, inherits: false } : null;
 }
@@ -307,7 +307,7 @@ export const expired = (line: string) => /\baveva\b/iu.test(line) || participle.
 
 export function spokenLines(text: string): string {
     return text.replace(/^[^\n]+(?=\n+\p{Lu})/gmu, line => completeLine.test(line) ? line + '\r' : line)
-        .replace(/^(?=ANAMNESI [\p{Lu} ]+\n)/gmu, '\r')
+        .replace(/^(?:ANAMNESI [\p{Lu} ]+|[Aa]namnesi familiare)(?=\n)/gmu, '\r$&\r')
         .replace(titledRow, '\r').replace(lowercaseLine, '\t').replace(unfinishedLine, '\t')
         .replace(unfinishedSubject, subject => subject.replace(/\n+/gu, '\t')).replace(/\r\n*|(?<=:)\n+/gu, '\n').replace(patientSentence, '\n')
         .replace(/(?<![^.!?\n])[^.!?\n]+\n+/gu, line => interrupted.test(line) && !/:\n/u.test(line) ? line.trimEnd() + '\t' : line);
@@ -315,7 +315,7 @@ export function spokenLines(text: string): string {
 
 const next = '(?:[,;:] (?:(?:e|ma|però) )?| (?:e|ma|però) )';
 const resumes = new RegExp(String.raw`^(?:$|[.!?]|\n|${next}(?:${patient} )?${verb})`, 'iu');
-const spokenDenial = /(?<!\p{L})(?:mai|mica|né|neanche|nemmeno|neppure|rifiut\p{L}*|smenti\p{L}*|fals[oa]|priv[oa] di|indenne|niente|nulla|anzi|macché|cancella|scus[ai]|corregg\p{L}*|error[ei])(?!\p{L})/iu;
+export const spokenDenial = /(?<!\p{L})(?:mai|mica|né|neanche|nemmeno|neppure|rifiut\p{L}*|smenti\p{L}*|fals[oa]|priv[oa] di|indenne|niente|nulla|anzi|macché|cancella|scus[ai]|corregg\p{L}*|error[ei])(?!\p{L})/iu;
 
 export function minorDenials(voice: string) {
     const finding = `(?:${minorFindings.filter(name => !voice.includes(name.split(/[[ ]/u)[0]!)).join('|')})(?: (?:toracic|addominal)[aeio])?`;
