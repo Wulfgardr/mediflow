@@ -850,10 +850,10 @@ test('WUL-918 il medico conferma l’allergia attribuita a un familiare, mai la 
         await expect(item('Penicillina').getByText(/La moglie è allergica alla penicillina.*Controlla a chi si riferisce/u)).toBeVisible();
         await expect(item('Penicillina').getByRole('button', { name: 'Tieni', exact: true })).toHaveCount(0);
         await expect(item('Bisoprololo').getByRole('button', { name: 'Tieni', exact: true })).toBeDisabled();
-        await expect(item('013').getByRole('button', { name: 'Tieni', exact: true })).toBeEnabled();
+        await expect(item('Esenzione 013').getByRole('button', { name: 'Tieni', exact: true })).toBeEnabled();
         await visit.screenshot({ path: info.outputPath('familiare-da-confermare.png'), animations: 'disabled' });
         await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
-        await expect(item('013')).toHaveCount(0);
+        await expect(item('Esenzione 013')).toHaveCount(0);
         const clear = Number(applied());
         await item('Penicillina').getByRole('button', { name: 'È del paziente', exact: true }).click();
         await expect.poll(applied).toBe(clear + 1);
