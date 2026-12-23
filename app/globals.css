@@ -112,6 +112,7 @@
   --foreground: var(--lume-ink);
   --lume-control-height: 40px;
   --lume-header-command-height: 36px;
+  --lume-field-rule: color-mix(in srgb, var(--lume-ink-muted) 72%, var(--lume-surface-field));
 
   /* WUL-UIUX: stack tipografico unico, consumato da body e dai module
      css kree8 (shell + cockpit) al posto degli stack duplicati. */
@@ -200,6 +201,27 @@ body {
   small, kbd { font: var(--type-meta); }
   pre { font: var(--type-body); }
   time, input, select, table, output { font-variant-numeric: tabular-nums; }
+  details > summary { list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary:not(:has(> svg), [class*='headerActionButton']) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  details > summary:not(:has(> svg), [class*='headerActionButton'])::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-inline: 4px 2px;
+    border-right: 1.75px solid currentColor;
+    border-bottom: 1.75px solid currentColor;
+    transform: rotate(-45deg);
+  }
+  details[open] > summary:not(:has(> svg), [class*='headerActionButton'])::before {
+    transform: translateY(-1px) rotate(45deg);
+  }
 }
 .lume-ink-state { display: inline-flex; align-items: baseline; gap: 0.5em; }
 .lume-ink-state[data-ink='pencil'] { color: var(--lume-ink-pencil); }
@@ -1132,10 +1154,10 @@ input::placeholder, textarea::placeholder { color: var(--lume-ink-secondary); op
   min-height: var(--lume-control-height);
   width: 100%;
   border-radius: var(--lume-radius-control);
-  border: 1px solid var(--lume-ink-muted);
+  border: 1px solid var(--lume-field-rule);
   background-color: var(--lume-surface-field);
   color: var(--lume-ink);
-  padding: 0.7rem 0.95rem;
+  padding: 0.55rem 0.75rem;
   font-size: 0.9375rem;
   line-height: 1.4;
   box-shadow: none;
@@ -1210,10 +1232,10 @@ html:root[data-lume] .mf-input.mf-search-input {
 .mf-textarea {
   width: 100%;
   border-radius: var(--lume-radius-control);
-  border: 1px solid var(--lume-ink-muted);
+  border: 1px solid var(--lume-field-rule);
   background-color: var(--lume-surface-field);
   color: var(--lume-ink);
-  padding: 0.7rem 0.95rem;
+  padding: 0.55rem 0.75rem;
   font-size: 0.9375rem;
   line-height: 1.4;
   box-shadow: none;
@@ -1224,7 +1246,7 @@ html:root[data-lume] .mf-input.mf-search-input {
 
 :root.dark .mf-input,
 :root.dark .input-field {
-  border-color: var(--lume-ink-muted);
+  border-color: var(--lume-field-rule);
   background-color: var(--lume-surface-field);
   color: var(--lume-ink);
   box-shadow: none;

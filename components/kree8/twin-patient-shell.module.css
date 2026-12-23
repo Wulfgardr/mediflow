@@ -39,7 +39,7 @@
   --k8-line-strong: var(--lume-rule-strong);
   /* Lume: bordo dei controlli interattivi (WCAG 1.4.11) dall'alias misurato
      ink-muted, mai un separatore a bassa opacita. */
-  --k8-control-border: var(--lume-ink-muted);
+  --k8-control-border: var(--lume-field-rule);
   --k8-chrome-bg: var(--lume-surface-chrome);
   --k8-control-bg: var(--lume-surface-field);
   --k8-chip-bg: var(--lume-surface-canvas);

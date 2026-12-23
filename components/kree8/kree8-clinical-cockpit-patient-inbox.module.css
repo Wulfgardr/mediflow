@@ -53,7 +53,7 @@
   min-width: 140px;
   min-height: 40px;
   padding: 0 0 0 12px;
-  border: 1px solid var(--lume-ink-muted);
+  border: 1px solid var(--lume-field-rule);
   border-radius: 10px;
   background: var(--lume-surface-field);
   color: var(--lume-ink-muted);
@@ -84,7 +84,7 @@
 .scopeSelect {
   min-height: 40px;
   padding: 0 10px;
-  border: 1px solid var(--lume-ink-muted);
+  border: 1px solid var(--lume-field-rule);
   border-radius: 10px;
   background: var(--lume-surface-field);
   color: var(--lume-ink);
