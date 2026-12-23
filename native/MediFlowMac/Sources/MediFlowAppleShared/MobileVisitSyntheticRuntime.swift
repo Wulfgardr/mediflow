@@ -47,6 +47,9 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_CANCEL_UNLOCK"] == "1" {
             throw MobileVisitError.locked
         }
+        if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_MISSING_VISIT_KEY"] == "1" {
+            throw MobileVisitError.missingKey
+        }
         try seedVisit()
         return Self.key
     }

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Security
 import XCTest
 @testable import MediFlowCore
 @testable import MediFlowAppleShared
@@ -124,6 +125,79 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertNil(model.selectedPatient)
         XCTAssertEqual(PrivacyShield.failureMessage(gate: .unlockFailed, hasDiaryDraft: model.hasNewEntryDraft),
                        "Archivio delle visite non aperto.")
+    }
+
+    @MainActor func testCancelledOrDeniedUnlockOnlyAllowsRetry() async throws {
+        let (transport, url) = try await storedDraft()
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, using: transport, unlocker: unlocker)
+        let original = try Data(contentsOf: url)
+        for failure in [MobileVisitError.locked, .denied] {
+            unlocker.failure = failure
+            let opened = await model.resumeDiaryDraft()
+            XCTAssertFalse(opened)
+            XCTAssertTrue(model.canRetryDiaryDraft)
+            XCTAssertFalse(model.canDiscardUnreadableDraft)
+            XCTAssertEqual(model.errorMessage, "Bozza non sbloccata. Riprova a sbloccarla sul dispositivo.")
+            model.discardResumedDiaryDraft()
+            XCTAssertEqual(try Data(contentsOf: url), original)
+        }
+        unlocker.failure = nil
+        let retried = await model.resumeDiaryDraft()
+        XCTAssertTrue(retried)
+        XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+        XCTAssertNil(model.errorMessage)
+    }
+
+    @MainActor func testUnavailableVisitArchiveNeverOffersToDiscardDraft() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let archive = try XCTUnwrap(model.mobileVisit?.vault.store.fileURL)
+        let visits = try Data(contentsOf: archive)
+        let original = try Data(contentsOf: url)
+        try FileManager.default.removeItem(at: archive)
+        for missing in [true, false] {
+            if !missing { try Data("archivio illeggibile".utf8).write(to: archive) }
+            let opened = await model.resumeDiaryDraft()
+            XCTAssertFalse(opened)
+            XCTAssertTrue(model.canRetryDiaryDraft)
+            XCTAssertFalse(model.canDiscardUnreadableDraft)
+            XCTAssertEqual(model.errorMessage, "Archivio delle visite non disponibile. Riprova più tardi.")
+            model.discardResumedDiaryDraft()
+            XCTAssertEqual(try Data(contentsOf: url), original)
+        }
+        try visits.write(to: archive)
+        let retried = await model.resumeDiaryDraft()
+        XCTAssertTrue(retried)
+        XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+        XCTAssertNil(model.errorMessage)
+    }
+
+    @MainActor func testMissingKeyAllowsExplicitDiscardUntilUnlockIsDenied() async throws {
+        for status in [errSecAuthFailed, errSecInteractionNotAllowed, errSecNotAvailable] {
+            XCTAssertThrowsError(try MobileVisitLocalUnlock.existingKey(status: status, data: nil)) {
+                XCTAssertEqual($0 as? MobileVisitError, .denied)
+            }
+        }
+        let (transport, url) = try await storedDraft()
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, using: transport, unlocker: unlocker)
+        let original = try Data(contentsOf: url)
+        for status in [errSecItemNotFound, errSecUserCanceled, errSecDecode, errSecInternalComponent] {
+            XCTAssertThrowsError(try MobileVisitLocalUnlock.existingKey(status: status, data: nil)) {
+                unlocker.failure = $0
+            }
+            let opened = await model.resumeDiaryDraft()
+            XCTAssertFalse(opened)
+            XCTAssertTrue(model.canRetryDiaryDraft)
+            XCTAssertEqual(model.canDiscardUnreadableDraft, status != errSecUserCanceled)
+            if status == errSecUserCanceled { XCTAssertEqual(unlocker.failure as? MobileVisitError, .locked) }
+            XCTAssertEqual(try Data(contentsOf: url), original)
+        }
+        model.discardResumedDiaryDraft()
+        XCTAssertFalse(model.hasStoredDiaryDraft)
+        XCTAssertFalse(model.canRetryDiaryDraft)
+        XCTAssertNil(model.errorMessage)
     }
 
     @MainActor func testUnreadableDraftCanBeRetriedOrDiscardedWithoutDeletingVisits() async throws {
@@ -1939,9 +2013,11 @@ private final class DiarySaveURLProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 private final class DiaryMobileUnlock: MobileVisitUnlocking {
+    var failure: Error?
     var duringUnlock: (() async -> Void)?
     func unlock(createIfMissing: Bool) async throws -> SymmetricKey {
         await duringUnlock?()
+        if let failure { throw failure }
         return DiaryFixture.key
     }
     func invalidate() {}

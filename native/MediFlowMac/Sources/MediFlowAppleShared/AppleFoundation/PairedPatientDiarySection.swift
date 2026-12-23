@@ -541,7 +541,7 @@ struct MobileNewDiaryEntryButton: View {
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         let shape = RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
-        let failed = model.canDiscardUnreadableDraft
+        let failed = model.canRetryDiaryDraft
         let resume = model.hasNewEntryDraft || model.hasStoredDiaryDraft
         Button {
             onOpenPatient?()
@@ -578,7 +578,7 @@ struct MobileNewDiaryEntryButton: View {
         .accessibilityLabel(failed ? "Riprova" : resume ? "Riprendi la bozza" : "Scrivi la visita")
         .disabled(model.isWorking)
         .accessibilityIdentifier("homebase-open-new-entry-button")
-        if failed {
+        if model.canDiscardUnreadableDraft {
             Button("Scarta la bozza", role: .destructive) { confirmsDiscard = true }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
@@ -587,6 +587,8 @@ struct MobileNewDiaryEntryButton: View {
                 .alert("Scartare la bozza sul dispositivo?", isPresented: $confirmsDiscard) {
                     Button("Scarta la bozza", role: .destructive) { model.discardResumedDiaryDraft() }
                     Button("Annulla", role: .cancel) {}
+                } message: {
+                    Text(PairedPatientsWorkspaceModel.discardDiaryWarning)
                 }
         }
     }

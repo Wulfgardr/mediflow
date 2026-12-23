@@ -68,10 +68,11 @@ final class MobileVisitModel: ObservableObject {
     }
 
     func authorizeDiary() async throws -> SymmetricKey {
-        guard !isBusy, hasStoredVisits else { throw MobileVisitError.locked }
+        guard !isBusy, hasStoredVisits else { throw MobileVisitError.archiveUnavailable }
         let ticket = epoch
         let key = try await unlocker.unlock(createIfMissing: false)
-        guard ticket == epoch, !Task.isCancelled, try !store.read(key: key).isEmpty else { throw MobileVisitError.locked }
+        guard ticket == epoch, !Task.isCancelled else { throw MobileVisitError.locked }
+        guard (try? store.read(key: key))?.isEmpty == false else { throw MobileVisitError.archiveUnavailable }
         return key
     }
 

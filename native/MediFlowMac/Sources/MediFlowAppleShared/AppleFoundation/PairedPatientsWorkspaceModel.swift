@@ -441,11 +441,16 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             unlocker: mobileVisitUnlocker ?? MobileVisitLocalUnlock())
     }()
     @Published private(set) var resumedDiaryDate: Date?
-    @Published private var unreadableDiaryFile: URL?
-    var canDiscardUnreadableDraft: Bool {
-        guard let file = unreadableDiaryFile else { return false }
-        return !hasNewEntryDraft && file == diaryStorage?.file && hasStoredDiaryDraft
+    @Published private var diaryResumeFailure: (file: URL, canDiscard: Bool)?
+    var canRetryDiaryDraft: Bool {
+        guard let failure = diaryResumeFailure else { return false }
+        return !hasNewEntryDraft && failure.file == diaryStorage?.file && hasStoredDiaryDraft
     }
+    var canDiscardUnreadableDraft: Bool {
+        canRetryDiaryDraft && diaryResumeFailure?.canDiscard == true
+    }
+
+    static let discardDiaryWarning = "Questo testo non è mai stato registrato nel diario. Se scarti la bozza, lo perdi."
 
     private var resumedDiaryFile: URL?
     private var newEntryDraftId = UUID().uuidString
@@ -1201,7 +1206,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             let draft = try vault.store.readDraft(at: storage.file, key: key)
             guard draft.context == storage.context, let type = PairedDiaryEntryType(rawValue: draft.type),
                   draft.retries.allSatisfy({ $0.payload.id == draft.id }) else { throw MobileVisitError.invalidContext }
-            unreadableDiaryFile = nil
+            diaryResumeFailure = nil
             errorMessage = nil
             newEntryDraftId = draft.id
             newEntryTitle = draft.title
@@ -1223,8 +1228,17 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         } catch {
             if !Task.isCancelled, login == loginGeneration, newEntryDraftId == draftID,
                !hasNewEntryDraft, diaryStorage?.file == storage.file {
-                unreadableDiaryFile = storage.file
-                errorMessage = "Bozza non aperta. Riprova a sbloccarla sul dispositivo."
+                switch error {
+                case MobileVisitError.denied, MobileVisitError.locked, is CancellationError:
+                    diaryResumeFailure = (storage.file, false)
+                    errorMessage = "Bozza non sbloccata. Riprova a sbloccarla sul dispositivo."
+                case MobileVisitError.archiveUnavailable:
+                    diaryResumeFailure = (storage.file, false)
+                    errorMessage = error.localizedDescription
+                default:
+                    diaryResumeFailure = (storage.file, true)
+                    errorMessage = "Non riesco a leggere la bozza sul dispositivo."
+                }
             }
             return false
         }
@@ -1241,7 +1255,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func discardResumedDiaryDraft() {
-        guard !isWorking, let file = resumedDiaryFile ?? (canDiscardUnreadableDraft ? unreadableDiaryFile : nil),
+        guard !isWorking, let file = resumedDiaryFile ?? (canDiscardUnreadableDraft ? diaryResumeFailure?.file : nil),
               file == diaryStorage?.file, removeDiaryDraft(at: file) else { return }
         errorMessage = nil
         invalidatePatientBoundNewEntryState()
@@ -4527,7 +4541,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     // invalidate both pending/reviewed visit drafts and anything already
     // inserted into the composer before it can be saved under another patient.
     private func invalidatePatientBoundNewEntryState() {
-        unreadableDiaryFile = nil
+        diaryResumeFailure = nil
         resumedDiaryFile = nil
         resumedDiaryDate = nil
         diaryCreateRetry = .init()
