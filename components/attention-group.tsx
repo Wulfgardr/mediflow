@@ -1,6 +1,7 @@
 
 import Link from 'next/link';
 import type { ServicePrescriptionItem } from '@/lib/db';
+import { Button } from '@/components/ui/button';
 import { ReportAction, type ReportFeedback } from './service-prescription-manager';
 
 import type { OpenLoopGroup, ResultsPendingOpenLoop } from '@/lib/patient-open-loops';
@@ -34,12 +35,13 @@ export function AttentionGroup({ group, items, onInsertResult, ...feedback }: At
                         <span className={workspaceStyles.attentionMarker} aria-hidden="true" />
                         <div>
                             <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
-                            {item && <button type="button" className={workspaceStyles.attentionAction}
-                                aria-label={`Inserisci risultato per ${loop.label}, voce ${position}, ricetta del ${prescribedAt}`}
-                                onClick={() => onInsertResult(loop)}>Inserisci risultato</button>}
                             <span className={workspaceStyles.attentionNote}>atteso da {loop.status.elapsedDays} giorni</span>
                         </div>
-                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} position={position} prescribedAt={group.prescribedAt} {...feedback} /></div>}
+                        {item && <div className={workspaceStyles.attentionStatus}>
+                            <Button variant="text" onClick={() => onInsertResult(loop)}
+                                aria-label={`Inserisci risultato per ${loop.label}, voce ${position}, ricetta del ${prescribedAt}`}>Inserisci risultato</Button>
+                            <ReportAction item={item} position={position} prescribedAt={group.prescribedAt} {...feedback} />
+                        </div>}
                     </div>;
                 })}
             </div>
