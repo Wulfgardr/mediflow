@@ -90,5 +90,6 @@
   "v1/network/terminology/systems": "terminologie e classificazioni",
   "v1/network/terminology/who/code-check": "terminologie e classificazioni",
   "v1/network/terminology/who/readiness": "terminologie e classificazioni",
-  "v1/network/terminology/who/search": "terminologie e classificazioni"
+  "v1/network/terminology/who/search": "terminologie e classificazioni",
+  "v1/network/visit-dictation": "disponibilità della trascrizione vocale locale, senza scheda"
 }

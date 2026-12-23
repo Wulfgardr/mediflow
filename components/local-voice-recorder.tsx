@@ -248,7 +248,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
         {view.phase === 'foreign' && foreign ? <div className={styles.actions} data-testid="local-voice-foreign">
             <p>{foreign.owner.kind === 'patient' ? 'C’è da rivedere la registrazione di un altro paziente.'
                 : foreign.owner.kind === 'first-visit' ? 'C’è da rivedere la registrazione di una prima visita aperta altrove.'
-                    : 'Un altro utente ha una registrazione da rivedere.'}</p>
+                    : 'Sul Mac è aperta un’altra registrazione o trascrizione.'}</p>
             {foreign.owner.kind === 'patient'
                 ? <Link {...tooltipProps("Torna alla scheda con la registrazione aperta")} className="mf-button-secondary" href={`/patients/${foreign.owner.patientId}/modules?voce=nuova#registrazione`}>Apri la sua scheda</Link>
                 : foreign.owner.kind === 'first-visit' && foreign.session

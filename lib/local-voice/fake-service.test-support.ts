@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { localVoiceContinueProof, localVoiceResponseProof, signLocalVoiceRequest } from './client.mjs';
 
-type Line = { speaker: 'doctor' | 'patient'; text: string };
+type Line = { speaker: 'doctor' | 'patient'; text: string; startMs?: number; endMs?: number };
 type Suggestion = { original: string; replacement: string };
 type FakeSession = { id: string; subject: string; mode: 'visit' | 'dictation'; vocabulary: string[]; state: string; fault: string | null; pending: string | null };
 export type FakeLocalVoiceState = { model: string; lines: Line[]; drugSuggestions: Suggestion[]; session: FakeSession | null; blocks: Uint8Array[];
@@ -29,9 +29,9 @@ export async function startFakeLocalVoice({ secret, port = 0, model = 'ready', l
             visible: VISIBLE[session.state], elapsedMs: Math.round(samples / 16), limitReached: false, allowed: ALLOWED[session.state] ?? [],
             acceptedSamples: samples, pendingSamples: 0,
             live: ['recording', 'paused', 'preparing'].includes(session.state) ? { confirmed: shown, provisional: '' } : null,
-            review: session.state === 'review' ? {
+            review: session.state === 'review' && text ? {
                 text,
-                lines: state.lines.map((line, index) => ({ ...line, startMs: index * 1000, endMs: index * 1000 + 900 })),
+                lines: session.mode === 'visit' ? state.lines.map((line, index) => ({ startMs: index * 1000, endMs: index * 1000 + 900, ...line })) : [],
                 drugSuggestions: state.drugSuggestions.flatMap((item) => {
                     const start = text.indexOf(item.original);
                     return start < 0 ? [] : [{ start, end: start + item.original.length, original: item.original, replacement: item.replacement }];
