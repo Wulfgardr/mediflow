@@ -328,24 +328,22 @@ export function visitTherapy(review: AgentVisitReview, item: ReviewItem, choices
 export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
     const deferredItemIds: string[] = [];
     let block: string | undefined;
-    let hasDocument = false;
     const items = review.visit.items.filter(item => {
         if (agentItemDecided(review, item.id)) return false;
         const draft = review.newPatient && drafts[item.id];
         if (draft?.decision === 'discard') return true;
         const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
         const therapy = visitTherapy(review, item, choices, drafts);
-        const pending = review.attestations?.get(item.id)?.status === 'to_verify' && !(draft?.correction ?? choices[item.id])?.attestation;
+        const given = draft?.correction ?? choices[item.id], pending = review.attestations?.get(item.id)?.status === 'to_verify' && !given?.attestation;
         if (pending || review.excluded?.has(item.id) || draft?.decision !== 'correct' && (therapy?.target || therapy?.reason || hypothesis || review.itemBlockers.has(item.id)
-            || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], draft?.correction ?? choices[item.id] ?? {}))) {
+            || !suppliedPhysicianValues(review.itemNeeds.get(item.id) ?? [], given ?? {}))) {
             block = hypothesis ? MODEL_HYPOTHESIS_NEEDS_DECISION : block ?? 'Decidi prima le voci segnate.';
             deferredItemIds.push(item.id);
             return false;
         }
-        if (!agentStructuredKind(item.kind)) hasDocument = true;
         return true;
     });
-    if (review.newPatient && !hasDocument) block = 'Tieni una nota, una trascrizione o un PDF per creare la scheda.';
+    if (review.newPatient && !items.some(item => !agentStructuredKind(item.kind) && drafts[item.id]?.decision !== 'discard')) block = 'Tieni una nota, una trascrizione o un PDF per creare la scheda.';
     return { deferredItemIds, block, selected: { ...review, visit: { ...review.visit, items } } };
 }
 
@@ -452,9 +450,7 @@ export function agentVisitSources({ visit, appliedItemIds, discardedItemIds }: A
         decisions: visit.items.flatMap(other => {
             const pending = !decided.has(other.id);
             if (!pending && (!sourceHash(item) || sourceHash(item) !== sourceHash(other))) return [];
-            if (!other.value.values) return [];
-            if (typeof other.value.values !== 'object' || Array.isArray(other.value.values)) return [];
-            const fields = Object.fromEntries(Object.entries(other.value.values));
+            const fields = Object.fromEntries(Object.entries(other.value.values ?? {}));
             const label = fields.drugName || fields.substance || fields.description || fields.title || fields.serviceName || fields.display;
             const dosage = text(fields.dosage), status = text(fields.status);
             return typeof label === 'string' ? [{ sourceId: item.id, kind: other.kind, quote: text(other.value.quote), label, pending, dosage, ...(status && { status }) }] : [];
@@ -495,9 +491,8 @@ async function prepareAgentItem(review: AgentVisitReview, item: ReviewItem, prof
             } finally { bytes.fill(0); }
         }
         case 'therapy': {
-            const value = values(item);
-            const status = value.status;
-            if (status !== 'active' && status !== 'suspended' && status !== 'completed' && status !== 'unverified') throw new Error('Stato della terapia da verificare.');
+            const value = values(item), status = AGENT_THERAPY_STATUSES.find(known => known === value.status);
+            if (!status) throw new Error('Stato della terapia da verificare.');
             const data = await db.therapies.prepareWritePayload({ drugName: value.drugName, activePrinciple: value.activePrinciple || undefined,
                 aic: value.aic || undefined, atc: value.atc || undefined, dosage: value.dosage, status, startDate: value.startDate ? new Date(value.startDate) : null,
                 ...(status !== 'unverified' && value.reportedOn ? { reportedOn: value.reportedOn, reportSource: value.reportSource! } : {}),
@@ -582,9 +577,8 @@ export const AGENT_ITEM_IN_RECORD = 'Questa voce è già in scheda: scarta la pr
 function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, decision: 'keep' | 'correct', correction: Record<string, string>, drafts?: DraftAgentVisitDecisions) {
     if (review.excluded?.has(original.id) || agentItemListUnreadable(review, original)) return null;
     if (decision === 'keep' && review.itemBlockers.get(original.id)?.length) return null;
-    const fields = agentItemCorrectable(original.kind) ? AGENT_CORRECTABLE_FIELDS[original.kind] : undefined;
-    if (decision === 'correct' && !fields) return null;
-    const allowed: readonly string[] = fields ?? [];
+    const allowed: readonly string[] = agentItemCorrectable(original.kind) ? AGENT_CORRECTABLE_FIELDS[original.kind] : [];
+    if (decision === 'correct' && !allowed.length) return null;
     const changed = Object.fromEntries(Object.entries(correction).filter(([field]) => allowed.includes(field)).map(([field, value]) => [field, value.trim()]));
     const needs = review.itemNeeds.get(original.id) ?? [];
     const supplied = suppliedPhysicianValues(needs, correction);

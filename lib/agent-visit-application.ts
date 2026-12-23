@@ -96,14 +96,8 @@ function decisionAudit(session: ServerSession, cassette: AgentCassette, archiveG
 }
 type DecisionAudit = ReturnType<typeof decisionAudit>;
 
-function agentItemDecisionFlag(decision: 'keep' | 'correct' | 'discard'): string {
-    return { keep: 'kept', correct: 'corrected', discard: 'discarded' }[decision];
-}
+const decisionFlags = { keep: 'kept', correct: 'corrected', discard: 'discarded' } as const;
 type AgentItemWrite = { request: Request; session: ServerSession; patientId: string; audit: DecisionAudit; visitItemIds: string[]; proposed: Extract<AgentApplication['items'][number], { kind: 'therapy' }>['values'][] };
-function normalizedValues<T>(result: { ok: true; values: T } | { ok: false; error: string }): T {
-    if (!result.ok) throw new AgentApplicationDenied(409);
-    return result.values;
-}
 function admitAgentItemFields(item: AgentApplication['items'][number]): void {
     const refused = item.kind === 'therapy' ? rejectLockedFieldWrite('therapies', item.values)
         : item.kind === 'service' ? rejectLockedFieldWrite('service_prescriptions', item.values)
@@ -165,9 +159,12 @@ function writeAgentItem(tx: Transaction, write: AgentItemWrite, item: AgentAppli
             }
             break;
         }
-        case 'observation':
-            result = createObservationOperationInTransaction(tx, { patientId: base.patientId, observationId: item.id, values: normalizedValues(normalizeObservationCreateInput(item.values, base)),
+        case 'observation': {
+            const normalized = normalizeObservationCreateInput(item.values, base);
+            if (!normalized.ok) throw new AgentApplicationDenied(409);
+            result = createObservationOperationInTransaction(tx, { patientId: base.patientId, observationId: item.id, values: normalized.values,
                 changedFields: Object.keys(item.values), mode: 'web', audit }); break;
+        }
         case 'checkup':
             result = createCheckupOperationInTransaction(tx, { patientId: base.patientId, checkupId: item.id, mode: 'web', audit,
                 values: { ...base, title: item.values.title, date: new Date(item.values.date), notes: item.values.notes, status: 'pending', source: 'ai_suggestion' },
@@ -237,7 +234,8 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const omitted = (replay ? deposited : pending).filter(item => decisions.get(item.id) === 'discard');
         const discardedItemCount = omitted.length;
         const requestedDiscards = input.decisions?.filter(decision => decision.decision === 'discard').length ?? 0;
-        const decisionReceipt = discardedItemCount ? { discardedItemCount } : {};
+        const receipt = (eventId: string, itemCount: number, patientVersion: number): AgentApplicationReceipt => ({ visitId: cassette.id, phase: input.phase, status: 'applied', eventId, itemCount,
+            patientVersion, ...(discardedItemCount && { discardedItemCount }), modelProvider: cassette.modelProvider, allowsClinicalEgress: Boolean(cassette.allowsClinicalEgress) });
         const selected = (replay ? deposited : pending).filter(item => input.items.some(prepared => prepared.id === item.id));
         const deferred = new Set(input.deferredItemIds);
         if (deferred.size !== (input.deferredItemIds?.length ?? 0)
@@ -252,16 +250,14 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             if (!selected.every(item => appliedIds.includes(item.id)) || !omitted.every(item => discardedIds.includes(item.id))) throw new AgentApplicationDenied(409);
             const metadata = JSON.parse(replay.redactedMetadata!);
             if (metadata.reasonCode !== fingerprint || metadata.counts !== selected.length || !Number.isSafeInteger(metadata.resourceVersion) || metadata.resourceVersion < 1) throw new AgentApplicationDenied(409);
-            return { visitId: cassette.id, phase: input.phase, status: 'applied', eventId: replay.eventId, itemCount: selected.length,
-                patientVersion: metadata.resourceVersion, ...decisionReceipt, modelProvider: cassette.modelProvider, allowsClinicalEgress: Boolean(cassette.allowsClinicalEgress) };
+            return receipt(replay.eventId, selected.length, metadata.resourceVersion);
         }
         if (visitRecipients(cassette.id).some(recipient => recipient !== input.patientId)) throw new AgentApplicationDenied(409);
         const baseFlags = [input.phase, ...confirmationFlags], audit = decisionAudit(session, cassette, generation, baseFlags);
         if (input.newPatient) {
             const { taxCode, firstName, lastName, birthDate, ambulatoryId, namesakes: declared = [] } = input.newPatient;
-            const target = selectedAmbulatoryId
-                ? tx.select({ id: ambulatories.id }).from(ambulatories).where(eq(ambulatories.id, selectedAmbulatoryId)).get()
-                : tx.select({ id: ambulatories.id }).from(ambulatories).where(eq(ambulatories.isDefault, true)).get();
+            const target = tx.select({ id: ambulatories.id }).from(ambulatories)
+                .where(selectedAmbulatoryId ? eq(ambulatories.id, selectedAmbulatoryId) : eq(ambulatories.isDefault, true)).get();
             const id = input.patientId;
             if (selectedAmbulatoryId === undefined || target?.id !== ambulatoryId || id !== cassette.id || input.expectedVersion !== 1
                 || appliedIds.length || discardedIds.length || !selected.some(item => item.kind === 'pdf' || item.kind === 'note' || item.kind === 'transcription') || !isValidItalianTaxCode(taxCode)
@@ -285,7 +281,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         let version = input.expectedVersion;
         for (const item of input.items.toSorted((first, second) => rank(second) - rank(first))) {
             const decision = decisions.get(item.id);
-            const flags = decision ? [...baseFlags, 'item', agentItemDecisionFlag(decision)] : baseFlags;
+            const flags = decision ? [...baseFlags, 'item', decisionFlags[decision]] : baseFlags;
             const written = writeAgentItem(tx, { ...write, audit: { ...audit, flags } }, item, version);
             version = written.version;
             recordAgentItem(tx, 'agent.item.applied', audit, item.id, { flags: written.flags });
@@ -299,8 +295,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         const eventId = writeAuditEventInTransaction(tx, { ...audit, eventType: 'agent.visit.applied', outcome: 'success', subjectType: 'agent_operation', subjectRef: cassette.id,
             requestId: receiptRequestId, redactedMetadata: { reasonCode: fingerprint, resourceVersion: version, counts: input.items.length, flags } });
         if (discardedIds.length || discardedItemCount) closeDecidedVisit(tx, cassette, audit);
-        return { visitId: cassette.id, phase: input.phase, status: 'applied', eventId, itemCount: input.items.length,
-            patientVersion: version, ...decisionReceipt, modelProvider: cassette.modelProvider, allowsClinicalEgress: Boolean(cassette.allowsClinicalEgress) };
+        return receipt(eventId, input.items.length, version);
     }, { behavior: 'immediate' });
 }
 
@@ -366,7 +361,7 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
             return { visitId: cassette.id, itemId, decision: input.decision, status: 'decided', eventId: prior!.eventId,
                 patientVersion: Number.isSafeInteger(metadata.resourceVersion) ? metadata.resourceVersion : null, visitState: visitDecisionState(cassette) };
         }
-        const audit = decisionAudit(session, cassette, generation, ['item', agentItemDecisionFlag(input.decision)]);
+        const audit = decisionAudit(session, cassette, generation, ['item', decisionFlags[input.decision]]);
         let eventId: string, patientVersion: number | null = null;
         if (input.decision === 'discard') {
             eventId = recordAgentItem(tx, 'agent.item.discarded', audit, itemId, { reasonCode: fingerprint, flags: audit.flags });
