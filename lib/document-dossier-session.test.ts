@@ -9,6 +9,7 @@ import {
     readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview,
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
+import { ReportWaitChangedError } from './attachment-collection-client';
 import { dossierBatchProposals } from './dossier-batch-patients';
 import { groupIdentityProposals, newPatientDossierStart, sourceConfirmsBatchIdentity } from './dossier-new-patient-entry';
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
@@ -183,8 +184,29 @@ test('the Dossier import panel derives the destination from the current schede l
     const panel = fs.readFileSync(new URL('../components/dossier-import-panel.tsx', import.meta.url), 'utf8');
     assert.match(panel, /const linked = dossierGroupDestination\(group, patients, links\[group\.key\]\);/);
     assert.match(panel, /setLinks\(\(current\) => \(\{ \.\.\.current, \[group\.key\]: linked \}\)\);\s*setConfirmations\(\(current\) => \(\{ \.\.\.current, \[group\.key\]: checked \}\)\);/);
-    assert.match(panel, /void acquire\(effectiveGroup, linked\)/);
+    assert.match(panel, /void acquire\(effectiveGroup, linked, closes\)/);
     assert.doesNotMatch(panel, /setLinks\(suggestions\)/);
+});
+
+test('il gesto porta a ogni documento le sue attese; se una è cambiata quel documento non si salva e gli altri proseguono', async () => {
+    const { files, ports, attachments } = setup([['Dossier/Zcase/a.pdf', labText(CF_A)], ['Dossier/Zcase/b.pdf', `${labText(CF_A)} Seconda copia.`]]);
+    const [group] = await buildDossierInventory(ports, files, live);
+    const [first, second] = group.sources;
+    const closes = { [first.sha256]: [{ id: 'voce-a', version: 1 }], [second.sha256]: [{ id: 'voce-b', version: 2 }] };
+    const sent: unknown[] = [];
+    const create = ports.createAttachment;
+    ports.createAttachment = async (input, seen, chosen) => {
+        sent.push(chosen);
+        if (chosen?.[0].id === 'voce-a') throw new ReportWaitChangedError();
+        return create(input, seen);
+    };
+    const outcomes = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, closes, ...live });
+    assert.deepEqual(sent, [closes[first.sha256], closes[second.sha256]]);
+    assert.deepEqual(outcomes.map(item => 'reason' in item ? item.reason : item.status), ['wait_changed', 'stored']);
+    assert.equal(attachments.size, 1);
+    sent.length = 0;
+    await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
+    assert.deepEqual(sent, [undefined]);
 });
 
 test('mixed group (two patient codes) is blocked as a whole', async () => {
