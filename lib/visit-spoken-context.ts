@@ -15,10 +15,7 @@ const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<-
 const spaced = (value: string) => value.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n');
 const dictated = (value: string) => spaced(comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign))).replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
 const printed = (value: string) => spaced(value.normalize('NFC').replace(/\p{Cf}/gu, ''));
-function contains(text: string, whole: string) {
-    const parts = ` ${text} `.split(whole);
-    return parts.slice(1).some((part, at) => /\s$/u.test(parts[at]!) && /^[.,;:!?…)»"]*\s/u.test(part));
-}
+const contains = (text: string, whole: string) => / \r[.,;:!?…)»"]* /u.test(` ${text} `.split(whole).join('\r'));
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
 const nearby = String.raw`(?:(?:accompagnat|assistit)[oa]\s+da(?:l|lla|llo)?|(?:vive|abita)\s+con(?:\s+(?:il|la|i|le))?)\s+`;
@@ -115,7 +112,7 @@ export function prepareTranscript(transcripts: string[], list = '', known = (row
     const contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
     const legible = (read: string) => read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, unreadable).replace(/(?<=[.!?…])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
     let places: { opens: Uint32Array; closes: Uint32Array; fits: boolean } | undefined;
-    const aligned = () => {
+    const align = () => {
         const shown = [...original.matchAll(/\S+/gu)].flatMap(({ index, 0: word }) => word.normalize('NFKC').split(/\s+/u).filter(Boolean).map(() => ({ start: index, end: index + word.length })));
         const read = [...source.matchAll(/\S+/gu)], opens = new Uint32Array(source.length + 1), closes = new Uint32Array(source.length + 1), fits = read.length === shown.length;
         let from = 0, after = 0, last = 0;
@@ -126,16 +123,16 @@ export function prepareTranscript(transcripts: string[], list = '', known = (row
         }));
         closes.fill(last, after);
         return { opens, closes, fits };
-    };
+    }, aligned = () => places ??= align();
     const around = (index: number, end: number, before: number, after: number) => {
-        const { opens, closes, fits } = places ??= aligned();
+        const { opens, closes, fits } = aligned();
         const from = Math.max(0, Math.min(opens[index]! - 200, opens[before]!)), to = Math.max(closes[end]! + 400, closes[Math.min(after, listed)]!);
         const left = from - text.slice(Math.max(0, from - 60), from).match(/\S*$/u)![0].length, right = to + text.slice(to, to + 60).match(/^\S*/u)![0].length;
         return [unreadable, '… '.repeat(Number(left > 0)) + legible(text.slice(left, right)) + ' …'.repeat(Number(right < text.length))][Number(fits)]!;
     };
     const heading = (from: number, to: number) => {
-        const { opens, closes, fits } = places ??= aligned();
-        return fits ? legible(original.slice(opens[from], closes[to])) : unreadable;
+        const { opens, closes, fits } = aligned();
+        return [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
     };
     const says = (row: string) => contains(text.replace(/\n+/gu, ' '), row);
     return Object.assign((quote: string, voice: string) => {
@@ -193,7 +190,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const [main, origin] = spoken ? [spoken, 'Nel dettato'] : [written, 'Nella nota'];
     const cited = printed(literal).trim();
     heard.set(main?.missing ?? '', origin);
-    if (written?.passages.length === 0) heard.set(unreadable, 'Nella nota');
+    heard.set(['', unreadable][Number(written?.passages.length === 0)]!, 'Nella nota');
     for (const reading of fileName === 'nota-visita.pdf' ? [spoken, written] : [written, spoken]) for (const part of reading?.passages ?? []) {
         const [title = '', phrase = '', next = '', legible = '', heading = ''] = part;
         const prefix = [anyPerson.test(title), spokenDenial.test(title), hasNegation(title), hasSuspension(title)].some(Boolean) ? title + ' / ' : '';
@@ -202,7 +199,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const { index, 0: hit } = match, end = index + hit.length;
         const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, reading!.contexts);
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
-        const whole = [legible, heading + ' / ' + legible][Number(Boolean(prefix) && !legible.includes(heading))]!, noted = reading === written && fileName === 'nota-visita.pdf';
+        const whole = [legible, heading + ' / ' + legible][Number([prefix, !legible.includes(heading)].every(Boolean))]!, noted = reading === written && fileName === 'nota-visita.pdf';
         heard.set(whole, noted ? 'Nella nota' : 'Nel dettato');
         const shown = () => confirmable && whole.length <= 800 ? whole : excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
