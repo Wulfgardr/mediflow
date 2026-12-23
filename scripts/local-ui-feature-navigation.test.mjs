@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +8,6 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import Database from 'better-sqlite3';
 import { chromium, expect } from '@playwright/test';
-import { fetchInterceptedRequest } from '../e2e/fixtures/trusted-web-request.ts';
 import { isolatedChromeLaunch } from '../e2e/fixtures/secure-browser.ts';
 import { archiveBrowserPort } from './local-ui-runtime.mjs';
 import { prepareLauncherState } from './launcher-state.mjs';
