@@ -15,6 +15,7 @@ type AttentionGroupProps = ReportFeedback & {
 };
 
 export function AttentionGroup({ group, items, onInsertResult, ...feedback }: AttentionGroupProps) {
+    const children = Array.from(items.values()).filter(item => item.prescriptionId === group.prescriptionId).sort((a, b) => a.ordinal - b.ordinal);
     const visibleLoops = group.loops.slice(0, ATTENTION_GROUP_CAP);
     const remaining = group.loops.length - visibleLoops.length;
     const prescribedAt = group.prescribedAt.toLocaleDateString('it-IT');
@@ -26,18 +27,19 @@ export function AttentionGroup({ group, items, onInsertResult, ...feedback }: At
                 <h3 className={workspaceStyles.attentionGroupTitle}>Prescrizione del {prescribedAt} · {examCount}</h3>
             </div>
             <div>
-                {visibleLoops.map((loop, index) => {
+                {visibleLoops.map(loop => {
                     const item = loop.readOnly ? undefined : items.get(loop.sourceRef.id);
+                    const position = children.findIndex(row => row.id === item?.id) + 1;
                     return <div key={loop.sourceRef.id} className={workspaceStyles.attentionRow} data-lume-clinical-state="warning">
                         <span className={workspaceStyles.attentionMarker} aria-hidden="true" />
                         <div>
                             <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
                             {item && <button type="button" className={workspaceStyles.attentionAction}
-                                aria-label={`Inserisci risultato per ${loop.label}, voce ${index + 1}, ricetta del ${prescribedAt}`}
+                                aria-label={`Inserisci risultato per ${loop.label}, voce ${position}, ricetta del ${prescribedAt}`}
                                 onClick={() => onInsertResult(loop)}>Inserisci risultato</button>}
                             <span className={workspaceStyles.attentionNote}>atteso da {loop.status.elapsedDays} giorni</span>
                         </div>
-                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} position={index + 1} prescribedAt={group.prescribedAt} {...feedback} /></div>}
+                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} position={position} prescribedAt={group.prescribedAt} {...feedback} /></div>}
                     </div>;
                 })}
             </div>

@@ -233,32 +233,67 @@ function singleClick(action: () => void) {
     return (event: { detail: number }) => { if (event.detail < 2) action(); };
 }
 
-export type ReportNotice = { id: string; prescribedAt?: Date | undefined; message?: string | undefined };
-export type ReportFeedback = { onNotice?: (notice: ReportNotice) => void; onIssue?: (id: string, error: string) => void };
+type ReportIssue = { error: string; reopen: boolean };
+type ReportNotice = { id: string; prescribedAt?: Date | undefined; position?: number | undefined; message?: string | undefined };
+export type ReportFeedback = {
+    onNotice?: (notice: ReportNotice) => void;
+    onIssue?: (id: string, issue: ReportIssue) => void;
+    clearIssue?: ((id: string) => void) | undefined;
+};
+
+function pendingIssue(item: ServicePrescriptionItem, issue?: ReportIssue) {
+    return item.status !== 'cancelled' && issue?.reopen === (item.status === 'report_received') ? issue.error : null;
+}
+
+export function useReportFeedback(items: ReadonlyMap<string, ServicePrescriptionItem>, register: Props['register']) {
+    const [notice, onNotice] = useState<ReportNotice>();
+    const [issues, setIssues] = useState<Record<string, ReportIssue>>({});
+    const clearIssue = (id: string) => {
+        onNotice(previous => previous?.id === id && previous.message ? undefined : previous);
+        setIssues(previous => { const next = { ...previous }; delete next[id]; return next; });
+    };
+    const feedback = { onNotice, clearIssue, onIssue: (id: string, issue: ReportIssue) => setIssues(previous => ({ ...previous, [id]: issue })) };
+    const received = notice && items.get(notice.id);
+    const alerts = Array.from(items.values()).filter(item => pendingIssue(item, issues[item.id]));
+    if (alerts.length < Object.keys(issues).length) setIssues(Object.fromEntries(alerts.map(item => [item.id, issues[item.id]!])));
+    const active = Boolean(register.error || alerts.length || received);
+    const content = <>
+        <ReportConfirmation item={received} notice={received && notice} {...feedback} />
+        {alerts.map(item => <div role="alert" key={item.id}>{item.serviceName}. {issues[item.id]?.error}</div>)}
+        {Boolean(register.error) && <div role="alert">Impossibile aggiornare gli esami. <Button variant="text" onClick={register.refresh}>Riprova</Button></div>}
+    </>;
+    return { feedback, active, content };
+}
+
+function focusText(node: HTMLSpanElement | null) { node?.focus(); }
 
 export function ReportConfirmation({ item, notice, ...feedback }: ReportFeedback & { item?: ServicePrescriptionItem | undefined; notice?: ReportNotice | undefined }) {
     return <div role="status">{notice?.message ?? (item?.status === 'report_received' && <>
-        Referto ricevuto per {item.serviceName} <ReportAction key={item.id} item={item} prescribedAt={notice?.prescribedAt} focus {...feedback} />
+        <span key={item.id} tabIndex={-1} ref={focusText}>Referto ricevuto per {item.serviceName}, voce {notice?.position}</span>
+        <ReportAction key={item.id + '-undo'} item={item} position={notice?.position} prescribedAt={notice?.prescribedAt} {...feedback} />
     </>)}</div>;
 }
 
-export function ReportAction({ item, onNotice, onIssue, clearIssue, position, prescribedAt, focus }: ReportFeedback & {
-    item: ServicePrescriptionItem; position?: number; prescribedAt?: Date | undefined; focus?: boolean; clearIssue?: ((id: string) => void) | undefined;
+export function ReportAction({ item, onNotice, onIssue, clearIssue, position, prescribedAt }: ReportFeedback & {
+    item: ServicePrescriptionItem; position?: number | undefined; prescribedAt?: Date | undefined;
 }) {
-    const [attempt, setAttempt] = useState<{ id: string; version?: number; error?: string; message?: string }>();
+    const [attempt, setAttempt] = useState<{ id: string; version?: number; issue?: ReportIssue; message?: string }>();
     const current = attempt?.id === item.id ? attempt : undefined;
     const saving = current?.version === item.version;
     const reopen = item.status === 'report_received';
+    const error = pendingIssue(item, current?.issue);
+    if (current?.issue && !error) setAttempt(undefined);
+    const messageVisible = current?.version !== undefined && item.version <= current.version + 1;
     const name = item.serviceName + (position ? `, voce ${position}` : '') + (prescribedAt ? `, ricetta del ${formatDate(prescribedAt)}` : '');
     const label = saving ? 'Salvataggio…' : reopen ? 'Riapri' : 'Referto ricevuto';
     function fail(error: string) {
-        setAttempt({ id: item.id, error });
-        onIssue?.(item.id, error);
+        const issue = { error, reopen };
+        setAttempt({ id: item.id, issue });
+        onIssue?.(item.id, issue);
     }
     async function submit() {
         setAttempt({ id: item.id, version: item.version });
         clearIssue?.(item.id);
-        onIssue?.(item.id, '');
         try {
             const response = await fetch(`/api/service-prescription-items/${encodeURIComponent(item.id)}`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -273,9 +308,9 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
                 if (!status) throw new Error('reopen_unconfirmed');
                 const date = formatDate(item.reportReceivedAt);
                 message = `Riaperta come ${status.label}.` + (date ? ` Tolta la data del referto ${date}.` : '');
-                setAttempt({ id: item.id, version: item.version, message });
             }
-            onNotice?.({ id: item.id, prescribedAt, message });
+            setAttempt({ id: item.id, version: item.version, message: message ?? `Referto ricevuto per ${name}.` });
+            onNotice?.({ id: item.id, prescribedAt, position, message });
         } catch (reason) {
             fail(writeFailureMessage(reason, 'Modifica non confermata. Rileggi la prescrizione prima di riprovare.'));
         } finally {
@@ -284,12 +319,11 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
         }
     }
     return <span>
-        {item.status !== 'cancelled' && <Button key={item.version} variant="text" disabled={saving}
-            autoFocus={reopen && (focus || (current?.version !== undefined && !saving))}
+        {item.status !== 'cancelled' && <Button variant="text" disabled={saving}
             onClick={singleClick(() => void submit())}
             aria-label={`${label}${!saving && !reopen ? ' per' : ''} ${name}`}>{label}</Button>}
-        {!onIssue && current?.error && <span role="alert">{current.error}</span>}
-        {!onNotice && <span role="status">{current?.message}</span>}
+        {!onIssue && error && <span role="alert">{error}</span>}
+        {!onNotice && <span role="status">{messageVisible && current?.message && <span ref={focusText} tabIndex={-1}>{current.message}</span>}</span>}
     </span>;
 }
 
@@ -320,15 +354,7 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
     const prescriptionItems = useMemo(() => register.items?.filter(item => item.patientId === patientId)
         .sort((left, right) => left.ordinal - right.ordinal), [register.items, patientId]);
 
-    const itemsByPrescription = useMemo(() => {
-        const map = new Map<string, ServicePrescriptionItem[]>();
-        for (const item of prescriptionItems ?? []) {
-            const current = map.get(item.prescriptionId) ?? [];
-            current.push(item);
-            map.set(item.prescriptionId, current);
-        }
-        return map;
-    }, [prescriptionItems]);
+    const itemsByPrescription = useMemo(() => Map.groupBy(prescriptionItems ?? [], item => item.prescriptionId), [prescriptionItems]);
 
     const parsedItemsPreview = useMemo(
         () => parseItemDrafts(form.itemsText, form.serviceName),
@@ -339,14 +365,8 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
      * «Cosa resta da fare»: l'eseguita è chiusa. Gli open loop di
      * lib/patient-open-loops.ts la tengono aperta finché manca il referto (WUL-799).
      */
-    const openCount = useMemo(
-        () => prescriptions?.filter((item) => item.status !== 'performed' && item.status !== 'report_received' && item.status !== 'cancelled').length ?? 0,
-        [prescriptions],
-    );
-    const reportCount = useMemo(
-        () => prescriptions?.filter((item) => item.status === 'report_received').length ?? 0,
-        [prescriptions],
-    );
+    const openCount = prescriptions?.filter(item => !CLOSED_STATUSES.includes(item.status)).length ?? 0;
+    const reportCount = prescriptions?.filter(item => item.status === 'report_received').length ?? 0;
 
     const updateForm = <K extends keyof FormState>(key: K, value: FormState[K]) => {
         setForm((current) => ({ ...current, [key]: value }));
@@ -392,12 +412,16 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
             const response = await fetch(`/api/service-prescriptions/${encodeURIComponent(item.id)}`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
             });
+            if (response.status === 409 && (await response.json()).code !== 'all_items_cancelled') return setError('La ricetta è cambiata altrove. Rileggi le voci.');
             const result = response.ok && await response.json();
             if (result.success !== true) throw new Error('status_unconfirmed');
             if (update.status === 'cancelled') {
                 const count = result.retained;
-                if (!Number.isInteger(count) || count < 0 || count > children.length) throw new Error('count_unconfirmed');
-                setConfirmation(count === 0 ? 'Ricetta annullata.' : count === 1 ? 'Resta 1 voce eseguita o con risultato.' : `Restano ${count} voci eseguite o con risultato.`);
+                if (!Array.isArray(result.retainedIds) || result.retainedIds.length !== count) throw new Error('count_unconfirmed');
+                const kept = children.filter(child => result.retainedIds.includes(child.id));
+                if (kept.length !== count) throw new Error('items_unconfirmed');
+                const reasons = kept.map(child => child.serviceName + (child.status === 'performed' ? ' risulta già eseguito' : ' ha già un risultato'));
+                setConfirmation(count === 0 ? 'Ricetta annullata.' : count === 1 ? `${reasons[0]} e resta sulla ricetta.` : `Restano ${count} voci. ${reasons.join('. ')}.`);
             }
         } catch (reason) {
             setError(writeFailureMessage(reason, update.status === 'report_received' && children.length && children.every(row => row.status === 'cancelled')
