@@ -28,7 +28,8 @@ export const agentApplicationItemSchema = z.discriminatedUnion('kind', [
     z.object({ id, kind: z.literal('pdf'), values: z.object({ name: sealed, size: z.number().int().positive(),
         data: z.string().regex(/^ENC2:/u) }).strict() }).strict(),
     z.object({ id, kind: z.literal('therapy'), values: visitTherapySchema,
-        therapyTarget: z.object({ therapyId: z.string().min(1), expectedVersion: z.number().int().positive() }).strict().optional() }).strict()
+        therapyTarget: z.object({ therapyId: z.string().min(1), expectedVersion: z.number().int().positive() }).strict().optional(),
+        inRecord: z.literal(true).optional() }).strict()
         .refine(item => item.therapyTarget && item.values.status === 'suspended' || validReport(item.values)),
     z.object({ id, kind: z.literal('service'), values: servicePrescriptionCreateSchema.omit({ id: true, patientId: true }).extend({
         lineItems: z.array(z.object({ serviceName: sealed }).strict()).max(128).default([]),
@@ -48,6 +49,7 @@ const applicationFields = z.object({ visitId: id, phase: z.literal('review'), pa
 }).strict();
 const uniqueItems = (value: { items: Array<{ id: string }> }) => new Set(value.items.map(item => item.id)).size === value.items.length;
 export const agentApplicationSchema = applicationFields.refine(uniqueItems);
+export const AGENT_CHART_CHANGED = 'La scheda è cambiata. Rileggi la visita.';
 export const AGENT_ITEM_DECISIONS = ['keep', 'correct', 'discard'] as const;
 export const reviewedAgentApplicationSchema = applicationFields.extend({
     applicationId: id.optional(),
@@ -61,6 +63,8 @@ export const reviewedAgentApplicationSchema = applicationFields.extend({
 export type ReviewedAgentApplicationInput = z.input<typeof reviewedAgentApplicationSchema>;
 export type AgentApplicationInput = z.input<typeof agentApplicationSchema>;
 export type AgentApplication = z.output<typeof agentApplicationSchema>;
+export const agentProfileFields = { diagnosis: 'diagnoses', allergy: 'allergies', exemption: 'exemptions' } as const;
+export const isProfileKind = (kind: string): kind is keyof typeof agentProfileFields => Object.hasOwn(agentProfileFields, kind);
 export const agentStructuredKind = (kind: string) => !['note', 'transcription', 'pdf'].includes(kind);
 export const agentCassetteConfirmsNatively = (cassette: Pick<AgentCassette, 'modelProvider' | 'allowsClinicalEgress'>) =>
     clinicalContentAllowed(cassette.modelProvider, cassette.allowsClinicalEgress);

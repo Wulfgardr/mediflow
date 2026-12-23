@@ -37,7 +37,7 @@ const { createWebAttachmentInTransaction } = await import('./attachment-web-crea
 const { writeAuditEventInTransaction } = await import('./security/audit.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
 const { refreshAgentIncoming, applyReviewedAgentVisits, agentIncomingSnapshot, subscribeAgentIncoming, attemptNativeConfirmation, stageNewAgentVisitItem } = await import('./agent-incoming.ts');
-const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication } = await import('./agent-visit-review.ts');
+const { agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, visitTherapy } = await import('./agent-visit-review.ts');
 
 const database = dbServer.$client, actor = fixture.session.userId, cf = 'CF_TEST_00000001';
 database.prepare('UPDATE patients SET tax_code=? WHERE id=?').run(cf, fixture.patientId);
@@ -590,6 +590,57 @@ for (const [name, proposals, stored] of [
         outcome: recorded(1 + stored, proposals.length - stored) });
 });
 
+for (const refreshed of [false, true]) test(`tenuta la prima diagnosi, la visita ${refreshed ? 'riletta' : 'non ancora riletta'} registra anche la seconda con lo stesso codice`, async t => {
+    const f = await depositProposals(t, [diagnosis(), diagnosis({ description: 'Asma allergica', date: '2026-10-02' })]), decide = await decideThroughQueue(t);
+    const [reportId = '', firstId = '', secondId = ''] = f.ids;
+    assert.equal(await decide(f.visitId, reportId, 'keep'), true);
+    assert.equal(await decide(f.visitId, firstId, 'keep'), true);
+    if (refreshed) await reread();
+    assert.deepEqual(shownVisit(f.visitId)?.inRecordItemIds, []);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.deepEqual((await chart()).diagnoses.map(row => [row.id, row.description]), [[firstId, 'Asma bronchiale'], [secondId, 'Asma allergica']]);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'applied', outcome: recorded(3) });
+});
+
+for (const [name, first, second] of [
+    ['una diagnosi con lo stesso codice', diagnosis(), diagnosis({ description: 'Asma allergica', date: '2026-10-02' })],
+    ['la stessa allergia', allergy('orticaria'), allergy('orticaria')],
+    ['la stessa esenzione', exemption, exemption],
+    ['la stessa terapia', therapy('5 mg'), therapy('5 mg')],
+] as const) test('due visite applicate insieme con ' + name + ': la seconda aspetta che il medico la veda già in scheda', async t => {
+    const before = await depositProposals(t, [first]), after = await depositProposals(t, [second]), [reportId, proposalId] = after.ids;
+    await reread();
+    assert.deepEqual(shownVisit(after.visitId)?.inRecordItemIds, []);
+    assert.equal(await applyReviewedAgentVisits([before.visitId, after.visitId]), 1);
+    const lists = async () => { const { diagnoses, allergies, exemptions } = await chart(); return [diagnoses, allergies, exemptions, await therapyRows()]; };
+    const written = await lists();
+    assert.deepEqual(agentAppliedItemIds(after.visitId), []);
+    assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(after.visitId), { message: 'La scheda è cambiata. Rileggi la visita.' });
+    await reread();
+    assert.deepEqual(shownVisit(after.visitId)?.inRecordItemIds, [proposalId]);
+    assert.equal(await applyReviewedAgentVisits([after.visitId]), 1);
+    assert.deepEqual(agentAppliedItemIds(after.visitId).sort(), [reportId, proposalId].sort());
+    assert.deepEqual(await lists(), written);
+    assert.deepEqual(readVisitConfirmationReceipt(after.principal, after.visitId).outcome, recorded(1, 1));
+});
+
+test('una terapia vista già in scheda e poi cambiata ferma la visita e la singola voce finché il medico non rilegge', async t => {
+    const f = await depositProposals(t, [therapy('5 mg')]), decide = await decideThroughQueue(t), [, therapyId = ''] = f.ids, stored = randomUUID();
+    database.prepare("INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,'Farmaco doppio','5 mg','active',1700000000)").run(stored, fixture.patientId);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
+    await reread();
+    assert.deepEqual(shownVisit(f.visitId)?.inRecordItemIds, [therapyId]);
+    database.prepare("UPDATE therapies SET dosage='10 mg', version=version+1 WHERE id=?").run(stored);
+    const before = snapshot();
+    assert.equal(await decide(f.visitId, therapyId, 'keep'), false);
+    assert.deepEqual(agentIncomingSnapshot().applicationErrors.get(f.visitId), { itemId: therapyId, message: 'La scheda è cambiata. Rileggi la visita.' });
+    assert.deepEqual(snapshot(), before);
+    await reread();
+    assert.deepEqual(shownVisit(f.visitId)?.inRecordItemIds, []);
+    assert.equal(await decide(f.visitId, therapyId, 'keep'), true);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage]), [[stored, '5 mg']]);
+});
+
 test('la coda segna subito una voce corretta, la conserva alle decisioni successive e la rilegge uguale dal server', async t => {
     const f = await depositProposals(t, [therapy('5 mg')], [{ kind: 'note', value: { text: soap } }]), save = await decideThroughQueue(t);
     const [reportId = '', therapyId = ''] = f.ids;
@@ -615,10 +666,30 @@ test('una diagnosi con un codice già in scheda si vede prima di applicare, non 
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'applied', outcome: recorded(1, 1) });
 });
 
-test('due dosi diverse dello stesso farmaco fermano la visita: niente entra in scheda e ogni voce resta da decidere', async t => {
-    const f = await visitWith(t, [therapy('5 mg'), therapy('10 mg')]);
-    assert.equal(f.written, 0);
-    assert.deepEqual(f.receipt.outcome, { stato: 'in_attesa', registrate: 0, giaInScheda: 0, corrette: 0, scartate: 0, restano: 3 });
+const twoDoses = 'Due dosi diverse per lo stesso farmaco.';
+for (const [name, drugName, doses] of [
+    ['nella posologia', 'Farmaco doppio', ['5 mg', '10 mg']],
+    ['e una uguale a quella nel nome', 'Farmaco doppio 5 mg', ['10 mg', '5 mg']],
+] as const) test('due dosi diverse dello stesso farmaco ' + name + ' aspettano una scelta, nessuna si perde e nessuna sostituisce l’altra', async t => {
+    const f = await depositProposals(t, doses.map(dose => therapy(dose, drugName))), decide = await decideThroughQueue(t), [reportId = '', ...therapyIds] = f.ids;
+    const reasons = (...ids: string[]) => {
+        const review = shownVisit(f.visitId) ?? assert.fail('missing visit');
+        return review.visit.items.filter(item => ids.includes(item.id)).map(item => visitTherapy(review, item)?.reason);
+    };
+    assert.deepEqual(reasons(...therapyIds), [twoDoses, twoDoses]);
+    for (const itemId of therapyIds) assert.equal(await decide(f.visitId, itemId, 'keep'), false);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.deepEqual(agentAppliedItemIds(f.visitId), [reportId]);
+    assert.deepEqual(await therapyRows(), []);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome,
+        { stato: 'parziale', registrate: 1, giaInScheda: 0, corrette: 0, scartate: 0, restano: 2 });
+    await reread();
+    const [discarded = '', kept = ''] = therapyIds;
+    assert.equal(await decide(f.visitId, discarded, 'discard'), true);
+    assert.deepEqual(reasons(kept), [undefined]);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage]), [[kept, doses[1]]]);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(2, 0, 0, 1));
 });
 
 test('il posto del riquadro resta libero per una visita già decisa, anche in parte, e il riferimento sopravvive al riavvio', async () => {

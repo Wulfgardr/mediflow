@@ -27,7 +27,7 @@ dbServer.insert(patients).values({ id: otherPatientId, firstName: 'Altra', lastN
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassetteIndex } = await import('./agent-cassette-store.ts');
-const { applyAgentVisit, decideAgentVisitItem, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, agentVisitOutcome } = await import('./agent-visit-application.ts');
+const { applyAgentVisit, decideAgentVisitItem, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, agentVisitOutcome, AgentApplicationDenied } = await import('./agent-visit-application.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
 const database = dbServer.$client;
 const key = await generateMasterKey();
@@ -243,15 +243,49 @@ test('correggere l’ultima voce chiude la visita applicata, con la correzione d
     assert.deepEqual(agentVisitOutcome(f.principal, f.id), { stato: 'registrata', registrate: 4, giaInScheda: 0, corrette: 1, scartate: 0, restano: 0 });
 });
 
-test('tenere una terapia già in scheda la decide senza contarla fra le registrate', async () => {
+test('tenere una terapia già in scheda la decide senza contarla fra le registrate, solo se il medico l’ha vista così', async () => {
     const same = { drugName: 'Farmaco già presente' }, first = await visit(), second = await visit();
+    const partial = { stato: 'parziale', corrette: 0, scartate: 0, restano: 3 };
+    const seen = (f: typeof first): AgentItemDecisionInput => {
+        const keep = f.keep('therapy', fixture.patientId, 'keep', same);
+        assert.ok(keep.item.kind === 'therapy');
+        return { ...keep, item: { ...keep.item, inRecord: true } };
+    };
+    const refused = (input: AgentItemDecisionInput) => {
+        const before = fullSnapshot();
+        assert.throws(() => decideAgentVisitItem(request, fixture.session, input), error => error instanceof AgentApplicationDenied && error.status === 412);
+        assert.deepEqual(fullSnapshot(), before);
+    };
+    refused(seen(first));
     decideAgentVisitItem(request, fixture.session, first.keep('therapy', fixture.patientId, 'keep', same));
-    assert.deepEqual(agentVisitOutcome(first.principal, first.id), { stato: 'parziale', registrate: 1, giaInScheda: 0, corrette: 0, scartate: 0, restano: 3 });
+    assert.deepEqual(agentVisitOutcome(first.principal, first.id), { ...partial, registrate: 1, giaInScheda: 0 });
     const therapies = database.prepare('SELECT * FROM therapies').all();
-    assert.equal(decideAgentVisitItem(request, fixture.session, second.keep('therapy', fixture.patientId, 'keep', same)).visitState, 'partial');
+    refused(second.keep('therapy', fixture.patientId, 'keep', same));
+    assert.equal(decideAgentVisitItem(request, fixture.session, seen(second)).visitState, 'partial');
     assert.deepEqual(database.prepare('SELECT * FROM therapies').all(), therapies);
-    assert.deepEqual(agentVisitOutcome(second.principal, second.id), { stato: 'parziale', registrate: 0, giaInScheda: 1, corrette: 0, scartate: 0, restano: 3 });
+    assert.deepEqual(agentVisitOutcome(second.principal, second.id), { ...partial, registrate: 0, giaInScheda: 1 });
 });
+
+for (const [kind, column] of [['diagnosis', 'diagnoses'], ['allergy', 'allergies'], ['exemption', 'exemptions']] as const) {
+    test('una voce senza contenuto vale come già in scheda solo se la scheda ha già quell’elenco: ' + column, async () => {
+        const f = await visit([{ id: randomUUID(), kind, values: {} }], [...AGENT_OPERATIONS, 'visita.proponi.allergia']);
+        const store = database.prepare(`UPDATE patients SET ${column}=? WHERE id=?`);
+        const denied = (error: unknown) => error instanceof AgentApplicationDenied && error.status === 409;
+        for (const empty of [null, '']) {
+            store.run(empty, fixture.patientId);
+            const before = fullSnapshot();
+            assert.throws(() => applyAgentVisit(request, fixture.session, f.rest()), denied);
+            assert.throws(() => decideAgentVisitItem(request, fixture.session, f.keep(kind)), denied);
+            assert.deepEqual(fullSnapshot(), before);
+        }
+        const sealed = await field(['SYNTHETIC']);
+        store.run(sealed, fixture.patientId);
+        assert.equal(applyAgentVisit(request, fixture.session, f.rest()).status, 'applied');
+        assert.equal(database.prepare(`SELECT ${column} FROM patients WHERE id=?`).pluck().get(fixture.patientId), sealed);
+        assert.deepEqual(agentVisitOutcome(f.principal, f.id), { stato: 'registrata', registrate: 4, giaInScheda: 1, corrette: 0, scartate: 0, restano: 0 });
+        store.run(null, fixture.patientId);
+    });
+}
 
 test('after a proposal is kept, the whole visit applies only the remaining proposals', async () => {
     const f = await visit();

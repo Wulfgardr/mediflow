@@ -9,7 +9,7 @@ import { openAgentVisit } from './agent-cassette-client';
 import { clearVisitItems, agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
 import { agentVisitPresentation, sealVisitConfirmationPresentation } from './agent-visit-confirmation-browser';
 import type { VisitConfirmationTicket } from './agent-visit-confirmation-contract';
-import type { AgentApplicationReceipt, AgentCassetteIndexEntry, AgentCassetteIndexPage, AgentItemDecision, AgentItemDecisionReceipt, AgentVisitDiscardReceipt, IncomingAgentCassette } from './agent-visit-application-contract';
+import { AGENT_CHART_CHANGED, type AgentApplicationReceipt, type AgentCassetteIndexEntry, type AgentCassetteIndexPage, type AgentItemDecision, type AgentItemDecisionReceipt, type AgentVisitDiscardReceipt, type IncomingAgentCassette } from './agent-visit-application-contract';
 import { publishAgentIncomingCount } from './agent-incoming-count';
 
 type BatchResult = {
@@ -49,6 +49,7 @@ function applicationErrorsWithout(visitIds: readonly string[]) {
 }
 
 function publishApplicationError(visitId: string, error: ApplicationError) {
+    for (const review of snapshot.visits) if (review.visit.cassette.id === visitId) inspected.delete(review);
     publish({ ...snapshot, applicationErrors: new Map(snapshot.applicationErrors).set(visitId, error) });
 }
 
@@ -112,7 +113,7 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     signal.throwIfAborted();
     const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
         body: JSON.stringify(input), signal }).catch(() => Response.error());
-    if (!response.ok) throw new Error(notApplied);
+    if (!response.ok) throw new Error(response.status === 412 ? AGENT_CHART_CHANGED : notApplied);
     const receipt: AgentApplicationReceipt = await response.json();
     signal.throwIfAborted();
     const discarded = input.decisions?.filter(item => item.decision === 'discard') ?? [];
@@ -410,7 +411,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             if (!input) throw new Error(notDecided);
             const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json',
                 [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(reopened.patient?.id ?? '')) }, body: JSON.stringify(input), signal }).catch(() => Response.error());
-            if (!response.ok) throw new Error(notDecided);
+            if (!response.ok) throw new Error(response.status === 412 ? AGENT_CHART_CHANGED : notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();
             if (receipt.status !== 'decided' || receipt.visitId !== visitId || receipt.itemId !== itemId || receipt.decision !== decision
