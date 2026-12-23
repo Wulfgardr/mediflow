@@ -187,8 +187,7 @@ export function createLanProxyController({
       status = { state: overview ? 'off' : 'unknown', ...contact, port: null, reason: null };
       return;
     }
-    let nextBindHost = null;
-    try { nextBindHost = await resolveBindHost(); } catch { nextBindHost = null; }
+    const nextBindHost = await resolveBindHost().catch(() => null);
     if (!nextBindHost || WILDCARD_HOSTS.has(nextBindHost)) {
       const hadProxy = !!proxy;
       await halt();
