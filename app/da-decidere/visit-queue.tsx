@@ -297,7 +297,8 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 {messages.map((message, index) => <p role="alert" key={index}>{message}</p>)}
             </div>;
             const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
-            const fiscalCode = review.appliedItemIds.length ? chart?.taxCode : agentFields(visit.anchor).fiscalCode;
+            const deposited = agentFields(visit.anchor), restored = !canDiscardIncomingAgentVisit(visit.cassette);
+            const fiscalCode = restored || review.appliedItemIds.length ? chart?.taxCode : deposited.fiscalCode;
             const status = visit.cassette.status !== 'closed' ? { label: 'Deposito in corso', pill: surface.pillNeutral }
                 : isApplicable && !deferredItemIds.length ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
                 : { label: 'Da verificare', pill: surface.pillWarning };
@@ -322,6 +323,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 <div className={css.visitMeta}>
                     <span className={status.pill}>{status.label}</span>
                     {fiscalCode && fiscalCode !== title ? <span className="lume-code">{fiscalCode}</span> : null}
+                    {restored && !chart && <span>{['Nel deposito:', patientDisplayName(deposited), deposited.fiscalCode].filter(Boolean).join(' ')}</span>}
                     <span>Depositata {formatDepositTime(visit.cassette.depositedAt)}</span>
                     {review.agentDisconnected && <span>Agente scollegato</span>}
                     {contents ? <span>{contents}</span> : null}
@@ -504,7 +506,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 <footer className={css.visitFooterBlock}>
                     {alerts(actionMessagesId, actionMessages)}
                     <div className={css.visitFooter}>
-                        <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || !canDiscardIncomingAgentVisit(visit.cassette)}
+                        <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || restored}
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
                         {visit.cassette.status === 'closed' && <button {...tooltipProps('Registra le voci confermate e lascia aperte quelle da verificare')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
