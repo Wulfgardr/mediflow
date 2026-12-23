@@ -143,8 +143,8 @@
 
 .workspace + :global([role='presentation']) :global([data-testid='settings-search-overlay']) { border-radius: 16px; }
 .workspace + :global([role='presentation']) :global([data-testid='settings-search-overlay']) > div:first-child {
-    margin: 10px;
-    padding: 7px 10px;
+    margin: 14px 14px 4px;
+    padding: 7px 11px;
     border: 1px solid var(--lume-field-rule);
     border-radius: 10px;
 }
