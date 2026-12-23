@@ -38,7 +38,6 @@ async function installAgendaDiaryFixture(page: Page, baseURL: string) {
     if (await mockUiPreference(route)) return;
     if (path === '/api/plugin-local-ui/pairing' && method === 'GET') return route.fulfill({ json: { available: false, pending: [], active: [] } });
     if (path === '/api/siss/session-status') return route.fulfill({ json: { status: 'unavailable', source: 'fixture', checkpoints: [] } });
-    if (path === '/api/clinical-agenda/candidates') { calls.push({ path, search: url.search, method, mocked: true }); return route.fulfill({ json: { enabled: false, stats: { candidates: 0, parsed: 0, ignored: 0, invalid: 0 }, candidates: [], sources: [] } }); }
     if (/^\/api\/(ai|icd|system|drugs|exemptions|prosthetics)(?:\/|$)/.test(path) && path !== '/api/system/revision' && path !== '/api/system/territorial-packs') return deny();
     if (/^\/api\/(patients|checkups|entries)(?:\/|$)/.test(path)) {
       calls.push({ path, search: url.search, method, mocked: true });

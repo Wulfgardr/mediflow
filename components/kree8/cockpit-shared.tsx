@@ -2,10 +2,6 @@ import PrivacyBlur from '@/components/privacy-blur';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { formatCountLabel } from '@/lib/format-count';
 import type * as React from 'react';
-import {
-  AlertTriangle,
-  Cloud,
-} from 'lucide-react';
 
 import type { ClinicalEntry } from '@/lib/db';
 import {
@@ -44,42 +40,6 @@ type HandoffFeedback = {
   kind: 'success' | 'warning' | 'error';
   message: string;
   correlationId?: string | null;
-};
-
-type ClinicalAgendaBridgeStatus = 'idle' | 'loading' | 'ready' | 'error';
-
-type ClinicalAgendaCandidatePreview = {
-  id: string;
-  title: string;
-  startIso: string;
-  endIso?: string;
-  location?: string;
-  sourceLabel: string;
-  score: number;
-  reasons: string[];
-  reviewState: 'candidate';
-};
-
-type ClinicalAgendaBridgePreview = {
-  enabled: boolean;
-  stats: {
-    candidates: number;
-    parsed: number;
-    ignored: number;
-    invalid: number;
-  };
-  sourceStatuses?: {
-    sourceLabel: string;
-    status: 'ready' | 'missing' | 'unreadable';
-    parsed: number;
-    candidates: number;
-  }[];
-  candidates: ClinicalAgendaCandidatePreview[];
-};
-
-type ClinicalAgendaBridgeClientState = {
-  status: ClinicalAgendaBridgeStatus;
-  data?: ClinicalAgendaBridgePreview;
 };
 
 type Kree8PatientStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -543,118 +503,6 @@ function DiagnosisPill({ diagnosis }: { diagnosis: string }) {
   );
 }
 
-function formatCandidateTime(startIso: string): string {
-  const date = new Date(startIso);
-  if (Number.isNaN(date.getTime())) return '–';
-  return new Intl.DateTimeFormat('it-IT', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-}
-
-function summarizeAgendaBridgeSources(data?: ClinicalAgendaBridgePreview): string {
-  if (!data?.sourceStatuses?.length) return '';
-
-  return data.sourceStatuses
-    .map((source) => {
-      if (source.status === 'ready') {
-        return `${source.sourceLabel}: ${source.parsed} letti`;
-      }
-      if (source.status === 'missing') {
-        return `${source.sourceLabel}: nessun dato`;
-      }
-      return `${source.sourceLabel}: non leggibile`;
-    })
-    .join(' · ');
-}
-
-function ClinicalAgendaBridgePanel({
-  bridge,
-}: {
-  bridge: ClinicalAgendaBridgeClientState;
-}) {
-  const candidates = bridge.data?.candidates ?? [];
-  const sourceSummary = summarizeAgendaBridgeSources(bridge.data);
-
-  if (bridge.status === 'loading' || bridge.status === 'idle') {
-    return (
-      <div className={styles.agendaBridge}>
-        <div className={styles.agendaBridgeHeader}>
-          <Cloud size={13} />
-          <span>Suggerimenti da e-mail e agenda</span>
-          <PillBadge variant="neutral">in lettura</PillBadge>
-        </div>
-        <p className={styles.agendaBridgeCopy}>
-          Cerco appuntamenti clinici nelle copie locali di posta e calendario.
-        </p>
-      </div>
-    );
-  }
-
-  if (bridge.status === 'error') {
-    return (
-      <div className={styles.agendaBridge}>
-        <div className={styles.agendaBridgeHeader}>
-          <AlertTriangle size={13} />
-          <span>Suggerimenti da e-mail e agenda</span>
-          <PillBadge variant="critical">non disponibile</PillBadge>
-        </div>
-        <p className={styles.agendaBridgeCopy}>
-          Nessun dato acquisito. L&apos;agenda resta sui passaggi confermati.
-        </p>
-      </div>
-    );
-  }
-
-  if (!bridge.data?.enabled) return null;
-
-  return (
-    <div className={styles.agendaBridge}>
-      <div className={styles.agendaBridgeHeader}>
-        <Cloud size={13} />
-        <span>Suggerimenti da e-mail e agenda</span>
-        <PillBadge variant="neutral">
-          {bridge.data.stats.candidates} da rivedere
-        </PillBadge>
-      </div>
-
-      {candidates.length === 0 ? (
-        <p className={styles.agendaBridgeCopy}>
-          Nessun appuntamento clinico trovato. Nulla viene importato.
-          {sourceSummary ? <span> {sourceSummary}.</span> : null}
-        </p>
-      ) : (
-        <div className={styles.agendaCandidateList}>
-          {candidates.slice(0, 3).map((candidate) => (
-            <div key={candidate.id} className={styles.agendaCandidateRow}>
-              <span className={styles.agendaCandidateTime}>
-                {formatCandidateTime(candidate.startIso)}
-              </span>
-              <PrivacyBlur className={styles.agendaCandidateMain}>
-                <span className={styles.agendaCandidateTitle}>
-                  {candidate.title}
-                </span>
-                <span className={styles.agendaCandidateMeta}>
-                  {candidate.sourceLabel}
-                  {candidate.location ? ` · ${candidate.location}` : ''}
-                </span>
-                <span className={styles.agendaCandidateReason}>
-                  {candidate.reasons.slice(0, 2).join(' · ')}
-                </span>
-              </PrivacyBlur>
-              <span className={styles.agendaCandidateEnd}>
-                <PillBadge variant="warning">da rivedere</PillBadge>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export {
   ENTRY_STATE_PILL,
   normalizeClinicalSearch,
@@ -664,16 +512,11 @@ export {
   classNames,
   PillBadge,
   DiagnosisPill,
-  ClinicalAgendaBridgePanel,
 };
 
 export type {
   InboxScope,
   HandoffFeedback,
-  ClinicalAgendaBridgeStatus,
-  ClinicalAgendaCandidatePreview,
-  ClinicalAgendaBridgePreview,
-  ClinicalAgendaBridgeClientState,
   Kree8PatientStatus,
   Kree8PatientClientState,
   Kree8AgendaClientState,
