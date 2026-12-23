@@ -35,6 +35,7 @@ export const attachmentCreateSchema = z.object({
     parseEvidenceArtifactSnapshot: optionalTextSchema,
     ocrQueueState: ocrQueueStateSchema,
     ocrQueueReason: ocrQueueReasonSchema,
+    closes: z.array(z.strictObject({ id: requiredTextSchema, version: z.int().positive() })).optional(),
 }).strict();
 
 const attachmentRowPreconditionSchema = z.object({
