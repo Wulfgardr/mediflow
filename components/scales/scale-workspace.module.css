@@ -4,7 +4,6 @@
     width: 100%;
     max-width: 56rem;
     min-width: 0;
-    margin-inline: auto;
     color: var(--lume-ink);
     overflow-wrap: anywhere;
 }

@@ -459,7 +459,7 @@ export function Kree8WorkspaceShell({
           />
         </div>}
 
-        {isClinical ? <RuntimeTwinPatientNavigation items={renderedNavItems} active={folderSection} lastVisit={visit} today={recordVisit?.today} /> : renderedNavItems.length > 0 ? (
+        {isClinical ? <RuntimeTwinPatientNavigation items={renderedNavItems} active={folderSection} lastVisit={visit} today={recordVisit?.today} /> : renderedNavItems.length > (overviewMode && !navGroups ? 1 : 0) ? (
           <nav
             id={`${railId}-nav`}
             className={`${layout.plane} ${styles.sectionRail} ${navGroups ? styles.groupedSectionRail : ''} ${navigationClassName ?? ''}`}
