@@ -228,13 +228,14 @@ function buildServicePrescriptionDraft(patientId: string, form: FormState): Serv
     };
 }
 
-export function ReportAction({ item, onReceived, position }: { item: ServicePrescriptionItem; position: number; onReceived?: (id: string) => void }) {
+export function ReportAction({ item, onReceived, position }: { item: ServicePrescriptionItem; position?: number; onReceived?: (id: string) => void }) {
     const [attempt, setAttempt] = useState<{ key: string; error: string }>();
     const key = `${item.id}/${item.version}`;
     const error = attempt?.key === key ? attempt.error : undefined;
     const saving = error === '';
     const reopen = item.status === 'report_received';
     if (item.status === 'cancelled') return null;
+    const name = position ? `${item.serviceName}, voce ${position}` : item.serviceName;
     async function submit() {
         setAttempt({ key, error: '' });
         try {
@@ -254,7 +255,7 @@ export function ReportAction({ item, onReceived, position }: { item: ServicePres
     }
     return <span>
         <Button variant="text" disabled={saving} onClick={event => { if (event.detail < 2) void submit(); }}
-            aria-label={`${reopen ? 'Riapri' : 'Referto ricevuto per'} ${item.serviceName}, voce ${position}`}>
+            aria-label={`${reopen ? 'Riapri' : 'Referto ricevuto per'} ${name}`}>
             {saving ? 'Salvataggio…' : reopen ? 'Riapri' : 'Referto ricevuto'}
         </Button>
         {error && <span role="alert">{error}</span>}

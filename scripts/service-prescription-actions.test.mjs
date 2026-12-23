@@ -118,3 +118,7 @@ test('same-name exams retain text and distinct accessible commands', () => {
     const reports = rows.filter(node => node.type?.name === 'ReportAction').map(node => button(node.type(node.props)));
     assert.equal(new Set([...insert, ...reports].map(node => node.props['aria-label'])).size, 4);
 });
+
+test('standalone undo identifies the exam without inventing a row number', () => {
+    assert.equal(button(fixture().action({ ...next, ordinal: 0 })).props['aria-label'], 'Riapri Esame');
+});

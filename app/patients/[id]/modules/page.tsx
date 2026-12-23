@@ -692,7 +692,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                                 </div>
                             ) : null}
                             {received?.status === 'report_received' && <div role="status">
-                                Referto ricevuto per {received.serviceName} <ReportAction item={received} position={received.ordinal} />
+                                Referto ricevuto per {received.serviceName} <ReportAction item={received} />
                             </div>}
                             {openLoopProjection.groups.map((group) => (
                                 <AttentionGroup
