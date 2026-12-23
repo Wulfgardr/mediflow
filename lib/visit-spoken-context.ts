@@ -35,8 +35,11 @@ const interrupted = /\b(?:che|niente|nulla|non|neg\w*|senza|nessun\w*|mai|mica|s
 const change = /\b(?:anzi|corregg\w*|sostitui\w*|to(?:l[gt]|gl)\w*|sme[st]\w*|(?:passo|passiamo) a|fino a\w*|lo (?!toller)\p{L}+|la \p{L}+(?:o|iamo)|l'h\w+)(?!\p{L})/iu;
 const namedDrug = /^(?:sospes[ao]|interrott[ao]|smess[ao]) (?:il |la |l')?([\p{L}-]+(?:pril|sartan|statina|ololo|formina|prazolo|aspirina))[.!?]?$/iu;
 const ownPredicate = new RegExp(String.raw`^(?:(?:il|la|i|le) )?${person} ${verb} `, 'iu');
-const participle = /(?<!\p{L})(?!rinnovat|riconosciut|rilasciat|ottenut)\p{L}+(?:at|it|ut|lt|ss|tt|rs|es)[oaie](?!\p{L})/iu;
-const expired = (line: string) => /\baveva\b/iu.test(line) || participle.test(line.replace(/non ancora scadut[oa]/giu, ''));
+const participle = /(?<!\p{L})(?!rinnovat|riconosciut|rilasciat|ottenut|confermat|concess)\p{L}+(?:at|it|ut|lt|ss|tt|rs|es)[oaie](?!\p{L})/iu;
+const ended = /(?<!\p{L})(?:aveva|scad(?:e|eva|uto|uta)|(?:decadut|revocat|cessat|terminat|finit|pers|tolt|annullat|ritirat|sospes|respint|negat)[oa]|non (?:è )?(?:più )?(?:attiva|valida))(?!\p{L})/iu;
+const expired = (line: string) => ended.test(line.replace(/non ancora scadut[oa]/giu, ''));
+const units: Record<string, string> = { milligramm: 'mg', microgramm: 'mcg', gramm: 'g' };
+const dose = (value: string) => normalized(value).replace(/(?<!\p{L})(milligramm|microgramm|gramm)[oi](?!\p{L})/gu, (_, unit: string) => units[unit]!).replace(/[.,;:](?!\d)/gu, ' ').replace(/(?<=\d)(?=\p{L})/gu, ' ').replace(/\s+/gu, ' ').trim();
 
 function spokenLines(text: string): string {
     return text.replace(/^[^\n]+(?=\n+\p{Lu})/gmu, line => completeLine.test(line) ? line + '\r' : line)
@@ -61,21 +64,22 @@ function spokenContext(prefix: string, hit: string, suffix: string, after: strin
     const clean = minorDenials(voice), at = prefix.length, before = at + Math.max(0, hit.toLowerCase().indexOf(name.toLowerCase()));
     const retracts = (part: string) => {
         const reply = clean(part).trim(), other = namedDrug.exec(reply)?.[1]?.toLowerCase(), count = clinicalTokens(reply).length;
-        return (!other || voice.includes(other)) && count <= 7 && [hasNegation(reply), hasSuspension(reply), change.test(reply), spokenDenial.test(reply),
-            anyPerson.test(reply) && !ownPredicate.test(reply) && !headingStart.test(reply), participle.test(reply) && /^(?:è )?\p{L}+[.!?]?$/iu.test(reply)].some(Boolean);
+        if (other && !voice.includes(other) || count > 7) return '';
+        if ([hasNegation(reply), hasSuspension(reply), change.test(reply), spokenDenial.test(reply), participle.test(reply) && /^(?:è )?\p{L}+[.!?]?$/iu.test(reply)].some(Boolean)) return 'changed';
+        return anyPerson.test(reply) && !ownPredicate.test(reply) && !headingStart.test(reply) && 'person';
     };
     const withdrawn = retracts(after), revised = retracts(suffix.replace(/^\s*[,;:]\s*/u, '')), cleaned = clean(prefix + hit + suffix, true);
     const family = anyPerson.test(cleaned) && (possessive.test(cleaned) || anyPerson.test(cleaned.replace(informant, '')));
     if (!contexts.has(cleaned)) contexts.set(cleaned, headingQualifiers(cleaned, 'therapy'));
     const cues = contexts.get(cleaned)!;
     const negation = cleaned.length <= 4000 && visitNegation(cleaned, at, at + hit.length, name);
-    const changed = [withdrawn, revised, /\b(?:al posto di|invece di|fino a\w*|(?:era|stat[oa]|già) in terapia)\b/iu.test(cleaned), change.test(cleaned.slice(before))].some(Boolean);
+    const changed = [withdrawn === 'changed', revised === 'changed', /\b(?:al posto di|invece di|fino a\w*|(?:era|stat[oa]|già) in terapia)\b/iu.test(cleaned), change.test(cleaned.slice(before))].some(Boolean);
     return { family, negation, denied: [revised, spokenDenial.test(cleaned), cues.negated].some(Boolean), withdrawn, changed, suspended: cues.suspended };
 }
 const informant = new RegExp(String.raw`(?:secondo (?:il |la |lo )?${person}|${person} (?:riferisce|segnala|racconta|dice|conferma|ricorda)\b|(?:lo accompagna la |col )${person},? ${patient})`, 'iu');
 function excerpt(text: string, hit: string, family: boolean) {
     if (text.length <= 240) return text;
-    const at = text.indexOf(hit.replaceAll('\t', ' / ')), cue = (family ? anyPerson.exec(text) : negationCues(text).next().value)?.index ?? at;
+    const at = text.indexOf(hit.replaceAll('\t', ' / ')), cue = (family ? anyPerson.exec(text) : negationCues(text).next().value ?? spokenDenial.exec(text))?.index ?? at;
     const left = Math.min(at, cue), right = Math.max(at + hit.length, cue + 20);
     const from = text.lastIndexOf(' ', Math.max(0, left - 65)) + 1, to = text.indexOf(' ', right + 65);
     const passage = right - left > 220 ? text.slice(from, left + 50).replace(/ \S*$/u, '') + ' … ' + text.slice(text.indexOf(' ', Math.max(left, Math.max(cue, at) - 50)) + 1, to < 0 ? undefined : to)
@@ -123,12 +127,12 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const hard = base.reviewBlockers.filter(rule => !note || base.suspension || !['Controlla a chi si riferisce il passaggio.', 'Il testo nega questa informazione: correggi il fatto o rifiutalo.',
         'Rileggi il passaggio e aggiungi il dato a mano se pertinente.', base.subjectConflict && rule.startsWith('Valori o persona diversi dal passaggio citato:') && rule].includes(rule));
     const contextual = base.reviewBlockers.length > hard.length, doubts = new Map<string, string>(), { values } = base;
-    let { attestation, excluded, denied } = base, statusMessage = '';
+    let { attestation, excluded, denied } = base, statusMessage = '', context = literal;
     const name = [input.description, input.substance, input.drugName, input.code].find(Boolean) ?? '';
     if (note && spoken?.length === 0) {
         if (['allergy', 'exemption'].includes(kind)) doubts.set('', UNHEARD); else hard.push(UNHEARD);
     }
-    if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !normalized(literal).includes(normalized(input.dosage))) hard.push('Controlla la dose nella fonte.');
+    if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !dose(literal).includes(dose(input.dosage))) hard.push('Controlla la dose nella fonte.');
     for (const passages of fileName === 'nota-visita.pdf' ? [spoken, written] : [written, spoken]) for (const { part, contexts } of passages ?? []) {
         const [title = '', phrase = '', next = ''] = part.split('\r');
         const prefix = [anyPerson.test(title), spokenDenial.test(title), hasNegation(title), hasSuspension(title)].some(Boolean) ? title + ' / ' : '';
@@ -136,23 +140,25 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         if (!match) continue;
         const { index, 0: hit } = match, end = index + hit.length;
         const { family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, contexts);
-        excluded &&= family || negation === 'denied';
+        if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
         const shown = () => excerpt(prefix + (phrase + (withdrawn ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
-        if (kind === 'exemption' && expired(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence)) { hard.push(`Verifica la scadenza: «${shown()}»`); continue; }
+        if (kind === 'exemption' && expired(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence)) { denied = true; doubts.set('scadenza', `Verifica la scadenza: «${shown()}»`); continue; }
         if (attestation && [doubtfulDiagnosis(sentence, index, end), /\b(?:se|qualora|da accertare)\b/iu.test(sentence)].some(Boolean)) attestation = { ...attestation, status: 'to_verify' };
         if (kind === 'therapy') {
             const evidence = therapyEvidence(sentence, suspended, true);
             if (changed || values.status && (evidence.conditional || evidence.status && evidence.status !== values.status)) statusMessage = `Nel dettato: «${shown()}» ${STATUS_UNCLEAR}`;
             if (changed && !family && !negation) continue;
         }
-        const negative = denial || withdrawn;
-        if ([negative, family].some(Boolean)) {
+        const passage = shown();
+        if (passages === written && context === literal) context = passage;
+        if ([denial, withdrawn, family].some(Boolean)) {
+            const negative = [denial, withdrawn].some(Boolean) && (!anyPerson.test(passage) || [hasNegation(passage), hasSuspension(passage), spokenDenial.test(passage)].some(Boolean));
             denied ||= negative;
-            const [intro, rule] = heardDoubts[negative ? 'negation' : 'subject'], passage = shown();
+            const [intro] = heardDoubts[negative ? 'negation' : 'subject'], [, rule] = heardDoubts[family || !negative ? 'subject' : 'negation'];
             doubts.set(passage.replace(/ \/ |\s+/gu, ' ').replace(/[.!?]$/u, ''), `${passages === written && fileName === 'nota-visita.pdf' ? 'Nella nota' : intro}: «${passage}» ${rule}`);
         }
     }
-    if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `Nella nota: «${literal}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
+    if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
     const messages = [...new Set([...doubts.values(), ...hard])];
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
         reviewBlockers: [...new Set([...base.reviewBlockers, ...messages])],

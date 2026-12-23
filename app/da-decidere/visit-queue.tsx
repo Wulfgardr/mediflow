@@ -129,7 +129,7 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
 }) {
     if (!agentItemAwaitsDecision(review, item.id)) return null;
     if (draft) return <div className={css.itemActions}>
-        <span className={surface.pillNeutral}>{draftLabels[draft.decision]}</span>
+        <span className={surface.pillNeutral}>{draftLabels[draft.correction?.attribution === 'patient' ? 'keep' : draft.decision]}</span>
         <Button {...tooltipProps('Riporta la proposta allo stato da decidere')} variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
     </div>;
     const confirm = review.attributable?.get(item.id), cannotWrite = [busy, !agentItemCanWrite(review), review.excluded?.has(item.id)].some(Boolean);
@@ -145,9 +145,9 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
         <Button {...tooltipProps('Esclude questa proposta: non sarà scritta in cartella')} variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
         {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={cannotWrite || Boolean(unreadable)} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
-        {confirm && therapy?.target && <span className={css.correctionNote}>Farmaco già in scheda. Premi Correggi per aggiornarlo.</span>}
+        {confirm && Boolean(therapy?.matches.length) && <span className={css.correctionNote}>Farmaco già in scheda. Premi Correggi per aggiornarlo.</span>}
         {confirm ? <Button {...tooltipProps('Registra questa voce come riferita')} variant="secondary"
-            disabled={[busy, !agentItemCanWrite(review), missing, therapy?.reason, therapy?.equivalent, therapy?.target, review.candidates?.has(item.id) && choices?.code === undefined].some(Boolean)}
+            disabled={[busy, !agentItemCanWrite(review), missing, therapy?.reason, therapy?.matches.length, review.candidates?.has(item.id) && choices?.code === undefined].some(Boolean)}
             onClick={() => onDecide('correct', { ...choices, attribution: 'patient' })}>{confirm}</Button> :
         <Button {...tooltipProps(therapy?.target ? 'Conferma le modifiche alla terapia esistente' : 'Conferma questa voce')} variant="secondary" disabled={cannotWrite || cannotKeep} onClick={() => onDecide('keep')}>{therapy?.target ? 'Aggiorna la terapia in scheda' : 'Tieni'}</Button>}
     </div>;
@@ -501,7 +501,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                             {decided.map(item => {
                                 const isLatest = latest?.visitId === visit.cassette.id && latest.itemId === item.id;
                                 const decision = review.correctedItemIds.includes(item.id) ? 'correct' : review.discardedItemIds.includes(item.id) ? 'discard' : 'keep';
-                                const attributed = confirmed.has(visit.cassette.id + ':' + item.id);
+                                const attributed = confirmed.has(visit.cassette.id + ':' + item.id) || decision === 'correct' && !agentItemCorrectable(item.kind);
                                 const mark = attributed ? 'Confermata in scheda' : committedLabels[decision];
                                 return <li key={item.id} aria-current={isLatest || undefined}>
                                     <span>{agentReviewItemLabels[item.kind]}{(attributed || decision !== 'correct') && ' · ' + headline(item)}</span>
