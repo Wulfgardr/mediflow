@@ -702,6 +702,7 @@ for (const [drugName, dosage, quote, admitted] of [
     ['ramipril', '5 mg', 'prende ramipril 10 + 5 mg', false], ['ramipril', '5 mg', 'prende ramipril 5 mg x 2', false], ['ramipril', '5 mg', 'prende ramipril 15 mg', false],
     ['lorazepam', '5 gocce', 'prende lorazepam 5 gocce', true], ['ramipril', '5 mg/2,5 mg', 'prende ramipril 5 mg/2,5 mg', true],
     ['ramipril', '5 mg', 'prende ramipril - 5 mg, 1/2 compressa', true], ['ramipril', '5 mg', 'prende ramipril 5mg al mattino', true],
+    ['ramipril', '5 mg', 'prende ramipril 5mg/die', true], ['ramipril', '5 mg', 'prende ramipril 1 cp da 5 mg/dì', true], ['ramipril', '5 mg', 'prende ramipril mezza compressa da 5 mg', true], ['digossina', '0,125 mg', 'prende digossina 0,125 mg/24 ore', true],
 ] as const) test('la conferma del soggetto accetta solo la dose intera della fonte: ' + dosage + ' in ' + quote, async () => {
     const { review, itemId, messages } = await inspect(medicine(drugName, dosage, quote), ['La moglie ' + quote + '.']);
     assert.equal(review.attributable?.has(itemId) ?? false, admitted);
