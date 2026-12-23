@@ -45,7 +45,6 @@ const CLINICAL_COMPONENT_NAMES = new Set([
   'exemption-selector',
   'followup-suggestions',
   'scale-engine',
-  'ai-patient-insight',
 ]);
 const CLINICAL_COMPONENT_PREFIXES = [
   'patient-',

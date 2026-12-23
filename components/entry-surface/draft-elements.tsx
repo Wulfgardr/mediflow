@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { matchClinicalEntry, mentionsLexiconDiagnosis } from '@/lib/clinical-entry-matcher';
 import { loadClinicalEntryDiagnoses, useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
 import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { formatItalianCalendarDate, type DraftVaccination } from '@/lib/vaccination-line';
 import { InlineFinder, type FinderRequest } from './inline-finder';
-import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
+import { ADD_KINDS, FINDER_TITLE, FINDER_TOOLTIP, type FinderKind } from './finder-kinds';
 import { RecognizedChips } from './recognized-chips';
 import { RecordToolbar } from '@/components/record-toolbar';
 import styles from './entry-surface.module.css';
@@ -38,10 +39,17 @@ export function useSurfaceChips(text: string, state: DraftItemsState, existing: 
     return { status: catalogState.status, catalog, chips, diagnoses };
 }
 
-export function DraftElements({ recognition, state, dispatch, patientId, initialFinder }: {
+function VaccinationOutcome({ vaccine, followUpDate }: Pick<DraftVaccination, 'vaccine' | 'followUpDate'>) {
+    const [kind, outcome] = followUpDate ? ['Richiamo', `→ Oggi · dal ${formatItalianCalendarDate(followUpDate)}`] : ['Vaccinazione', 'Nessun richiamo'];
+    return <><b>{kind}</b> · {vaccine}<small>{outcome}</small></>;
+}
+
+export function DraftElements({ recognition, state, vaccinations, dispatch, onAddVaccination, patientId, initialFinder }: {
     recognition: ReturnType<typeof useSurfaceChips>;
     state: DraftItemsState;
+    vaccinations: readonly DraftVaccination[];
     dispatch: Dispatch<DraftItemsAction>;
+    onAddVaccination?: (line: string) => void;
     patientId: string;
     initialFinder?: FinderKind;
 }) {
@@ -90,7 +98,7 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
         </p> : null}
         <RecordToolbar className={styles.addRow} label="Aggiungi">
             <h3 className={styles.sub}>Aggiungi</h3>
-            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(`Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton}
+            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(FINDER_TOOLTIP[kind])} key={kind} type="button" className={styles.addButton}
                 aria-expanded={finder?.kind === kind} aria-label={FINDER_TITLE[kind]} onClick={event => {
                     if (finder?.kind === kind) { close(); return; }
                     trigger.current = event.currentTarget;
@@ -99,7 +107,8 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
                 }}>{label}</button>)}
         </RecordToolbar>
         {finder ? <InlineFinder key={`${finder.kind}:${finder.chip ?? ''}`} request={finder} catalog={catalog} diagnoses={diagnoses}
-            onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }} /> : null}
+            onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }}
+            onAddVaccination={line => { onAddVaccination?.(line); close(); }} /> : null}
         <section className={styles.items} aria-labelledby="nella-bozza-titolo">
             <h3 id="nella-bozza-titolo" className={styles.sub}>Nella bozza</h3>
             <ul>
@@ -114,13 +123,22 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
                     <button {...tooltipProps('Toglie questo elemento dalla bozza')} type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
                         onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
                 </li>)}
+                {vaccinations.map(item => <li key={item.key} className={styles.itemRow} data-testid="entry-draft-vaccination">
+                    <span className={styles.freshDot} aria-hidden="true" />
+                    <span><VaccinationOutcome vaccine={item.vaccine} followUpDate={item.followUpDate} /></span>
+                </li>)}
             </ul>
         </section>
     </div>;
 }
 
-export function ReviewElements({ items, dispatch, assessment }: { assessment: boolean; items: SurfaceItem[]; dispatch: Dispatch<DraftItemsAction> }) {
-    if (!items.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
+export function ReviewElements({ items, vaccinations, dispatch, assessment }: {
+    assessment: boolean;
+    items: SurfaceItem[];
+    vaccinations: readonly DraftVaccination[];
+    dispatch: Dispatch<DraftItemsAction>;
+}) {
+    if (!items.length && !vaccinations.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
     return <ul className={styles.reviewItems} aria-label="Elementi della visita">
         {items.map(item => {
             const { portal } = item;
@@ -144,5 +162,8 @@ export function ReviewElements({ items, dispatch, assessment }: { assessment: bo
                 </div>}
             </li>;
         })}
+        {vaccinations.map(item => <li key={item.key} data-testid="entry-review-vaccination">
+            <div className={styles.readonlyReviewItem}><VaccinationOutcome vaccine={item.vaccine} followUpDate={item.followUpDate} /></div>
+        </li>)}
     </ul>;
 }

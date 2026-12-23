@@ -1,9 +1,8 @@
 import { expect, test } from './fixtures/isolated-runtime';
-import { bootstrapUnlockedSession, openPatientSection, setAiLaneKillSwitch, unlockIfNeeded } from './utils';
+import { bootstrapUnlockedSession, openPatientSection, unlockIfNeeded } from './utils';
 import type { Page } from '@playwright/test';
 import { LOCKED_DATA_PLACEHOLDER } from '../lib/locked-field-guard';
 import { assertDocumentFlowRealRoutes } from './document-flow-real-route.acceptance';
-import { AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY } from '../lib/ai-document-synthesis-kill-switch';
 import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 
 test.use({ existingPin: process.env.E2E_PIN || '1234' });
@@ -12,7 +11,6 @@ test('Documenti: upload, persistenza, consultazione e cancellazione senza genera
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    await setAiLaneKillSwitch(page, AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, 'disabled');
     const patientId = await page.evaluate(async () => {
         const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase();
         const response = await fetch('/api/patients', {
@@ -25,7 +23,6 @@ test('Documenti: upload, persistenza, consultazione e cancellazione senza genera
     await assertDocumentFlowRealRoutes(page, info, {
         confirmedSyntheticSandbox: true,
         patientUrl: `${baseURL}/patients/${patientId}/modules`, expectedPageTitle: /MediFlow/,
-        synthesis: { mode: 'disabled' },
     });
 });
 
@@ -33,7 +30,6 @@ test('Documenti: upload, persistenza, consultazione e cancellazione senza genera
 async function originalFixture(page: Page) {
     test.skip(process.env.E2E_DOCUMENTS_SYNTHETIC_ONLY !== '1', 'Requires explicit isolated synthetic data');
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    await setAiLaneKillSwitch(page, AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY, 'disabled');
     const patientId = await page.evaluate(async () => {
         const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase();
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },

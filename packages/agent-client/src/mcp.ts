@@ -63,7 +63,7 @@ export function createAgentVisitMcpServer(directory?: string) {
         inputSchema: z.object({ agentRef: z.string().uuid(), visitId: z.string().uuid() }).strict(), annotations: { ...annotations, idempotentHint: true },
     }, (args, context) => run({ command: 'apri-conferma', ...args }, context.mcpReq.signal));
     server.registerTool('mediflow_esito_conferma_visita', {
-        title: 'Leggi l’esito della conferma', description: 'Legge lo stato usando il riferimento restituito da MediFlow.',
+        title: 'Leggi l’esito della conferma', description: 'Legge l’esito con il riferimento restituito da MediFlow. Se è da verificare, guarda prima la scheda del paziente. Deposita di nuovo solo se la visita non c’è.',
         inputSchema: z.object({ agentRef: z.string().uuid(), reference: z.string().uuid() }).strict(), annotations: { ...annotations, readOnlyHint: true, idempotentHint: true },
     }, (args, context) => run({ command: 'esito-conferma', ...args }, context.mcpReq.signal));
     return server;

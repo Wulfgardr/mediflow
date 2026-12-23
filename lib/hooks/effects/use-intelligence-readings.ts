@@ -6,7 +6,8 @@ import type { FabricStatusSnapshot } from '@/lib/ai-providers/fabric/status';
 import type { NetworkOperatingMode } from '@/lib/api/v1/types';
 import { parseFabricSnapshotPair } from '@/lib/fabric-settings-view';
 import type { createPreferencesClient } from '@/lib/function-models/browser';
-import { readChatGptFunctions, type ChatGptFunctions, parseNetworkOperatingMode, readSendingAuthorizations, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
+import { onPermissionChange } from '@/lib/function-models/ordinary-permission';
+import { readChatGptPermission, type ChatGptPermission, parseNetworkOperatingMode, readSendingAuthorizations, type MandateSummary, type Reading } from '@/lib/intelligence-overview';
 
 export type FabricReading =
     | Readonly<{ kind: 'read'; value: Readonly<{ status: FabricStatusSnapshot; observability: FabricObservabilitySnapshot }> }>
@@ -16,7 +17,7 @@ type Readings = Readonly<{
     fabric: FabricReading;
     mandates: Reading<readonly MandateSummary[]>;
     network: Reading<NetworkOperatingMode>;
-    chatgpt: Reading<ChatGptFunctions>;
+    chatgpt: Reading<ChatGptPermission>;
 }>;
 
 const pending: Readings = {
@@ -66,20 +67,24 @@ export function useIntelligenceReadings(revision: number) {
         };
         const reread = () => { if (!document.hidden) setRefresh(value => value + 1); };
         document.addEventListener('visibilitychange', reread);
+        window.addEventListener('focus', reread);
+        const ignorePermission = onPermissionChange(reread);
         void readFabric(signal).then(fabric => complete({ fabric }));
         void settle(async () => parseNetworkOperatingMode(await read('/api/system/network-overview'))).then(network => complete({ network }));
-        void settle(async () => readChatGptFunctions(await read('/api/settings/ai/chatgpt/ordinary/settings'))).then(chatgpt => complete({ chatgpt }));
+        void settle(async () => readChatGptPermission(await read('/api/settings/ai/chatgpt/ordinary/settings'))).then(chatgpt => complete({ chatgpt }));
         void settle(() => readSendingAuthorizations(read)).then(mandates => {
             complete({ mandates });
             if (signal.aborted || mandates.kind === 'unread') return;
             const expirations = mandates.value.map(row => row.expiresAt).filter(time => time > Date.now());
             if (expirations.length) expiry = window.setTimeout(reread, Math.min(...expirations) - Date.now() + 1);
         });
-        return () => { controller.abort(); window.clearTimeout(expiry); document.removeEventListener('visibilitychange', reread); };
+        return () => { controller.abort(); window.clearTimeout(expiry); document.removeEventListener('visibilitychange', reread);
+            window.removeEventListener('focus', reread); ignorePermission(); };
     }, [key]);
     const current = result?.key === key ? result : null;
     return { ...pending, ...current?.data, readAt: current?.readAt ?? 0,
-        loading: Object.keys(current?.data ?? {}).length !== Object.keys(pending).length, fabricPending: !current?.data.fabric };
+        loading: Object.keys(current?.data ?? {}).length !== Object.keys(pending).length, fabricPending: !current?.data.fabric,
+        chatgptPending: !current?.data.chatgpt };
 }
 
 export function usePreferencesRead(client: ReturnType<typeof createPreferencesClient>) {

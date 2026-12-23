@@ -6,7 +6,7 @@ import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
 import { clearVisitItems, agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
-    agentVisitItemsBlock, AGENT_ITEM_IN_RECORD, ALLERGY_DETAILS_DIFFER, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
+    AGENT_ITEM_IN_RECORD, ALLERGY_DETAILS_DIFFER, CHECKUP_SOURCE_UNVERIFIED, DESKTOP_PROPOSAL_UNREADABLE, MODEL_HYPOTHESIS_NEEDS_DECISION, desktopProposalOrigin } from './agent-visit-review';
 import { AGENT_OPERATIONS, type AgentMandateInput } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { AGENT_ITEM_OPERATION } from './agent-cassette-contract';
@@ -498,7 +498,7 @@ test('desktop chat proposals attested by the server are reviewed without a PDF a
         const signal = new AbortController().signal;
         const review = await inspectAgentVisit({ ...f.row, desktopChat: true }, [patient(cfA)], null, signal);
         assert.deepEqual([review.blockers, review.proposalBlockers, [...review.itemBlockers]], [[], [MODEL_HYPOTHESIS_NEEDS_DECISION], []]);
-        assert.equal(agentVisitItemsBlock(review, {}, {}), MODEL_HYPOTHESIS_NEEDS_DECISION);
+        assert.equal(clearVisitItems(review).block, MODEL_HYPOTHESIS_NEEDS_DECISION);
         assert.equal(agentVisitAwaitsReview(review), false);
         assert.equal(await prepareAgentApplication(review, signal), null);
         const clear = await prepareAgentApplication(review, signal, undefined, {}, {}, true);
@@ -506,7 +506,7 @@ test('desktop chat proposals attested by the server are reviewed without a PDF a
         const onlyHypotheses = { ...review, appliedItemIds: [f.ids.therapy!] };
         assert.equal(await prepareAgentApplication(onlyHypotheses, signal, undefined, {}, {}, true), null);
         const doubtful = { ...review, itemBlockers: new Map([[f.ids.therapy!, ['Verifica la terapia.']]]) };
-        assert.equal(agentVisitItemsBlock(doubtful, {}, {}), MODEL_HYPOTHESIS_NEEDS_DECISION);
+        assert.equal(clearVisitItems(doubtful).block, MODEL_HYPOTHESIS_NEEDS_DECISION);
         const hypothesesDecided = { ...review, appliedItemIds: [f.ids.checkup!], discardedItemIds: [f.ids.diagnosis!] };
         assert.equal(agentVisitAwaitsReview(hypothesesDecided), true);
         assert.deepEqual((await prepareAgentApplication(hypothesesDecided, signal))?.items.map(item => item.kind), ['therapy']);

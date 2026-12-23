@@ -59,6 +59,7 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/audit-test-config.test.mjs',
   'scripts/prosthetic-audit-guard.test.mjs',
   'scripts/service-audit-guard.test.mjs',
+  'scripts/service-prescription-actions.test.mjs',
   'scripts/ambulatory-audit-guard.test.mjs',
   'scripts/prepare-e2e-db.test.mjs',
   'scripts/db-server-data-isolation.test.mjs',

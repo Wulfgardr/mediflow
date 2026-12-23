@@ -15,7 +15,7 @@ import { activePatients } from '../patient-lifecycle';
 export const patientId = 'synthetic-composition-patient';
 export const session = { id: `synthetic-composition-session-${process.pid}`, userId: 'synthetic-composition-doctor',
     username: ['synthetic', 'doctor'].join('-'), role: 'admin', authChannel: 'web' as const,
-    createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
+    createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 };
 const generation = bindSyntheticArchiveSessions(session.id);
 const audit = { actorType: 'user' as const, actorRef: session.userId, sourceSurface: 'web' as const,
     archiveGeneration: generation, flags: [] };

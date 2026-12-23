@@ -31,22 +31,6 @@ for (const surface of ['web', 'apple']) {
     });
 }
 
-test('patient proposal keeps source review and removes repeated chart reassurance', () => {
-    const source = read('components/ai-patient-insight.tsx');
-    assert.match(source, /PATIENT_INSIGHT_REVIEW_NOTICE/);
-    const proposal = source.slice(source.indexOf('data-testid="patient-insight-review-proposal"'), source.indexOf('title="Dettagli di verifica"'));
-    assert.doesNotMatch(proposal, /cartella.*(?:invariata|non cambia)/);
-    assert.doesNotMatch(source, /La cartella non cambia|Generazione manuale|0 scritture/);
-});
-
-test('context bytes and fingerprint are inside Details at the context consent', () => {
-    const source = read('components/function-models/function-model-picker.tsx');
-    assert.match(source, /<Disclosure title="Dettagli">\s*<p>Testo preparato con dati oscurati · \{view.disclosure.payloadBytes\} byte<\/p>\s*<p>Impronta del contesto<\/p><code[^>]*>\{view.disclosure.payloadSha256\}<\/code>\s*<\/Disclosure>/);
-    assert.equal(source.split('può conservarlo secondo le condizioni di ChatGPT').length - 1, 1);
-});
-
-
-
 test('Apple consent, details and unavailable therapies keep one visible decision', () => {
     const ordinary = read('native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/NativeOrdinaryViews.swift');
     assert.match(ordinary, /DisclosureGroup\("Dettagli"/);

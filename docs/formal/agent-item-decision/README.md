@@ -16,6 +16,7 @@ passo solo.
 | Voce ancora da decidere, ripetizione con ricevuta | `decideAgentVisitItem`, ricerca di `agent.item.applied` e `agent.item.discarded` |
 | Una sola scheda per visita | `visitRecipients` in `decideAgentVisitItem` e `commitAgentVisit` |
 | Chiusura applicata o decisa | `visitDecisionState`, `closeDecidedVisit` |
+| Esito letto dalla chat, con gli stessi conteggi | `visitDecisions` e `agentVisitOutcome` |
 | Voci scelte e rinviate coprono esattamente le pendenti | `commitAgentVisit`, insieme `pending` |
 
 Le guardie sono costanti del modello. Con TLC 1.7.4, dalla cartella del modello:
@@ -57,6 +58,18 @@ codice fiscale cifrato e la verifica resta nel browser sbloccato (ADR 0190).
 
 Nella stessa transazione `immediate`, dopo il controllo di versione della scheda, `decideAgentVisitItem` e `applyAgentVisit` rifiutano con 409 una diagnosi o un'esenzione che sostituirebbe un campo cifrato senza l'impronta dell'involucro letto (`lib/locked-field-read-proof.ts`). È un diniego senza effetti, come una scheda cambiata: voci, scheda e audit restano invariati e la consegna successiva vede lo stesso stato.
 
+## Raccordo WUL-973: esito letto dalla chat
+
+`visitDecisionState` ricava lo stato da `visitDecisions`, la stessa conta che `agentVisitOutcome` restituisce all'agente. `pending`, `partial`, `applied` e `decided` mantengono il significato del modello. La lettura non scrive e avviene in una transazione `immediate`, quindi non vede una decisione a metà.
+
+Gli eventi letti sono quelli legati al mandato della cassetta. Dopo il ripristino di una copia, un nuovo deposito con gli stessi identificativi parte da `pending`. Una voce tenuta ma già in scheda resta decisa: lo stato non cambia, solo il conteggio `registrate` la esclude e `giaInScheda` la conta. Se un evento non porta il segno `written` o `already_in_record`, i conteggi mancano e lo stato resta lo stesso.
+
+Una voce già in scheda si decide solo se il medico l'ha vista così. Se la scheda è cambiata, `admitAgentPatient` rifiuta con 412 prima di ogni scrittura: voci, scheda e audit restano invariati. È un diniego in più, come quello per la versione della scheda.
+
 ## Provenienza clinica
 
 Le due voci rappresentano una diagnosi e un’allergia. PendingUntouched controlla che una voce rinviata rimanga senza scrittura e senza decisione. La scelta esplicita del sospetto è verificata nel client, prima di SendVisit. Il server riceve solo liste cifrate.
+
+## Raccordo WUL-852: omonimi nella nuova scheda
+
+Il rifiuto per un omonimo non dichiarato precede l’inserimento della scheda e ogni scrittura di voce, nella stessa transazione `immediate`. Per il modello è una consegna negata senza effetti; la richiesta successiva, con la dichiarazione del medico, parte dallo stesso stato. La dichiarazione vale per la versione della scheda che il medico ha visto; una versione diversa produce lo stesso rifiuto.

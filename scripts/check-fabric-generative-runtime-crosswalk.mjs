@@ -17,8 +17,14 @@ const EXPECTED_IDS = Object.freeze([
   'dossier_step_entries',
   'patient_summary_synthesis',
 ]);
-const UNWIRED_IDS = Object.freeze(['dossier_step_entries', 'patient_summary_synthesis']);
-const CLAIM_CEILING = 'local source runtime crosswalk for three review-only proposals and two review-only proposals without request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
+const UNWIRED_IDS = Object.freeze([
+  'patient_insight',
+  'smart_import',
+  'document_synthesis',
+  'dossier_step_entries',
+  'patient_summary_synthesis',
+]);
+const CLAIM_CEILING = 'local source runtime crosswalk for five review-only proposals without web request path; OCR and Treatment Reasoning unavailable; not release-ready, released, deployed, or authorized for clinical apply';
 const HISTORICAL_SHA256 = '74e876832199b39e29e17f33df4a101a0f5cfc9d4f023036870ba6f2952ef7fc';
 const TOP_LEVEL_KEYS = Object.freeze([
   'schema',
@@ -110,9 +116,12 @@ function capabilityBlock(catalog, id, nextId) {
   return catalog.slice(start, start + found[0].length + next.index);
 }
 
-function routeFile(requestRoute) {
-  if (typeof requestRoute !== 'string' || !/^\/api\/ai\/[a-z0-9/-]+$/u.test(requestRoute)) fail(`request route non valida: ${requestRoute}`);
-  return `app${requestRoute}/route.ts`;
+function validateNativeSealedDispatch(sources) {
+  const nativeFabric = ensureFile(sources, 'lib/chatgpt-product/native-fabric-execution.ts', 'native fabric execution');
+  requireLiteral(nativeFabric, 'createFunctionModelDispatch(', 'native fabric: sealed model dispatch');
+  requireLiteral(nativeFabric, 'resolveFunctionModelDispatch(', 'native fabric: sealed model resolution');
+  const nativeComposition = ensureFile(sources, 'lib/chatgpt-product/native-ordinary-composition.ts', 'native ordinary composition');
+  requireLiteral(nativeComposition, 'readProductionFunctionModelSources', 'native composition: production model sources');
 }
 
 function validateHistoricalArtifacts(manifest, sources) {
@@ -146,49 +155,6 @@ function validateRepositoryWiring(sources) {
     && group.includes('npm run test:fabric-generative-runtime-crosswalk'))) fail('controlli del crosswalk assenti dai repository guards');
 }
 
-function validateAvailableCapability(row, catalogBlock, sources) {
-  if (row.disposition !== 'proposal_only') fail(`${row.id}: disposition deve essere proposal_only`);
-  const descriptorEntryPoint = safePath(row.descriptorEntryPoint, `${row.id}: descriptor entryPoint`);
-  const productionRoot = safePath(row.productionRoot, `${row.id}: production root`);
-  if (!catalogBlock.includes("'proposal_only'") || !catalogBlock.includes(`'${descriptorEntryPoint}'`)) {
-    fail(`${row.id}: descriptor entryPoint o disposition in drift nel catalogo live`);
-  }
-
-  const production = ensureFile(sources, productionRoot, `${row.id}: production root`);
-  requireLiteralList(production, row.productionRootLiterals, `${row.id}: production root`, 2);
-
-  exactKeys(row.requestPath, ['caller', 'routes'], `${row.id}: request path`);
-  const callerPath = safePath(row.requestPath.caller, `${row.id}: request caller`);
-  const caller = ensureFile(sources, callerPath, `${row.id}: request caller`);
-  if (!Array.isArray(row.requestPath.routes) || row.requestPath.routes.length === 0
-    || new Set(row.requestPath.routes).size !== row.requestPath.routes.length) fail(`${row.id}: request path routes non valide`);
-  const descriptorRoute = descriptorEntryPoint.replace(/^app/u, '').replace(/\/route\.ts$/u, '');
-  if (!row.requestPath.routes.includes(descriptorRoute)) fail(`${row.id}: descriptor entryPoint non appartiene al request path`);
-  for (const requestRoute of row.requestPath.routes) {
-    const file = routeFile(requestRoute);
-    if (!sources.exists(file)) fail(`${row.id}: route mancante ${file}`);
-    requireLiteral(caller, requestRoute, `${row.id}: request path`);
-  }
-
-  const entrySource = ensureFile(sources, descriptorEntryPoint, `${row.id}: descriptor route`);
-  requireLiteral(entrySource, `withFunctionModelDispatch('${row.id}',`, `${row.id}: sealed model dispatch`);
-  const rootImport = `@/${productionRoot.replace(/\.ts$/u, '')}`;
-  requireLiteral(entrySource, rootImport, `${row.id}: descriptor route -> production root`);
-
-  exactKeys(row.wireEvidence, ['path', 'requiredLiterals'], `${row.id}: wire evidence`);
-  const wireSource = ensureFile(sources, row.wireEvidence.path, `${row.id}: wire evidence`);
-  requireLiteralList(wireSource, row.wireEvidence.requiredLiterals, `${row.id}: wire receipt/provenance`, 2);
-
-  exactKeys(row.uiEvidence, ['path', 'requestBindingLiteral', 'requiredLiterals'], `${row.id}: UI evidence`);
-  const uiSource = ensureFile(sources, row.uiEvidence.path, `${row.id}: UI evidence`);
-  requireLiteral(uiSource, row.uiEvidence.requestBindingLiteral, `${row.id}: UI -> caller`);
-  try {
-    requireLiteralList(uiSource, row.uiEvidence.requiredLiterals, `${row.id}: UI receipt/provenance`, 3);
-  } catch {
-    fail(`${row.id}: UI receipt/provenance non visibili`);
-  }
-}
-
 function validateUnwiredCapability(row, catalogBlock, sources) {
   if (row.disposition !== 'proposal_only') fail(`${row.id}: disposition deve essere proposal_only`);
   const productionRoot = safePath(row.productionRoot, `${row.id}: production root`);
@@ -197,8 +163,15 @@ function validateUnwiredCapability(row, catalogBlock, sources) {
     fail(`${row.id}: descriptor entryPoint o disposition in drift nel catalogo live`);
   }
   if (row.requestPath !== null || row.uiEvidence !== null) fail(`${row.id}: una capability senza percorso di richiesta non dichiara route o interfaccia`);
-  const routeDirectory = `app/api/ai/${row.id.replaceAll('_', '-')}/route.ts`;
-  if (sources.exists(routeDirectory)) fail(`${row.id}: route runtime non prevista ${routeDirectory}`);
+  const routeSlug = row.id.replaceAll('_', '-');
+  for (const forbiddenRoute of [
+    `app/api/ai/${routeSlug}/route.ts`,
+    `app/api/ai/${routeSlug}/preview/route.ts`,
+    `app/api/ai/${routeSlug}/ingest/route.ts`,
+    `app/api/ai/${routeSlug}/capture/route.ts`,
+  ]) {
+    if (sources.exists(forbiddenRoute)) fail(`${row.id}: route runtime non prevista ${forbiddenRoute}`);
+  }
   const production = ensureFile(sources, productionRoot, `${row.id}: production root`);
   requireLiteralList(production, row.productionRootLiterals, `${row.id}: production root`, 2);
   exactKeys(row.wireEvidence, ['path', 'requiredLiterals'], `${row.id}: wire evidence`);
@@ -251,12 +224,13 @@ export function validateFabricGenerativeRuntimeCrosswalk(manifest = loadFabricGe
     || JSON.stringify(choice.requiredFields) !== JSON.stringify(['modelOptionId', 'expectedCatalogRevision'])
     || choice.providerAdmission !== 'host_cli_only' || choice.apply !== 'denied') fail('function model choice broadens authority');
   ensureFile(sources, choice.contract, 'function model contract');
+  validateNativeSealedDispatch(sources);
   const catalog = ensureFile(sources, manifest.catalogPath, 'catalogo generativo');
   manifest.capabilities.forEach((row, index) => {
     const block = capabilityBlock(catalog, row.id, manifest.capabilities[index + 1]?.id);
     if (row.id === 'ocr' || row.id === 'treatment_reasoning') validateUnavailable(row, block, sources);
     else if (UNWIRED_IDS.includes(row.id)) validateUnwiredCapability(row, block, sources);
-    else validateAvailableCapability(row, block, sources);
+    else fail(`${row.id}: capability fuori perimetro crosswalk`);
   });
   return Object.freeze({ capabilities: 7, proposalOnly: 5, unwired: UNWIRED_IDS.length, unavailable: 2, release: EXPECTED_RELEASE });
 }

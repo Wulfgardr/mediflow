@@ -248,7 +248,7 @@ test('nuova voce Lume espone stato, focus, errori e salvataggio senza affidarsi 
     await page.keyboard.press('ArrowRight');
     await expect(add.getByRole('button', { name: 'Aggiungi un farmaco', exact: true })).toBeFocused();
     await page.keyboard.press('End');
-    await expect(add.getByRole('button', { name: 'Aggiungi un’esenzione', exact: true })).toBeFocused();
+    await expect(add.getByRole('button', { name: 'Aggiungi una vaccinazione', exact: true })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(editor).toBeFocused();
 
