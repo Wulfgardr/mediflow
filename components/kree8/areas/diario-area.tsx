@@ -4,13 +4,7 @@ import surface from '@/components/record-surface.module.css';
 import { PageHeader } from '@/components/ui/page-header';
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import {
-  CalendarDays,
-  Ellipsis,
-  Paperclip,
-  Plus,
-  UserSquare2,
-} from 'lucide-react';
+import { CalendarDays, Ellipsis, Paperclip, Plus, Search, UserSquare2 } from 'lucide-react';
 
 import { ViewState } from '@/components/ui/view-state';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
@@ -69,7 +63,7 @@ function DiarioArea({
       />
 
       <div className={diaryStyles.tools}>
-        <input className={surface.field} type="search" aria-label="Cerca nel diario" placeholder="Cerca paziente o contenuto" value={query} onChange={event => setQuery(event.target.value)} />
+        <label className={`mf-composite-field ${diaryStyles.searchField}`}><Search size={16} aria-hidden="true" /><input type="search" aria-label="Cerca nel diario" placeholder="Cerca paziente o contenuto" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <div className={surface.segmented} role="group" aria-label="Tipo di voce">{entryTypes.map(type => <button key={type} type="button" aria-pressed={entryType === type} onClick={() => setEntryType(type)}>{type}</button>)}</div>
       </div>
       <section className={surface.tray} data-record-tray="diario" aria-labelledby="diario-timeline-title" aria-busy={isLoading}>

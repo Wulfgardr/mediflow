@@ -141,7 +141,7 @@
 .overview .therapies td:nth-child(2) { color: var(--lume-ink); font: var(--type-body); }
 .overview .therapies td:first-child small { display: inline; margin-inline-start: 8px; letter-spacing: .02em; }
 .rowStatus { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
-.overview .measures td:nth-child(1) { grid-column: 1; grid-row: 1; }
+.overview .measures td:nth-child(1) { grid-column: 1; grid-row: 1; overflow-wrap: break-word; }
 .overview .measures td:nth-child(3) { grid-column: 1; grid-row: 2; color: var(--lume-ink-muted); font: var(--type-meta); white-space: nowrap; }
 .overview .measures tr { grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) auto; }
 .overview .measures td:nth-child(2) { grid-column: 3; grid-row: 1 / span 2; align-self: start; font: var(--type-record-row); font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -523,7 +523,7 @@ test('a local scrollbar colour, webkit pseudo-element or width is rejected', () 
 
 test('global scrollbar definition must keep the measured weights', () => {
   const globalCss = loadGlobalStyles();
-  assert.throws(() => verifyScrollbarSource(globalCss.replace('var(--lume-ink-muted) 72%', 'var(--lume-ink-muted) 100%'), []),
+  assert.throws(() => verifyScrollbarSource(globalCss.replace('var(--lume-ink-muted) 72%, transparent', 'var(--lume-ink-muted) 100%, transparent'), []),
     /--lume-scrollbar-thumb must be/);
   assert.throws(() => verifyScrollbarSource(globalCss.replace('scrollbar-color: var(--lume-scrollbar-thumb) transparent;', ''), []),
     /one :root scrollbar-color/);

@@ -1,11 +1,11 @@
 .page {
   --surface-island-radius: 14px;
-  --surface-tray-inset: 10px;
+  --surface-tray-inset: 12px;
   --surface-gap: 12px;
   --surface-proposal-ink: color-mix(in oklab, var(--lume-record-proposal-rule) 72%, var(--lume-ink));
   display: grid;
   align-content: start;
-  gap: 18px;
+  gap: 16px;
   min-width: 0;
   padding: 24px;
   color: var(--lume-ink);
@@ -89,14 +89,21 @@
 .tray {
   display: grid;
   align-content: start;
-  gap: var(--surface-tray-inset, 10px);
+  gap: var(--surface-tray-inset, 12px);
   min-width: 0;
-  padding: var(--surface-tray-inset, 10px);
+  padding: var(--surface-tray-inset, 12px);
   border-radius: 24px;
   background: var(--lume-record-tray);
   box-shadow: inset 0 0 0 1px var(--lume-record-tray-rule),
     inset 0 1px 0 var(--lume-record-tray-light),
     inset 0 -12px 18px -18px var(--lume-record-tray-shadow);
+}
+
+.tray:not(:has(> .zoneTitle), [data-record-tray='elenco']) {
+  gap: var(--surface-gap, 12px);
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 :global(:root) .tray > .zoneTitle, .zoneTitle {
@@ -209,7 +216,7 @@
 .field {
   min-height: 36px;
   padding: 7px 10px;
-  border: 1px solid var(--lume-ink-muted);
+  border: 1px solid var(--lume-field-rule);
   border-radius: 10px;
   background: var(--lume-surface-field);
   color: var(--lume-ink);
