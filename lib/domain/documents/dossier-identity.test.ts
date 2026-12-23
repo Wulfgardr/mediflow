@@ -81,7 +81,7 @@ test('le sei lettere nell’ordine del codice non sono un nome se il testo nomin
     const qaa = taxCode('CF_TEST_0000163'), mra = taxCode('CF_TEST_0000160');
     for (const text of ['Il codice fiscale è questo. Qee Qaa, anno ottantadue, mese bi, giorno dodici.', 'Il codice fiscale del signore è questo. Qee Qaa, anno ottantadue.',
         'Ecco il codice, lo leggo dalla tessera sanitaria che mi porge adesso: Qee Qaa, anno ottantadue.', 'CF.\nZeu Qaa, anno ottantadue.', 'C.F. Qee Qaa, anno ottantadue.', 'C. F. Qee Qaa, anno ottantadue.', 'Il C.F. è questo. Qee Qaa, anno ottantadue.',
-        `Il codice fiscale, che leggo dalla tessera${' portata oggi dal signore e molto sbiadita'.repeat(8)}, è il seguente: Qee Qaa, anno ottantadue.`, 'Paziente: Qee Qaa. Codice fiscale CF_ESEMPIO_037.', 'Qee Qaa, anno ottantadue: questo è il codice.',
+        `Il codice fiscale, che leggo dalla tessera${' portata oggi dal signore e molto sbiadita'.repeat(8)}, è il seguente: Qee Qaa, anno ottantadue.`, 'Paziente: Qee Qaa. Codice fiscale CF_ESEMPIO_037.', 'Qee Qaa, anno ottantadue: questo è il codice.', `Qee Qaa, anno ottantadue.${' Racconta la giornata.'.repeat(20)} Questo è il codice.`, 'C.\nF. Qee Qaa, anno ottantadue.',
         'Codice fiscale paziente: Qee Qaa, anno ottantadue.', `Codice fiscale ${qaa} Cognome e nome QEE QAA`, `Codice fiscale del signor Qee Qaa: ${qaa}`]) assert.deepEqual(names(text, qaa), [], text);
     assert.deepEqual(names('Il codice fiscale è questo. Zrw Xdm, anno ottanta, mese a, giorno uno.', mra), []);
     assert.deepEqual(names('Il codice fiscale è questo. Qee Qaa, anno ottantadue. Qaa Qee è il paziente.', qaa), [['Qaa', 'Qee']]);

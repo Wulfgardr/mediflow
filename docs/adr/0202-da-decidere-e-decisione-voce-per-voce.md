@@ -195,9 +195,9 @@ corrispondente. Le prove sul codice stanno in
   ha quello giusto. La schermata lo dice; l’abbinamento manca ancora.
 - I nomi dettati senza maiuscole, con particelle minuscole («de Xset») o con
   un’iniziale puntata non si trovano: il medico li scrive.
-- Un nome uguale alle sei lettere del codice (cognome e nome di tre lettere),
-  scritto con il cognome per primo in un testo che nomina un codice, non si
-  trova: il medico lo scrive.
+- Un nome uguale alle sei lettere del codice (cognome e nome di tre lettere,
+  anche seguiti da parole di sole vocali), scritto con il cognome per primo in un
+  testo che nomina un codice, non si trova: il medico lo scrive.
 
 - I due controlli del punto 6 stanno nel browser che prepara la scrittura, come
   la verifica dell'identità: il server riceve valori cifrati. Le prove sono in
