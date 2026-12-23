@@ -1,14 +1,8 @@
 import { z } from 'zod';
-import { birthDateMatchesTaxCode, formatPatientNamePart, isValidItalianTaxCode } from '@/lib/patient-identity';
+import { birthDateMatchesTaxCode, formatPatientNamePart, isValidItalianTaxCode, nameMatchesTaxCode } from '@/lib/patient-identity';
 import type { Patient } from '@/lib/db';
 
 const nome = z.string().trim().min(1).max(120).regex(/^\p{L}[\p{L}\p{M} .'’ʼ\p{Pd}]*$/u).transform(formatPatientNamePart);
-function tripla(valore: string, proprio: boolean) {
-    const lettere = valore.normalize('NFD').toUpperCase().replace(/[^A-Z]/gu, '');
-    const consonanti = lettere.replace(/[AEIOU]/gu, '');
-    if (proprio && consonanti.length >= 4) return consonanti.charAt(0) + consonanti.slice(2, 4);
-    return (consonanti + lettere.replace(/[^AEIOU]/gu, '') + 'XXX').slice(0, 3);
-}
 
 const data = z.iso.date().refine(v => v <= new Date().toISOString().slice(0, 10));
 const fonte = z.strictObject({
@@ -20,7 +14,7 @@ export const identita = z.strictObject({
     nome, cognome: nome, cf: z.string().trim().refine(isValidItalianTaxCode).toUpperCase(),
     nascita: data,
 }).refine(p => birthDateMatchesTaxCode(p.cf, p.nascita)
-    && p.cf.startsWith(tripla(p.cognome, false) + tripla(p.nome, true)));
+    && nameMatchesTaxCode({ firstName: p.nome, lastName: p.cognome }, p.cf));
 
 export const schema = identita.safeExtend({ fonti: z.array(fonte).min(1).max(8) });
 
