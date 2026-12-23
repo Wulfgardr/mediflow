@@ -180,8 +180,8 @@ export function unreadableVaccinationMessage(scan: VaccinationLineScan): string 
 export function draftVaccinations(content: string): DraftVaccination[] {
     const byKey = new Map<string, DraftVaccination>();
     for (const { record: { vaccine, dose, followUpDate } } of scanVaccinationLines(content).valid) {
-        const key = `${vaccine.toLocaleLowerCase('it-IT')}\0${(dose ?? '').toLocaleLowerCase('it-IT')}\0${followUpDate ?? ''}`;
-        byKey.set(key, { key, vaccine, ...(dose ? { dose } : {}), ...(followUpDate ? { followUpDate } : {}) });
+        const key = [vaccine, dose, followUpDate].join('\0').toLocaleLowerCase('it-IT');
+        byKey.set(key, { key, vaccine, dose, followUpDate });
     }
     return [...byKey.values()];
 }
