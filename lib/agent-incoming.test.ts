@@ -541,8 +541,8 @@ const allergy = (reaction: string) => proposal('allergy', `Allergia a Nichel con
 const exemption = proposal('exemption', 'Esenzione 013 riconosciuta', { code: '013' });
 const therapy = (dosage: string, drugName = 'Farmaco doppio') => proposal('therapy', `Continua ${drugName} ${dosage}`, { drugName, dosage });
 const therapyRows = async () => database.prepare<[], Therapy>(`SELECT id, drug_name AS drugName, active_principle AS activePrinciple, dosage, status, version,
-    deleted_at AS deletedAt FROM therapies`).all();
-async function depositProposals(t: TestContext, proposals: readonly ReturnType<typeof proposal>[], extra: DepositedItem[] = [], diagnoses: string | null = null) {
+    date(start_date, 'unixepoch') AS startDate, deleted_at AS deletedAt FROM therapies`).all();
+async function depositProposals(t: TestContext, proposals: readonly ReturnType<typeof proposal>[], extra: DepositedItem[] = [], diagnoses: string | null = null, needs: string[] = []) {
     database.prepare('UPDATE patients SET diagnoses=?, allergies=NULL, exemptions=NULL WHERE id=?').run(diagnoses, fixture.patientId);
     database.prepare('DELETE FROM therapies').run();
     t.mock.method(db.patients, 'query', () => ({ toArray: async () => [await chart()] }));
@@ -553,7 +553,7 @@ async function depositProposals(t: TestContext, proposals: readonly ReturnType<t
     const f = await depositCassette('local', false, [{ kind: 'pdf', value: { name: 'referto.pdf' }, pdf: report },
         ...proposals.map(({ kind, ...value }) => ({ kind, value: { ...value, source: { sha256: pdfHash(report), fileName: 'referto.pdf' } } })), ...extra]);
     await reread();
-    assert.deepEqual([shownVisit(f.visitId)?.blockers, shownVisit(f.visitId)?.proposalBlockers], [[], []]);
+    assert.deepEqual([shownVisit(f.visitId)?.blockers, shownVisit(f.visitId)?.proposalBlockers], [[], needs]);
     return f;
 }
 const reread = () => refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
@@ -675,6 +675,9 @@ const twoDoses = 'Due dosi diverse per lo stesso farmaco.';
 for (const [name, drugName, doses] of [
     ['nella posologia', 'Farmaco doppio', ['5 mg', '10 mg']],
     ['e una uguale a quella nel nome', 'Farmaco doppio 5 mg', ['10 mg', '5 mg']],
+    ['e la prima attaccata al numero di volte', 'Farmaco doppio 5 mg', ['10 mgx2', '5 mg']],
+    ['scritte con due simboli per i microgrammi', 'Farmaco doppio 5 mcg', ['10 μg', '5 mcg']],
+    ['e la prima di mezza compressa', 'Farmaco doppio 5 mg', ['1/2 cp', '5 mg']],
 ] as const) test('due dosi diverse dello stesso farmaco ' + name + ' aspettano una scelta, nessuna si perde e nessuna sostituisce l’altra', async t => {
     const f = await depositProposals(t, doses.map(dose => therapy(dose, drugName))), decide = await decideThroughQueue(t), [reportId = '', ...therapyIds] = f.ids;
     const reasons = (...ids: string[]) => {
@@ -695,6 +698,117 @@ for (const [name, drugName, doses] of [
     assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
     assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage]), [[kept, doses[1]]]);
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(2, 0, 0, 1));
+});
+
+const doseWritings = ['', '5 mg', '5MG', '5 mg/die', '5 mg al mattino', '5 mg x 2/die', '5 mg 1 cp la sera', '1 cp 5 mg', '1 cp/die', '1/2 cp', '2 cp/die', '10 mg',
+    '10 mgx2', '2,5 mg', '5 mcg', '5 μg', '5 µg/die', '10 μg', '5 mg/ml', '10 gocce', '5 mg a scalare', '5 mg mezza cp'];
+const fiveMilligrams = ['5 mg/die', '5 mg al mattino', '5 mg x 2/die', '5 mg 1 cp la sera', '1 cp 5 mg'];
+const fullerWritings = new Map([['5 mg', fiveMilligrams], ['5MG', fiveMilligrams], ['5 mcg', ['5 µg/die']], ['5 μg', ['5 µg/die']]]);
+const sameWritings = [['5 mg', '5MG'], ['5 mcg', '5 μg']];
+function admittedDoses(first: string, second: string, pack: string) {
+    if (!first || !second) return [first || second || 'non indicata nel documento'];
+    if (first === second || sameWritings.some(pair => pair.includes(first) && pair.includes(second))) return [first, second];
+    const holds = (dose: string, other: string) => fullerWritings.get(dose)?.includes(other) || pack !== '' && other === '1 cp/die' && fullerWritings.get(dose) === fiveMilligrams;
+    return holds(first, second) ? [second] : holds(second, first) ? [first] : [];
+}
+for (const pack of ['5 mg', '']) test(`due dosi nella stessa visita per lo stesso farmaco${pack && ' da ' + pack}: stesso esito nei due ordini e nessuna voce persa`, async t => {
+    const pairs = doseWritings.flatMap((first, index) => doseWritings.slice(index).map((second, offset) => ({ first, second,
+        drugName: `Sintetico ${String.fromCharCode(97 + index, 97 + offset)} ${pack}`.trim() })));
+    while (pairs.length) for (const group of [pairs.splice(0, 30)]) for (const order of [group, group.map(({ first, second, drugName }) => ({ first: second, second: first, drugName }))]) {
+        const f = await depositProposals(t, order.flatMap(({ first, second, drugName }) => [first, second].map(dosage =>
+            proposal('therapy', `Continua ${drugName} ${dosage}`.trim(), { drugName, ...(dosage && { dosage }) }))));
+        const review = shownVisit(f.visitId) ?? assert.fail('missing visit');
+        const reasons = new Map(review.visit.items.map(item => [item.id, visitTherapy(review, item)?.reason]));
+        assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+        const applied = agentAppliedItemIds(f.visitId), stored = Map.groupBy(await therapyRows(), row => row.drugName);
+        const expected = order.map(({ first, second, drugName }, index) => {
+            const ids = f.ids.slice(1 + index * 2, 3 + index * 2), doses = stored.get(drugName)?.map(row => row.dosage) ?? [], admitted = admittedDoses(first, second, pack);
+            const reason = admitted.length ? undefined : twoDoses, label = `${drugName}: «${first}» e poi «${second}»`;
+            assert.deepEqual(ids.map(id => reasons.get(id)), [reason, reason], label);
+            assert.deepEqual(ids.map(id => applied.includes(id)), [!reason, !reason], label);
+            assert.deepEqual([doses.length, doses.every(dose => admitted.includes(dose))], [reason ? 0 : 1, true], label + ': ' + doses.join());
+            return !reason;
+        }).filter(Boolean).length;
+        const { outcome } = readVisitConfirmationReceipt(f.principal, f.visitId);
+        const waiting = 2 * (order.length - expected);
+        assert.deepEqual(outcome, { ...recorded(1 + expected, expected), restano: waiting, stato: waiting ? 'parziale' : 'registrata' });
+        database.prepare('DELETE FROM agent_cassettes WHERE id=?').run(f.visitId);
+    }
+});
+
+const prescribed = (dosage = '5 mg', [year = '', month = '', day = '']: readonly string[] = []) => proposal('therapy', `Prescritto Farmaco doppio ${dosage}${year && ` dal ${day}/${month}/${year}`}`,
+    { drugName: 'Farmaco doppio', dosage, ...(year && { startDate: [year, month, day].join('-') }) });
+const statusNeeded = 'Il documento non indica lo stato della terapia.', alreadyTaken = 'Questa terapia è già in corso. Scegli «In corso» o scarta la proposta.';
+async function choosingStatuses(t: TestContext, proposals: readonly ReturnType<typeof proposal>[], statuses: string[]) {
+    const f = await depositProposals(t, proposals, [], null, proposals.map(() => statusNeeded)), [reportId = '', ...therapyIds] = f.ids;
+    const choices = Object.fromEntries(therapyIds.map((id, index) => [id, { status: statuses[index] ?? '' }]));
+    const reasons = () => therapyIds.map(id => {
+        const review = shownVisit(f.visitId) ?? assert.fail('missing visit');
+        return visitTherapy(review, review.visit.items.find(item => item.id === id) ?? assert.fail('missing item'), choices)?.reason;
+    });
+    return { ...f, reportId, therapyIds, choices, reasons };
+}
+function storedTherapy(status: string) {
+    const id = randomUUID();
+    database.prepare("INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,'Farmaco doppio','5 mg',?,1700000000)").run(id, fixture.patientId, status);
+    return id;
+}
+
+test('due terapie uguali senza stato, entrambe «Da verificare», danno una riga sola applicando la visita', async t => {
+    const f = await choosingStatuses(t, [prescribed(), prescribed()], ['unverified', 'unverified']);
+    assert.deepEqual(f.reasons(), [undefined, undefined]);
+    assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 1);
+    assert.deepEqual((await therapyRows()).map(row => [row.dosage, row.status]), [['5 mg', 'unverified']]);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(2, 1));
+});
+
+test('due terapie uguali senza stato, entrambe «Da verificare», danno una riga sola anche decise una per volta', async t => {
+    const f = await choosingStatuses(t, [prescribed(), prescribed()], ['unverified', 'unverified']), decide = await decideThroughQueue(t);
+    const [firstId = '', secondId = ''] = f.therapyIds;
+    assert.equal(await decide(f.visitId, firstId, 'keep', f.choices[firstId]), true);
+    await reread();
+    assert.equal(await decide(f.visitId, secondId, 'keep', f.choices[secondId]), true);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.status]), [[firstId, 'unverified']]);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(2, 1));
+});
+
+test('una terapia «Da verificare» già in corso in scheda aspetta il medico e non apre una seconda riga', async t => {
+    const f = await choosingStatuses(t, [prescribed()], ['unverified']), decide = await decideThroughQueue(t), stored = storedTherapy('active');
+    const [therapyId = ''] = f.therapyIds;
+    assert.equal(await decide(f.visitId, therapyId, 'keep', { status: 'unverified' }), false);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.status]), [[stored, 'active']]);
+    await reread();
+    assert.deepEqual(f.reasons(), [alreadyTaken]);
+    assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 1);
+    assert.deepEqual(agentAppliedItemIds(f.visitId), [f.reportId]);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.status]), [[stored, 'active']]);
+    await reread();
+    assert.equal(await applyReviewedAgentVisits([f.visitId], { [therapyId]: { status: 'active' } }), 1);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.status]), [[stored, 'active']]);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(1, 1));
+});
+
+for (const statuses of [['active', 'unverified'], ['unverified', 'active']]) test(`nella stessa visita una terapia ${statuses.map(status => status === 'active' ? '«In corso»' : '«Da verificare»').join(' e poi ')} dà una riga sola e nomina quella che aspetta`, async t => {
+    const f = await choosingStatuses(t, [prescribed(), prescribed()], statuses), activeId = f.therapyIds[statuses.indexOf('active')];
+    assert.deepEqual(f.reasons(), statuses.map(status => status === 'active' ? undefined : alreadyTaken));
+    assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 1);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.status]), [[activeId, 'active']]);
+    assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [f.reportId, activeId].sort());
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, { ...recorded(2), stato: 'parziale', restano: 1 });
+});
+
+for (const [name, dosage, startDate, written] of [
+    ['dallo stesso giorno è già in scheda', '5 mg', ['2023', '11', '14'], 0],
+    ['da un altro giorno è un secondo ciclo', '5 mg', ['2024', '11', '14'], 1],
+    ['con un’altra dose è una riga nuova', '10 mg', ['2023', '11', '14'], 1],
+] as const) test('una terapia conclusa ' + name, async t => {
+    const f = await choosingStatuses(t, [prescribed(dosage, startDate)], ['completed']), stored = storedTherapy('completed');
+    if (!written) assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 0);
+    await reread();
+    assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 1);
+    assert.deepEqual((await therapyRows()).map(row => row.id).sort(), [stored, ...f.therapyIds.slice(0, written)].sort());
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(1 + written, 1 - written));
 });
 
 test('il posto del riquadro resta libero per una visita già decisa, anche in parte, e il riferimento sopravvive al riavvio', async () => {

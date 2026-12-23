@@ -754,6 +754,16 @@ test('Server, terapia: la seconda dose della stessa visita non sostituisce la pr
     assert.equal(decideAgentVisitItem(request, fixture.session, { ...keep, expectedVersion: version(), item: second }).visitState, 'applied');
     assert.equal(database.prepare('SELECT dosage FROM therapies WHERE id=?').pluck().get(second.id), '5 mg');
 });
+for (const statuses of [['active', 'unverified'], ['unverified', 'active']] as const) test('Server, terapia: un piano con la stessa terapia ' + statuses.join(' e ') + ' non scrive nulla', async () => {
+    const { items, ...shape } = (await visit()).whole(), model = items.find(item => item.kind === 'therapy') ?? assert.fail('missing therapy');
+    assert.ok(model.kind === 'therapy');
+    const values = { ...model.values, drugName: 'Farmaco doppio ' + randomUUID() };
+    const plan = (await visit('local', false, 'all', Date.now(), undefined, undefined, { ...shape, visitId: randomUUID(),
+        items: statuses.map(status => ({ ...model, id: randomUUID(), values: { ...values, status } })) })).whole();
+    const before = snapshot();
+    assert.throws(() => applyAgentVisit(request, fixture.session, plan), (error: unknown) => error instanceof AgentApplicationDenied && error.status === 409);
+    assert.deepEqual(snapshot(), before);
+});
 import { therapyCases } from './test-fixtures/visit-therapy-cases';
 for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test('Server, terapia: ' + label, async () => {
     const plan = (await visit()).whole();
