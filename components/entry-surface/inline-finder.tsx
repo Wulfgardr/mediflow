@@ -90,7 +90,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onAddVacci
     const [site, setSite] = useState('');
     const [followUpDate, setFollowUpDate] = useState('');
     const [error, setError] = useState('');
-    const titleId = useId();
+    const titleId = useId(), vaccineId = useId();
     const needle = normalized(query);
     const base = { id: uuidv4(), included: true, ...(request.chip ? { chip: request.chip } : {}) };
     const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -117,13 +117,13 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onAddVacci
             }
         };
         body = <>
-            <label className={styles.field}><span>Vaccino</span>
-                <select value={vaccineChoice} autoFocus onChange={event => { setVaccineChoice(event.target.value); setError(''); }}>
+            <div className={styles.field}><label htmlFor={vaccineId}>Vaccino</label>
+                <select id={vaccineId} value={vaccineChoice} autoFocus onChange={event => { setVaccineChoice(event.target.value); setError(''); }}>
                     <option value="">Scegli il vaccino</option>
                     {VACCINE_CHOICES.map(name => <option key={name} value={name}>{name}</option>)}
                     <option value="__altro__">Altro</option>
                 </select>
-            </label>
+            </div>
             {vaccineChoice === '__altro__' ? <label className={styles.field}><span>Nome del vaccino</span>
                 <input type="text" value={customVaccine} required aria-required="true" onChange={event => { setCustomVaccine(event.target.value); setError(''); }} /></label> : null}
             <div className={styles.fieldGrid}>
