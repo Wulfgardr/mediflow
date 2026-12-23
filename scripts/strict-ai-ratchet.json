@@ -3608,9 +3608,6 @@
   "lib/function-models/ordinary-browser.test.ts": {
     "type-assertion": 2
   },
-  "lib/function-models/ordinary-browser.ts": {
-    "type-assertion": 4
-  },
   "lib/function-status.test.ts": {
     "type-assertion": 1
   },
