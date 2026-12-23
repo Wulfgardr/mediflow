@@ -109,8 +109,7 @@ function excerpt(text: string, hit: string, family: boolean) {
 
 export function prepareTranscript(transcripts: string[], list = '', known = saying(transcripts)) {
     const searched = dictated(list), text = printed(transcripts.join('\n\n')).trimEnd(), rows = printed(list).split('\n'), original = text + '\n\n' + rows.join('\n'), source = [spokenLines(dictated(transcripts.join('\n\n'))), searched].filter(Boolean).join('\n\n'), listed = source.length - searched.length;
-    const cache = new Map<string, { passages: string[][]; missing: string; rest: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length];
-    const contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
+    const cache = new Map<string, { passages: string[][]; missing: string; rest: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length], contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
     const legible = (read: string) => read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, unreadable).replace(/(?<=[.!?…])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
     let places: { opens: Uint32Array; closes: Uint32Array; fits: boolean } | undefined;
     const align = () => {
@@ -118,8 +117,7 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
         const read = [...source.matchAll(/\S+/gu)], opens = new Uint32Array(source.length + 1), closes = new Uint32Array(source.length + 1), fits = read.length === shown.length;
         let from = 0, after = 0, last = 0;
         read.forEach(({ index, 0: word }, at) => shown.slice(at, at + 1).forEach(({ start, end }) => {
-            opens.fill(start, from, index + word.length);
-            closes.fill(last, after, index + 1);
+            opens.fill(start, from, index + word.length), closes.fill(last, after, index + 1);
             [from, after, last] = [index + word.length, index + 1, end];
         }));
         closes.fill(last, after);
@@ -138,8 +136,7 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
         return [...source.slice(0, listed).matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}])${stem}(?![\p{L}\p{N}])`, 'giu'))]
             .map(({ index, 0: { length } }) => around(index, index + length, sentences(index, index + length), Math.max, Math.min));
     };
-    const rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1;
-    const beside = (at: number) => ({ index, 0: { length } }: RegExpExecArray) => [index + length > listed, at >= rowOf(index) - 1, at <= rowOf(index + length) + 1].every(Boolean);
+    const boundary = (at: number) => /^(?:[!?\n]|\.(?![\p{L}\p{N}]))/u.test(source.slice(at, at + 2)), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, beside = (at: number) => ({ index, 0: { length } }: RegExpExecArray) => [index + length > listed, at >= rowOf(index) - 1, at <= rowOf(index + length) + 1].every(Boolean);
     return Object.assign((quote: string, voice: string) => {
         if (!source) return;
         const key = JSON.stringify([quote, voice]);
@@ -151,7 +148,6 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
                 let start = index;
                 const end = index + hit.length;
                 if (end <= reach) continue;
-                const boundary = (at: number) => /^(?:[!?\n]|\.(?![\p{L}\p{N}]))/u.test(source.slice(at, at + 2));
                 while (start && !boundary(start - 1)) start--;
                 const labels = source.slice(reach, start).matchAll(/(?:^|[.!?\n]) *([\p{L} ',()-]+:(?![^\n]+\n)|(?:ANAMNESI [\p{Lu} ]+|Anamnesi familiare)(?=\n|$))/gu);
                 for (const { index: at, 0: { length }, 1: label = '' } of labels) [title, named] = [label, [reach + at + length - label.length, reach + at + length]];
@@ -189,8 +185,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         if (['allergy', 'exemption'].includes(kind)) doubts.set('', UNHEARD); else hard.push(UNHEARD);
     }
     if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !reportsDose(literal, input.dosage)) hard.push('Controlla la dose nella fonte.');
-    const [main, origin] = spoken ? [spoken, 'Nel dettato'] : [written, 'Nella nota'];
-    const cited = printed(literal).trim();
+    const [main, origin] = spoken ? [spoken, 'Nel dettato'] : [written, 'Nella nota'], cited = printed(literal).trim();
     heard.set(main?.missing ?? '', origin);
     heard.set(['', unreadable][Number(written?.passages.length === 0)]!, 'Nella nota');
     for (const reading of fileName === 'nota-visita.pdf' ? [spoken, written] : [written, spoken]) for (const part of reading?.passages ?? []) {
