@@ -110,10 +110,6 @@ export async function requestAnyDocLocalExtractionPreview(
 }
 
 
-export type AnyDocDecryptedAttachmentSource = Readonly<{
-    id: string; data?: string;
-}>;
-
 function canonicalSource(value: unknown): AttachmentExtractionCanonicalSource | null {
     const fields = exact(value, ['sourceRef', 'revision', 'freshnessEpoch']);
     if (!fields || typeof fields.sourceRef !== 'string' || !SHA256.test(fields.sourceRef)
@@ -178,7 +174,7 @@ function decodeClientSource(data: unknown): Uint8Array<ArrayBuffer> | null {
  */
 export async function requestAnyDocDecryptedLocalExtractionPreview(
     attachmentId: string,
-    readSource: () => Promise<AnyDocDecryptedAttachmentSource | undefined | null>,
+    readSource: () => Promise<Readonly<{ id: string; data?: string }> | undefined | null>,
     request: typeof fetch = globalThis.fetch,
     signal?: AbortSignal,
 ): Promise<AnyDocLocalExtractionPreview | null> {

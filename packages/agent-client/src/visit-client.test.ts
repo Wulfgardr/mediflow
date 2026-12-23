@@ -903,6 +903,9 @@ for (const allowed of [true, false]) test('allergia, permesso e ripresa ' + allo
     try {
         const source = f.extraction.sources[0]!;
         const allergy = { kind: 'allergy', values: { substance: 'Polline' }, quote: 'Allergia al polline' };
+        const injected = { ...allergy, values: { ...allergy.values, attribution: 'patient' } };
+        fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [injected] }] }));
+        assert.throws(() => prepareAgentVisit(f.mandate.publicKey, f.principal.agentRef, f.mandate.id, f.file, cf), /AGENT_INPUT_INVALID/);
         fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [...source.facts, allergy] }] }));
         const id = randomUUID();
         f.drop(allowed ? 'visita.proponi.allergia' : 'visita.nota');

@@ -108,14 +108,6 @@ export function declareUncertainty(value: unknown): ClinicalUncertainty {
     return Object.freeze({ level: 'low', source: 'degraded_default' });
 }
 
-export function uncertaintyFromNumeric(value: unknown): ClinicalUncertainty {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
-        return Object.freeze({ level: 'low', source: 'degraded_default' });
-    }
-    const level = value >= 0.8 ? 'high' : value >= 0.45 ? 'medium' : 'low';
-    return Object.freeze({ level, source: 'declared' });
-}
-
 export function buildInputCompleteness(input: unknown): InputCompleteness {
     if (!isRecord(input)
         || !Array.isArray(input.unreadableFields)
