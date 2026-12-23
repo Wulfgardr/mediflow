@@ -826,16 +826,16 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
     } finally { database.close(); }
 });
 
-test('WUL-918 il medico conferma una alla volta le voci che il dettato attribuisce a un familiare', async ({ page, isolatedRuntime }, info) => {
+test('WUL-918 il medico conferma l’allergia attribuita a un familiare, mai la terapia', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(150000);
     const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
     const visitId = randomUUID(), directory = info.outputPath(visitId);
     mkdirSync(directory, { mode: 0o700 });
-    const therapy = (drugName: string, dosage: string) => ({ kind: 'therapy', quote: `prende ${drugName} ${dosage}`, values: { drugName, dosage, status: 'active' } });
-    const ramipril = therapy('Ramipril', '5 mg al mattino'), bisoprolol = therapy('Bisoprololo', '2,5 mg al mattino');
+    const allergy = { kind: 'allergy', quote: 'allergica alla penicillina', values: { substance: 'Penicillina' } };
+    const bisoprolol = { kind: 'therapy', quote: 'prende Bisoprololo 2,5 mg al mattino', values: { drugName: 'Bisoprololo', dosage: '2,5 mg al mattino', status: 'active' } };
     const exemption = { kind: 'exemption', quote: 'esenzione 013 per diabete mellito', values: { code: '013' } };
     const source = await syntheticSources(directory)(['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-23',
-        `La moglie ${ramipril.quote}.`, `La sorella ${bisoprolol.quote}.`, `Il paziente ha ${exemption.quote}.`], '2026-11-23', [ramipril, bisoprolol, exemption], true);
+        `La moglie è ${allergy.quote}.`, `La sorella ${bisoprolol.quote}.`, `Il paziente ha ${exemption.quote}.`], '2026-11-23', [allergy, bisoprolol, exemption], true);
     const extraction = path.join(directory, 'visita.json');
     writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources: [source] }));
     await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
@@ -843,24 +843,26 @@ test('WUL-918 il medico conferma una alla volta le voci che il dettato attribuis
     const visit = page.getByRole('region', { name: 'Visita ' + visitId });
     const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
     try {
-        const drugs = () => database.prepare('SELECT drug_name FROM therapies WHERE patient_id=? ORDER BY drug_name').pluck().all(patient.id);
+        const drugs = () => database.prepare('SELECT drug_name FROM therapies WHERE patient_id=?').pluck().all(patient.id);
+        const applied = () => database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.item.applied' AND request_id=?").pluck().get(visitId);
         const item = (name: string) => visit.locator('article').filter({ hasText: name });
-        await expect(visit.getByRole('button', { name: 'È del paziente', exact: true })).toHaveCount(2, { timeout: 30000 });
-        await expect(item('Ramipril').getByText(/La moglie prende Ramipril.*Controlla a chi si riferisce/u)).toBeVisible();
-        await expect(item('Ramipril').getByRole('button', { name: 'Tieni', exact: true })).toHaveCount(0);
+        await expect(visit.getByRole('button', { name: 'È del paziente', exact: true })).toHaveCount(1, { timeout: 30000 });
+        await expect(item('Penicillina').getByText(/La moglie è allergica alla penicillina.*Controlla a chi si riferisce/u)).toBeVisible();
+        await expect(item('Penicillina').getByRole('button', { name: 'Tieni', exact: true })).toHaveCount(0);
+        await expect(item('Bisoprololo').getByRole('button', { name: 'Tieni', exact: true })).toBeDisabled();
         await expect(item('013').getByRole('button', { name: 'Tieni', exact: true })).toBeEnabled();
         await visit.screenshot({ path: info.outputPath('familiare-da-confermare.png'), animations: 'disabled' });
         await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
         await expect(item('013')).toHaveCount(0);
-        expect(drugs()).toEqual([]);
-        await item('Ramipril').getByRole('button', { name: 'È del paziente', exact: true }).click();
-        await expect.poll(drugs).toEqual(['Ramipril']);
+        const clear = Number(applied());
+        await item('Penicillina').getByRole('button', { name: 'È del paziente', exact: true }).click();
+        await expect.poll(applied).toBe(clear + 1);
         await expect(visit.getByText('Confermata in scheda', { exact: true })).toBeVisible();
-        await expect(item('Bisoprololo').getByRole('button', { name: 'È del paziente', exact: true })).toBeEnabled();
         await visit.screenshot({ path: info.outputPath('familiare-confermato.png'), animations: 'disabled' });
         await item('Bisoprololo').getByRole('button', { name: 'Scarta', exact: true }).click();
         await expect(visit).toHaveCount(0);
-        expect(drugs()).toEqual(['Ramipril']);
+        expect(drugs()).toEqual([]);
+        expect(applied()).toBe(clear + 1);
     } finally { database.close(); }
 });
 
