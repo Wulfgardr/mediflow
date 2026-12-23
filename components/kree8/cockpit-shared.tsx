@@ -4,23 +4,12 @@ import { formatCountLabel } from '@/lib/format-count';
 import type * as React from 'react';
 import {
   AlertTriangle,
-  CalendarClock,
-  CircleHelp,
   Cloud,
-  Database,
-  FileSearch,
-  FileText,
-  Inbox,
-  Search,
-  Settings as SettingsIcon,
-  UserSquare2,
-  Workflow,
 } from 'lucide-react';
 
 import type { ClinicalEntry } from '@/lib/db';
 import {
   resolveSemanticSignal,
-  type AgendaFilter,
   type SemanticSignal,
 } from '@/lib/ui-semantic-signal';
 import {
@@ -36,8 +25,8 @@ import { coerceInsightToReadable } from '@/lib/patient-insight-view-model';
 import { stripMarkdownMarks } from '@/lib/clinical-rich-text';
 import { selectPrincipalProblem, splitDiagnosisLabel } from '@/lib/principal-problem';
 import { PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryWorkflowState, patientDiaryRegistration, type PatientDiaryWorkflowState } from '@/lib/patient-diary-metadata';
+import surface from '@/components/record-surface.module.css';
 import styles from './kree8-clinical-cockpit-foundation.module.css';
-import shellStyles from './kree8-clinical-cockpit-shell.module.css';
 
 export type AreaId =
   | 'turno'
@@ -50,7 +39,6 @@ export type AreaId =
   | 'governance';
 
 export const AREA_ID_VALUES: AreaId[] = ['turno', 'incarico', 'scheda', 'diario', 'revisione', 'repertori', 'handoff', 'governance'];
-type StatusFilter = AgendaFilter;
 type InboxScope = 'ambulatorio' | 'network' | 'tutti';
 type HandoffFeedback = {
   kind: 'success' | 'warning' | 'error';
@@ -112,6 +100,15 @@ type Kree8AgendaClientState = {
 };
 
 type DiaryEntryState = PatientDiaryWorkflowState | 'deleted';
+
+const ENTRY_STATE_PILL: Record<DiaryEntryState, string | undefined> = {
+  draft: surface.pillWarning,
+  signed: surface.pillSuccess,
+  recorded: surface.pillNeutral,
+  unrecognized: surface.pillNeutral,
+  unreadable: surface.pillCritical,
+  deleted: surface.pillCritical,
+};
 
 type DiaryEntryPresentation = {
   registration?: string;
@@ -193,34 +190,6 @@ type Kree8DiaryClientState = {
   canRefresh?: boolean;
   patientsUnavailable?: boolean;
 };
-
-const AREAS: { id: AreaId; label: string; icon: typeof Inbox; meta?: string }[] = [
-  { id: 'turno', label: 'Agenda', icon: CalendarClock },
-  { id: 'incarico', label: 'Pazienti', icon: Inbox },
-  { id: 'scheda', label: 'Quadro paziente', icon: UserSquare2 },
-  { id: 'diario', label: 'Diario', icon: FileText },
-  { id: 'revisione', label: 'Documenti', icon: FileSearch },
-  { id: 'repertori', label: 'Repertori', icon: Database },
-  { id: 'handoff', label: 'SISS e portali', icon: Workflow },
-  { id: 'governance', label: 'Impostazioni', icon: SettingsIcon },
-];
-
-const PRIMARY_AREA_IDS: AreaId[] = ['turno', 'incarico', 'diario', 'repertori', 'governance'];
-
-function railAreaIsSelected(navArea: AreaId, currentArea: AreaId): boolean {
-  if (navArea === currentArea) return true;
-  if (navArea === 'incarico') {
-    return currentArea === 'scheda' || currentArea === 'revisione' || currentArea === 'handoff';
-  }
-  return false;
-}
-
-const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
-  { id: 'all', label: 'Tutti' },
-  { id: 'overdue', label: 'Scaduti' },
-  { id: 'today', label: 'Oggi' },
-  { id: 'upcoming', label: 'Prossimi' },
-];
 
 type Kree8CatalogFreshness = 'fresh' | 'ok' | 'stale' | 'broken' | 'off';
 
@@ -574,63 +543,6 @@ function DiagnosisPill({ diagnosis }: { diagnosis: string }) {
   );
 }
 
-function Toolbar({
-  activeArea,
-  onSearchRequest,
-  onOpenCommand,
-  commandsInWorkspace = false,
-  operatorName,
-}: {
-  activeArea: AreaId;
-  filter: StatusFilter;
-  setFilter: (id: StatusFilter) => void;
-  onOpenArea: (area: AreaId) => void;
-  onSearchRequest: () => void;
-  onOpenCommand: () => void;
-  commandsInWorkspace?: boolean;
-  operatorName: string;
-}) {
-  const operatorInitials = buildOperatorInitials(operatorName);
-
-  return (
-    <div className={shellStyles.toolbar} data-mobile-commands={commandsInWorkspace ? 'workspace' : undefined}>
-      {activeArea === 'incarico' && <button
-        type="button"
-        className={shellStyles.search}
-        onClick={onSearchRequest}
-      >
-        <Search size={14} />
-        <span>Cerca nella lista pazienti</span>
-      </button>}
-      <button
-        type="button"
-        className={`${shellStyles.toolChip} ${shellStyles.commandToolChip}`}
-        onClick={onOpenCommand}
-        aria-label="Apri comandi e aiuto tastiera"
-      >
-        <CircleHelp size={13} aria-hidden="true" />
-        Comandi
-        <kbd className={shellStyles.toolChipKbd}>⌘/Ctrl + K</kbd>
-      </button>
-      <span className={shellStyles.avatarPill}>
-        <span className={shellStyles.avatarDot}>{operatorInitials}</span>
-        {operatorName}
-      </span>
-    </div>
-  );
-}
-
-function buildOperatorInitials(value: string): string {
-  const words = value
-    .replace(/\bdr\.?\s*/gi, '')
-    .split(/\s+/)
-    .map((word) => word.trim())
-    .filter(Boolean);
-  const initials = words.slice(0, 2).map((word) => word[0]?.toLocaleUpperCase('it-IT') ?? '').join('');
-  return initials || 'MF';
-}
-
-
 function formatCandidateTime(startIso: string): string {
   const date = new Date(startIso);
   if (Number.isNaN(date.getTime())) return '–';
@@ -744,9 +656,7 @@ function ClinicalAgendaBridgePanel({
 }
 
 export {
-  AREAS,
-  PRIMARY_AREA_IDS,
-  STATUS_FILTERS,
+  ENTRY_STATE_PILL,
   normalizeClinicalSearch,
   patientSearchText,
   mapPatientsForKree8,
@@ -754,13 +664,10 @@ export {
   classNames,
   PillBadge,
   DiagnosisPill,
-  Toolbar,
   ClinicalAgendaBridgePanel,
-  railAreaIsSelected,
 };
 
 export type {
-  StatusFilter,
   InboxScope,
   HandoffFeedback,
   ClinicalAgendaBridgeStatus,

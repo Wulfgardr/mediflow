@@ -467,7 +467,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
 
     await soft('comandi', async () => {
       await open(page, '/?area=turno');
-      const origin = page.getByRole('group', { name: 'Filtri agenda' }).getByRole('button').first();
+      const origin = page.getByRole('button', { name: 'Aggiorna', exact: true });
       await origin.focus();
       const originName = await origin.innerText();
       const input = page.getByRole('combobox', { name: 'Cerca un comando' });
@@ -646,7 +646,7 @@ test('sonda UX unificata: verità, riservatezza, controlli e tempistiche', async
     await soft('tempo-comandi', async () => {
       await open(page, '/?area=turno');
       await page.waitForLoadState('networkidle');
-      const origin = page.getByRole('group', { name: 'Filtri agenda' }).getByRole('button').first();
+      const origin = page.getByRole('button', { name: 'Aggiorna', exact: true });
       const results = [];
       for (let index = 0; index < 4; index++) {
         await origin.focus();

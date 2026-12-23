@@ -92,7 +92,7 @@ for (const theme of ['light', 'dark']) {
           await expect(menu).toHaveCount(0);
           await expect(more).toBeFocused();
         }
-        const label = name === 'pazienti' ? 'Pazienti' : 'Repertori';
+        const label = name === 'pazienti' ? 'Pazienti' : 'Impostazioni';
         await expect(page.getByRole('navigation', { name: 'Cartelle aperte' }).getByRole('link', { name: label, exact: true })).toBeVisible();
         if (name === 'repertori') await expect(page.getByRole('button', { name: 'Cerca nella lista pazienti', exact: true })).toHaveCount(0);
         if (name === 'repertori') {
@@ -123,7 +123,7 @@ for (const theme of ['light', 'dark']) {
       });
     }
     await page.goto('/?area=turno');
-    await expect(page.getByRole('navigation', { name: 'Cartelle aperte' }).getByRole('link', { name: 'Agenda', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Cartelle aperte' }).getByRole('link', { name: 'Oggi', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cerca nella lista pazienti', exact: true })).toHaveCount(0);
     expect(errors, 'nessun errore runtime durante il percorso').toEqual([]);
   });
