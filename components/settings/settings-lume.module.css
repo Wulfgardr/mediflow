@@ -479,8 +479,8 @@
 .spacing {
     --settings-space-related: 8px;
     --settings-space-field: 12px;
-    --settings-space-action: 20px;
-    --settings-space-island: 16px;
+    --settings-space-action: 16px;
+    --settings-space-island: 12px;
 }
 
 .page {
