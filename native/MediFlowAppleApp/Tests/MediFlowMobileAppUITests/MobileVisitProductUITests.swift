@@ -35,6 +35,77 @@ final class MobileVisitProductUITests: XCTestCase {
         return app
     }
 
+    private func checkReturns(fromChart: Bool) {
+        let app = onlineApp()
+        app.launch()
+        let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
+        waitForUIReady(row, in: app)
+        let name = app.descendants(matching: .any)["patient-detail-name"].firstMatch
+        let write = app.buttons["homebase-open-new-entry-button"].firstMatch
+        let compact = app.windows.firstMatch.frame.width < 600
+        if fromChart { row.tap() }
+        let visible = fromChart ? name : row
+        waitForUIReady(visible, in: app)
+        let original = visible.frame
+        for _ in 0..<2 {
+            sendToBackground(app)
+            app.activate()
+            waitForUIReady(visible, in: app, timeout: 12)
+            let bounds = app.windows.firstMatch.frame
+            XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(visible.frame), "\(visible.frame) in \(bounds)")
+            XCTAssertEqual(visible.frame.minX, original.minX, accuracy: 2)
+            XCTAssertEqual(visible.frame.width, original.width, accuracy: 2)
+            if fromChart {
+                XCTAssertTrue(write.exists)
+                let allergy = app.descendants(matching: .any)["patient-allergy-pill"].firstMatch
+                XCTAssertTrue(allergy.waitForExistence(timeout: 5))
+                XCTAssertGreaterThanOrEqual(allergy.frame.minX, bounds.minX)
+                XCTAssertLessThanOrEqual(allergy.frame.maxX, bounds.maxX)
+            } else if compact {
+                XCTAssertFalse(name.exists)
+                XCTAssertFalse(write.exists)
+                XCTAssertFalse(app.buttons["patient-spread-open-chart"].exists)
+            }
+        }
+    }
+
+    func testReturnTwiceToList() { checkReturns(fromChart: false) }
+    func testReturnTwiceToChart() { checkReturns(fromChart: true) }
+
+    func testPreviewDoesNotSelectPatientOnNarrowScreen() throws {
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Richiede il Duo") }
+        let app = onlineApp()
+        hinge.angle = .pi
+        app.launch()
+        waitForUIReady(app.buttons["patient-spread-open-chart"], in: app)
+        XCTAssertTrue(app.buttons["homebase-open-new-entry-button"].firstMatch.waitForExistence(timeout: 10))
+        hinge.angle = 0
+        XCTAssertTrue(app.buttons["patient-spread-open-chart"].waitForNonExistence(timeout: 8))
+        XCTAssertLessThan(app.frame.width, 600)
+        let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
+        waitForUIReady(row, in: app)
+        XCTAssertFalse(app.buttons["homebase-open-new-entry-button"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["patient-detail-name"].firstMatch.exists)
+        row.tap()
+        waitForUIReady(app.buttons["homebase-open-new-entry-button"].firstMatch, in: app)
+    }
+
+    func testOfflineTypingKeepsEditorAboveKeyboard() {
+        setTestPosture()
+        let app = savedReceipt("edited")
+        let note = app.textViews["mobile-visit-note"]
+        scrollTo(note, in: app)
+        note.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        note.typeText("\nDue\nTre\nQuattro\nCinque")
+        XCTAssertTrue((note.value as? String)?.contains("Cinque") == true)
+        let toolbar = app.buttons["Appunto"].firstMatch
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(note.frame.height, 120)
+        XCTAssertGreaterThanOrEqual(note.frame.minY, app.frame.minY)
+        XCTAssertLessThanOrEqual(note.frame.maxY, toolbar.frame.minY + 1, "\(note.frame) / \(toolbar.frame)")
+    }
+
     func testLockDismissesTherapySharing() { checkShareExit("lock") }
     func testExpiryDismissesTherapySharing() { checkShareExit("expired") }
     func testOfflineExitDismissesTherapySharing() { checkShareExit("visits") }
