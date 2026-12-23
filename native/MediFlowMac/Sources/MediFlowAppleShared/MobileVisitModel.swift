@@ -13,7 +13,9 @@ final class MobileVisitModel: ObservableObject {
     @Published private(set) var noteText = ""
     @Published private(set) var errorMessage: String?
     @Published private(set) var statusMessage: String?
-    @Published private(set) var isBusy = false
+    private enum Activity { case unlocking, preparing, reviewing, importing }
+    @Published private var activity: Activity?
+    var isBusy: Bool { activity != nil }
     @Published private(set) var isUnlocked = false
     @Published private(set) var onlineReview: MobileVisitDossier?
     let store: MobileVisitStore
@@ -54,7 +56,7 @@ final class MobileVisitModel: ObservableObject {
         reviewID = nil
         reviewedRevision = nil
         isUnlocked = false
-        isBusy = false
+        activity = nil
         errorMessage = nil
         statusMessage = nil
     }
@@ -64,10 +66,11 @@ final class MobileVisitModel: ObservableObject {
         onlineReview = nil
         reviewID = nil
         reviewedRevision = nil
-        isBusy = false
+        activity = nil
     }
 
     func authorizeDiary() async throws -> SymmetricKey {
+        guard activity != .preparing else { throw MobileVisitError.preparingVisit }
         guard !isBusy, hasStoredVisits else { throw MobileVisitError.archiveUnavailable }
         let ticket = epoch
         let key = try await unlocker.unlock(createIfMissing: false)
@@ -79,33 +82,34 @@ final class MobileVisitModel: ObservableObject {
     func unlock() async {
         guard !isBusy else { return }
         let ticket = epoch
-        isBusy = true
+        activity = .unlocking
+        defer { if ticket == epoch { activity = nil } }
         do {
             let key = try await unlocker.unlock(createIfMissing: false)
-            guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
+            guard ticket == epoch, !Task.isCancelled else { return }
             records = try store.read(key: key)
             self.key = key
             isUnlocked = true
             errorMessage = nil
             refreshPresentation()
         } catch { if ticket == epoch { show(error) } }
-        if ticket == epoch { isBusy = false }
     }
 
     func prepare(patientID: String, online: any MobileVisitOnlineReading, consent: Bool) async {
         guard consent, !isBusy else { return }
         let ticket = epoch
-        isBusy = true
+        activity = .preparing
+        defer { if ticket == epoch { activity = nil } }
         do {
             let dossier = try await online.acquire(patientID: patientID, forImport: false)
-            guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
+            guard ticket == epoch, !Task.isCancelled else { return }
             guard dossier.context.patientID == patientID, dossier.isReadable(at: now(), lastOpenedAt: dossier.acquiredAt) else {
                 throw MobileVisitError.invalidContext
             }
             let localKey: SymmetricKey
             if let key { localKey = key }
             else { localKey = try await unlocker.unlock(createIfMissing: !store.exists) }
-            guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
+            guard ticket == epoch, !Task.isCancelled else { return }
             var saved = try store.read(key: localKey)
             let visits = saved.indices.filter { saved[$0].dossier.context == dossier.context }
             guard !visits.contains(where: { saved[$0].pending }) else { throw MobileVisitError.pendingRegistration }
@@ -135,7 +139,6 @@ final class MobileVisitModel: ObservableObject {
             refreshPresentation()
             statusMessage = "Copia salvata sul dispositivo."
         } catch { if ticket == epoch { show(error) } }
-        if ticket == epoch { isBusy = false }
     }
 
     func closeDossier() {
@@ -247,13 +250,14 @@ final class MobileVisitModel: ObservableObject {
         let ticket = epoch
         onlineReview = nil
         reviewID = nil
-        isBusy = true
+        activity = .reviewing
+        defer { if ticket == epoch { activity = nil } }
         do {
             let online = try await freshLogin(record.dossier.context)
-            guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
+            guard ticket == epoch, !Task.isCancelled else { return }
             guard online.loginDigest != record.preparationLoginDigest else { throw MobileVisitError.denied }
             let latest = try await online.acquire(patientID: record.dossier.context.patientID, forImport: true)
-            guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
+            guard ticket == epoch, !Task.isCancelled else { return }
             guard latest.context == record.dossier.context,
                   latest.isReadable(at: now(), lastOpenedAt: latest.acquiredAt) else { throw MobileVisitError.invalidContext }
             selectedID = id
@@ -268,7 +272,6 @@ final class MobileVisitModel: ObservableObject {
                 ? "Scheda aggiornata dal Mac."
                 : "Fonti cambiate. Rileggi la scheda prima di preparare la voce del diario."
         } catch { if ticket == epoch { show(error) } }
-        if ticket == epoch { isBusy = false }
     }
 
     func importReviewedNote(confirmed: Bool, freshLogin: (MobileVisitContext) async throws -> any MobileVisitOnlineReading,
@@ -276,13 +279,14 @@ final class MobileVisitModel: ObservableObject {
         guard confirmed, !isBusy, let reviewed = onlineReview, let reviewID,
               let record = records.first(where: { $0.id == reviewID }), record.note.revision == reviewedRevision else { return }
         let ticket = epoch
-        isBusy = true
+        activity = .importing
+        defer { if ticket == epoch { activity = nil } }
         do {
             let online = try await freshLogin(record.dossier.context)
-            guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
+            guard ticket == epoch, !Task.isCancelled else { return }
             guard online.loginDigest != record.preparationLoginDigest else { throw MobileVisitError.denied }
             let latest = try await online.acquire(patientID: record.dossier.context.patientID, forImport: true)
-            guard ticket == epoch, !Task.isCancelled else { if ticket == epoch { isBusy = false }; return }
+            guard ticket == epoch, !Task.isCancelled else { return }
             guard latest.context == record.dossier.context else { throw MobileVisitError.invalidContext }
             guard latest.isReadable(at: now(), lastOpenedAt: latest.acquiredAt), latest.hasSameSources(as: reviewed) else {
                 onlineReview = nil
@@ -301,7 +305,6 @@ final class MobileVisitModel: ObservableObject {
             selected = nil
             selectedNote = nil
         } catch { if ticket == epoch { show(error) } }
-        if ticket == epoch { isBusy = false }
     }
 
     func preparationDigest(for id: UUID) throws -> Data {
