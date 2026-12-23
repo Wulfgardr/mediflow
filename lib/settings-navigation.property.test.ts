@@ -40,12 +40,12 @@ test('property: the product name Intelligence Fabric still leads to its page', (
     }), { seed: seed + 2, numRuns, interruptAfterTimeLimit: 5000 });
 });
 
-test('property: the overview then exactly seven first-view sections lead the default results', () => {
+test('property: the overview then exactly nine first-view sections lead the default results', () => {
     fc.assert(fc.property(fc.integer({ min: 1, max: 20 }), fc.integer({ min: 0, max: 6 }), (limit, spaces) => {
         const matches = searchSettingsNav(' '.repeat(spaces), limit);
         assert.equal(matches[0]?.item.href, '/settings');
         assert.ok(matches.length <= limit);
-        assert.equal(SETTINGS_SECTIONS.length, 7);
-        assert.ok(matches.slice(1, 8).every(({ parent }) => parent === null));
+        assert.equal(SETTINGS_SECTIONS.length, 9);
+        assert.ok(matches.slice(1, 10).every(({ parent }) => parent === null));
     }), { seed: seed + 3, numRuns, interruptAfterTimeLimit: 5000 });
 });

@@ -15,7 +15,7 @@ test('due rettifiche e rilettura selettiva nella scheda del paziente', async ({ 
         return { id: (await response.json()).id as string, taxCode };
     });
     const navigation = page.getByRole('navigation', { name: 'Navigazione principale', exact: true });
-    await navigation.getByRole('link', { name: 'Agenda', exact: true }).click();
+    await navigation.getByRole('link', { name: 'Oggi', exact: true }).click();
     await navigation.getByRole('link', { name: 'Pazienti', exact: true }).click();
     await page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' }).fill(patient.taxCode);
     await page.getByRole('option').filter({ hasText: 'Rettifiche' }).click();

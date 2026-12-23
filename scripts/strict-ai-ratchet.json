@@ -556,8 +556,7 @@
     "type-assertion": 1
   },
   "components/kree8/areas/diario-area.tsx": {
-    "exact-optional-property-types": 4,
-    "no-unchecked-indexed-access": 6
+    "exact-optional-property-types": 4
   },
   "components/kree8/areas/incarico-area.tsx": {
     "no-unchecked-indexed-access": 6,
@@ -568,7 +567,7 @@
     "type-assertion": 2
   },
   "components/kree8/areas/turno-area.tsx": {
-    "exact-optional-property-types": 2,
+    "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 5
   },
   "components/kree8/clinical-scent.browser.test.ts": {
@@ -1292,7 +1291,7 @@
     "type-assertion": 142
   },
   "e2e/navigation-semantics.spec.ts": {
-    "no-unchecked-indexed-access": 3,
+    "no-unchecked-indexed-access": 2,
     "type-assertion": 1
   },
   "e2e/new-entry-composition.spec.ts": {
@@ -3352,12 +3351,8 @@
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 1
   },
-  "lib/domain/documents/historical-diagnosis-grounding.test.ts": {
-    "type-assertion": 1
-  },
   "lib/domain/documents/historical-diagnosis-grounding.ts": {
-    "no-unchecked-indexed-access": 10,
-    "type-assertion": 1
+    "no-unchecked-indexed-access": 10
   },
   "lib/domain/documents/lab-report-parser.ts": {
     "exact-optional-property-types": 1,
@@ -3659,14 +3654,6 @@
   },
   "lib/headless/patient-profile-mini-integration.test.ts": {
     "type-assertion": 8
-  },
-  "lib/historical-diagnosis-archive-audit.test.ts": {
-    "no-unchecked-indexed-access": 3
-  },
-  "lib/historical-diagnosis-archive-audit.ts": {
-    "catch-discards-error": 3,
-    "no-unchecked-indexed-access": 3,
-    "type-assertion": 2
   },
   "lib/hooks/ai-settings-concurrency.test.ts": {
     "type-assertion": 6
@@ -4317,10 +4304,6 @@
   "lib/patient-write-normalization.ts": {
     "exact-optional-property-types": 1,
     "type-assertion": 12
-  },
-  "lib/pdf-service.ts": {
-    "exact-optional-property-types": 5,
-    "no-unchecked-indexed-access": 8
   },
   "lib/plugin-local-ui-work.ts": {
     "no-unchecked-indexed-access": 2
@@ -5738,9 +5721,6 @@
   "lib/worklist-todo.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 2
-  },
-  "lib/workspace-destination.test.ts": {
-    "type-assertion": 1
   },
   "lib/workspace-destination.ts": {
     "no-unchecked-indexed-access": 1
