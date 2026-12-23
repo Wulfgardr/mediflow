@@ -122,8 +122,8 @@ button.directoryAction {
   align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
-  min-height: 36px;
-  padding: 0 0 0 6px;
+  min-height: 24px;
+  padding: 4px 6px 0;
   color: var(--lume-ink-muted);
   font: var(--type-record-data);
 }
@@ -141,7 +141,7 @@ button.directoryAction {
 .columnHeadings,
 .patientRow {
   display: grid;
-  grid-template-columns: minmax(100px, 1.15fr) 64px minmax(100px, 1.2fr) 100px minmax(120px, 1fr);
+  grid-template-columns: minmax(120px, 0.95fr) 52px minmax(140px, 1.05fr) 72px minmax(230px, 1.7fr);
   gap: 12px;
   align-items: center;
 }
@@ -176,14 +176,14 @@ button.directoryAction {
 .listState > :is(button, a) { justify-self: start; }
 
 .patientListViewport {
-  height: calc(100dvh - 276px);
-  min-height: 240px;
+  max-height: calc(100dvh - 276px);
   overflow: auto;
   overscroll-behavior: contain;
 }
 
 .patientList { position: relative; width: 100%; }
 .patientRowWrap { position: relative; }
+.patientRowWrap:last-child .patientRow { border-bottom: 0; }
 
 .patientRow {
   box-sizing: border-box;
@@ -336,7 +336,7 @@ button.directoryAction {
   .directoryToolbar .inboxScope { order: 3; }
   .directoryToolbar > .directoryAction.directoryAction, .inboxScope.inboxScope > button { min-height: 44px; }
   .keyboardHint, .directory > header svg { display: none; }
-  .patientListViewport { height: calc(100dvh - 320px); }
+  .patientListViewport { max-height: calc(100dvh - 320px); }
 }
 
 @container patient-worklist (max-width: 699px) {

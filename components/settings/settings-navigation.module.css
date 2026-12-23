@@ -190,7 +190,7 @@
         border-radius: 16px;
         background: var(--lume-record-rail);
     }
-    :global(html[data-runtime-twin-design='proposal']) .workspace.workspace[data-runtime-settings] > .content { padding: 0 4px 24px 0; }
+    :global(html[data-runtime-twin-design='proposal']) .workspace.workspace[data-runtime-settings] > .content { padding: 0 24px 24px 0; }
     .returnLink { display: none; }
     .desktopSidebar { display: grid; gap: 6px; }
     .mobileStrip, .mobileTools { display: none; }
