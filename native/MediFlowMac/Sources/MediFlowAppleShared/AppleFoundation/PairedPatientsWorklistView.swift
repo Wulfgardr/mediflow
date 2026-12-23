@@ -60,6 +60,8 @@ struct PairedHomeBaseCredentialsView: View {
                 Divider()
                 credentialField("Passphrase o PIN precedente") {
                     SecureField("Passphrase o PIN precedente", text: $model.password)
+                        .submitLabel(.go)
+                        .onSubmit { Task { await model.login() } }
                         .accessibilityIdentifier("homebase-password-field")
                 }
                 Divider()

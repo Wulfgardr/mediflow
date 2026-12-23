@@ -141,13 +141,14 @@ struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum MobileVisitError: Error, LocalizedError, Equatable {
-    case missingVisitDate, futureVisitDate, unsavedVisit
+    case missingVisitDate, futureVisitDate, unsavedVisit, missingAmbulatory
     case preparingVisit, archiveUnavailable, missingKey
     case denied, invalidContext, expired, corrupt, storage, locked, changed, occupied, tooLarge, pendingRegistration, alreadyRegistered
 
     var errorDescription: String? {
         switch self {
         case .unsavedVisit: return "C’è un appunto non registrato per questa persona. Riaprilo e rivedilo prima di preparare un’altra visita."
+        case .missingAmbulatory: return "Scegli prima l’ambulatorio nell’elenco dei pazienti."
         case .missingVisitDate: return "Conferma o correggi la data della visita."
         case .futureVisitDate: return "La data della visita non può essere futura."
         case .preparingVisit: return "Visita in preparazione. Riprova quando è pronta."

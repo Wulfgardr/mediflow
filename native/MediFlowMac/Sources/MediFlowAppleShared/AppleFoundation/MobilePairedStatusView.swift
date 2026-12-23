@@ -16,7 +16,8 @@ struct MobilePairedStatusPresentation: Equatable {
         isWorking: Bool,
         errorMessage: String?,
         reconciliationLine: String,
-        cacheIsStale: Bool = false
+        cacheIsStale: Bool = false,
+        hasPairing: Bool = false
     ) -> Self {
         if isWorking {
             return Self(phase: .loading, title: "Aggiornamento in corso", detail: "Mantieni aperto MediFlow.", symbolName: "arrow.triangle.2.circlepath", actionTitle: nil)
@@ -40,6 +41,8 @@ struct MobilePairedStatusPresentation: Equatable {
             return Self(phase: .offline, title: "Offline, sola lettura", detail: reconciliationLine, symbolName: "wifi.slash", actionTitle: "Riprova")
         case .sessionExpired:
             return Self(phase: .sessionExpired, title: "Sessione scaduta", detail: "Accedi di nuovo per leggere o modificare dati.", symbolName: "person.crop.circle.badge.exclamationmark", actionTitle: "Accedi")
+        case .notLoaded where hasPairing:
+            return Self(phase: .notLoaded, title: "Accesso richiesto", detail: "Accedi per aprire le cartelle del computer MediFlow.", symbolName: "person.crop.circle", actionTitle: "Accedi")
         case .notLoaded:
             return Self(phase: .notLoaded, title: "Computer non configurato", detail: "Collega al computer MediFlow per aprire le cartelle autorizzate.", symbolName: "link.badge.plus", actionTitle: "Configura")
         }

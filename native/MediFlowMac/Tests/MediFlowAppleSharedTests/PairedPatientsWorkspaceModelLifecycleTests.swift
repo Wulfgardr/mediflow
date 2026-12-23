@@ -1646,6 +1646,65 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         XCTAssertEqual(blocked.0, "Salva o chiudi la modifica in corso, poi aggiorna."); XCTAssertEqual(blocked.1, 1)
     }
 
+    func testSlowListAfterAConfirmedSessionReopensTheChartAndUpdatesItLater() async {
+        for error in [HomeBaseClientError.transport(.timeout), .transport(.unreachable)] {
+            let source = LifecycleMockDataSource(
+                summaries: [summary(id: "a", archived: false, version: 2)],
+                details: ["a": detail(id: "a", archived: false, version: 2)], dataRevisions: ["a": ["r1"], "list": ["l1"]])
+            await source.failNextLists([error])
+            let model = await makeModel(source: source)
+            await model.configurePairedOnlineForTests(
+                patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: detail(id: "a", archived: false, version: 1))
+            await MainActor.run { model.patientDataPollInterval = 0.01 }
+            let shown = await model.checkNetworkRevisionOnForeground()
+            let before = await MainActor.run { (model.selectedPatient?.version, model.errorMessage) }
+            let calls = await source.dataRevisionCalls
+            XCTAssertTrue(shown); XCTAssertEqual(before.0, 1); XCTAssertNil(before.1); XCTAssertEqual(calls, ["a", nil, nil])
+            let observer = Task { await model.observePatientData() }
+            var version = before.0
+            for _ in 0..<300 where version != 2 {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                version = await MainActor.run { model.selectedPatient?.version }
+            }
+            observer.cancel(); await observer.value
+            XCTAssertEqual(version, 2)
+        }
+    }
+
+    func testForegroundStaysClosedWhenTheMacStopsAnsweringAfterTheFirstReply() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)], dataRevisions: ["list": ["l1"]])
+        await source.failNextLists([.transport(.timeout)], thenRevisions: true)
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)])
+        let shown = await model.checkNetworkRevisionOnForeground()
+        XCTAssertFalse(shown)
+    }
+
+    @MainActor
+    func testUnchangedDataSignalDoesNotRedrawTheChart() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 1)], dataRevisions: ["list": ["l1"]])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)])
+        _ = await model.checkNetworkRevisionOnForeground()
+        var redraws = 0
+        let watcher = model.objectWillChange.sink { redraws += 1 }
+        let shown = await model.checkNetworkRevisionOnForeground()
+        watcher.cancel()
+        XCTAssertTrue(shown); XCTAssertEqual(redraws, 0)
+    }
+
+    @MainActor
+    func testPreparingAVisitWithoutAnAmbulatorySaysWhatIsMissing() async {
+        let model = makeModel(source: LifecycleMockDataSource())
+        model.configurePairedOnlineForTests()
+        model.ambulatoryId = ""
+        XCTAssertThrowsError(try model.mobileVisitReader()) { XCTAssertEqual($0 as? MobileVisitError, .missingAmbulatory) }
+        await model.lockSessionNow()
+        XCTAssertThrowsError(try model.mobileVisitReader()) { XCTAssertEqual($0 as? MobileVisitError, .denied) }
+    }
+
     func testRevokedScopeOnAutomaticCheckClearsTheChart() async {
         let a = detail(id: "a", archived: false, version: 1)
         let source = LifecycleMockDataSource(details: ["a": a], dataRevisionError: .httpStatus(403, "Synthetic revoked"))
@@ -2365,6 +2424,14 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         patientListDenial = (scope, status)
     }
 
+    private var listFailures: [HomeBaseClientError] = []
+    private var stopsAnsweringAfterList = false
+
+    func failNextLists(_ errors: [HomeBaseClientError], thenRevisions: Bool = false) {
+        listFailures = errors
+        stopsAnsweringAfterList = thenRevisions
+    }
+
     private(set) var lastUpdate: UpdateCall?
     private(set) var lastCreate: HomeBasePatientCreatePayload?
     private(set) var lastSoftDelete: DeleteCall?
@@ -2510,6 +2577,7 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         }
         includeDiagnosesRequests.append(includeDiagnoses)
         listFetchCount += 1
+        if !listFailures.isEmpty { throw listFailures.removeFirst() }
         await loadGate?.pause("data-list")
         await loadGate?.pause("create-list")
         if let createListError { throw createListError }
@@ -3048,6 +3116,7 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         let count = dataRevisionCalls.filter { $0 == patientId }.count
         await loadGate?.pause("data:\(key):\(count)")
         if let dataRevisionError { throw dataRevisionError }
+        if stopsAnsweringAfterList, listFetchCount > 0 { throw HomeBaseClientError.transport(.timeout) }
         guard var queue = dataRevisions[key], !queue.isEmpty else { return nil }
         let value = queue.count > 1 ? queue.removeFirst() : queue[0]
         dataRevisions[key] = queue
