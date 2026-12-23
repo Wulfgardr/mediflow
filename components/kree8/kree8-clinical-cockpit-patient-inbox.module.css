@@ -335,7 +335,7 @@ button.directoryAction {
   .directoryToolbar .patientSearchField { flex-basis: 100%; order: 2; min-height: 44px; }
   .directoryToolbar .inboxScope { order: 3; }
   .directoryToolbar > .directoryAction.directoryAction, .inboxScope.inboxScope > button { min-height: 44px; }
-  .keyboardHint { display: none; }
+  .keyboardHint, .directory > header svg { display: none; }
   .patientListViewport { height: calc(100dvh - 320px); }
 }
 
