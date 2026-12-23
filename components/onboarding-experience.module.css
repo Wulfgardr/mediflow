@@ -52,7 +52,7 @@
 
 .profile,
 .stack {
-    gap: 1.5rem;
+    gap: 16px;
 }
 
 .heading h1 {
@@ -94,7 +94,7 @@
     min-width: 0;
     min-height: 2.75rem;
     padding: 0.65rem 0.75rem;
-    border: 1px solid var(--lume-ink-muted);
+    border: 1px solid var(--lume-field-rule);
     border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     color: var(--lume-ink);
@@ -131,17 +131,17 @@
 
 .options {
     display: grid;
-    gap: 0.75rem;
+    gap: 8px;
 }
 
 .option {
     display: flex;
     min-width: 0;
     min-height: 2.75rem;
-    align-items: flex-start;
-    gap: 0.75rem;
-    padding: 0.75rem;
-    border: 1px solid transparent;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--lume-record-island-rule);
     border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     cursor: pointer;
@@ -160,7 +160,7 @@
     flex: 0 0 auto;
     width: 1.125rem;
     height: 1.125rem;
-    margin: 0.2rem 0 0;
+    margin: 0;
     appearance: none;
     border: 2px solid var(--lume-ink-muted);
     border-radius: 50%;
@@ -263,7 +263,8 @@
 
 .textAction {
     justify-content: flex-start;
-    padding-inline: 0.25rem;
+    padding-inline: 0;
+    border-inline: 0;
     color: var(--lume-ink);
     font-weight: 600;
     text-align: start;
@@ -291,7 +292,7 @@
 }
 
 .disclosure > summary {
-    padding: 0.65rem 0.25rem;
+    padding: 8px 0;
     color: var(--lume-ink);
     font-weight: 600;
 }
