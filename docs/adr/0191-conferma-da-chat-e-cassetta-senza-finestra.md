@@ -478,8 +478,10 @@ riceveva `not_applied` anche per una visita già in scheda.
 
 `agentVisitOutcome` in `lib/agent-visit-application.ts` legge ora le
 decisioni per voce già scritte nell'audit. La stessa conta decide lo stato
-della visita nel percorso Web. Schema 20, formato dei depositi ed eventi
-d'audit restano invariati. Il campo `outcome` accompagna `status`:
+della visita nel percorso Web. Schema 20 e formato dei depositi restano
+invariati. Ogni nuovo evento di una voce tenuta porta un segno: `written` se
+la voce è stata scritta, `already_in_record` se era già in scheda. Il campo
+`outcome` accompagna `status`:
 
 | `stato` | Significato |
 | --- | --- |
@@ -491,20 +493,40 @@ d'audit restano invariati. Il campo `outcome` accompagna `status`:
 | `incompleta` | Il deposito non è stato completato. Vale anche per una correzione ancora aperta, qualunque sia la decisione sull'originale. |
 | `da_verificare` | MediFlow non riconosce la visita per chi la chiede. |
 
-I primi quattro stati portano `registrate`, `corrette`, `scartate` e
-`restano`. `registrate` conta le voci tenute che hanno scritto qualcosa in
-scheda. Una voce tenuta ma già in scheda, o identica a un'altra della stessa
-visita, è decisa ma non conta fra le registrate: la somma può quindi essere
-minore delle voci depositate. `corrette` conta le voci che il medico ha
+I primi quattro stati portano `registrate`, `giaInScheda`, `corrette`,
+`scartate` e `restano`. `registrate` conta le voci tenute che hanno scritto
+qualcosa in scheda. `giaInScheda` conta a parte quelle tenute ma già in
+scheda, o identiche a un'altra della stessa visita. `registrate`,
+`giaInScheda`, `scartate` e `restano` danno insieme le voci depositate.
+`corrette` conta le voci che il medico ha
 modificato prima di tenerle: il valore valido è quello in scheda, non quello
 proposto dalla chat. L'esito descrive la decisione e non le modifiche fatte
 dopo in scheda.
 
+Le visite registrate dalle versioni precedenti possono avere voci senza segno.
+Se ne manca anche uno solo, l'esito porta `stato` e nessun conteggio: la chat
+dice che la visita risulta registrata e di controllare la scheda per le
+singole voci. Non c'è alcuna migrazione.
+
 Nella stessa visita due diagnosi con lo stesso codice entrano entrambe in
-scheda se descrizione o data differiscono. Per una diagnosi già in scheda
-resta la regola dell'[ADR 0202](0202-da-decidere-e-decisione-voce-per-voce.md):
-stesso codice e sistema significano «Già in scheda». Due dosi diverse dello
-stesso farmaco nella stessa visita fermano l'applicazione senza scrivere nulla.
+scheda se descrizione o data differiscono, anche quando il medico le decide in
+momenti diversi. Per una diagnosi che c'era prima della visita resta la regola
+dell'[ADR 0202](0202-da-decidere-e-decisione-voce-per-voce.md): stesso codice e
+sistema significano «Già in scheda».
+
+Due proposte della stessa visita per lo stesso farmaco con dosi diverse
+aspettano una scelta e lo dicono: «Due dosi diverse per lo stesso farmaco.»
+Finché il medico non ne scarta una, nessuna delle due entra in scheda. La dose
+scritta nel nome del farmaco vale solo se la terapia registrata non ne ha una
+propria.
+
+Una voce si salta come già in scheda solo se il medico l'ha vista così prima di
+premere. Se nel frattempo è cambiata, in un senso o nell'altro, di quella
+visita non si applica nulla: «La scheda è cambiata. Rileggi la visita.» Diagnosi,
+allergie ed esenzioni sono cifrate e le confronta la pagina sbloccata; il server
+controlla la versione della scheda e rifiuta una voce senza contenuto quando il
+campo corrispondente è vuoto. Le terapie non cambiano la versione della scheda:
+le confronta il server, che riceve dalla pagina il segno `inRecord`.
 
 Una correzione aperta non può più chiudersi se l'originale ha voci registrate
 o è stato scartato per intero. Se il medico ne ha scartato singole voci, anche
@@ -540,7 +562,10 @@ passa a `sostituita` e la correzione arriva in «Da decidere».
   richieste, cioè ogni 5 o 15 secondi se è visibile. La richiesta scade
   comunque dopo un minuto. Prima del controllo il riquadro può restare aperto
   anche se la visita è già decisa: la sua conferma viene rifiutata.
+- **Cassetta illeggibile.** Una cassetta con struttura alterata libera il posto
+  del riquadro e non ferma le altre visite. Chi chiede il suo esito riceve
+  l'errore generico del canale, senza dettagli.
 - **Client già installati.** `status` conserva i quattro valori. `applied`
-  vale solo se ogni voce è stata tenuta senza correzioni, `not_applied` solo
-  se la visita è scartata. Gli altri casi rispondono `waiting` o
-  `unavailable`.
+  vale solo se ogni voce è stata tenuta senza correzioni e ha il suo segno,
+  `not_applied` solo se la visita è scartata. Gli altri casi rispondono
+  `waiting` o `unavailable`.

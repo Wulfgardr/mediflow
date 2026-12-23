@@ -44,4 +44,4 @@ Un'allergia già in scheda con reazione o gravità diverse, o una terapia con un
 
 ## Raccordo WUL-973: esito letto dalla chat
 
-La conferma nativa si apre solo se nessuna voce è decisa, come il client già richiedeva. Una visita decisa nel frattempo, o con il mandato revocato, viene ritirata prima di offrire il posto a un'altra. Due diagnosi distinte con lo stesso codice entrano nella stessa lista, mentre una voce già in scheda non porta alcuna lista. Destinatario, versione, sessione e generazione del piano non cambiano.
+La conferma nativa si apre solo se nessuna voce è decisa, come il client già richiedeva. Una visita decisa nel frattempo, o con il mandato revocato, viene ritirata prima di offrire il posto a un'altra. Due diagnosi distinte con lo stesso codice entrano nella stessa lista, mentre una voce già in scheda non porta alcuna lista. Se una voce diventa «già in scheda» dopo la lettura del medico, o due proposte della visita indicano dosi diverse dello stesso farmaco, il piano si ferma senza scrivere. Destinatario, versione, sessione e generazione del piano non cambiano.
