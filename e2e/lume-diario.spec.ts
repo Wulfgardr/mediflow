@@ -343,8 +343,6 @@ test.describe.serial('Diario globale Lume', () => {
         evidence.blocked.push(`${request.method()} ${url.href}`); return route.abort();
       }
       if (path === '/api/siss/session-status') return route.fulfill({ json: { status: 'unavailable', source: 'fixture', checkpoints: [] } });
-      if (path === '/api/clinical-agenda/candidates') return route.fulfill({ json: { enabled: false,
-        stats: { candidates: 0, parsed: 0, ignored: 0, invalid: 0 }, candidates: [], sources: [] } });
       return route.continue();
     });
   });

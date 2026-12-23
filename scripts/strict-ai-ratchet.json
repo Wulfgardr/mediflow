@@ -590,7 +590,7 @@
   },
   "components/kree8/kree8-clinical-cockpit.tsx": {
     "exact-optional-property-types": 6,
-    "type-assertion": 4
+    "type-assertion": 3
   },
   "components/kree8/kree8-command-center.tsx": {
     "no-unchecked-indexed-access": 2
@@ -2879,14 +2879,6 @@
   "lib/checkup-write-operation.ts": {
     "exact-optional-property-types": 2,
     "type-assertion": 2
-  },
-  "lib/clinical-agenda-bridge.test.ts": {
-    "no-unchecked-indexed-access": 2
-  },
-  "lib/clinical-agenda-bridge.ts": {
-    "catch-discards-error": 5,
-    "exact-optional-property-types": 1,
-    "type-assertion": 4
   },
   "lib/clinical-date-normalization.test.ts": {
     "type-assertion": 2
