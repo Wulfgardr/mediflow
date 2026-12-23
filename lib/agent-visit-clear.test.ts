@@ -204,6 +204,10 @@ for (const [name, stored, drug, expected] of [
     ...['10 mgx2', '5 mg/ml', '5 mg/kg', '5 mg ogni 10 kg', '5 mg per 10 ml', '10 mg al mattino e 5 mg la sera', '5 mg al mattino e 10 mg la sera'].map(stored =>
         [`posologia «${stored}» che non equivale alla confezione`, [['Ramipril 5 mg', stored, 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }] as const),
     ['posologia più ricca senza dose nel nome', [['Ramipril', '5 mg 1/2 cp', 'active']], ['Ramipril 5 mg', '', 'active'], 'equivalent'],
+    ...['Ramipril', 'Ramipril 5 mg'].flatMap(pack => [['5+5 mg', '5 mg'], ['10+5 mg', '5 mg'], ['2,5-5 mg', '5 mg'], ['2,5 – 5 mg', '5 mg'], ['5 mg + 5 mg', '5 mg'], ['5/10 mg', '5 mg'], ['2 x 5 mg', '5 mg'], ['5 mgx2', '5 mg'], ['5 mg × 2 cp', '5 mg'], ['5 mg (10 mg la domenica)', '5 mg']]
+        .map(([stored = '', dictated = '']) => [`«${dictated}» non è «${stored}» di ${pack}`, [[pack, stored, 'active']], ['ramipril', dictated, 'active'], { dosage: dictated }] as const)),
+    ['due compresse senza dose nel nome', [['Ramipril', '2 cp da 5 mg', 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }],
+    ['due compresse della confezione nel nome', [['Ramipril 5 mg', '2 cp da 5 mg', 'active']], ['ramipril', '5 mg', 'active'], 'equivalent'],
     ['il solo dosaggio non riprende una terapia di un’altra confezione', [['Ramipril 10 mg', '1/2 cp', 'active']], ['ramipril', '5 mg', 'active'], 'reason'],
     ...[['1 cp e 1/2 cp', '1/2 cp'], ['1 cp al mattino e 2 cp la sera', '2 cp'], ['1/2 cp', '1 cp e 1/2 cp'], ['1 cp/die', '2 cp/die']].map(([stored = '', dictated = '']) =>
         [`«${dictated}» non è «${stored}»`, [['Ramipril 5 mg', stored, 'active']], ['ramipril', dictated, 'active'], { dosage: dictated }] as const),

@@ -25,7 +25,7 @@ const writtenDosage = (dosage?: string | null) => dosage === AGENT_DOSAGE_NOT_ST
 const packStrength = (name?: string | null) => normalizeDosage(name).match(/(?<![^\s(])\d[\d./]*(?:mg|mcg|g|ml|ui|u|unità)(?:\/[^\s,;()]+)?(?! ?\+|[\p{L}\d])/u)?.[0];
 const strength = String.raw`\d[\d./]*(?:kg|mg|mcg|g|ml|ui|u|unità)(?:\/(?!die|d[iì]|giorno|sett|mese)[^\s,;()]+)?`;
 const onlyStrength = new RegExp(`^${strength}$`, 'u');
-const strengths = (dosage: string) => [...new Set(dosage.match(new RegExp(String.raw`${strength}(?=x ?\d|[^\p{L}\d]|$)`, 'gu')))];
+const strengths = (dosage: string) => dosage.match(new RegExp(String.raw`(?:\d[\d./]* ?[-+–x×*] ?)*${strength}(?: ?[-+–x×*] ?\d[^\s,;()]*)*(?!\p{L})`, 'gu')) ?? [];
 const bareName = (name?: string | null) => name?.replace(/\s+\d[\d.,/+\s]*(?:(?:mg|mcg|g|ml|ui|u|[µμ]g)\b.*|%.*)?$/iu, '');
 const nameDose = (name?: string | null) => (normalizeDosage(name).match(/\b\d[\d.]*(?![\d.]|c[aeop]|bust|fial|flac)[^\s,;()/+]*/gu) ?? []).join(' ');
 
@@ -34,8 +34,9 @@ export function doseIncluded(stored: Medicine, dosage?: string | null) {
     return !part || [full, dose, onlyStrength.test(rest) ? rest : dose].includes(part);
 }
 export function doseRecorded(stored: Medicine, dosage?: string | null) {
-    const part = writtenDosage(dosage), written = strengths(writtenDosage(stored.dosage));
-    return doseIncluded(stored, dosage) || onlyStrength.test(part) && (written.length ? written.join() : packStrength(stored.drugName)) === part;
+    const part = writtenDosage(dosage), full = writtenDosage(stored.dosage);
+    return doseIncluded(stored, dosage) || onlyStrength.test(part) && (part === packStrength(stored.drugName) || full.startsWith(part + ' '))
+        && strengths(full).every(written => written === part);
 }
 
 const sameMedicine = (first: Medicine, second: Medicine) => sameDrug(first, second)
