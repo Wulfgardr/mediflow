@@ -1,6 +1,6 @@
 {
   "schema": "mediflow-size-ratchet/1",
-  "revision": "fe71b782d90c925a5ee6919abb93977cdb911c5c",
+  "revision": "537dc30937aa8af242af7b99c0bd9f55ab79ab2a",
   "method": {
     "source": "git cat-file --batch sui blob della revisione",
     "extensions": "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$",
@@ -23,8 +23,8 @@
     "parser": "typescript 5.9.3"
   },
   "totals": {
-    "files": 1788,
-    "nonEmpty": 216997,
-    "branches": 67978
+    "files": 1787,
+    "nonEmpty": 216789,
+    "branches": 67919
   }
 }
