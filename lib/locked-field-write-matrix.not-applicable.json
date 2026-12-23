@@ -253,6 +253,7 @@
       "reason": "Prepara la bozza. Il diario si scrive con una rotta distinta.",
       "methods": [
         "POST v1/network/patients/[id]/scales/prepare",
+        "POST v1/network/visit-dictation",
         "POST v1/network/visit-draft",
         "POST visit-session/draft"
       ]
