@@ -49,6 +49,18 @@ async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service'
     return { row: { ...row, appliedItemIds: [] }, close() { db.setKey(null); f.database.close(); } };
 }
 
+test('una visita già decisa in parte non propone una nuova scheda', async () => {
+    const f = await fixture();
+    try {
+        const inspect = (appliedItemIds: string[]) => inspectAgentVisit({ ...f.row, appliedItemIds }, [], null, new AbortController().signal, pdfText('Paziente CF ' + cfA), 'ambulatorio-sintetico');
+        const first = await inspect([]), partial = await inspect([randomUUID()]);
+        assert.equal(first.newPatient?.proposed.taxCode, cfA);
+        assert.deepEqual(first.blockers, []);
+        assert.equal(partial.newPatient, null);
+        assert.deepEqual(partial.blockers, ['Per completare una visita già decisa in parte, serve la scheda del paziente.']);
+    } finally { f.close(); }
+});
+
 test('a PDF with another patient tax code blocks the whole cassette and produces no automatic application', async () => {
     const f = await fixture();
     try {
@@ -187,6 +199,10 @@ for (const [kind, field, values, quote] of [
         assert.ok(review.proposalBlockers.includes(UNREADABLE_LIST[field]));
         assert.equal(review.currentSummary.get(item.id), 'Dato protetto');
         assert.equal(await prepareAgentApplication(review, signal), null);
+        for (const decided of [{ appliedItemIds: [item.id] }, { discardedItemIds: [item.id] }]) {
+            const settled = await inspectAgentVisit({ ...f.row, ...decided }, [unreadable], null, signal, pdfText('Paziente CF ' + cfA + '\n' + quote));
+            assert.deepEqual([settled.itemBlockers.size, settled.proposalBlockers], [0, []]);
+        }
     } finally { get.mock.restore(); f.close(); }
 });
 
