@@ -7,8 +7,7 @@ import { comparable, literalQuote, normalized, reviewAgentFact } from './agent-v
 
 const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.', UNHEARD = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
 const following = (source: string, end: number) => source.slice(end, end + 160).match(/^\s*[^.!?\n]*[.!?]?/u)![0];
-const shortened = '(?:cardio|neuro|pneumo|gastro|fisio|endo|orto|onco|derma|gineco|uro|nefro|reuma|allergo|diabeto|ago|giu)'.replace(/\p{L}/gu, letter => `[${letter}${letter.toUpperCase()}]`);
-const sentenceEnd = new RegExp(String.raw`(?:[!?]|(?<=\p{L}{2}[aeiouàèéìòùAEIOU])(?<!(?<!\p{L})${shortened})\.)(?=\s+["'(]?\p{Lu}|\n+(?:[-•*]|\d+[.)] |\p{L}[\p{L}\p{M} '()/-]*:))|$`, 'gu');
+const sentenceEnd = /[.!?](?=\s)/gu;
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
     'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
@@ -103,14 +102,20 @@ function excerpt(text: string, hit: string, family: boolean) {
 }
 
 export function prepareTranscript(transcripts: string[], quotes = '', known = (row: string) => !row) {
-    const list = dictated(quotes), source = [spokenLines(dictated(transcripts.join('\n\n'))), list].filter(Boolean).join('\n\n'), listed = source.length - list.length, cache = new Map<string, string[]>(), ends = [...new Set([0, ...[...source.matchAll(sentenceEnd)].map(({ index, 0: mark }) => index + mark.length)]), source.length];
+    const list = dictated(quotes), source = [spokenLines(dictated(transcripts.join('\n\n'))), list].filter(Boolean).join('\n\n'), listed = source.length - list.length, cache = new Map<string, { passages: string[]; missing: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length];
     const contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
+    const legible = (read: string) => read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
+    const text = source.slice(0, listed).trimEnd();
+    const around = (from: number, to: number) => {
+        const left = from - text.slice(Math.max(0, from - 60), from).match(/\S*$/u)![0].length, right = to + text.slice(to, to + 60).match(/^\S*/u)![0].length;
+        return '… '.repeat(Number(left > 0)) + legible(text.slice(left, right)) + ' …'.repeat(Number(right < text.length));
+    };
     return (quote: string, voice: string) => {
         if (!source) return;
         const key = JSON.stringify([quote, voice]);
         if (!cache.has(key)) {
             const passages = new Set<string>(), remove = minorDenials(voice);
-            let reach = 0, title = '';
+            let reach = 0, title = '', missing = legible(text);
             for (const { index, 0: hit } of literalQuote(source, quote)) {
                 let start = index;
                 const end = index + hit.length;
@@ -126,42 +131,46 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
                 const stop = Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, first = rowOf(index), last = rowOf(end);
                 const near = (row: string, at: number) => Math.abs(at - (first + last) / 2) <= (last - first) / 2 + 1 || !known(row);
-                const read = end > listed ? source.slice(listed).split('\n').filter(near).join('\n') : source.slice(ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)], ends[stop]);
-                const legible = read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
-                passages.add([title, shown, quotes && shown.endsWith('\n') ? '' : following(source, reach), legible].join('\r'));
+                const [read, unfound] = end > listed ? [legible(source.slice(listed).split('\n').filter(near).join('\n')), missing]
+                    : [around(Math.min(Math.max(0, index - 200), ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!), Math.max(end + 400, ends[stop]!)), ''];
+                missing = unfound;
+                passages.add([title, shown, quotes && shown.endsWith('\n') ? '' : following(source, reach), read].join('\r'));
             }
-            cache.set(key, [...passages]);
+            cache.set(key, { passages: [...passages], missing });
         }
-        return cache.get(key)!.map(part => ({ part, contexts }));
+        const { passages, missing } = cache.get(key)!;
+        return { passages, missing, contexts };
     };
 }
 
 export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], input: Record<string, string>, pdfText: string, literal: string, fileName = '', transcripts: string[] | ReturnType<typeof prepareTranscript> = []) {
     const base = reviewAgentFact(kind, input, pdfText, literal, fileName);
     if (!base) return null;
-    const note = isDictation(fileName), quote = dictated(literal), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
+    const note = isDictation(fileName), quote = dictated(literal).replace(/(?<=[^]{11}\p{L})[\s.,;:!?…"'»)]+$/u, ''), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
     const reader = Array.isArray(transcripts) ? prepareTranscript(transcripts) : transcripts, spoken = reader(quote, voice);
     const [paper = '', quotes = ''] = pdfText.replace(/^(?:Codice fiscale paziente: [^\n]*\n)?Data visita: [^\n]*\n+/iu, '').split(/Passi del dettato per i fatti strutturati:\s*/u);
-    const written = note ? prepareTranscript([paper], quotes, row => !!reader(row, '')?.length)(quote, voice) : [];
+    const written = note ? prepareTranscript([paper], quotes, row => !!reader(row, '')?.passages.length)(quote, voice) : undefined;
     const hard = base.reviewBlockers.filter(rule => !note || base.suspension || !['Controlla a chi si riferisce il passaggio.', 'Il testo nega questa informazione: correggi il fatto o rifiutalo.',
         'Rileggi il passaggio e aggiungi il dato a mano se pertinente.', base.subjectConflict && rule.startsWith('Valori o persona diversi dal passaggio citato:') && rule].includes(rule));
     const confirmable = note && ['diagnosis', 'allergy'].includes(kind), heard = new Map<string, string>();
     const contextual = base.reviewBlockers.length > hard.length, doubts = new Map<string, string>(), { values } = base;
     let { attestation, excluded, denied } = base, statusMessage = '', context = literal;
     const name = [input.description, input.substance, input.drugName, input.code].find(Boolean) ?? '';
-    if (note && spoken?.length === 0) {
+    if (note && spoken?.passages.length === 0) {
         if (['allergy', 'exemption'].includes(kind)) doubts.set('', UNHEARD); else hard.push(UNHEARD);
     }
     if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !reportsDose(literal, input.dosage)) hard.push('Controlla la dose nella fonte.');
-    for (const passages of fileName === 'nota-visita.pdf' ? [spoken, written] : [written, spoken]) for (const { part, contexts } of passages ?? []) {
+    const [main, origin] = spoken ? [spoken, 'Nel dettato'] : [written, 'Nella nota'];
+    heard.set(main?.missing ?? '', origin);
+    for (const reading of fileName === 'nota-visita.pdf' ? [spoken, written] : [written, spoken]) for (const part of reading?.passages ?? []) {
         const [title = '', phrase = '', next = '', legible = ''] = part.split('\r');
         const prefix = [anyPerson.test(title), spokenDenial.test(title), hasNegation(title), hasSuspension(title)].some(Boolean) ? title + ' / ' : '';
         const sentence = prefix + phrase.trim().replaceAll('\t', ' '), [match] = literalQuote(sentence, quote);
         if (!match) continue;
         const { index, 0: hit } = match, end = index + hit.length;
-        const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, contexts);
+        const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, reading!.contexts);
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
-        const whole = legible.includes(title) ? legible : prefix + legible, noted = passages === written && fileName === 'nota-visita.pdf';
+        const whole = legible.includes(title) ? legible : prefix + legible, noted = reading === written && fileName === 'nota-visita.pdf';
         if (whole.length > hit.length + 1) heard.set(whole, noted ? 'Nella nota' : 'Nel dettato');
         const shown = () => confirmable && whole.length <= 800 ? whole : excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
@@ -178,7 +187,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
             if (changed || values.status && (evidence.conditional || evidence.status && evidence.status !== values.status)) statusMessage = `Nel dettato: «${shown()}» ${STATUS_UNCLEAR}`;
             if (changed && ![family, negation, withdrawn && anyPerson.test(next)].some(Boolean)) continue;
         }
-        if (passages === written && context === literal) context = shown();
+        if (reading === written && context === literal) context = shown();
         if ([denial, withdrawn, family].some(Boolean)) {
             const passage = shown();
             const negative = [denial, withdrawn].some(Boolean) && (!anyPerson.test(passage) || [hasNegation(passage), hasSuspension(passage), spokenDenial.test(passage)].some(Boolean));
