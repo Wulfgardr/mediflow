@@ -147,7 +147,7 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
         <span className={surface.pillNeutral}>{draftLabels[draft.decision]}</span>
         <Button {...tooltipProps('Riporta la proposta allo stato da decidere')} variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
     </div>;
-    const confirm = review.attributable?.has(item.id);
+    const confirm = review.attributable?.get(item.id);
     const canWrite = agentItemCanWrite(review) && !review.excluded?.has(item.id);
     const unreadable = agentItemListUnreadable(review, item);
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
@@ -161,9 +161,10 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
         <Button {...tooltipProps('Esclude questa proposta: non sarà scritta in cartella')} variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
         {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
+        {confirm && therapy?.target && <span className={css.correctionNote}>Farmaco già in scheda. Premi Correggi per aggiornarlo.</span>}
         {confirm ? <Button {...tooltipProps('Registra questa voce come riferita')} variant="secondary"
             disabled={[busy, !agentItemCanWrite(review), missing, therapy?.reason, therapy?.equivalent, therapy?.target, review.candidates?.has(item.id) && choices?.code === undefined].some(Boolean)}
-            onClick={() => onDecide('correct', { ...choices, attribution: 'patient' })}>È del paziente</Button> :
+            onClick={() => onDecide('correct', { ...choices, attribution: 'patient' })}>{confirm}</Button> :
         <Button {...tooltipProps(therapy?.target ? 'Conferma le modifiche alla terapia esistente' : 'Conferma questa voce')} variant="secondary" disabled={busy || !canWrite || Boolean(cannotKeep)} onClick={() => onDecide('keep')}>{therapy?.target ? 'Aggiorna la terapia in scheda' : 'Tieni'}</Button>}
     </div>;
 }
@@ -191,6 +192,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const focusNotice = useRef(false);
     useExpiry(feedback?.phase === 'committed' ? feedback : null, setFeedback, clinicalInkMs, acknowledgeClinicalWrite);
     const busy = decisionBusy(storeBusy, feedback);
+    const [confirmed, setConfirmed] = useState(new Set<string>());
     const [latest, setLatest] = useState<{ visitId: string; itemId: string } | null>(null);
     const localLabels = useVisitLabels();
     const [labels, setLabels] = labelState ?? localLabels;
@@ -220,6 +222,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             if (!liveStatus.current || !saving.current()) return;
             const complete = ['applied', 'decided'].includes(receipt.visitState);
             setFeedback({ ...saving, correction, phase: 'committed', complete });
+            if (correction?.attribution === 'patient') setConfirmed(previous => new Set(previous).add(id + ':' + itemId));
             setLatest({ visitId: id, itemId });
             setCorrecting(null);
             if (complete) setNotice({ role: 'status', text: 'Visita completata e tolta dalla coda.' });
@@ -515,9 +518,10 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                             {decided.map(item => {
                                 const isLatest = latest?.visitId === visit.cassette.id && latest.itemId === item.id;
                                 const decision = review.correctedItemIds.includes(item.id) ? 'correct' : review.discardedItemIds.includes(item.id) ? 'discard' : 'keep';
-                                const mark = committedLabels[decision];
+                                const attributed = confirmed.has(visit.cassette.id + ':' + item.id);
+                                const mark = attributed ? 'Confermata in scheda' : committedLabels[decision];
                                 return <li key={item.id} aria-current={isLatest || undefined}>
-                                    <span>{agentReviewItemLabels[item.kind]}{decision !== 'correct' && ' · ' + headline(item)}</span>
+                                    <span>{agentReviewItemLabels[item.kind]}{(attributed || decision !== 'correct') && ' · ' + headline(item)}</span>
                                     <span className={decision === 'discard' ? surface.pillNeutral : surface.pillSuccess}>{isLatest ? <InkState state="dry">{mark}</InkState> : mark}</span>
                                 </li>;
                             })}

@@ -704,9 +704,26 @@ test('una terapia della moglie citata senza il soggetto resta fuori da impronta,
                 return Response.json(receipt);
             });
             let saving: Promise<boolean> | undefined;
-            const group = ItemGestures({ review: left, item: left.visit.items.find(entry => entry.id === therapyId)!, label: line,
+            const props: Parameters<typeof ItemGestures>[0] = { review: left, item: left.visit.items.find(entry => entry.id === therapyId)!, label: line,
                 busy: false, missing: false, therapy: undefined, onUndo: assert.fail, onCorrect: assert.fail,
-                onDecide: (decision, change) => { saving = decideAgentVisitItem(left, therapyId, decision, change); } });
+                onDecide: (decision, change) => {
+                    assert.deepEqual(change, { attribution: 'patient' });
+                    saving = decideAgentVisitItem(left, therapyId, decision, change);
+                } };
+            const { visitTherapy } = await import('./agent-visit-review');
+            const rows = [{ id: 'altra', drugName: 'ramipril', dosage: '2 mg', status: 'active', version: 1 }];
+            const therapy = visitTherapy({ ...left, therapyRows: rows }, props.item);
+            assert.ok(therapy?.target);
+            for (const options of [{ missing: true }, { therapy }, { review: { ...left, blockers: ['Visita bloccata'] } },
+                { review: { ...left, candidates: new Map([[therapyId, []]]) } }]) {
+                const actions = ItemGestures({ ...props, ...options });
+                const confirm = Children.toArray(actions?.props.children).find(child => isValidElement<{ children: string }>(child) && child.props.children === 'È del paziente');
+                assert.ok(isValidElement<{ disabled: boolean }>(confirm) && confirm.props.disabled);
+                if ('therapy' in options) assert.ok(Children.toArray(actions?.props.children).some(child => isValidElement<{ children: string }>(child) && /scheda/u.test(child.props.children)));
+            }
+            const denied = ItemGestures({ ...props, review: { ...left, attributable: new Map([[therapyId, 'È confermata']]) } });
+            assert.ok(Children.toArray(denied?.props.children).some(child => isValidElement<{ children: string }>(child) && child.props.children === 'È confermata'));
+            const group = ItemGestures(props);
             const button = Children.toArray(group?.props.children).find(child => isValidElement<{ children: string }>(child) && child.props.children === 'È del paziente');
             assert.ok(isValidElement<{ onClick(): void; disabled: boolean }>(button) && !button.props.disabled);
             button.props.onClick();
