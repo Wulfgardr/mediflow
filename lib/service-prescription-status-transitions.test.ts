@@ -515,7 +515,9 @@ for (const previous of ['performed', 'booked', 'prescribed']) test('legacy undo 
     const ids = seed('report_received', ['report_received']);
     sql.prepare('UPDATE service_prescription_items SET performed_at=?, scheduled_at=?, report_received_at=? WHERE id=?')
         .run(previous === 'performed' ? stamp : null, previous === 'prescribed' ? null : stamp, stamp, itemIdAt(ids, 0));
-    assert.equal((await report(ids, 0, 2, 'reopen')).status, 200);
+    const reopened = await report(ids, 0, 2, 'reopen');
+    assert.equal(reopened.status, 200);
+    assert.equal(reopened.value.reopenedAs, previous);
     assert.deepEqual([parentRow(ids).status, itemRows(ids)[0]?.status, ...dates(ids)], [previous, previous, null, null]);
 });
 
@@ -666,4 +668,19 @@ test('an already dated result takes precedence over a requested date', async () 
     assert.equal((await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
         { version: 3, status: 'report_received', reportReceivedAt: receivedAt })).status, 200);
     assert.deepEqual(dates(ids), [stamp - 100, stamp - 100]);
+});
+
+for (const kind of ['active', 'deleted', 'other', 'none']) test('cancellation counts surviving items once: ' + kind, async () => {
+    const ids = seed('booked', ['booked', 'prescribed', 'cancelled', 'performed']);
+    if (kind !== 'none') for (let n = 0; n < 2; n++) {
+        sql.prepare(`INSERT INTO observations(id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id, deleted_at)
+            VALUES (?, ?, 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', ?, 'manual', ?, ?)`)
+            .run(next('obs'), kind === 'other' ? seed('booked').patientId : ids.patientId, stamp, itemIdAt(ids, 0), kind === 'deleted' ? stamp : null);
+    }
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'cancelled', items: listed(ids) });
+    assert.equal(result.status, 200);
+    assert.deepEqual(itemRows(ids).map(row => row.status), [kind === 'active' ? 'booked' : 'cancelled', 'cancelled', 'cancelled', 'performed']);
+    assert.equal(result.value.retained, kind === 'active' ? 2 : 1);
+    assert.equal(parentRow(ids).status, 'performed');
 });
