@@ -104,23 +104,16 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onAddVacci
             if (!vaccine) { setError('Scegli o scrivi il vaccino.'); return; }
             if (followUpDate && !parseIsoCalendarDate(followUpDate)) { setError('Data del richiamo non valida.'); return; }
             const trimmedDose = dose.trim();
-            const trimmedLot = lot.trim();
-            const trimmedSite = site.trim();
             try {
-                const line = formatVaccinationLine({
-                    vaccine,
-                    ...(trimmedDose ? { dose: trimmedDose } : {}),
-                    ...(trimmedLot ? { lot: trimmedLot } : {}),
-                    ...(trimmedSite ? { site: trimmedSite } : {}),
-                    ...(followUpDate ? { followUpDate } : {}),
-                });
+                const line = formatVaccinationLine({ vaccine, dose, lot, site, followUpDate });
+                const title = vaccinationCheckupTitle(vaccine);
                 const checkup: CheckupItem | undefined = followUpDate
-                    ? { ...base, kind: 'checkup', label: vaccinationCheckupTitle(vaccine), title: vaccinationCheckupTitle(vaccine),
-                        followUpDate, ...(trimmedDose ? { dose: trimmedDose } : {}) }
+                    ? { ...base, kind: 'checkup', label: title, title, followUpDate, ...(trimmedDose ? { dose: trimmedDose } : {}) }
                     : undefined;
                 onAddVaccination?.(line, checkup);
             } catch (cause) {
-                setError(cause instanceof Error ? 'Non usare il punto e virgola nei campi della vaccinazione.' : 'Controlla i campi della vaccinazione.');
+                void cause;
+                setError('Non usare il punto e virgola nei campi della vaccinazione.');
             }
         };
         body = <>

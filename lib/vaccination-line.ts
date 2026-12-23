@@ -42,6 +42,13 @@ const FIELD_PATTERN = /^(dose|lotto|sede|richiamo\s+dal)\s+(.+)$/iu;
 const ISO_DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const IT_DAY_PATTERN = /^(\d{2})\/(\d{2})\/(\d{4})$/u;
 
+const FIELD_KEYS: Record<string, 'dose' | 'lot' | 'site' | 'followUpDate'> = {
+    dose: 'dose',
+    lotto: 'lot',
+    sede: 'site',
+    'richiamo dal': 'followUpDate',
+};
+
 const romeItalianDay = new Intl.DateTimeFormat('it-IT', {
     timeZone: 'Europe/Rome',
     day: '2-digit',
@@ -50,11 +57,14 @@ const romeItalianDay = new Intl.DateTimeFormat('it-IT', {
 });
 
 function isValidCalendarDay(year: number, month: number, day: number): boolean {
-    if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
     const candidate = new Date(Date.UTC(year, month - 1, day));
-    return candidate.getUTCFullYear() === year
-        && candidate.getUTCMonth() === month - 1
-        && candidate.getUTCDate() === day;
+    return [
+        year >= 1900,
+        year <= 2100,
+        candidate.getUTCFullYear() === year,
+        candidate.getUTCMonth() === month - 1,
+        candidate.getUTCDate() === day,
+    ].every(Boolean);
 }
 
 export function parseIsoCalendarDate(value: string): { year: number; month: number; day: number } | null {
@@ -72,8 +82,7 @@ function parseItalianCalendarDate(value: string): string | null {
     const day = Number(match[1]);
     const month = Number(match[2]);
     const year = Number(match[3]);
-    if (!isValidCalendarDay(year, month, day)) return null;
-    return `${match[3]}-${match[2]}-${match[1]}`;
+    return isValidCalendarDay(year, month, day) ? `${match[3]}-${match[2]}-${match[1]}` : null;
 }
 
 function formatItalianCalendarDate(isoDay: string): string {
@@ -92,21 +101,13 @@ export function formatVaccinationLine(record: VaccinationRecord): string {
     const vaccine = cleanValue(record.vaccine);
     if (!vaccine) throw new Error('Vaccino obbligatorio');
     const parts = [`Vaccinazione: ${vaccine}`];
-    if (record.dose !== undefined) {
-        const dose = cleanValue(record.dose);
-        if (dose) parts.push(`dose ${dose}`);
+    for (const [label, raw] of [['dose', record.dose], ['lotto', record.lot], ['sede', record.site]] as const) {
+        if (raw === undefined) continue;
+        const cleaned = cleanValue(raw);
+        if (cleaned) parts.push(`${label} ${cleaned}`);
     }
-    if (record.lot !== undefined) {
-        const lot = cleanValue(record.lot);
-        if (lot) parts.push(`lotto ${lot}`);
-    }
-    if (record.site !== undefined) {
-        const site = cleanValue(record.site);
-        if (site) parts.push(`sede ${site}`);
-    }
-    if (record.followUpDate !== undefined && record.followUpDate.trim()) {
-        parts.push(`richiamo dal ${formatItalianCalendarDate(record.followUpDate)}`);
-    }
+    const followUp = record.followUpDate?.trim();
+    if (followUp) parts.push(`richiamo dal ${formatItalianCalendarDate(followUp)}`);
     return parts.join('; ');
 }
 
@@ -115,32 +116,19 @@ export function parseVaccinationLine(raw: string): VaccinationLineParseResult {
     const trimmed = raw.trim();
     if (!PREFIX_PATTERN.test(trimmed)) return { ok: false, reason: 'prefix' };
     const segments = trimmed.slice('vaccinazione:'.length).split(';');
-    const vaccine = (segments[0] ?? '').trim();
+    const vaccine = segments[0]?.trim();
     if (!vaccine) return { ok: false, reason: 'empty_vaccine' };
     const value: VaccinationRecord = { vaccine };
     for (const segment of segments.slice(1)) {
-        const part = segment.trim();
-        if (!part) return { ok: false, reason: 'invalid_field' };
-        const match = FIELD_PATTERN.exec(part);
-        if (!match) return { ok: false, reason: 'invalid_field' };
-        const key = (match[1] ?? '').toLowerCase().replace(/\s+/gu, ' ');
-        const fieldValue = (match[2] ?? '').trim();
-        if (!fieldValue) return { ok: false, reason: 'invalid_field' };
-        if (key === 'dose') {
-            if (value.dose !== undefined) return { ok: false, reason: 'duplicate_field' };
-            value.dose = fieldValue;
-        } else if (key === 'lotto') {
-            if (value.lot !== undefined) return { ok: false, reason: 'duplicate_field' };
-            value.lot = fieldValue;
-        } else if (key === 'sede') {
-            if (value.site !== undefined) return { ok: false, reason: 'duplicate_field' };
-            value.site = fieldValue;
-        } else {
-            if (value.followUpDate !== undefined) return { ok: false, reason: 'duplicate_field' };
-            const iso = parseItalianCalendarDate(fieldValue);
-            if (!iso) return { ok: false, reason: 'invalid_date' };
-            value.followUpDate = iso;
-        }
+        const match = FIELD_PATTERN.exec(segment.trim());
+        const key = match?.[1]?.toLowerCase().replace(/\s+/gu, ' ');
+        const fieldValue = match?.[2]?.trim();
+        const field = key ? FIELD_KEYS[key] : undefined;
+        if (!field || !fieldValue) return { ok: false, reason: 'invalid_field' };
+        if (value[field] !== undefined) return { ok: false, reason: 'duplicate_field' };
+        const resolved = field === 'followUpDate' ? parseItalianCalendarDate(fieldValue) : fieldValue;
+        if (!resolved) return { ok: false, reason: 'invalid_date' };
+        value[field] = resolved;
     }
     return { ok: true, value };
 }
