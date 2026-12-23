@@ -414,10 +414,36 @@ test('a historical prescription without children has its own opaque loop and rev
             VALUES ('legacy', ?, ?, 'prescribed', 'lab', 'Storica sintetica', 7)`).run(PATIENT_ID, NOW / 1000 - 35 * DAY_SECONDS);
         const result = await value.candidate.service.read(await value.permit(), READ_INPUT);
         assert.deepEqual(result.items.filter(item => item.kind === 'results_pending').map(item => [item.openedAt, item.revision]),
-            [[NOW - 35 * DAY_SECONDS * 1000, 7], [NOW - 25 * DAY_SECONDS * 1000, database.prepare('SELECT version FROM service_prescription_items WHERE patient_id=?').pluck().get(PATIENT_ID)]]);
+            [[NOW - 25 * DAY_SECONDS * 1000, database.prepare('SELECT version FROM service_prescription_items WHERE patient_id=?').pluck().get(PATIENT_ID)], [NOW - 35 * DAY_SECONDS * 1000, 7]]);
         assert.doesNotMatch(JSON.stringify(result), /Storica sintetica|legacy/u);
     } finally {
         database.prepare("DELETE FROM service_prescriptions WHERE id='legacy'").run();
+        database.close();
+        value.candidate.service.dispose();
+    }
+});
+
+for (const scenario of ['limit', 'negative', 'scope']) test('historical prescriptions: ' + scenario, async () => {
+    const database = new Database(databasePath);
+    const value = harness();
+    const insert = database.prepare(`INSERT INTO service_prescriptions(id, patient_id, prescribed_at, scheduled_at, report_received_at, status, category, service_name, version)
+        VALUES (?, ?, ?, ?, ?, 'prescribed', 'lab', 'Storica sintetica', 7)`);
+    const old = NOW / 1000 - 80 * DAY_SECONDS;
+    try {
+        if (scenario === 'limit') for (let n = 0; n < 32; n++) insert.run('legacy-' + n, PATIENT_ID, old, null, null);
+        if (scenario === 'negative') insert.run('legacy-negative', PATIENT_ID, -1234, null, null);
+        if (scenario === 'scope') {
+            insert.run('legacy-other', OTHER_PATIENT_ID, old, null, null);
+            insert.run('legacy-date', PATIENT_ID, old, old + DAY_SECONDS, null);
+            insert.run('legacy-received', PATIENT_ID, old, null, old + DAY_SECONDS);
+        }
+        const result = await value.candidate.service.read(await value.permit(), READ_INPUT);
+        const historical = result.items.filter(row => row.kind === 'results_pending' && row.revision === 7);
+        assert.ok(result.items.some(row => row.kind === 'results_pending' && row.openedAt === NOW - 25 * DAY_SECONDS * 1000));
+        if (scenario === 'limit') assert.deepEqual([result.items.length, historical.length, result.truncated], [32, 30, true]);
+        else assert.deepEqual(historical.map(row => row.openedAt), [scenario === 'negative' ? 0 : (old + DAY_SECONDS) * 1000]);
+    } finally {
+        database.prepare("DELETE FROM service_prescriptions WHERE id LIKE 'legacy-%'").run();
         database.close();
         value.candidate.service.dispose();
     }
