@@ -70,4 +70,8 @@ La visita conserva i fermi calcolati sulla fonte originale prima di leggere la t
 
 Il modello termina con la prima scrittura. Da quel momento la coda Web del medico riceve con la visita il campo facoltativo `recipientIds`. L’audit identifica la scheda con `patient.updated` o, per le vecchie visite automatiche, con la ricevuta `automatic:<id>`. Un semplice scarto lascia invariato l’abbinamento iniziale.
 
-La coda rilegge quella scheda per ID e confronta i PDF con il suo codice fiscale. Prima della scrittura ricontrolla ID, versione e codice. Una scheda assente, archiviata, eliminata o priva di codice valido ferma la visita, così come due destinatari o un ripristino senza audit verificabile. Le prove in `lib/agent-incoming.test.ts` coprono il riuso della revisione e il rifiuto del server se cambia il destinatario. La conferma nativa rimane riservata alla prima decisione.
+La coda rilegge quella scheda per ID e confronta i PDF con il suo codice fiscale. Prima della scrittura ricontrolla ID, versione e codice. Una scheda assente, archiviata, eliminata o priva di codice valido ferma la visita, così come due destinatari o un ripristino senza audit verificabile. Se la visita ha già voci registrate, il server scrive solo quando l’audit indica una sola scheda, uguale a quella richiesta. Altrimenti risponde 409.
+
+Una visita di un archivio precedente mostra la scheda e i dubbi dei PDF, ma resta ferma. Se è già decisa in parte, la scheda si trova per ID. Se il deposito non è verificabile e non risultano voci registrate, la coda non propone una scheda.
+
+Le prove in `lib/agent-incoming.test.ts` coprono il riuso della revisione e il rifiuto del server se cambia il destinatario. La conferma nativa rimane riservata alla prima decisione.

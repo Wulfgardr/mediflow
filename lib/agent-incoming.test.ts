@@ -1082,7 +1082,7 @@ test('L4: what the native window cannot show whole goes back to «In arrivo» un
     });
 });
 
-function legacyAutomaticPass(visitId: string, principal: { agentRef: string; mandateRef: string; modelProvider: 'openai' | 'anthropic' | 'local' }, items: AgentApplicationInput['items']) {
+function legacyAutomaticPass(visitId: string, principal: { agentRef: string; mandateRef: string; modelProvider: 'openai' | 'anthropic' | 'local' }, items: AgentApplicationInput['items'], outcome: 'success' | 'denied' = 'success') {
     const provenance = { proposerRef: principal.agentRef, mandateRef: principal.mandateRef, modelProvider: principal.modelProvider };
     const request = new Request('http://127.0.0.1' + inbox, { method: 'POST' });
     const context = { actorType: 'user' as const, actorRef: actor, sourceSurface: 'agent' as const, archiveGeneration: generation, agentProvenance: provenance };
@@ -1097,7 +1097,7 @@ function legacyAutomaticPass(visitId: string, principal: { agentRef: string; man
             writeAuditEventInTransaction(tx, { ...context, eventType: 'agent.item.applied', outcome: 'success', subjectType: 'agent_operation', subjectRef: item.id,
                 requestId: visitId, redactedMetadata: { flags: ['automatic'] } });
         }
-        writeAuditEventInTransaction(tx, { ...context, eventType: 'agent.visit.applied', outcome: 'success', subjectType: 'agent_operation', subjectRef: visitId,
+        writeAuditEventInTransaction(tx, { ...context, eventType: 'agent.visit.applied', outcome, subjectType: 'agent_operation', subjectRef: visitId,
             requestId: 'automatic:' + fixture.patientId, redactedMetadata: { reasonCode: 'a'.repeat(64), resourceVersion: version(), counts: items.length, flags: ['automatic'] } });
     }, { behavior: 'immediate' });
 }
@@ -1554,6 +1554,26 @@ test('scartare la visita con la sessione finita chiude la coda', async t => {
     assert.deepEqual(agentIncomingSnapshot().visits, []);
 });
 
+async function drawnVisit(visitId: string) {
+    const { registerHooks } = await import('node:module');
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const css = registerHooks({ load: (url, context, next) => url.endsWith('.module.css')
+        ? { format: 'commonjs', shortCircuit: true, source: '' } : next(url, context) });
+    const { VisitQueue } = await import('../app/da-decidere/visit-queue').finally(() => css.deregister());
+    const { ConfirmProvider } = await import('../components/ui/confirm-dialog');
+    const queue = createElement(VisitQueue, { ...agentIncomingSnapshot(), visits: [shownVisit(visitId) ?? assert.fail('Visita assente')], unreadableVisits: [] });
+    const html = renderToStaticMarkup(createElement(ConfirmProvider, null, queue));
+    return { html, title: /<h2[^>]*>(.*?)<\/h2>/u.exec(html)?.[1], code: /<span class="lume-code">(.*?)<\/span>/u.exec(html)?.[1] };
+}
+function fromPreviousArchive(visitId: string) {
+    const previous = randomUUID(), { mandateRef } = readAgentCassette(database, visitId, actor)!;
+    database.prepare('UPDATE agent_mandates SET archive_generation=? WHERE id=?').run(previous, mandateRef);
+    database.prepare('UPDATE agent_cassettes SET archive_generation=? WHERE id=?').run(previous, visitId);
+    assert.deepEqual(agentCassetteReviewStatus(database, readAgentCassette(database, visitId, actor)!), {});
+}
+const previousArchive = 'Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.';
+
 const correctedCode = 'CF_TEST_00000011';
 async function partialVisit(t: TestContext) {
     const ambulatoryId = randomUUID(), signal = db.getSessionReadSignal();
@@ -1625,10 +1645,11 @@ test('la scheda registrata cambia anche se il codice del deposito resta uguale',
 
 test('la scheda registrata non disponibile o ambigua ferma la visita anche con una scheda per il vecchio codice', async t => {
     const f = await partialVisit(t);
-    for (const [charts, reason] of [
-        [[{ ...f.recipient, isArchived: true }], /archiviata/u],
-        [[{ ...f.recipient, deletedAt: new Date() }], /eliminata/u],
-        [[], /elenco/u],
+    for (const [charts, reason, title, code] of [
+        [[{ ...f.recipient, isArchived: true }], /archiviata/u, 'Prova Qax', correctedCode],
+        [[{ ...f.recipient, isArchived: true, firstName: '', lastName: '' }], /archiviata/u, 'Visita già decisa in parte', correctedCode],
+        [[{ ...f.recipient, deletedAt: new Date() }], /eliminata/u, 'Prova Qax', correctedCode],
+        [[], /elenco/u, 'Visita già decisa in parte', undefined],
     ] as const) {
         f.directory.splice(0, f.directory.length, patient(), ...charts);
         const before = snapshot();
@@ -1636,6 +1657,9 @@ test('la scheda registrata non disponibile o ambigua ferma la visita anche con u
         assert.equal(f.shown().patient, null);
         assert.equal(f.shown().newPatient, null);
         assert.match(f.shown().blockers.join(' '), reason);
+        const drawn = await drawnVisit(f.visitId);
+        assert.deepEqual([drawn.title, drawn.code], [title, code]);
+        assert.doesNotMatch(drawn.html, /Apri scheda/u);
         assert.equal(await f.write(), 0);
         assert.deepEqual(snapshot(), before);
     }
@@ -1651,6 +1675,7 @@ test('la scheda registrata non disponibile o ambigua ferma la visita anche con u
     assert.equal(posts.length, sent);
     assert.equal(f.shown().patient, null);
     assert.match(f.shown().blockers.join(' '), /più schede/iu);
+    assert.equal((await drawnVisit(f.visitId)).title, 'Visita già decisa in parte');
     assert.deepEqual(snapshot(), before);
     assert.deepEqual(f.written(), []);
 });
@@ -1719,6 +1744,111 @@ test('senza un destinatario verificabile la visita non si abbina al vecchio codi
     assert.equal(review.newPatient, null);
     assert.ok(review.blockers.length);
     assert.equal(await prepareAgentApplication(review, f.signal), null);
+});
+
+test('una visita di un archivio precedente mostra scheda e dubbi del PDF, con il fermo in aggiunta', async () => {
+    const f = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } },
+        { kind: 'pdf', value: { name: 'referto.pdf' }, pdf: syntheticPdf('Paziente CF CF_TEST_00000040') }]);
+    fromPreviousArchive(f.visitId);
+    await reread();
+    const { patient: matched, blockers } = shownVisit(f.visitId) ?? assert.fail('Visita assente');
+    assert.equal(matched?.id, fixture.patientId);
+    assert.equal(blockers.length, 2);
+    assert.match(blockers[0]!, /referto\.pdf: CF_TEST_00000040/u);
+    assert.equal(blockers[1], previousArchive);
+    const { html, title, code } = await drawnVisit(f.visitId);
+    assert.deepEqual([title, code], ['Sintetico Paziente', cf]);
+    for (const shown of [...blockers, `href="/patients/${fixture.patientId}/modules"`]) assert.ok(html.includes(shown), shown);
+    const before = snapshot(), sent = posts.length;
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
+    assert.equal(posts.length, sent);
+    assert.deepEqual(snapshot(), before);
+});
+
+test('in un archivio precedente la visita parziale resta sulla scheda registrata e quella senza scheda conserva il nome depositato', async t => {
+    const f = await partialVisit(t);
+    f.directory.unshift(patient());
+    const first = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } }], { fiscalCode: 'CF_TEST_00000040', firstName: 'Qaw', lastName: 'Diversa' });
+    fromPreviousArchive(f.visitId);
+    fromPreviousArchive(first.visitId);
+    await reread();
+    assert.equal(f.shown().patient?.id, f.visitId);
+    assert.deepEqual(f.shown().blockers, [previousArchive]);
+    const partial = await drawnVisit(f.visitId);
+    assert.deepEqual([partial.title, partial.code], ['Prova Qax', correctedCode]);
+    assert.ok(partial.html.includes(`href="/patients/${f.visitId}/modules"`));
+    assert.equal(await f.write(), 0);
+    assert.deepEqual(f.written(), []);
+    const unmatched = shownVisit(first.visitId);
+    assert.deepEqual([unmatched?.newPatient?.proposed.firstName, unmatched?.newPatient?.proposed.lastName], ['Qaw', 'Diversa']);
+    assert.deepEqual(unmatched?.blockers, [previousArchive]);
+    const unverified = await inspectAgentVisit({ ...f.original, ...incomingVisitDecisions(f.visitId), reviewBlock: 'deposit_unverified' }, f.directory, null, f.signal, contentReadPdf);
+    assert.equal(unverified.patient?.id, f.visitId);
+    assert.deepEqual(unverified.blockers, ['Non è stato possibile verificare l’autorizzazione al deposito.']);
+});
+
+for (const outcome of ['success', 'denied'] as const) test('una vecchia ricevuta con esito ' + outcome + (outcome === 'success' ? ' identifica' : ' non identifica') + ' la scheda, anche per il server', async () => {
+    const { prepareAgentItemDecision } = await import('./agent-visit-review.ts');
+    const { decideAgentVisitItem: save } = await import('./agent-visit-application.ts');
+    const signal = db.getSessionReadSignal(), request = new Request('http://127.0.0.1' + inbox, { method: 'POST' });
+    const f = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } }, { kind: 'transcription', value: { text: dictation } }]);
+    const row = readAgentCassette(database, f.visitId, actor)!, [noteId = '', dictationId = ''] = f.ids;
+    const whole = await prepareAgentApplication(await inspectAgentVisit({ ...row, appliedItemIds: [] }, [patient()], null, signal), signal) ?? assert.fail('Piano assente');
+    legacyAutomaticPass(f.visitId, f.principal, whole.items.filter(({ id }) => id === noteId), outcome);
+    const decisions = incomingVisitDecisions(f.visitId);
+    assert.deepEqual(decisions.appliedItemIds, [noteId]);
+    assert.deepEqual(decisions.recipientIds, outcome === 'success' ? [fixture.patientId] : []);
+    await reread();
+    assert.equal(shownVisit(f.visitId)?.patient?.id, outcome === 'success' ? fixture.patientId : undefined);
+    const left = await inspectAgentVisit({ ...row, ...decisions, recipientIds: [fixture.patientId] }, [patient()], null, signal);
+    const group = await prepareAgentApplication(left, signal), item = await prepareAgentItemDecision(left, dictationId, 'keep', signal);
+    assert.ok(group && item);
+    for (const write of [() => applyAgentVisit(request, fixture.session, group), () => save(request, fixture.session, item)]) {
+        database.exec('SAVEPOINT attempt');
+        try {
+            const before = snapshot();
+            if (outcome === 'success') assert.equal(write().visitId, f.visitId);
+            else {
+                assert.throws(write, (error: unknown) => error instanceof AgentApplicationDenied && error.status === 409);
+                assert.deepEqual(snapshot(), before);
+            }
+        } finally { database.exec('ROLLBACK TO attempt; RELEASE attempt'); }
+    }
+});
+
+test('una voce decisa in un’altra finestra dopo la rilettura ferma l’invio della visita e della singola voce', async t => {
+    const { decideAgentVisitItem: elsewhere } = await import('./agent-visit-application.ts');
+    const f = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } }, { kind: 'transcription', value: { text: dictation } }]);
+    const [noteId = '', dictationId = ''] = f.ids, decide = await decideThroughQueue(t);
+    await reread();
+    const sending = t.mock.method(globalThis, 'fetch', globalThis.fetch);
+    const sent = () => sending.mock.calls.filter(({ arguments: [, init] }) => init?.method === 'POST').length;
+    elsewhere(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session,
+        { visitId: f.visitId, cassetteRevision: readAgentCassette(database, f.visitId, actor)!.revision, decision: 'discard', itemId: noteId, kind: 'note' });
+    const before = snapshot();
+    assert.equal(await decide(f.visitId, dictationId, 'keep'), false);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
+    assert.equal(sent(), 0);
+    assert.deepEqual(snapshot(), before);
+});
+
+for (const decision of ['discard', 'keep'] as const) test('una voce decisa altrove (' + decision + ') prima del riquadro nativo impedisce di mostrarlo, anche con la versione letta prima', async t => {
+    const { prepareAgentItemDecision } = await import('./agent-visit-review.ts');
+    const { decideAgentVisitItem: elsewhere } = await import('./agent-visit-application.ts');
+    const f = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } }, { kind: 'transcription', value: { text: dictation } }]);
+    const seen = patient(), signal = db.getSessionReadSignal();
+    t.mock.method(db.patients, 'toArray', async () => [seen]);
+    t.mock.method(db.patients, 'get', async () => seen);
+    await reread();
+    const input = await prepareAgentItemDecision(shownVisit(f.visitId)!, f.ids[0]!, decision, signal);
+    let decided = 0;
+    await withNativeConfirmation(async (_agreement, shown, actions) => {
+        assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'waiting');
+        await attemptNativeConfirmation(signal, contentReadPdf);
+        assert.equal(decided, 1);
+        assert.deepEqual(actions, ['prepare', 'dismiss']);
+        assert.equal(shown.length, 0);
+    }, () => { elsewhere(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, input); decided++; });
 });
 
 test('first visit recipient follows the reviewed chart across selection and archive changes', async t => {

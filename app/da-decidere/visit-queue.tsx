@@ -265,7 +265,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             </section>;
         })}
         {displayed.map(review => {
-            const { visit, patient, newPatient } = review, { id, revision } = visit.cassette, target = feedback?.review.visit.cassette;
+            const { visit, patient, newPatient } = review, chart = patient ?? review.registered, { id, revision } = visit.cassette, target = feedback?.review.visit.cassette;
             const active = target?.id === id && target.revision === revision ? feedback : null;
             const decidedIds = new Set([...review.appliedItemIds, ...review.discardedItemIds]);
             if (active) decidedIds.delete(active.itemId);
@@ -297,8 +297,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 {messages.map((message, index) => <p role="alert" key={index}>{message}</p>)}
             </div>;
             const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
-            const fiscalCode = review.appliedItemIds.length ? patient?.taxCode : agentFields(visit.anchor).fiscalCode;
-            const hasPatientName = [patient?.firstName, patient?.lastName].some(Boolean);
+            const fiscalCode = review.appliedItemIds.length ? chart?.taxCode : agentFields(visit.anchor).fiscalCode;
             const status = visit.cassette.status !== 'closed' ? { label: 'Deposito in corso', pill: surface.pillNeutral }
                 : isApplicable && !deferredItemIds.length ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
                 : { label: 'Da verificare', pill: surface.pillWarning };
@@ -317,12 +316,12 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 </>;
             };
 
-            const title = hasPatientName && patient ? patientDisplayName(patient) : fiscalCode ?? 'Identità da confermare';
+            const title = patientDisplayName(chart ?? {}) || (review.appliedItemIds.length ? 'Visita già decisa in parte' : fiscalCode || 'Identità da confermare');
             return <section key={visit.cassette.id} className={surface.tray} data-record-tray="in-arrivo" aria-label={'Visita ' + visit.cassette.id}>
                 <h2 className={surface.zoneTitle}>{title}</h2>
                 <div className={css.visitMeta}>
                     <span className={status.pill}>{status.label}</span>
-                    {hasPatientName && fiscalCode ? <span className="lume-code">{fiscalCode}</span> : null}
+                    {fiscalCode && fiscalCode !== title ? <span className="lume-code">{fiscalCode}</span> : null}
                     <span>Depositata {formatDepositTime(visit.cassette.depositedAt)}</span>
                     {review.agentDisconnected && <span>Agente scollegato</span>}
                     {contents ? <span>{contents}</span> : null}
