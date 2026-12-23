@@ -63,7 +63,7 @@ test('Da fare: controlli confermati, letture negative, filtri e ritorno alla rig
               radius: css.borderRadius, overflow: node.scrollWidth - node.clientWidth };
           }), commands: [...document.querySelectorAll(commandSelector)].filter(visible).map(node => {
             const r = node.getBoundingClientRect(), css = getComputedStyle(node);
-            return { text: node.textContent, header: !!node.closest('[data-command-bar]'), recipe: node.className, accessibleName: node.getAttribute('aria-label'), insideCompositeField: !!node.closest('.mf-composite-field'), visibility: css.visibility, width: r.width, height: r.height, padding: [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft], gap: css.gap };
+            return { text: node.textContent, header: !!node.closest('[data-command-bar]'), segment: !!node.closest('[role=group]'), recipe: node.className, accessibleName: node.getAttribute('aria-label'), insideCompositeField: !!node.closest('.mf-composite-field'), visibility: css.visibility, width: r.width, height: r.height, padding: [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft], gap: css.gap };
           }), primaryCount: document.querySelectorAll('[data-patient-directory] [data-lume-action=primary]').length,
           emptyTodos: [...document.querySelectorAll('[data-worklist-todo]')].filter(node => node.textContent === 'Nessun controllo aperto').map(node => {
             const css = getComputedStyle(node);
@@ -95,11 +95,11 @@ test('Da fare: controlli confermati, letture negative, filtri e ritorno alla rig
           expect(age.lines).toBe(1); expect(age.overflow).toBeLessThanOrEqual(1);
         }
         for (const overflow of frame.columnOverflow) expect(overflow).toBeLessThanOrEqual(1);
-        expect(frame.commands.map(command => command.text)).toEqual(['Importa', 'Nuova scheda', 'Attivi', 'Archivio']);
+        expect(frame.commands.map(command => command.text)).toEqual(['Scale', 'Importa', 'Nuova scheda', 'Attivi', 'Archivio']);
         for (const command of frame.commands) {
-          expect(command.height, command.text ?? '').toBeGreaterThanOrEqual(frame.cssWidth <= 700 ? 44 : command.header ? 36 : 40);
+          expect(command.height, command.text ?? '').toBeGreaterThanOrEqual(frame.cssWidth <= 700 ? 44 : command.segment ? 34 : command.header ? 36 : 40);
           expect(command.width).toBeGreaterThanOrEqual(36);
-          expect(command.padding, command.text || command.accessibleName || command.recipe).toEqual(command.header ? ['0px', '14px', '0px', '14px'] : ['8px', '16px', '8px', '16px']);
+          expect(command.padding, command.text || command.accessibleName || command.recipe).toEqual(command.header ? ['0px', '14px', '0px', '14px'] : ['6px', '14px', '6px', '14px']);
         }
         for (const measured of frame.rows) {
           expect(measured.height).toBeGreaterThanOrEqual(frame.cssWidth <= 700 ? 44 : 40);
@@ -124,7 +124,7 @@ test('Da fare: controlli confermati, letture negative, filtri e ritorno alla rig
     const search = page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' });
     await search.fill('Inventata B'); await expect(rows).toHaveCount(1); await expect(search).toBeFocused();
     await expect(search.locator('..').locator('.mf-button-icon')).toBeVisible();
-    await expect(page.locator(directoryCommandSelector)).toHaveCount(4);
+    await expect(page.locator(directoryCommandSelector)).toHaveCount(5);
     await closureGallery(page, 'worklist-todo', 'loading-filtered', worklist);
     fixture.state.checkupHold = null; release();
     await expect(worklist.getByRole('alert')).toContainText('Impossibile leggere i controlli');

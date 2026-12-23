@@ -26,41 +26,6 @@
     ]
   },
   {
-    "file": "components/ai-patient-insight.tsx",
-    "removed": [
-      "Apri Impostazioni AI",
-      "Avvia supporto",
-      "Generazione manuale · proposta locale",
-      "La cartella non cambia.",
-      "Genera una proposta da revisionare",
-      "La cartella resta invariata.",
-      "Nuova bozza",
-      "Patient Insight disabilitata",
-      "Patient Insight non è disponibile in questo momento.",
-      "Patient Insight è disabilitata. Si riattiva in Impostazioni AI.",
-      "Quadro attuale",
-      "Receipt, provenance e currentness",
-      "Supporto al ragionamento clinico",
-      "Un riepilogo temporaneo da confrontare con i dati in cartella. Nessun aggiornamento automatico.",
-      "· egress",
-      "Contenuti oscurati inviati con consenso",
-      "Nessuna uscita dati",
-      "Processo locale",
-      "Servizio esterno"
-    ],
-    "added": [
-      "Apri Impostazioni IA",
-      "Genera proposta",
-      "Nuova proposta",
-      "Quadro paziente disabilitato",
-      "Quadro paziente non è disponibile in questo momento.",
-      "Quadro paziente è disabilitato. Si riattiva in Impostazioni IA.",
-      "Ricevuta, provenienza e validità",
-      "Stato attuale",
-      "Invio dei dati"
-    ]
-  },
-  {
     "file": "components/diagnostic-hub.tsx",
     "removed": [
       "Controlla la risposta alla richiesta delle impostazioni del provider AI.",
@@ -74,36 +39,12 @@
     ]
   },
   {
-    "file": "components/function-models/function-model-picker.tsx",
-    "removed": [
-      "Consenti OpenAI su questo host (disattivato per default)",
-      "Consenti per questo contesto",
-      "Contesto preparato e redatto:",
-      "Genera questa proposta",
-      "Identità del contesto preparato",
-      "Il contesto scelto viene minimizzato e redatto sul computer host. OpenAI riceve il testo redatto solo dopo il consenso. Restano applicabili le condizioni e la conservazione del servizio ChatGPT; non è garantita conservazione zero.",
-      "byte. Questa proposta non modifica la cartella.",
-      "Abilita OpenAI su questo home-base (disattivato per default)",
-      "Consenti invio a OpenAI per questo contesto",
-      "Contesto preparato ed oscurato:",
-      "Il contesto scelto viene minimizzato ed oscurato sull’home-base. OpenAI riceve il testo redatto solo dopo il consenso. Restano applicabili le condizioni e la conservazione del servizio ChatGPT; non è garantita conservazione zero."
-    ],
-    "added": [
-      "Abilita OpenAI su questo Mac",
-      "Consenti l’invio di questo testo a OpenAI",
-      "Testo preparato con dati oscurati ·",
-      "Genera proposta",
-      "MediFlow seleziona il testo necessario e oscura i dati identificativi sul Mac. OpenAI riceve il testo solo con il tuo consenso e può conservarlo secondo le condizioni di ChatGPT.",
-      "Impronta del contesto"
-    ]
-  },
-  {
     "file": "components/function-models/function-preferences-panel.tsx",
     "removed": [
       "Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’host, contesto corrente, consenso, accesso dedicato e catalogo del tentativo."
     ],
     "added": [
-      "Questa modifica riguarda solo l’interruttore condiviso della funzione; non seleziona né ammette un modello locale. La preferenza locale resta invariata. Per ogni proposta scegli OpenAI nella funzione: restano necessari opt-in dell’home-base, contesto corrente, consenso, accesso dedicato e catalogo del tentativo."
+      "Accende o spegne la funzione nell’app per iPhone e iPad. Il modello locale preferito non cambia. Per ogni proposta scegli ChatGPT nell’app e autorizzi l’invio."
     ]
   },
   {
@@ -138,15 +79,6 @@
     ],
     "added": [
       "Parametri"
-    ]
-  },
-  {
-    "file": "components/patient-clinical-support.tsx",
-    "removed": [
-      "Patient Insight"
-    ],
-    "added": [
-      "Quadro paziente"
     ]
   },
   {
@@ -220,13 +152,13 @@
       "Questa conferma non viene salvata né inviata al server e non sostituisce il consenso nel terminale host. Per una nuova installazione, la procedura locale richiede di scrivere"
     ],
     "added": [
-      "Chiudere questa guida non interrompe un’installazione già avviata sull’home-base. Non è disponibile un arresto dal browser.",
-      "Configura WHO su questo home-base",
-      "Controlla per prima cosa il servizio sull’home-base. Questo comando legge lo stato; non scarica e non avvia WHO:",
-      "Installa e avvia dall’home-base",
-      "Nella cartella MediFlow dell’home-base, usa il comando selezionato in Prepara. Windows usa PowerShell senza bypass della policy; Linux e macOS usano il terminale locale:",
-      "Per il primo download serve una connessione. Controlla sull’home-base lo spazio libero per immagine, catalogo e copie di recupero: questa pagina non lo misura e non dichiara i prerequisiti soddisfatti.",
-      "Questa conferma non viene salvata né inviata al server e non sostituisce il consenso nel terminale home-base. Per una nuova installazione, la procedura locale richiede di scrivere"
+      "Chiudere questa guida non interrompe un’installazione già avviata su questo computer. Non è disponibile un arresto dal browser.",
+      "Configura WHO su questo computer",
+      "Controlla per prima cosa il servizio su questo computer. Questo comando legge lo stato; non scarica e non avvia WHO:",
+      "Installa e avvia da questo computer",
+      "Nella cartella MediFlow di questo computer, usa il comando selezionato in Prepara. Windows usa PowerShell senza bypass della policy; Linux e macOS usano il terminale locale:",
+      "Per il primo download serve una connessione. Controlla su questo computer lo spazio libero per immagine, catalogo e copie di recupero: questa pagina non lo misura e non dichiara i prerequisiti soddisfatti.",
+      "Questa conferma non viene salvata né inviata al server e non sostituisce il consenso nel terminale locale. Per una nuova installazione, la procedura locale richiede di scrivere"
     ]
   },
   {
@@ -235,7 +167,7 @@
       "Il setup host conserva manifesto, consenso, snapshot e prove nella cartella privata MediFlow/WHO. Non espone Docker al Web. Per controllare o riprendere le verifiche del solo servizio creato dalla procedura:"
     ],
     "added": [
-      "Il setup home-base conserva manifesto, consenso, snapshot e prove nella cartella privata MediFlow/WHO. Non espone Docker al Web. Per controllare o riprendere le verifiche del solo servizio creato dalla procedura:"
+      "Il setup locale conserva manifesto, consenso, snapshot e prove nella cartella privata MediFlow/WHO. Non espone Docker al Web. Per controllare o riprendere le verifiche del solo servizio creato dalla procedura:"
     ]
   },
   {
@@ -259,12 +191,7 @@
       "Patient Insight non è disponibile in questo momento.",
       "Patient Insight è disabilitata. Si riattiva in Impostazioni AI."
     ],
-    "added": [
-      "Il modello clinico locale non è disponibile. Verifica le Impostazioni IA.",
-      "Il modello non ha completato la risposta. Riprova più tardi o verifica le Impostazioni IA.",
-      "Quadro paziente non è disponibile in questo momento.",
-      "Quadro paziente è disabilitato. Si riattiva in Impostazioni IA."
-    ]
+    "added": []
   },
   {
     "file": "lib/ai-rollout-model-guard.ts",
@@ -281,17 +208,6 @@
       "Patient Insight"
     ],
     "added": [
-      "Quadro paziente"
-    ]
-  },
-  {
-    "file": "lib/domain/documents/patient-review-queue-summary.ts",
-    "removed": [
-      "Interruttore AI locale spento: il sistema non genera né scrive nulla finché non lo riattivi in Impostazioni.",
-      "Patient Insight"
-    ],
-    "added": [
-      "Interruttore IA locale spento: il sistema non genera né scrive nulla finché non lo riattivi in Impostazioni.",
       "Quadro paziente"
     ]
   },

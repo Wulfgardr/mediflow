@@ -31,6 +31,7 @@ import { LocalVoiceModelInstallView } from '@/components/local-voice-model-insta
 import { useLocalVoiceModelInstall } from '@/lib/hooks/effects/use-local-voice-model-install';
 import { DICTATION_ANCHOR } from '@/lib/settings-navigation';
 import { formatMandateExpiry } from '@/lib/mandate-expiry';
+import { OpenAiPermission } from './openai-permission';
 import styles from './page.module.css';
 
 const TECHNICAL_DETAILS_ID = 'dettagli-tecnici';
@@ -39,8 +40,8 @@ const SETTING_PLACES = [
     { href: '/settings/agenti#mandato-nuovo', title: 'Codex in ChatGPT e Claude Desktop', description: 'Abbina l’app. Per ogni richiesta, scegli la scheda e controlla l’anteprima in MediFlow.' },
     { href: '/settings/agenti#codex-ambulatorio', title: 'Agente per le visite', description: 'Collega il kit Ambulatorio o un altro agente. Rivedi le proposte in «Da decidere».' },
     { href: '/settings/ai/modelli', title: 'Modelli sul Mac', description: 'Controlla il collegamento a Ollama e scegli un modello locale.' },
-    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Regola le sintesi, le importazioni e la lettura degli allegati.' },
-    { href: '/settings/ai/chatgpt', title: 'Account ChatGPT', description: 'Verifica l’accesso e prova OpenAI con dati dimostrativi. Ogni invio dalla scheda richiede un consenso separato.' },
+    { href: '/settings/ai/funzioni', title: 'Modello per funzione', description: 'Scegli il modello di ogni funzione.' },
+    { href: '/settings/ai/chatgpt', title: 'Account ChatGPT', description: 'Verifica l’accesso e prova OpenAI con dati dimostrativi. Ogni invio richiede un consenso separato.' },
     { href: '/settings/ai/provider-esterni', title: 'Prove con OpenAI e Anthropic', description: 'Usa un documento di prova, senza dati dei pazienti.' },
 ] as const;
 
@@ -214,9 +215,11 @@ function IntelligenceSettings() {
 
             <section className={lume.island} aria-labelledby="intelligence-table-title" id="chi-fa-cosa">
                 <h2 id="intelligence-table-title" className={lume.islandTitle}>Funzioni</h2>
+                <p className={styles.note}>Quadro paziente, Sintesi dei documenti e Importazione assistita si usano nell’app per iPhone e iPad. Se spegni l’interruttore si fermano sia con il modello sul Mac sia con ChatGPT.</p>
                 <WhoDoesWhatTable rows={overview.rows} control={control} />
                 {view.error ? <p role="alert" className={styles.error}>{view.error}</p> : null}
                 {view.saved ? <p role="status">Impostazioni salvate.</p> : null}
+                <OpenAiPermission reading={readings.chatgpt} pending={readings.chatgptPending} onSettled={rereadStatus} />
                 <details className={styles.disclosure} data-testid="intelligence-fixed-rules">
                     <summary>{overview.fixedRules ? `${overview.fixedRules.length} funzioni con regole fisse, sempre sul Mac` : 'Funzioni con regole fisse'}</summary>
                     {overview.fixedRules

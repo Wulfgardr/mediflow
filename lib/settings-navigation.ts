@@ -103,19 +103,26 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
         ],
     },
     {
+        id: 'repertori',
+        href: '/settings/repertori',
+        label: 'Repertori',
+        description: 'Farmaci, esenzioni, protesica, ICD-11, gruppi di prestazioni',
+        keywords: ['elenchi e codifiche', 'farmaci', 'aifa', 'esenzioni', 'protesica', 'repertori', 'elenchi', 'import csv', 'database farmaci', 'who', 'oms', 'icd', 'icd11', 'icd-11', 'terminologia', 'codifiche', 'pacchetti', 'candidati', 'prestazioni ricorrenti', 'gruppi di prestazioni'],
+    },
+    {
+        id: 'analisi',
+        href: '/analytics',
+        label: 'Analisi',
+        description: 'Popolazione, fasce d’età, diagnosi e attività della postazione',
+        keywords: ['analisi', 'statistiche', 'popolazione', 'fasce d’eta', 'diagnosi', 'audit', 'attivita', 'indicatori', 'carico'],
+    },
+    {
         id: SETTINGS_ADVANCED_ID,
         href: '/settings/avanzate',
         label: 'Avanzate',
-        description: 'Elenchi e codifiche, conservazione, modelli, stato del sistema e altro',
+        description: 'Conservazione, modelli, stato del sistema e altro',
         keywords: ['avanzate', 'impostazioni avanzate'],
         children: [
-            {
-                id: 'repertori',
-                href: '/settings/repertori',
-                label: 'Elenchi e codifiche',
-                description: 'Farmaci, esenzioni, protesica, ICD-11, gruppi di prestazioni',
-                keywords: ['farmaci', 'aifa', 'esenzioni', 'protesica', 'repertori', 'elenchi', 'import csv', 'database farmaci', 'who', 'oms', 'icd', 'icd11', 'icd-11', 'terminologia', 'codifiche', 'pacchetti', 'candidati', 'prestazioni ricorrenti', 'gruppi di prestazioni'],
-            },
             {
                 id: 'conservazione',
                 href: '/settings/conservazione',
@@ -250,7 +257,7 @@ function bestTerm(query: string, label: string, keywords: readonly string[], lab
     return best;
 }
 
-export function searchSettingsNav(query: string, limit = 8): SettingsSearchMatch[] {
+export function searchSettingsNav(query: string, limit = 10): SettingsSearchMatch[] {
     const trimmed = query.trim();
     const matches: SettingsSearchMatch[] = [];
 

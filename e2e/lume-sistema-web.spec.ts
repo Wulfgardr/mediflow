@@ -252,6 +252,7 @@ for (const theme of ['light', 'dark'] as const) {
       test.setTimeout(300_000);
       await page.setViewportSize({ width, height: 1000 });
       await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
+      await page.mouse.move(0, 0);
       const problems: string[] = [];
       for (const route of SETTINGS_PAGES) {
         await settle(page, route);
@@ -280,10 +281,10 @@ function secondaryPages(patientId: string) {
     { route: '/patients/import', back: '/?area=incarico' },
     { route: '/patients/import/dossier', back: '/?area=incarico' },
     { route: `/patients/${patientId}/edit`, back: `/patients/${patientId}/modules` },
-    { route: '/scales', back: null },
+    { route: '/scales', back: '/?area=incarico' },
     { route: `/patients/${patientId}/scales`, back: `/patients/${patientId}/modules` },
     { route: `/patients/${patientId}/scales/mmse`, back: `/patients/${patientId}/scales` },
-    { route: '/analytics', back: null },
+    { route: '/analytics', back: '/settings' },
   ];
 }
 

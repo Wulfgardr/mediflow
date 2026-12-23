@@ -1,4 +1,4 @@
-# MediFlow locale — pacchetto privato 0.1.0
+# MediFlow locale — pacchetto privato 0.1.2
 
 Target qualificati nel dossier U1: Codex CLI 0.163.0-alpha.11.1 e Claude Code 2.1.308. Un solo server MCP e
 Supervisor, profilo fisso `plugin_local_ui`. Il pacchetto apre la UI separata;
@@ -68,8 +68,8 @@ clinica è inclusa; WUL-759 riserva il contatto a Leonardo.
 ## Percorso del medico
 
 Chiedi “Apri la ricerca locale di MediFlow”. Il tool accetta soltanto un
-intento fra `search`, `identity`, `history`, `prescribing`, `patient_insight`,
-`document_synthesis`, `smart_import`, `new_patient_from_documents` e, quando accettato, torna
+intento fra `search`, `identity`, `history`, `prescribing`,
+`new_patient_from_documents` e, quando accettato, torna
 `continue_in_mediflow`. La ricevuta non attesta apertura o un esito clinico.
 Il primo comando avvia il launcher ordinario staccato, con lo stesso ingresso di
 `MediFlow.command`. L'invocazione effettiva è:
@@ -117,10 +117,7 @@ scelta del paziente restano in MediFlow. Apri la cartella: un successivo intento
 richiede una conferma locale sulla cartella visibile. Anagrafica riusa
 PatientIdentityLens, storia la Timeline clinica con fonti. La guida distingue
 farmaco, prestazione e protesica e rimanda ai gestori esistenti. Il medico
-resta responsabile di terapia, conferma, firma e trasmissione. In modalità Web,
-Quadro paziente, Sintesi dei documenti e Smart Import aprono le rispettive
-sezioni della cartella. Fonti e generazione si scelgono nei controlli della
-funzione in MediFlow, dopo l’apertura.
+resta responsabile di terapia, conferma, firma e trasmissione.
 
 Nuova scheda dai documenti apre, dopo la conferma locale, la creazione di un
 nuovo paziente anche senza cartella aperta. Il medico sceglie i documenti nel

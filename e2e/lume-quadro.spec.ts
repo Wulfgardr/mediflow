@@ -199,8 +199,8 @@ test('la navigazione Quadro del paziente selezionato converge sulla Scheda', asy
   await expect(page.getByRole('region', { name: 'Riepilogo clinico', exact: true })).toBeVisible();
   await expect(page.getByTestId('lume-scheda-header')).toHaveCount(1);
   await expect(page.getByTestId('lume-quadro')).toHaveCount(0);
-  await expect.poll(() => preferences.length).toBe(1);
   await expect.poll(() => [...reads].sort()).toEqual(collections.map(name => '/api/' + name + '?' + patient.id).sort());
+  expect(preferences).toEqual([]);
 });
 
 for (const quadroCase of QUADRO_CASES) {

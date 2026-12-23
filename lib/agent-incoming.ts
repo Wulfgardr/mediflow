@@ -1,7 +1,9 @@
 'use client';
 
 import { clientArchiveGeneration } from './security/client-auth-api';
-import { db } from './db';
+import { db, type Patient } from './db';
+import { captureApiReadSession, isApiTableAuthUnavailableStatus, notifyApiAuthUnavailable } from './api-table-response';
+import { PATIENT_NAMESAKE_REVIEW } from './patient-identity';
 import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
 import { READ_PROOF_HEADER, readProofsFor } from './read-proof-ledger';
@@ -9,7 +11,7 @@ import { openAgentVisit } from './agent-cassette-client';
 import { clearVisitItems, agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
 import { agentVisitPresentation, sealVisitConfirmationPresentation } from './agent-visit-confirmation-browser';
 import type { VisitConfirmationTicket } from './agent-visit-confirmation-contract';
-import type { AgentApplicationReceipt, AgentCassetteIndexEntry, AgentCassetteIndexPage, AgentItemDecision, AgentItemDecisionReceipt, AgentVisitDiscardReceipt, IncomingAgentCassette } from './agent-visit-application-contract';
+import { AGENT_CHART_CHANGED, type AgentApplicationReceipt, type AgentCassetteIndexEntry, type AgentCassetteIndexPage, type AgentItemDecision, type AgentItemDecisionReceipt, type AgentVisitDiscardReceipt, type IncomingAgentCassette } from './agent-visit-application-contract';
 import { publishAgentIncomingCount } from './agent-incoming-count';
 
 type BatchResult = {
@@ -21,14 +23,20 @@ type BatchApplication = { processed: number; total: number; result?: never } | {
 type VisitDraft = { revision: number; decisions: DraftAgentVisitDecisions };
 type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean };
 
+export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'birthYear' | 'isArchived' | 'version'>;
+
+const noPatients: ListedPatient[] = [];
+const noIdentities: Partial<Record<string, AgentPatientIdentity>> = {};
 const noApplicationErrors: ReadonlyMap<string, ApplicationError> = new Map();
 const empty = {
     visits: [] as AgentVisitReview[],
     unreadableVisits: [] as AgentCassetteIndexEntry[],
+    patients: noPatients,
     busy: false,
     refreshing: false,
     batch: null as BatchApplication | null,
     drafts: {} as Partial<Record<string, VisitDraft>>,
+    identities: noIdentities,
     error: null as string | null,
     applicationErrors: noApplicationErrors,
 };
@@ -42,6 +50,8 @@ export const agentIncomingServerSnapshot = () => empty;
 export function subscribeAgentIncoming(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 function publish(value: typeof empty) { snapshot = value; publishAgentIncomingCount(value.visits.length + value.unreadableVisits.length); for (const listener of listeners) listener(); }
 
+function emptyAgentIncoming() { validatedVisits.clear(); publish(empty); }
+
 function applicationErrorsWithout(visitIds: readonly string[]) {
     const errors = new Map(snapshot.applicationErrors);
     for (const id of visitIds) errors.delete(id);
@@ -49,6 +59,7 @@ function applicationErrorsWithout(visitIds: readonly string[]) {
 }
 
 function publishApplicationError(visitId: string, error: ApplicationError) {
+    snapshot.visits.filter(review => review.visit.cassette.id === visitId).forEach(review => inspected.delete(review));
     publish({ ...snapshot, applicationErrors: new Map(snapshot.applicationErrors).set(visitId, error) });
 }
 
@@ -60,8 +71,24 @@ async function readIncoming<T>(response: Response): Promise<T> {
     if (!response.ok) throw new Error('Cassetta non disponibile. Riprova.');
     return response.json();
 }
+async function readInSession(url: string, signal: AbortSignal, headers: HeadersInit = {}): Promise<Response> {
+    const { sessionSignal, assertCurrent } = captureApiReadSession(() => db.getSessionReadSignal(), signal);
+    assertCurrent();
+    const response = await fetch(url, { cache: 'no-store', signal, headers });
+    assertCurrent();
+    if (isApiTableAuthUnavailableStatus(response.status)) notifyApiAuthUnavailable(response.status, sessionSignal);
+    return response;
+}
 const fetchIncoming = async <T>(query: string, signal: AbortSignal): Promise<T> =>
-    readIncoming(await fetch(inbox + query, { cache: 'no-store', signal }).catch(() => Response.error()));
+    readIncoming(await readInSession(inbox + query, signal).catch(() => Response.error()));
+
+async function postIncoming(path: string, input: object, signal: AbortSignal, patientId?: string): Promise<Response> {
+    const response = await fetch(inbox + path, { method: 'POST', headers: { 'Content-Type': 'application/json',
+        ...(patientId !== undefined && { [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(patientId)) }) },
+        body: JSON.stringify(input), signal }).catch(() => Response.error());
+    if (isApiTableAuthUnavailableStatus(response.status)) await fetchIncoming('', signal);
+    return response;
+}
 
 export async function readIncomingAgentPdf(visitId: string, revision: number, itemId: string) {
     const signal = db.getSessionReadSignal();
@@ -76,6 +103,7 @@ export async function readIncomingAgentPdf(visitId: string, revision: number, it
 
 const notApplied = 'La visita non è stata applicata. Rileggi la cassetta.';
 const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
+const refused = (response: Response, message: string) => new Error(response.status === 412 ? AGENT_CHART_CHANGED : message);
 
 function sameItemIds(before: readonly string[], after: readonly string[]) {
     return before.length === after.length && before.every(id => after.includes(id));
@@ -110,9 +138,15 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     const input = await prepareAgentApplication(review, signal, identity, drafts, choices, allowGroups);
     if (!input) throw new Error(notApplied);
     signal.throwIfAborted();
-    const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
-        body: JSON.stringify(input), signal }).catch(() => Response.error());
-    if (!response.ok) throw new Error(notApplied);
+    const response = await postIncoming('', input, signal, input.patientId);
+    if (!response.ok) {
+        const { code, namesakes }: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
+        signal.throwIfAborted();
+        if (code !== PATIENT_NAMESAKE_REVIEW.code || !namesakes) throw refused(response, notApplied);
+        notifyDbChange('patients');
+        publish({ ...snapshot, patients: [...snapshot.patients.filter(({ id }) => !namesakes.some(patient => patient.id === id)), ...namesakes] });
+        throw new Error(PATIENT_NAMESAKE_REVIEW.error);
+    }
     const receipt: AgentApplicationReceipt = await response.json();
     signal.throwIfAborted();
     const discarded = input.decisions?.filter(item => item.decision === 'discard') ?? [];
@@ -143,7 +177,7 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
         const [row, patients, profile] = await Promise.all([
             fetchIncoming<IncomingAgentCassette>('?visit=' + ticket.visitId, signal),
             db.patients.toArray({ signal, rejectAuthUnavailable: true }),
-            fetch('/api/auth/profile', { cache: 'no-store', signal }),
+            readInSession('/api/auth/profile', signal),
         ]);
         if (!profile.ok || row.id !== ticket.visitId || row.revision !== ticket.revision || row.archiveGeneration !== clientArchiveGeneration()
             || row.status !== 'closed') return;
@@ -160,7 +194,7 @@ export async function attemptNativeConfirmation(signal: AbortSignal, readPdf?: P
     }
 }
 
-function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: AgentCassetteIndexEntry[]) {
+function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: AgentCassetteIndexEntry[], patients: ListedPatient[]) {
     const draftable = [
         ...visits.filter(review => review.newPatient).map(({ visit }) => visit.cassette),
         ...unreadableVisits,
@@ -173,7 +207,7 @@ function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: Age
     for (const id of Object.keys(snapshot.drafts)) {
         if (!drafts[id] && !applicationErrors.has(id)) applicationErrors.set(id, { message: notDecided });
     }
-    publish({ ...snapshot, visits, unreadableVisits, drafts, applicationErrors, refreshing: false, error: null });
+    publish({ ...snapshot, visits, unreadableVisits, patients, drafts, applicationErrors, refreshing: false, error: null });
 }
 
 async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
@@ -184,11 +218,11 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
         let page = await fetchIncoming<AgentCassetteIndexPage>('', signal);
         if (!page.visits.length) {
             signal.throwIfAborted();
-            publishIncomingVisits([], []);
+            publishIncomingVisits([], [], []);
             return;
         }
         const [patients, profileResponse, contextResponse] = await Promise.all([readWorkspacePatientDirectory(signal),
-            fetch('/api/auth/profile', { cache: 'no-store', signal }), fetch('/api/context', { cache: 'no-store', signal })]);
+            readInSession('/api/auth/profile', signal), readInSession('/api/context', signal)]);
         if (!profileResponse.ok) throw new Error('Profilo medico non disponibile.');
         const profile: { doctorTaxCode?: string } = await profileResponse.json();
         const context: { ambulatoryId?: string } = contextResponse.ok ? await contextResponse.json() : {};
@@ -203,7 +237,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                 let review: AgentVisitReview, cassette: string;
                 try {
                     const validated = validatedVisits.get(summary.id);
-                    const response = await fetch(inbox + '?visit=' + summary.id, { cache: 'no-store', signal, headers: { 'If-None-Match': validated?.tag ?? '' } });
+                    const response = await readInSession(inbox + '?visit=' + summary.id, signal, { 'If-None-Match': validated?.tag ?? '' });
                     const row: IncomingAgentCassette = response.status === 304 ? validated!.row : await readIncoming(response);
                     validatedVisits.set(summary.id, { tag: response.headers.get('ETag'), row });
                     cassette = JSON.stringify({ ...row, anchorCiphertext: undefined, itemsCiphertext: undefined });
@@ -227,7 +261,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
             page = await fetchIncoming<AgentCassetteIndexPage>('?after=' + page.next, signal);
         }
         signal.throwIfAborted();
-        publishIncomingVisits(visits, unreadableVisits);
+        publishIncomingVisits(visits, unreadableVisits, patients);
     } catch (error) {
         if (!signal.aborted) publish({ ...snapshot, refreshing: false, error: error instanceof Error ? error.message : 'Cassetta non disponibile. Riprova.' });
     }
@@ -235,6 +269,7 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
 
 export async function refreshAgentIncoming(signal = db.getSessionReadSignal(), readPdf?: Parameters<typeof inspectAgentVisit>[4]): Promise<void> {
     if (inFlight) return inFlight;
+    signal.addEventListener('abort', emptyAgentIncoming, { once: true });
     reading = new AbortController();
     const task = Promise.resolve().then(() => readAgentIncoming(AbortSignal.any([signal, reading.signal]), readPdf));
     inFlight = task;
@@ -270,9 +305,8 @@ export function startAgentIncoming(): () => void {
     };
     const resume = () => { void run(); };
     document.addEventListener('visibilitychange', resume);
-    signal.addEventListener('abort', () => validatedVisits.clear(), { once: true });
     void run();
-    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); publish(empty); };
+    return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); emptyAgentIncoming(); };
 }
 type ConfirmedAgentPatient = { visitId: string; revision: number; identity: AgentPatientIdentity };
 export function applyReviewedAgentVisitAndCreatePatient(confirmation: ConfirmedAgentPatient, choices?: AgentPhysicianChoices): Promise<number> {
@@ -374,14 +408,17 @@ export function stageNewAgentVisitItem(visitId: string, revision: number, itemId
     return true;
 }
 
+export function keepNewPatientIdentity(visitRevision: string, identity: AgentPatientIdentity) {
+    publish({ ...snapshot, identities: { ...snapshot.identities, [visitRevision]: identity } });
+}
+
 export function discardIncomingAgentVisit(cassette: AgentCassetteIndexEntry): Promise<void> {
     const { id: visitId, revision: cassetteRevision } = cassette;
     const message = 'La visita non è stata scartata. Aggiorna e riprova.';
     return writeAgentIncoming(async signal => {
         publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitId]) });
         try {
-            const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ visitId, cassetteRevision, decision: 'discard_visit' }), signal });
+            const response = await postIncoming('/items', { visitId, cassetteRevision, decision: 'discard_visit' }, signal);
             if (!response.ok) throw new Error(message);
             const receipt: AgentVisitDiscardReceipt = await response.json();
             signal.throwIfAborted();
@@ -408,9 +445,8 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             const reopened = decision === 'discard' ? review : await reopenForApplication(review, signal);
             const input = await prepareAgentItemDecision(reopened, itemId, decision, signal, correction);
             if (!input) throw new Error(notDecided);
-            const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json',
-                [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(reopened.patient?.id ?? '')) }, body: JSON.stringify(input), signal }).catch(() => Response.error());
-            if (!response.ok) throw new Error(notDecided);
+            const response = await postIncoming('/items', input, signal, reopened.patient?.id ?? '');
+            if (!response.ok) throw refused(response, notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();
             if (receipt.status !== 'decided' || receipt.visitId !== visitId || receipt.itemId !== itemId || receipt.decision !== decision

@@ -7,7 +7,6 @@ import {
   catalogMatchStatusSignal,
   catalogFreshnessSignal,
   resolveSemanticSignal,
-  sharedKillSwitchSignal,
 } from './ui-semantic-signal.ts';
 
 test('preserva i segnali clinici della freshness', () => {
@@ -16,11 +15,6 @@ test('preserva i segnali clinici della freshness', () => {
   assert.equal(catalogFreshnessSignal('broken'), 'critical');
   assert.equal(catalogFreshnessSignal('off'), 'neutral');
   assert.equal(catalogFreshnessSignal('n-a'), 'neutral');
-});
-
-test('rende critico un kill-switch che blocca la funzione', () => {
-  assert.equal(sharedKillSwitchSignal(false), 'critical');
-  assert.equal(sharedKillSwitchSignal(true), 'success');
 });
 
 test('mantiene da codificare in warning anche senza corrispondenza di catalogo', () => {

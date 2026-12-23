@@ -153,5 +153,270 @@
     "file": "lib/domain/documents/patient-document-decision.test.ts",
     "sentinel": "prescription_is_not_active_therapy",
     "reason": "buildPatientDocumentDecision e la revisione d'importazione della nuova scheda sono stati rimossi come codice senza chiamanti in produzione (WUL-1072, D1); l'asserzione resta verificata da lib/domain/documents/document-decision.test.ts."
+  },
+  {
+    "file": "lib/historical-diagnosis-archive-audit.test.ts",
+    "sentinel": "J44.1",
+    "reason": "Il modulo è stato eliminato perché lo usavano solo i suoi test (WUL-852); il rapporto in cui la sentinella vietava il codice non esiste più."
+  },
+  {
+    "file": "lib/pdf-service.test.ts",
+    "sentinel": "/\\/api\\/ocr\\/extract|\\bcallOcr\\b|\\brenderPdfToImages\\b|\\bfileToBase64\\b|DeepSeek|Apple Vision/u",
+    "reason": "Il modulo è stato eliminato perché lo usavano solo i suoi test (WUL-852); l’asserzione leggeva il sorgente rimosso."
+  },
+  {
+    "file": "lib/pdf-service.test.ts",
+    "sentinel": "/CELLCEPT/i",
+    "reason": "Il modulo è stato eliminato perché lo usavano solo i suoi test (WUL-852); le note estratte in cui la sentinella vietava il farmaco non esistono più."
+  },
+  {
+    "file": "components/document-flow-composition.test.ts",
+    "sentinel": "/setLocalExtraction|setViewingId|setSelectedId/u",
+    "reason": "WUL-766: rimosso lo stato selectedId della sintesi documentale in DocumentUpload; la guardia su setLocalExtraction e setViewingId resta attiva nello stesso test."
+  },
+  {
+    "file": "components/document-synthesis-fabric-review-card.test.ts",
+    "sentinel": "/prompt|apply\\(|synthesizeDocument|document-synthesis-service|refreshPatientSummary/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/document-synthesis-fabric-review-card.test.ts",
+    "sentinel": "/document-synthesis-service|synthesizeDocument|refreshPatientSummaryIfEnabled|extractPatientDataSmart|extractDocumentTextForSummary|aiModels\\.ocr|OCR in corso/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/document-synthesis-fabric-review-card.test.ts",
+    "sentinel": "/request\\.json|dbServer|provider\\s*:|prompt|patientId|apply\\s*\\(/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/document-synthesis-fabric-review-card.test.ts",
+    "sentinel": "/Paziente: \\{patientId\\}|Ambulatorio: \\{proposal.ambulatoryId\\}/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/document-synthesis-fabric-review-card.test.ts",
+    "sentinel": "/px-2.5 py-1.5/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/function-models/ordinary-quota.test.ts",
+    "sentinel": "/PRIVATE_|saldo|dollari/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/function-models/ordinary-ui.test.ts",
+    "sentinel": "/Verifica contenuto preparato|PRIVATE_PROVIDER_SENTINEL/u",
+    "reason": "WUL-766: FunctionModelPicker è stato rimosso insieme ai pannelli AI della scheda Web; restano i test su FunctionPreferencesPanel."
+  },
+  {
+    "file": "components/function-models/ordinary-ui.test.ts",
+    "sentinel": "/Questa proposta non modifica la cartella/u",
+    "reason": "WUL-766: FunctionModelPicker è stato rimosso insieme ai pannelli AI della scheda Web; restano i test su FunctionPreferencesPanel."
+  },
+  {
+    "file": "components/function-models/ordinary-ui.test.ts",
+    "sentinel": "/private|public_ca_mismatch|Autorità di certificazione/",
+    "reason": "WUL-766: FunctionModelPicker è stato rimosso insieme ai pannelli AI della scheda Web; restano i test su FunctionPreferencesPanel."
+  },
+  {
+    "file": "components/function-models/picker-disclosure.test.ts",
+    "sentinel": "/Ollama|Predefinito/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/function-models/picker-disclosure.test.ts",
+    "sentinel": "/Modello locale sintetico|Usa il modello predefinito/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/function-models/picker-disclosure.test.ts",
+    "sentinel": "/predefinito|Scelta per una sola proposta|non prova la disponibilità/iu",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/function-models/picker-disclosure.test.ts",
+    "sentinel": "/Scelta per una sola proposta|Solo questa proposta/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/patient-insight-execution-copy.test.ts",
+    "sentinel": "/chatgpt_subscription|local_process|redacted_explicit_consent|context_minimization/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/patient-insight-execution-copy.test.ts",
+    "sentinel": "/0 scritture|Generazione manuale|La cartella non cambia/",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/patient-insight-execution-copy.test.ts",
+    "sentinel": "/processo locale|nessuna uscita dati/i",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/patient-smart-import-fabric-preview-card.test.ts",
+    "sentinel": "/patient-smart-import-service|\\bapply\\b|\\bdb\\b|AIService|providerOverride|providerId|endpoint|\\/api\\//u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "components/ui-copy.test.ts",
+    "sentinel": "/cartella.*(?:invariata|non cambia)/",
+    "reason": "WUL-766: ai-patient-insight.tsx e function-model-picker.tsx sono stati rimossi con l’AI dalla scheda Web."
+  },
+  {
+    "file": "components/ui-copy.test.ts",
+    "sentinel": "/La cartella non cambia|Generazione manuale|0 scritture/",
+    "reason": "WUL-766: ai-patient-insight.tsx e function-model-picker.tsx sono stati rimossi con l’AI dalla scheda Web."
+  },
+  {
+    "file": "lib/ai-providers/fabric/document-synthesis-browser-orchestrator.test.ts",
+    "sentinel": "provider",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/ai-providers/fabric/document-synthesis-browser-orchestrator.test.ts",
+    "sentinel": "prompt",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/ai-providers/fabric/document-synthesis-browser-orchestrator.test.ts",
+    "sentinel": "patientId",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/ai-providers/fabric/document-synthesis-browser-orchestrator.test.ts",
+    "sentinel": "sourceText",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/ai-providers/fabric/patient-insight-production-root.test.ts",
+    "sentinel": "/ai-summary-service|regeneratePatientSummary|db\\.patients\\.update|autoRefresh|scheduleRefresh/u",
+    "reason": "WUL-766: ai-patient-insight.tsx è stato rimosso; il test verifica ora direttamente che la scheda Web escluda il pannello e i percorsi legacy."
+  },
+  {
+    "file": "lib/domain/documents/patient-review-queue-summary.test.ts",
+    "sentinel": "/applic|selezionat|già applicato/iu",
+    "reason": "WUL-766: la riga Smart Import è stata rimossa dalla coda di revisione della scheda Web; restano le righe documentali non-AI."
+  },
+  {
+    "file": "lib/domain/documents/patient-smart-import-projection-capture-input.test.ts",
+    "sentinel": "ambulatoryId",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/domain/documents/patient-smart-import-projection-capture-input.test.ts",
+    "sentinel": "/db\\.|fetch\\(|localStorage|sessionStorage|ambulatoryId|\\/api\\/context|selection|apply/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/fabric-generative-production-boundary.test.ts",
+    "sentinel": "/\\bdb\\.|\\bapply\\w*\\s*\\(/u",
+    "reason": "WUL-766: patient-smart-import-fabric-preview-card.tsx è stato rimosso con l’AI dalla scheda Web."
+  },
+  {
+    "file": "lib/function-models/preview-client-reprepare.test.ts",
+    "sentinel": "/scelta del modello.*attuale/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/function-models/preview-client-reprepare.test.ts",
+    "sentinel": "/PRIVATE_ERROR_SENTINEL/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/function-models/preview-client-reprepare.test.ts",
+    "sentinel": "/PRIVATE_|invalid-json|scelta del modello.*attuale/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-browser-orchestrator.test.ts",
+    "sentinel": "selectionContext",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-browser-orchestrator.test.ts",
+    "sentinel": "expiresAt",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-browser-orchestrator.test.ts",
+    "sentinel": "/server-only|node:|localStorage|sessionStorage|console\\.|\\.select\\(|\\/selection|\\.apply\\(|provider|lifecycle|retry\\s*\\(/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-projection-attachment-browser-normalizer.test.ts",
+    "sentinel": "origin.synthetic.a",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-projection-attachment-browser-normalizer.test.ts",
+    "sentinel": "origin.",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-projection-attachment-browser-normalizer.test.ts",
+    "sentinel": "selectionContext",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-projection-attachment-browser-normalizer.test.ts",
+    "sentinel": "/console\\.|localStorage|sessionStorage|ingest|preview|apply/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/smart-import-projection-attachment-browser-normalizer.test.ts",
+    "sentinel": "/sourceRevision\\s*(?:===|!==|<=|>=|<|>)/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/smart-import-gpui-contract.test.ts",
+    "sentinel": "/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])/u",
+    "reason": "WUL-766: rimossi il costruttore e il normalizzatore browser Web di Smart Import; restano le prove sul contratto server reale con le fixture."
+  },
+  {
+    "file": "lib/smart-import-gpui-contract.test.ts",
+    "sentinel": "/<\\/?[a-z]+>|&(?:amp|lt|gt|quot|nbsp);|\\*\\*|\\[barrato:/u",
+    "reason": "WUL-766: rimossi il costruttore e il normalizzatore browser Web di Smart Import; restano le prove sul contratto server reale con le fixture."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/patient-smart-import-service|applyPatientSmartImportSelection|generatePatientSmartImportAnalysis/u",
+    "reason": "WUL-766: patient-smart-import-fabric-preview-card.tsx e la riga Smart Import della coda sono stati rimossi dalla scheda Web; il test verifica l’assenza dei riferimenti."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/analisi e applicazione|l'analisi parte/u",
+    "reason": "WUL-766: patient-smart-import-fabric-preview-card.tsx e la riga Smart Import della coda sono stati rimossi dalla scheda Web; il test verifica l’assenza dei riferimenti."
+  },
+  {
+    "file": "lib/domain/documents/patient-smart-import-projection-capture-input.test.ts",
+    "sentinel": "/AIService|patient-smart-import-service|import \\{[^\\n]+\\} from ['\"]\\.\\.\\/\\.\\.\\/db['\"]/u",
+    "reason": "WUL-766: i pannelli AI della scheda Web (Quadro paziente, Smart Import, Sintesi dei documenti), i controller browser, FunctionModelPicker e le relative rotte HTTP sono stati rimossi."
+  },
+  {
+    "file": "lib/security/server-session-smart-import-ingest-http.test.ts",
+    "sentinel": "synthetic raw",
+    "reason": "La prova controllava il messaggio HTTP di errore del gestore Smart Import Web. La rotta era già rimossa e il gestore è stato eliminato. Il servizio autenticato conserva le prove sui rifiuti in smart-import-gpui-contract.test.ts."
+  },
+  {
+    "file": "lib/security/server-session-smart-import-ingest-http.test.ts",
+    "sentinel": "/default:\\s*return null;/u",
+    "reason": "Il controllo sul ramo predefinito riguardava esclusivamente la traduzione degli errori nel gestore HTTP Smart Import rimosso insieme al test. Il percorso nativo usa un altro gestore."
+  },
+  {
+    "file": "lib/patient-insight-gpui-contract.test.ts",
+    "sentinel": "/\\u2014/u",
+    "reason": "patientInsightFailureMessage componeva i testi del pannello AI della scheda Web, rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il test verifica ancora codice e scarto della proposta."
+  },
+  {
+    "file": "lib/patient-insight-gpui-contract.test.ts",
+    "sentinel": "/Nessuna proposta|GPUI/u",
+    "reason": "patientInsightFailureMessage componeva i testi del pannello AI della scheda Web, rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il test verifica ancora codice e scarto della proposta."
+  },
+  {
+    "file": "lib/patient-insight-gpui-contract.test.ts",
+    "sentinel": "/decisione ancora aperta/u",
+    "reason": "patientInsightFailureMessage componeva i testi del pannello AI della scheda Web, rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il test verifica ancora codice e scarto della proposta."
   }
 ]

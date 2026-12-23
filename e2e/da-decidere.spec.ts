@@ -56,6 +56,13 @@ async function openDaDecidere(page: Page, url: string) {
     await expect(page).toHaveURL(/\/da-decidere$/u);
 }
 
+async function lockAndFillPassphrase(page: Page) {
+    const locked = page.waitForResponse(response => response.url().endsWith('/api/auth/lock'));
+    await page.getByRole('button', { name: 'Blocca', exact: true }).first().click();
+    expect((await locked).ok()).toBe(true);
+    await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+}
+
 test('the physician decides a kit visit one proposal at a time, and the visit is never reported as applied in full', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(150000);
     const shot = async (name: string) => {
@@ -236,10 +243,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
     if (access.status !== 'registered') throw new Error('Synthetic agent registration unavailable');
 
     const lockAndUnlock = async () => {
-        const locked = page.waitForResponse(response => response.url().endsWith('/api/auth/lock'));
-        await page.getByRole('button', { name: 'Blocca', exact: true }).first().click();
-        expect((await locked).ok()).toBe(true);
-        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await lockAndFillPassphrase(page);
         const renewed = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates/unlock'));
         await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
         expect((await renewed).status()).toBe(204);
@@ -292,13 +296,9 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
         await page.getByRole('button', { name: 'Riduci navigazione', exact: true }).click();
         await page.setViewportSize({ width: 440, height: 850 });
         const nav = page.getByRole('navigation', { name: 'Navigazione principale', exact: true });
-        const more = nav.locator('summary').filter({ hasText: 'Altro' });
-        await expect.soft(more.locator('small')).toBeVisible({ timeout: 5000 });
-        await expect.soft(more.locator('small')).toHaveText('3', { timeout: 10000 });
-        await more.click();
         const incoming = nav.getByRole('link', { name: /^Da decidere/u });
-        await expect.soft(incoming.locator('small')).toHaveText('3', { timeout: 3000 });
-        await expect.soft(incoming.locator('small')).toBeVisible({ timeout: 3000 });
+        await expect.soft(incoming.locator('small')).toBeVisible({ timeout: 5000 });
+        await expect.soft(incoming.locator('small')).toHaveText('3', { timeout: 10000 });
         await incoming.click();
         const region = (id: string) => page.getByRole('region', { name: 'Visita ' + id });
         const apply = (id: string) => region(id).getByRole('button', { name: /applica la visita/iu });
@@ -344,7 +344,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
         expect.soft(entries.get(preparedId)).toBe(1);
         const applied = database.prepare("SELECT mandate_ref AS mandate, proposer_ref AS proposer FROM audit_events WHERE event_type='agent.visit.applied' AND subject_ref=?");
         for (const id of [legacyId, preparedId]) expect.soft(applied.all(id)).toEqual([{ mandate: mandateA.mandateRef, proposer: access.agentRef }]);
-        await expect.soft(more.locator('small')).toHaveText('1');
+        await expect.soft(incoming.locator('small')).toHaveText('1');
         await page.screenshot({ path: info.outputPath('dopo-la-conferma.png'), fullPage: true });
     } finally { database.close(); }
 });
@@ -387,7 +387,7 @@ async function openVisitDecisionFixture(page: Page, runtime: Runtime, info: Info
     await openDaDecidere(page, runtime.url);
     const visit = (id: string) => page.getByRole('region', { name: 'Visita ' + id });
     for (const id of [ready, newChart, blocked, ...extra]) await expect(visit(id)).toBeVisible({ timeout: 30000 });
-    return { visit, ready, newChart, blocked, patient, extra };
+    return { visit, ready, newChart, blocked, patient, extra, deposit };
 }
 
 async function captureVisitDecision(page: Page, info: Info, name: string) {
@@ -400,6 +400,147 @@ async function captureVisitDecision(page: Page, info: Info, name: string) {
         } finally { await page.emulateMedia({ colorScheme: 'light' }); }
     }
 }
+
+test('WUL-852: il medico sceglie il nome letto nel dettato, riconosce gli omonimi e chiude la visita senza rideposito', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(240000);
+    const { visit, deposit } = await openVisitDecisionFixture(page, isolatedRuntime, info);
+    const code = 'RSSMRA85T10A562S', otherCode = 'BNCLGU78C15H501Y';
+    const addChart = (firstName: string, lastName: string, birthYear: number) => page.evaluate(async chart => {
+        const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...chart, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated', address: '', phone: '', diagnoses: [] }) });
+        if (!response.ok) throw new Error('SYNTHETIC_PATIENT_SETUP_FAILED');
+        const { id }: { id: string } = await response.json();
+        return id;
+    }, { firstName, lastName, birthYear });
+    const namesake = await addChart('Mario Luigi', 'Rossi', 1950);
+    const unlinked = await addChart('Luigi', 'Bianchi', 1978);
+    const named = await deposit({ fiscalCode: code }, [['transcription', { text: `È qui la figlia, la signora Maria Rossi. Visito il signor Mario Rossi, stabile. Codice fiscale ${code}.` }]]);
+    const unnamed = await deposit({ fiscalCode: otherCode }, [['transcription', { text: 'Controllo sintetico, stabile.' }]]);
+    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+    const section = visit(named);
+    await expect(section).toBeVisible({ timeout: 30000 });
+    const field = (label: string) => section.getByLabel(label, { exact: true });
+    const create = section.getByRole('button', { name: 'Crea scheda e applica la visita', exact: true });
+    const daughter = section.getByRole('button', { name: 'Rossi Maria', exact: true });
+    const patientName = section.getByRole('button', { name: 'Rossi Mario', exact: true });
+    const similar = section.getByRole('group', { name: 'Schede con un nome simile', exact: true });
+    const layouts = async (name: string) => {
+        for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
+            await page.setViewportSize({ width, height: 1700 });
+            await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+            await expect(page.locator('html')).toHaveClass(new RegExp('\\b' + colorScheme + '\\b'));
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+            await section.screenshot({ path: path.join(captures ?? info.outputPath(), `wul-852-${name}-${width}-${colorScheme}.png`) });
+        }
+        await page.emulateMedia({ colorScheme: 'light', reducedMotion: null });
+    };
+
+    await expect(field('Nome')).toHaveValue('');
+    await expect(field('Cognome')).toHaveValue('');
+    await expect(create).toBeDisabled();
+    await expect(section.getByText('Dal codice: uomo, nato il 10/12/85', { exact: true })).toBeVisible();
+    await expect(daughter).toHaveAccessibleDescription(/figlia, la signora Maria Rossi[\s\S]*familiare o un accompagnatore/u);
+    await expect(patientName).toHaveAttribute('aria-pressed', 'false');
+    const matchesCode = section.getByText('Il nome corrisponde al codice: verifica che sia il paziente.', { exact: true });
+    await expect(matchesCode).toHaveCount(0);
+    await expect(visit(unnamed).getByRole('status').filter({ hasText: 'Nessun nome trovato che corrisponda al codice.' })).toBeVisible();
+    await layouts('nomi-letti');
+
+    await field('Codice fiscale').fill(otherCode);
+    await expect(patientName).toHaveCount(0);
+    await expect(similar.getByRole('listitem').filter({ hasText: 'Bianchi Luigi' })).toContainText('Se è la stessa persona, la visita non si collega: è stata depositata con un altro codice fiscale.');
+    await field('Codice fiscale').fill(code);
+    await patientName.focus();
+    await page.keyboard.press('Enter');
+    await expect(patientName).toBeFocused();
+    await expect(patientName).toHaveAttribute('aria-pressed', 'true');
+    await expect(field('Nome')).toHaveValue('Mario');
+    await expect(field('Cognome')).toHaveValue('Rossi');
+    await expect(matchesCode).toBeVisible();
+    await expect(create).toBeDisabled();
+    await expect(section.getByText('Controlla le schede con un nome simile.', { exact: true })).toBeVisible();
+    const distinct = similar.getByRole('checkbox', { name: 'È un’altra persona', exact: true });
+    await expect(distinct).toHaveCount(1);
+    await expect(distinct).not.toBeChecked();
+    await expect(distinct).toHaveAccessibleDescription(/Rossi Mario Luigi.*anno stimato 1950 · senza codice fiscale/u);
+    await layouts('omonimo');
+    await distinct.focus();
+    await page.keyboard.press('Space');
+    await expect(create).toBeEnabled();
+    await field('Cognome').fill('Rossi ');
+    await expect(distinct).not.toBeChecked();
+    await distinct.check();
+    await field('Codice fiscale').fill(code.toLowerCase());
+    await distinct.check();
+    await similar.getByRole('link', { name: 'Apri scheda', exact: true }).click();
+    await expect(page).toHaveURL(/\/patients\/[^/]+\/modules/u);
+    await page.goBack();
+    await expect(field('Codice fiscale')).toHaveValue(code.toLowerCase());
+    await expect(field('Nome')).toHaveValue('Mario');
+    await expect(field('Cognome')).toHaveValue('Rossi ');
+    await expect(distinct).toBeChecked();
+    await page.evaluate(async id => {
+        const response = await fetch('/api/patients/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ version: 1, birthYear: 1952 }) });
+        if (!response.ok) throw new Error('SYNTHETIC_PATIENT_UPDATE_FAILED');
+    }, namesake);
+    await expect(similar.getByRole('listitem')).toContainText('anno stimato 1952');
+    await expect(distinct).not.toBeChecked();
+    await expect(create).toBeDisabled();
+    await distinct.check();
+
+    const loadedAt = await page.evaluate(() => performance.timeOrigin);
+    await lockAndFillPassphrase(page);
+    await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    await expect(section).toBeVisible({ timeout: 30000 });
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(loadedAt);
+    await expect(field('Codice fiscale')).toHaveValue(code);
+    await expect(field('Nome')).toHaveValue('');
+    await expect(field('Cognome')).toHaveValue('');
+    await patientName.click();
+    await expect(distinct).not.toBeChecked();
+    await distinct.check();
+
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        const written = () => ['patients', 'entries', 'audit_events'].map(table => database.prepare(`SELECT count(*) FROM ${table}`).pluck().get());
+        let before: unknown[] | undefined;
+        await page.route('**/api/agent-mandates/incoming', async route => {
+            if (route.request().method() === 'POST' && !before) {
+                await addChart('Mario', 'Rossi', 1985);
+                before = written();
+            }
+            await route.continue();
+        });
+        const refused = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates/incoming') && response.request().method() === 'POST');
+        await create.click();
+        expect((await refused).status()).toBe(409);
+        await expect(section.getByText('C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', { exact: true })).toBeVisible();
+        expect(written()).toEqual(before);
+        await expect(distinct).toHaveCount(2);
+        for (const year of [1952, 1985]) await expect(similar.getByRole('listitem').filter({ hasText: `anno stimato ${year}` })).toHaveCount(1);
+        await expect(create).toBeDisabled();
+        await layouts('omonimo-dopo-conferma');
+        await similar.getByRole('checkbox', { checked: false }).check();
+        await create.click();
+        await expect(section).toHaveCount(0);
+        expect(database.prepare('SELECT first_name AS firstName, last_name AS lastName, tax_code AS taxCode FROM patients WHERE id = ?').get(named))
+            .toEqual({ firstName: 'Mario', lastName: 'Rossi', taxCode: code });
+        expect(database.prepare('SELECT count(*) FROM entries WHERE patient_id = ?').pluck().get(named)).toBe(1);
+        await expect(visit(unnamed).getByRole('listitem').filter({ hasText: 'Bianchi Luigi' }))
+            .toContainText('Se è la stessa persona, scrivi il codice fiscale nella sua scheda: la visita si collega da sola.');
+        await page.goto(isolatedRuntime.url + '/patients/' + unlinked + '/edit');
+        await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+        await page.getByLabel('Identificativo', { exact: true }).selectOption('cf');
+        await page.getByLabel('Codice fiscale', { exact: true }).fill(otherCode);
+        await page.getByRole('button', { name: 'Aggiorna scheda', exact: true }).click();
+        await expect.poll(() => database.prepare('SELECT tax_code FROM patients WHERE id = ?').pluck().get(unlinked)).toBe(otherCode);
+        await openDaDecidere(page, isolatedRuntime.url);
+        await expect(visit(unnamed).getByRole('heading', { name: 'Bianchi Luigi', exact: true })).toBeVisible({ timeout: 30000 });
+        await expect(visit(unnamed).getByRole('heading', { name: 'Nuova scheda', exact: true })).toHaveCount(0);
+    } finally { database.close(); }
+});
 
 test('WUL-976: the batch reports progress, then the number and reasons for visits left in the queue', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(150000);
@@ -682,6 +823,46 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
         await expect.poll(applied).toBe(5);
         expect(rows()).toEqual([{ ...saved, dosage: '5 mg', version: 2 }]);
         await expect(visit.getByRole('radio', { name: 'Da verificare' })).toBeVisible();
+    } finally { database.close(); }
+});
+
+test('WUL-918 il medico conferma l’allergia attribuita a un familiare, mai la terapia', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID(), directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const allergy = { kind: 'allergy', quote: 'allergica alla penicillina', values: { substance: 'Penicillina' } };
+    const bisoprolol = { kind: 'therapy', quote: 'prende Bisoprololo 2,5 mg al mattino', values: { drugName: 'Bisoprololo', dosage: '2,5 mg al mattino', status: 'active' } };
+    const exemption = { kind: 'exemption', quote: 'esenzione 013 per diabete mellito', values: { code: '013' } };
+    const source = await syntheticSources(directory)(['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-23',
+        `La moglie è ${allergy.quote}.`, `La sorella ${bisoprolol.quote}.`, `Il paziente ha ${exemption.quote}.`], '2026-11-23', [allergy, bisoprolol, exemption], true);
+    const extraction = path.join(directory, 'visita.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources: [source] }));
+    await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        const drugs = () => database.prepare('SELECT drug_name FROM therapies WHERE patient_id=?').pluck().all(patient.id);
+        const applied = () => database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.item.applied' AND request_id=?").pluck().get(visitId);
+        const item = (name: string) => visit.locator('article').filter({ has: page.getByRole('group', { name: 'Decidi ' + name }) });
+        await expect(visit.getByRole('button', { name: 'È del paziente', exact: true })).toHaveCount(1, { timeout: 30000 });
+        await expect(item('Penicillina').getByText(/La moglie è allergica alla penicillina.*Controlla a chi si riferisce/u)).toBeVisible();
+        await expect(item('Penicillina').getByRole('button', { name: 'Tieni', exact: true })).toHaveCount(0);
+        await expect(item('Bisoprololo').getByRole('button', { name: 'Tieni', exact: true })).toBeDisabled();
+        await expect(item('Esenzione 013').getByRole('button', { name: 'Tieni', exact: true })).toBeEnabled();
+        await visit.screenshot({ path: info.outputPath('familiare-da-confermare.png'), animations: 'disabled' });
+        await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
+        await expect(item('Esenzione 013')).toHaveCount(0);
+        const clear = Number(applied());
+        await item('Penicillina').getByRole('button', { name: 'È del paziente', exact: true }).click();
+        await expect.poll(applied).toBe(clear + 1);
+        await expect(visit.getByText('Confermata in scheda', { exact: true })).toBeVisible();
+        await visit.screenshot({ path: info.outputPath('familiare-confermato.png'), animations: 'disabled' });
+        await item('Bisoprololo').getByRole('button', { name: 'Scarta', exact: true }).click();
+        await expect(visit).toHaveCount(0);
+        expect(drugs()).toEqual([]);
+        expect(applied()).toBe(clear + 1);
     } finally { database.close(); }
 });
 

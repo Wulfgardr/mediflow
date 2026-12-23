@@ -154,10 +154,8 @@
 .attentionMarker { width: 8px; height: 8px; margin-top: 5px; border-radius: 999px; background: var(--lume-signal-warning); }
 .attentionTitle { margin: 0; color: var(--lume-ink); font-size: 0.8125rem; font-weight: 600; }
 .attentionNote { display: block; margin: 2px 0 0; color: var(--lume-ink-muted); font-size: 0.75rem; line-height: 1.45; }
-.attentionStatus { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--lume-ink-muted); font-size: 0.75rem; white-space: nowrap; }
+.attentionStatus { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; color: var(--lume-ink-muted); font-size: 0.75rem; white-space: nowrap; }
 .attentionMore { display: inline-block; margin-top: 8px; color: var(--lume-ink-muted); font-size: 0.75rem; font-weight: 600; text-decoration: none; }
-.attentionAction { min-height: var(--lume-control-height); display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--lume-ink-muted); border-radius: 10px; background: var(--lume-surface-focal); color: var(--lume-ink); font: inherit; font-size: 0.75rem; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color var(--lume-dur-riga) var(--lume-ease), transform var(--lume-dur-riga) var(--lume-ease); }
-.attentionAction:active { transform: scale(0.97); }
 .clinicalSection,
 .synoptic { padding: 18px 20px; border-top: 1px solid var(--k8-line-strong); }
 .clinicalSection > button { padding: 0 !important; }
@@ -418,30 +416,24 @@
 @media (min-width: 1024px) {
   :global(html[data-runtime-twin-design='proposal']) .canvas:has([data-runtime-settings]) {
     overflow: hidden;
-    border-radius: 20px;
   }
   :global(html[data-runtime-twin-design='proposal']) .workspaceBody:has([data-runtime-settings]) {
     flex: 1 1 0;
     min-height: 0;
     overflow: hidden;
+    padding: 16px 0 0 var(--ink-plane-inset);
   }
   :global(html[data-runtime-twin-design='proposal']) .workspaceBody [data-runtime-settings] {
     height: 100%;
-    grid-template-columns: 272px minmax(0, 1fr);
-    row-gap: 30px;
+    row-gap: 0;
   }
   :global(html[data-runtime-twin-design='proposal']) .workspaceBody [data-runtime-settings] > aside {
-    position: static;
-    height: 100%;
     overflow: auto;
-    scrollbar-gutter: stable;
-    padding: 4px 8px 24px 4px;
   }
   :global(html[data-runtime-twin-design='proposal']) .workspaceBody [data-testid='settings-subroute-content'] {
     height: 100%;
     overflow: auto;
-    scrollbar-gutter: stable;
-    padding: 4px 12px 40px 2px;
+    padding: 0 var(--ink-plane-inset) 24px 0;
   }
 }
 .anchorStack { scroll-margin-top: 132px; }
@@ -703,8 +695,7 @@
 /* WUL-UIUX: focus visibile sui restanti controlli della shell e
    target tattili 44pt su pointer coarse. */
 .backButton:focus-visible,
-.sectionLink:focus-visible,
-.attentionAction:focus-visible {
+.sectionLink:focus-visible {
   outline: 2px solid var(--k8-focus);
   outline-offset: 2px;
 }
@@ -713,8 +704,7 @@
   .headerActionButton,
   .backButton,
   .sectionLink,
-  .sectionGroupButton,
-  .attentionAction {
+  .sectionGroupButton {
     min-height: 44px;
   }
 }
@@ -843,7 +833,7 @@
   scroll-behavior: smooth;
 }
 :global(html[data-runtime-twin-design='proposal']) .clinicalSurface { overflow: visible; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-:global(html[data-runtime-twin-design='proposal']) .clinicalStack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+:global(html[data-runtime-twin-design='proposal']) .clinicalStack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 :global(html[data-runtime-twin-design='proposal']) .clinicalStack > :global([data-folder-pane][data-folder-active='false']) { display: none; }
 :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas:not([data-folder-section='quadro']) .synoptic,
 :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas:not([data-folder-section='quadro']):not([data-folder-section='attenzione']) .attentionBand { display: none; }
@@ -879,9 +869,6 @@
   border-radius: 0;
   background: var(--lume-surface-focal);
 }
-:global(html[data-runtime-twin-design='proposal']) .workspaceBody [data-runtime-settings] { grid-template-columns: 252px minmax(0, 1fr); row-gap: 0; }
-:global(html[data-runtime-twin-design='proposal']) .workspaceBody [data-runtime-settings] > aside { padding: 22px 14px; background: var(--lume-surface-field); border-right: 1px solid var(--k8-line-strong); }
-:global(html[data-runtime-twin-design='proposal']) .workspaceBody [data-testid='settings-subroute-content'] { padding: 36px clamp(24px, 4vw, 64px) 64px; }
 @media (min-width: 1280px) {
   :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas[data-folder-section='quadro'] .clinicalStack { grid-template-columns: minmax(0, 1.7fr) minmax(270px, 1fr); column-gap: 36px; align-items: start; }
   :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas[data-folder-section='quadro'] .synoptic { grid-column: 1; grid-row: 1; }
@@ -908,7 +895,7 @@
   :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas .sectionRail[data-folder-nav-open='true'] { display: block; }
   :global(html[data-runtime-twin-design='proposal']) .sectionGroupItems .sectionLink { min-height: 44px; }
   :global(html[data-runtime-twin-design='proposal']) .clinicalBody { flex: none; overflow: visible; padding: 26px 20px 48px; border: 0; }
-  :global(html[data-runtime-twin-design='proposal']) .clinicalStack { gap: 28px; }
+  :global(html[data-runtime-twin-design='proposal']) .clinicalStack { gap: 16px; }
   :global(html[data-runtime-twin-design='proposal']) .synopticTherapy { grid-template-columns: minmax(0, 1fr); gap: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -933,11 +920,11 @@
 :global(html[data-ui-reduce-motion='true'][data-runtime-twin-design='proposal']) .clinicalStack > :global([data-folder-active='true']) { animation: none; }
 :global(html[data-ui-reduce-motion='true'][data-runtime-twin-design='proposal']) .clinicalBody { scroll-behavior: auto; }
 /* the surrounding workbench supplies the sole application frame. */
-:global(html[data-runtime-twin-design='proposal']) .shell { position: absolute; inset: 0; padding: 0; }
+:global(html[data-runtime-twin-design='proposal']) .shell { position: absolute; inset: 0; z-index: auto; padding: 0; }
 :global(html[data-runtime-twin-design='proposal']) .canvas { border: 0; border-radius: 0; padding: 0; gap: 0; background: var(--lume-surface-focal); }
 :global(html[data-runtime-twin-design='proposal']) .chrome { position: relative; top: 0; border-radius: 0; padding: 24px var(--ink-plane-inset) 20px; border: 0; border-bottom: 1px solid var(--k8-line); background: transparent; }
 :global(html[data-runtime-twin-design='proposal']) .chromeTopRow { min-height: var(--lume-control-height); }
-:global(html[data-runtime-twin-design='proposal']) .workspaceBody { padding: 26px var(--ink-plane-inset) 50px; }
+:global(html[data-runtime-twin-design='proposal']) .workspaceBody { padding: 16px var(--ink-plane-inset) 24px; }
 /* secondary navigation is a compact link, never a full-width pill. */
 :global(html[data-runtime-twin-design='proposal']) .backButton { flex: 0 0 auto; width: fit-content; min-height: var(--lume-control-height); border: 0; border-radius: 5px; background: transparent; padding: 6px 0; justify-content: flex-start; }
 @media (max-width: 700px) { :global(html[data-runtime-twin-design='proposal']) .chrome { padding: 20px var(--ink-plane-inset); } :global(html[data-runtime-twin-design='proposal']) .workspaceBody { padding: 22px var(--ink-plane-inset); } }

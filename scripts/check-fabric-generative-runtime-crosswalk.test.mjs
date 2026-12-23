@@ -37,6 +37,9 @@ test('accepts the integrated local 0.9.1 runtime crosswalk', () => {
 });
 
 for (const [id, route, verifier] of [
+  ['patient_insight', 'patient-insight', 'acquireAuthenticatedPatientInsightPreview'],
+  ['smart_import', 'smart-import', 'acquireAuthenticatedSmartImportPreview'],
+  ['document_synthesis', 'document-synthesis', 'composeAnyDocCurrentSelectionClientProjectionExtraction'],
   ['dossier_step_entries', 'dossier-step-entries', 'verifyDossierStepEntries'],
   ['patient_summary_synthesis', 'patient-summary-synthesis', 'verifyPatientSummarySynthesis'],
 ]) {
@@ -48,13 +51,13 @@ for (const [id, route, verifier] of [
     assert.throws(() => validateFabricGenerativeRuntimeCrosswalk(routed), new RegExp(`${id}.*route o interfaccia`, 'u'));
     assert.throws(
       () => validateFabricGenerativeRuntimeCrosswalk(manifest, {
-        exists: (relativePath) => relativePath === `app/api/ai/${route}/route.ts` || existsSync(relativePath),
+        exists: (relativePath) => relativePath === `app/api/ai/${route}/preview/route.ts` || existsSync(relativePath),
         read: (relativePath) => readFileSync(relativePath),
       }),
       new RegExp(`${id}.*route runtime non prevista`, 'u'),
     );
     const row = manifest.capabilities[index];
-    const wire = readFileSync(row.wireEvidence.path, 'utf8').replaceAll('mediflow.ai.fabric-provenance.v1', 'metadata.hidden');
+    const wire = readFileSync(row.wireEvidence.path, 'utf8').replaceAll(row.wireEvidence.requiredLiterals[1], 'metadata.hidden');
     assert.throws(
       () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [row.wireEvidence.path]: wire })),
       new RegExp(`${id}.*wire receipt`, 'u'),
@@ -92,45 +95,6 @@ test('rejects descriptor entryPoint drift in the live catalog', () => {
   );
 });
 
-test('rejects a missing route or caller request literal', () => {
-  const manifest = loadFabricGenerativeRuntimeCrosswalk();
-  const smart = manifest.capabilities.find(({ id }) => id === 'smart_import');
-  const missingRoute = `app${smart.requestPath.routes[0]}/route.ts`;
-  assert.throws(
-    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [missingRoute]: null })),
-    /smart_import.*route mancante/u,
-  );
-
-  const caller = readFileSync(smart.requestPath.caller, 'utf8').replace(smart.requestPath.routes[0], '/api/ai/drift');
-  assert.throws(
-    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [smart.requestPath.caller]: caller })),
-    /smart_import.*request path/u,
-  );
-});
-
-test('pins document synthesis to the authenticated client projection composition', () => {
-  const manifest = loadFabricGenerativeRuntimeCrosswalk();
-  const document = manifest.capabilities.find(({ id }) => id === 'document_synthesis');
-  const production = readFileSync(document.productionRoot, 'utf8').replaceAll(
-    'composeAnyDocCurrentSelectionClientProjectionExtraction',
-    'composeAnyDocCurrentSelectionExtraction',
-  );
-  assert.throws(
-    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [document.productionRoot]: production })),
-    /document_synthesis.*production root.*composeAnyDocCurrentSelectionClientProjectionExtraction/u,
-  );
-});
-
-test('rejects hidden receipt or provenance metadata in the live UI', () => {
-  const manifest = loadFabricGenerativeRuntimeCrosswalk();
-  const patient = manifest.capabilities.find(({ id }) => id === 'patient_insight');
-  const ui = readFileSync(patient.uiEvidence.path, 'utf8').replaceAll(patient.uiEvidence.requiredLiterals[0], 'metadata.hidden');
-  assert.throws(
-    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [patient.uiEvidence.path]: ui })),
-    /patient_insight.*UI.*receipt/u,
-  );
-});
-
 test('pins the historical semantic receipt without relabeling it', () => {
   const manifest = loadFabricGenerativeRuntimeCrosswalk();
   const historical = manifest.historicalArtifacts[0];
@@ -165,7 +129,10 @@ test('requires opaque catalog choice and preserves CLI admission and proposal-on
     const changed = clone(manifest); changed.functionModelChoice[key] = value;
     assert.throws(() => validateFabricGenerativeRuntimeCrosswalk(changed), /broadens authority/u);
   }
-  const patient = manifest.capabilities[0];
-  const route = readFileSync(patient.descriptorEntryPoint, 'utf8').replace("withFunctionModelDispatch('patient_insight',", "unscopedDispatch(");
-  assert.throws(() => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [patient.descriptorEntryPoint]: route })), /sealed model dispatch/u);
+  const nativeFabricPath = 'lib/chatgpt-product/native-fabric-execution.ts';
+  const unsealed = readFileSync(nativeFabricPath, 'utf8').replaceAll('createFunctionModelDispatch(', 'bypassDispatch(');
+  assert.throws(
+    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [nativeFabricPath]: unsealed })),
+    /native fabric: sealed model dispatch/u,
+  );
 });

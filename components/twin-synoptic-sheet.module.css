@@ -25,7 +25,6 @@
     --record-island-radius: 14px;
     --record-tray-inset: 10px;
     --record-gap: 12px;
-    --record-proposal-ink: color-mix(in oklab, var(--lume-record-proposal-rule) 72%, var(--lume-ink));
 }
 .overview { display: grid; align-items: start; gap: var(--record-gap); min-width: 0; min-inline-size: 0; }
 .stable, .middle, .side, .context, .contextRows, .activity {
@@ -89,15 +88,11 @@
     scroll-margin-block-start: 20px;
 }
 .overview .activity > .comparison { background: var(--lume-record-change); border-color: var(--lume-record-change-rule); }
-.overview .support:has([data-has-proposals='true']) {
-    border-style: dashed;
-    border-color: var(--lume-record-proposal-rule);
-    background: transparent;
-}
+.overview .support:empty, .overview .support:has(> :only-child:empty) { display: none; }
 .overview .islandHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 6px; }
 .islandHeader > h2 { flex: 1 1 auto; justify-content: start; }
 .comparison .islandHeader > h2 { flex: 0 1 auto; }
-.islandIcon, .proposalIcon {
+.islandIcon {
     display: inline-grid;
     width: 28px;
     height: 28px;
@@ -107,11 +102,6 @@
     background: var(--lume-record-island);
     flex: none;
     color: var(--lume-ink-muted);
-}
-.proposalIcon {
-    border-color: transparent;
-    background: color-mix(in oklab, var(--lume-record-proposal-rule) 14%, transparent);
-    color: var(--record-proposal-ink);
 }
 .visitDate { color: var(--lume-ink-muted); font: var(--type-meta); white-space: nowrap; }
 .islandAction { display: inline-flex; align-items: center; min-height: 28px; margin-inline-start: auto; color: var(--lume-accent); font: var(--type-body); }
@@ -151,7 +141,7 @@
 .overview .therapies td:nth-child(2) { color: var(--lume-ink); font: var(--type-body); }
 .overview .therapies td:first-child small { display: inline; margin-inline-start: 8px; letter-spacing: .02em; }
 .rowStatus { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
-.overview .measures td:nth-child(1) { grid-column: 1; grid-row: 1; }
+.overview .measures td:nth-child(1) { grid-column: 1; grid-row: 1; overflow-wrap: break-word; }
 .overview .measures td:nth-child(3) { grid-column: 1; grid-row: 2; color: var(--lume-ink-muted); font: var(--type-meta); white-space: nowrap; }
 .overview .measures tr { grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) auto; }
 .overview .measures td:nth-child(2) { grid-column: 3; grid-row: 1 / span 2; align-self: start; font: var(--type-record-row); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -190,7 +180,6 @@
 .diaryTools button { padding: 3px 0; text-align: start; font: var(--type-meta); color: var(--lume-accent); font-weight: 600; scroll-margin-block-start: var(--record-column-reserve, 212px); }
 .diaryTools button:hover { text-decoration: underline; }
 @media (pointer: coarse) { .changeItems .changeDetails summary, .diaryTools button, .moreFacts > button, .sameDay .sourceLink { min-height: 44px; } }
-.support > :global([data-testid='patient-proposals-summary']) { flex-wrap: wrap; gap: 6px; }
 .comparison, .noComparison {
     border: 1px solid var(--lume-rule-strong);
     border-radius: var(--lume-radius-control);
@@ -267,50 +256,13 @@
 .sourceButton { display: flex; gap: 8px; align-items: center; text-align: start; width: 100%; min-height: 40px; padding: 4px 2px; border-bottom: 1px solid var(--lume-rule); overflow-wrap: anywhere; }
 .sourceButton svg { flex: none; }
 .sourceButton:hover { color: var(--lume-accent); }
-.proposalSummary.proposalSummary { display: grid; justify-content: stretch; gap: 10px; padding: 0; border: 0; }
-.proposalSummary .islandHeader { margin-bottom: 0; }
-.proposalLabel {
-    justify-self: start;
-    margin: 0;
-    padding: 1px 8px;
-    border: 1px dashed var(--lume-record-proposal-rule);
-    border-radius: 8px;
-    color: var(--record-proposal-ink);
-    font: var(--type-section);
-}
-.proposalText { margin: 0; color: var(--lume-ink); font: var(--type-record-text); }
-.proposalGaps h3 { margin: 0 0 2px; color: var(--lume-ink-muted); font: var(--type-section); }
-.proposalGaps ul { display: grid; gap: 2px; margin: 0; padding-inline-start: 16px; color: var(--lume-ink); font: var(--type-body); }
-.proposalList { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.proposalList li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 10px; color: var(--lume-ink); font: var(--type-record-text); }
-.proposalList li::before {
-    content: '';
-    width: 12px;
-    height: 12px;
-    margin-top: 5px;
-    border: 1.5px dashed var(--lume-record-proposal-rule);
-    border-radius: 50%;
-}
-.proposalSources { display: flex; flex-wrap: wrap; gap: 6px; }
-.proposalSources a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 1px 8px;
-    border: 1px solid var(--lume-record-proposal-rule);
-    border-radius: 8px;
-    color: var(--record-proposal-ink);
-    font: var(--type-section);
-}
-.proposalSources a:hover { text-decoration: underline; }
-.proposalReceipt { margin: 0; color: var(--lume-ink-muted); font: var(--type-meta); }
 :global([data-folder-section='quadro']) .overview .middle :global(#diario > [data-section-header] > h3) { flex-basis: auto; }
 :global([data-folder-section='quadro']) .overview .middle :global(#diario > [data-section-header] > h3 span:first-child) { font: var(--type-record-island); }
 .overview .middle :global(#diario [role='feed']) { min-width: 0; }
 :global([data-folder-section='quadro']) .sheet:not([data-writing]) .middle > :global(#diario > div[id]) { padding: 4px 0 0; }
 :global([data-folder-section='quadro']) .sheet:not([data-writing]) .middle > :global(#diario > [data-section-header]) { align-items: center; gap: 8px 12px; margin: 0; padding: 0; border: 0; }
 :global([data-folder-section='quadro']) .overview .middle :global(#diario [role='feed'] .prose) { font: var(--type-record-text); }
-.overview .support > :global([data-testid='patient-proposals-summary']) { padding: 0; border: 0; }
+:global(html:root[data-lume]) .support :global(.mf-button-text) { padding-inline: 0; }
 .contextRows:has([data-source-open='true']) { display: contents; }
 .contextRows > [data-source-open='true'] { order: -1; }
 
@@ -330,7 +282,6 @@
     .overview :is(.stable > section, .urgent > section, .notes, .contextRows > section, .activity > section, .noComparison, .support),
     :global([data-folder-section='quadro']) .overview .middle > :global(#diario) { background: var(--lume-record-island); }
     .overview .activity > .comparison { background: var(--lume-record-change); }
-    .overview .support:has([data-has-proposals='true']) { background: transparent; }
     .overview .context > .contextRows, .overview .middle > .activity { gap: var(--record-tray-inset); }
     :global([data-record-tray='diario']) .overview .middle { padding: 0; background: none; box-shadow: none; }
     :global([data-folder-section='quadro']) :is(.overview > .middle, .overview > .side) {

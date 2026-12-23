@@ -317,7 +317,7 @@ test('Indice Impostazioni: tastiera e bersagli in compatto e zoom reale', async 
             await page.keyboard.press('Tab'); await expect(action).toBeFocused();
             await page.keyboard.press('Tab'); await expect(diagnostic).toBeFocused();
             await diagnostic.evaluate(element => element.scrollIntoView({ block: 'center' }));
-            expect(await diagnostic.evaluate(element => { const box = element.getBoundingClientRect(), hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return { height: box.height, width: box.width, reachable: hit === element || element.contains(hit) }; })).toMatchObject({ reachable: true });
+            await expect.poll(() => diagnostic.evaluate(element => { const box = element.getBoundingClientRect(), hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return hit === element || element.contains(hit); })).toBe(true);
             const minimum = await page.evaluate(() => innerWidth <= 700 || matchMedia('(pointer: coarse)').matches ? 44 : 40);
             const box = await diagnostic.boundingBox(); expect(box!.height).toBeGreaterThanOrEqual(minimum); expect(box!.width).toBeGreaterThanOrEqual(44);
             await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }]);

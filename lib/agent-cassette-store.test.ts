@@ -3,7 +3,10 @@ import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { rotateSqliteArchiveGeneration } from './archive-generation';
-import { createAgentCassetteStore } from './agent-cassette-store';
+import { agentCassetteReviewStatus, createAgentCassetteStore, readAgentCassette } from './agent-cassette-store';
+import { createAgentRegistrationStore } from './agent-registration-store';
+import type { AgentPrincipal } from './agent-pairing-store';
+import type { AgentCassetteItem } from './agent-cassette-contract';
 
 test('a cassette durably separates anchor, encrypted items and metadata, retries without duplicate writes and closes once', async () => {
     const f = await agentCassetteFixture();
@@ -100,4 +103,58 @@ test('queued deliveries conserve revision, deposited items and audit across clos
     assert.deepEqual(add(2, second), closed);
     assert.deepEqual(close(3), closed);
     assert.deepEqual(snapshot(), afterClose);
+});
+
+test('un permesso aggiunto vale per i depositi nuovi e non per quelli chiusi col mandato precedente', async t => {
+    const f = await agentCassetteFixture(['visita.apri', 'visita.nota', 'visita.chiudi']);
+    t.after(() => f.database.close());
+    const { sealAgentItemNode } = await import('../packages/agent-client/src/cassette-crypto');
+    const registrations = createAgentRegistrationStore(f.database, () => f.mandate.createdAt);
+    const pair = f.pairings.request('Synthetic registered agent', ['visita.apri', 'visita.nota', 'visita.chiudi']);
+    f.pairings.approve(pair.request.id, pair.request.code, f.mandate.id, f.actorRef, f.generation, true);
+    const { token } = f.run(() => registrations.registrationCredential(pair.request.id, pair.claim)) ?? assert.fail();
+    const current = () => f.run(() => registrations.principal(registrations.retrieve(token).token)) ?? assert.fail();
+    const deposit = (principal: AgentPrincipal, kinds: AgentCassetteItem['kind'][]) => {
+        const visitId = randomUUID();
+        const seal = (itemId: string, kind: AgentCassetteItem['kind'] | 'anchor') => sealAgentItemNode(principal.publicKey,
+            { mandateRef: principal.mandateRef, visitId, itemId, kind }, new TextEncoder().encode(f.sentinel));
+        f.run(() => {
+            f.store.open(principal, visitId, seal(visitId, 'anchor'));
+            kinds.forEach((kind, index) => {
+                const id = randomUUID();
+                f.store.add(principal, visitId, index + 1, { id, kind, envelope: seal(id, kind), byteLength: f.sentinel.length, documentHash: null });
+            });
+            f.store.close(principal, visitId, kinds.length + 1);
+        });
+        return visitId;
+    };
+    const review = (id: string) => agentCassetteReviewStatus(f.database, readAgentCassette(f.database, id, f.actorRef) ?? assert.fail());
+
+    registrations.renew(f.actorRef, f.generation, 'sblocco');
+    const before = current();
+    const closed = deposit(before, ['note']), relabelled = deposit(before, ['note']);
+    assert.throws(() => deposit(before, ['allergy']), /AGENT_(?:MANDATE|CASSETTE)_DENIED/u);
+    f.database.prepare(`UPDATE agent_cassettes SET items_ciphertext=replace(items_ciphertext,'"kind":"note"','"kind":"allergy"') WHERE id=?`).run(relabelled);
+    assert.deepEqual([review(closed), review(relabelled)], [{}, { reviewBlock: 'deposit_unverified' }]);
+
+    registrations.extend(pair.request.id, f.actorRef, f.generation, 'gesto', ['visita.proponi.allergia']);
+    const after = current();
+    assert.equal(after.agentRef, before.agentRef);
+    assert.deepEqual([review(closed), review(relabelled)], [{}, { reviewBlock: 'deposit_unverified' }]);
+    assert.deepEqual(review(deposit(after, ['note', 'allergy'])), {});
+    assert.throws(() => deposit(after, ['checkup']), /AGENT_(?:MANDATE|CASSETTE)_DENIED/u);
+});
+
+test('un client senza rinnovo non riceve i permessi in più del suo mandato', async t => {
+    const f = await agentCassetteFixture(['visita.apri', 'visita.chiudi', 'visita.proponi.allergia']);
+    t.after(() => f.database.close());
+    f.run(() => {
+        f.store.open(f.principal, f.visitId, f.anchor);
+        f.store.add(f.principal, f.visitId, 1, { ...f.item, kind: 'allergy' });
+        f.store.close(f.principal, f.visitId, 2);
+    });
+    const review = () => agentCassetteReviewStatus(f.database, readAgentCassette(f.database, f.visitId, f.actorRef) ?? assert.fail());
+    assert.deepEqual(review(), {});
+    f.database.prepare('UPDATE agent_clients SET operations=?').run(JSON.stringify(['visita.apri', 'visita.chiudi']));
+    assert.deepEqual(review(), { reviewBlock: 'deposit_unverified' });
 });

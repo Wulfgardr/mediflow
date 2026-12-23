@@ -573,15 +573,6 @@
       "prerequisites": "Existing synthetic standalone manifest self-check mode; product bundle qualification remains separate."
     },
     {
-      "id": "scripts/function-models/ui-browser.mjs",
-      "mode": "local",
-      "kind": "node-script",
-      "files": [
-        "scripts/function-models/ui-browser.mjs"
-      ],
-      "prerequisites": "Requires explicit temporary MEDIFLOW_DATA_DIR, esbuild and local browser; synthetic component fixture writes output artifacts. Browser remains unexecuted."
-    },
-    {
       "id": "scripts/generate-clinical-rich-text-fixtures.mjs",
       "mode": "local",
       "kind": "node-script",
