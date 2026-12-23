@@ -1,9 +1,19 @@
 import SwiftUI
+import MediFlowCore
 
 struct CachedPatientProfileView: View {
     let profile: HomeBasePatientDetail
     let metadata: HomeBasePatientCacheMetadata?
     let lockedFields: Set<String>
+
+    var allergyText: String {
+        guard !lockedFields.contains("Allergie"), let raw = profile.allergies else { return "Dato non leggibile in questa copia" }
+        switch PatientAllergiesCodec.decodeResult(raw) {
+        case .absent: return "Nessuna allergia registrata"
+        case .unreadable: return "Dato non leggibile in questa copia"
+        case .present(let values): return PatientAllergiesCodec.summary(values)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -12,6 +22,7 @@ struct CachedPatientProfileView: View {
             Text("\(profile.lastName) \(profile.firstName)")
                 .font(.title2.bold())
                 .accessibilityHeading(.h1)
+            field("Allergie", allergyText)
             if let metadata {
                 Text(metadata.reviewLine).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -39,7 +50,7 @@ struct CachedPatientProfileView: View {
         if lockedFields.contains(title) || value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold))
-                if lockedFields.contains(title) {
+                if lockedFields.contains(title) && title != "Allergie" {
                     Label("Dato cifrato non leggibile", systemImage: "lock.fill")
                 } else if let value {
                     Text(value)

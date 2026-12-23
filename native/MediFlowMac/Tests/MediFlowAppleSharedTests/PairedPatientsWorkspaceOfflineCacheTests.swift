@@ -187,6 +187,33 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(transport.timeouts.last), 6)
     }
 
+    @MainActor func testCachedAllergiesPreserveReactionAndSeverityAndNeverAssumeMissingDataIsNegative() {
+        func text(_ value: String?, locked: Bool = false) -> String {
+            CachedPatientProfileView(profile: OfflineCacheFixture.detail(allergies: value), metadata: nil,
+                lockedFields: locked ? ["Allergie"] : []).allergyText
+        }
+        XCTAssertEqual(text(#"[{"substance":"A","reaction":"Orticaria","severity":"severe"},{"substance":"B"}]"#),
+                       "A · Orticaria · Grave\nB")
+        XCTAssertEqual(text("[]"), "Nessuna allergia registrata")
+        XCTAssertEqual(text(nil), "Dato non leggibile in questa copia")
+        XCTAssertEqual(text("["), "Dato non leggibile in questa copia")
+        XCTAssertEqual(text("[]", locked: true), "Dato non leggibile in questa copia")
+    }
+
+    @MainActor func testLockedAllergiesCannotAppearAsAbsentInCachedProfile() async throws {
+        let (model, store, transport, context, _) = try harness()
+        let otherKey = SymmetricKey(data: Data(repeating: 3, count: 32))
+        let allergies = try XCTUnwrap(CryptoService.encryptField("[]", masterKey: otherKey))
+        try store.savePatientList([OfflineCacheFixture.summary()], context: context)
+        try store.savePatientDetail(OfflineCacheFixture.detail(allergies: allergies), context: context)
+        transport.setMode(.unreachable)
+        await model.loadPatients()
+        await model.loadPatient(OfflineCacheFixture.summary())
+        XCTAssertNotNil(model.cachedPatientProfile)
+        XCTAssertNil(model.cachedPatientProfile?.allergies)
+        XCTAssertEqual(model.cachedProfileLockedFields, ["Allergie"])
+    }
+
     @MainActor func testLockedFieldIsDistinctFromAbsentField() async throws {
         let (model, store, transport, context, _) = try harness()
         let otherKey = SymmetricKey(data: Data(repeating: 3, count: 32))

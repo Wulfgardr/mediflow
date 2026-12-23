@@ -5618,7 +5618,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             }
             cachedProfileMetadata = profile.metadata
             if let raw = profile.patient {
-                let fields = [("Indirizzo", raw.address), ("Telefono", raw.phone), ("Caregiver", raw.caregiver),
+                let fields = [("Allergie", raw.allergies), ("Indirizzo", raw.address), ("Telefono", raw.phone), ("Caregiver", raw.caregiver),
                     ("Diagnosi", raw.diagnoses), ("Esenzioni", raw.exemptions), ("Note", raw.notes)]
                 cachedProfileLockedFields = Set(fields.compactMap { label, value in
                     PatientFieldCrypto.isLocked(value, masterKey: masterKey) ? label : nil

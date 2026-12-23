@@ -157,11 +157,7 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         case .absent: return "Nessuna allergia registrata nella scheda"
         case .unreadable: return "Allergie presenti ma non leggibili"
         case .present(let allergies):
-            let severity = ["mild": "Lieve", "moderate": "Moderata", "severe": "Grave"]
-            return allergies.map { allergy in
-                [allergy.displayText, allergy.reaction, allergy.severity.flatMap { severity[$0] }]
-                    .compactMap { $0?.trimmedOrNil }.joined(separator: " · ")
-            }.joined(separator: "\n")
+            return PatientAllergiesCodec.summary(allergies)
         }
     }
 
@@ -171,5 +167,15 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         case .locked: return "Non disponibile: campo non decifrabile"
         case .plaintext(let text): return text.isEmpty ? "Vuoto nella fonte acquisita" : text
         }
+    }
+}
+
+extension PatientAllergiesCodec {
+    static func summary(_ allergies: [PatientAllergy]) -> String {
+        let severity = ["mild": "Lieve", "moderate": "Moderata", "severe": "Grave"]
+        return allergies.map { allergy in
+            [allergy.displayText, allergy.reaction, allergy.severity.flatMap { severity[$0] }]
+                .compactMap { $0?.trimmedOrNil }.joined(separator: " · ")
+        }.joined(separator: "\n")
     }
 }
