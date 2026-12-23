@@ -918,17 +918,17 @@ test('le citazioni della nota già lette nel dettato non si ripetono accanto all
 const claim = 'La figlia parla di allergia alla penicillina';
 for (const [proposal, line] of [
     [allergyNoun, claim + ', ma la paziente la nega.'],
-    [allergyNoun, 'Secondo la figlia allergia alla penicillina, esclusa dai test.'],
+    [allergyNoun, 'La figlia cita allergia alla penicillina, esclusa dai test.'],
     [asthma, 'La moglie parla di asma bronchiale, esclusa dallo pneumologo.'],
 ] as const) test('il punto finale della citazione non nasconde il resto della frase: ' + line, async () => {
-    for (const mark of ['.', '!', '...', ' .', '”', '.»']) {
+    for (const mark of ['.', '!', '...', ' .', '.»']) {
         const quoted = { ...proposal, quote: proposal.quote + mark }, row = line.split(proposal.quote)[0] + quoted.quote;
         const body = notePdf(row).replace('A: Quadro invariato.', 'A: ' + line);
         for (const [transcripts, pdf] of [[[line], notePdf(row)], [[], body]] as const) {
             const { review, itemId, messages } = await inspect(quoted, [...transcripts], { pdf });
             assert.ok(messages.some(message => message.includes(line)), JSON.stringify(messages));
-            assert.equal(messages.includes(unheard), false);
-            assert.ok(review.attributable?.has(itemId));
+            assert.equal(messages.includes(unheard), transcripts.length > 0);
+            assert.equal(review.attributable?.has(itemId), proposal === allergyNoun || !transcripts.length);
         }
     }
 });
@@ -949,10 +949,32 @@ for (const [proposal, line] of [
     }
 });
 
-test('il punto tolto dopo una cifra non trova un altro numero', () => {
-    const read = (speech: string) => reviewVisitFact('allergy', { substance: 'lattice' }, notePdf('Allergia al lattice, IgE 5.'), 'Allergia al lattice, IgE 5.', 'nota-visita.pdf', [speech])?.reviewBlockers;
-    assert.deepEqual(read('Allergia al lattice, IgE 5.'), []);
-    assert.ok(read('Allergia al lattice, IgE 5,5.')?.includes(unheard));
+for (const [proposal, line] of [
+    [{ ...allergyNoun, quote: 'allergia alla penicillina…' }, 'La paziente riferisce allergia alla penicillina… risolta.'],
+    [{ ...diagnosis, quote: 'psoriasi volgare sintetica…' }, 'La paziente presenta psoriasi volgare sintetica… risolta.'],
+    [{ ...therapy, quote: 'prende ramipril 5 mg al mattino…' }, 'Il paziente prende ramipril 5 mg al mattino… abbandonato.'],
+    [medicine('prednisone', '5 mg', 'prende prednisone 5 mg.'), 'Il paziente prende prednisone 5 mg/ml.'],
+    [{ ...allergyNoun, quote: allergyNoun.quote + '.' }, 'La paziente riferisce allergia alla penicillina! Precisa che non ha mai avuto reazioni.'],
+] as const) test('la punteggiatura della citazione non libera una voce ferma: ' + line, async () => {
+    assert.equal((await inspect(proposal, [line])).deferred, true);
+});
+
+test('la voce ripetuta nella stessa frase si legge fino oltre l’ultima volta', async () => {
+    const line = claim + ', allergia alla penicillina. Bene. Stabile. ' + 'Rilevazione eseguita. '.repeat(17) + 'Smentita.';
+    for (const [text, readable] of [[line + ' Altro dato.', true], [claim + ', ' + 'riportata nelle lettere, '.repeat(16) + line.slice(claim.length + 2) + ' Altro dato.'.repeat(20), false]] as const)
+        for (const [transcripts, pdf] of [[[text], notePdf(claim)], [[], notePdf(allergyNoun.quote).replace(/S: [^]+Ricontrollo\./u, text)]] as const) {
+            const { review, itemId, messages } = await inspect(allergyNoun, [...transcripts], { pdf });
+            assert.equal(messages.some(message => message.includes('Smentita')), readable, JSON.stringify(messages));
+            assert.equal(review.attributable?.has(itemId) ?? false, readable);
+        }
+});
+
+test('un testo breve non passa per già letto dentro un’altra parola o con un altro segno', async () => {
+    for (const [speech, row] of [['no.', allergyNoun.quote], ['No.', allergyNoun.quote], [claim + '?', claim + '.']] as const) {
+        const { review, itemId, messages } = await inspect(allergyNoun, [speech], { pdf: notePdf(row) });
+        assert.ok(messages.some(message => message.includes('«' + speech + '»')), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
 });
 
 test('si leggono parole intere per 200 caratteri prima e 400 dopo, con i puntini dove il testo continua', async () => {

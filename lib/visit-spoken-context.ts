@@ -116,7 +116,8 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
         if (!cache.has(key)) {
             const passages = new Set<string>(), remove = minorDenials(voice);
             let reach = 0, title = '', missing = legible(text);
-            for (const { index, 0: hit } of literalQuote(source, quote)) {
+            const hits = literalQuote(source, quote);
+            for (const { index, 0: hit } of hits) {
                 let start = index;
                 const end = index + hit.length;
                 if (end <= reach) continue;
@@ -132,7 +133,7 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
                 const stop = Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, first = rowOf(index), last = rowOf(end);
                 const near = (row: string, at: number) => Math.abs(at - (first + last) / 2) <= (last - first) / 2 + 1 || !known(row);
                 const [read, unfound] = end > listed ? [legible(source.slice(listed).split('\n').filter(near).join('\n')), missing]
-                    : [around(Math.min(Math.max(0, index - 200), ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!), Math.max(end + 400, ends[stop]!)), ''];
+                    : [around(Math.min(Math.max(0, index - 200), ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!), Math.max(hits.findLast(other => other.index < reach)!.index + hit.length + 400, ends[stop]!)), ''];
                 missing = unfound;
                 passages.add([title, shown, quotes && shown.endsWith('\n') ? '' : following(source, reach), read].join('\r'));
             }
@@ -146,7 +147,7 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
 export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], input: Record<string, string>, pdfText: string, literal: string, fileName = '', transcripts: string[] | ReturnType<typeof prepareTranscript> = []) {
     const base = reviewAgentFact(kind, input, pdfText, literal, fileName);
     if (!base) return null;
-    const note = isDictation(fileName), quote = dictated(literal).replace(/(?<=[^]{11}\p{L})[\s.,;:!?…"'»)]+$/u, ''), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
+    const note = isDictation(fileName), quote = dictated(literal), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
     const reader = Array.isArray(transcripts) ? prepareTranscript(transcripts) : transcripts, spoken = reader(quote, voice);
     const [paper = '', quotes = ''] = pdfText.replace(/^(?:Codice fiscale paziente: [^\n]*\n)?Data visita: [^\n]*\n+/iu, '').split(/Passi del dettato per i fatti strutturati:\s*/u);
     const written = note ? prepareTranscript([paper], quotes, row => !!reader(row, '')?.passages.length)(quote, voice) : undefined;
@@ -197,7 +198,9 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         }
     }
     if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
-    const unread = () => [...heard].filter(([whole]) => ![...doubts.values()].some(message => message.includes(whole.replace(/[.!?]$/u, ''))));
+    const reads = (whole: string) => [...doubts.values()].some(message =>
+        /(?<![\p{L}\p{N}])\r(?![\p{L}\p{N}])/u.test(message.slice(message.indexOf('«'), message.lastIndexOf('»') + 1).replaceAll(whole, '\r')));
+    const unread = () => [...heard].filter(([whole]) => !reads(whole));
     if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])];
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
