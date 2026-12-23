@@ -1018,3 +1018,28 @@ test('se la citazione non si ritrova si legge tutto il testo, altrimenti non c�
         if (length === 1) assert.ok(review.attributable?.has(itemId)); else await assertNoGesture(review, itemId);
     }
 });
+
+test('accanto al gesto apici, pedici, µ e abbreviazioni restano come nel testo', async () => {
+    const written = 'Urine con 10⁵ UFC/mL, piastrine 180 × 10³/µL, CO₂ nella norma, dose n. 2 vista dal dott. Casoy e dalla sig. Zrow, TSH 2 μU/mL.';
+    for (const said of [claim, 'La figlia parla di allergia a penicillina']) for (const spoken of [true, false]) {
+        const text = `${said}. ${written}`, row = notePdf(claim);
+        const { review, itemId, messages } = await inspect(allergyNoun, spoken ? [text] : [], { pdf: spoken ? row : row.replace('Visita sintetica di controllo.', text) });
+        assert.ok(messages.some(message => message.includes(written)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('una citazione con apici, µ o abbreviazioni si ritrova anche scritta senza', async () => {
+    const written = 'allergia alla penicillina n. 2 con 10⁵ UFC/mL e 5 µg.';
+    for (const quote of ['allergia alla penicillina n. 2 con 10⁵ UFC/mL e 5 µg', 'allergia alla penicillina n 2 con 105 UFC/mL e 5 ug', 'allergia alla penicillina n. 2 con 10⁵ UFC/mL e 5 μg']) {
+        const { review, itemId, messages } = await inspect({ ...allergyNoun, quote }, [`La figlia parla di ${written} Fine.`], { pdf: notePdf(quote) });
+        assert.ok(messages.some(message => message.includes(`La figlia parla di ${written} Fine.`)), JSON.stringify(messages));
+        assert.ok(!messages.includes(unheard), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('10⁵ non passa per già letto dentro 105', async () => {
+    const { messages } = await inspect(allergyNoun, ['10⁵'], { pdf: notePdf(`${claim}, valore 105.`) });
+    assert.ok(messages.some(message => message.includes('«10⁵»')), JSON.stringify(messages));
+});
