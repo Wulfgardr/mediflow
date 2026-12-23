@@ -175,10 +175,14 @@ public struct AppleFoundationMobileRootView: View {
 
     private func openOfflineVisits() {
         guard foregroundGate.allowsOfflineVisits else { return }
-        foregroundGate = .openingVisits
-        workspaceModel.lockForOfflineVisits()
-        section = .patients
-        showsOfflineVisits = true
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            foregroundGate = .openingVisits
+            workspaceModel.lockForOfflineVisits()
+            section = .patients
+            showsOfflineVisits = true
+        }
     }
 
     private var desktopSidebar: some View {
