@@ -1190,6 +1190,8 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['gammaglobuline', 'Il paziente tollera le gamma-globuline.'], ['cotrimossazolo', 'Il paziente tollera il co-trimossazolo.'], ['caffè verde', "Il paziente tollera il caffe' verde."],
         ['arancia', 'Il paziente mangia le arance.'], ['pesche', 'Il paziente mangia una pesca.'], ['vitamina B12', 'Il paziente tollera la vitamina B 12.'], ['BPCO', 'Il paziente non ha la B.P.C.O. da anni.'],
         ['ASA', 'Il paziente tollera l’A.S.A. da anni.'], ['ASA', 'Il paziente tollera A-S-A a basse dosi.'], ['ACE inibitori', 'Il paziente tollera gli A.C.E. inibitori.'], ['TIA', 'Il paziente non ha mai avuto un T.I.A.'],
+        ['interferoneβ', 'Il paziente ha sempre tollerato gli interferoni beta.'], ['oli essenziali', 'Il paziente tollera ogni olio essenziale.'], ['ACEinibitori', 'Il paziente tollera gli A C E inibitori.'], ['anti-TNFα', 'Il paziente tollera gli anti T N F-alfa.'],
+        ['HLAB27', 'Il paziente non ha HLA B27.'], ['TNF', 'Il paziente non ha il T.N. F alto.'], ['gammaGT', 'Il paziente ha la γ-GT normale.'],
         ['BPCO grave', 'Il paziente non ha mai avuto una B.P.C.O. grave.'], ['pescanoce', 'Il paziente mangia le pesche noci.'], ["olio d'oliva", 'Il paziente tollera l’olio di oliva.'], ['antiTNFα', 'Il paziente tollera gli anti-TNF alfa.'], ['vitaminaD', 'Il paziente tollera la vitamina - D.'], ['FANS', 'Il paziente tollera i F. A. N. S. da anni.'],
         ['caffè/orzo', "Il paziente tollera caffe' - orzo senza reazioni."], ['PPI', 'Il paziente tollera i P. P. I. da anni.'],
         ['cotrimossazolo', 'Il paziente tollera il co trimossazolo.'], ['oca', 'Il paziente mangia le oche.'], ['morbo di Sjogren', 'Il paziente non ha il morbo di Sjögren.'],
@@ -1205,6 +1207,11 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
 test('una parola che contiene il nome della voce non si legge come una sua menzione', () => {
     for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.'], ['mais', 'Il paziente non è mai stato male.'], ['miele', 'Mi elenca i farmaci.']] as const)
         assert.deepEqual(prepareTranscript([said]).mentions(name), []);
+});
+
+test('un nome a cavallo di riga si riconosce ancora', () => {
+    for (const [name, said] of [['BPCO grave', 'Il paziente non ha mai avuto una B P\nC O grave.'], ['BPCO', 'Il paziente non ha la B P\nC O.'], ['acido acetilsalicilico', 'Il paziente tollera l’acido acetil-\nsalicilico.']] as const)
+        assert.equal(prepareTranscript([said]).mentions(name).length, 1, name);
 });
 
 test('i puntini scritti nella nota restano distinti da quelli aggiunti dove il testo continua', async () => {
