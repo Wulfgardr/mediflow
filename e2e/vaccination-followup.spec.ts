@@ -73,9 +73,9 @@ test('vaccinazione con richiamo: salva riga nel diario e controllo in Oggi senza
     await expect(finder.getByRole('heading', { name: 'Aggiungi una vaccinazione' })).toBeVisible();
     await expect(finder.getByLabel('Richiamo dal')).toHaveValue('');
 
-    await finder.getByLabel('Vaccino').selectOption('__altro__');
-    await expect(finder.getByLabel('Nome del vaccino')).toBeVisible();
-    await finder.getByLabel('Vaccino').selectOption('herpes zoster');
+    await finder.getByLabel('Vaccino', { exact: true }).selectOption('__altro__');
+    await expect(finder.getByLabel('Nome del vaccino', { exact: true })).toBeVisible();
+    await finder.getByLabel('Vaccino', { exact: true }).selectOption('herpes zoster');
     await finder.getByLabel('Dose').fill('1');
     await finder.getByLabel('Lotto').fill('PROVA1');
     await finder.getByLabel('Sede').fill('deltoide sinistro');
