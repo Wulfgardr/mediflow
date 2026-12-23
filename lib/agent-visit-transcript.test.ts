@@ -1176,6 +1176,7 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['betalattamici', 'Il paziente tollera i β-lattamici.'], ['betalattamici', 'Il paziente tollera i beta lattamici.'], ['betalattamici', 'Il paziente tollera i Β-LATTAMICI.'],
         ['gammaglobuline', 'Il paziente tollera le gamma-globuline.'], ['cotrimossazolo', 'Il paziente tollera il co-trimossazolo.'], ['caffè verde', "Il paziente tollera il caffe' verde."],
         ['arancia', 'Il paziente mangia le arance.'], ['pesche', 'Il paziente mangia una pesca.'], ['vitamina B12', 'Il paziente tollera la vitamina B 12.'], ['BPCO', 'Il paziente non ha la B.P.C.O. da anni.'],
+        ['cotrimossazolo', 'Il paziente tollera il co trimossazolo.'], ['oca', 'Il paziente mangia le oche.'], ['morbo di Sjogren', 'Il paziente non ha il morbo di Sjögren.'],
     ] as const) for (const inNote of [true, false]) {
         const quote = `allergia a ${substance}`, mother = `La madre ha ${quote}.`, far = ' Pressione regolare.'.repeat(60);
         const { review, itemId, messages } = await inspect({ ...allergy, quote, values: { ...allergy.values, substance } }, [mother + (inNote ? '' : far + ' ' + denial)],
@@ -1183,6 +1184,11 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         assert.ok(messages.some(message => message.includes(denial)), JSON.stringify([substance, inNote, messages]));
         assert.ok(review.attributable?.has(itemId));
     }
+});
+
+test('una parola che contiene il nome della voce non si legge come una sua menzione', () => {
+    for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.']] as const)
+        assert.deepEqual(prepareTranscript([said]).mentions(name), []);
 });
 
 test('i puntini scritti nella nota restano distinti da quelli aggiunti dove il testo continua', async () => {
