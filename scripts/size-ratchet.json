@@ -1,6 +1,6 @@
 {
   "schema": "mediflow-size-ratchet/1",
-  "revision": "62567332a0843f8773ed3a94caa704e30f170460",
+  "revision": "49ccc8292249ce3a8e8c57277ee43717c362599e",
   "method": {
     "source": "git cat-file --batch sui blob della revisione",
     "extensions": "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$",
