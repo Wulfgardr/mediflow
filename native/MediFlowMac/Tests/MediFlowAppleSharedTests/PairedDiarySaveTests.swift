@@ -96,6 +96,23 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), stored)
     }
 
+    @MainActor func testLeavingAChartStoresItsDraftOrKeepsItOpen() async throws {
+        for prepared in [true, false] {
+            let (model, transport) = try harness(mobile: true)
+            if prepared { await model.mobileVisit?.prepare() }
+            XCTAssertFalse(model.holdsUnregisteredDiaryDraft)
+            model.newEntryEditorDocument = .load(html: "<p>Testo inventato</p>")
+            XCTAssertTrue(model.holdsUnregisteredDiaryDraft)
+            let stored = await model.storeDiaryDraft()
+            XCTAssertEqual(stored, prepared); XCTAssertEqual(model.hasStoredDiaryDraft, prepared)
+            XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+            guard prepared else { continue }
+            let (again, _) = try harness(mobile: true, using: transport)
+            let resumed = await again.resumeDiaryDraft()
+            XCTAssertTrue(resumed); XCTAssertEqual(again.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+        }
+    }
+
     @MainActor private func storedDraft() async throws -> (DiarySaveTransport, URL) {
         let (model, transport) = try harness(mobile: true)
         let coordinator = try XCTUnwrap(model.mobileVisit)

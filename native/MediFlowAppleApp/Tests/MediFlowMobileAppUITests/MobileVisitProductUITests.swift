@@ -256,6 +256,50 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Bozza sintetica")
     }
 
+    func testLeavingAChartNeverDropsItsDraftInSilence() {
+        for stored in [false, true] {
+            let app = onlineApp()
+            if !stored { app.launchEnvironment["MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT"] = nil }
+            app.launch()
+            let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
+            waitForUIReady(row, in: app)
+            row.tap()
+            let write = app.buttons["homebase-open-new-entry-button"].firstMatch
+            XCTAssertTrue(write.waitForExistence(timeout: 10))
+            scrollTo(write, in: app)
+            write.tap()
+            let field = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-")).firstMatch
+            waitForUIReady(field, in: app)
+            field.tap()
+            field.typeText("Bozza sintetica")
+            app.buttons["diary-writing-minimize"].firstMatch.tap()
+            app.buttons["BackButton"].firstMatch.tap()
+            let trash = app.buttons["Cestino"].firstMatch
+            waitForUIReady(trash, in: app)
+            trash.tap()
+            let alert = app.alerts["Lasciare la bozza?"].firstMatch
+            if !stored {
+                XCTAssertTrue(alert.waitForExistence(timeout: 5))
+                let shot = XCTAttachment(screenshot: app.screenshot())
+                shot.name = "bozza-lasciata"; shot.lifetime = .keepAlways
+                add(shot)
+                alert.buttons["Annulla"].firstMatch.tap()
+                XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+            } else {
+                XCTAssertFalse(alert.waitForExistence(timeout: 2))
+                app.buttons["Attivi"].firstMatch.tap()
+            }
+            waitForUIReady(row, in: app)
+            row.tap()
+            XCTAssertTrue(write.waitForExistence(timeout: 10))
+            XCTAssertEqual(write.label, "Riprendi la bozza")
+            write.tap()
+            waitForUIReady(field, in: app)
+            XCTAssertEqual(field.value as? String, "Bozza sintetica")
+            app.terminate()
+        }
+    }
+
     func testCoveredPatientSheetRequiresConfirmationBeforeLeaving() {
         let app = XCUIApplication()
         app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
