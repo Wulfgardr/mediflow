@@ -17,3 +17,7 @@ Il modello descrive una sola cassetta e due ID di voce. La correzione tramite un
 ## Provenienza clinica
 
 Requested include una terza proposta esclusa dal mandato. Il filtro di depositPreparedAgentVisit precede il salvataggio del piano e la prima richiesta. La voce esclusa non occupa una revisione. Le altre due possono essere ripetute anche dopo la chiusura.
+
+## Raccordo WUL-973: una sola lettura degli eventi della cassetta
+
+`agentCassetteEvent` legge scarto, sostituzione e correzione aperta con medico, agente, tipo e cassetta, senza il mandato: la sostituzione porta il mandato della correzione, che dopo uno sblocco è diverso. L'evento di scarto porta sempre il mandato della sua cassetta, quindi il risultato non cambia. Revisione, apertura, aggiunta e chiusura restano quelle del modello.
