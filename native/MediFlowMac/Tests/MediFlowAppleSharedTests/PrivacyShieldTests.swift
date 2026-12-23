@@ -43,6 +43,7 @@ final class PrivacyShieldTests: XCTestCase {
 
     func testSwitchToVisitsStaysCoveredUntilTheLocalViewIsMounted() {
         XCTAssertTrue(PrivacyShield.ForegroundGate.awaitingMac.allowsOfflineVisits)
+        XCTAssertTrue(PrivacyShield.ForegroundGate.unlockFailed.allowsOfflineVisits)
         XCTAssertTrue(PrivacyShield.ForegroundGate.failed.allowsOfflineVisits)
         XCTAssertFalse(PrivacyShield.ForegroundGate.open.allowsOfflineVisits)
         let gate = PrivacyShield.ForegroundGate.openingVisits

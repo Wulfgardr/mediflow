@@ -173,6 +173,34 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         XCTAssertTrue(model.statusMessage?.contains("non disponibile nella cache") == true)
     }
 
+    @MainActor func testForegroundReturnsAsSoonAsMacAnswers() async throws {
+        let (model, _, transport, _, _) = try harness()
+        let start = ContinuousClock.now
+        let verified = await model.checkNetworkRevisionOnForeground()
+        XCTAssertTrue(verified)
+        XCTAssertGreaterThan(transport.requestCount, 0)
+        XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+    }
+
+    @MainActor func testForegroundEndsAfterFiveSecondsOfSilence() async throws {
+        let (model, _, transport, _, _) = try harness()
+        let accepted = expectation(description: "Richiesta trattenuta")
+        transport.holdNextList(accepted)
+        let verification = Task { await model.checkNetworkRevisionOnForeground() }
+        await fulfillment(of: [accepted], timeout: 2)
+        let start = ContinuousClock.now
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(8))
+            verification.cancel()
+        }
+        let verified = await verification.value
+        watchdog.cancel()
+        let elapsed = start.duration(to: .now)
+        XCTAssertFalse(verified)
+        XCTAssertGreaterThan(elapsed, .seconds(4))
+        XCTAssertLessThan(elapsed, .seconds(7))
+    }
+
     @MainActor func testSlowResponsesKeepForegroundAlive() async throws {
         let (model, _, transport, _, _) = try harness()
         await model.loadPatients()

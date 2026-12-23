@@ -6,6 +6,72 @@ import XCTest
 
 /* Actual model/client/sealing, substituted transport; no host or UI. */
 final class PairedDiarySaveTests: XCTestCase {
+    @MainActor private func requireConfirmation(_ field: ReferenceWritableKeyPath<PairedPatientsWorkspaceModel, String>,
+                                                 file: StaticString = #filePath, line: UInt = #line) async throws {
+        let (model, _) = try harness(mobile: true)
+        model[keyPath: field] = "Modifica sintetica"
+        let decision = await model.prepareOfflineExit()
+        XCTAssertEqual(decision, .confirmProfile, file: file, line: line)
+        XCTAssertEqual(model[keyPath: field], "Modifica sintetica", file: file, line: line)
+        let confirmed = await model.prepareOfflineExit(confirmedProfile: true)
+        XCTAssertEqual(confirmed, .ready, file: file, line: line)
+    }
+
+    @MainActor func testOfflineExitTherapy() async throws { try await requireConfirmation(\.newTherapyMotivation) }
+    @MainActor func testOfflineExitCheckup() async throws { try await requireConfirmation(\.newCheckupNotes) }
+    @MainActor func testOfflineExitObservation() async throws { try await requireConfirmation(\.newObservationNotes) }
+    @MainActor func testOfflineExitPrescription() async throws { try await requireConfirmation(\.newServiceClinicalQuestion) }
+    @MainActor func testOfflineExitProsthetic() async throws { try await requireConfirmation(\.newProstheticClinicalReason) }
+
+    @MainActor func testOfflineExitOpenEditors() async throws {
+        let (model, _) = try harness(mobile: true)
+        let patient = DiaryFixture.patient.id
+        model.startPatientArchive()
+        let archive = await model.prepareOfflineExit()
+        XCTAssertEqual(archive, .confirmProfile)
+        model.cancelPatientArchive()
+        model.startEditingTherapy(.init(id: "t", patientId: patient, drugName: "Sintetico", aic: nil, atc: nil,
+            activePrinciple: nil, dosage: "1", motivation: nil, diagnosisCode: nil, diagnosisName: nil, status: "active",
+            startDate: Date(), endDate: nil, version: 1, createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil))
+        model.editTherapyDosage = "2"
+        let therapy = await model.prepareOfflineExit()
+        XCTAssertEqual(therapy, .confirmProfile)
+        model.cancelEditingTherapy()
+        model.startEditingCheckup(.init(id: "c", patientId: patient, date: Date(), title: "Sintetico", notes: nil,
+            status: "pending", source: nil, version: 1, createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil))
+        let checkup = await model.prepareOfflineExit()
+        XCTAssertEqual(checkup, .confirmProfile)
+        model.cancelEditingCheckup()
+        model.startEditingObservation(.init(id: "o", patientId: patient, codeSystem: "http://loinc.org", code: "8480-6",
+            display: "Sintetico", unitSystem: "http://unitsofmeasure.org", unitCode: "mm[Hg]", value: "120", notes: nil,
+            observedAt: Date(), source: nil, version: 1, createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil))
+        let observation = await model.prepareOfflineExit()
+        XCTAssertEqual(observation, .confirmProfile)
+        model.cancelEditingObservation()
+        let clean = await model.prepareOfflineExit()
+        XCTAssertEqual(clean, .ready)
+    }
+
+    @MainActor func testOfflineExitRetiresPendingPreparationBeforePreservingDiary() async throws {
+        let (model, transport) = try harness(mobile: true)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        await coordinator.prepare()
+        let vault = coordinator.vault
+        let stored = try Data(contentsOf: vault.store.fileURL)
+        model.newEntryTitle = "Bozza sintetica"
+        let started = transport.holdNext(method: "GET")
+        let pending = Task { await coordinator.prepare() }
+        await fulfillment(of: [started], timeout: 3)
+        XCTAssertTrue(vault.isBusy)
+        let decision = await model.prepareOfflineExit()
+        XCTAssertEqual(decision, .ready)
+        XCTAssertTrue(model.hasStoredDiaryDraft)
+        XCTAssertFalse(vault.isBusy)
+        transport.release()
+        await pending.value
+        XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), stored)
+    }
+
     @MainActor
     func testOrdinaryDiaryDraftSurvivesOfflineExit() async throws {
         let (model, transport) = try harness(mobile: true)
