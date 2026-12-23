@@ -98,9 +98,13 @@ Sblocco e rinnovo non aggiungono permessi e l’agente non può chiederli.
 Il gesto emette un mandato di 24 ore che sostituisce quello in uso, con
 fornitore, autorizzazione all’uscita dei dati e chiavi dell’abbinamento.
 Il perimetro dell’agente è la richiesta originaria più i permessi di
-`ADDED_OPERATIONS` già presenti nel mandato corrente. Rinnovo e lettura del
-mandato usano la stessa regola. La revisione di una visita la applica al
-mandato del suo deposito, quindi il gesto non estende i depositi precedenti.
+`ADDED_OPERATIONS` che soddisfano due condizioni: sono presenti nel mandato e
+l’audit ne registra l’autorizzazione dal Web, dello stesso medico per lo stesso
+agente, non successiva al mandato. Un permesso comparso solo nella riga del
+mandato non vale e non passa al rinnovo. Rinnovo, lettura del mandato e
+revisione usano la stessa funzione, `operationsUnder`. La revisione la applica
+al mandato del deposito, quindi il gesto non estende i depositi precedenti.
+La rotta rifiuta un permesso che la pagina non può proporre a quell’agente.
 
 La rotta delle registrazioni ammette solo la sessione Web amministrativa,
 verifica il PIN e rilegge sessione e generazione dell’archivio prima di
