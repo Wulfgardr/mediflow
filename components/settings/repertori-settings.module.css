@@ -5,8 +5,9 @@
     font: var(--type-body);
     overflow-wrap: anywhere;
 }
-.title > :first-child { font: var(--type-record-island); }
-.title { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; gap: 8px 24px; min-height: 44px; padding-block: 8px; }
+.title > :first-child { font: var(--type-record-row); }
+.title { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; gap: 4px 16px; }
+.row :global(button[data-disclosure-control]) { min-height: 52px !important; padding: 8px 0; }
 .summary { color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; }
 .body { min-width: 0; display: grid; gap: 20px; padding: 12px 0 20px 24px; }
 .body p { max-width: 64ch; }
