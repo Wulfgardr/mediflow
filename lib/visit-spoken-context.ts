@@ -6,7 +6,7 @@ import { isDictation } from './clinical-attestation';
 import { comparable, literalQuote, normalized, reviewAgentFact } from './agent-visit-facts';
 
 const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.', UNHEARD = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
-const unreadable = '…'.repeat(801);
+const unreadable = '…'.repeat(801), added = '\u00a0', cuts = new RegExp(`^…${added}|${added}…$`, 'gu'), readable = 40;
 const following = (source: string, end: number) => source.slice(end, end + 160).match(/^\s*[^.!?\n]*[.!?]?/u)![0];
 const sentenceEnd = /[.!?](?=\s)/gu;
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
@@ -15,7 +15,7 @@ const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<-
 const spaced = (value: string) => value.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n');
 const dictated = (value: string) => spaced(comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign))).replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
 const printed = (value: string) => spaced(value.normalize('NFC').replace(/\p{Cf}/gu, ''));
-const contains = (text: string, whole: string) => / \r(?:[\p{L}\p{N}][.,;:!?…)»"]*|[^\p{L}\p{N}]) /u.test(` ${text} `.split(whole).join('\r' + whole.slice(-1)));
+const contains = (text: string, whole: string) => text.includes(whole) && / \r(?:[\p{L}\p{N}][.,;:!?…)»"]*|[^\p{L}\p{N}]) /u.test(` ${text} `.split(whole).join('\r' + whole.slice(-1)));
 const saying = (texts: string[], text = printed(texts.join('\n\n')).replace(/\n+/gu, ' ')) => (row: string) => contains(text, row);
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
@@ -55,6 +55,10 @@ const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').re
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
 const literally = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
+const capitals: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ' };
+const unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
+const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(unaccented(dictated(name.toLowerCase()))).replace(/alfa|beta|gamma/gu, letter => `(?:${letter}|${capitals[letter]})`).replace(/(\p{L}{6,}?)[aeio]?(?!\p{L})/gu, String.raw`$1\p{L}*`)
+    .replace(/(?<=(?<![\p{L}\\])\p{L}{3,5})[aeio](?!\p{L})/gu, '[aeio]').replace(/[\s-]+/gu, String.raw`[\s-]+`)}(?![\p{L}\p{N}])`, 'giu');
 function reportsDose(source: string, value: string) {
     const written = literally(dose(value));
     return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${written}(?!\p{L}|\p{N})`, 'u').test(dose(source));
@@ -128,14 +132,17 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
         const { opens, closes, fits } = aligned();
         const from = Math.max(0, first(opens[index]! - 200, opens[before!]!)), to = last(closes[end]! + 400, closes[Math.min(after!, listed)]!);
         const left = from - text.slice(Math.max(0, from - 60), from).match(/\S*$/u)![0].length, right = to + text.slice(to, to + 60).match(/^\S*/u)![0].length;
-        return [unreadable, '… '.repeat(Number(left > 0)) + legible(text.slice(left, right)) + ' …'.repeat(Number(right < text.length))][Number(fits)]!;
+        return [unreadable, `…${added}`.repeat(Number(left > 0)) + legible(text.slice(left, right)) + `${added}…`.repeat(Number(right < text.length))][Number(fits)]!;
     };
     const sentences = (start: number, end: number) => [ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!, ends[Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1)]!];
     const heading = (from: number, to: number, { opens, closes, fits } = aligned()) => [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
     const mentions = (name: string) => {
-        const stem = literally(dictated(name)).replace(/(?<=\p{L}{6})[aeio]$/u, String.raw`\p{L}*`).replace(/\s+/gu, String.raw`\s+`);
-        return [...source.slice(0, listed).matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}])${stem}(?![\p{L}\p{N}])`, 'giu'))]
-            .map(({ index, 0: { length } }) => around(index, index + length, sentences(index, index + length), Math.max, Math.min));
+        const groups: number[][] = [];
+        for (const { index, 0: { length } } of unaccented(source.slice(0, listed)).matchAll(naming(name))) {
+            const end = index + length, [before = 0, after = 0] = sentences(index, end), group = groups.at(-1);
+            if (group && before < group[3]! && after - group[2]! <= 600) group.splice(1, 3, end, group[2]!, after); else groups.push([index, end, before, after]);
+        }
+        return groups.slice(0, readable + 1).map(([start, end, ...limits]) => around(start!, end!, limits, Math.max, Math.min));
     };
     const boundary = (at: number) => /^(?:[!?\n]|\.(?![\p{L}\p{N}]))/u.test(source.slice(at, at + 2)), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, beside = (at: number) => ({ index, 0: { length } }: RegExpExecArray) => [index + length > listed, at >= rowOf(index) - 1, at <= rowOf(index + length) + 1].every(Boolean);
     return Object.assign((quote: string, voice: string) => {
@@ -229,10 +236,10 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     });
     const unread = () => {
         const read = ['', ...[...doubts.values()].flatMap(message => [...message.matchAll(/«([^]*)»/gu)].map(([, text = '']) => text))];
-        return [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(/^… | …$/gu, ''))));
+        return [...heard].filter(([whole]) => [heard.size > readable, whole.length > 800].some(Boolean) || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(cuts, ''))));
     };
-    if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
-    const messages = [...new Set([...doubts.values(), ...hard])];
+    if (confirmable && doubts.size && heard.size <= readable) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
+    const messages = [...new Set([...doubts.values(), ...hard])].map(message => message.replaceAll(added, ' '));
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
         reviewBlockers: [...new Set([...base.reviewBlockers, ...messages])],
         attribution: confirmable && doubts.size && !hard.length && !unread().length && (denied ? 'È confermata' : 'È del paziente') };
