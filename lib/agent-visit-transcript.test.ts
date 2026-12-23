@@ -1164,3 +1164,42 @@ test('un dettato breve non passa per già letto dentro le parole dell’avviso',
         assert.ok(review.attributable?.has(itemId));
     }
 });
+
+test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accento', async () => {
+    for (const [substance, denial] of [
+        ['PENICILLINA', 'Il paziente tollera le penicilline.'], ['macrogol', 'Il paziente tollera i macrogoli.'],
+        ['antibiotici (penicillina)', 'Il paziente tollera antibiotici (penicilline).'], ['β-lattamici', 'Il paziente tollera Β-LATTAMICI.'],
+        ['farmaci β-lattamici', 'Il paziente tollera farmaci beta lattamici.'], ['caffè', "Il paziente tollera il CAFFE'."], ['noci', 'Il paziente mangia ogni noce.'],
+    ] as const) for (const inNote of [true, false]) {
+        const quote = `allergia a ${substance}`, mother = `La madre ha ${quote}.`, far = ' Pressione regolare.'.repeat(60);
+        const { review, itemId, messages } = await inspect({ ...allergy, quote, values: { ...allergy.values, substance } }, [mother + (inNote ? '' : far + ' ' + denial)],
+            { pdf: notePdf(quote).replace('Visita sintetica di controllo.', inNote ? denial : 'Visita sintetica di controllo.') });
+        assert.ok(messages.some(message => message.includes(denial)), JSON.stringify([substance, inNote, messages]));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('i puntini scritti nella nota restano distinti da quelli aggiunti dove il testo continua', async () => {
+    const heard = 'La madre ha allergia alla penicillina. Il paziente tollera la penicillina.', written = 'Il paziente tollera la penicillina …';
+    for (const pdf of [notePdf(claim).replace('Visita sintetica di controllo.', written), notePdf(claim + '\n' + written)]) {
+        const { review, itemId, messages } = await inspect(allergyNoun, [heard], { pdf });
+        assert.ok(messages.some(message => message.includes(written)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('oltre quaranta tratti da leggere non c’è un gesto e il tempo cresce con la lunghezza', async () => {
+    const told = (rows: number) => 'La madre ha allergia ad ASA. ' + Array.from({ length: rows }, (_, day) => `Giorno ${day + 1}: prende ASA dopo i pasti e ` + 'la pressione resta regolare '.repeat(24) + '. ').join('');
+    const asa: Proposal = { ...allergy, values: { ...allergy.values, substance: 'ASA' }, quote: 'allergia ad ASA' };
+    const few = await inspect(asa, [told(30)]), many = await inspect(asa, [told(60)]);
+    assert.ok(few.review.attributable?.has(few.itemId));
+    assert.ok(few.messages.some(message => message.includes('Giorno 30: prende ASA')));
+    await assertNoGesture(many.review, many.itemId);
+    const spent = (rows: number) => Math.min(...Array.from({ length: 8 }, () => {
+        const start = performance.now();
+        reviewVisitFact('allergy', asa.values, notePdf(asa.quote), asa.quote, 'nota-visita.pdf', prepareTranscript([told(rows)]));
+        return performance.now() - start;
+    }));
+    spent(400);
+    assert.ok(spent(800) < 6 * spent(200) + 5);
+});
