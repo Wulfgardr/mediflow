@@ -4273,10 +4273,11 @@ test('a paired phone keeps its connection while MediFlow answers slowly', async 
     const home = { operatingMode: 'network-home-base', pairedClientCount: 1, lastContactAt: null };
     const events = [];
     let read = async () => home;
+    let address = '192.0.2.11';
     const lan = createLanProxyController({
         root: repoRoot, dataDir,
         readOverview: () => read(),
-        resolveBindHost: async () => '192.0.2.11',
+        resolveBindHost: async () => address,
         start: async ({ bindHost, port }) => {
             events.push('start ' + bindHost);
             return { port, bindHost, pid: 999999, exited: new Promise(() => {}), stop: async () => { events.push('stop ' + bindHost); } };
@@ -4301,8 +4302,20 @@ test('a paired phone keeps its connection while MediFlow answers slowly', async 
     assert.equal(events.length, 2);
     read = async () => home;
     await lan.refresh();
+    read = async () => null;
+    address = '192.0.2.12';
+    await lan.refresh();
+    assert.deepEqual(events.slice(2), ['start 192.0.2.11', 'stop 192.0.2.11', 'start 192.0.2.12']);
+    assert.deepEqual(lan.status(), { state: 'on', pairedClientCount: 1, lastContactAt: null, port: 3443, reason: null });
+    address = null;
+    await lan.refresh();
+    assert.deepEqual(events.slice(5), ['stop 192.0.2.12']);
+    assert.equal(lan.status().reason, 'no-network');
+    address = '192.0.2.12';
+    await lan.refresh();
+    assert.equal(lan.status().state, 'unknown');
+    assert.equal(events.length, 6);
     await lan.detach();
-    assert.deepEqual(events.slice(2), ['start 192.0.2.11', 'stop 192.0.2.11']);
 });
 
 test('home-base interface changes retire the listener before publishing its successor', async t => {
