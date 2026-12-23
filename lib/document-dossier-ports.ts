@@ -6,6 +6,7 @@ import { AttachmentCollectionChangedError, AttachmentCollectionView } from './at
 import { decodeBase64, encodeBase64 } from './security/attachment-file-envelope';
 import { isLockedDataPlaceholder, LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { readEncryptedList } from './encrypted-list';
+import { notifyReportWaits } from './hooks/use-report-waits';
 import { checkWhoCode } from './icd-code-check-client';
 import { entryFactRef, DossierCollectionChanged, DossierListUnreadable, DossierVersionConflict, DossierWriteRejected,
     type DossierAttachmentMeta, type DossierPatient, type DossierPatientCode, type DossierPorts, type DossierRecordTable } from './document-dossier-session';
@@ -153,16 +154,16 @@ export function createDossierPorts(): DossierPorts {
             if (!header) return null;
             try { return decodeBase64(file.data.slice(header[0].length)); } catch { return null; }
         },
-        async createAttachment(input, seen) {
+        async createAttachment(input, seen, closes) {
             const collection = AttachmentCollectionView.capture(input.patientId, seen.map((item) => ({ id: item.id, patientId: item.patientId, currentness: item.currentness })));
             try {
                 await db.attachments.add({ id: input.id, patientId: input.patientId, name: input.name, type: input.type, size: input.size,
                     path: `uploads/${input.name}`, data: dataUrl(input.type, input.bytes), parseEvidenceArtifactSnapshot: input.parseEvidenceArtifactSnapshot,
-                    createdAt: new Date() }, { attachmentCollection: collection });
+                    createdAt: new Date() }, { attachmentCollection: collection, closes });
             } catch (error) {
                 if (error instanceof AttachmentCollectionChangedError) throw new DossierCollectionChanged();
                 throw error;
-            }
+            } finally { if (closes?.length) notifyReportWaits(); }
         },
         async updateArtifact(attachment, snapshot) {
             const attachmentPrecondition = captureAttachmentWritePrecondition({ id: attachment.id, patientId: attachment.patientId, currentness: attachment.currentness });

@@ -17,7 +17,7 @@ import { encryptData, decryptData } from './security/security';
 import type { WhoReference } from './reference-data/icd11-reference';
 import { notifyDbChange } from './live-query';
 import { isRecord } from './is-record';
-import { validCurrentness, AttachmentCollectionChangedError, AttachmentLegalHoldError, isAttachmentCollectionChangedPayload, isLegalHoldPayload, type AttachmentCollectionView } from './attachment-collection-client';
+import { validCurrentness, AttachmentCollectionChangedError, AttachmentLegalHoldError, ReportWaitChangedError, isAttachmentCollectionChangedPayload, isLegalHoldPayload, isReportWaitChangedPayload, type AttachmentCollectionView } from './attachment-collection-client';
 import {
     LOCKED_DATA_PLACEHOLDER,
     isLockedDataPlaceholder,
@@ -299,7 +299,7 @@ type ApiDeleteOptions = {
     deletionReason?: string;
     deleteContext?: TherapyDeleteClientContext;
 };
-type ApiAddOptions = { suppressNotify?: boolean; attachmentCollection?: AttachmentCollectionView; signal?: AbortSignal };
+type ApiAddOptions = { suppressNotify?: boolean; attachmentCollection?: AttachmentCollectionView; closes?: readonly { id: string; version: number }[]; signal?: AbortSignal };
 export type PatientAddOptions = ApiAddOptions & { createContext?: PatientCreateClientContext };
 
 const rowDateFields = [
@@ -483,7 +483,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 'X-MediFlow-Patient-Create-Target': context.ambulatoryId,
             } : {}) },
             ...(signal ? { signal } : {}),
-            body: JSON.stringify(collection ? { ...encryptedItem, expectedCollection: collection.expected() } : encryptedItem)
+            body: JSON.stringify(collection ? { ...encryptedItem, expectedCollection: collection.expected(), closes: options?.closes } : encryptedItem)
         });
         const res = await (collection ? retireOnFailure(request, collection) : request);
         assertCurrent();
@@ -503,6 +503,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             checkReconciliationConflict(res, payload);
             if (collection) {
                 if (res.status === 409 && isAttachmentCollectionChangedPayload(payload)) throw new AttachmentCollectionChangedError();
+                if (res.status === 409 && isReportWaitChangedPayload(payload)) throw new ReportWaitChangedError();
                 collection.invalidate();
             }
             const rejected = lockedFieldWriteRejection(payload);
@@ -623,6 +624,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 const payload = await res.json().catch(() => null);
                 assertCurrent();
                 if (this.tableName === 'attachments' && res.status === 409 && isLegalHoldPayload(payload)) throw new AttachmentLegalHoldError();
+                if (this.tableName === 'attachments' && res.status === 409 && isReportWaitChangedPayload(payload)) throw new ReportWaitChangedError();
                 if (collection) {
                     if (res.status === 409 && isAttachmentCollectionChangedPayload(payload)) throw new AttachmentCollectionChangedError();
                     // A 409 or 404 on the row itself is a definite refusal; anything else may hide a commit.
@@ -639,6 +641,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             if (!options?.suppressNotify) {
                 this.emitChange();
                 if (this.tableName === 'service_prescriptions' || this.tableName === 'service_prescription_items') notifyDbChange('observations');
+                if (this.tableName === 'attachments') { notifyDbChange('service_prescriptions'); notifyDbChange('service_prescription_items'); }
             }
         } catch (error) {
             if (fenced && !(error instanceof ApiConflictError || error instanceof LockedFieldWriteRejection)) {
@@ -1452,6 +1455,7 @@ export interface ServicePrescriptionItem {
     performedAt?: Date;
     reportReceivedAt?: Date;
     outcomeNote?: string;
+    reportDocumentId?: string;
     version: number;
     createdAt: Date;
     updatedAt?: Date;

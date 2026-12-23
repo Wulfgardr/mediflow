@@ -24,6 +24,17 @@ export class AttachmentLegalHoldError extends Error {
     }
 }
 
+export class ReportWaitChangedError extends Error {
+    constructor() {
+        super('Questa attesa è cambiata: controllala e riprova.');
+        this.name = 'ReportWaitChangedError';
+    }
+}
+
+export function isReportWaitChangedPayload(payload: unknown): boolean {
+    return Boolean(payload && typeof payload === 'object' && (payload as { code?: unknown }).code === 'report_changed');
+}
+
 export function isLegalHoldPayload(payload: unknown): boolean {
     return Boolean(payload && typeof payload === 'object' && (payload as { code?: unknown }).code === 'legal_hold');
 }

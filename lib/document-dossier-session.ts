@@ -1,6 +1,7 @@
 import { visitSubject, hasNegation } from './domain/documents/clinical-context-lexicon';
 import { doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { isDictation } from './clinical-attestation';
+import { ReportWaitChangedError } from './attachment-collection-client';
 import { isRecord } from './is-record';
 import {
     DOSSIER_FACT_TARGET, DOSSIER_SCHEMA_VERSION, classifyDossierSource, collectDossierPatientNames, collectDossierTaxCodes,
@@ -77,6 +78,7 @@ export class DossierWriteRejected extends Error {
 }
 export class DossierVersionConflict extends Error { constructor() { super('Version conflict'); } }
 export class DossierListUnreadable extends Error { constructor(readonly field: 'diagnoses' | 'exemptions') { super(`Unreadable ${field}`); } }
+export type DossierCloses = Readonly<Record<string, readonly { id: string; version: number }[]>>;
 export class DossierCollectionChanged extends Error { constructor() { super('Attachment collection changed'); } }
 
 export interface DossierPorts {
@@ -100,7 +102,7 @@ export interface DossierPorts {
     readAttachmentBytes(id: string, patientId: string, signal: AbortSignal): Promise<Uint8Array | null>;
     /** D-04 con vista della collezione osservata. Lancia DossierCollectionChanged se è cambiata. */
     createAttachment(input: { id: string; patientId: string; name: string; type: string; size: number; bytes: Uint8Array;
-        parseEvidenceArtifactSnapshot: string }, seen: readonly DossierAttachmentMeta[]): Promise<void>;
+        parseEvidenceArtifactSnapshot: string }, seen: readonly DossierAttachmentMeta[], closes?: DossierCloses[string]): Promise<void>;
     /** D-02 con CAS della currentness. Lancia DossierVersionConflict se è cambiata. */
     updateArtifact(attachment: DossierAttachmentMeta, snapshot: string): Promise<void>;
     measureCreate(input: { name: string; type: string; bytes: Uint8Array; parseEvidenceArtifactSnapshot: string }): Promise<{ original: number; artifact: number; request: number }>;
@@ -510,7 +512,7 @@ async function boundary<T>(guard: Guard, operation: () => Promise<T>): Promise<T
 export type DossierAcquireOutcome =
     | { key: string; status: 'stored' | 'reused'; attachmentId: string; verified: boolean; acquisition?: DossierAcquisitionReceipt; measured?: { original: number; artifact: number } }
     | { key: string; status: 'skipped'; reason: 'duplicate_in_selection' | 'already_imported' | 'excluded' | 'blocked' | 'unreadable' | 'unsupported_format' | 'identity_unconfirmed' | 'identity_unverified'; admission?: DossierDraftSource['admission'] }
-    | { key: string; status: 'failed'; reason: 'source_changed' | 'too_large' | 'readback_mismatch' | 'write_failed' | 'artifact_conflict'; attachmentId?: string };
+    | { key: string; status: 'failed'; reason: 'source_changed' | 'too_large' | 'readback_mismatch' | 'write_failed' | 'artifact_conflict' | 'wait_changed'; attachmentId?: string };
 
 function dataEqual(left: Uint8Array, right: Uint8Array): boolean {
     return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
@@ -540,7 +542,7 @@ function recordsBySha(attachments: readonly DossierAttachmentMeta[], preservedOn
  */
 export async function acquireDossierGroup(
     ports: DossierPorts,
-    input: { group: DossierDraftGroup; patientId: string; confirmed: boolean; signal: AbortSignal; isCurrent: () => boolean;
+    input: { group: DossierDraftGroup; patientId: string; confirmed: boolean; closes?: DossierCloses; signal: AbortSignal; isCurrent: () => boolean;
         onProgress?: (outcome: DossierAcquireOutcome) => void },
 ): Promise<DossierAcquireOutcome[]> {
     const { group, patientId, signal, isCurrent } = input;
@@ -563,7 +565,7 @@ export async function acquireDossierGroup(
                 ? { key: source.key, status: 'skipped', reason: 'identity_unconfirmed' }
                 : source.unverifiedIdentity === 'pending'
                 ? { key: source.key, status: 'skipped', reason: 'identity_unverified' }
-                : await acquireOne(ports, source, patientId, identity, confirmedAt, signal, guard, patients, physicianTaxCode);
+                : await acquireOne(ports, source, patientId, identity, confirmedAt, signal, guard, patients, physicianTaxCode, input.closes?.[source.sha256]);
         const superseded = group.sources.some(other => other !== source && cdaSupersedes(other.cda, source.cda));
         const acquired = outcome.status === 'stored' || outcome.status === 'reused'
             ? await acquireStoredDocument(ports, patientId, source, outcome, signal, guard, superseded)
@@ -615,7 +617,7 @@ function initialRecord(source: DossierDraftSource, ports: DossierPorts, identity
 
 async function acquireOne(
     ports: DossierPorts, source: DossierDraftSource, patientId: string, identity: DossierIdentityEvaluation, confirmedAt: string,
-    signal: AbortSignal, guard: Guard, patients: readonly DossierPatient[], physicianCode: string | null,
+    signal: AbortSignal, guard: Guard, patients: readonly DossierPatient[], physicianCode: string | null, closes: DossierCloses[string] | undefined,
 ): Promise<DossierAcquireOutcome> {
     let bytes: Uint8Array;
     try { bytes = await source.file.read(); } catch { return { key: source.key, status: 'failed', reason: 'source_changed' }; }
@@ -687,10 +689,11 @@ async function acquireOne(
                 return { key: source.key, status: 'failed', reason: 'too_large' };
             }
             try {
-                await boundary(guard, () => ports.createAttachment(create, seen));
+                await boundary(guard, () => ports.createAttachment(create, seen, closes));
             } catch (error) {
                 if (error instanceof DossierAbortedError) throw error;
                 if (error instanceof DossierCollectionChanged) continue;
+                if (error instanceof ReportWaitChangedError) return { key: source.key, status: 'failed', reason: 'wait_changed' };
                 // Esito incerto: si rilegge per sha256, mai per nome.
                 const after = recordsBySha(await ports.listAttachments(patientId, signal)).get(source.sha256);
                 guard();
