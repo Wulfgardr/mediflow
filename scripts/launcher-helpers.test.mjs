@@ -4266,6 +4266,46 @@ test('LAN proxy controller moves listening address on network change and stays o
     }
 });
 
+test('a paired phone keeps its connection while MediFlow answers slowly and while its address is still on this computer', async t => {
+    const { createLanProxyController } = await import('./launcher-lan-proxy.mjs');
+    const dataDir = mkdtempSync(path.join(tmpdir(), 'mediflow-proxy-steady-'));
+    t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+    const home = { operatingMode: 'network-home-base', pairedClientCount: 1, lastContactAt: null };
+    const events = [], asked = [];
+    let read = async () => home;
+    const lan = createLanProxyController({
+        root: repoRoot, dataDir,
+        readOverview: () => read(),
+        resolveBindHost: async current => { asked.push(current); return current ?? '192.0.2.11'; },
+        start: async ({ bindHost, port }) => {
+            events.push('start ' + bindHost);
+            return { port, bindHost, pid: 999999, exited: new Promise(() => {}), stop: async () => { events.push('stop ' + bindHost); } };
+        },
+    });
+    await lan.follow('http://127.0.0.1:9');
+    for (const slow of [async () => null, async () => { throw new DOMException('timeout', 'TimeoutError'); }]) {
+        read = slow;
+        await lan.refresh();
+        assert.deepEqual(lan.status(), { state: 'on', pairedClientCount: 1, lastContactAt: null, port: 3443, reason: null });
+    }
+    read = async () => home;
+    await lan.refresh();
+    assert.deepEqual(events, ['start 192.0.2.11']);
+    assert.deepEqual(asked, [undefined, '192.0.2.11']);
+    read = async () => ({ ...home, operatingMode: 'local-only' });
+    await lan.refresh();
+    assert.deepEqual(events, ['start 192.0.2.11', 'stop 192.0.2.11']);
+    assert.equal(lan.status().state, 'off');
+    read = async () => null;
+    await lan.follow('http://127.0.0.1:9');
+    assert.equal(lan.status().state, 'unknown');
+    assert.equal(events.length, 2);
+    read = async () => home;
+    await lan.refresh();
+    await lan.detach();
+    assert.deepEqual(events.slice(2), ['start 192.0.2.11', 'stop 192.0.2.11']);
+});
+
 test('home-base interface changes retire the listener before publishing its successor', async t => {
     const { createLanProxyController } = await import('./launcher-lan-proxy.mjs');
     const dataDir = mkdtempSync(path.join(tmpdir(), 'mediflow-proxy-handoff-'));
