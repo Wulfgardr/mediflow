@@ -129,4 +129,10 @@ test('requires opaque catalog choice and preserves CLI admission and proposal-on
     const changed = clone(manifest); changed.functionModelChoice[key] = value;
     assert.throws(() => validateFabricGenerativeRuntimeCrosswalk(changed), /broadens authority/u);
   }
+  const nativeFabricPath = 'lib/chatgpt-product/native-fabric-execution.ts';
+  const unsealed = readFileSync(nativeFabricPath, 'utf8').replaceAll('createFunctionModelDispatch(', 'bypassDispatch(');
+  assert.throws(
+    () => validateFabricGenerativeRuntimeCrosswalk(manifest, repositorySources({ [nativeFabricPath]: unsealed })),
+    /native fabric: sealed model dispatch/u,
+  );
 });

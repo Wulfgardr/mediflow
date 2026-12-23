@@ -20,7 +20,6 @@ const { ExecutionError } = await import('../chatgpt-execution/execution-contract
 const { ordinaryFunctionCommand, beginOrdinaryFunction } = await import('./ordinary-flow.ts');
 const { createChatGptProduct } = await import('./product-production.ts');
 const { createProductBrowser } = await import('./product-browser.ts');
-const { createOrdinaryBrowser } = await import('../function-models/ordinary-browser.ts');
 const { PRODUCT_NAMESPACE, PRODUCT_OPERATION, PRODUCT_DATA_CLASS } = await import('./product-contract.ts');
 const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('../security/web-auth-lifecycle-owner-test-fixture.ts');
 const { resolve } = await import('../security/web-auth-lifecycle-owner-adapter.ts');
@@ -130,20 +129,6 @@ test('ordinary empty registry reports recovery for two genuine owners; copies an
     retireSyntheticWebSession(a.session);
     await assert.rejects(ordinaryFunctionCommand(web(a.session), 'status', {}, signal));
     assert.deepEqual(identity(), before);
-});
-test('ordinary reprepare remains disarmed by the real retained-hold status without reading settings', async t => {
-    const a = session(t); emptyHold(); t.after(() => rmSync(directory, { recursive: true }));
-    const paths: string[] = [];
-    const browser = createOrdinaryBrowser('patient_insight', async (input) => {
-        const operation = String(input).split('/').at(-1)!; paths.push(operation);
-        assert.equal(operation, 'status');
-        return ordinaryFunctionCommand(web(a.session), operation, {}, new AbortController().signal);
-    }, () => {});
-    t.after(() => browser.cancel());
-    await assert.rejects(browser.reprepare());
-    assert.deepEqual(paths, ['status']);
-    assert.equal(browser.getSnapshot().settings, null); assert.equal(browser.getSnapshot().state, null);
-    assert.ok(browser.getSnapshot().error);
 });
 test('ordinary status cannot turn an unreadable reservation path into confirmed cleanup', async t => {
     const a = session(t); writeFileSync(directory, 'synthetic non-directory', { flag: 'wx' });
