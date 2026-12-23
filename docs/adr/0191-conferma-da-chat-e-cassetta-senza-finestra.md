@@ -516,9 +516,27 @@ sistema significano «Già in scheda».
 
 Due proposte della stessa visita per lo stesso farmaco con dosi diverse
 aspettano una scelta e lo dicono: «Due dosi diverse per lo stesso farmaco.»
-Finché il medico non ne scarta una, nessuna delle due entra in scheda. La dose
-scritta nel nome del farmaco vale solo se la terapia registrata non ne ha una
-propria.
+Finché il medico non ne scarta una, nessuna delle due entra in scheda. Due dosi
+sono compatibili solo nei casi seguenti, qualunque sia l'ordine, ed entra in
+scheda la più completa:
+
+| Due dosi della stessa visita | Esempio |
+| --- | --- |
+| Una manca | «5 mg» e nessuna dose |
+| Sono uguali a parte maiuscole, spazi e simbolo dei microgrammi | «5 μg», «5 µg» e «5 mcg» |
+| Una è l'altra con in più quando si prende o una sola unità | «5 mg» e «5 mg/die», «5 mg» e «1 cp 5 mg» |
+
+Una dose scritta che MediFlow non sa leggere, come «10 mgx2», «1/2 cp» o «5 mg a
+scalare», non equivale a nessun'altra. La dose nel nome del farmaco vale solo se
+la terapia registrata non ne ha una propria: «1 cp/die» di una confezione da
+5 mg equivale a 5 mg, «1/2 cp» no. Il confronto con la scheda segue la stessa
+regola.
+
+Una terapia con lo stesso farmaco, la stessa dose e lo stesso stato è già in
+scheda, anche se è «Da verificare»; se è conclusa conta anche la data di inizio.
+Una proposta «Da verificare» per una terapia in corso, in scheda o nella stessa
+visita, aspetta il medico: «Questa terapia è già in corso. Scegli «In corso» o
+scarta la proposta.»
 
 Una voce si salta come già in scheda solo se il medico l'ha vista così prima di
 premere. Se nel frattempo è cambiata, in un senso o nell'altro, di quella
@@ -527,6 +545,12 @@ allergie ed esenzioni sono cifrate e le confronta la pagina sbloccata; il server
 controlla la versione della scheda e rifiuta una voce senza contenuto quando il
 campo corrispondente è vuoto. Le terapie non cambiano la versione della scheda:
 le confronta il server, che riceve dalla pagina il segno `inRecord`.
+
+Il piano porta `planVersion`, obbligatorio. Una pagina rimasta aperta durante
+l'aggiornamento prepara un piano senza quel segno: il server lo rifiuta senza
+scrivere, dal Web e dal riquadro nativo, e la visita resta da decidere. Basta
+ricaricare la pagina. Chi cambia il significato delle voci del piano aumenta il
+numero. Le decisioni su una voce sola non portano il segno.
 
 Una correzione aperta non può più chiudersi se l'originale ha voci registrate
 o è stato scartato per intero. Se il medico ne ha scartato singole voci, anche
@@ -552,6 +576,11 @@ passa a `sostituita` e la correzione arriva in «Da decidere».
   versione dell'UUID.
 - **Limite noto.** Un riferimento altrui e uno inesistente ricevono lo stesso
   corpo, ma i tempi di risposta differiscono di circa 0,27 ms.
+- **Limiti accettati.** Chi altera il file dell'archivio accorciando una
+  cassetta può far risultare completa una visita parziale. Gli elenchi cifrati
+  li controlla la pagina: una richiesta scritta a mano con la sessione del
+  medico può farli discordare, mentre agente e rete ricevono 403. Di due dosi
+  diverse nella stessa visita il medico ne scarta una.
 - **Che cosa riceve.** Stato, conteggi e identificativi che l'agente possiede
   già. Mai paziente, tipo delle voci, motivi o dati clinici.
 - **Riquadro.** Si apre solo per una visita `in_attesa` e con il mandato del
