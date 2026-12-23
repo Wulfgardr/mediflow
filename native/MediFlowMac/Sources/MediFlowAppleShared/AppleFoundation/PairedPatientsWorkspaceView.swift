@@ -716,8 +716,9 @@ struct PairedPatientsWorkspaceView: View {
                 }
             }
         }
-        .task(id: preview?.id) {
-            guard let preview, model.selectedPatientID == nil, spreadPreviewID == nil else { return }
+        .task(id: scenePhase == .active ? preview?.id : nil) {
+            guard scenePhase == .active, !Task.isCancelled, let preview,
+                  model.selectedPatientID == nil, spreadPreviewID == nil else { return }
             await selectSpreadPreview(preview)
         }
         .accessibilityElement(children: .contain)
@@ -922,7 +923,7 @@ struct PairedPatientsWorkspaceView: View {
     }
 
     private var presentedPatientID: String? {
-        patientDestinationID ?? model.selectedPatientID
+        patientDestinationID ?? (model.selectedPatientID == spreadPreviewID ? nil : model.selectedPatientID)
     }
 
     private func resetChartReturn(endingSession: Bool = false) {

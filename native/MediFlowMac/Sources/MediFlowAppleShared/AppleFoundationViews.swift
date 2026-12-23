@@ -121,6 +121,7 @@ public struct AppleFoundationMobileRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardIsVisible = false
         }
+        .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: MobilePatientSpread?.self) { geometry in
             MobilePatientSpread.read(from: geometry)
         } action: {

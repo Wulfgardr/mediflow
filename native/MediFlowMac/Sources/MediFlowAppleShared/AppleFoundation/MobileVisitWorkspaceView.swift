@@ -30,6 +30,14 @@ struct MobileVisitWorkspaceView: View {
             ScrollView {
                 content.padding()
             }
+            #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                if writing, let id = model.selectedNote?.id { scroll.scrollTo(id, anchor: .top) }
+            }
+            .onChange(of: model.noteText.isEmpty) { _ in
+                if writing, let id = model.selectedNote?.id { scroll.scrollTo(id, anchor: .top) }
+            }
+            #endif
             .toolbar {
                 #if os(iOS)
                 ToolbarItemGroup(placement: .keyboard) {
