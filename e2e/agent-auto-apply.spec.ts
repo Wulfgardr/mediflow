@@ -247,7 +247,8 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
     }
     if (!process.env.MEDIFLOW_VISIT_CONFIRMATION_HELPER) {
         const opened = await cli('apri-conferma', '--agente', access.agentRef, '--visita', visitId);
-        expect(opened).toEqual({ reference: visitId, status: 'unavailable' });
+        expect(opened).toEqual({ reference: visitId, status: 'unavailable',
+            outcome: { stato: 'in_attesa', registrate: 0, giaInScheda: 0, corrette: 0, scartate: 0, restano: 7 } });
         const forged = await page.evaluate(async ({ reference, plan }) => {
             const request = await fetch('/api/agent-mandates/confirmation', { method: 'POST',
                 headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'show', reference, plan, presentation: 'AAAA' }) });
@@ -368,7 +369,11 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         expect(notApplied.appliedItemIds).toEqual([]);
         for (const { id, status } of [{ id: visitId, status: 'applied' }, { id: secondVisitId, status: 'applied' },
             { id: concurrentId, status: 'waiting' }, { id: doubtfulId, status: 'waiting' }]) {
-            expect(await cli('esito-conferma', '--agente', access.agentRef, '--riferimento', id)).toEqual({ reference: id, status });
+            const result = await cli('esito-conferma', '--agente', access.agentRef, '--riferimento', id);
+            const { registrate, giaInScheda } = result.outcome;
+            expect(result).toEqual({ status, outcome: { stato: status === 'applied' ? 'registrata' : 'in_attesa',
+                registrate, giaInScheda, corrette: 0, scartate: 0, restano: status === 'applied' ? 0 : 7 } });
+            expect(registrate + giaInScheda).toBe(status === 'applied' ? 7 : 0);
         }
         await applicationError.scrollIntoViewIfNeeded();
         await page.screenshot({ path: info.outputPath('proposte-applicate-dopo-conferma.png'), fullPage: true });

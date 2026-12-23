@@ -10,14 +10,14 @@ const root = mkdtempSync(join(tmpdir(), 'mediflow-command-http-')); process.env.
 const load = createRequire(import.meta.url);
 const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db-server.ts');
 const { users, patients, therapies } = load('./schema.ts') as typeof import('./schema.ts');
-const { issueSyntheticWebSession, issueSyntheticWebSessionContext } = load('./security/web-auth-lifecycle-owner-test-fixture.ts') as typeof import('./security/web-auth-lifecycle-owner-test-fixture.ts');
+const { issueSyntheticWebSessionContext } = load('./security/web-auth-lifecycle-owner-test-fixture.ts') as typeof import('./security/web-auth-lifecycle-owner-test-fixture.ts');
 const { readSqliteArchiveGeneration } = load('./archive-generation.ts') as typeof import('./archive-generation.ts');
 openDbServer(); const sql = openDbServer(), generation = readSqliteArchiveGeneration(sql);
 for (const actor of ['synthetic-command-http-a', 'synthetic-command-http-b']) dbServer.insert(users).values({ id: actor, username: actor, role: 'admin', passwordHash: 'synthetic', salt: 'synthetic', encryptedMasterKey: 'synthetic' }).run();
 const actorA = 'synthetic-command-http-a', actorB = 'synthetic-command-http-b';
 const owner = issueSyntheticWebSessionContext({ id: actorA, username: actorA, role: 'admin' }, 'http-a');
 const original = owner.session;
-const other = issueSyntheticWebSession({ id: actorB, username: actorB, role: 'admin' }, 'http-b');
+const other = issueSyntheticWebSessionContext({ id: actorB, username: actorB, role: 'admin' }, 'http-b').session;
 const state = { session: original as typeof original | null };
 const symbol = `synthetic-status-http-${randomUUID()}`;
 (globalThis as unknown as Record<symbol, typeof state>)[Symbol.for(symbol)] = state;

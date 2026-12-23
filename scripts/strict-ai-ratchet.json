@@ -1655,7 +1655,7 @@
     "type-assertion": 1
   },
   "lib/agent-registration-store.ts": {
-    "type-assertion": 7
+    "type-assertion": 4
   },
   "lib/agent-visit-application.test.ts": {
     "no-unchecked-indexed-access": 5,
@@ -5240,9 +5240,6 @@
   "lib/security/web-auth-lifecycle-owner-resolver-boundary.test.ts": {
     "type-assertion": 17
   },
-  "lib/security/web-auth-lifecycle-owner-test-fixture.ts": {
-    "type-assertion": 1
-  },
   "lib/security/web-auth-logout-server.test.ts": {
     "type-assertion": 4
   },
@@ -5735,16 +5732,13 @@
     "catch-discards-error": 3,
     "type-assertion": 4
   },
-  "packages/agent-client/src/mcp.ts": {
-    "exact-optional-property-types": 2
-  },
   "packages/agent-client/src/visit-client.test.ts": {
     "no-unchecked-indexed-access": 32,
-    "type-assertion": 14
+    "type-assertion": 6
   },
   "packages/agent-client/src/visit-client.ts": {
     "catch-discards-error": 2,
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "packages/aip/src/authenticated-ipc.test.ts": {
     "type-assertion": 2
