@@ -24,8 +24,8 @@ const patients = ['', 'la paziente ', 'il paziente ', 'confermo che la paziente 
 const others = ['la moglie', 'il marito', 'la madre', 'il padre', 'il figlio', 'la sorella', 'la nonna', 'il suocero', 'il collega', 'la vicina di casa', 'la badante', 'il partner'];
 const gaps = [' ', ', ', '… ', '...\n', '\n', '\n\n', '\r', '\r\n'];
 const asides = [', che lei sappia, ', ', a quanto pare, ', ', che lo assiste ogni giorno, '];
-const denialsBefore = ['non', 'non ha', 'non assume', 'non ha mai avuto', 'non è vero che', 'nega', 'nega che', 'ha sempre negato', 'smentisce', 'rifiuta', 'mai', 'mica', 'neppure', 'senza', 'nessuna', 'esclusa', 'assenza di'];
-const denialsAfter = ['. Esclusa', '. Sospeso ieri', '. Interrotta', '. Smessa', '. Negata', '. Smentita', '. Falso allarme', '. Anzi', '. Macché', '. Cancella', '. Scusa', '. Mai presa', '. Non è così', ', niente affatto', ', ma lo nega', ', il paziente nega', ', la paziente nega l’assunzione', ', senza averlo mai assunto', ', senza conferma', ', non confermato', ', non lo tollera', ', non ha continuato',
+const denialsBefore = ['niente', 'nulla', 'non', 'non ha', 'non assume', 'non ha mai avuto', 'non è vero che', 'nega', 'nega che', 'ha sempre negato', 'smentisce', 'rifiuta', 'mai', 'mica', 'neppure', 'senza', 'nessuna', 'esclusa', 'assenza di'];
+const denialsAfter = ['. Non confermata', '. È falso', '. Per niente', '. Era un errore', '. Lo nega', '. Esclusa', '. Sospeso ieri', '. Interrotta', '. Smessa', '. Negata', '. Smentita', '. Falso allarme', '. Anzi', '. Macché', '. Cancella', '. Scusa', '. Mai presa', '. Non è così', ', niente affatto', ', ma lo nega', ', il paziente nega', ', la paziente nega l’assunzione', ', senza averlo mai assunto', ', senza conferma', ', non confermato', ', non lo tollera', ', non ha continuato',
     ', escluso', ', mai', ' mai', ' non confermata', ', per niente', ', falso allarme', '? No', '?\nNo', '? Non più', '… no, non è così', '. No', '. Anzi no', '. Non è vero'];
 const settings = [['', '.'], ['Sta bene. ', '. Dorme bene.'], ['Non ha febbre.\n', ', non ha febbre.'], ['Peso stabile\n', '\nCammina ogni giorno'], ['Controllo: invariato. ', '\nTerapia: invariata']] as const;
 
@@ -39,6 +39,7 @@ function ofOthers(voice: Voice): string[] {
         ...[...gaps, ...asides].flatMap(gap => cuts(voice).map(said => who + gap + said)),
         ...['anche', 'pure', 'già'].map(word => `${who} riferisce ${word} la sua ${quote}`),
         `${who} riferisce la propria ${quote}`, `${who} riferisce una sua ${quote}`, `${who} riferisce la sua\n${quote}`, `${who} ha\n${capital(quote)}`, `${who} Qaxx\n${capital(quote)}`, `${who} che lo assiste ogni giorno\n${capital(clause)}`,
+        `${who}, che il paziente assiste, ${clause}`, `${who} dice che il paziente sta bene, lei ${clause}`,
         `${clause}, ${who}`, `${clause} ${who}`, `come ${who}, ${clause}`, `anamnesi familiare: ${who}, ${quote}`,
     ]), ...['\n', '\n\n', ' '].map(gap => 'anamnesi familiare:' + gap + quote)];
 }
