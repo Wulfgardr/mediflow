@@ -9,7 +9,7 @@ import { AgentClientError, agentRequest, createState, invalid, loadAgentVisitCon
 import { AGENT_ITEM_OPERATION, cassetteItems, type AgentCassetteItem } from '../../../lib/agent-cassette-contract';
 import { AGENT_MAX_ITEM_BYTES, isAgentId, validAgentEnvelope, type AgentEnvelope } from '../../../lib/agent-cassette-crypto';
 import { parsePreparedExtraction, DOSSIER_PREPARED_MAX_BYTES } from '../../../lib/domain/documents/dossier-prepared';
-import type { VisitConfirmationReceipt } from '../../../lib/agent-visit-confirmation-contract';
+import type { AgentVisitOutcome, VisitConfirmationReceipt } from '../../../lib/agent-visit-confirmation-contract';
 import { isValidItalianTaxCode } from '../../../lib/patient-identity';
 
 export { AgentClientError, agentOrigin, agentRequest, completeAgentPairing, loadAgentVisitContext, requestAgentPairing, retrieveAgentMandate } from './agent-link';
@@ -200,14 +200,34 @@ export function resumeAgentReference(directory: string, visitId: string): string
     return fs.existsSync(statePath(directory, 'visit', visitId)) ? savedPlan(directory, visitId, 'visit').agentRef : undefined;
 }
 
+const decision = z.enum(['registrata', 'parziale', 'in_attesa', 'scartata']);
+const count = z.int().nonnegative();
+const outcome = z.union([
+    z.strictObject({ stato: decision, registrate: count, giaInScheda: count, corrette: count, scartate: count, restano: count })
+        .refine(row => {
+            const kept = row.registrate + row.giaInScheda;
+            const expected = row.restano ? (kept + row.scartate ? 'parziale' : 'in_attesa') : (kept ? 'registrata' : 'scartata');
+            return row.corrette <= kept && row.stato === expected;
+        }),
+    z.strictObject({ stato: z.literal('sostituita'), da: agentId }),
+    z.strictObject({ stato: decision.or(z.enum(['incompleta', 'da_verificare'])) }),
+]);
+const confirmationReceipt = z.object({
+    reference: agentId, status: z.enum(['waiting', 'applied', 'not_applied', 'unavailable']), outcome: outcome.optional(),
+});
+
 export async function requestAgentVisitConfirmation(directory: string, agentRef: string,
-    operation: { visitId: string } | { reference: string }, signal?: AbortSignal, origin?: string): Promise<VisitConfirmationReceipt> {
-    const id = 'visitId' in operation ? operation.visitId : operation.reference;
+    operation: { visitId: string } | { reference: string }, signal?: AbortSignal, origin?: string): Promise<VisitConfirmationReceipt & { outcome?: AgentVisitOutcome | undefined }> {
+    const reading = 'reference' in operation;
+    const id = reading ? operation.reference : operation.visitId;
     if (!isAgentId(id)) throw invalid();
-    const { result } = await withCurrentAgentCredential(directory, agentRef, signal, origin, access => 'visitId' in operation
-        ? agentRequest(access.origin, '/api/agent/v1/confirmation', 'Bearer ' + access.token, { visitId: id }, signal)
-        : agentRequest(access.origin, `/api/agent/v1/confirmation?reference=${id}`, 'Bearer ' + access.token, undefined, signal));
-    if (!isAgentId(result.reference) || typeof result.status !== 'string' || !['waiting', 'applied', 'not_applied', 'unavailable'].includes(result.status)
-        || ('reference' in operation && id !== result.reference)) throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
-    return { reference: result.reference, status: result.status as VisitConfirmationReceipt['status'] };
+    if (!fs.existsSync(directory)) throw new AgentClientError('AGENT_ACCESS_DENIED', 401);
+    const { result } = await withCurrentAgentCredential(directory, agentRef, signal, origin,
+        access => reading
+            ? agentRequest(access.origin, `/api/agent/v1/confirmation?reference=${id}`, 'Bearer ' + access.token, undefined, signal)
+            : agentRequest(access.origin, '/api/agent/v1/confirmation', 'Bearer ' + access.token, { visitId: id }, signal),
+        reading ? 'memory' : 'save');
+    const receipt = confirmationReceipt.safeParse(result);
+    if (!receipt.success || (reading && id !== receipt.data.reference)) throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
+    return receipt.data;
 }
