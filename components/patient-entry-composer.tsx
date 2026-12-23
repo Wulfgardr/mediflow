@@ -415,7 +415,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setUploadProgress('Registrazione della visita…');
         const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
         const entryIsoDate = new Date(entryDate).toISOString();
-        const checkupsForCommit = deriveVaccinationCheckups(html).map((item, index) => ({
+        const checkupsForCommit = derivedCheckups.map((item, index) => ({
             id: derivedCheckupId(entryId, index),
             vaccine: item.vaccine,
             followUpDate: item.followUpDate,
