@@ -1,12 +1,10 @@
 import { acceptsConfirmationPin } from '@/lib/security/pin-input';
 import 'server-only';
 import type { ServerSession } from './server-session';
-import { isTrustedWebMutationRequest } from './request-transport';
-import { hasAttestedLoopbackIngress } from './loopback-ingress.mjs';
+import { isCurrentAgentSettingsSession, requireAgentSettingsSession, type ReadWebSession } from './agent-settings-session';
 import { validMandateInput } from '../agent-mandate-contract';
 import { AgentMandateDenied } from '../agent-mandate-store';
 import type { createAgentLocalKitStore } from '../agent-local-kit-store';
-import { archiveGenerationForSession } from './archive-session-generation';
 import { readNativeNetworkJson } from '../native-network-json-body';
 import {
     isValidLoopbackOrigin,
@@ -19,7 +17,7 @@ import {
 } from './agent-local-kit-files';
 
 type Sources = {
-    session(): Promise<ServerSession | null>;
+    session: ReadWebSession;
     verifyPin(username: string, pin: string): Promise<string | null>;
     store(): ReturnType<typeof createAgentLocalKitStore>;
     renew?: (request: Request, session: ServerSession, generation: string) => boolean;
@@ -49,16 +47,7 @@ export function disconnectLocalKit(
 }
 
 export function createAgentLocalKitHttp(sources: Sources) {
-    async function admitted(request: Request, mutation: boolean): Promise<{ session: ServerSession; generation: string } | null> {
-        if (!hasAttestedLoopbackIngress(request) || (mutation && !isTrustedWebMutationRequest(request))
-            || request.headers.has('authorization')) return null;
-        const session = await sources.session();
-        if (!session || session.authChannel !== 'web' || session.role !== 'admin') return null;
-        const generation = archiveGenerationForSession(session);
-        if (!generation) return null;
-        if (mutation && request.headers.get('x-mediflow-archive-generation') !== generation) return null;
-        return { session, generation };
-    }
+    const admitted = (request: Request, mutation: boolean) => requireAgentSettingsSession(request, mutation, sources.session);
 
     return {
         GET: async (request: Request): Promise<Response> => {
@@ -130,11 +119,7 @@ export function createAgentLocalKitHttp(sources: Sources) {
                 if (publicKey.type !== 'public') return denied(400, 'INVALID_INPUT');
 
                 const verified = await sources.verifyPin(access.session.username, body.pin);
-                const fresh = await admitted(request, true);
-                if (verified !== access.session.userId || fresh?.session.id !== access.session.id
-                    || fresh.session.userId !== access.session.userId || fresh.generation !== access.generation) {
-                    return denied(403);
-                }
+                if (verified !== access.session.userId || !await isCurrentAgentSettingsSession(request, access, sources.session)) return denied(403);
 
                 const current = store.status(access.session.userId);
                 if (current.cleanupPending) return denied(409, 'LOCAL_KIT_CLEANUP_PENDING');

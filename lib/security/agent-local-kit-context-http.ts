@@ -1,10 +1,7 @@
 import 'server-only';
-import type { ServerSession } from './server-session';
-import { isTrustedWebMutationRequest } from './request-transport';
-import { hasAttestedLoopbackIngress } from './loopback-ingress.mjs';
+import { isCurrentAgentSettingsSession, requireAgentSettingsSession, type ReadWebSession } from './agent-settings-session';
 import { AgentMandateDenied } from '../agent-mandate-store';
 import { LocalKitReferenceUnavailable, type createAgentLocalKitStore } from '../agent-local-kit-store';
-import { archiveGenerationForSession } from './archive-session-generation';
 import { readNativeNetworkJson } from '../native-network-json-body';
 import {
     AGENT_PATIENT_CONTEXT_MAX_BYTES,
@@ -18,7 +15,7 @@ import {
 } from './agent-local-kit-files';
 
 type Sources = {
-    session(): Promise<ServerSession | null>;
+    session: ReadWebSession;
     store(): ReturnType<typeof createAgentLocalKitStore>;
 };
 
@@ -35,21 +32,10 @@ function readContextSummaries(status: { kitPath: string; kitPathConfigured: bool
 }
 
 export function createAgentLocalKitContextHttp(sources: Sources) {
-    async function admitted(request: Request, mutation: boolean, requireJsonBody = true): Promise<{ session: ServerSession; generation: string } | null> {
-        if (!hasAttestedLoopbackIngress(request) || (mutation && !isTrustedWebMutationRequest(request, requireJsonBody))
-            || request.headers.has('authorization')) return null;
-        const session = await sources.session();
-        if (!session || session.authChannel !== 'web' || session.role !== 'admin') return null;
-        const generation = archiveGenerationForSession(session);
-        if (!generation) return null;
-        if (mutation && request.headers.get('x-mediflow-archive-generation') !== generation) return null;
-        return { session, generation };
-    }
-
     return {
         GET: async (request: Request): Promise<Response> => {
             try {
-                const access = await admitted(request, false);
+                const access = await requireAgentSettingsSession(request, false, sources.session);
                 if (!access) return denied(401);
                 const status = sources.store().status(access.session.userId);
                 const items = readContextSummaries(status);
@@ -65,7 +51,7 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
         },
         POST: async (request: Request): Promise<Response> => {
             try {
-                const access = await admitted(request, true, true);
+                const access = await requireAgentSettingsSession(request, true, sources.session);
                 if (!access) return denied(403);
                 const store = sources.store();
                 const status = store.status(access.session.userId);
@@ -77,12 +63,7 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
                 const parsed = parseAgentPatientContextRequest(body);
                 if (!parsed) return denied(400, 'INVALID_INPUT');
                 const released = pseudonymizeAgentPatientContext(parsed.context, parsed.identity);
-                const fresh = await admitted(request, true, true);
-                if (!fresh || fresh.session.id !== access.session.id
-                    || fresh.session.userId !== access.session.userId
-                    || fresh.generation !== access.generation) {
-                    return denied(403);
-                }
+                if (!await isCurrentAgentSettingsSession(request, access, sources.session)) return denied(403);
                 const freshStatus = store.status(access.session.userId);
                 if (!freshStatus.connected || !freshStatus.active || freshStatus.kitPath !== status.kitPath
                     || freshStatus.agentRef !== status.agentRef) {
@@ -98,7 +79,7 @@ export function createAgentLocalKitContextHttp(sources: Sources) {
         },
         DELETE: async (request: Request): Promise<Response> => {
             try {
-                const access = await admitted(request, true, false);
+                const access = await requireAgentSettingsSession(request, true, sources.session, false);
                 if (!access) return denied(403);
                 const store = sources.store();
                 const { removed, failed } = clearLocalKitPatientContexts(store.readKitPath());
