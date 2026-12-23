@@ -112,7 +112,7 @@
   --foreground: var(--lume-ink);
   --lume-control-height: 40px;
   --lume-header-command-height: 36px;
-  --lume-field-rule: color-mix(in srgb, var(--lume-ink-muted) 72%, var(--lume-surface-field));
+  --lume-field-rule: color-mix(in srgb, var(--lume-ink-muted) 78%, var(--lume-surface-field));
 
   /* WUL-UIUX: stack tipografico unico, consumato da body e dai module
      css kree8 (shell + cockpit) al posto degli stack duplicati. */
