@@ -32,6 +32,9 @@ test('sanitizeClinicalRichTextHtml escapes unterminated and stray tag-like input
         '&lt;img src=x onerror=alert(1)',
     );
     assert.equal(sanitizeClinicalRichTextHtml('a < b'), 'a &lt; b');
+    assert.equal(sanitizeClinicalRichTextHtml('<p>PA <140 mmHg</p><p>SpO2 >92%</p>'), '<p>PA &lt;140 mmHg</p><p>SpO2 >92%</p>');
+    assert.equal(sanitizeClinicalRichTextHtml('10 µg se <12 anni, 30 µg se >=12 anni'), '10 µg se &lt;12 anni, 30 µg se >=12 anni');
+    assert.equal(sanitizeClinicalRichTextHtml('<1img src=x onerror=alert(1)></2p>'), '&lt;1img src=x onerror=alert(1)>&lt;/2p>');
 });
 
 test('sanitizeClinicalRichTextHtml preserves the allowed subset unchanged', () => {
