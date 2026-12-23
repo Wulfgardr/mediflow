@@ -13,12 +13,25 @@ test('la navigazione globale annuncia la destinazione nelle sottoroute e nel men
   });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 960 });
-    for (const [path, name] of [[`/patients/${patientId}/modules`, 'Pazienti'], ['/?area=incarico', 'Pazienti'], ['/?area=turno', 'Agenda'], ['/?area=diario', 'Diario'], ['/?area=repertori', 'Repertori'], ['/analytics', 'Analisi'], ['/scales', 'Scale'], ['/settings/accesso', 'Impostazioni'], ['/settings/ai/modelli/?q=/settings-x#analytics-x', 'Impostazioni']]) {
+    for (const [path, name] of [
+      [`/patients/${patientId}/modules`, 'Pazienti'],
+      ['/?area=incarico', 'Pazienti'],
+      ['/?area=turno', 'Oggi'],
+      ['/?area=diario', 'Oggi'],
+      ['/diary', 'Oggi'],
+      ['/?area=repertori', 'Impostazioni'],
+      ['/?area=governance', 'Impostazioni'],
+      ['/analytics', 'Impostazioni'],
+      ['/scales', 'Pazienti'],
+      ['/da-decidere', 'Da decidere'],
+      ['/settings/accesso', 'Impostazioni'],
+      ['/settings/ai/modelli/?q=/settings-x#analytics-x', 'Impostazioni'],
+    ]) {
       await openUnlockedDocument(page, path);
       const shell = page.locator('aside').filter({ has: page.getByRole('navigation', { name: 'Navigazione principale', exact: true }) });
       const current = shell.locator('[aria-current="page"]:visible');
       await expect(current).toHaveCount(1);
-      if (width === 390 && ['Repertori', 'Analisi', 'Scale', 'Impostazioni'].includes(name)) {
+      if (width === 390 && name === 'Impostazioni') {
         const more = shell.locator('summary');
         await expect(more).toHaveAttribute('aria-current', 'page');
         await more.click();

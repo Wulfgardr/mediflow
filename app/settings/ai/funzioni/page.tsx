@@ -52,7 +52,7 @@ export default function SettingsAiFunctionsPage() {
         <section className={styles.page} data-testid="settings-ai-functions-section">
             <SettingsSectionIntro
                 title="Funzioni cliniche"
-                description="Scegli quali funzioni usare nella cartella."
+                description="Scegli il modello di ogni funzione."
             />
             <aside className={styles.notice} aria-label="Intelligenza e riservatezza" data-testid="functions-overview-link">
                 <p>Per accendere o spegnere le funzioni e sapere se qualche dato esce dal Mac, usa Intelligenza e riservatezza.</p>
@@ -62,7 +62,7 @@ export default function SettingsAiFunctionsPage() {
 
             {/* per-proposal access stays separate from local model preferences. */}
             <aside className={styles.notice} aria-label="ChatGPT e modelli delle funzioni">
-                <p>Le preferenze locali restano sul computer. Per usare OpenAI, scegli il canale nella funzione e prepara una proposta: servono consenso sul contesto redatto, accesso dedicato e verifica dei modelli disponibili per quel tentativo.</p>
+                <p>Le preferenze valgono per Quadro paziente, Sintesi dei documenti e Importazione assistita nell’app per iPhone e iPad. Per usare OpenAI scegli ChatGPT nell’app e conferma il testo prima dell’invio.</p>
                 <Link {...tooltipProps("Verifica il collegamento dell’account OpenAI")} href="/settings/ai/chatgpt" className="underline">Gestisci OpenAI · ChatGPT</Link>
             </aside>
             {aiSettingsLoadState !== 'ready' && <p role="status">

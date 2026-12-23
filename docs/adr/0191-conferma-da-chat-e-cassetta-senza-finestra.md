@@ -478,8 +478,10 @@ riceveva `not_applied` anche per una visita già in scheda.
 
 `agentVisitOutcome` in `lib/agent-visit-application.ts` legge ora le
 decisioni per voce già scritte nell'audit. La stessa conta decide lo stato
-della visita nel percorso Web. Schema 20, formato dei depositi ed eventi
-d'audit restano invariati. Il campo `outcome` accompagna `status`:
+della visita nel percorso Web. Schema 20 e formato dei depositi restano
+invariati. Ogni nuovo evento di una voce tenuta porta un segno: `written` se
+la voce è stata scritta, `already_in_record` se era già in scheda. Il campo
+`outcome` accompagna `status`:
 
 | `stato` | Significato |
 | --- | --- |
@@ -491,11 +493,64 @@ d'audit restano invariati. Il campo `outcome` accompagna `status`:
 | `incompleta` | Il deposito non è stato completato. Vale anche per una correzione ancora aperta, qualunque sia la decisione sull'originale. |
 | `da_verificare` | MediFlow non riconosce la visita per chi la chiede. |
 
-I primi quattro stati portano `registrate`, `corrette`, `scartate` e
-`restano`. `registrate`, `scartate` e `restano` coprono tutte le voci.
-`corrette` conta quelle, fra le registrate, che il medico ha modificato:
-il valore valido è quello in scheda, non quello proposto dalla chat.
-L'esito descrive la decisione e non le modifiche fatte dopo in scheda.
+I primi quattro stati portano `registrate`, `giaInScheda`, `corrette`,
+`scartate` e `restano`. `registrate` conta le voci tenute che hanno scritto
+qualcosa in scheda. `giaInScheda` conta a parte quelle tenute ma già in
+scheda, o identiche a un'altra della stessa visita. `registrate`,
+`giaInScheda`, `scartate` e `restano` danno insieme le voci depositate.
+`corrette` conta le voci che il medico ha
+modificato prima di tenerle: il valore valido è quello in scheda, non quello
+proposto dalla chat. L'esito descrive la decisione e non le modifiche fatte
+dopo in scheda.
+
+Le visite registrate dalle versioni precedenti possono avere voci senza segno.
+Se ne manca anche uno solo, l'esito porta `stato` e nessun conteggio: la chat
+dice che la visita risulta registrata e di controllare la scheda per le
+singole voci. Non c'è alcuna migrazione.
+
+Nella stessa visita due diagnosi con lo stesso codice entrano entrambe in
+scheda se descrizione o data differiscono, anche quando il medico le decide in
+momenti diversi. Per una diagnosi che c'era prima della visita resta la regola
+dell'[ADR 0202](0202-da-decidere-e-decisione-voce-per-voce.md): stesso codice e
+sistema significano «Già in scheda».
+
+Due proposte della stessa visita per lo stesso farmaco con dosi diverse
+aspettano una scelta e lo dicono: «Due dosi diverse per lo stesso farmaco.»
+Finché il medico non ne scarta una, nessuna delle due entra in scheda. Due dosi
+sono compatibili solo nei casi seguenti, qualunque sia l'ordine, ed entra in
+scheda la più completa:
+
+| Due dosi della stessa visita | Esempio |
+| --- | --- |
+| Una manca | «5 mg» e nessuna dose |
+| Sono uguali a parte maiuscole, spazi e simbolo dei microgrammi | «5 μg», «5 µg» e «5 mcg» |
+| Una è l'altra con in più quando si prende o una sola unità | «5 mg» e «5 mg/die», «5 mg» e «1 cp 5 mg» |
+
+Una dose scritta che MediFlow non sa leggere, come «10 mgx2», «1/2 cp» o «5 mg a
+scalare», non equivale a nessun'altra. La dose nel nome del farmaco vale solo se
+la terapia registrata non ne ha una propria: «1 cp/die» di una confezione da
+5 mg equivale a 5 mg, «1/2 cp» no. Il confronto con la scheda segue la stessa
+regola.
+
+Una terapia con lo stesso farmaco, la stessa dose e lo stesso stato è già in
+scheda, anche se è «Da verificare»; se è conclusa conta anche la data di inizio.
+Una proposta «Da verificare» per una terapia in corso, in scheda o nella stessa
+visita, aspetta il medico: «Questa terapia è già in corso. Scegli «In corso» o
+scarta la proposta.»
+
+Una voce si salta come già in scheda solo se il medico l'ha vista così prima di
+premere. Se nel frattempo è cambiata, in un senso o nell'altro, di quella
+visita non si applica nulla: «La scheda è cambiata. Rileggi la visita.» Diagnosi,
+allergie ed esenzioni sono cifrate e le confronta la pagina sbloccata; il server
+controlla la versione della scheda e rifiuta una voce senza contenuto quando il
+campo corrispondente è vuoto. Le terapie non cambiano la versione della scheda:
+le confronta il server, che riceve dalla pagina il segno `inRecord`.
+
+Il piano porta `planVersion`, obbligatorio. Una pagina rimasta aperta durante
+l'aggiornamento prepara un piano senza quel segno: il server lo rifiuta senza
+scrivere, dal Web e dal riquadro nativo, e la visita resta da decidere. Basta
+ricaricare la pagina. Chi cambia il significato delle voci del piano aumenta il
+numero. Le decisioni su una voce sola non portano il segno.
 
 Una correzione aperta non può più chiudersi se l'originale ha voci registrate
 o è stato scartato per intero. Se il medico ne ha scartato singole voci, anche
@@ -511,12 +566,35 @@ passa a `sostituita` e la correzione arriva in «Da decidere».
   deposito non conta, perché cambia a ogni sblocco. Visita inesistente, di un
   altro agente, di un altro medico o di un'altra generazione ricevono la
   stessa risposta.
+- **Quali decisioni contano.** Solo quelle che l'audit lega al mandato del
+  deposito, valido per una sola generazione dell'archivio. Dopo il
+  ripristino di una copia le decisioni precedenti restano nell'audit, ma non
+  descrivono un nuovo deposito con gli stessi identificativi. «Da decidere»
+  segue la stessa regola.
+- **Identificativi.** Deposito, lettura e decisioni accettano lo stesso
+  formato: 32 cifre esadecimali in cinque gruppi, senza vincoli sulla
+  versione dell'UUID.
+- **Limite noto.** Un riferimento altrui e uno inesistente ricevono lo stesso
+  corpo, ma i tempi di risposta differiscono di circa 0,27 ms.
+- **Limiti accettati.** Chi altera il file dell'archivio accorciando una
+  cassetta può far risultare completa una visita parziale. Gli elenchi cifrati
+  li controlla la pagina: una richiesta scritta a mano con la sessione del
+  medico può farli discordare, mentre agente e rete ricevono 403. Di due dosi
+  diverse nella stessa visita il medico ne scarta una.
 - **Che cosa riceve.** Stato, conteggi e identificativi che l'agente possiede
   già. Mai paziente, tipo delle voci, motivi o dati clinici.
 - **Riquadro.** Si apre solo per una visita `in_attesa` e con il mandato del
-  deposito. Una visita già decisa, anche in parte, non occupa il posto e lo
-  libera se la decisione arriva dal Web mentre la richiesta è pendente.
+  deposito ancora valido. La richiesta si ritira e libera il posto se la
+  visita risulta decisa, anche in parte, se il mandato è revocato o scaduto o
+  se l'agente è scollegato. Il controllo avviene quando un agente legge un
+  esito o chiede una conferma e quando una pagina Web sbloccata cerca nuove
+  richieste, cioè ogni 5 o 15 secondi se è visibile. La richiesta scade
+  comunque dopo un minuto. Prima del controllo il riquadro può restare aperto
+  anche se la visita è già decisa: la sua conferma viene rifiutata.
+- **Cassetta illeggibile.** Una cassetta con struttura alterata libera il posto
+  del riquadro e non ferma le altre visite. Chi chiede il suo esito riceve
+  l'errore generico del canale, senza dettagli.
 - **Client già installati.** `status` conserva i quattro valori. `applied`
-  vale solo se ogni voce è stata tenuta senza correzioni, `not_applied` solo
-  se la visita è scartata. Gli altri casi rispondono `waiting` o
-  `unavailable`.
+  vale solo se ogni voce è stata tenuta senza correzioni e ha il suo segno,
+  `not_applied` solo se la visita è scartata. Gli altri casi rispondono
+  `waiting` o `unavailable`.

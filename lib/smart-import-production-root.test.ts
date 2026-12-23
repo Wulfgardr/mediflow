@@ -6,12 +6,10 @@ import test from 'node:test';
 const root = process.cwd();
 const pagePath = path.join(root, 'app/patients/[id]/modules/page.tsx');
 
-test('patient modules mounts only the Fabric Smart Import preview root', () => {
+test('patient modules excludes Smart Import UI and legacy apply paths', () => {
     const source = fs.readFileSync(pagePath, 'utf8');
 
-    assert.match(source, /PatientSmartImportFabricPreviewCard/u);
-    assert.match(source, /patient-smart-import-projection-capture/u);
-    assert.match(source, /<PatientSmartImportFabricPreviewCard/u);
+    assert.doesNotMatch(source, /PatientSmartImportFabricPreviewCard|patient-smart-import-projection-capture/u);
     assert.doesNotMatch(source, /PatientSmartImportPanel|patient-smart-import-panel/u);
     assert.doesNotMatch(source, /patient-smart-import-service/u);
     assert.doesNotMatch(source, /onReviewSnapshotChange|setSmartImportReview/u);
@@ -19,16 +17,13 @@ test('patient modules mounts only the Fabric Smart Import preview root', () => {
 
 test('the production page cannot reach the retired apply route', () => {
     const page = fs.readFileSync(pagePath, 'utf8');
-    const card = fs.readFileSync(path.join(root, 'components/patient-smart-import-fabric-preview-card.tsx'), 'utf8');
 
     assert.doesNotMatch(fs.readFileSync(path.join(root, 'lib/db.ts'), 'utf8'), /applyPatientSmartImport|\/smart-import`/u);
     assert.doesNotMatch(page, /api\/patients\/.*smart-import/u);
-    assert.doesNotMatch(card, /patient-smart-import-service|applyPatientSmartImportSelection|generatePatientSmartImportAnalysis/u);
 });
 
-test('the production queue describes preview and proposals, not legacy analysis or apply', () => {
+test('the production queue excludes Smart Import rows', () => {
     const source = fs.readFileSync(path.join(root, 'lib/domain/documents/patient-review-queue-summary.ts'), 'utf8');
-    const smartImport = source.slice(source.indexOf('function buildSmartImportRow'), source.indexOf('function buildArchiveRow'));
 
-    assert.doesNotMatch(smartImport, /analisi e applicazione|l'analisi parte/u);
+    assert.doesNotMatch(source, /smart-import|Smart Import/u);
 });

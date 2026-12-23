@@ -8,7 +8,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import Database from 'better-sqlite3';
 import { agentVisitPassphrase, agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
 import { completeAgentPairing, prepareAndDepositAgentVisit, requestAgentPairing } from '../packages/agent-client/src/visit-client';
-import { agentApplicationSchema } from '../lib/agent-visit-application-contract';
+import { AGENT_PLAN_VERSION, agentApplicationSchema } from '../lib/agent-visit-application-contract';
 import { documentRequests } from './fixtures/trusted-web-request';
 
 const execute = promisify(execFile);
@@ -137,7 +137,7 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
     expect(JSON.stringify(patientAfter.diagnoses ?? [])).not.toContain('E11.9');
     expect(JSON.stringify(patientAfter.exemptions ?? [])).not.toContain('013');
     const sealed = 'ENC:AAAA:AAAA';
-    const syntheticPlan = agentApplicationSchema.parse({ visitId, phase: 'review', patientId: patient.id, expectedVersion: 1, cassetteRevision: 1,
+    const syntheticPlan = agentApplicationSchema.parse({ planVersion: AGENT_PLAN_VERSION, visitId, phase: 'review', patientId: patient.id, expectedVersion: 1, cassetteRevision: 1,
         items: [{ id: randomUUID(), kind: 'note', values: { title: sealed, content: sealed, date: '2026-11-17', metadata: sealed } }] });
     const tokenDenied = await page.request.post('/api/agent-mandates/incoming', { headers: { Authorization: 'Bearer synthetic-token-denied' }, data: syntheticPlan });
     expect(tokenDenied.status()).toBe(403);
@@ -334,14 +334,18 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
         const rejection = 'La visita non è stata applicata. Rileggi la cassetta.';
         const applicationError = concurrentVisit.getByRole('alert').filter({ hasText: rejection });
         await expect(applicationError).toBeVisible();
-        const summary = page.getByRole('status').filter({ hasText: '2 applicate, 2 restano' });
+        const summary = page.getByRole('status').filter({ hasText: '1 applicata, 3 restano' });
         await expect(summary.getByText('1 · ' + rejection, { exact: true })).toBeVisible();
+        await expect(summary.getByText('1 · La scheda è cambiata. Rileggi la visita.', { exact: true })).toBeVisible();
         const refresh = page.getByRole('button', { name: 'Aggiorna', exact: true });
         await refresh.click();
         await expect(refresh).toBeEnabled();
         await expect(applicationError).toBeVisible();
         await expect(concurrentVisit.getByRole('button', { name: 'Applica la visita', exact: true })).toHaveAccessibleDescription(rejection);
         await expect(doubtfulVisit.getByText(rejection, { exact: true })).toHaveCount(0);
+        expect(await counts()).toEqual([1, 2, 1, 1]);
+        expect(batchOrder).toEqual([visitId, concurrentId]);
+        await secondVisit.getByRole('button', { name: 'Applica la visita', exact: true }).click();
         await expect.poll(counts).toEqual([2, 4, 1, 2]);
         expect(batchOrder).toEqual([visitId, concurrentId, secondVisitId]);
         expect(plainBodies.map(body => JSON.parse(body).visitId)).toEqual(batchOrder);

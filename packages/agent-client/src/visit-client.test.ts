@@ -368,6 +368,7 @@ test('MCP stdio uses the same deposit contract and opens no clinical database, m
     try {
         const listed = await send('tools/list');
         assert.ok(listed.result, JSON.stringify(listed));
+        assert.match(JSON.stringify(listed.result), /guarda prima la scheda del paziente\. Deposita di nuovo solo se la visita non c’è\./u);
         assert.deepEqual((listed.result as { tools: { name: string }[] }).tools.map(tool => tool.name).sort(),
             ['mediflow_collega', 'mediflow_completa_collegamento', 'mediflow_deposita_visita', 'mediflow_riprendi_visita',
                 'mediflow_ritira_mandato', 'mediflow_apri_conferma_visita', 'mediflow_esito_conferma_visita'].sort());

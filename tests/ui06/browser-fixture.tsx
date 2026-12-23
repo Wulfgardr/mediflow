@@ -11,7 +11,6 @@ import { RuntimeTwinDesignProvider, useRuntimeTwinDesign } from '../../component
 import { PatientClinicalSignals } from '../../components/patient-clinical-signals';
 import { PatientIdentityLens } from '../../components/patient-identity-lens';
 import SettingsLayout from '../../app/settings/layout';
-import DocumentSynthesisFabricReviewCard from '../../components/document-synthesis-fabric-review-card';
 import { db, type Patient } from '../../lib/db';
 import { PrivacyProvider } from '../../components/privacy-provider';
 import type { ScaleResult } from '../../lib/scale-validation';
@@ -182,7 +181,6 @@ function App() {
     if (pathname === '/confirm') return <ConfirmProvider><ConfirmationFixture /></ConfirmProvider>;
     if (pathname === '/signals') return <SignalsFixture />;
     if (pathname === '/identity') return <IdentityFixture />;
-    if (pathname === '/synthesis') return <DocumentSynthesisFabricReviewCard patientId="ui06-patient" attachmentId="ui06-attachment" attachmentName="Documento inventato UI06.txt" enabled={!new URLSearchParams(window.location.search).has('disabled')} />;
     return <ScaleFixture />;
 }
 const root = document.getElementById('root');

@@ -16,15 +16,15 @@ test('real MCP and parent admit only enum navigation before any clinical binding
   try {
     const listed = await f.request('tools/list', {});
     assert.deepEqual(listed.result.tools.map((tool: any) => tool.name), [LOCAL_UI_TOOL_ID]);
-    const intents = ['search', 'identity', 'history', 'prescribing', 'patient_insight', 'document_synthesis', 'smart_import'];
+    const intents = ['search', 'identity', 'history', 'prescribing', 'new_patient_from_documents'];
     for (const intent of intents) {
       const result = await f.request('tools/call', { name: LOCAL_UI_TOOL_ID, arguments: { intent } });
       assert.deepEqual(result.result, { content: [{ type: 'text', text: 'continue_in_mediflow' }], structuredContent: LOCAL_UI_RESULT });
     }
     assert.deepEqual(f.web.map(frame => JSON.parse(frame).intent), intents);
-    for (const input of [{ intent: SENTINEL }, { intent: 'search', patientId: SENTINEL },
+    for (const input of [{ intent: 'patient_insight' }, { intent: 'document_synthesis' }, { intent: 'smart_import' }, { intent: SENTINEL }, {}, { intent: 'search', patientId: SENTINEL },
       { intent: 'document_synthesis', source: SENTINEL }, { intent: 'history', profile: 'clinical' }, { intent: 'search', capability: SENTINEL },
-      { intent: 'search', _meta: { secret: SENTINEL } }, {}, { [SENTINEL]: 'history' }]) {
+      { intent: 'search', _meta: { secret: SENTINEL } }, { [SENTINEL]: 'history' }]) {
       const result = await f.request('tools/call', { name: LOCAL_UI_TOOL_ID, arguments: input });
       assert.equal(result.result.isError, true);
       assert.equal(result.result.content[0].text, 'MediFlow navigation unavailable. Complete startup or pairing in MediFlow, then retry. This request is no longer pending.');

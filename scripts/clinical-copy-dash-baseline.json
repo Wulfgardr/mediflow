@@ -1,8 +1,4 @@
 {
-  "components/document-synthesis-fabric-review-card.tsx": [
-    "review_required · unsupported_local_extraction — testo locale non disponibile; revisione manuale necessaria.",
-    "— la proposta non è utilizzabile."
-  ],
   "components/patient-bulk-import-panel.tsx": [
     "—"
   ],

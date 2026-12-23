@@ -58,7 +58,7 @@ standalone('al primo avvio il medico accede, legge una scheda, registra una nota
     await bootstrapUnlockedSession(page, pin, operator);
 
     const navigation = page.getByRole('navigation', { name: 'Navigazione principale', exact: true });
-    await navigation.getByRole('link', { name: 'Agenda', exact: true }).click();
+    await navigation.getByRole('link', { name: 'Oggi', exact: true }).click();
     await navigation.getByRole('link', { name: 'Pazienti', exact: true }).click();
     await page.getByRole('link', { name: 'Nuova scheda', exact: true }).click();
     await page.getByRole('textbox', { name: /^Nome\b/u }).fill('Medica');
