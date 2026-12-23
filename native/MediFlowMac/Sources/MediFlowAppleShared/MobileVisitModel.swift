@@ -33,6 +33,8 @@ final class MobileVisitModel: ObservableObject {
         self.now = now
     }
 
+    var hasStoredVisits: Bool { store.exists }
+
     func lock() {
         epoch = UUID()
         unlocker.invalidate()

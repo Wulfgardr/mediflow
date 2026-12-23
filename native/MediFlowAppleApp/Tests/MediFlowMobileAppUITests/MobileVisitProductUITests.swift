@@ -5,6 +5,62 @@ final class MobileVisitProductUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    private func sendToBackground(_ app: XCUIApplication) {
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
+    }
+
+    func testSilentMacWithoutLocalVisitsOffersOnlySessionControls() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+                                 "MEDIFLOW_APPLE_UITEST_SILENT_MAC": "1"]
+        app.launch()
+        XCTAssertTrue(app.buttons["patient-cell-visit-synthetic-patient"].firstMatch.waitForExistence(timeout: 12))
+        sendToBackground(app)
+        app.activate()
+        XCTAssertTrue(app.buttons["privacy-shield-lock"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["privacy-shield-visits"].exists)
+        XCTAssertTrue(app.buttons["privacy-shield-retry"].waitForExistence(timeout: 7))
+        XCTAssertFalse(app.buttons["privacy-shield-visits"].exists)
+    }
+
+    func testBackgroundWithSilentMacOpensOnlyLocalVisit() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+                                 "MEDIFLOW_APPLE_UITEST_SILENT_MAC": "1"]
+        prepareDossier(app)
+        let note = app.textViews["mobile-visit-note"]
+        scrollTo(note, in: app)
+        note.tap()
+        note.typeText("Appunto prima del blocco")
+        sendToBackground(app)
+        func visible(_ element: XCUIElement) -> Bool {
+            element.exists || element.waitForExistence(timeout: 3)
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        app.activate()
+        let offline = app.buttons["privacy-shield-visits"]
+        XCTAssertTrue(visible(app.buttons["privacy-shield-lock"]))
+        XCTAssertTrue(visible(offline), "La verifica in corso deve lasciare accessibili le visite")
+        XCTAssertFalse(app.buttons["privacy-shield-retry"].exists)
+        offline.doubleTap()
+        let unlock = app.buttons["mobile-visit-unlock"]
+        XCTAssertTrue(visible(unlock))
+        XCTAssertFalse(note.exists)
+        XCTAssertFalse(app.buttons["patient-cell-visit-synthetic-patient"].firstMatch.exists)
+        unlock.tap()
+        let open = app.buttons["mobile-visit-open-note"].firstMatch
+        XCTAssertTrue(visible(open))
+        open.tap()
+        XCTAssertTrue(visible(app.staticTexts["mobile-visit-allergies"]))
+        print("Riapertura-scheda: \(ProcessInfo.processInfo.systemUptime - start) s")
+        XCTAssertEqual(note.value as? String, "Appunto prima del blocco")
+        XCTAssertFalse(app.buttons["mobile-visit-choose-patient"].exists)
+    }
+
     func testVisitEntryKeepsFirstPatientVisibleAtAX5() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "compact-only layout contract")
         let app = XCUIApplication()
@@ -176,8 +232,10 @@ final class MobileVisitProductUITests: XCTestCase {
         prepareDossier(app)
         let note = app.textViews["mobile-visit-note"]
         XCTAssertTrue(note.waitForExistence(timeout: 10))
-        XCTAssertLessThan(note.frame.minY, app.staticTexts["Diario"].firstMatch.frame.minY)
         let dossier = app.scrollViews.containing(.staticText, identifier: "mobile-visit-allergies").firstMatch
+        let diary = dossier.staticTexts["Diario"].firstMatch
+        XCTAssertTrue(diary.exists)
+        XCTAssertLessThan(note.frame.minY, diary.frame.minY)
         XCTAssertEqual(dossier.staticTexts.matching(NSPredicate(format: "label == %@", "Sintetico Paziente")).count, 1)
         XCTAssertTrue(dossier.staticTexts["Nessuna diagnosi registrata"].exists)
         XCTAssertFalse(dossier.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "<p>")).firstMatch.exists)

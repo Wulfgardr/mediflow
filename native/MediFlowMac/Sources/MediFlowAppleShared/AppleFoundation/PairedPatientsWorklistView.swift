@@ -206,24 +206,8 @@ struct PairedPatientsWorklistView: View {
             platformWorklist
         }
             .sheet(isPresented: mobileVisitPresentation) {
-                if let coordinator = model.mobileVisit {
-                    NavigationStack {
-                        MobileVisitWorkspaceView(workspace: model, coordinator: coordinator) {
-                            mobileVisitPresentation.wrappedValue = false
-                            onOpenVisitComposer?()
-                        }
-                        .navigationTitle("Visita senza rete")
-                        #if os(iOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        #endif
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Chiudi") { mobileVisitPresentation.wrappedValue = false }
-                                    .accessibilityIdentifier("mobile-visit-close")
-                            }
-                        }
-                    }
-                } else { Text("Archivio locale non disponibile: Application Support non accessibile.") }
+                MobileVisitNavigation(model: model, close: { mobileVisitPresentation.wrappedValue = false },
+                                      onOpenComposer: onOpenVisitComposer)
             }
             .onReceive(model.clinicalSessionInvalidationEvents) { _ in
                 showingCSVImport = false
@@ -1266,5 +1250,32 @@ struct PairedPatientCreateView: View {
 extension PairedPatientsWorkspaceModel {
     var canRequestPatientDataRefresh: Bool {
         navigationAvailability == .ready && !isRefreshingPatientData && !isDiaryComposerOpen
+    }
+}
+
+struct MobileVisitNavigation: View {
+    @ObservedObject var model: PairedPatientsWorkspaceModel
+    let close: () -> Void
+    let onOpenComposer: (() -> Void)?
+
+    var body: some View {
+        if let coordinator = model.mobileVisit {
+            NavigationStack {
+                MobileVisitWorkspaceView(workspace: model, coordinator: coordinator) {
+                    close()
+                    onOpenComposer?()
+                }
+                .navigationTitle("Visita senza rete")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Chiudi") { close() }
+                            .accessibilityIdentifier("mobile-visit-close")
+                    }
+                }
+            }
+        } else { Text("Archivio locale non disponibile: Application Support non accessibile.") }
     }
 }

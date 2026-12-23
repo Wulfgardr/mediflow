@@ -2,6 +2,7 @@
 import CryptoKit
 import Foundation
 import MediFlowCore
+import UIKit
 
 @MainActor
 final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
@@ -26,6 +27,10 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MobileVisitSynthetic/\(run)")
         store = MobileVisitStore(directory: directory.appendingPathComponent("vault"))
         MobileVisitSyntheticProtocol.hostFile = directory.appendingPathComponent("synthetic-host.json")
+        if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SILENT_MAC"] == "1" {
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                object: nil, queue: .main) { _ in MobileVisitSyntheticProtocol.silence() }
+        }
         let session = URLSessionConfiguration.ephemeral
         session.httpShouldSetCookies = false
         session.urlCache = nil
@@ -72,7 +77,14 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "127.0.0.1" && request.url?.port == 49293 }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
+    private static var silent = false
+    static func silence() { lock.withLock { silent = true } }
+
     override func startLoading() {
+        if Self.lock.withLock({ Self.silent }) {
+            NSLog("Synthetic Mac accepted without replying: %@", request.url?.path ?? "")
+            return
+        }
         do {
             let (status, object, cookie) = try Self.lock.withLock {
                 let result = try response()

@@ -41,6 +41,18 @@ final class PrivacyShieldTests: XCTestCase {
         XCTAssertFalse(PrivacyShield.observesPatientData(scenePhase: .active, gate: gate, platform: .iOS))
     }
 
+    func testSwitchToVisitsStaysCoveredUntilTheLocalViewIsMounted() {
+        XCTAssertTrue(PrivacyShield.ForegroundGate.awaitingMac.allowsOfflineVisits)
+        XCTAssertTrue(PrivacyShield.ForegroundGate.failed.allowsOfflineVisits)
+        XCTAssertFalse(PrivacyShield.ForegroundGate.open.allowsOfflineVisits)
+        let gate = PrivacyShield.ForegroundGate.openingVisits
+        XCTAssertFalse(gate.allowsOfflineVisits)
+        XCTAssertFalse(PrivacyShield.shouldVerify(scenePhase: .active, gate: gate))
+        XCTAssertTrue(PrivacyShield.hidesClinicalInterface(scenePhase: .active, gate: gate, platform: .iOS))
+        XCTAssertTrue(PrivacyShield.coversPresentations(gate: gate, platform: .iOS))
+        XCTAssertFalse(PrivacyShield.observesPatientData(scenePhase: .active, gate: gate, platform: .iOS))
+    }
+
     func testIOSInactiveAloneDoesNotAskTheMac() {
         let gate = PrivacyShield.gate(.open, entering: .inactive, platform: .iOS)
         XCTAssertEqual(gate, .open)

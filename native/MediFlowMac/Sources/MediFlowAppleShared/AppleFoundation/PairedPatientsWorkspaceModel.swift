@@ -1119,38 +1119,31 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    func lockSessionNow() async {
+    private func lockLocally() -> @Sendable () async -> Bool {
+        let client = makeClient()
+        let credentials = pairedCredentials
+        let cookie = sessionCookie
         mobileVisit?.lock()
-        // capture only what the best-effort remote logout needs. Local
-        // revocation and presentation clearing must finish before the first await.
-        let logoutClient = makeClient()
-        let logoutCredentials = pairedCredentials
-        let logoutCookie = sessionCookie
+        clearOperatorSessionPresentation()
+        statusMessage = "Sessione bloccata localmente. Logout remoto non confermato; accedi di nuovo per continuare."
+        return {
+            guard let cookie, let credentials else { return false }
+            return (try? await client.logout(credentials: credentials, sessionCookie: cookie))?.success == true
+        }
+    }
+
+    @discardableResult func lockForOfflineVisits() -> Task<Void, Never> {
+        let logout = lockLocally()
+        return Task { _ = await HomeBasePatientsClient.withTimeLimit(seconds: 3, operation: logout) }
+    }
+
+    func lockSessionNow() async {
         let operationID = beginExclusiveOperation()
         defer { finishExclusiveOperation(operationID) }
-        clearOperatorSessionPresentation()
+        let logout = lockLocally()
         let generation = loginGeneration
-
-        statusMessage = "Sessione bloccata localmente. Logout remoto non confermato; accedi di nuovo per continuare."
-
-        var remoteLogoutConfirmed = false
-        if let logoutCookie, let logoutCredentials {
-            do {
-                let acknowledgement = try await logoutClient.logout(
-                    credentials: logoutCredentials,
-                    sessionCookie: logoutCookie
-                )
-                remoteLogoutConfirmed = acknowledgement.success
-            } catch {
-                // D10: transport failure cannot undo the already completed lock.
-            }
-        }
-
-        // A newer login/lock owns its state, even if this logout finishes last.
-        guard loginGeneration == generation, sessionCookie == nil else { return }
-        statusMessage = remoteLogoutConfirmed
-            ? "Sessione bloccata. Accedi di nuovo per continuare."
-            : "Sessione bloccata localmente. Logout remoto non confermato; accedi di nuovo per continuare."
+        guard await logout(), loginGeneration == generation, sessionCookie == nil else { return }
+        statusMessage = "Sessione bloccata. Accedi di nuovo per continuare."
     }
 
     // explicit lock and a current 401 revoke the same local presentation.
