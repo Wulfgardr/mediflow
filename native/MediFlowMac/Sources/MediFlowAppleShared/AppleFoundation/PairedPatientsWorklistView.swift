@@ -72,7 +72,7 @@ struct PairedHomeBaseCredentialsView: View {
                 Button("Accedi operatore") { Task { await model.login() } }
                     .accessibilityIdentifier("homebase-login-button")
             }
-            Button("Carica pazienti") { Task { await model.loadPatients() } }
+            Button("Carica pazienti") { Task { await model.updatePatients() } }
                 .accessibilityIdentifier("homebase-load-patients-button")
             if let error = model.errorMessage {
                 Text(error).font(.footnote).foregroundStyle(LumePalette.critical)

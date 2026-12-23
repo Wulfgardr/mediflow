@@ -487,7 +487,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var patientDataListBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataCardBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataRevisionUnsupported: PatientDataRevisionKey?
-    @Published private(set) var patientDataRefreshPending = false
+    @Published private(set) var patientDataRefreshPending = false {
+        didSet { chartAwaitsPatientData = patientDataRefreshPending }
+    }
+    @Published private(set) var chartAwaitsPatientData = false
     private var patientDataRefreshID: UUID?
     private var patientListIncludesDeleted = false
     @Published private(set) var isRefreshingPatientData = false
@@ -1452,6 +1455,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 self.errorMessage = "Pazienti caricati, ma il salvataggio locale non è riuscito: \(error.localizedDescription)"
             }
             self.connectionState = .pairedOnline
+            if self.patientDataRefreshPending { self.patientDataRefreshPending = false }
             self.reconciliationLine = "Lettura online completata. Scritture con sessione operatore."
             let visibleCount = includeDeleted ? self.patients.filter { $0.deletedAt != nil }.count : self.patients.count
             self.statusMessage = visibleCount == 0
@@ -4657,7 +4661,20 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
+    func updatePatients() async {
+        if connectionState == .pairedOnline, selectedPatient != nil || hasNavigationBlockingDraft {
+            await refreshPatientData()
+        } else {
+            await loadPatients()
+        }
+    }
+
     func refreshPatientData() async {
+        if connectionState == .pairedOnline, selectedPatient == nil, selectedPatientID != nil,
+           !isWorking, navigationLoadRequestID == nil, !hasNavigationBlockingDraft {
+            await loadPatients()
+            return
+        }
         guard !patientDataRefreshBlocked else {
             if connectionState == .pairedOnline, sessionCookie != nil {
                 statusMessage = "Salva o chiudi la modifica in corso, poi aggiorna."
@@ -5260,6 +5277,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         servicePrescriptions = payload.services
         servicePrescriptionItems = payload.serviceItems
         prostheticPrescriptions = payload.prosthetics
+        if chartAwaitsPatientData { chartAwaitsPatientData = false }
         patientReportURL = nil
         patientFHIRExportURL = nil
         pendingFHIRWarningValidation = nil
@@ -5529,9 +5547,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         invalidatePatientLoadContext()
         invalidateCacheAfterReadFailure(error)
         applyPatientLoadFailure(error)
-        if status == 401 {
-            errorMessage = nil
-        } else {
+        if status == 403 {
             patients = []
             clearSelectedPatientWorkspace()
         }
@@ -6094,6 +6110,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func cancelMobileVisitAuthentication() { clearOperatorSessionPresentation() }
 
     func retireMobileVisitAuthentication() {
+        authenticatesMobileVisit = false
         invalidateLoginGeneration()
         password = ""
     }
