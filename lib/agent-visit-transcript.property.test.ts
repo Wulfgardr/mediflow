@@ -25,7 +25,7 @@ const others = ['la moglie', 'il marito', 'la madre', 'il padre', 'il figlio', '
 const gaps = [' ', ', ', '… ', '...\n', '\n', '\n\n', '\r', '\r\n'];
 const asides = [', che lei sappia, ', ', a quanto pare, ', ', che lo assiste ogni giorno, '];
 const denialsBefore = ['non', 'non ha', 'non assume', 'non ha mai avuto', 'non è vero che', 'nega', 'nega che', 'ha sempre negato', 'smentisce', 'rifiuta', 'mai', 'mica', 'neppure', 'senza', 'nessuna', 'esclusa', 'assenza di'];
-const denialsAfter = [', ma lo nega', ', il paziente nega', ', la paziente nega l’assunzione', ', senza averlo mai assunto', ', senza conferma', ', non confermato', ', non lo tollera', ', non ha continuato',
+const denialsAfter = ['. Esclusa', '. Sospeso ieri', '. Interrotta', '. Smessa', '. Negata', '. Smentita', '. Falso allarme', '. Anzi', '. Macché', '. Cancella', '. Scusa', '. Mai presa', '. Non è così', ', niente affatto', ', ma lo nega', ', il paziente nega', ', la paziente nega l’assunzione', ', senza averlo mai assunto', ', senza conferma', ', non confermato', ', non lo tollera', ', non ha continuato',
     ', escluso', ', mai', ' mai', ' non confermata', ', per niente', ', falso allarme', '? No', '?\nNo', '? Non più', '… no, non è così', '. No', '. Anzi no', '. Non è vero'];
 const settings = [['', '.'], ['Sta bene. ', '. Dorme bene.'], ['Non ha febbre.\n', ', non ha febbre.'], ['Peso stabile\n', '\nCammina ogni giorno'], ['Controllo: invariato. ', '\nTerapia: invariata']] as const;
 
@@ -37,6 +37,7 @@ function ofOthers(voice: Voice): string[] {
     const { clause, quote } = voice;
     return [...others.flatMap(who => [
         ...[...gaps, ...asides].flatMap(gap => cuts(voice).map(said => who + gap + said)),
+        ...['anche', 'pure', 'già'].map(word => `${who} riferisce ${word} la sua ${quote}`),
         `${who} riferisce la propria ${quote}`, `${who} riferisce una sua ${quote}`, `${who} riferisce la sua\n${quote}`, `${who} ha\n${capital(quote)}`, `${who} Rosa\n${capital(quote)}`, `${who} che lo assiste ogni giorno\n${capital(clause)}`,
         `${clause}, ${who}`, `${clause} ${who}`, `come ${who}, ${clause}`, `anamnesi familiare: ${who}, ${quote}`,
     ]), ...['\n', '\n\n', ' '].map(gap => 'anamnesi familiare:' + gap + quote)];
@@ -44,6 +45,7 @@ function ofOthers(voice: Voice): string[] {
 
 function denied(voice: Voice): string[] {
     return [
+        ...['Non è affatto', 'Non è vero che il paziente', 'Non credo che la paziente'].flatMap(prefix => gaps.map(gap => prefix + gap + capital(voice.clause))),
         ...denialsBefore.flatMap(cue => [...gaps, ...asides].flatMap(gap => cuts(voice).map(said => cue + gap + said))),
         ...denialsAfter.flatMap(cue => ['', 'la paziente '].map(who => who + voice.clause + cue)),
     ];
@@ -54,7 +56,7 @@ const notePdf = (line: string) => `Codice fiscale paziente: RSSMRA80A01F205X\nDa
 function read({ kind, values, quote }: Voice, line: string, speech?: string) {
     const fact = reviewAgentFact(kind, values, notePdf(line), quote, fileName, speech?.split('\n\n'));
     assert.ok(fact, line);
-    return { ...fact, clear: !fact.excluded && !fact.reviewBlockers.length && fact.attestation?.status !== 'to_verify' };
+    return { ...fact, clear: !fact.excluded && !fact.statusMessage && !fact.reviewBlockers.length && fact.attestation?.status !== 'to_verify' };
 }
 
 test('la voce del paziente resta chiara in ogni cornice', () => {
@@ -93,4 +95,14 @@ test('il dettato non toglie mai un blocco trovato nella nota e non ne cambia i v
         }
     }
     assert.ok(blocked > 1000, String(blocked));
+});
+
+test('una negazione chiusa prima di una prestazione non cambia il valore scritto', () => {
+    const service = voices.find(voice => voice.kind === 'service_prescription')!;
+    for (const line of ['Non ha ipoglicemie, è allergico ai FANS, richiedo visita cardiologica.', 'Non ha ipoglicemie, richiedo visita cardiologica.']) {
+        assert.equal(read(service, service.quote, line).clear, true);
+    }
+    for (const line of ['Non richiedo visita cardiologica.', 'Non ha ipoglicemie, non richiedo visita cardiologica.']) {
+        assert.equal(read(service, service.quote, line).clear, false);
+    }
 });

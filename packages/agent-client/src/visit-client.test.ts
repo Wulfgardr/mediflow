@@ -696,8 +696,8 @@ test('Ambulatorio deposita allergie, sospetti e fatti riferiti e rifiuta quelli 
     const f = await ambulatorioFixture();
     try {
         const said = {
-            allergy: 'La figlia riferisce allergia alla Penicillina con Orticaria moderata.', doubt: 'Sospetta ipertensione arteriosa da confermare.',
-            asthma: 'La figlia riferisce asma bronchiale nel paziente.', mother: 'La madre è allergica a Ibuprofene da anni.', denied: 'Nega cardiopatia ischemica in passato.',
+            allergy: 'La figlia riferisce che il paziente ha allergia alla Penicillina con Orticaria moderata.', doubt: 'Sospetta ipertensione arteriosa da confermare.',
+            asthma: 'La figlia riferisce che il paziente ha asma bronchiale.', mother: 'La madre è allergica a Ibuprofene da anni.', denied: 'Nega cardiopatia ischemica in passato.',
         };
         const visitId = await openAmbulatorio(f, Object.values(said).join(' '));
         const scheda = syntheticSheet('Rivalutazione al controllo.'), file = 'trascrizione-visita.pdf';
@@ -917,6 +917,9 @@ for (const allowed of [true, false]) test('allergia, permesso e ripresa ' + allo
     try {
         const source = f.extraction.sources[0]!;
         const allergy = { kind: 'allergy', values: { substance: 'Polline' }, quote: 'Allergia al polline' };
+        const injected = { ...allergy, values: { ...allergy.values, attribution: 'patient' } };
+        fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [injected] }] }));
+        assert.throws(() => prepareAgentVisit(f.mandate.publicKey, f.principal.agentRef, f.mandate.id, f.file, cf), /AGENT_INPUT_INVALID/);
         fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [...source.facts, allergy] }] }));
         const id = randomUUID();
         f.drop(allowed ? 'visita.proponi.allergia' : 'visita.nota');

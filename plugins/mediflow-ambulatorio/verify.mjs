@@ -43,7 +43,7 @@ for (const source of parsed.value.sources) {
       const { values, quote } = source.facts[index] ?? fact;
       const review = reviewAgentFact(fact.kind, values, file.text, quote ?? '', source.fileName);
       const accepted = fact.kind === 'allergy' || ['verified', 'approximate', 'subject_conflict'].includes(fact.values.preparedCheck);
-      const refused = !review ? 'not_found' : review.excluded ? 'negata_o_di_altri' : review.reviewBlockers[0] ?? (accepted ? undefined : fact.values.preparedCheck);
+      const refused = !review ? 'not_found' : review.excluded ? 'negata_o_di_altri' : review.reviewBlockers.length ? 'da_verificare' : accepted ? undefined : fact.values.preparedCheck;
       if (refused) { counts.rifiutati++; reasons.push(refused); }
       else counts[fact.values.preparedCheck === 'approximate' ? 'approximate' : 'verified']++;
       continue;
