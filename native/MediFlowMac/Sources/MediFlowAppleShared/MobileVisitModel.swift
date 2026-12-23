@@ -24,6 +24,7 @@ final class MobileVisitModel: ObservableObject {
     private var unavailableDossierIDs: Set<UUID> = []
     private var epoch = UUID()
     private var selectedID: UUID?
+    private var reopenedSubmission: String?
     private var reviewID: UUID?
     private var reviewedRevision: Int?
 
@@ -47,6 +48,7 @@ final class MobileVisitModel: ObservableObject {
         selectedNote = nil
         selected = nil
         selectedID = nil
+        reopenedSubmission = nil
         noteText = ""
         onlineReview = nil
         reviewID = nil
@@ -139,6 +141,7 @@ final class MobileVisitModel: ObservableObject {
         do {
             guard let key, let index = records.firstIndex(where: { $0.id == id }) else { throw MobileVisitError.locked }
             selectedID = id
+            reopenedSubmission = records[index].registrations?.last(where: { $0.payload != nil || $0.phase == .registered })?.entryID
             onlineReview = nil
             reviewID = nil
             errorMessage = nil
@@ -159,12 +162,26 @@ final class MobileVisitModel: ObservableObject {
         } catch { show(error) }
     }
 
-    func saveNote(_ text: String) {
-        guard text != noteText, let selectedNote else { return }
+    func text(for id: UUID) -> String {
+        records.first { $0.id == id }?.note.text ?? ""
+    }
+
+    private func editableVisit(_ id: UUID) -> MobileVisitRecord? {
+        guard let record = records.first(where: { $0.id == id }), key != nil,
+              (!record.pending && !record.confirmed) || (selectedID == id && reopenedSubmission != nil
+                  && reopenedSubmission == record.registrations?.last?.entryID) else {
+            errorMessage = "Modifica non salvata. Riapri l’appunto originale."
+            return nil
+        }
+        return record
+    }
+
+    func saveNote(_ text: String, for id: UUID) {
+        guard let original = editableVisit(id), text != original.note.text else { return }
         do {
             guard text.count <= 100_000 else { throw MobileVisitError.tooLarge }
             let instant = now()
-            try updateRecord(selectedNote.id) { record in
+            try updateRecord(id) { record in
                 guard record.note.visitDate != nil || record.note.text.isEmpty else { throw MobileVisitError.missingVisitDate }
                 if !record.pending {
                     if text.isEmpty { record.note.visitDate = nil }
@@ -176,6 +193,7 @@ final class MobileVisitModel: ObservableObject {
                 record.note.revision += 1
                 record.note.updatedAt = instant
             }
+            guard selectedID == id else { return }
             noteText = text
             onlineReview = nil
             reviewID = nil
@@ -184,19 +202,25 @@ final class MobileVisitModel: ObservableObject {
         } catch { show(error) }
     }
 
-    func setVisitDate(_ date: Date) {
-        guard let selectedNote, !selectedNote.submitted, !noteText.isEmpty, !isBusy else { return }
+    func setVisitDate(_ date: Date, for id: UUID) {
+        guard let original = editableVisit(id) else { return }
+        guard !original.note.text.isEmpty, !isBusy,
+              original.registrations?.contains(where: { $0.noteRevision == original.note.revision && ($0.payload != nil || $0.phase == .registered) }) != true else {
+            errorMessage = "Data non salvata. Controlla l’appunto originale."
+            return
+        }
         do {
             let instant = now()
             guard date <= instant else { throw MobileVisitError.futureVisitDate }
             let value = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970))
-            guard value != selectedNote.visitDate else { return }
-            try updateRecord(selectedNote.id) { record in
+            guard value != original.note.visitDate else { return }
+            try updateRecord(id) { record in
                 record.note.visitDate = value
                 record.note.revision += 1
                 record.note.updatedAt = instant
             }
-            if reviewID == selectedNote.id { reviewedRevision = self.selectedNote?.revision }
+            guard selectedID == id else { return }
+            if reviewID == id { reviewedRevision = selectedNote?.revision }
             errorMessage = nil
         } catch { show(error) }
     }

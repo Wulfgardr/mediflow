@@ -390,8 +390,8 @@ final class PairedDiarySaveTests: XCTestCase {
         let coordinator = try XCTUnwrap(model.mobileVisit)
         await coordinator.prepare()
         let id = try XCTUnwrap(coordinator.vault.selected?.id)
-        coordinator.vault.saveNote("Appunto clinico sintetico durevole")
-        if let visitDate { coordinator.vault.setVisitDate(visitDate) }
+        coordinator.vault.saveNote("Appunto clinico sintetico durevole", for: try XCTUnwrap(coordinator.vault.selectedNote?.id))
+        if let visitDate { coordinator.vault.setVisitDate(visitDate, for: try XCTUnwrap(coordinator.vault.selectedNote?.id)) }
         coordinator.requestOnlineReview(id)
         XCTAssertFalse(coordinator.vault.isUnlocked)
         model.password = transport.legacyPasscode
@@ -409,7 +409,7 @@ final class PairedDiarySaveTests: XCTestCase {
         await coordinator.prepare()
         let vault = coordinator.vault
         let id = try XCTUnwrap(vault.selected?.id)
-        vault.saveNote("Sintetico")
+        vault.saveNote("Sintetico", for: try XCTUnwrap(vault.selectedNote?.id))
         let binding = try vault.prepareImport(recordID: id)
         let c = binding.context
         let other = MobileVisitContext(serverURL: c.serverURL, tlsPin: String(repeating: "b", count: 64),
@@ -436,7 +436,7 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertNotEqual(id, next.id)
         XCTAssertNil(next.visitDate)
         XCTAssertEqual(vault.noteText, "")
-        vault.saveNote("Seconda visita")
+        vault.saveNote("Seconda visita", for: try XCTUnwrap(vault.selectedNote?.id))
         XCTAssertNotEqual(vault.selectedNote?.visitDate, original.visitDate)
         await coordinator.prepare()
         XCTAssertTrue(vault.errorMessage?.contains("non registrat") == true)
@@ -456,7 +456,7 @@ final class PairedDiarySaveTests: XCTestCase {
         let vault = coordinator.vault
         vault.open(id)
         let date = try XCTUnwrap(vault.selectedNote?.visitDate)
-        vault.saveNote("")
+        vault.saveNote("", for: try XCTUnwrap(vault.selectedNote?.id))
         XCTAssertEqual(vault.selectedNote?.visitDate, date)
         await coordinator.prepare()
         XCTAssertEqual(vault.errorMessage, MobileVisitError.pendingRegistration.localizedDescription)
@@ -470,7 +470,7 @@ final class PairedDiarySaveTests: XCTestCase {
         let original = try XCTUnwrap(first.mobileVisit)
         await original.prepare()
         let id = try XCTUnwrap(original.vault.selected?.id)
-        original.vault.saveNote("Appunto sintetico")
+        original.vault.saveNote("Appunto sintetico", for: try XCTUnwrap(original.vault.selectedNote?.id))
         original.lock()
         transport.endpoint = nil
         let (model, _) = try harness(mobile: true, using: transport)
@@ -528,7 +528,7 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertFalse(model.canCreateEntry)
         let vault = try XCTUnwrap(model.mobileVisit?.vault)
         vault.open(id)
-        vault.setVisitDate(binding.visitDate.addingTimeInterval(-3600))
+        vault.setVisitDate(binding.visitDate.addingTimeInterval(-3600), for: try XCTUnwrap(vault.selectedNote?.id))
         XCTAssertEqual(vault.selectedNote?.visitDate, binding.visitDate)
         XCTAssertEqual(try model.mobileVisit!.vault.registration(for: binding).phase, .uncertain)
         await model.createEntryForSelectedPatient()
@@ -541,7 +541,7 @@ final class PairedDiarySaveTests: XCTestCase {
         await coordinator.authenticateAndReview()
         await coordinator.reconcile(id)
         XCTAssertEqual(try coordinator.vault.registration(for: binding).phase, .registered)
-        coordinator.vault.setVisitDate(binding.visitDate.addingTimeInterval(-3600))
+        coordinator.vault.setVisitDate(binding.visitDate.addingTimeInterval(-3600), for: try XCTUnwrap(coordinator.vault.selectedNote?.id))
         XCTAssertThrowsError(try coordinator.vault.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .alreadyRegistered) }
         XCTAssertEqual(transport.entryCreates.count, 1)
         XCTAssertTrue(transport.requests.contains { $0.request.url?.lastPathComponent == binding.entryID && $0.request.httpMethod == "GET" })
@@ -940,7 +940,7 @@ final class PairedDiarySaveTests: XCTestCase {
         let coordinator = try XCTUnwrap(model.mobileVisit)
         await coordinator.prepare()
         let id = try XCTUnwrap(coordinator.vault.selected?.id)
-        coordinator.vault.saveNote("Nota locale protetta")
+        coordinator.vault.saveNote("Nota locale protetta", for: try XCTUnwrap(coordinator.vault.selectedNote?.id))
         coordinator.requestOnlineReview(id)
         model.password = transport.legacyPasscode
         let started = transport.holdNext(method: "GET", suffix: "/api/auth/profile")
@@ -964,7 +964,7 @@ final class PairedDiarySaveTests: XCTestCase {
             let coordinator = try XCTUnwrap(model.mobileVisit)
             await coordinator.prepare()
             let id = try XCTUnwrap(coordinator.vault.selected?.id)
-            coordinator.vault.saveNote("Nota locale ancora da registrare")
+            coordinator.vault.saveNote("Nota locale ancora da registrare", for: try XCTUnwrap(coordinator.vault.selectedNote?.id))
             coordinator.requestOnlineReview(id)
             model.password = transport.legacyPasscode
             let started = transport.holdNext(method: "GET",
@@ -992,7 +992,7 @@ final class PairedDiarySaveTests: XCTestCase {
         let coordinator = try XCTUnwrap(model.mobileVisit)
         await coordinator.prepare()
         let id = try XCTUnwrap(coordinator.vault.selected?.id)
-        coordinator.vault.saveNote("Nota prima dell’accesso")
+        coordinator.vault.saveNote("Nota prima dell’accesso", for: try XCTUnwrap(coordinator.vault.selectedNote?.id))
         coordinator.requestOnlineReview(id)
         model.password = transport.legacyPasscode
         let started = transport.holdNext(method: "POST", suffix: "/api/auth/native/login")
@@ -1144,7 +1144,7 @@ final class PairedDiarySaveTests: XCTestCase {
         let (model, transport, id) = try await mobileScenario()
         let binding = try XCTUnwrap(model.mobileVisitDraft)
         model.mobileVisit!.vault.open(id)
-        model.mobileVisit!.vault.saveNote("Correzione locale successiva all’importazione")
+        model.mobileVisit!.vault.saveNote("Correzione locale successiva all’importazione", for: try XCTUnwrap(model.mobileVisit!.vault.selectedNote?.id))
         await model.createEntryForSelectedPatient()
         XCTAssertEqual(transport.entryCreates.count, 0)
         XCTAssertEqual(try model.mobileVisit!.vault.registration(for: binding).phase, .draft)
@@ -1180,7 +1180,7 @@ final class PairedDiarySaveTests: XCTestCase {
         await model.createEntryForSelectedPatient()
         let vault = model.mobileVisit!.vault
         vault.open(id)
-        vault.saveNote("Versione locale successiva, non ancora inviata")
+        vault.saveNote("Versione locale successiva, non ancora inviata", for: try XCTUnwrap(vault.selectedNote?.id))
         XCTAssertThrowsError(try vault.prepareImport(recordID: id))
         await model.mobileVisit!.reconcile(id)
         XCTAssertEqual(try vault.registration(for: original).phase, .registered)
@@ -1198,7 +1198,7 @@ final class PairedDiarySaveTests: XCTestCase {
         let coordinator = try XCTUnwrap(model.mobileVisit)
         await coordinator.prepare()
         let id = try XCTUnwrap(coordinator.vault.selected?.id)
-        coordinator.vault.saveNote("Conservare anche se la ricevuta non è salvabile")
+        coordinator.vault.saveNote("Conservare anche se la ricevuta non è salvabile", for: try XCTUnwrap(coordinator.vault.selectedNote?.id))
         coordinator.requestOnlineReview(id)
         model.password = transport.legacyPasscode
         await coordinator.authenticateAndReview()
@@ -1226,7 +1226,7 @@ final class PairedDiarySaveTests: XCTestCase {
         let coordinator = try XCTUnwrap(model.mobileVisit)
         await coordinator.prepare()
         let id = try XCTUnwrap(coordinator.vault.selected?.id)
-        coordinator.vault.saveNote("Nota conservata durante l’accesso interrotto")
+        coordinator.vault.saveNote("Nota conservata durante l’accesso interrotto", for: try XCTUnwrap(coordinator.vault.selectedNote?.id))
         coordinator.requestOnlineReview(id)
         model.password = transport.legacyPasscode
         let started = transport.holdNext(method: "POST", suffix: "/api/auth/native/login")

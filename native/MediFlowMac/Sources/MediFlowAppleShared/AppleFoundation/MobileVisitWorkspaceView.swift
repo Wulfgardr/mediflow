@@ -145,14 +145,18 @@ struct MobileVisitWorkspaceView: View {
             Text("Data della visita")
             DatePicker("Data della visita", selection: Binding(
                 get: { note.visitDate ?? note.updatedAt },
-                set: { model.setVisitDate($0); reviewed = false }
+                set: {
+                    model.setVisitDate($0, for: note.id)
+                    if model.selectedNote?.id == note.id { reviewed = false }
+                }
             ), in: ...Date())
+            .id("date-\(note.id)")
             .labelsHidden()
             .environment(\.locale, ClinicalDatePresentation.locale)
             .accessibilityIdentifier("mobile-visit-date")
             if note.visitDate == nil {
                 Text("Manca la data della visita. Controlla la data proposta, che corrisponde all’ultima modifica.")
-                Button("Conferma questa data") { model.setVisitDate(note.updatedAt) }
+                Button("Conferma questa data") { model.setVisitDate(note.updatedAt, for: note.id) }
             }
         }
         if model.onlineReview != nil || note.legacySubmission {
@@ -170,7 +174,9 @@ struct MobileVisitWorkspaceView: View {
                 .accessibilityIdentifier("mobile-visit-import")
             }
         } else {
-            TextEditor(text: Binding(get: { model.noteText }, set: { model.saveNote($0) }))
+            TextEditor(text: Binding(get: { model.text(for: note.id) },
+                                     set: { model.saveNote($0, for: note.id) }))
+                .id(note.id)
                 .disabled(!model.noteText.isEmpty && note.visitDate == nil)
                 .frame(minHeight: 145)
                 .focused($writing)
