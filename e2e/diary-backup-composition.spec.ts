@@ -32,7 +32,7 @@ test('il backup ripristina insieme rettifiche, osservazione e prestazione dello 
     const web = documentRequests(page);
     const openDiary = async () => {
         const navigation = page.getByRole('navigation', { name: 'Navigazione principale', exact: true });
-        await navigation.getByRole('link', { name: 'Agenda', exact: true }).click();
+        await navigation.getByRole('link', { name: 'Oggi', exact: true }).click();
         await navigation.getByRole('link', { name: 'Pazienti', exact: true }).click();
         await page.getByRole('searchbox', { name: 'Cerca nella lista pazienti' }).fill(patient);
         await page.getByRole('option').filter({ hasText: 'Diario' }).click();

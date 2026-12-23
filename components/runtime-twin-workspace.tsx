@@ -6,8 +6,9 @@ import { patientDisplayName } from '@/lib/patient-identity';
 import { useEntryDraftMarker } from '@/hooks/use-entry-local-draft';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Activity, BookOpen, CalendarDays, ChevronDown, CircleHelp, ClipboardList, FolderOpen, Inbox, LockKeyhole, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, Search, Sun, Users, X } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { CalendarDays, ChevronDown, CircleHelp, Inbox, LockKeyhole, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, Search, Sun, Users, X } from 'lucide-react';
+import { formatCountLabel } from '@/lib/format-count';
 import { db, type Patient } from '@/lib/db';
 import { currentWorkspaceDestination, openPatientRecordId } from '@/lib/workspace-destination';
 import { useLiveQuery } from '@/lib/live-query';
@@ -29,13 +30,10 @@ import { useExpiry } from '@/lib/hooks/effects/use-expiry';
 import { recordUndoMs } from '@/lib/ui/clinical-tactile';
 
 const destinations = [
+  { href: '/?area=turno', label: 'Oggi', icon: CalendarDays },
   { href: '/?area=incarico', label: 'Pazienti', icon: Users },
-  { href: '/?area=turno', label: 'Agenda', icon: CalendarDays },
-  { href: '/?area=diario', label: 'Diario', icon: BookOpen },
   { href: '/da-decidere', label: 'Da decidere', icon: Inbox },
-  { href: '/?area=repertori', label: 'Repertori', icon: FolderOpen },
-  { href: '/analytics', label: 'Analisi', icon: Activity },
-  { href: '/scales', label: 'Scale', icon: ClipboardList },
+  { href: '/settings', label: 'Impostazioni', icon: Settings2 },
 ];
 
 /* the mounted cockpit publishes its displayed area, including a
@@ -128,10 +126,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const [shellPalette, setShellPalette] = useState<CommandCenterMode>(null);
   const registerCommand = useCallback((handler: CommandHandler) => setOpenCommands(() => handler), []);
   const currentDestinationHref = currentWorkspaceDestination(pathname, area);
-  const activeDestination = destinations.find(({ href }) => href === currentDestinationHref)
-    ?? (currentDestinationHref === '/settings'
-      ? { href: '/settings', label: 'Impostazioni' }
-      : destinations[0]);
+  const activeDestination = destinations.find(({ href }) => href === currentDestinationHref) ?? destinations[0];
   const [recordLabel, setRecordLabel] = useState<RecordCrumb | null>(null);
   const [pageCrumb, setPageCrumb] = useState<WorkspaceCrumb | null>(null);
   const [scrolledRecord, setScrolledRecord] = useState<string | null>(null);
@@ -180,7 +175,7 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
   const directoryReturn = useRef<DirectoryReturn | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-  const currentInMore = currentDestinationHref !== null && !destinations.slice(0, 3).some(({ href }) => href === currentDestinationHref);
+  const currentInMore = currentDestinationHref === '/settings';
   const exitAttempt = useRef<{ approved: HTMLAnchorElement | null; asking: boolean }>({ approved: null, asking: false });
   useEffect(() => {
     if (!enabled || !pendingForms) return;
@@ -282,31 +277,29 @@ export function RuntimeTwinWorkspace({ children }: { children: ReactNode }) {
     <DirectoryReturnContext.Provider value={directoryReturn}>
     <div className={styles.workspace} data-twin-workspace data-active="true" data-unified-shell="true" data-patient-record={!!patientId} data-composition={composition} data-rail-open={railOpen}>
       <aside className={styles.rail} aria-label="MediFlow">
-        <WorkspaceIntentLink href="/?area=incarico" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></WorkspaceIntentLink>
+        <WorkspaceIntentLink href="/?area=turno" className={styles.brand} aria-label="MediFlow"><span className={styles.recordBrand} aria-hidden="true"><i /><i /><i /></span><strong>MediFlow<span className={styles.brandPoint} aria-hidden="true">.</span></strong></WorkspaceIntentLink>
         <button type="button" onClick={triggerCommandPalette} className={styles.recordSearch} aria-label="Cerca pazienti e comandi" {...tooltipProps('Cerca pazienti, sezioni o comandi', '⌘K')}>
           <Search size={15} aria-hidden /><span>Cerca</span><kbd>⌘K</kbd>
         </button>
         <nav aria-label="Navigazione principale" className={styles.navigation}>
-          {destinations.map(({ href, label, icon: Icon }, index) => <Fragment key={href}>
-            {(index === 0 || index === 4) ? <span className={styles.railGroup}>{index === 0 ? 'Lavoro' : 'Archivio'}</span> : null}
-            <WorkspaceIntentLink key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} aria-label={label} {...(railOpen ? {} : tooltipProps(label))} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</WorkspaceIntentLink></Fragment>)}
+          {destinations.map(({ href, label, icon: Icon }, index) => (
+            <WorkspaceIntentLink key={href} href={href} className={index > 2 ? styles.secondaryDestination : undefined} aria-label={label} aria-description={href === '/da-decidere' && incomingCount > 0 ? formatCountLabel(incomingCount, 'visita da decidere', 'visite da decidere') : undefined} {...(railOpen ? {} : tooltipProps(label))} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={17} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 ? <small>{incomingCount}</small> : null}</WorkspaceIntentLink>
+          ))}
           <details className={styles.mobileMore} onToggle={event => setMobileMoreOpen(event.currentTarget.open)} onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
-            <summary aria-current={currentInMore && !mobileMoreOpen ? 'page' : undefined} aria-label={['Altro', ...(incomingCount > 0 ? [`${incomingCount} in Da decidere`] : []), ...(currentDestinationHref === '/settings' ? ['Impostazioni'] : [])].join(' · ')}><MoreHorizontal size={20} aria-hidden /><span>Altro{incomingCount > 0 && <small className={styles.moreCount}>{incomingCount}</small>}</span></summary>
+            <summary aria-current={currentInMore && !mobileMoreOpen ? 'page' : undefined} aria-label={currentDestinationHref === '/settings' ? 'Altro · Impostazioni' : 'Altro'}><MoreHorizontal size={20} aria-hidden /><span>Altro</span></summary>
             <div className={styles.mobileMenu} onClick={event => { if (event.target instanceof Element && event.target.closest('a, button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
-              {destinations.slice(3).map(({ href, label, icon: Icon }) => <WorkspaceIntentLink href={href} key={href} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{label}</span>{href === '/da-decidere' && incomingCount > 0 && <small>{incomingCount}</small>}</WorkspaceIntentLink>)}
+              {destinations.slice(3).map(({ href, label, icon: Icon }) => <WorkspaceIntentLink href={href} key={href} aria-current={currentDestinationHref === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{label}</span></WorkspaceIntentLink>)}
               <button type="button" onClick={event => {
                 event.currentTarget.closest('details')?.querySelector('summary')?.focus();
                 if (openCommands) openCommands();
                 else setShellPalette('help');
               }}><CircleHelp size={18} aria-hidden /><span>Comandi e aiuto</span></button>
-              <WorkspaceIntentLink href="/settings" aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={18} aria-hidden /><span>Impostazioni</span></WorkspaceIntentLink>
               <button type="button" onClick={lock}><LockKeyhole size={18} aria-hidden /><span>Blocca</span></button>
             </div>
           </details>
         </nav>
         <div className={styles.railBottom}>
           <div className={styles.railTools}>
-            <WorkspaceIntentLink href="/settings" aria-label="Impostazioni" {...(railOpen ? {} : tooltipProps('Impostazioni'))} aria-current={currentDestinationHref === '/settings' ? 'page' : undefined}><Settings2 size={17} aria-hidden /><span>Impostazioni</span></WorkspaceIntentLink>
             {unifiedShell ? <>{railToggle}
               <button type="button" className={styles.iconButton} onClick={() => setShellPalette('help')} aria-label="Aiuto e scorciatoie" {...tooltipProps('Mostra le scorciatoie da tastiera', '?')}><CircleHelp size={15} aria-hidden /></button>
               <PrivacyModeToggle className={styles.privacy} />

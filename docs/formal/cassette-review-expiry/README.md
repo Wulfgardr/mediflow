@@ -27,3 +27,7 @@ Il confronto della dose scritta nel nome del farmaco aggiunge un 409 prima del c
 ## Raccordo WUL-973: una sola lettura degli eventi della cassetta
 
 `agentCassetteEvent` legge scarto, sostituzione e correzione aperta con medico, agente, tipo e cassetta, senza il mandato: la sostituzione porta il mandato della correzione, che dopo uno sblocco è diverso. L'evento di scarto porta sempre il mandato della sua cassetta, quindi il risultato non cambia. Ammissione, scadenza e revoca restano quelle del modello.
+
+## Raccordo WUL-852: omonimi nella nuova scheda
+
+`commitAgentVisit` rifiuta con 409 una nuova scheda se nell’ambulatorio c’è un omonimo che il medico non ha dichiarato come altra persona nella versione corrente. È un diniego prima del commit, già previsto dal modello: scheda, cassetta e audit restano invariati. Scadenza, revoca, sessione medica e revisione esplicita non cambiano.
