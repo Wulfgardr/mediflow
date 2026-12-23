@@ -16,7 +16,7 @@ final class MobileVisitModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var isUnlocked = false
     @Published private(set) var onlineReview: MobileVisitDossier?
-    private let store: MobileVisitStore
+    let store: MobileVisitStore
     private let unlocker: any MobileVisitUnlocking
     private let now: () -> Date
     private var key: SymmetricKey?
@@ -65,6 +65,14 @@ final class MobileVisitModel: ObservableObject {
         reviewID = nil
         reviewedRevision = nil
         isBusy = false
+    }
+
+    func authorizeDiary() async throws -> SymmetricKey {
+        guard !isBusy, hasStoredVisits else { throw MobileVisitError.locked }
+        let ticket = epoch
+        let key = try await unlocker.unlock(createIfMissing: false)
+        guard ticket == epoch, !Task.isCancelled, try !store.read(key: key).isEmpty else { throw MobileVisitError.locked }
+        return key
     }
 
     func unlock() async {

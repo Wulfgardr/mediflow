@@ -101,6 +101,13 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         guard isCurrent(), !Task.isCancelled else { throw MobileVisitError.locked }
     }
 
+    func context(patientID: String, archive: String) throws -> MobileVisitContext {
+        MobileVisitContext(serverURL: try configuration.apiBaseURL().absoluteString,
+            tlsPin: configuration.normalizedTLSPin, pairedClientID: credentials.clientId,
+            pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
+            archiveGeneration: archive, operatorID: operatorID, scopeID: scopeID, patientID: patientID)
+    }
+
     private func authority(patientID: String, forImport: Bool) async throws
         -> (context: MobileVisitContext, patient: HomeBasePatientDetail, receivedAllergies: Bool) {
         try checkCurrent()
@@ -123,10 +130,7 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
             sessionCookie: sessionCookie, ambulatoryId: scopeID, fresh: true)
         try checkCurrent()
         let patient = response.detail
-        let context = MobileVisitContext(serverURL: try configuration.apiBaseURL().absoluteString,
-            tlsPin: configuration.normalizedTLSPin, pairedClientID: credentials.clientId,
-            pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
-            archiveGeneration: profile.archiveGeneration, operatorID: operatorID, scopeID: scopeID, patientID: patientID)
+        let context = try context(patientID: patientID, archive: profile.archiveGeneration)
         guard context.isValid, patient.id == patientID, patient.ambulatoryId == scopeID,
               patient.deletedAt == nil, patient.version > 0 else { throw MobileVisitError.invalidContext }
         return (context, patient, response.receivedAllergies)
