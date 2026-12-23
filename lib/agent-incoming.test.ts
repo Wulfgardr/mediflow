@@ -1260,13 +1260,16 @@ test('una terapia della moglie citata senza il soggetto resta fuori da impronta,
             const rows = [{ id: 'altra', drugName: 'ramipril', dosage: '2 mg', status: 'active', version: 1 }];
             const therapy = visitTherapy({ ...left, therapyRows: rows }, props.item);
             assert.ok(therapy?.target);
-            for (const options of [{ missing: true }, { therapy }, { review: { ...left, blockers: ['Visita bloccata'] } },
+            const unverified = visitTherapy({ ...left, therapyRows: [{ ...rows[0], status: 'unverified' }] }, props.item);
+            assert.ok(unverified?.matches.length && !unverified.target);
+            for (const options of [{ missing: true }, { therapy }, { therapy: unverified }, { review: { ...left, blockers: ['Visita bloccata'] } },
                 { review: { ...left, candidates: new Map([[therapyId, []]]) } }]) {
                 const actions = ItemGestures({ ...props, ...options });
                 const confirm = Children.toArray(actions?.props.children).find(child => isValidElement<{ children: string }>(child) && child.props.children === 'È del paziente');
                 assert.ok(isValidElement<{ disabled: boolean }>(confirm) && confirm.props.disabled);
                 if ('therapy' in options) assert.ok(Children.toArray(actions?.props.children).some(child => isValidElement<{ children: string }>(child) && /scheda/u.test(child.props.children)));
             }
+            assert.match(JSON.stringify(ItemGestures({ ...props, draft: { decision: 'correct', correction: { attribution: 'patient' } } })), /Da tenere/u);
             const denied = ItemGestures({ ...props, review: { ...left, attributable: new Map([[therapyId, 'È confermata']]) } });
             assert.ok(Children.toArray(denied?.props.children).some(child => isValidElement<{ children: string }>(child) && child.props.children === 'È confermata'));
             const group = ItemGestures(props);

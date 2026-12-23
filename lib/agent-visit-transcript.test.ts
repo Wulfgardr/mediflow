@@ -14,6 +14,7 @@ const patient: Patient = { id: 'synthetic-' + cf, taxCode: cf, firstName: 'Perso
     address: '', phone: '', updatedAt: new Date(), createdAt: new Date(), version: 1 };
 const subject = (shown: string) => `Nel dettato: «${shown}» Controlla a chi si riferisce.`;
 const denied = (shown: string) => `Nel dettato c’è una negazione: «${shown}» Controlla se riguarda questa voce.`;
+const both = (shown: string) => `Nel dettato c’è una negazione: «${shown}» Controlla a chi si riferisce.`;
 const status = (shown: string) => `Nel dettato: «${shown}» Verifica lo stato della terapia nella fonte.`;
 const unheard = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
 
@@ -83,7 +84,7 @@ for (const [transcript, proposal, message, shown = transcript.replace('...', '�
     ['Da un mese non prende ramipril 5 mg al mattino.', therapy, denied],
     ['Dovrebbe dire se prende ramipril 5 mg al mattino.', therapy, status],
     ['Il padre aveva psoriasi volgare sintetica.', diagnosis, subject],
-    ['La sorella ha psoriasi volgare sintetica, la paziente no.', diagnosis, denied],
+    ['La sorella ha psoriasi volgare sintetica, la paziente no.', diagnosis, both],
     ['Anamnesi familiare:\npsoriasi volgare sintetica', diagnosis, subject],
     ['Il marito porta LOINC 2345-7. Glucosio 100 mg/dL di ieri.',
         { kind: 'observation', values: { code: '2345-7', display: 'Glucosio', value: '100', unit: 'mg/dL', unitCode: 'mg/dL' }, quote: 'LOINC 2345-7. Glucosio 100 mg/dL' }, subject],
@@ -627,4 +628,67 @@ for (const [description, line] of [
     const { review, itemId, deferred } = await inspect({ kind: 'diagnosis', values: { description }, quote: description }, [], { pdf: notePdf(line) });
     assert.equal(deferred, true);
     assert.equal(review.attributable?.get(itemId), 'È confermata');
+});
+
+for (const line of ['Ha esenzione 013 per diabete mellito.', 'Esenzione 013 per reddito.', 'Ha esenzione 013 per artrite reumatoide.', 'Ha esenzione 013 per epatite cronica.',
+    'Ha esenzione 013 per infarto pregresso.', 'Ha esenzione 013 da questo mese.', 'Esenzione 013 confermata.', 'Ha esenzione 013 valida e illimitata.', 'Paziente con diabete mellito, esenzione 013.']) test('esenzione in corso: ' + line, async () => {
+    for (const fileName of ['nota-visita.pdf', 'trascrizione-visita.pdf']) {
+        const pdf = fileName === 'nota-visita.pdf' ? notePdf(exemption.quote) : notePdf(line);
+        const { review, itemId, messages } = await inspect(exemption, [line], { fileName, pdf });
+        assert.deepEqual(messages, []);
+        assert.equal((await prepareAgentItemDecision(review, itemId, 'keep', signal))?.decision, 'keep');
+    }
+});
+
+test('un’esenzione che sembra finita si può confermare con un gesto', async () => {
+    const { review, itemId, messages } = await inspect(exemption, ['Aveva esenzione 013.']);
+    assert.deepEqual(messages, ['Verifica la scadenza: «Aveva esenzione 013.»']);
+    assert.equal(review.attributable?.get(itemId), 'È confermata');
+    assert.equal(await prepareAgentItemDecision(review, itemId, 'keep', signal), null);
+    assert.equal((await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution))?.decision, 'correct');
+});
+
+test('il motivo del fermo nomina la persona quando nella frase non c’è una negazione', async () => {
+    const drug = (drugName: string, dosage: string, quote: string): Proposal => ({ kind: 'therapy', values: { drugName, dosage, status: 'active' }, quote });
+    for (const [proposal, line] of [[drug('lorazepam', '1 mg la sera', 'prende lorazepam 1 mg la sera'), 'Prende lorazepam 1 mg la sera, glielo dà la moglie.'],
+        [exemption, 'Esenzione 013. Vive con il marito.']] as const) {
+        const { review, itemId, messages } = await inspect(proposal, [line]);
+        assert.deepEqual(messages, [subject(line)]);
+        assert.equal(review.attributable?.get(itemId), 'È del paziente');
+    }
+});
+
+test('la dose si confronta senza punteggiatura e con le unità scritte per esteso', async () => {
+    for (const quote of ['prende ramipril 5 mg, al mattino', 'prende ramipril 5 milligrammi al mattino', 'prende ramipril 5mg al mattino'])
+        assert.ok(!(await inspect({ ...therapy, quote }, [quote + '.'])).messages.includes('Controlla la dose nella fonte.'), quote);
+    for (const quote of ['prende ramipril 5 microgrammi al mattino', 'prende ramipril 2,5 mg al mattino', 'prende ramipril 5 g al mattino'])
+        assert.equal((await inspect({ ...therapy, quote }, [quote + '.'])).deferred, true, quote);
+});
+
+test('valori o stato diversi restano fermi senza gesto anche quando la fonte nomina un familiare', async () => {
+    for (const [proposal, line] of [
+        [{ ...diagnosis, values: { description: 'cardiopatia ischemica' } }, 'La madre ha psoriasi volgare sintetica.'],
+        [{ ...therapy, values: { ...therapy.values, dosage: '10 mg al mattino' } }, 'La moglie prende ramipril 5 mg al mattino.'],
+        [{ ...exemption, values: { code: '048' } }, 'La madre ha esenzione 013.'],
+        [diabetes, 'Terapie sospese:\nLa madre ha diabete mellito.'],
+    ] as [Proposal, string][]) {
+        const { review, itemId } = await inspect(proposal, [line], { pdf: notePdf(line) });
+        assert.equal(review.attributable?.has(itemId) ?? false, false, line);
+        assert.equal(await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution), null, line);
+    }
+});
+
+test('un’ipotesi nel dettato chiede come registrare la diagnosi', async () => {
+    const { review, itemId, deferred } = await inspect(diagnosis, ['Qualora avesse psoriasi volgare sintetica, inviare.']);
+    assert.equal(review.attestations?.get(itemId)?.status, 'to_verify');
+    assert.equal(deferred, true);
+});
+
+test('il dettato non riapre una voce di un familiare esclusa da un referto o dalla fonte', async () => {
+    const quote = 'fibrillazione atriale nota';
+    const relative: Proposal = { kind: 'diagnosis', values: { description: 'fibrillazione atriale' }, quote };
+    const heard = ['Il paziente ha ' + quote + '.'];
+    const report = await inspect(relative, heard, { fileName: 'referto.pdf', pdf: notePdf('Madre: ' + quote + '.') });
+    const marked = await inspect({ ...relative, values: { ...relative.values, subject: 'familiare' } }, heard);
+    for (const { review, itemId } of [report, marked]) assert.equal(review.excluded?.has(itemId), true);
 });
