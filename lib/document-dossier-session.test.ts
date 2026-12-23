@@ -190,14 +190,14 @@ test('the Dossier import panel derives the destination from the current schede l
 
 test('il gesto porta a ogni documento le sue attese; se una è cambiata quel documento non si salva e gli altri proseguono', async () => {
     const { files, ports, attachments } = setup([['Dossier/Zcase/a.pdf', labText(CF_A)], ['Dossier/Zcase/b.pdf', `${labText(CF_A)} Seconda copia.`]]);
-    const [group] = await buildDossierInventory(ports, files, live);
-    const [first, second] = group.sources;
+    const group = (await buildDossierInventory(ports, files, live))[0]!;
+    const first = group.sources[0]!, second = group.sources[1]!;
     const closes = { [first.sha256]: [{ id: 'voce-a', version: 1 }], [second.sha256]: [{ id: 'voce-b', version: 2 }] };
     const sent: unknown[] = [];
     const create = ports.createAttachment;
     ports.createAttachment = async (input, seen, chosen) => {
         sent.push(chosen);
-        if (chosen?.[0].id === 'voce-a') throw new ReportWaitChangedError();
+        if (chosen?.[0]?.id === 'voce-a') throw new ReportWaitChangedError();
         return create(input, seen);
     };
     const outcomes = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, closes, ...live });

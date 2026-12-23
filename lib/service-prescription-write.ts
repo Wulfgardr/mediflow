@@ -794,7 +794,7 @@ export async function updateHostServicePrescriptionItem(context: HostContext & {
     const schema = hasOwn(rawBody, 'reportAction') ? reportCommand : servicePrescriptionItemUpdateSchema;
     const parsed = schema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
-    return updateServicePrescriptionItem(context, parsed.data, 'host');
+    return updateServicePrescriptionItem(context, parsed.data, 'host', null);
 }
 
 export class ReportWaitRefused extends Error { readonly response = reportChanged; }
@@ -866,12 +866,12 @@ function isAlreadyAppliedItemEcho(
         && receipt.flags?.includes(`paired-client:${context.pairedClient.clientId}`) === true;
 }
 
-async function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload | z.infer<typeof reportCommand>, surface: 'host' | 'network'): Promise<MutationResponse> {
-    const authorizeCommit = surface === 'network' ? await prepareNetworkPatientCommitGuard(context as NetworkWriteContext, NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY) : null;
-    return dbServer.transaction(tx => updateServicePrescriptionItemInTransaction(tx, context, body, surface, authorizeCommit), { behavior: 'immediate' });
+function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload | z.infer<typeof reportCommand>,
+    surface: 'host' | 'network', authorizeCommit: NetworkPatientCommitGuard | null): MutationResponse {
+    return dbServer.transaction((tx) => updateServicePrescriptionItemInTransaction(tx, context, body, surface, authorizeCommit), { behavior: 'immediate' });
 }
 
-function updateServicePrescriptionItemInTransaction(tx: ServicePrescriptionWriteTx, context: (HostContext | NetworkWriteContext) & { id: string },
+export function updateServicePrescriptionItemInTransaction(tx: ServicePrescriptionWriteTx, context: (HostContext | NetworkWriteContext) & { id: string },
     body: ServicePrescriptionItemUpdatePayload | z.infer<typeof reportCommand>, surface: 'host' | 'network', authorizeCommit: NetworkPatientCommitGuard | null): MutationResponse {
     const command = 'reportAction' in body ? body : undefined;
     const expectedVersion = parsePrescriptionExpectedVersion(body.version);
@@ -1072,7 +1072,8 @@ export async function updateNetworkScopedServicePrescriptionItem(context: Networ
     if (hasOwn(rawBody, 'reportAction')) return badRequest('Payload non valido');
     const parsed = servicePrescriptionItemUpdateSchema.safeParse(rawBody);
     if (!parsed.success) return badRequest('Payload non valido');
-    return updateServicePrescriptionItem({ ...context, id: context.itemId }, parsed.data, 'network');
+    return updateServicePrescriptionItem({ ...context, id: context.itemId }, parsed.data, 'network',
+        await prepareNetworkPatientCommitGuard(context, NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY));
 }
 
 export async function readServiceCatalog(searchParams: URLSearchParams) {

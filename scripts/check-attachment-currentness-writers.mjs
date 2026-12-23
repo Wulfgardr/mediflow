@@ -19,7 +19,7 @@ export const CONTRACT = [
     record('components/patient-entry-composer.tsx', 'facade-add', '1d6bb4422d8e4dd4', 1, 'delegated'),
     record('components/document-upload.tsx', 'facade-add', '33869fb80e772839', 1, 'delegated'),
     record('components/document-upload.tsx', 'facade-delete', '62de05dc465e2ddf', 1, 'delegated'),
-    record('lib/document-dossier-ports.ts', 'facade-add', '572ca168dd9fffe9', 1, 'delegated'),
+    record('lib/document-dossier-ports.ts', 'facade-add', '325e1b12320ec86a', 1, 'delegated'),
     record('lib/document-dossier-ports.ts', 'facade-update', 'bcf34eb6661888ad', 1, 'delegated'),
     record('lib/attachment-currentness-host.ts', 'raw-update', '9c1cca84075cc579', 1),
     record('lib/attachment-currentness-host.ts', 'raw-update', 'f7b9893a376ee118', 1),

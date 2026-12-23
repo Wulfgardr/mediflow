@@ -20,7 +20,7 @@ const result = (changes: Partial<DossierFact> = {}): DossierFact => ({
     values: { code: '58410-2', display: 'Emocromo', value: '4.8' }, ...changes,
 });
 const proposal = (document: ReportDocument, open: ReportWait[] = waits) => {
-    const [{ possible, preselected }] = matchReportWaits([document], open);
+    const { possible, preselected } = matchReportWaits([document], open)[0]!;
     return { possible: possible.map(({ id }) => id), preselected };
 };
 const nothing = { possible: [], preselected: false };
@@ -84,8 +84,8 @@ test('due documenti per la stessa attesa non ne scelgono nessuno', () => {
 });
 
 test('si chiude solo ciò che è scelto, nella versione mostrata', () => {
-    const [strong] = matchReportWaits([report()], waits);
-    const chosen = (choices: Record<string, string[]>, proposals = [strong]) => chosenReportWaits(proposals, choices).a.map(({ id, version }) => [id, version]);
+    const strong = matchReportWaits([report()], waits)[0]!;
+    const chosen = (choices: Record<string, string[]>, proposals = [strong]) => chosenReportWaits(proposals, choices).a!.map(({ id, version }) => [id, version]);
     assert.deepEqual(chosen({}), [['eco', 1]]);
     assert.deepEqual(chosen({ a: [] }), []);
     const many = [{ key: 'a', possible: waits, preselected: false }];
