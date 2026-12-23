@@ -1,11 +1,11 @@
 import { expect, test } from './fixtures/isolated-runtime';
 import { randomUUID, createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import Database from 'better-sqlite3';
 import { agentVisitPassphrase, agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
-import { completeAgentPairing, loadAgentVisitContext, prepareAndDepositAgentVisit, requestAgentPairing, retrieveAgentMandate } from '../packages/agent-client/src/visit-client';
+import { completeAgentPairing, loadAgentVisitContext, prepareAndDepositAgentVisit, requestAgentVisitConfirmation, requestAgentPairing, retrieveAgentMandate } from '../packages/agent-client/src/visit-client';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { documentRequests } from './fixtures/trusted-web-request';
 
@@ -361,18 +361,18 @@ async function openVisitDecisionFixture(page: Page, runtime: Runtime, info: Info
         expect(response.ok).toBe(true);
         return (await response.json()).receipt as { revision: number; status: string };
     };
-    const operations = { note: 'visita.nota', transcription: 'visita.trascrizione', therapy: 'visita.proponi.terapia' };
-    const deposit = async (anchor: object, items: Array<[keyof typeof operations, object]>) => {
+    const operations = { pdf: 'visita.allega', note: 'visita.nota', transcription: 'visita.trascrizione', therapy: 'visita.proponi.terapia' };
+    const deposit = async (anchor: object, items: Array<[keyof typeof operations, object, string?]>) => {
         const visitId = randomUUID();
         const seal = (itemId: string, kind: keyof typeof operations | 'anchor', value: object) => {
             const bytes = new TextEncoder().encode(JSON.stringify(value));
             return { envelope: sealAgentItemNode(context.publicKey, { mandateRef, visitId, itemId, kind }, bytes), byteLength: bytes.byteLength };
         };
         let receipt = await call({ operation: 'visita.apri', visitId, anchor: seal(visitId, 'anchor', anchor).envelope });
-        for (const [kind, value] of items) {
+        for (const [kind, value, documentHash = null] of items) {
             const id = randomUUID();
             receipt = await call({ operation: operations[kind], visitId, expectedRevision: receipt.revision,
-                item: { id, kind, ...seal(id, kind, value), documentHash: null } });
+                item: { id, kind, ...seal(id, kind, value), documentHash } });
         }
         receipt = await call({ operation: 'visita.chiudi', visitId, expectedRevision: receipt.revision });
         expect(receipt.status).toBe('closed');
@@ -387,8 +387,45 @@ async function openVisitDecisionFixture(page: Page, runtime: Runtime, info: Info
     await openDaDecidere(page, runtime.url);
     const visit = (id: string) => page.getByRole('region', { name: 'Visita ' + id });
     for (const id of [ready, newChart, blocked, ...extra]) await expect(visit(id)).toBeVisible({ timeout: 30000 });
-    return { visit, ready, newChart, blocked, patient, extra, deposit };
+    return { visit, ready, newChart, blocked, patient, extra, deposit, credentials, agentRef, token };
 }
+
+test('WUL-852: codice corretto con voci rimandate, la terapia va nella scheda appena creata', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { visit, deposit, credentials, agentRef, token } = await openVisitDecisionFixture(page, isolatedRuntime, info);
+    const original = 'BNCLGU78C15H501Y', corrected = 'RSSMRA80A01H501U';
+    const line = 'FARMACO SINTETICO 150MG 28 compresse';
+    const { sha256, fileName } = await syntheticSources(info.outputPath(''), { taxCode: corrected })(
+        ['Paziente CF ' + corrected, 'Data Prescrizione: 23/11/2026', 'Rp/', line], null, []);
+    const id = await deposit({ fiscalCode: original, firstName: 'Ada', lastName: 'Prova' }, [
+        ['pdf', { name: fileName, base64: readFileSync(info.outputPath(fileName)).toString('base64') }, sha256],
+        ['therapy', { values: { drugName: 'FARMACO SINTETICO 150MG' }, quote: line, source: { sha256, fileName } }],
+    ]);
+    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+    const section = visit(id), code = section.getByLabel('Codice fiscale', { exact: true });
+    await expect(code).toHaveValue(original);
+    await code.fill(corrected);
+    await section.getByRole('button', { name: 'Crea scheda e applica le voci chiare', exact: true }).click();
+    await expect(code).toHaveCount(0);
+    await openDaDecidere(page, isolatedRuntime.url);
+    await expect(section.getByRole('link', { name: 'Apri scheda' })).toHaveAttribute('href', '/patients/' + id + '/modules');
+    await expect(section.getByText(corrected, { exact: true })).toBeVisible();
+    await expect(section.getByText(original, { exact: true })).toHaveCount(0);
+    const detail = '/api/agent-mandates/incoming?visit=' + id;
+    expect((await (await documentRequests(page).get(detail)).json()).recipientIds).toEqual([id]);
+    expect((await page.request.get(detail, { headers: { Authorization: 'Bearer ' + token } })).status()).toBe(404);
+    const receipt = await requestAgentVisitConfirmation(credentials, agentRef, { reference: id });
+    expect(receipt.outcome).toEqual({ stato: 'parziale', registrate: 1, giaInScheda: 0, corrette: 0, scartate: 0, restano: 1 });
+    await section.getByRole('radio', { name: 'In corso', exact: true }).check();
+    await section.getByRole('button', { name: 'Applica le voci rimaste', exact: true }).click();
+    await expect(section).toHaveCount(0);
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        expect(database.prepare('SELECT patient_id, tax_code FROM therapies JOIN patients ON patients.id=therapies.patient_id').all())
+            .toEqual([{ patient_id: id, tax_code: corrected }]);
+    } finally { database.close(); }
+});
 
 async function captureVisitDecision(page: Page, info: Info, name: string) {
     for (const colorScheme of ['light', 'dark'] as const) {
