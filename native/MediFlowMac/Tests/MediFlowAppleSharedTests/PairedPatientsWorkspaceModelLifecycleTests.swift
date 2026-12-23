@@ -1725,6 +1725,76 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdatingAgainClearsTheFailedUpdate() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)], details: ["a": detail(id: "a", archived: false, version: 2)],
+            dataRevisions: ["a": ["r1"], "list": ["l1"]])
+        await source.failNextLists([.transport(.timeout), .transport(.timeout)])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(
+            patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: detail(id: "a", archived: false, version: 1))
+        await model.updatePatients()
+        XCTAssertNotNil(model.errorMessage); XCTAssertTrue(model.chartAwaitsPatientData)
+        model.newEntryTitle = "Titolo sintetico"
+        await model.updatePatients()
+        XCTAssertNil(model.errorMessage); XCTAssertEqual(model.newEntryTitle, "Titolo sintetico")
+        XCTAssertEqual(model.statusMessage, "Salva o chiudi la modifica in corso, poi aggiorna.")
+        model.newEntryTitle = ""
+        await model.updatePatients()
+        XCTAssertNotNil(model.errorMessage)
+        await model.updatePatients()
+        XCTAssertNil(model.errorMessage); XCTAssertEqual(model.selectedPatient?.version, 2); XCTAssertFalse(model.chartAwaitsPatientData)
+    }
+
+    @MainActor
+    func testAnEmptyComposerDoesNotStopTheUpdate() async {
+        for open in [false, true] {
+            let source = LifecycleMockDataSource(
+                summaries: [summary(id: "a", archived: false, version: 2)], details: ["a": detail(id: "a", archived: false, version: 2)],
+                dataRevisions: ["a": ["r1"], "list": ["l1"]])
+            let model = makeModel(source: source)
+            model.configurePairedOnlineForTests(
+                patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: detail(id: "a", archived: false, version: 1))
+            model.isDiaryComposerOpen = true
+            model.newEntryEditorDocument.appendNewBlock(kind: .paragraph)
+            let shown = await model.checkNetworkRevisionOnForeground()
+            XCTAssertTrue(shown); XCTAssertEqual(model.selectedPatient?.version, 1); XCTAssertTrue(model.isDiaryComposerOpen)
+            model.isDiaryComposerOpen = open
+            await model.updatePatients()
+            XCTAssertEqual(model.selectedPatient?.version, 2); XCTAssertFalse(model.isDiaryComposerOpen)
+            XCTAssertEqual(model.statusMessage, "Dati aggiornati.")
+        }
+    }
+
+    @MainActor
+    func testUpdatingWaitsForANewPatientBeingWritten() async {
+        let source = LifecycleMockDataSource(summaries: [summary(id: "a", archived: false, version: 1)], dataRevisions: ["list": ["l1"]])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(patients: [])
+        model.startCreatingPatient()
+        model.newPatientFirstName = "Sintetico"
+        await model.updatePatients()
+        let calls = await source.listFetchCount
+        XCTAssertEqual(calls, 0); XCTAssertEqual(model.newPatientFirstName, "Sintetico"); XCTAssertTrue(model.isCreatingPatient)
+        XCTAssertEqual(model.statusMessage, "Salva o chiudi la modifica in corso, poi aggiorna.")
+    }
+
+    @MainActor
+    func testAnAbandonedAccessKeepsTheChartOutdated() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)], dataRevisions: ["a": ["r1"], "list": ["l1"]])
+        await source.failNextLists([.transport(.timeout)])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(
+            patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: detail(id: "a", archived: false, version: 1))
+        _ = await model.checkNetworkRevisionOnForeground()
+        model.retireMobileVisitAuthentication()
+        XCTAssertTrue(model.chartAwaitsPatientData)
+        await model.lockSessionNow()
+        XCTAssertNil(model.selectedPatient); XCTAssertFalse(model.patientDataRefreshPending)
+    }
+
+    @MainActor
     func testAChartToReloadDoesNotKeepTheListWaiting() async {
         let source = LifecycleMockDataSource(
             summaries: [summary(id: "a", archived: false, version: 2)], dataRevisions: ["a": ["r1"], "list": ["l1"]])

@@ -1185,6 +1185,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         } catch { return .confirmDiaryLoss }
     }
 
+    var holdsUnregisteredDiaryDraft: Bool { hasNewEntryDraft && mobileVisitDraft == nil && sessionCookie != nil }
+
+    func storeDiaryDraft() async -> Bool { await prepareOfflineExit(confirmedProfile: true) == .ready }
+
     private func saveDiaryDraft(in store: MobileVisitStore, storage: (context: MobileVisitContext, file: URL),
                                 key: SymmetricKey) throws {
         let html = newEntryEditorDocument.renderedHTML
@@ -1308,6 +1312,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         password = ""
         discardCachedPatientPresentation()
         clearSelectedPatientWorkspace()
+        patientDataRefreshPending = false
         patients = []
         availableAmbulatories = []
         resetNewPatientClinicalForms()
@@ -1616,8 +1621,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     /// date-only change or any text/reference is a draft, even before it can save.
     private var hasNavigationBlockingDraft: Bool {
         hasOpenProfile || !newEntryTitle.isEmpty || !newEntryVisitTranscript.isEmpty
-            || !newEntryEditorDocument.blocks.isEmpty || !newEntryAttachmentIds.isEmpty
+            || !newEntryDocumentIsClear || !newEntryAttachmentIds.isEmpty
             || newEntryVisitDraftResponse != nil || newEntryVisitDraftReviewed || newEntryType != .note
+    }
+
+    private var newEntryDocumentIsClear: Bool {
+        isDiaryComposerOpen ? newEntryEditorDocument.blocks.isEmpty : newEntryEditorDocument.isEffectivelyEmpty
     }
 
     var hasOpenProfile: Bool {
@@ -4662,6 +4671,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func updatePatients() async {
+        if !hasNewEntryDraft, mobileVisitDraft == nil { isDiaryComposerOpen = false }
         if connectionState == .pairedOnline, selectedPatient != nil || hasNavigationBlockingDraft {
             await refreshPatientData()
         } else {
@@ -4675,6 +4685,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             await loadPatients()
             return
         }
+        errorMessage = nil
         guard !patientDataRefreshBlocked else {
             if connectionState == .pairedOnline, sessionCookie != nil {
                 statusMessage = "Salva o chiudi la modifica in corso, poi aggiorna."
@@ -4797,7 +4808,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         patientDataListBaseline = nil
         patientDataCardBaseline = nil
         patientDataRevisionUnsupported = nil
-        patientDataRefreshPending = false
+        if selectedPatient == nil { patientDataRefreshPending = false }
         patientDataRefreshID = nil
         isRefreshingPatientData = false
         patientListIncludesDeleted = false
@@ -6116,7 +6127,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     private var mobileVisitComposerIsEmpty: Bool {
-        newEntryTitle.isEmpty && newEntryType == .note && newEntryEditorDocument.blocks.isEmpty
+        newEntryTitle.isEmpty && newEntryType == .note && newEntryDocumentIsClear
             && newEntryAttachmentIds.isEmpty && newEntryVisitTranscript.isEmpty
             && newEntryVisitDraftResponse == nil && !newEntryVisitDraftReviewed && !isEditingEntry
     }
