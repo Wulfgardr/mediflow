@@ -185,8 +185,8 @@ export function ClinicalRichTextEditor({
             className={cn(
                 styles.root, 'min-w-0 max-w-full overflow-hidden rounded-[var(--lume-radius-card)] border bg-[color:var(--lume-surface-focal)] transition-[border-color] duration-[var(--lume-dur-riga)] ease-[var(--lume-ease)]',
                 isFocused
-                    ? 'border-[color:var(--lume-accent)]'
-                    : 'border-[color:color-mix(in_srgb,var(--lume-ink)_14%,transparent)]',
+                    ? 'border-[color:var(--lume-accent)] shadow-[var(--lume-focus-ring)]'
+                    : 'border-[color:var(--lume-field-rule)]',
                 className,
             )}
         >
@@ -265,10 +265,7 @@ export function ClinicalRichTextEditor({
             {/* #75 */}
             <div
                 data-lume-editor-surface="canvas"
-                className={cn(
-                    'min-w-0 max-w-full bg-[color:var(--lume-surface-focal)] px-5 py-4',
-                    isFocused && 'shadow-[var(--lume-focus-ring)]',
-                )}
+                className="min-w-0 max-w-full bg-[color:var(--lume-surface-focal)] px-5 py-4"
             >
                 <div
                     ref={attachEditor}

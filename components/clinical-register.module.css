@@ -5,7 +5,8 @@
 .sectionHead span, .muted { color: var(--lume-ink-muted); font-size: 0.8125rem; }
 .table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .table th { padding: 8px; border-bottom: 1px solid var(--lume-rule-strong); color: var(--lume-ink-muted); font: 600 0.75rem/1.5 var(--lume-font-sans); text-align: left; }
-.table td { padding: 10px 8px; border-bottom: 1px solid var(--lume-rule); vertical-align: top; overflow-wrap: anywhere; }
+.table th.value { text-align: right; }
+.table td { padding: 10px 8px; border-bottom: 1px solid var(--lume-rule); vertical-align: top; overflow-wrap: break-word; }
 .table :is(th,td):first-child { padding-left: 0; }
 .table :is(th,td):last-child { padding-right: 0; }
 .table strong { font-weight: 600; }
@@ -26,9 +27,10 @@
 .detail { min-width: 0; border-left: 1px solid var(--lume-rule); padding-left: 24px; }
 .detail > section + section { margin-top: 28px; }
 .detail .sectionHead { margin-top: 0; }
-.trend { display: flex; justify-content: center; padding-block: 20px; }
+.trend { display: flex; justify-content: center; padding-block: 16px; }
 .trend svg { width: 100%; height: 96px; }
-.empty { padding: 20px 0; border-bottom: 1px solid var(--lume-rule); color: var(--lume-ink-muted); font-size: 0.875rem; }
+.trend svg polyline { vector-effect: non-scaling-stroke; stroke-width: 1.75; }
+.empty { padding: 12px 0; color: var(--lume-ink-muted); font-size: 0.875rem; }
 .loading { display: grid; gap: 0; }
 .loading > div { height: 44px; border-bottom: 1px solid var(--lume-rule); border-radius: 0; }
 .formDisclosure { margin-bottom: 24px; }
@@ -123,6 +125,7 @@ form.patientForm {
 .patientActionRow > button { flex: none; }
 .documentLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
 .documentRail { min-width: 0; container-type: inline-size; }
+.documentRail > p > a { padding-inline: 0; min-height: 32px; justify-content: flex-start; }
 .documentOriginal { min-width: 0; position: sticky; top: 64px; }
 .documentOriginal > h3 { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--lume-rule-strong); font: 600 0.75rem/1.5 var(--lume-font-sans); }
 .upload { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 44px; padding-block: 12px; border-bottom: 1px solid var(--lume-rule); cursor: pointer; }
@@ -133,7 +136,9 @@ form.patientForm {
 .documentName { margin: 0; font: 600 0.875rem/1.5 var(--lume-font-sans); }
 .documentActions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .sourceChoice { display: grid; gap: 12px; margin-block: 20px; }
-.documentArchive { margin-top: 28px; padding-top: 8px; border-top: 1px solid var(--lume-rule-strong); }
+.documentArchive { margin-top: 24px; padding-top: 8px; border-top: 1px solid var(--lume-rule-strong); }
+.documentArchive:empty, .documentArchive:not(:has(*)) { display: none; }
+.documentTable:not(:has(tbody)) { display: none; }
 .documentTable :is(th,td):last-child { width: 47%; }
 @container (max-width: 700px) {
  .documentTable thead { display: none; }
@@ -240,14 +245,18 @@ form.patientForm {
 .therapyHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--lume-rule-strong); }
 .therapyHeading h2 { margin: 0; padding: 0; font: 600 0.75rem/1.5 var(--lume-font-sans); }
 .therapyHeading h2 > span { margin-left: 12px; font: 400 0.8125rem/1.5 var(--lume-font-sans); letter-spacing: 0; text-transform: none; color: var(--lume-ink-muted); }
-.therapyActions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.therapyActions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block: -6px; }
+@media (pointer: fine) and (min-width: 701px) {
+ .therapyActions :global(.mf-button-text) { min-height: 32px; padding-block: 4px; }
+ .therapyActions :global(.mf-button-icon) { min-height: 32px; min-width: 32px; height: 32px; width: 32px; padding: 0; }
+}
 @media (min-width: 701px) { .therapyTable :is(th,td):last-child { width: 9rem; } }
-@media (min-width: 1001px) {
+@media (min-width: 1180px) {
  .therapyRegister th:first-child { width: 27%; }
  .therapyRegister th:nth-child(2) { width: 21%; }
  .therapyRegister th:nth-child(4) { width: 8.5rem; }
 }
-@media (min-width: 701px) and (max-width: 1000px) {
+@media (min-width: 701px) and (max-width: 1179px) {
  .therapyRegister, .therapyRegister :is(thead,tbody) { display: block; }
  .therapyRegister tr { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) 9rem; column-gap: 16px; border-bottom: 1px solid var(--lume-rule); }
  .therapyRegister thead tr { border-bottom-color: var(--lume-rule-strong); }
@@ -255,9 +264,15 @@ form.patientForm {
  .therapyRegister th:nth-child(n+3):not(:last-child) { display: none; }
  .therapyRegister :is(th,td):last-child { grid-column: 3; grid-row: 1; width: auto; }
  .therapyRegister td[data-therapy-cell] { grid-column: 1 / 3; padding: 0 0 10px; }
+ .therapyRegister td[data-empty='true'] { display: none; }
 }
 @media (max-width: 1000px) { .therapyRegister td[data-empty='true'] { display: none; } }
 
+.observationTable td { vertical-align: baseline; }
+.observationTable td :global(button[data-disclosure-control]) { padding: 0; min-height: 28px !important; }
+@media (pointer: coarse), (max-width: 700px) {
+ .observationTable td :global(button[data-disclosure-control]) { min-height: 44px !important; padding: 10px 0; }
+}
 .observationHistory :is(th,td):first-child { width: 6rem; }
 .observationHistory :is(th,td):last-child { width: 3rem; }
 @media (max-width: 700px) {

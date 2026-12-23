@@ -11,7 +11,8 @@
 .patientBody { padding: 28px var(--ink-plane-inset); }
 .patientBody :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea) { border-color: var(--k8-control-border); }
 .readingPane { max-width: 1160px; margin: 0 auto; }
-.readingPane > div { display: flex; flex-direction: column; gap: 28px; }
+.readingPane > div { display: flex; flex-direction: column; gap: 16px; }
+.readingPane :global(details.type-body) { margin-block: -4px; }
 .readingPane :global([data-folder-pane][data-folder-active='false']) { display: none; }
 .patientBody:not([data-folder-section='quadro']):not([data-folder-section='diario']) :global(#quadro),
 .patientBody:not([data-folder-section='quadro']):not([data-folder-section='attenzione']) :global(#attenzione) { display: none; }
@@ -115,11 +116,11 @@
     position: sticky; top: 0; z-index: 20;
   }
   .patientCanvas .patientBody, :global(html[data-twin-composition='stream']) .patientCanvas .patientBody[data-folder-section] {
-    margin: 0; padding: 12px 24px 24px; max-width: none;
+    margin: 0; padding: 16px 24px 24px; max-width: none;
   }
   .patientCanvas:not([data-writing='true']) .patientBody[data-folder-section='quadro'],
   :global(html[data-twin-composition='stream']) .patientCanvas:not([data-writing='true']) .patientBody[data-folder-section='quadro'] {
-    padding: 18px 15px 14px;
+    padding: 16px 24px 24px;
   }
   .patientCanvas .readingPane { max-width: none; }
   .patientCanvas .actions { position: relative; margin-top: -31px; }
