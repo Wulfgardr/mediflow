@@ -56,14 +56,9 @@ const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
 const signs: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ', d: 'δ', di: 'δ', 'Α': '(?:alfa|Α)', 'Β': '(?:beta|Β)', 'Γ': '(?:gamma|Γ)', 'δ': 'di?' }, unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
 const gap = String.raw`[^\p{L}\p{N}]*`, dot = String.raw`(?:[.-]\s?|(?<= n)\s)?`, endings = ['', `${dot}h?[aeiou]`, String.raw`(?:${dot}[aeiou])?\p{L}*`];
-function spelled(word: string) {
-    const root = word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1').replace(/^(\p{L}{3,}?)[hi]?[aeiou]$/u, '$1');
-    const letters = [...root].map((letter, at) => {
-        const left = root.length - at, wide = [[at > 1, left > 2].every(Boolean), /[ΑΒΓ]/u.test(root.slice(Math.max(0, at - 1), at + 1))].some(Boolean);
-        return ['', dot, gap][Number(at > 0) + Number(wide)]! + [letter, letter.replace(/[aeiou]/u, String.raw`(?:$&|[hi]?[aeiou][^\p{L}\p{N}]+)`).replace(/^h$/u, 'h?')][Number([at > 1, left > 3].every(Boolean))]!;
-    });
-    return `(?:${letters.join('')}${endings[Number(word.length > 2) + Number(root.length > 2)]!}|${[...word].join(' ')})`.replace(/[ΑΒΓδ]/gu, sign => signs[sign]!);
-}
+const spelled = (word: string, root = word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1').replace(/^(\p{L}{3,}?)[hi]?[aeiou]$/u, '$1')) => `(?:${[...root].map((letter, at, { length }) =>
+    ['', dot, gap][Number(at > 0) + Number([[at > 1, length - at > 2].every(Boolean), /[ΑΒΓ]/u.test(root.slice(Math.max(0, at - 1), at + 1))].some(Boolean))]!
+    + [letter, letter.replace(/[aeiou]/u, '[hi]?[aeiou]').replace(/^h$/u, 'h?')][Number([at > 1, length - at > 3].every(Boolean))]!).join('')}${endings[Number(word.length > 2) + Number(root.length > 2)]!}|${[...word].join(' ')})`.replace(/[ΑΒΓδ]/gu, sign => signs[sign]!);
 const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${[...unaccented(dictated(name.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ').toLowerCase())).replace(/alfa|beta|gamma|(?<!\p{L})di?(?!\p{L})/gu, sign => signs[sign]!).matchAll(/\p{L}+|\p{N}+/gu)].map(([word]) => spelled(word)).join(gap)}(?![\p{L}\p{N}])`, 'giu');
 function reportsDose(source: string, value: string) {
     return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${dose(value).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}(?!\p{L}|\p{N})`, 'u').test(dose(source));
