@@ -130,7 +130,7 @@ test('una voce chiara nella visita è chiara anche sulla sola fonte', { timeout:
 });
 
 test('ogni grafia del nome si riconosce da ogni altra, nei due sensi', () => {
-    const words = ['api', 'uva', 'oca', 'arancia', 'penicillina', 'cotrimossazolo', 'betalattamici', 'gammaglobuline', 'alfalattoalbumina', 'caffè verde', 'caffè/orzo', 'beta bloccanti', 'ACE inibitori', 'pesca noce', 'interferone beta', 'TNF alfa'];
+    const words = ['api', 'uva', 'oca', 'arancia', 'penicillina', 'cotrimossazolo', 'betalattamici', 'gammaglobuline', 'alfalattoalbumina', 'caffè verde', 'caffè/orzo', 'beta bloccanti', 'ACE inibitori', 'pesca noce', 'interferone beta', 'TNF alfa', 'alfa gal', 'gamma GT', 'beta HCG'];
     const letters = ['ASA', 'TIA', 'PPI', 'IRA', 'HIV', 'BPCO', 'FANS'];
     const same = (word: string) => word;
     const signs = [same, (word: string) => word.toUpperCase(), (word: string) => word.toLowerCase(), (word: string) => word.replace(/[èé]/gu, 'e'), (word: string) => word.replace(/[èé]/gu, "e'"),

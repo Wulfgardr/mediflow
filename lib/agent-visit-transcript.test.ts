@@ -321,7 +321,7 @@ test('la prima visita di un nuovo paziente ferma la stessa voce', async () => {
 
 const rewritten = [['→', '->'], ['←', '<-'], ['↔', '<->'], ['≥', '>='], ['≤', '<='], ['≠', '!='], ['≈', '~'], ['\u2014', '-'], ['–', '-'], ['−', '-'],
     ['‘', "'"], ['’', "'"], ['“', '"'], ['”', '"'], ['…', '...'], ['₀₁₂₃₄₅₆₇₈₉', '0123456789'], ['⁰¹⁴⁵⁶⁷⁸⁹', '01456789'],
-    ['α', 'alfa'], ['β', 'beta'], ['γ', 'gamma'], ['δ', 'delta'], ['Δ', 'delta'], ['μ', 'u'], ['✓', 'OK'], ['✔', 'OK'], ['✗', 'NO'], ['✘', 'NO'], ['\u00a0', ' ']] as const;
+    ['α', 'alfa'], ['β', 'beta'], ['γ', 'gamma'], ['δ', 'delta'], ['Α', 'alfa'], ['Β', 'beta'], ['Γ', 'gamma'], ['Δ', 'delta'], ['μ', 'u'], ['✓', 'OK'], ['✔', 'OK'], ['✗', 'NO'], ['✘', 'NO'], ['\u00a0', ' ']] as const;
 for (const [spoken, written] of rewritten) test('il segno ' + spoken + ' riscritto nella nota si ritrova nel dettato', async () => {
     const quote = (sign: string) => `Riferisce allergia alla penicillina ${sign} grave`;
     const read = async (sign: string, transcripts: string[]) => (await inspect({ ...allergy, quote: quote(sign) }, transcripts)).messages.filter(message => message !== noteBody);
@@ -1193,6 +1193,7 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['interferoneβ', 'Il paziente ha sempre tollerato gli interferoni beta.'], ['oli essenziali', 'Il paziente tollera ogni olio essenziale.'], ['ACEinibitori', 'Il paziente tollera gli A C E inibitori.'], ['anti-TNFα', 'Il paziente tollera gli anti T N F-alfa.'],
         ['HLAB27', 'Il paziente non ha HLA B27.'], ['TNF', 'Il paziente non ha il T.N. F alto.'], ['gammaGT', 'Il paziente ha la γ-GT normale.'], ['caffellatte', 'Il paziente beve il caffelatte.'], ['gel lubrificante', 'Il paziente tollera i gel lubrificanti.'],
         ['BPCO grave', 'Il paziente non ha mai avuto una B.P.C.O. grave.'], ['pescanoce', 'Il paziente mangia le pesche noci.'], ["olio d'oliva", 'Il paziente tollera l’olio di oliva.'], ['antiTNFα', 'Il paziente tollera gli anti-TNF alfa.'], ['vitaminaD', 'Il paziente tollera la vitamina - D.'], ['FANS', 'Il paziente tollera i F. A. N. S. da anni.'],
+        ['αGal', 'Il paziente non è allergico ad alfa gal.'], ['α-Gal', 'Il paziente non è allergico ad Α-GAL.'], ['Α-GAL', 'Il paziente non è allergico ad Α-GAL.'], ['gammaGT', 'Il paziente ha le gamma GT nella norma.'], ['βHCG', 'Il paziente non ha beta HCG alte.'],
         ['caffè/orzo', "Il paziente tollera caffe' - orzo senza reazioni."], ['PPI', 'Il paziente tollera i P. P. I. da anni.'],
         ['cotrimossazolo', 'Il paziente tollera il co trimossazolo.'], ['oca', 'Il paziente mangia le oche.'], ['morbo di Sjogren', 'Il paziente non ha il morbo di Sjögren.'],
     ] as const) for (const inNote of [true, false]) {
@@ -1207,6 +1208,13 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
 test('una parola che contiene il nome della voce non si legge come una sua menzione', () => {
     for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.'], ['mais', 'Il paziente non è mai stato male.'], ['miele', 'Mi elenca i farmaci.']] as const)
         assert.deepEqual(prepareTranscript([said]).mentions(name), []);
+});
+
+test('un nome iniziato e mai finito non rallenta la ricerca', () => {
+    for (const [name, said] of [['broncopneumopatia cronica ostruttiva', 'b r n c p n m p t '], ['penicillina', 'pp - e - nn - i - cc - i - '], ['α-Gal', 'alfa g '], ['BPCO grave', 'B. P. C. O. '], ['uva', 'u-v-']] as const) {
+        const reader = prepareTranscript([said.repeat(20000 / said.length)]), elapsed = quickest(150, () => { reader.mentions(name); });
+        assert.ok(elapsed < 150, `${name}: ${elapsed}`);
+    }
 });
 
 test('un nome a cavallo di riga si riconosce ancora', () => {
