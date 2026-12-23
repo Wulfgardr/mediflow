@@ -31,11 +31,11 @@ const review: AgentVisitReview = {
             : { id: 'therapy', kind: 'therapy', value: { values: { drugName: 'Farmaco sintetico', dosage: 'Dose iniziale', status: 'active' } } },
         { id: 'pdf', kind: 'pdf', value: { name: 'Allegato sintetico.pdf' } },
     ] }, patient: firstVisit ? null : patient, newPatient: firstVisit ? { proposed: { firstName: 'Persona', lastName: 'Sintetica', taxCode: 'TEST' },
-        ambulatoryId: 'site', birthDate: null, physicianTaxCode: undefined, pdfIdentities: [] } : null, documents: [], appliedItemIds: [], discardedItemIds: [], correctedItemIds: [],
+        ambulatoryId: 'site', birthDate: null, physicianTaxCode: undefined, pdfIdentities: [], sources: [] } : null, documents: [], appliedItemIds: [], discardedItemIds: [], correctedItemIds: [],
     currentSummary: new Map(), blockers: [], proposalBlockers: [], itemBlockers: new Map(), itemNeeds: new Map(), inRecordItemIds: [],
 };
-let snapshot: ComponentProps<typeof VisitQueue> = { visits: [review], unreadableVisits: [], busy: false, refreshing: false,
-    applicationErrors: new Map(), drafts: {}, batch: null, error: null };
+let snapshot: ComponentProps<typeof VisitQueue> = { visits: [review], unreadableVisits: [], patients: [], busy: false, refreshing: false,
+    applicationErrors: new Map(), drafts: {}, identities: {}, batch: null, error: null };
 
 export async function decideAgentVisitItem(current: AgentVisitReview, itemId: string, decision: AgentItemDecision,
     correction?: Record<string, string>, onCommitted?: (receipt: AgentItemDecisionReceipt) => void) {
