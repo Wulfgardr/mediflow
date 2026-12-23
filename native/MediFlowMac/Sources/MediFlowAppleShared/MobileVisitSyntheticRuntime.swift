@@ -175,6 +175,11 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
                Self.detailReads == 2 { return (401, ["error": "Synthetic session expired"], nil) }
             return (200, patient, nil)
         }
+        if environment["MEDIFLOW_APPLE_UITEST_SHARE"] == "1", path.hasSuffix("/therapies") {
+            return (200, [["id": "test", "patientId": "visit-synthetic-patient", "version": 1,
+                           "drugName": "Farmaco sintetico", "dosage": "Una compressa", "status": "active",
+                           "startDate": "2026-10-25T09:00:00.000Z"] as [String: Any]], nil)
+        }
         if environment["MEDIFLOW_APPLE_UITEST_VISIT_LONG"] != nil, request.value(forHTTPHeaderField: "Cache-Control") == "no-store" {
             if path.hasSuffix("/entries") {
                 let rows = (1...100).map { number -> [String: Any] in
