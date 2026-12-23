@@ -18,7 +18,7 @@
     width: 100%;
     overflow-wrap: anywhere;
 }
-.section { composes: island from './record-surface.module.css'; gap: 16px; }
+.section { composes: island from './record-surface.module.css'; gap: 12px; }
 .section h2 { font: 600 0.875rem/1.5 var(--lume-font-sans); }
 :is(.panel, .embeddedPanel) p { line-height: 1.55; margin: 0; }
 .muted { color: var(--lume-ink-muted); font-size: 0.875rem; }
@@ -33,7 +33,19 @@
     outline-offset: 4px;
 }
 .fileLabel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 100%; min-width: 0; }
-.fileLabel select { max-width: 100%; min-width: 0; }
+.fileLabel :is(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid var(--lume-field-rule);
+    border-radius: 10px;
+    background: var(--lume-surface-field);
+    color: var(--lume-ink);
+    font: var(--type-record-data);
+}
 .fileActions { align-items: end; }
 .fileControl { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
 .fileControl button { flex-shrink: 0; }
@@ -89,5 +101,3 @@
  .previewLayout { grid-template-columns: minmax(0,1fr); gap: 24px; }
  .confirmation { position: static; padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--lume-rule); }
 }
-
-.fileLabel select { border-color: var(--lume-ink-muted); }

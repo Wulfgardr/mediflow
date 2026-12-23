@@ -76,8 +76,7 @@
 .disclosure > summary {
     display: flex; align-items: center; min-height: 44px; font: var(--type-section-heading); color: var(--lume-ink); cursor: pointer;
 }
-.disclosure > summary::before { content: '+'; margin-right: 12px; }
-.disclosure[open] > summary::before { content: '−'; }
+.disclosure > summary { cursor: pointer; }
 .disclosure > summary:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: 3px; border-radius: var(--lume-control-radius); }
 .disclosure > p { font: var(--type-body); color: var(--lume-ink-secondary); padding-bottom: 8px; }
 .error { color: var(--lume-signal-critical); }
