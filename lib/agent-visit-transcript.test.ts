@@ -122,6 +122,7 @@ for (const [proposal, ...transcripts] of [
     [allergy, 'È allergica alla penicillina. Falso allarme.'],
     [allergy, 'Non è affatto\nAllergica alla penicillina.'],
     [therapy, 'La figlia riferisce che prende ramipril 5 mg al mattino.'],
+    [therapy, 'La madre non ha febbre, non ha tosse, non ha nausea, non ha dolore, prende ramipril 5 mg al mattino, il paziente assume metformina.'],
     [therapy, 'La figlia che accompagna il paziente prende ramipril 5 mg al mattino.'],
     [therapy, 'Non prende più il ramipril, prende ramipril 5 mg al mattino.'],
     [therapy, 'Non ricorda se prende la cardioaspirina, prende ramipril 5 mg al mattino.'],
