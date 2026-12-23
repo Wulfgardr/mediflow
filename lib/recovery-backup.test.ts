@@ -165,7 +165,7 @@ test('encrypted recovery backup restores the original Web agent lifecycle rows',
         recordWebAgentLifecycle(f.db, actor);
         const query = "SELECT * FROM audit_events WHERE source_surface='web' AND proposer_ref IS NOT NULL ORDER BY event_type";
         const expected = f.db.prepare(query).all() as { event_type: string }[];
-        assert.deepEqual(expected.map(row => row.event_type), ['agent.client.registered', 'agent.client.revoked', 'agent.mandate.renewed']);
+        assert.deepEqual(expected.map(row => row.event_type), ['agent.client.registered', 'agent.client.revoked', 'agent.mandate.renewed', 'agent.mandate.renewed']);
         const artifact = await encryptRecoveryBackup(createRecoverySnapshot(f.db, actor), f.key);
         await f.restore({ artifact });
         const restored = openVersionedSqliteDatabase(f.destination);

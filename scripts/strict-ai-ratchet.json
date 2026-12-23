@@ -1655,7 +1655,7 @@
     "type-assertion": 1
   },
   "lib/agent-registration-store.ts": {
-    "type-assertion": 7
+    "type-assertion": 4
   },
   "lib/agent-visit-application.test.ts": {
     "no-unchecked-indexed-access": 5,
@@ -5239,9 +5239,6 @@
   },
   "lib/security/web-auth-lifecycle-owner-resolver-boundary.test.ts": {
     "type-assertion": 17
-  },
-  "lib/security/web-auth-lifecycle-owner-test-fixture.ts": {
-    "type-assertion": 1
   },
   "lib/security/web-auth-logout-server.test.ts": {
     "type-assertion": 4

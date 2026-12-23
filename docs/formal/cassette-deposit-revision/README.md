@@ -21,3 +21,7 @@ Requested include una terza proposta esclusa dal mandato. Il filtro di depositPr
 ## Raccordo WUL-973: una sola lettura degli eventi della cassetta
 
 `agentCassetteEvent` legge scarto, sostituzione e correzione aperta con medico, agente, tipo e cassetta, senza il mandato: la sostituzione porta il mandato della correzione, che dopo uno sblocco è diverso. L'evento di scarto porta sempre il mandato della sua cassetta, quindi il risultato non cambia. Revisione, apertura, aggiunta e chiusura restano quelle del modello.
+
+## Raccordo WUL-590: permessi aggiunti dal medico
+
+`agentCassetteReviewStatus` confronta le voci con la richiesta dell’agente e con i permessi aggiunti presenti nel mandato del deposito e autorizzati nell’audit entro la sua emissione. Un gesto successivo emette un altro mandato e non cambia l’esito delle cassette già chiuse. Revisione, apertura, aggiunta e chiusura restano quelle del modello.

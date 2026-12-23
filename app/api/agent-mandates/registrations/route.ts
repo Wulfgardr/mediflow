@@ -1,4 +1,9 @@
-import { requireAgentSettingsSession } from '@/lib/security/agent-settings-session';
+import { z } from 'zod';
+import { isCurrentAgentSettingsSession, requireAgentSettingsSession, verifyAgentSettingsPin } from '@/lib/security/agent-settings-session';
+import { confirmDirectAgentRenewal } from '@/lib/security/agent-unlock-session';
+import { acceptsConfirmationPin } from '@/lib/security/pin-input';
+import { webAuthControlIdFromRequest } from '@/lib/security/web-auth-control-transport';
+import { validAgentOperations, type AgentOperation } from '@/lib/agent-mandate-contract';
 import { disconnectLocalKit } from '@/lib/security/agent-local-kit-http';
 import { createAgentLocalKitStore } from '@/lib/agent-local-kit-store';
 import { isAgentId } from '@/lib/agent-cassette-crypto';
@@ -10,6 +15,7 @@ import { readNativeNetworkJson } from '@/lib/native-network-json-body';
 
 export const runtime = 'nodejs';
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+const extension = z.strictObject({ id: z.string().refine(isAgentId), operations: z.custom<AgentOperation[]>(validAgentOperations), pin: z.string() });
 
 export async function GET(request: Request): Promise<Response> {
     try {
@@ -24,6 +30,22 @@ export async function GET(request: Request): Promise<Response> {
         if (!isAgentId(id)) return reply({ code: 'INVALID_INPUT' }, 400);
         return reply({ pendingVisits: pendingAgentVisitCount(database, access.session.userId, access.generation, id) });
     } catch { return reply({ code: 'AGENT_REGISTRATION_UNAVAILABLE' }, 503); }
+}
+
+export async function POST(request: Request): Promise<Response> {
+    try {
+        const access = await requireAgentSettingsSession(request, true);
+        const controlId = webAuthControlIdFromRequest(request);
+        if (!access || !controlId) return reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
+        const body = extension.safeParse(await readNativeNetworkJson(request, 1024, { signal: request.signal, deadline: performance.now() + 2000 }));
+        if (!body.success || !acceptsConfirmationPin(body.data.pin, request.headers, 'numeric')) return reply({ code: 'INVALID_INPUT' }, 400);
+        const { id, operations, pin } = body.data;
+        const { session, generation } = access;
+        const extended = await verifyAgentSettingsPin(session.username, pin) === session.userId && await isCurrentAgentSettingsSession(request, access)
+            && confirmDirectAgentRenewal(session.id, controlId, session.userId,
+                unlockRef => createAgentRegistrationStore(openDbServer()).extend(id, session.userId, generation, unlockRef, operations));
+        return extended ? reply({ status: 'extended' }) : reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
+    } catch (error) { return reply({ code: 'AGENT_REGISTRATION_DENIED' }, error instanceof AgentMandateDenied ? 403 : 503); }
 }
 
 export async function DELETE(request: Request): Promise<Response> {

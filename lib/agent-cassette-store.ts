@@ -48,14 +48,15 @@ export function agentCassetteReviewStatus(database: Database.Database, cassette:
         || (mandate.revokedAt !== null && cassette.modifiedAt > mandate.revokedAt)) return { reviewBlock: 'deposit_unverified' };
     const legacy = database.prepare('SELECT revoked_at AS revokedAt,expires_at AS expiresAt,operations FROM agent_clients WHERE id=? AND mandate_ref=?')
         .get(cassette.agentRef, cassette.mandateRef) as { revokedAt: number | null; expiresAt: number; operations: string } | undefined;
-    const client = legacy ?? createAgentRegistrationStore(database).registrationForCassette(cassette.agentRef, cassette.mandateRef);
+    const registrations = createAgentRegistrationStore(database);
+    const client = legacy ?? registrations.registrationForCassette(cassette.agentRef, cassette.mandateRef);
     if (!client || (legacy && legacy.expiresAt <= cassette.modifiedAt)) return { reviewBlock: 'deposit_unverified' };
     if (client.revokedAt !== null && closed.at > client.revokedAt) return { reviewBlock: 'deposit_unverified' };
-    const operations: unknown = JSON.parse(client.operations);
+    const requested: unknown = JSON.parse(client.operations);
+    if (!validAgentOperations(requested)) return { reviewBlock: 'deposit_unverified' };
+    const operations = legacy ? requested : registrations.operationsUnder(cassette.agentRef, requested, mandate);
     const required = ['visita.apri', 'visita.chiudi', ...cassetteItems(cassette).map(item => AGENT_ITEM_OPERATION[item.kind])] as const;
-    if (!validAgentOperations(operations) || !required.every(operation => operations.includes(operation) && mandate.operations.includes(operation))) {
-        return { reviewBlock: 'deposit_unverified' };
-    }
+    if (!required.every(operation => operations.includes(operation) && mandate.operations.includes(operation))) return { reviewBlock: 'deposit_unverified' };
     const desktop = database.prepare(`SELECT 1 FROM audit_events AS event, json_each(event.redacted_metadata,'$.flags') AS flag
         WHERE event.event_type='agent.operation.attempted' AND event.subject_type='agent_operation' AND event.subject_ref=?
         AND event.actor_ref=? AND event.proposer_ref=? AND event.mandate_ref=? AND event.outcome='success' AND event.source_surface='agent'
