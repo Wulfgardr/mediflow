@@ -25,6 +25,7 @@ final class MobileVisitProductUITests: XCTestCase {
         }
     }
 
+    func testFailedResumeRequiresConfirmationToDiscard() { focusedDiary(exit: "discard") }
     func testFocusedDiaryOffline() { focusedDiary(exit: "visits") }
     func testFocusedDiaryOfflineAfterBackgroundWait() { focusedDiary(exit: "visits", waitForSuspension: true) }
     func testFocusedDiaryStorageFailure() { focusedDiary(exit: "failure", waitForSuspension: true) }
@@ -90,8 +91,9 @@ final class MobileVisitProductUITests: XCTestCase {
         }
         XCTAssertFalse(field.exists)
         XCTAssertFalse(row.exists)
-        guard exit == "visits" || exit == "lock" else { return }
+        guard exit == "visits" || exit == "lock" || exit == "discard" else { return }
         app.terminate()
+        if exit == "discard" { app.launchEnvironment["MEDIFLOW_APPLE_UITEST_CANCEL_UNLOCK"] = "1" }
         app.launch()
         waitForUIReady(row, in: app)
         row.tap()
@@ -103,6 +105,28 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertEqual(write.label, "Riprendi la bozza")
         scrollTo(write, in: app)
         write.tap()
+        if exit == "discard" {
+            let discard = app.buttons["discard-unreadable-diary-draft"].firstMatch
+            waitForUIReady(discard, in: app)
+            XCTAssertEqual(write.label, "Riprova")
+            write.tap()
+            waitForUIReady(discard, in: app)
+            discard.tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            alert.buttons["Annulla"].firstMatch.tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(write.label, "Riprova")
+            discard.tap()
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            alert.buttons["Scarta la bozza"].firstMatch.tap()
+            XCTAssertTrue(discard.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(write.label, "Scrivi la visita")
+            write.tap()
+            waitForUIReady(field, in: app)
+            XCTAssertFalse((field.value as? String)?.contains("Bozza sintetica") == true)
+            return
+        }
         waitForUIReady(field, in: app)
         XCTAssertEqual(field.value as? String, "Bozza sintetica")
     }

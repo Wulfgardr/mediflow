@@ -72,6 +72,152 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), stored)
     }
 
+    @MainActor private func storedDraft() async throws -> (DiarySaveTransport, URL) {
+        let (model, transport) = try harness(mobile: true)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        await coordinator.prepare()
+        model.newEntryEditorDocument = .load(html: "<p>Testo inventato</p>")
+        let exit = await model.prepareOfflineExit()
+        XCTAssertEqual(exit, .ready)
+        let files = try FileManager.default.contentsOfDirectory(at: coordinator.vault.store.directory, includingPropertiesForKeys: nil)
+        let url = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("diary-") })
+        await model.lockForOfflineVisits().value
+        return (transport, url)
+    }
+
+    @MainActor func testUnreadableDraftCanBeRetriedOrDiscardedWithoutDeletingVisits() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        let visits = try Data(contentsOf: vault.store.fileURL)
+        try Data("illeggibile".utf8).write(to: url)
+        for _ in 0..<2 {
+            let opened = await model.resumeDiaryDraft()
+            XCTAssertFalse(opened)
+            XCTAssertTrue(model.hasStoredDiaryDraft)
+            XCTAssertFalse(model.hasNewEntryDraft)
+        }
+        model.discardResumedDiaryDraft()
+        XCTAssertFalse(model.hasStoredDiaryDraft)
+        let opened = await model.resumeDiaryDraft()
+        XCTAssertTrue(opened)
+        XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), visits)
+    }
+
+    @MainActor func testAutomaticProposalMustBeReviewedAgainOnResume() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let store = try XCTUnwrap(model.mobileVisit?.vault.store)
+        let draft = try store.readDraft(at: url, key: DiaryFixture.key)
+        let response = HomeBaseVisitDraftResponse(schemaVersion: "test", draftText: "",
+            sections: .init(subjective: ["Sintetico"], objective: [], assessment: [], plan: []), medications: [],
+            session: .init(state: "idle", eventCount: 0, pauseCount: 0, resumeCount: 0, recordedMs: 0, pausedMs: 0, warnings: []),
+            safety: .init(reviewRequired: true, forbiddenAutoWriteCount: 0, rawAudioPersisted: false, writesPerformed: []))
+        try store.saveDraft(.init(context: draft.context, id: draft.id, date: draft.date, title: "", type: draft.type,
+            html: draft.html, attachmentIDs: [], transcript: "Sintetico", response: response, retries: []),
+            at: url, key: DiaryFixture.key)
+        let opened = await model.resumeDiaryDraft()
+        XCTAssertTrue(opened)
+        XCTAssertNotNil(model.newEntryVisitDraftResponse)
+        XCTAssertFalse(model.newEntryVisitDraftReviewed)
+        XCTAssertFalse(model.canInsertVisitDraftIntoNewEntry)
+        model.newEntryVisitDraftReviewed = true
+        XCTAssertTrue(model.canInsertVisitDraftIntoNewEntry)
+        let exit = await model.prepareOfflineExit()
+        XCTAssertEqual(exit, .ready)
+        let (next, _) = try harness(mobile: true, using: transport)
+        let restored = await next.resumeDiaryDraft()
+        XCTAssertTrue(restored)
+        XCTAssertNotNil(next.newEntryVisitDraftResponse)
+        XCTAssertFalse(next.newEntryVisitDraftReviewed)
+        XCTAssertFalse(next.canInsertVisitDraftIntoNewEntry)
+    }
+
+    @MainActor func testResumedDraftPersistsAttemptBeforePostAndReplaysAfterRestart() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        model.newEntryTitle = "Aggiunta prima di registrare"
+        transport.loseNextCreateAcknowledgement = true
+        let posted = transport.holdNext(method: "POST", suffix: "/entries")
+        let pending = Task { await model.createEntryForSelectedPatient() }
+        await fulfillment(of: [posted], timeout: 3)
+        let saved = try model.mobileVisit?.vault.store.readDraft(at: url, key: DiaryFixture.key)
+        XCTAssertEqual(saved?.retries.count, 1)
+        XCTAssertEqual(saved?.title, model.newEntryTitle)
+        transport.release()
+        await pending.value
+        let (next, _) = try harness(mobile: true, using: transport)
+        let reopened = await next.resumeDiaryDraft()
+        XCTAssertTrue(reopened)
+        XCTAssertEqual(next.newEntryTitle, model.newEntryTitle)
+        await next.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 2)
+        XCTAssertEqual(try json(XCTUnwrap(transport.entryCreates.first)) as NSDictionary,
+                       try json(XCTUnwrap(transport.entryCreates.last)) as NSDictionary)
+        XCTAssertFalse(next.hasStoredDiaryDraft)
+    }
+
+    @MainActor func testResumedDraftChangedDuringUnlockDoesNotPostStaleText() async throws {
+        let (transport, url) = try await storedDraft()
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, using: transport, unlocker: unlocker)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        let previous = try Data(contentsOf: url)
+        unlocker.duringUnlock = { [weak model] in model?.newEntryTitle = "Modifica successiva" }
+        await model.createEntryForSelectedPatient()
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        XCTAssertEqual(model.newEntryTitle, "Modifica successiva")
+        XCTAssertEqual(try Data(contentsOf: url), previous)
+    }
+
+    @MainActor func testResumedDraftFailedWritePreventsPost() async throws {
+        let (transport, url) = try await storedDraft()
+        let original = try Data(contentsOf: url)
+        let failure = DiaryMobilePersistenceFailure()
+        let (model, _) = try harness(mobile: true, using: transport, persistenceFailure: failure)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        failure.fail = true
+        await model.createEntryForSelectedPatient()
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        XCTAssertTrue(model.hasNewEntryDraft)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
+    @MainActor func testAcknowledgementDetachesDraftEvenIfRemovalFails() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let store = try XCTUnwrap(model.mobileVisit?.vault.store)
+        let saved = try store.readDraft(at: url, key: DiaryFixture.key)
+        let yesterday = saved.date.addingTimeInterval(-86400)
+        try store.saveDraft(.init(context: saved.context, id: saved.id, date: yesterday, title: saved.title,
+            type: saved.type, html: saved.html, attachmentIDs: [], transcript: "", response: nil, retries: []),
+            at: url, key: DiaryFixture.key)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        XCTAssertEqual(model.resumedDiaryDate, yesterday)
+        let posted = transport.holdNext(method: "POST", suffix: "/entries")
+        let pending = Task { await model.createEntryForSelectedPatient() }
+        await fulfillment(of: [posted], timeout: 3)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: store.directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.directory.path) }
+        transport.release()
+        await pending.value
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(model.hasStoredDiaryDraft)
+        XCTAssertNil(model.resumedDiaryDate)
+        model.newEntryEditorDocument = .load(html: "<p>Oggi</p>")
+        let start = floor(Date().timeIntervalSince1970)
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 2)
+        let created = try json(XCTUnwrap(transport.entryCreates.last))
+        let date = try XCTUnwrap(HomeBaseDateCoding.parseISO8601(XCTUnwrap(created["date"] as? String)))
+        XCTAssertGreaterThanOrEqual(date.timeIntervalSince1970, start)
+    }
+
     @MainActor
     func testOrdinaryDiaryDraftSurvivesOfflineExit() async throws {
         let (model, transport) = try harness(mobile: true)
@@ -1486,7 +1632,8 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
-    private func harness(mobile: Bool = false, using existing: DiarySaveTransport? = nil, persistenceFailure: DiaryMobilePersistenceFailure? = nil) throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport) {
+    private func harness(mobile: Bool = false, using existing: DiarySaveTransport? = nil,
+                         persistenceFailure: DiaryMobilePersistenceFailure? = nil, unlocker: DiaryMobileUnlock? = nil) throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport) {
         let id = UUID().uuidString.lowercased()
         let transport = existing ?? DiarySaveTransport()
         let endpoint = transport.endpoint ?? DiarySaveURLProtocol.register(transport)
@@ -1509,7 +1656,7 @@ final class PairedDiarySaveTests: XCTestCase {
                 try MobileVisitStore.protect(url)
                 if persistenceFailure?.fail == true { throw MobileVisitError.storage }
             }) : nil,
-            mobileVisitUnlocker: mobile ? DiaryMobileUnlock() : nil)
+            mobileVisitUnlocker: mobile ? (unlocker ?? DiaryMobileUnlock()) : nil)
         model.mobileVisitClientFactory = { source }
         if mobile { model.tlsPin = String(repeating: "a", count: 64) }
         model.serverURL = endpoint.absoluteString
@@ -1751,7 +1898,11 @@ private final class DiarySaveURLProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 private final class DiaryMobileUnlock: MobileVisitUnlocking {
-    func unlock(createIfMissing: Bool) async throws -> SymmetricKey { DiaryFixture.key }
+    var duringUnlock: (() async -> Void)?
+    func unlock(createIfMissing: Bool) async throws -> SymmetricKey {
+        await duringUnlock?()
+        return DiaryFixture.key
+    }
     func invalidate() {}
 }
 
