@@ -191,6 +191,7 @@ test('ogni riga «Vaccinazione:» visibile mostra il richiamo, «Nessun richiamo
         '_Vaccinazione_: Alfa; richiamo dal 1/3/2027',
         '- **Vacc**inazione: Alfa; richiamo dal 1/3/2027',
         '[Vaccinazione](/scheda): Alfa; richiamo dal 1/3/2027',
+        '[Vaccinazione](/scheda_(adulti)): Alfa; richiamo dal 1/3/2027',
         '[Vaccinazione][1]: Alfa; richiamo dal 1/3/2027',
         'Vaccinazione: Alfa; dose [0,5 ml](/scheda); richiamo dal 1/3/2027',
         'Vaccinazione: [Alfa][1]; richiamo dal 1/3/2027',
