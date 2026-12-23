@@ -99,8 +99,9 @@ Il gesto emette un mandato di 24 ore che sostituisce quello in uso, con
 fornitore, autorizzazione all’uscita dei dati e chiavi dell’abbinamento.
 Il perimetro dell’agente è la richiesta originaria più i permessi di
 `ADDED_OPERATIONS` che soddisfano due condizioni: sono presenti nel mandato e
-l’audit ne registra l’autorizzazione dal Web, dello stesso medico per lo stesso
-agente, non successiva al mandato. Un permesso comparso solo nella riga del
+li riporta l’evento di audit che ha emesso quel mandato, scritto dal Web per lo
+stesso medico e lo stesso agente. Il legame è l’identificativo del mandato, senza
+confronti di orario: una correzione dell’orologio non toglie permessi. Un permesso comparso solo nella riga del
 mandato non vale e non passa al rinnovo. Rinnovo, lettura del mandato e
 revisione usano la stessa funzione, `operationsUnder`. La revisione la applica
 al mandato del deposito, quindi il gesto non estende i depositi precedenti.
@@ -108,9 +109,9 @@ La rotta rifiuta un permesso che la pagina non può proporre a quell’agente.
 
 La rotta delle registrazioni ammette solo la sessione Web amministrativa,
 verifica il PIN e rilegge sessione e generazione dell’archivio prima di
-scrivere. L’audit registra `agent.mandate.renewed` con i permessi aggiunti in
-`redacted_metadata`. Nei rinnovi ordinari il campo resta vuoto. Lo schema
-dell’archivio non cambia.
+scrivere. L’audit registra `agent.mandate.renewed` e in `redacted_metadata` i
+permessi aggiunti che il mandato contiene. Ogni rinnovo li riporta. Senza
+permessi aggiunti il campo resta vuoto. Lo schema dell’archivio non cambia.
 
 Limiti:
 
