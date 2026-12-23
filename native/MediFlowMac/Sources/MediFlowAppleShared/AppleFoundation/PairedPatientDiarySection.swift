@@ -535,11 +535,13 @@ struct PairedPatientDiarySection: View {
 struct MobileNewDiaryEntryButton: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
     var onOpenPatient: (() -> Void)?
+    @State private var confirmsDiscard = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         let shape = RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
+        let failed = model.canDiscardUnreadableDraft
         let resume = model.hasNewEntryDraft || model.hasStoredDiaryDraft
         Button {
             onOpenPatient?()
@@ -559,7 +561,7 @@ struct MobileNewDiaryEntryButton: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(palette.accent)
                     .accessibilityHidden(true)
-                Text(resume ? "Riprendi la bozza" : "Scrivi la visita…")
+                Text(failed ? "Riprova" : resume ? "Riprendi la bozza" : "Scrivi la visita…")
                     .font(.body)
                     .foregroundStyle(resume ? palette.ink : palette.secondary)
                     .multilineTextAlignment(.leading)
@@ -573,9 +575,20 @@ struct MobileNewDiaryEntryButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(resume ? "Riprendi la bozza" : "Scrivi la visita")
+        .accessibilityLabel(failed ? "Riprova" : resume ? "Riprendi la bozza" : "Scrivi la visita")
         .disabled(model.isWorking)
         .accessibilityIdentifier("homebase-open-new-entry-button")
+        if failed {
+            Button("Scarta la bozza", role: .destructive) { confirmsDiscard = true }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(model.isWorking)
+                .accessibilityIdentifier("discard-unreadable-diary-draft")
+                .alert("Scartare la bozza sul dispositivo?", isPresented: $confirmsDiscard) {
+                    Button("Scarta la bozza", role: .destructive) { model.discardResumedDiaryDraft() }
+                    Button("Annulla", role: .cancel) {}
+                }
+        }
     }
 }
 #endif
