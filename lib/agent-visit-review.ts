@@ -114,11 +114,10 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         && patient.taxCode.trim().toUpperCase() === cf) : [];
     const patient = matches.length === 1 && !matches[0]!.isArchived ? matches[0]! : null;
     if (visit.anchor.desktopPatientId !== undefined && visit.anchor.desktopPatientId !== patient?.id) blockers.push('La scheda selezionata al deposito è cambiata.');
-    const closed = row.status === 'closed';
+    const closed = row.status === 'closed', newAmbulatoryId = !matches.length && ambulatoryId;
     if (!closed) blockers.push('Il deposito della visita non è concluso.');
     if (row.reviewBlock === 'deposit_unverified') blockers.push('Non è stato possibile verificare l’autorizzazione al deposito.');
-    const createsPatient = !matches.length && Boolean(ambulatoryId);
-    if (!validCf && !createsPatient) blockers.push('Controlla il codice fiscale della visita.');
+    if (!validCf && !newAmbulatoryId) blockers.push('Controlla il codice fiscale della visita.');
     else if (matches.length > 1) blockers.push('Più schede hanno questo codice fiscale.');
     else if (matches[0]?.isArchived) blockers.push('La scheda con questo codice fiscale è archiviata.');
     else if (!patient && !ambulatoryId) blockers.push('Nessuna scheda attiva con questo codice fiscale nell’ambulatorio selezionato.');
@@ -139,7 +138,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             const identity = { name, codes: patientCodes };
             pdfIdentities.push(identity);
             const block = pdfIdentityBlock(identity, cf);
-            if (!createsPatient && block) blockers.push(block);
+            if (!newAmbulatoryId && block) blockers.push(block);
         } catch (error) {
             if (signal.aborted) throw error;
             const reason = error instanceof PreviewError ? error.message : error instanceof Error ? ({
@@ -154,7 +153,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const discardedItemIds = row.discardedItemIds ?? [];
     if (closed && !row.desktopChat && !visit.items.some(item => !agentStructuredKind(item.kind))) blockers.push('Manca una nota, una trascrizione o un PDF.');
     let newPatient: NewAgentPatientReview | null = null;
-    const firstVisit = closed && !matches.length && ambulatoryId;
+    const firstVisit = closed && newAmbulatoryId;
     if (firstVisit && row.appliedItemIds.length + discardedItemIds.length) blockers.push('Per completare una visita già decisa in parte, serve la scheda del paziente.');
     else if (firstVisit) {
         const dates = [...new Set([...documents.values()].flatMap(doc => documentedBirthDates(doc.text)))];
@@ -192,13 +191,13 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             continue;
         }
         const source = documents.get(sourceHash(item));
-        if (!source) {
+        const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
+        const fact = source && reviewVisitFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
+        if (!source || !fact) {
             const label = proposalLabels[item.kind];
             itemBlockers.set(item.id, ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + label + ' o scartala.' : 'scarta ' + label + '.')]);
             continue;
         }
-        const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
-        const fact = reviewVisitFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
         if (fact.excluded) excluded.add(item.id);
         if (fact.attribution) attributable.set(item.id, fact.attribution);
         const found = fact.messages.length ? fact.messages : fact.reviewBlockers;
