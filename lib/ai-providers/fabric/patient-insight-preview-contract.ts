@@ -75,28 +75,6 @@ export type PatientInsightPreviewWireRoot = Readonly<{ preview: PatientInsightPr
 /** Riga sopra ogni proposta del Quadro; stesso testo nell'app Apple. */
 export const PATIENT_INSIGHT_REVIEW_NOTICE = 'Controlla ogni frase sulla fonte che cita: il modello può scambiare ciò che è fatto con ciò che è da fare.';
 
-/** Testo a schermo di un esito senza proposta. */
-export const PATIENT_INSIGHT_UNFAITHFUL_MESSAGE = 'Il modello ha dato per presa una decisione ancora aperta nella scheda, '
-    + 'o per urgente qualcosa che la scheda non segnala come urgente.';
-export function patientInsightFailureMessage(preview: Exclude<PatientInsightPreviewWire, { status: 'available' }>): string {
-    if (preview.code === 'kill_switch_disabled') {
-        return 'Quadro paziente è disabilitato. Si riattiva in Impostazioni IA.';
-    }
-    if (preview.code === 'source_stale') {
-        return 'I dati clinici sono cambiati durante la generazione. Riprova.';
-    }
-    if (preview.code === 'model_unavailable' || preview.code === 'provider_unready' || preview.code === 'provider_binding_denied') {
-        return 'Il modello clinico locale non è disponibile. Verifica le Impostazioni IA.';
-    }
-    if (preview.status === 'failed' && preview.code === 'provider_failed') {
-        return 'Il modello non ha completato la risposta. Riprova più tardi o verifica le Impostazioni IA.';
-    }
-    if (preview.status === 'failed' && preview.code === 'proposal_unfaithful') return PATIENT_INSIGHT_UNFAITHFUL_MESSAGE;
-    return preview.status === 'failed'
-        ? 'La risposta del modello locale non ha superato i controlli clinici.'
-        : 'Quadro paziente non è disponibile in questo momento.';
-}
-
 type CaptureInput = Readonly<{
     patient: Readonly<{ id?: string; ambulatoryId?: string; version?: number; diagnoses?: readonly Readonly<{ code?: string; description?: string }>[] }>;
     therapies: readonly Readonly<{ drugName?: string; dosage?: string; status?: string }>[];

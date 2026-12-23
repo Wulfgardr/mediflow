@@ -191,12 +191,7 @@
       "Patient Insight non è disponibile in questo momento.",
       "Patient Insight è disabilitata. Si riattiva in Impostazioni AI."
     ],
-    "added": [
-      "Il modello clinico locale non è disponibile. Verifica le Impostazioni IA.",
-      "Il modello non ha completato la risposta. Riprova più tardi o verifica le Impostazioni IA.",
-      "Quadro paziente non è disponibile in questo momento.",
-      "Quadro paziente è disabilitato. Si riattiva in Impostazioni IA."
-    ]
+    "added": []
   },
   {
     "file": "lib/ai-rollout-model-guard.ts",
