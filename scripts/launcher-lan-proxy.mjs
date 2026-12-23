@@ -3,7 +3,7 @@ import { X509Certificate } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { launcherSystemEnvironment } from './launcher-child-env.mjs';
-import { holdsPairingAddress, readPairingAddress } from '../lib/network-pairing-address.mjs';
+import { readPairingAddress } from '../lib/network-pairing-address.mjs';
 
 export const LAN_PROXY_DEFAULT_PORT = 3443;
 const LISTENING = /^TLS proxy listening on https:\/\/[^\s]+:(\d+)$/mu;
@@ -168,7 +168,7 @@ export function createLanProxyController({
   readOverview,
   log = () => {},
   start = startLanProxy,
-  resolveBindHost = async current => current && holdsPairingAddress(current) ? current : readPairingAddress('0.0.0.0'),
+  resolveBindHost = () => readPairingAddress('0.0.0.0'),
   attempts = 3,
 }) {
   let proxy = null, target = null, busy = null, pending = false, failures = 0;
@@ -177,11 +177,10 @@ export function createLanProxyController({
   let status = { state: 'unknown', ...empty, port: null, reason: null };
   const halt = async () => { const current = proxy; proxy = null; await current?.stop(); };
   const sync = async () => {
-    let overview = null;
-    try { overview = target ? await readOverview(target) : null; } catch { overview = null; }
+    const overview = target && await readOverview(target).catch(() => null);
     if (target && !overview && proxy) return;
     const contact = overview ? { pairedClientCount: overview.pairedClientCount, lastContactAt: overview.lastContactAt } : empty;
-    const wanted = !!target && overview?.operatingMode === 'network-home-base';
+    const wanted = overview?.operatingMode === 'network-home-base';
     if (!wanted) {
       await halt();
       await stopOrphanLanProxy(dataDir, null);
@@ -189,7 +188,7 @@ export function createLanProxyController({
       return;
     }
     let nextBindHost = null;
-    try { nextBindHost = await resolveBindHost(proxy?.bindHost); } catch { nextBindHost = null; }
+    try { nextBindHost = await resolveBindHost(); } catch { nextBindHost = null; }
     if (!nextBindHost || WILDCARD_HOSTS.has(nextBindHost)) {
       const hadProxy = !!proxy;
       await halt();
