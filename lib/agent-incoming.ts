@@ -11,7 +11,7 @@ import { openAgentVisit } from './agent-cassette-client';
 import { clearVisitItems, agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
 import { agentVisitPresentation, sealVisitConfirmationPresentation } from './agent-visit-confirmation-browser';
 import type { VisitConfirmationTicket } from './agent-visit-confirmation-contract';
-import type { AgentApplicationReceipt, AgentCassetteIndexEntry, AgentCassetteIndexPage, AgentItemDecision, AgentItemDecisionReceipt, AgentVisitDiscardReceipt, IncomingAgentCassette } from './agent-visit-application-contract';
+import { AGENT_CHART_CHANGED, type AgentApplicationReceipt, type AgentCassetteIndexEntry, type AgentCassetteIndexPage, type AgentItemDecision, type AgentItemDecisionReceipt, type AgentVisitDiscardReceipt, type IncomingAgentCassette } from './agent-visit-application-contract';
 import { publishAgentIncomingCount } from './agent-incoming-count';
 
 type BatchResult = {
@@ -59,6 +59,7 @@ function applicationErrorsWithout(visitIds: readonly string[]) {
 }
 
 function publishApplicationError(visitId: string, error: ApplicationError) {
+    snapshot.visits.filter(review => review.visit.cassette.id === visitId).forEach(review => inspected.delete(review));
     publish({ ...snapshot, applicationErrors: new Map(snapshot.applicationErrors).set(visitId, error) });
 }
 
@@ -102,6 +103,7 @@ export async function readIncomingAgentPdf(visitId: string, revision: number, it
 
 const notApplied = 'La visita non è stata applicata. Rileggi la cassetta.';
 const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
+const refused = (response: Response, message: string) => new Error(response.status === 412 ? AGENT_CHART_CHANGED : message);
 
 function sameItemIds(before: readonly string[], after: readonly string[]) {
     return before.length === after.length && before.every(id => after.includes(id));
@@ -138,11 +140,11 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     signal.throwIfAborted();
     const response = await postIncoming('', input, signal, input.patientId);
     if (!response.ok) {
-        const { code, namesakes: refused }: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
+        const { code, namesakes }: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
         signal.throwIfAborted();
-        if (code !== PATIENT_NAMESAKE_REVIEW.code || !refused) throw new Error(notApplied);
+        if (code !== PATIENT_NAMESAKE_REVIEW.code || !namesakes) throw refused(response, notApplied);
         notifyDbChange('patients');
-        publish({ ...snapshot, patients: [...snapshot.patients.filter(({ id }) => !refused.some(patient => patient.id === id)), ...refused] });
+        publish({ ...snapshot, patients: [...snapshot.patients.filter(({ id }) => !namesakes.some(patient => patient.id === id)), ...namesakes] });
         throw new Error(PATIENT_NAMESAKE_REVIEW.error);
     }
     const receipt: AgentApplicationReceipt = await response.json();
@@ -444,7 +446,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             const input = await prepareAgentItemDecision(reopened, itemId, decision, signal, correction);
             if (!input) throw new Error(notDecided);
             const response = await postIncoming('/items', input, signal, reopened.patient?.id ?? '');
-            if (!response.ok) throw new Error(notDecided);
+            if (!response.ok) throw refused(response, notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();
             if (receipt.status !== 'decided' || receipt.visitId !== visitId || receipt.itemId !== itemId || receipt.decision !== decision
