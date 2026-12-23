@@ -87,6 +87,7 @@ test('i richiami si ricavano dal testo, seguono modifiche e cancellazioni, disti
         'Vaccinazione: herpes zoster; dose 1; lotto A; richiamo dal 28/02/2027',
     ].join('\n');
     assert.equal(deriveVaccinationCheckups(duplicateLines).length, 1);
+    assert.equal(deriveVaccinationCheckups(duplicateLines.replace('herpes zoster', 'Herpes Zoster')).length, 1);
 
     const edited = 'Vaccinazione: herpes zoster; dose 1; richiamo dal 15/03/2027';
     const derivedEdited = deriveVaccinationCheckups(edited);
