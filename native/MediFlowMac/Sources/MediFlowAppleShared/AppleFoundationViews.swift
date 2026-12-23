@@ -169,12 +169,29 @@ public struct AppleFoundationMobileRootView: View {
     }
 
     private var offlineVisitAction: (@MainActor () -> Void)? {
-        guard foregroundGate.allowsOfflineVisits, workspaceModel.mobileVisit?.vault.hasStoredVisits == true else { return nil }
-        return { openOfflineVisits() }
+        guard foregroundGate.allowsOfflineVisits || foregroundGate == .confirmProfile || foregroundGate == .confirmDiaryLoss,
+              workspaceModel.mobileVisit?.vault.hasStoredVisits == true else { return nil }
+        let source = foregroundGate
+        return {
+            guard foregroundGate == source else { return }
+            if source == .confirmDiaryLoss { return openOfflineVisits() }
+            let ticket = PrivacyShield.ForegroundGate.preservingDiary(UUID())
+            foregroundGate = ticket
+            Task { @MainActor in
+                guard foregroundGate == ticket else { return }
+                let result = await workspaceModel.prepareOfflineExit(confirmedProfile: source == .confirmProfile)
+                guard foregroundGate == ticket else { return }
+                switch result {
+                case .ready: openOfflineVisits()
+                case .unlockFailed: foregroundGate = .unlockFailed
+                case .confirmProfile: foregroundGate = .confirmProfile
+                case .confirmDiaryLoss: foregroundGate = .confirmDiaryLoss
+                }
+            }
+        }
     }
 
     private func openOfflineVisits() {
-        guard foregroundGate.allowsOfflineVisits else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
