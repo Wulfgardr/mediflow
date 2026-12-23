@@ -53,6 +53,7 @@ final class PairedPatientsWorkspaceLockTests: XCTestCase {
         let locking = Task { await model.lockSessionNow() }
         await fulfillment(of: [started], timeout: 5)
         assertLocked(model)
+        XCTAssertEqual(h.transport.logoutTimeout, 3)
         XCTAssertEqual(model.password, "")
         XCTAssertEqual(model.newTherapyDosage, "")
         XCTAssertEqual(model.newCheckupNotes, "")

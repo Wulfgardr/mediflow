@@ -1142,11 +1142,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         return FileManager.default.fileExists(atPath: file.path)
     }
 
-    var hasOpenProfile: Bool {
-        isCreatingPatient || isEditingPatient || isEditingPatientArchive || isEditingEntry
-    }
-
     func prepareOfflineExit(confirmedProfile: Bool = false, profileWasOpen: Bool = false) async -> OfflineExit {
+        mobileVisit?.vault.cancelPendingWork()
         if !confirmedProfile && (hasOpenProfile || profileWasOpen) {
             return .confirmProfile
         }
@@ -1253,7 +1250,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         defer { finishExclusiveOperation(operationID) }
         let logout = lockLocally()
         let generation = loginGeneration
-        guard await logout(), loginGeneration == generation, sessionCookie == nil else { return }
+        guard await HomeBasePatientsClient.withTimeLimit(seconds: 3, operation: logout),
+              loginGeneration == generation, sessionCookie == nil else { return }
         statusMessage = "Sessione bloccata. Accedi di nuovo per continuare."
     }
 
@@ -1576,6 +1574,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     /// Conservative navigation guard: an open editor, non-default choice,
     /// date-only change or any text/reference is a draft, even before it can save.
     private var hasNavigationBlockingDraft: Bool {
+        hasOpenProfile || !newEntryTitle.isEmpty || !newEntryVisitTranscript.isEmpty
+            || !newEntryEditorDocument.blocks.isEmpty || !newEntryAttachmentIds.isEmpty
+            || newEntryVisitDraftResponse != nil || newEntryVisitDraftReviewed || newEntryType != .note
+    }
+
+    var hasOpenProfile: Bool {
         if isCreatingPatient || isEditingPatient || isEditingPatientArchive || editingEntryId != nil || editingTherapyId != nil
             || editingCheckupId != nil || editingObservationId != nil || pendingFHIRWarningValidation != nil {
             return true
@@ -1584,7 +1588,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         // Their active editors are guarded above; retained inactive values are
         // not a new draft. Inline clinical composers remain guarded below.
         if [
-            newEntryTitle, newEntryVisitTranscript,
             newTherapyDrugName, newTherapyAIC, newTherapyATC, newTherapyActivePrinciple,
             newTherapyDosage, newTherapyMotivation, newTherapyDiagnosisCode,
             newCheckupTitle, newCheckupNotes, newObservationDisplay, newObservationCode,
@@ -1595,10 +1598,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             newProstheticMeasures, newProstheticClinicalReason, newProstheticRegionalPrescriptionId,
             newProstheticSupplier, newProstheticCollaudoOutcome, newProstheticDocumentRefs, newProstheticNotes
         ].contains(where: { !$0.isEmpty }) { return true }
-        if !newEntryEditorDocument.blocks.isEmpty || !newEntryAttachmentIds.isEmpty
-            || newEntryVisitDraftResponse != nil || newEntryVisitDraftReviewed
-            || newEntryType != .note
-            || newTherapyStatus != .active || newTherapyHasEndDate
+        if newTherapyStatus != .active || newTherapyHasEndDate
             || newCheckupStatus != .pending || newCheckupSource != "manual"
             || newServiceStatus != .prescribed || newServiceCategory != .visit || newServicePriority != .routine
             || newServiceCodeSystem != "NTR" || newServiceSource != .manual
