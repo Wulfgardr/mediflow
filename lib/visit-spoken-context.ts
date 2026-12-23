@@ -145,9 +145,10 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
             if (changed || values.status && (evidence.conditional || evidence.status && evidence.status !== values.status)) statusMessage = `Nel dettato: «${shown()}» ${STATUS_UNCLEAR}`;
             if (changed && !family && !negation) continue;
         }
-        if ([denial, family, withdrawn].some(Boolean)) {
-            denied ||= denial || withdrawn;
-            const [intro, rule] = heardDoubts[denial || withdrawn ? 'negation' : 'subject'], passage = shown();
+        const negative = denial || withdrawn;
+        if ([negative, family].some(Boolean)) {
+            denied ||= negative;
+            const [intro, rule] = heardDoubts[negative ? 'negation' : 'subject'], passage = shown();
             doubts.set(passage.replace(/ \/ |\s+/gu, ' ').replace(/[.!?]$/u, ''), `${passages === written && fileName === 'nota-visita.pdf' ? 'Nella nota' : intro}: «${passage}» ${rule}`);
         }
     }
