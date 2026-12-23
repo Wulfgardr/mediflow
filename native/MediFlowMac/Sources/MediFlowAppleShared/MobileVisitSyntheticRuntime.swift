@@ -25,7 +25,11 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
     private init(run: String) {
         credentials = HomeBasePairedCredentials(clientId: "synthetic-device", clientToken: SHA256.hash(data: Data(run.utf8)).map { String(format: "%02x", $0) }.joined())
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MobileVisitSynthetic/\(run)")
-        store = MobileVisitStore(directory: directory.appendingPathComponent("vault"))
+        store = MobileVisitStore(directory: directory.appendingPathComponent("vault"), afterSave: { url in
+            try MobileVisitStore.protect(url)
+            if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_DRAFT_STORAGE_FAILURE"] == "1",
+               url.lastPathComponent != "visit-vault.v1" { throw MobileVisitError.storage }
+        })
         MobileVisitSyntheticProtocol.hostFile = directory.appendingPathComponent("synthetic-host.json")
         if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SILENT_MAC"] == "1" {
             NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
@@ -36,9 +40,18 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
         session.urlCache = nil
         session.protocolClasses = [MobileVisitSyntheticProtocol.self]
         source = HomeBasePatientsClient(configuration: configuration, session: URLSession(configuration: session))
+        if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_DIARY"] == "1" { try? seedVisit() }
     }
 
     func unlock(createIfMissing: Bool) async throws -> SymmetricKey {
+        if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_CANCEL_UNLOCK"] == "1" {
+            throw MobileVisitError.locked
+        }
+        try seedVisit()
+        return Self.key
+    }
+
+    private func seedVisit() throws {
         if let mode = ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT"], !store.exists {
             let date = Date().addingTimeInterval(-900)
             let context = MobileVisitContext(serverURL: configuration.serverURLString, tlsPin: configuration.tlsPin,
@@ -65,7 +78,6 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
             }
             try store.write(records, key: Self.key)
         }
-        return Self.key
     }
     func invalidate() {}
 }
@@ -81,7 +93,7 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
     static func silence() { lock.withLock { silent = true } }
 
     override func startLoading() {
-        if Self.lock.withLock({ Self.silent }) {
+        if Self.lock.withLock({ Self.silent }), ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_REVOKE"] != "1" {
             NSLog("Synthetic Mac accepted without replying: %@", request.url?.path ?? "")
             return
         }
@@ -109,6 +121,7 @@ private final class MobileVisitSyntheticProtocol: URLProtocol {
 
     private func response() throws -> (Int, Any, String?) {
         let environment = ProcessInfo.processInfo.environment
+        if Self.silent, environment["MEDIFLOW_APPLE_UITEST_REVOKE"] == "1" { return (401, [:], nil) }
         if environment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] == "1" { throw URLError(.notConnectedToInternet) }
         let path = request.url!.path
         var body = request.httpBody ?? Data()

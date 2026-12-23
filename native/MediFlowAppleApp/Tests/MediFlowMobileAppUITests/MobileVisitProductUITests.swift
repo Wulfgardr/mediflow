@@ -13,6 +13,128 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
     }
 
+    private func setTestPosture() {
+        if let hinge = XCUIDevice.shared.hinge {
+            var expected = hinge.angle
+            expected = ProcessInfo.processInfo.environment["MF_TEST_ANGLE"] == "180" ? .pi : 0
+            hinge.angle = expected
+            XCTAssertEqual(hinge.angle, expected, accuracy: 0.01)
+            print("Hinge: \(hinge.angle)")
+        }
+    }
+
+    func testFocusedDiaryOffline() { focusedDiary(exit: "visits") }
+    func testFocusedDiaryStorageFailure() { focusedDiary(exit: "failure") }
+    func testFocusedDiaryCancelledUnlock() { focusedDiary(exit: "cancel") }
+    func testFocusedDiaryLock() { focusedDiary(exit: "lock") }
+    func testFocusedDiaryExpired() { focusedDiary(exit: "expired") }
+
+    private func focusedDiary(exit: String) {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+            "MEDIFLOW_APPLE_UITEST_SILENT_MAC": "1", "MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT": "edited",
+            "MEDIFLOW_APPLE_UITEST_DIARY": "1", "MEDIFLOW_APPLE_UITEST_REVOKE": exit == "expired" ? "1" : "0"]
+        if exit == "failure" { app.launchEnvironment["MEDIFLOW_APPLE_UITEST_DRAFT_STORAGE_FAILURE"] = "1" }
+        if exit == "cancel" { app.launchEnvironment["MEDIFLOW_APPLE_UITEST_CANCEL_UNLOCK"] = "1" }
+        setTestPosture()
+        app.launch()
+        let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
+        waitForUIReady(row, in: app)
+        row.tap()
+        let write = app.buttons["homebase-open-new-entry-button"].firstMatch
+        XCTAssertTrue(write.waitForExistence(timeout: 10))
+        scrollTo(write, in: app)
+        write.tap()
+        let field = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-")).firstMatch
+        waitForUIReady(field, in: app)
+        field.tap()
+        field.typeText("Bozza sintetica")
+        XCTAssertTrue((field.value as? String)?.contains("Bozza sintetica") == true)
+        sendToBackground(app)
+        app.activate()
+        if exit != "expired" {
+            let button = app.buttons[exit == "lock" ? "privacy-shield-lock" : "privacy-shield-visits"]
+            waitForUIReady(button, in: app, timeout: 4)
+            button.tap()
+        }
+        if exit == "lock" {
+            let visits = app.buttons["privacy-shield-visits"]
+            waitForUIReady(visits, in: app, timeout: 5)
+            visits.tap()
+        }
+        if exit == "failure" {
+            let warning = app.staticTexts["La bozza del diario non è conservata. Se vai alle visite si perde."]
+            XCTAssertTrue(warning.waitForExistence(timeout: 5))
+            XCTAssertFalse(field.exists)
+            XCTAssertFalse(row.exists)
+            app.buttons["Resta qui"].tap()
+            waitForUIReady(app.buttons["privacy-shield-visits"], in: app, timeout: 5)
+            app.buttons["privacy-shield-visits"].tap()
+            XCTAssertTrue(warning.waitForExistence(timeout: 5))
+            app.buttons["Vai alle visite"].tap()
+        }
+        if exit == "cancel" {
+            XCTAssertTrue(app.staticTexts["Archivio delle visite non aperto. La bozza è ancora nel diario."].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["privacy-shield-visits"].isHittable)
+            XCTAssertFalse(app.buttons["mobile-visit-unlock"].exists)
+        } else {
+            let destination = exit == "expired" ? app.buttons["Accedi"].firstMatch : app.buttons["mobile-visit-unlock"]
+            waitForUIReady(destination, in: app, timeout: 10)
+        }
+        XCTAssertFalse(field.exists)
+        XCTAssertFalse(row.exists)
+        guard exit == "visits" || exit == "lock" else { return }
+        app.terminate()
+        app.launch()
+        waitForUIReady(row, in: app)
+        row.tap()
+        XCTAssertTrue(write.waitForExistence(timeout: 10))
+        if exit == "lock" {
+            XCTAssertEqual(write.label, "Scrivi la visita")
+            return
+        }
+        XCTAssertEqual(write.label, "Riprendi la bozza")
+        scrollTo(write, in: app)
+        write.tap()
+        waitForUIReady(field, in: app)
+        XCTAssertEqual(field.value as? String, "Bozza sintetica")
+    }
+
+    func testCoveredPatientSheetRequiresConfirmationBeforeLeaving() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
+            "MEDIFLOW_APPLE_UITEST_SILENT_MAC": "1", "MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT": "edited",
+            "MEDIFLOW_APPLE_UITEST_DIARY": "1"]
+        setTestPosture()
+        app.launch()
+        let menu = app.buttons["patient-regional-worklist-menu"].firstMatch
+        XCTAssertTrue(app.buttons["patient-cell-visit-synthetic-patient"].firstMatch.waitForExistence(timeout: 15))
+        if menu.exists && menu.isHittable { menu.tap() }
+        let create = app.buttons["new-patient-button"].firstMatch
+        waitForUIReady(create, in: app, timeout: 5)
+        create.tap()
+        let name = app.textFields["new-patient-first-name"].firstMatch
+        waitForUIReady(name, in: app, timeout: 5)
+        name.tap()
+        name.typeText("Solo sintetico")
+        sendToBackground(app)
+        app.activate()
+        let visits = app.buttons["privacy-shield-visits"]
+        waitForUIReady(visits, in: app, timeout: 4)
+        XCTAssertFalse(name.exists)
+        visits.tap()
+        let stay = app.buttons["Resta qui"]
+        waitForUIReady(stay, in: app, timeout: 4)
+        XCTAssertFalse(name.exists)
+        stay.tap()
+        waitForUIReady(visits, in: app, timeout: 4)
+        visits.tap()
+        waitForUIReady(app.buttons["Vai alle visite"], in: app, timeout: 4)
+        app.buttons["Vai alle visite"].tap()
+        waitForUIReady(app.buttons["mobile-visit-unlock"], in: app, timeout: 5)
+        XCTAssertFalse(name.exists)
+    }
+
     func testSilentMacWithoutLocalVisitsOffersOnlySessionControls() {
         let app = XCUIApplication()
         app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
