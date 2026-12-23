@@ -1225,7 +1225,7 @@ test('un’allergia della moglie citata senza il soggetto resta fuori da impront
         const left = shownVisit(f.visitId);
         assert.ok(left);
         assert.deepEqual(pending(left), [allergyId]);
-        assert.deepEqual(left.itemBlockers.get(allergyId), ['Nel dettato: «La moglie è allergica alla penicillina.» Controlla a chi si riferisce.', 'Nella nota: «allergica alla penicillina / %%EOF»']);
+        assert.deepEqual(left.itemBlockers.get(allergyId), ['Nel dettato: «Pressione 135 su 85. Ricontrollo tra tre mesi. La moglie è allergica alla penicillina.» Controlla a chi si riferisce.', 'Nella nota: «allergica alla penicillina / %%EOF»']);
         const before = itemEvents(f.visitId);
         const { registerHooks } = await import('node:module');
         const { Children, isValidElement } = await import('react');

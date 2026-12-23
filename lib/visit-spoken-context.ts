@@ -8,7 +8,7 @@ import { comparable, literalQuote, normalized, reviewAgentFact } from './agent-v
 const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.', UNHEARD = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
 const following = (source: string, end: number) => source.slice(end, end + 160).match(/^\s*[^.!?\n]*[.!?]?/u)![0];
 const shortened = '(?:cardio|neuro|pneumo|gastro|fisio|endo|orto|onco|derma|gineco|uro|nefro|reuma|allergo|diabeto|ago|giu)';
-const sentenceEnd = new RegExp(String.raw`(?:[!?]|(?<=\p{L}{2}[aeiouàèéìòùAEIOU])(?<!(?<!\p{L})${shortened})\.)(?=\s+["'(]?\p{Lu})|(?<!\n)(?=\n+(?:[-•*]|\d+[.)] |\p{L}[\p{L}\p{M} '()/-]*:))|$`, 'gu');
+const sentenceEnd = new RegExp(String.raw`(?:[!?]|(?<=\p{L}{2}[aeiouàèéìòùAEIOU])(?<!(?<!\p{L})${shortened})\.)(?=\s+["'(]?\p{Lu}|\n+(?:[-•*]|\d+[.)] |\p{L}[\p{L}\p{M} '()/-]*:))|$`, 'gu');
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
     'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
@@ -124,9 +124,9 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
                 while (reach < source.length && !boundary(reach - 1)) reach++;
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
-                const stop = ends.findIndex(at => at >= end) + 1, rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, first = rowOf(index), last = rowOf(end);
+                const stop = Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, first = rowOf(index), last = rowOf(end);
                 const near = (row: string, at: number) => Math.abs(at - (first + last) / 2) <= (last - first) / 2 + 1 || !known(row);
-                const read = end > listed ? source.slice(listed).split('\n').filter(near).join('\n') : source.slice(ends.findLast(at => at <= start), ends[stop]);
+                const read = end > listed ? source.slice(listed).split('\n').filter(near).join('\n') : source.slice(ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)], ends[stop]);
                 const legible = read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
                 passages.add([title, shown, quotes && shown.endsWith('\n') ? '' : following(source, reach), legible].join('\r'));
             }
