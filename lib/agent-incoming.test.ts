@@ -1260,7 +1260,7 @@ test('una terapia della moglie citata senza il soggetto resta fuori da impronta,
             const rows = [{ id: 'altra', drugName: 'ramipril', dosage: '2 mg', status: 'active', version: 1 }];
             const therapy = visitTherapy({ ...left, therapyRows: rows }, props.item);
             assert.ok(therapy?.target);
-            const unverified = visitTherapy({ ...left, therapyRows: [{ ...rows[0], status: 'unverified' }] }, props.item);
+            const unverified = visitTherapy({ ...left, therapyRows: rows.map(row => ({ ...row, status: 'unverified' })) }, props.item);
             assert.ok(unverified?.matches.length && !unverified.target);
             for (const options of [{ missing: true }, { therapy }, { therapy: unverified }, { review: { ...left, blockers: ['Visita bloccata'] } },
                 { review: { ...left, candidates: new Map([[therapyId, []]]) } }]) {
