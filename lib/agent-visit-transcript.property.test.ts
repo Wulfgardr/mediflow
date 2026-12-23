@@ -132,8 +132,8 @@ test('una voce chiara nella visita è chiara anche sulla sola fonte', { timeout:
 test('ogni grafia del nome si riconosce da ogni altra, nei due sensi', () => {
     const words = ['api', 'uva', 'oca', 'arancia', 'penicillina', 'cotrimossazolo', 'betalattamici', 'gammaglobuline', 'alfalattoalbumina', 'caffè verde', 'caffè/orzo', 'beta bloccanti', 'ACE inibitori'];
     const letters = ['ASA', 'TIA', 'PPI', 'IRA', 'HIV', 'BPCO', 'FANS'];
-    const same = (word: string) => word, accents = { è: "e'", é: "e'" } as Record<string, string>;
-    const signs = [same, (word: string) => word.toUpperCase(), (word: string) => word.toLowerCase(), (word: string) => word.replace(/[èé]/gu, 'e'), (word: string) => word.replace(/[èé]/gu, sign => accents[sign]!),
+    const same = (word: string) => word;
+    const signs = [same, (word: string) => word.toUpperCase(), (word: string) => word.toLowerCase(), (word: string) => word.replace(/[èé]/gu, 'e'), (word: string) => word.replace(/[èé]/gu, "e'"),
         (word: string) => word.replace(/alfa/gu, 'α').replace(/beta/gu, 'β').replace(/gamma/gu, 'γ'), (word: string) => word.replace(/alfa/gu, 'Α').replace(/beta/gu, 'Β').replace(/gamma/gu, 'Γ')];
     const joints = [same, ...['', '-', ' - ', ' / ', ', ', ' (', '\n'].map(joint => (word: string) => word.replace(/[ /]/gu, joint)), ...['-', ' ', ' - '].map(joint => (word: string) => word.replace(/^(alfa|beta|gamma|co)(?=\p{L})/u, `$1${joint}`))];
     const endings = [same, ...'aeiou'].map(end => (word: string) => typeof end === 'string' ? word.replace(/(?<=\p{L}{2})[aeiou]$/u, end) : word);
