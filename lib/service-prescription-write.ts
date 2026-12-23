@@ -887,7 +887,7 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', context.id, {
             changedFields: listChangedFields(values, ['updatedAt']), resourceVersion: expectedVersion + 1, flags: receiptFlags(existing.status, nextStatus),
         }));
-        return { status: 200, value: { success: true, ...(command?.reportAction === 'reopen' && { reopenedAs: nextStatus }) } };
+        return { status: 200, value: { success: true, ...(command?.reportAction === 'reopen' && nextStatus !== undefined && { reopenedAs: nextStatus }) } };
     }, { behavior: 'immediate' });
 }
 
