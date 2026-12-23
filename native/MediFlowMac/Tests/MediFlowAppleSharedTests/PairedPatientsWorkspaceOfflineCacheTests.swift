@@ -173,6 +173,19 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         XCTAssertTrue(model.statusMessage?.contains("non disponibile nella cache") == true)
     }
 
+    @MainActor func testSlowResponsesKeepForegroundAlive() async throws {
+        let (model, _, transport, _, _) = try harness()
+        await model.loadPatients()
+        await model.loadPatient(OfflineCacheFixture.summary())
+        XCTAssertEqual(model.selectedPatient?.id, "p1")
+        let before = transport.requestCount
+        transport.delayResponses()
+        let verified = await model.checkNetworkRevisionOnForeground()
+        XCTAssertTrue(verified)
+        XCTAssertGreaterThan(transport.requestCount - before, 8)
+        XCTAssertEqual(model.selectedPatient?.id, "p1")
+    }
+
     @MainActor func testForegroundBoundsOnlyVerificationEvenWhenMacNeverReplies() async throws {
         let (model, _, transport, _, _) = try harness()
         let accepted = expectation(description: "Verifica ricevuta dal Mac")
@@ -308,6 +321,8 @@ private final class OfflineCacheTransport: @unchecked Sendable {
     enum Mode { case online, unreachable, status(Int), scopeDenied(Int) }
     private let lock = NSLock()
     private var mode: Mode = .online
+    private var slow = false
+    func delayResponses() { lock.withLock { slow = true } }
     private var intervals: [TimeInterval] = []
     var timeouts: [TimeInterval] { lock.withLock { intervals } }
     private var held: OfflineCacheURLProtocol?
@@ -330,6 +345,7 @@ private final class OfflineCacheTransport: @unchecked Sendable {
             }
             return false
         }
+        if lock.withLock({ slow }) { Thread.sleep(forTimeInterval: 0.6) }
         if !shouldHold { respond(request) }
     }
     private func respond(_ request: OfflineCacheURLProtocol) {
