@@ -96,9 +96,9 @@ test('WUL-928: agent deposit seals the documented diagnosis with its source and 
                 visitId: row.id, itemId: item.id, kind: 'diagnosis' }, item.envelope)));
             assert.deepEqual(opened, { values: diagnosis.values, quote,
                 source: { sha256: source.sha256, fileName: source.fileName, documentDate: source.documentDate } });
-            assert.deepEqual(reviewAgentFact('diagnosis', opened.values, text, quote)?.reviewBlockers, []);
+            assert.deepEqual(reviewAgentFact('diagnosis', opened.values, text, quote)?.blockers, []);
             const unlabelledQuote = 'Diagnosi: I10 Ipertensione arteriosa essenziale';
-            assert.ok(reviewAgentFact('diagnosis', opened.values, unlabelledQuote, unlabelledQuote)?.reviewBlockers.includes('Codice della diagnosi da verificare sulla fonte.'));
+            assert.ok(reviewAgentFact('diagnosis', opened.values, unlabelledQuote, unlabelledQuote)?.blockers.includes('Codice della diagnosi da verificare sulla fonte.'));
         } finally { privateBytes.fill(0); }
     } finally { await f.cleanup(); }
 });
@@ -696,8 +696,8 @@ test('Ambulatorio deposita allergie, sospetti e fatti riferiti e rifiuta quelli 
     const f = await ambulatorioFixture();
     try {
         const said = {
-            allergy: 'La figlia riferisce che il paziente ha allergia alla Penicillina con Orticaria moderata.', doubt: 'Sospetta ipertensione arteriosa da confermare.',
-            asthma: 'La figlia riferisce che il paziente ha asma bronchiale.', mother: 'La madre è allergica a Ibuprofene da anni.', denied: 'Nega cardiopatia ischemica in passato.',
+            allergy: 'La figlia riferisce allergia alla Penicillina con Orticaria moderata.', doubt: 'Sospetta ipertensione arteriosa da confermare.',
+            asthma: 'La figlia riferisce asma bronchiale nel paziente.', mother: 'La madre è allergica a Ibuprofene da anni.', denied: 'Nega cardiopatia ischemica in passato.',
         };
         const visitId = await openAmbulatorio(f, Object.values(said).join(' '));
         const scheda = syntheticSheet('Rivalutazione al controllo.'), file = 'trascrizione-visita.pdf';

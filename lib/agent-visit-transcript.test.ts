@@ -6,7 +6,7 @@ import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto'
 import { AGENT_OPERATIONS } from './agent-mandate-contract';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { db, type Patient } from './db';
-import { prepareTranscript, reviewAgentFact } from './agent-visit-facts';
+import { prepareTranscript, reviewVisitFact } from './visit-spoken-context';
 import { agentVisitAwaitsReview, clearVisitItems, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision } from './agent-visit-review';
 
 const cf = 'CF_TEST_00000007', signal = new AbortController().signal;
@@ -59,42 +59,42 @@ async function inspect(proposal: Proposal, transcripts: string[], options: { fil
     return { review, itemId, messages: [...review.itemBlockers.get(itemId) ?? [], review.statusMessages?.get(itemId)].filter((value): value is string => Boolean(value)), deferred: clearVisitItems(review).deferredItemIds.includes(itemId) };
 }
 
-for (const [transcript, proposal, message, excluded, shown = transcript.replace('...', '…').replace(/[\r\n]+/gu, ' / ')] of [
-    ['La moglie allergica alla penicillina.', allergy, subject, true],
-    ['La moglie è… allergica alla penicillina.', allergy, subject, true],
-    ['La moglie è...\nallergica alla penicillina.', allergy, subject, true],
-    ['Da un mese non… prende ramipril 5 mg al mattino.', therapy, denied, false],
-    ['Oggi la moglie è\n\nallergica alla penicillina.', allergy, subject, true],
-    ['Oggi la moglie è\rallergica alla penicillina.', allergy, subject, true],
-    ['La moglie, 72 anni:\nallergica alla penicillina.', allergy, subject, true],
-    ['La moglie sta bene;\nprende ramipril 5 mg al mattino.', therapy, subject, false],
-    ['Anamnesi familiare:\n\npsoriasi volgare sintetica', diagnosis, subject, true],
-    ['Anamnesi familiare:\ndiabete mellito.\npsoriasi volgare sintetica.', diagnosis, subject, true, 'Anamnesi familiare: / psoriasi volgare sintetica.'],
-    ['La paziente non è, che lei sappia, allergica alla penicillina.', allergy, denied, false],
-    ['Non ha ipertensione, psoriasi volgare sintetica, cardiopatia.', diagnosis, denied, false],
-    ['Non ha psoriasi volgare sintetica, prende ramipril.', diagnosis, denied, true],
-    ['È allergica alla penicillina, non ha allergie note.', allergy, denied, false],
-    ['Prende ramipril 5 mg al mattino, non lo tollera.', therapy, denied, false],
-    ['Prende ramipril 5 mg al mattino, non ha mai iniziato.', therapy, denied, false],
-    ['Prende ramipril 5 mg al mattino, non ha continuato.', therapy, denied, false],
-    ['La moglie non ha febbre, prende ramipril 5 mg al mattino.', therapy, subject, false],
-    ['La moglie prende ramipril 5 mg al mattino.', therapy, subject, false],
-    ['Oggi la moglie è\r\nallergica alla penicillina.', allergy, subject, true],
-    ['Da un mese non prende ramipril 5 mg al mattino.', therapy, denied, false],
-    ['Dovrebbe dire se prende ramipril 5 mg al mattino.', therapy, status, false],
-    ['Il padre aveva psoriasi volgare sintetica.', diagnosis, subject, true],
-    ['La sorella ha psoriasi volgare sintetica, la paziente no.', diagnosis, denied, true],
-    ['Anamnesi familiare:\npsoriasi volgare sintetica', diagnosis, subject, true],
+for (const [transcript, proposal, message, shown = transcript.replace('...', '…').replace(/[\r\n]+/gu, ' / ')] of [
+    ['La moglie allergica alla penicillina.', allergy, subject],
+    ['La moglie è… allergica alla penicillina.', allergy, subject],
+    ['La moglie è...\nallergica alla penicillina.', allergy, subject],
+    ['Da un mese non… prende ramipril 5 mg al mattino.', therapy, denied],
+    ['Oggi la moglie è\n\nallergica alla penicillina.', allergy, subject],
+    ['Oggi la moglie è\rallergica alla penicillina.', allergy, subject],
+    ['La moglie, 72 anni:\nallergica alla penicillina.', allergy, subject],
+    ['La moglie sta bene;\nprende ramipril 5 mg al mattino.', therapy, subject],
+    ['Anamnesi familiare:\n\npsoriasi volgare sintetica', diagnosis, subject],
+    ['Anamnesi familiare:\ndiabete mellito.\npsoriasi volgare sintetica.', diagnosis, subject, 'Anamnesi familiare: / psoriasi volgare sintetica.'],
+    ['La paziente non è, che lei sappia, allergica alla penicillina.', allergy, denied],
+    ['Non ha ipertensione, psoriasi volgare sintetica, cardiopatia.', diagnosis, denied],
+    ['Non ha psoriasi volgare sintetica, prende ramipril.', diagnosis, denied],
+    ['È allergica alla penicillina, non ha allergie note.', allergy, denied],
+    ['Prende ramipril 5 mg al mattino, non lo tollera.', therapy, denied],
+    ['Prende ramipril 5 mg al mattino, non ha mai iniziato.', therapy, denied],
+    ['Prende ramipril 5 mg al mattino, non ha continuato.', therapy, denied],
+    ['La moglie non ha febbre, prende ramipril 5 mg al mattino.', therapy, subject],
+    ['La moglie prende ramipril 5 mg al mattino.', therapy, subject],
+    ['Oggi la moglie è\r\nallergica alla penicillina.', allergy, subject],
+    ['Da un mese non prende ramipril 5 mg al mattino.', therapy, denied],
+    ['Dovrebbe dire se prende ramipril 5 mg al mattino.', therapy, status],
+    ['Il padre aveva psoriasi volgare sintetica.', diagnosis, subject],
+    ['La sorella ha psoriasi volgare sintetica, la paziente no.', diagnosis, denied],
+    ['Anamnesi familiare:\npsoriasi volgare sintetica', diagnosis, subject],
     ['Il marito porta LOINC 2345-7. Glucosio 100 mg/dL di ieri.',
-        { kind: 'observation', values: { code: '2345-7', display: 'Glucosio', value: '100', unit: 'mg/dL', unitCode: 'mg/dL' }, quote: 'LOINC 2345-7. Glucosio 100 mg/dL' }, subject, false],
-    ['La moglie ha esenzione 013 da anni.', { kind: 'exemption', values: { code: '013' }, quote: 'esenzione 013 da anni' }, subject, false],
+        { kind: 'observation', values: { code: '2345-7', display: 'Glucosio', value: '100', unit: 'mg/dL', unitCode: 'mg/dL' }, quote: 'LOINC 2345-7. Glucosio 100 mg/dL' }, subject],
+    ['La moglie ha esenzione 013 da anni.', { kind: 'exemption', values: { code: '013' }, quote: 'esenzione 013 da anni' }, subject],
 ] as const) test('la citazione isolata si rilegge nel dettato: ' + transcript, async () => {
     const { review, itemId, messages, deferred } = await inspect(proposal, [transcript]);
     const expected = [message(shown)];
     if (/mattino, non /u.test(transcript)) expected.push(status(shown));
     assert.deepEqual(messages, expected);
     if (message === denied && review.attributable?.has(itemId)) assert.equal(review.attributable.get(itemId), 'È confermata');
-    assert.equal(review.excluded?.has(itemId), excluded);
+    assert.equal(review.excluded?.has(itemId), false);
     assert.equal(deferred, true);
     assert.equal(agentVisitAwaitsReview(review), false);
     const plan = await prepareAgentApplication(review, signal, undefined, {}, {}, true);
@@ -124,7 +124,6 @@ for (const [proposal, ...transcripts] of [
     [therapy, 'Prende ramipril 5 mg al mattino. Sospeso ieri.'],
     [allergy, 'È allergica alla penicillina. Falso allarme.'],
     [allergy, 'Non è affatto\nAllergica alla penicillina.'],
-    [therapy, 'La figlia riferisce che prende ramipril 5 mg al mattino.'],
     [therapy, 'La madre non ha febbre, non ha tosse, non ha nausea, non ha dolore, prende ramipril 5 mg al mattino, il paziente assume metformina.'],
     [therapy, 'La figlia che accompagna il paziente prende ramipril 5 mg al mattino.'],
     [therapy, 'Non prende più il ramipril, prende ramipril 5 mg al mattino.'],
@@ -157,6 +156,7 @@ for (const [proposal, ...transcripts] of [
 const mixed = 'La paziente non ha febbre e prende ramipril 5 mg al mattino, nessun edema, senza tosse, è allergica alla penicillina e non lamenta prurito, presenta psoriasi volgare sintetica.';
 const inline = 'Anamnesi familiare: padre iperteso, madre diabetica. La paziente ha psoriasi volgare sintetica. È allergica alla penicillina. Prende ramipril 5 mg al mattino.';
 for (const [proposal, ...transcripts] of [
+    [therapy, 'La figlia riferisce che prende ramipril 5 mg al mattino.'],
     [therapy, 'Lo accompagna la figlia, il paziente prende ramipril 5 mg al mattino.'],
     [therapy, 'La moglie conferma che il paziente prende ramipril 5 mg al mattino.'],
     [allergyNoun, 'Alla visita col marito la paziente riferisce allergia alla penicillina.'],
@@ -193,13 +193,13 @@ test('la frase lunga del dettato si mostra tagliata dopo una parola intera', asy
     const { messages: [message = ''] } = await inspect(therapy, [speech]);
     assert.match(message ?? '', /«La moglie .* … .*prende ramipril 5 mg al mattino\.»/u);
     assert.ok(message && message.length <= 320);
-    const middle = 'Storia clinica '.repeat(30) + 'la madre riferisce che prende ramipril 5 mg al mattino ' + 'secondo il racconto '.repeat(30);
-    assert.match((await inspect(therapy, [middle])).messages[0] ?? '', /«… .*la madre riferisce che prende ramipril 5 mg al mattino .*…»/u);
+    const middle = 'Storia clinica '.repeat(30) + 'la madre dice che anche lei prende ramipril 5 mg al mattino ' + 'secondo il racconto '.repeat(30);
+    assert.match((await inspect(therapy, [middle])).messages[0] ?? '', /«… .*la madre dice che anche lei prende ramipril 5 mg al mattino .*…»/u);
 });
 
 test('due date documento restano ambigue anche fuori dal secolo', () => {
     const quote = 'LOINC 2345-7. Glucosio 100 mg/dL', values = { code: '2345-7', display: 'Glucosio', value: '100', unit: 'mg/dL', unitCode: 'mg/dL' };
-    const read = (dates: string) => reviewAgentFact('observation', values, `Paziente CF ${cf}\n${dates}\n${quote}`, quote, 'referto.pdf')?.values.observedAt;
+    const read = (dates: string) => reviewVisitFact('observation', values, `Paziente CF ${cf}\n${dates}\n${quote}`, quote, 'referto.pdf')?.values.observedAt;
     assert.equal(read('Data referto: 12/12/2026'), '2026-12-12');
     for (const year of ['1026', '2206']) assert.equal(read(`Data referto: 12/12/2026\nData prelievo: 12/12/${year}`), '');
 });
@@ -208,7 +208,7 @@ test('spazi consecutivi e citazioni ripetute si rileggono in tempo proporzionale
     for (const fragment of [' ', therapy.quote + ', ', therapy.quote + '. ', 'non ha febbre, ']) {
         const speech = fragment.repeat(Math.floor((120000 - therapy.quote.length) / fragment.length)) + therapy.quote;
         const start = performance.now(), read = prepareTranscript([speech]);
-        for (let i = 0; i < 40; i++) assert.deepEqual(reviewAgentFact('therapy', therapy.values, notePdf(therapy.quote), therapy.quote, 'nota-visita.pdf', read)?.reviewBlockers, []);
+        for (let i = 0; i < 40; i++) assert.deepEqual(reviewVisitFact('therapy', therapy.values, notePdf(therapy.quote), therapy.quote, 'nota-visita.pdf', read)?.reviewBlockers, []);
         assert.ok(performance.now() - start < 300, fragment);
     }
 });
@@ -221,7 +221,9 @@ test('un dettato pulito non toglie il blocco trovato nella nota', async () => {
         const pdf = notePdf(line), alone = await inspect(proposal, [], { pdf }), heard = await inspect(proposal, [clean], { pdf });
         assert.ok(alone.messages.length);
         assert.deepEqual(heard.messages, alone.messages);
-        assert.equal(heard.review.excluded?.has(heard.itemId), excluded);
+        assert.equal(alone.review.excluded?.has(alone.itemId), excluded);
+        assert.equal(heard.review.excluded?.has(heard.itemId), false);
+        assert.equal(heard.review.attributable?.get(heard.itemId), excluded ? 'È del paziente' : 'È confermata');
         assert.equal(heard.deferred, true);
     }
 });
@@ -245,7 +247,7 @@ for (const [fileName, pdf] of [
 test('un dettato lungo su una sola riga si rilegge senza bloccare la pagina', () => {
     const speech = 'Sta bene e cammina ogni giorno per mezz’ora. '.repeat(2600) + 'Presenta psoriasi volgare sintetica.';
     const start = performance.now();
-    const fact = reviewAgentFact('diagnosis', diagnosis.values, notePdf(diagnosis.quote), diagnosis.quote, 'nota-visita.pdf', [speech]);
+    const fact = reviewVisitFact('diagnosis', diagnosis.values, notePdf(diagnosis.quote), diagnosis.quote, 'nota-visita.pdf', [speech]);
     assert.deepEqual(fact?.reviewBlockers, []);
     assert.ok(performance.now() - start < 3000);
 });
@@ -472,7 +474,10 @@ for (const line of ['Esenzione 013. Scaduta.', 'Aveva esenzione 013.', "Ha perso
 
 test('titoli e citazioni distinte nella nota e nel dettato', async () => {
     for (const line of ['Psoriasi volgare. Anamnesi familiare: padre iperteso.', 'Anamnesi familiare: infarto. Patologie: diabete. Psoriasi volgare.']) {
-        assert.deepEqual((await inspect(psoriasis, [line], { pdf: notePdf(line) })).messages, []);
+        const result = await inspect(psoriasis, [line], { pdf: notePdf(line) });
+        assert.equal(result.deferred, true);
+        assert.equal(result.review.attributable?.get(result.itemId), 'È del paziente');
+        assert.equal(result.review.excluded?.has(result.itemId), false);
     }
     assert.deepEqual((await inspect(psoriasis, [], { pdf: notePdf('Non prende più il torasemide\nPsoriasi volgare') })).messages, []);
     for (const word of ['rinnovata', 'riconosciuta', 'rilasciata', 'ottenuta', 'non ancora scaduta']) assert.deepEqual((await inspect(exemption, ['Esenzione 013 ' + word])).messages, []);
@@ -527,7 +532,7 @@ test('quaranta citazioni distinte in centoventimila caratteri', () => {
         const tail = quotes.join(', '), speech = fragment.repeat(Math.floor((120000 - tail.length) / fragment.length)) + tail;
         const start = performance.now(), read = prepareTranscript([speech]);
         for (const quote of quotes) {
-            const result = reviewAgentFact('therapy', { ...therapy.values, dosage: quote.slice(16) }, notePdf(quote), quote, 'nota-visita.pdf', read);
+            const result = reviewVisitFact('therapy', { ...therapy.values, dosage: quote.slice(16) }, notePdf(quote), quote, 'nota-visita.pdf', read);
             assert.ok(result && !result.reviewBlockers.includes(unheard));
             if (fragment === 'non ' || fragment === 'nega ') assert.ok(result.reviewBlockers.length);
         }
@@ -553,9 +558,11 @@ test('dettagli diversi o esenzione presente impediscono di attribuire la voce', 
     }
 });
 
-test('esenzione non ancora scaduta anche con la citazione intera', async () => {
+test('anche «non ancora scaduta» conserva la negazione rilevata sulla fonte', async () => {
     const quote = 'Esenzione 013 non ancora scaduta';
-    assert.deepEqual((await inspect({ ...exemption, quote }, [quote + '.'])).messages, []);
+    const { review, itemId, deferred } = await inspect({ ...exemption, quote }, [quote + '.']);
+    assert.equal(deferred, true);
+    assert.equal(review.attributable?.get(itemId), 'È confermata');
 });
 
 for (const heading of ['ANAMNESI FAMILIARE', 'Anamnesi familiare', 'Niente:', 'Nulla:']) test('il titolo governa il seguito della lista: ' + heading, async () => {
@@ -565,4 +572,50 @@ for (const heading of ['ANAMNESI FAMILIARE', 'Anamnesi familiare', 'Niente:', 'N
         assert.equal(result.deferred, true, fileName);
         assert.ok(result.messages.some(message => message.includes(heading) && message.includes('Psoriasi volgare')));
     }
+});
+
+const diabetes: Proposal = { kind: 'diagnosis', values: { description: 'diabete mellito' }, quote: 'diabete mellito' };
+for (const [proposal, line] of [
+    [diabetes, 'Anamnesi familiare:\nBPCO\nDiabete mellito'],
+    [diabetes, 'Patologie escluse:\nBPCO\nDiabete mellito'],
+    [diabetes, 'Nega:\nDIABETE MELLITO'],
+    [therapy, 'Terapie sospese:\nLASIX\nPrende ramipril 5 mg al mattino'],
+    [diabetes, 'Patologie escluse: embolia polmonare. Metodica: angiotomografia. Diabete mellito.'],
+    [diabetes, 'Patologie escluse dal dr. Zsample: angina. Diabete mellito.'],
+    [therapy, 'Terapia della moglie:\nPrende bisoprololo 2,5 mg.\nPrende ramipril 5 mg al mattino.'],
+    [allergyNoun, 'Allergie della figlia:\n1. Lattice\n2. Allergia alla penicillina'],
+    [diabetes, 'Madre:\nInfarto.\nDiabete mellito.'],
+    [diabetes, 'Anamnesi familiare: la paziente ha riferito diabete mellito.'],
+    [diabetes, 'La madre, che il paziente segue per diabete mellito, sta bene.'],
+    [allergyNoun, 'Moglie: ipertesa. Allergie: allergia alla penicillina.'],
+    [{ ...therapy, quote: therapy.quote + '. Non più.' }, therapy.quote + '. Non più.'],
+    [{ ...exemption, quote: 'Esenzione 013. Non attiva' }, 'Esenzione 013. Non attiva'],
+    [{ kind: 'observation', values: { code: '2345-7', display: 'Glucosio', value: '180', unit: 'mg/dL', unitCode: 'mg/dL' }, quote: 'LOINC 2345-7. Glucosio 180 mg/dL non confermato' }, 'LOINC 2345-7. Glucosio 180 mg/dL non confermato'],
+] as const) test('la nota mantiene il fermo della fonte: ' + line, async () => {
+    const { review, itemId, deferred } = await inspect(proposal, [], { pdf: notePdf(line) });
+    assert.equal(deferred, true);
+    assert.equal(await prepareAgentItemDecision(review, itemId, 'keep', signal), null);
+    if (line.startsWith('Terapie sospese')) assert.equal(review.attributable?.has(itemId), false);
+    else if (proposal.kind !== 'observation') assert.ok(review.attributable?.has(itemId));
+});
+
+for (const who of ['La figlia riferisce', 'Secondo la figlia,', 'La moglie dice che la paziente ha']) test('il familiare racconta: ' + who, async () => {
+    const quote = who + ' Fibrillazione atriale nota.';
+    const fact = reviewVisitFact('diagnosis', { description: 'Fibrillazione atriale' }, notePdf(quote), quote, 'nota-visita.pdf', [quote]);
+    assert.deepEqual(fact?.messages, []);
+    assert.deepEqual(fact?.attestation, { status: 'reported', by: 'caregiver' });
+});
+
+test('la negazione nella prestazione non ammette la conferma della persona', () => {
+    const quote = 'Visita cardiologica non necessaria';
+    const fact = reviewVisitFact('service_prescription', { serviceName: 'Visita cardiologica' }, notePdf(quote), quote, 'nota-visita.pdf', [quote]);
+    assert.ok(fact?.messages.length);
+    assert.ok(!fact.attribution);
+});
+
+test('la conferma non sblocca un valore assente quando la fonte nomina un familiare', () => {
+    const quote = 'La madre è allergica alla penicillina.';
+    const fact = reviewVisitFact('allergy', { substance: 'lattice' }, notePdf(quote), quote, 'nota-visita.pdf');
+    assert.ok(fact?.messages.includes('Controlla sostanza, reazione e gravità nella fonte.'));
+    assert.ok(!fact.attribution);
 });
