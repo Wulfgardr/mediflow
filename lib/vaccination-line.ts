@@ -12,10 +12,10 @@ export const UNREADABLE_VACCINATION_WARNING =
 
 export type VaccinationRecord = {
     vaccine: string;
-    dose?: string;
-    lot?: string;
-    site?: string;
-    followUpDate?: string;
+    dose?: string | undefined;
+    lot?: string | undefined;
+    site?: string | undefined;
+    followUpDate?: string | undefined;
 };
 
 export type VaccinationLineFailureReason =
