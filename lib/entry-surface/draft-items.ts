@@ -46,13 +46,18 @@ export type DraftItemsAction =
     | { type: 'restore'; state: DraftItemsState }
     | { type: 'clear' };
 
+function targetKey(item: SurfaceItem): string {
+    switch (item.kind) {
+        case 'diagnosis': return `diagnosis:${item.code}`;
+        case 'exemption': return `exemption:${item.code}`;
+        case 'therapy': return `therapy:${item.aic}`;
+        case 'prosthetic': return `prosthetic:${item.selection.entryId}`;
+        case 'checkup': return `checkup:${item.title}:${item.followUpDate}`;
+    }
+}
+
 function sameTarget(left: SurfaceItem, right: SurfaceItem) {
-    if (left.kind === 'diagnosis' && right.kind === 'diagnosis') return left.code === right.code;
-    if (left.kind === 'exemption' && right.kind === 'exemption') return left.code === right.code;
-    if (left.kind === 'therapy' && right.kind === 'therapy') return left.aic === right.aic;
-    if (left.kind === 'prosthetic' && right.kind === 'prosthetic') return left.selection.entryId === right.selection.entryId;
-    if (left.kind === 'checkup' && right.kind === 'checkup') return left.title === right.title && left.followUpDate === right.followUpDate;
-    return false;
+    return targetKey(left) === targetKey(right);
 }
 
 export function draftItemsReducer(state: DraftItemsState, action: DraftItemsAction): DraftItemsState {

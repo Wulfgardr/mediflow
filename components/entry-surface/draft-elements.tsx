@@ -6,7 +6,7 @@ import { matchClinicalEntry, mentionsLexiconDiagnosis } from '@/lib/clinical-ent
 import { loadClinicalEntryDiagnoses, useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
 import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type CheckupItem, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
 import { InlineFinder, type FinderRequest } from './inline-finder';
-import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
+import { ADD_KINDS, FINDER_TITLE, FINDER_TOOLTIP, type FinderKind } from './finder-kinds';
 import { RecognizedChips } from './recognized-chips';
 import { RecordToolbar } from '@/components/record-toolbar';
 import styles from './entry-surface.module.css';
@@ -92,7 +92,7 @@ export function DraftElements({ recognition, state, dispatch, onAddVaccination, 
         </p> : null}
         <RecordToolbar className={styles.addRow} label="Aggiungi">
             <h3 className={styles.sub}>Aggiungi</h3>
-            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(kind === 'vaccination' ? 'Aggiunge una vaccinazione alla voce' : `Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton}
+            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(FINDER_TOOLTIP[kind])} key={kind} type="button" className={styles.addButton}
                 aria-expanded={finder?.kind === kind} aria-label={FINDER_TITLE[kind]} onClick={event => {
                     if (finder?.kind === kind) { close(); return; }
                     trigger.current = event.currentTarget;

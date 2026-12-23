@@ -5,7 +5,7 @@ import type { ClinicalEditorFocus } from '@/components/clinical-rich-text-editor
 import type { SheetSourceSelection } from '@/components/patient-sheet-sources';
 import type { ClinicalEntry } from '@/lib/db';
 import { loadClinicalEntryCatalog, loadClinicalEntryDiagnoses } from '@/lib/entry-surface/catalog-index-store';
-import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
+import { ADD_KINDS, FINDER_TITLE, FINDER_TOOLTIP, type FinderKind } from './finder-kinds';
 import { RecordToolbar } from '@/components/record-toolbar';
 import styles from './entry-surface.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -47,7 +47,7 @@ function RestSurface({ seed, onSeed, onOpen, opening, hasDraft }: { seed: string
             onChange={event => onSeed(event.target.value)} />
         <RecordToolbar className={styles.addRow} label="Aggiungi">
             <span className={styles.sub}>Aggiungi</span>
-            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(kind === 'vaccination' ? 'Aggiunge una vaccinazione alla voce' : `Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
+            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(FINDER_TOOLTIP[kind])} key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
                 onFocus={loadComposer} onClick={() => { activate({ finder: kind }); onOpen({ finder: kind }); }}>{label}</button>)}
         </RecordToolbar>
     </section>;

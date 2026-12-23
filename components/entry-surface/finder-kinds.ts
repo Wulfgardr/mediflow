@@ -8,6 +8,14 @@ export const FINDER_TITLE: Record<FinderKind, string> = {
     vaccination: 'Aggiungi una vaccinazione',
 };
 
+export const FINDER_TOOLTIP: Record<FinderKind, string> = {
+    diagnosis: 'Cerca e aggiungi una diagnosi alla voce',
+    drug: 'Cerca e aggiungi un farmaco alla voce',
+    exemption: 'Cerca e aggiungi un’esenzione alla voce',
+    prosthetic: 'Cerca e aggiungi un presidio alla voce',
+    vaccination: 'Aggiunge una vaccinazione alla voce',
+};
+
 export const ADD_KINDS: { kind: FinderKind; label: string }[] = [
     { kind: 'diagnosis', label: 'Diagnosi' },
     { kind: 'drug', label: 'Farmaco' },

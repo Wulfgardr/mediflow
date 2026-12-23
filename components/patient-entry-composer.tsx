@@ -262,6 +262,9 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const existingRecords = useMemo(() => existingRecordsOf(patient, activeTherapies.data ?? []), [patient, activeTherapies.data]);
     const plainText = useMemo(() => clinicalRichTextToPlainText(content), [content]);
     const vaccinationScan = useMemo(() => scanVaccinationLines(plainText), [plainText]);
+    const vaccinationWarning = vaccinationScan.invalid.length > 0
+        ? <p role="alert" data-testid="vaccination-line-warning" className={surfaceStyles.vaccinationWarning}>{UNREADABLE_VACCINATION_WARNING}</p>
+        : null;
     const recognition = useSurfaceChips(plainText, elements, existingRecords);
     const chosenItems = includedItems(elements.items);
     const pendingProposals = recognition.chips.filter(chip => chip.state === 'proposal').length;
@@ -769,7 +772,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             <p className="type-meta mt-3" role="status" data-testid="local-draft-status">{localDraft.error || (!localDraft.hasDraft ? '' : localDraft.state === 'recovered'
                 ? 'Bozza recuperata. Rivedi il testo prima di registrarlo. Gli allegati vanno selezionati di nuovo.'
                 : !localDraft.saved ? 'Conservazione della bozza in corso…' : 'Testo e dati della bozza conservati cifrati in questo browser. Gli allegati vanno selezionati di nuovo.')}</p>
-            {vaccinationScan.invalid.length > 0 ? <p role="alert" data-testid="vaccination-line-warning" className={surfaceStyles.vaccinationWarning}>{UNREADABLE_VACCINATION_WARNING}</p> : null}
+            {vaccinationWarning}
         </section>
     );
     const attachmentPicker = (
@@ -870,7 +873,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                         {files.length > 0 ? <><dt>Allegati</dt><dd><PrivacyBlur>{files.map(file => file.name).join(', ')}</PrivacyBlur></dd></> : null}
                     </dl>
                     <PrivacyBlur><ClinicalRichTextContent content={content} /></PrivacyBlur>
-                    {vaccinationScan.invalid.length > 0 ? <p role="alert" data-testid="vaccination-line-warning" className={surfaceStyles.vaccinationWarning}>{UNREADABLE_VACCINATION_WARNING}</p> : null}
+                    {vaccinationWarning}
                     <div className={surfaceStyles.reviewGroup}>
                         <h3 className={surfaceStyles.sub}>Elementi della visita</h3>
                         <ReviewElements assessment={type !== 'note'} items={elements.items} dispatch={editElements} />
