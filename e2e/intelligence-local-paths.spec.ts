@@ -43,9 +43,8 @@ test('I-1 Web: crea e rilegge una scheda con tutte le funzioni AI spente', async
     });
     await openUnlockedDocument(page, `/patients/${id}/modules`);
     await openPatientSection(page, 'attenzione');
-    const disclosure = page.locator('#patient-insight').locator(':scope > div > [data-disclosure-control]');
-    if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
-    await expect(page.getByTestId('patient-insight-disabled-card')).toBeVisible();
+    await expect(page.locator('#patient-insight')).toHaveCount(0);
+    await expect(page.getByTestId('patient-proposals-summary')).toHaveCount(0);
     const response = await documentRequests(page).get(`/api/patients/${id}`);
     expect(response.ok()).toBe(true);
     expect(await response.text()).toContain(id);
