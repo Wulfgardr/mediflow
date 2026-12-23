@@ -1181,11 +1181,31 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
 
 test('i puntini scritti nella nota restano distinti da quelli aggiunti dove il testo continua', async () => {
     const heard = 'La madre ha allergia alla penicillina. Il paziente tollera la penicillina.', written = 'Il paziente tollera la penicillina …';
-    for (const pdf of [notePdf(claim).replace('Visita sintetica di controllo.', written), notePdf(claim + '\n' + written)]) {
+    const note = (body: string, row: string) => `Codice fiscale paziente: ${cf}\nData visita: 2026-12-12\n\n${body}\n\nPassi del dettato per i fatti strutturati:\n${row}`;
+    for (const pdf of [note(written, allergyNoun.quote), note('S: Visita.', allergyNoun.quote + '\n' + written)]) {
         const { review, itemId, messages } = await inspect(allergyNoun, [heard], { pdf });
         assert.ok(messages.some(message => message.includes(written)), JSON.stringify(messages));
         assert.ok(review.attributable?.has(itemId));
     }
+});
+
+test('molte menzioni vicine si leggono insieme e conservano il gesto', async () => {
+    const days = Array.from({ length: 30 }, (_, day) => `Giorno ${day + 1}: prende ASA dopo i pasti e la pressione resta regolare.`);
+    const { review, itemId, messages } = await inspect({ ...allergy, values: { ...allergy.values, substance: 'ASA' }, quote: 'allergia ad ASA' }, ['La madre ha allergia ad ASA. ' + days.join(' ')]);
+    for (const day of days) assert.ok(messages.some(message => message.includes(day)), day);
+    assert.ok(messages.length < 12);
+    assert.ok(review.attributable?.has(itemId));
+});
+
+test('una citazione ripetuta più di quaranta volte con parole diverse non lascia un gesto', async () => {
+    const days = Array.from({ length: 60 }, (_, day) => `Giorno ${day + 1}: nega allergia ad ASA.`).join(' ');
+    const { review, itemId } = await inspect({ ...allergy, values: { ...allergy.values, substance: 'ASA' }, quote: 'allergia ad ASA' }, [days]);
+    await assertNoGesture(review, itemId);
+});
+
+test('una terapia senza posologia non chiede di controllare la dose', () => {
+    const quote = 'prende ramipril al mattino', fact = reviewVisitFact('therapy', { drugName: 'ramipril' }, notePdf(quote), quote, 'nota-visita.pdf', [quote]);
+    assert.ok(fact && !fact.messages.includes('Controlla la dose nella fonte.'));
 });
 
 test('oltre quaranta tratti da leggere non c’è un gesto e il tempo cresce con la lunghezza', async () => {
