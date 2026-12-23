@@ -1676,9 +1676,6 @@
     "exact-optional-property-types": 1,
     "type-assertion": 1
   },
-  "lib/agent-visit-facts.ts": {
-    "no-unchecked-indexed-access": 4
-  },
   "lib/agent-visit-item-decision.test.ts": {
     "type-assertion": 9
   },
@@ -1695,7 +1692,7 @@
   "lib/agent-visit-review.ts": {
     "exact-optional-property-types": 3,
     "no-unchecked-indexed-access": 9,
-    "type-assertion": 4
+    "type-assertion": 2
   },
   "lib/ai-context.test.ts": {
     "type-assertion": 53
