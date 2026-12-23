@@ -9,7 +9,7 @@ import { readScaleCatalog } from '../scale-catalog';
 import { visitCommitSchema } from '../visit-commit-contract';
 import { buildClinicalEntryCatalog, parseClinicalEntryCatalogPayload, parseClinicalEntryDiagnosesPayload,
     type ClinicalEntryCatalogPayload, type ClinicalEntryDiagnosesPayload } from './catalog-payload';
-import { draftItemsReducer, existingRecordsOf, includedItems, projectChips, toVisitDraft, type DraftItemsState, type SurfaceItem } from './draft-items';
+import { draftItemsReducer, existingRecordsOf, includedItems, parseDraftItems, projectChips, toVisitDraft, type DraftItemsState, type SurfaceItem } from './draft-items';
 
 const manifest = JSON.parse(readFileSync('assets/reference-data/icd11/manifest.json', 'utf8'));
 const who = parseWhoTabulation(readFileSync('assets/reference-data/icd11/catalog.zip'), manifest);
@@ -134,6 +134,41 @@ test('la bozza diventa un VisitDraft con i soli elementi scelti, accettato dal c
     assert.equal((draft.items[1] as { dosage: string }).dosage, '1 inalazione al mattino');
     assert.equal('label' in draft.items[0], false);
     assert.equal('attachmentIds' in draft, false);
+    const { prepareVisitCommit } = await import('../visit-commit-prepare');
+    const { encryptData, generateMasterKey } = await import('../security/security');
+    const key = await generateMasterKey();
+    const seal = async (value: unknown) => { const { iv, data } = await encryptData(value, key); return `ENC:${iv}:${data}`; };
+    const command = await prepareVisitCommit(draft, { id: 'p', version: 3, diagnoses: [], exemptions: [] }, seal);
+    assert.equal(visitCommitSchema.safeParse(command).success, true);
+});
+
+test('il richiamo vaccinale entra nella bozza, si serializza e produce un comando visit-commit valido', async () => {
+    const checkup: SurfaceItem = {
+        id: '6b0b8f4e-2f1f-4a0c-9d55-1f9a5c0f0a09',
+        kind: 'checkup',
+        included: true,
+        label: 'Richiamo vaccino: herpes zoster',
+        title: 'Richiamo vaccino: herpes zoster',
+        followUpDate: '2027-02-28',
+        dose: '1',
+    };
+    const once = draftItemsReducer(empty, { type: 'accept', item: checkup });
+    assert.equal(draftItemsReducer(once, { type: 'accept', item: { ...checkup, id: '6b0b8f4e-2f1f-4a0c-9d55-1f9a5c0f0a10' } }), once);
+    assert.deepEqual(parseDraftItems(once.items, []).items, [checkup]);
+    assert.throws(() => parseDraftItems([{ ...checkup, followUpDate: '28/02/2027' }], []));
+    const draft = toVisitDraft({
+        entryAttempt: '6b0b8f4e-2f1f-4a0c-9d55-1f9a5c0f0a11',
+        patientId: 'p',
+        ambulatoryId: 'a',
+        expectedVersion: 3,
+        entry: { type: 'visit', date: '2026-12-03T09:00:00.000Z', setting: 'ambulatory', title: 'Visita ambulatoriale', content: '<p>Vaccinazione: herpes zoster; dose 1; richiamo dal 28/02/2027</p>' },
+    }, once.items);
+    assert.equal(draft.items.length, 1);
+    const item = draft.items[0];
+    assert.ok(item && item.kind === 'checkup');
+    assert.equal(item.title, 'Richiamo vaccino: herpes zoster');
+    assert.equal(item.notes, 'Dopo la dose 1 del 03/12/2026');
+    assert.match(item.date, /^2027-02-28T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u);
     const { prepareVisitCommit } = await import('../visit-commit-prepare');
     const { encryptData, generateMasterKey } = await import('../security/security');
     const key = await generateMasterKey();
