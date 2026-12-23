@@ -111,7 +111,7 @@ test('Tieni writes only that proposal into the chart, with its source and an aud
     assert.equal(audit.actor_ref, fixture.session.userId);
     assert.equal(audit.mandate_ref, f.mandate.id);
     assert.ok(Number(audit.occurred_at) > 0);
-    assert.deepEqual(flagsOf('agent.item.applied', therapy.id), [['item', 'kept']]);
+    assert.deepEqual(flagsOf('agent.item.applied', therapy.id), [['item', 'kept', 'written']]);
     assert.ok(database.prepare("SELECT 1 FROM audit_events WHERE event_type='therapy.created' AND subject_ref=? AND request_id=?").get(therapy.id, f.id));
     assert.ok(queued(f.id));
 });
@@ -136,7 +136,7 @@ test('Correggi writes the physician value, not the deposited one, and marks the 
     decideAgentVisitItem(request, fixture.session, f.keep('therapy', fixture.patientId, 'correct', { dosage: '25.000 UI ogni 30 giorni' }));
     const therapy = f.byKind('therapy');
     assert.deepEqual(database.prepare('SELECT dosage FROM therapies WHERE id=?').all(therapy.id), [{ dosage: '25.000 UI ogni 30 giorni' }]);
-    assert.deepEqual(flagsOf('agent.item.applied', therapy.id), [['item', 'corrected']]);
+    assert.deepEqual(flagsOf('agent.item.applied', therapy.id), [['item', 'corrected', 'written']]);
     assert.deepEqual(agentCorrectedItemIds(f.id), [therapy.id]);
     decideAgentVisitItem(request, fixture.session, f.keep('observation', fixture.patientId, 'correct', { value: '1.3' }));
     assert.deepEqual(database.prepare('SELECT value FROM observations WHERE id=?').all(f.byKind('observation').id), [{ value: '1.3' }]);
@@ -240,17 +240,17 @@ test('correggere l’ultima voce chiude la visita applicata, con la correzione d
     const last = decideAgentVisitItem(request, fixture.session, f.keep('observation', fixture.patientId, 'correct', { value: '1.3' }));
     assert.equal(last.visitState, 'applied');
     assert.equal(queued(f.id), false);
-    assert.deepEqual(agentVisitOutcome(f.principal, f.id), { stato: 'registrata', registrate: 4, corrette: 1, scartate: 0, restano: 0 });
+    assert.deepEqual(agentVisitOutcome(f.principal, f.id), { stato: 'registrata', registrate: 4, giaInScheda: 0, corrette: 1, scartate: 0, restano: 0 });
 });
 
 test('tenere una terapia già in scheda la decide senza contarla fra le registrate', async () => {
     const same = { drugName: 'Farmaco già presente' }, first = await visit(), second = await visit();
     decideAgentVisitItem(request, fixture.session, first.keep('therapy', fixture.patientId, 'keep', same));
-    assert.deepEqual(agentVisitOutcome(first.principal, first.id), { stato: 'parziale', registrate: 1, corrette: 0, scartate: 0, restano: 3 });
+    assert.deepEqual(agentVisitOutcome(first.principal, first.id), { stato: 'parziale', registrate: 1, giaInScheda: 0, corrette: 0, scartate: 0, restano: 3 });
     const therapies = database.prepare('SELECT * FROM therapies').all();
     assert.equal(decideAgentVisitItem(request, fixture.session, second.keep('therapy', fixture.patientId, 'keep', same)).visitState, 'partial');
     assert.deepEqual(database.prepare('SELECT * FROM therapies').all(), therapies);
-    assert.deepEqual(agentVisitOutcome(second.principal, second.id), { stato: 'parziale', registrate: 0, corrette: 0, scartate: 0, restano: 3 });
+    assert.deepEqual(agentVisitOutcome(second.principal, second.id), { stato: 'parziale', registrate: 0, giaInScheda: 1, corrette: 0, scartate: 0, restano: 3 });
 });
 
 test('after a proposal is kept, the whole visit applies only the remaining proposals', async () => {
@@ -286,7 +286,7 @@ test('Tieni on a proposed checkup creates one pending checkup through the checku
     assert.deepEqual(database.prepare(`SELECT actor_ref,proposer_ref,mandate_ref,source_surface,request_id FROM audit_events
         WHERE event_type='checkup.created' AND subject_ref=?`).all(item.id), [{ actor_ref: fixture.session.userId, proposer_ref: database.prepare(
         'SELECT agent_ref FROM agent_cassettes WHERE id=?').pluck().get(f.id), mandate_ref: f.mandate.id, source_surface: 'agent', request_id: f.id }]);
-    assert.deepEqual(flagsOf('agent.item.applied', item.id), [['item', 'kept']]);
+    assert.deepEqual(flagsOf('agent.item.applied', item.id), [['item', 'kept', 'written']]);
     const afterFirst = [fullSnapshot(), checkupRows()];
     assert.equal(decideAgentVisitItem(request, fixture.session, keep).eventId, receipt.eventId);
     for (const refused of [f.discard('checkup'), { ...keep, decision: 'correct' as const }, { ...keep, expectedVersion: version() }]) {

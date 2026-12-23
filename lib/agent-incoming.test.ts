@@ -8,8 +8,9 @@ import { VISIT_OPERATIONS } from './agent-mandate-contract';
 import { agentBase64, type AgentItemKind } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
-import { db, type Patient } from './db';
+import { db, type Patient, type Therapy } from './db';
 import { readEncryptedList } from './encrypted-list';
+import { noteDecryptedEnvelope, sha256Hex } from './read-proof-ledger';
 import type { PatientAllergy } from './patient-allergies';
 import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
@@ -29,6 +30,8 @@ const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex } = 
 const { applyAgentVisit, agentAppliedItemIds, agentDiscardedItemIds, agentCorrectedItemIds, AgentApplicationDenied, applyConfirmedAgentVisit, agentConfirmationFiscalCode, agentConfirmationPatientState } = await import('./agent-visit-application.ts');
 const { startVisitConfirmation, nextVisitConfirmation, presentVisitConfirmation, readVisitConfirmationReceipt } = await import('./agent-visit-confirmation.ts');
 const { createVisitConfirmationChallenge } = await import('./agent-visit-confirmation-proof.ts');
+const { GET: readOutcome, POST: openConfirmation } = await import('../app/api/agent/v1/confirmation/route.ts');
+const { syntheticLoopbackRequest } = await import('./security/loopback-ingress-test-fixture.ts');
 const { createEntryOperationInTransaction } = await import('./entry-write-operation.ts');
 const { createWebAttachmentInTransaction } = await import('./attachment-web-create.ts');
 const { writeAuditEventInTransaction } = await import('./security/audit.ts');
@@ -72,7 +75,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     if (init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
         posts.push(body);
-        try { return Response.json(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, body)); }
+        try { return Response.json(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST', headers: init.headers }), fixture.session, body)); }
         catch (error) { return Response.json({ status: 'not_applied' }, { status: error instanceof AgentApplicationDenied ? error.status : 409 }); }
     }
     const visit = url.searchParams.get('visit');
@@ -111,7 +114,8 @@ async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgres
         publicKey, wrappedPrivateKey: `ENC:${wrapped.iv}:${wrapped.data}` }, actor, generation);
     const pairing = pairings.request('Synthetic incoming agent', [...VISIT_OPERATIONS]);
     pairings.approve(pairing.request.id, pairing.request.code, mandate.id, actor, generation);
-    const principal = database.transaction(() => pairings.principal(pairings.poll(pairing.request.id, pairing.claim).credential!.token)!).immediate();
+    const { token } = pairings.poll(pairing.request.id, pairing.claim).credential ?? assert.fail('missing credential');
+    const principal = database.transaction(() => pairings.principal(token)!).immediate();
     const visitId = randomUUID();
     const run = <T>(action: () => T) => database.transaction(action).immediate();
     const seal = (id: string, kind: AgentItemKind, value: unknown) => {
@@ -127,7 +131,7 @@ async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgres
             documentHash: pdf ? pdfHash(pdf) : null }));
     }
     run(() => store.close(principal, visitId, receipt.revision));
-    return { visitId, ids, principal, setEgress: (value: 0 | 1) => database.prepare('UPDATE agent_cassettes SET allows_clinical_egress=? WHERE id=?').run(value, visitId) };
+    return { visitId, ids, principal, token, setEgress: (value: 0 | 1) => database.prepare('UPDATE agent_cassettes SET allows_clinical_egress=? WHERE id=?').run(value, visitId) };
 }
 type DepositedVisit = Pick<Awaited<ReturnType<typeof depositCassette>>, 'principal' | 'visitId'>;
 async function cloudCassette() {
@@ -210,7 +214,7 @@ test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e 
         if (input === inbox) indexReads++;
         if (input !== inbox + '/items') return original(input, init);
         if (offline) throw new TypeError('Failed to fetch');
-        return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST' }), fixture.session, JSON.parse(String(init?.body))));
+        return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST', headers: init?.headers }), fixture.session, JSON.parse(String(init?.body))));
     });
     const held = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
     beforeIndexRead = readSignal => {
@@ -374,7 +378,7 @@ test('L1 L6: nothing the agent deposits enters before the doctor’s gesture; «
     assert.equal((await diary()).find(entry => entry.id === f.noteId)?.text, soap);
     assert.equal((await diary()).find(entry => entry.id === f.transcriptionId)?.text, dictation);
     assert.deepEqual(await diaryWithPhrase(), [...withPhrase, f.noteId]);
-    assert.deepEqual(itemFlags(f.visitId), Object.fromEntries(f.ids.map(id => [id, ['review']])));
+    assert.deepEqual(itemFlags(f.visitId), Object.fromEntries(f.ids.map(id => [id, ['review', 'written']])));
     const events = visitApplied(f.visitId);
     assert.deepEqual(events.map(event => JSON.parse(event.redacted_metadata).flags), [['review', 'cassette_complete']]);
     assert.equal(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, posts[0]).eventId, events[0]!.event_id);
@@ -513,9 +517,14 @@ test('L3 L4: the native confirmation shows note, dictation and the text of every
 async function chart() {
     const row = database.prepare<[string], Record<'diagnoses' | 'allergies' | 'exemptions', string | null>>('SELECT diagnoses, allergies, exemptions FROM patients WHERE id=?')
         .get(fixture.patientId);
-    const open = async (sealed?: string | null) => sealed ? db.openLocalDraft(sealed) : [];
-    return { ...patient(), diagnoses: readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(await open(row?.diagnoses)) ?? [],
-        allergies: readEncryptedList<PatientAllergy>(await open(row?.allergies)) ?? [], exemptions: readEncryptedList<string>(await open(row?.exemptions)) ?? [] };
+    const open = async (field: keyof NonNullable<typeof row>) => {
+        const sealed = row?.[field];
+        if (!sealed) return [];
+        noteDecryptedEnvelope(fixture.patientId, field, await sha256Hex(sealed));
+        return db.openLocalDraft(sealed);
+    };
+    return { ...patient(), diagnoses: readEncryptedList<NonNullable<Patient['diagnoses']>[number]>(await open('diagnoses')) ?? [],
+        allergies: readEncryptedList<PatientAllergy>(await open('allergies')) ?? [], exemptions: readEncryptedList<string>(await open('exemptions')) ?? [] };
 }
 const asthma = { description: 'Asma bronchiale', code: 'J45.9', system: 'ICD-10', date: '2026-11-17' };
 const proposal = (kind: DepositedItem['kind'], quote: string, values: Record<string, string>) => ({ kind, quote, values });
@@ -525,21 +534,37 @@ const diagnosis = (values: Partial<typeof asthma> = {}) => {
 };
 const allergy = (reaction: string) => proposal('allergy', `Allergia a Nichel con ${reaction}`, { substance: 'Nichel', reaction });
 const exemption = proposal('exemption', 'Esenzione 013 riconosciuta', { code: '013' });
-const therapy = (dosage: string) => proposal('therapy', `Continua Farmaco doppio ${dosage}`, { drugName: 'Farmaco doppio', dosage });
+const therapy = (dosage: string, drugName = 'Farmaco doppio') => proposal('therapy', `Continua ${drugName} ${dosage}`, { drugName, dosage });
+const therapyRows = async () => database.prepare<[], Therapy>(`SELECT id, drug_name AS drugName, active_principle AS activePrinciple, dosage, status, version,
+    deleted_at AS deletedAt FROM therapies`).all();
 async function depositProposals(t: TestContext, proposals: readonly ReturnType<typeof proposal>[], extra: DepositedItem[] = [], diagnoses: string | null = null) {
     database.prepare('UPDATE patients SET diagnoses=?, allergies=NULL, exemptions=NULL WHERE id=?').run(diagnoses, fixture.patientId);
     database.prepare('DELETE FROM therapies').run();
     t.mock.method(db.patients, 'query', () => ({ toArray: async () => [await chart()] }));
     t.mock.method(db.patients, 'toArray', async () => [await chart()]);
     t.mock.method(db.patients, 'get', chart);
-    t.mock.method(db.therapies, 'query', () => ({ toArray: async () => [] }));
+    t.mock.method(db.therapies, 'query', () => ({ toArray: therapyRows }));
     const report = syntheticPdf(['Paziente CF ' + cf, 'Data visita: 17/11/2026', ...new Set(proposals.map(({ quote }) => quote))].join('\n'));
     const f = await depositCassette('local', false, [{ kind: 'pdf', value: { name: 'referto.pdf' }, pdf: report },
         ...proposals.map(({ kind, ...value }) => ({ kind, value: { ...value, source: { sha256: pdfHash(report), fileName: 'referto.pdf' } } })), ...extra]);
-    await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+    await reread();
     assert.deepEqual([shownVisit(f.visitId)?.blockers, shownVisit(f.visitId)?.proposalBlockers], [[], []]);
     return f;
 }
+const reread = () => refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+async function decideThroughQueue(t: TestContext) {
+    const { decideAgentVisitItem: save } = await import('./agent-incoming');
+    const { decideAgentVisitItem: write } = await import('./agent-visit-application');
+    const original = globalThis.fetch;
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (input !== inbox + '/items') return original(input, init);
+        try { return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST', headers: init?.headers }), fixture.session, JSON.parse(String(init?.body)))); }
+        catch (error) { return Response.json({}, { status: error instanceof AgentApplicationDenied ? error.status : 500 }); }
+    });
+    return (visitId: string, itemId: string, decision: 'keep' | 'correct' | 'discard', correction?: Record<string, string>) =>
+        save(shownVisit(visitId) ?? assert.fail('missing visit'), itemId, decision, correction);
+}
+const recorded = (registrate: number, giaInScheda = 0, corrette = 0, scartate = 0) => ({ stato: 'registrata', registrate, giaInScheda, corrette, scartate, restano: 0 });
 async function visitWith(t: TestContext, proposals: readonly ReturnType<typeof proposal>[]) {
     const f = await depositProposals(t, proposals);
     await applyReviewedAgentVisits([f.visitId]);
@@ -562,24 +587,20 @@ for (const [name, proposals, stored] of [
     assert.equal(f.written, stored);
     assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
     assert.deepEqual(f.receipt, { reference: f.visitId, status: 'applied',
-        outcome: { stato: 'registrata', registrate: 1 + stored, corrette: 0, scartate: 0, restano: 0 } });
+        outcome: recorded(1 + stored, proposals.length - stored) });
 });
 
 test('la coda segna subito una voce corretta, la conserva alle decisioni successive e la rilegge uguale dal server', async t => {
-    const { decideAgentVisitItem: save } = await import('./agent-incoming');
-    const { decideAgentVisitItem: write } = await import('./agent-visit-application');
-    const f = await depositProposals(t, [therapy('5 mg')], [{ kind: 'note', value: { text: soap } }]), original = globalThis.fetch;
-    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => input !== inbox + '/items' ? original(input, init)
-        : Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST' }), fixture.session, JSON.parse(String(init?.body)))));
+    const f = await depositProposals(t, [therapy('5 mg')], [{ kind: 'note', value: { text: soap } }]), save = await decideThroughQueue(t);
     const [reportId = '', therapyId = ''] = f.ids;
     const decide = async (itemId: string, decision: 'keep' | 'correct', correction?: Record<string, string>) => {
-        assert.equal(await save(shownVisit(f.visitId) ?? assert.fail('missing visit'), itemId, decision, correction), true);
+        assert.equal(await save(f.visitId, itemId, decision, correction), true);
         return shownVisit(f.visitId)?.correctedItemIds;
     };
     assert.deepEqual(shownVisit(f.visitId)?.correctedItemIds, []);
     assert.deepEqual(await decide(therapyId, 'correct', { dosage: '10 mg' }), [therapyId]);
     assert.deepEqual(await decide(reportId, 'keep'), [therapyId]);
-    await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+    await reread();
     assert.deepEqual(shownVisit(f.visitId)?.correctedItemIds, [therapyId]);
     assert.deepEqual(agentCorrectedItemIds(f.visitId), [therapyId]);
 });
@@ -591,14 +612,13 @@ test('una diagnosi con un codice già in scheda si vede prima di applicare, non 
     assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
     assert.equal(database.prepare('SELECT diagnoses FROM patients WHERE id=?').pluck().get(fixture.patientId), sealed);
     assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [reportId, diagnosisId].sort());
-    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'applied',
-        outcome: { stato: 'registrata', registrate: 1, corrette: 0, scartate: 0, restano: 0 } });
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'applied', outcome: recorded(1, 1) });
 });
 
 test('due dosi diverse dello stesso farmaco fermano la visita: niente entra in scheda e ogni voce resta da decidere', async t => {
     const f = await visitWith(t, [therapy('5 mg'), therapy('10 mg')]);
     assert.equal(f.written, 0);
-    assert.deepEqual(f.receipt.outcome, { stato: 'in_attesa', registrate: 0, corrette: 0, scartate: 0, restano: 3 });
+    assert.deepEqual(f.receipt.outcome, { stato: 'in_attesa', registrate: 0, giaInScheda: 0, corrette: 0, scartate: 0, restano: 3 });
 });
 
 test('il posto del riquadro resta libero per una visita già decisa, anche in parte, e il riferimento sopravvive al riavvio', async () => {
@@ -636,7 +656,7 @@ test('il posto del riquadro resta libero per una visita già decisa, anche in pa
         await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
         await applyReviewedAgentVisits([last.visitId]);
         assert.deepEqual(read(last), { reference: last.visitId, status: 'applied',
-            outcome: { stato: 'registrata', registrate: 2, corrette: 0, scartate: 0, restano: 0 } });
+            outcome: recorded(2) });
         discardWhole(next);
         assert.equal(read(next).status, 'not_applied');
     });
@@ -657,6 +677,43 @@ test('il riquadro vale solo per mandato e revisione del deposito, con l’uscita
         assert.deepEqual(open(renewed, f), ['unavailable', 'in_attesa', f.visitId, 1]);
         database.prepare('UPDATE agent_cassettes SET revision=revision+1 WHERE id=?').run(f.visitId);
         assert.equal(nextVisitConfirmation(fixture.session), null);
+    });
+});
+
+async function askChannel(f: { token: string; visitId: string }, method: 'GET' | 'POST') {
+    const url = 'http://127.0.0.1/api/agent/v1/confirmation', authorization = 'Bearer ' + f.token;
+    const response = method === 'GET' ? readOutcome(syntheticLoopbackRequest(url + '?reference=' + f.visitId, { headers: { authorization } }))
+        : await openConfirmation(syntheticLoopbackRequest(url, { method, headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ visitId: f.visitId }) }));
+    return { http: response.status, body: await response.json() };
+}
+const awaiting = { stato: 'in_attesa', registrate: 0, giaInScheda: 0, corrette: 0, scartate: 0, restano: 1 };
+
+test('leggere l’esito non apre il riquadro: solo la richiesta di conferma occupa il posto', async () => {
+    await withNativeConfirmation(async () => {
+        const f = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } }]);
+        const answer = { http: 200, body: { reference: f.visitId, status: 'waiting', outcome: awaiting } };
+        assert.deepEqual(await askChannel(f, 'GET'), answer);
+        assert.deepEqual([confirmations().size, nextVisitConfirmation(fixture.session)], [0, null]);
+        assert.deepEqual(await askChannel(f, 'POST'), answer);
+        assert.equal(nextVisitConfirmation(fixture.session)?.visitId, f.visitId);
+    });
+});
+
+for (const damaged of ['[{}]', '[']) test('una cassetta alterata (' + damaged + ') libera il posto e non ferma le altre visite', async () => {
+    const note: DepositedItem[] = [{ kind: 'note', value: { text: soap } }];
+    for (const notice of ['GET', 'POST', 'web'] as const) await withNativeConfirmation(async () => {
+        const f = await depositCassette('local', false, note), next = await depositCassette('local', false, note);
+        assert.equal((await askChannel(f, 'POST')).body.status, 'waiting');
+        database.prepare('UPDATE agent_cassettes SET items_ciphertext=? WHERE id=?').run(damaged, f.visitId);
+        const answer = { http: 200, body: { reference: next.visitId, status: 'waiting', outcome: awaiting } };
+        if (notice === 'web') assert.equal(nextVisitConfirmation(fixture.session), null);
+        else assert.deepEqual(await askChannel(next, notice), answer);
+        assert.equal([...confirmations().values()].some(request => 'visitId' in request && request.visitId === f.visitId), false);
+        assert.deepEqual(await askChannel(next, 'POST'), answer);
+        assert.equal(nextVisitConfirmation(fixture.session)?.visitId, next.visitId);
+        for (const method of ['GET', 'POST'] as const) assert.deepEqual(await askChannel(f, method), { http: 503, body: { code: 'AGENT_CHANNEL_DENIED' } });
+        assert.equal(nextVisitConfirmation(fixture.session)?.visitId, next.visitId);
+        database.prepare('DELETE FROM agent_cassettes WHERE id=?').run(f.visitId);
     });
 });
 
@@ -713,6 +770,17 @@ for (const [name, notice, answer] of [
         discardAgentVisit(fixture.session, { visitId: f.visitId, cassetteRevision: f.plan.cassetteRevision, decision: 'discard_visit' });
         assert.equal(notice(f, next), answer);
         await f.withdrawn('visit_not_confirmable');
+    });
+});
+
+test('una cassetta alterata mentre il riquadro è mostrato lo ritira con un diniego registrato, anche se la chat chiede prima di lei', async () => {
+    await withNativeConfirmation(async (_agreement, shownPlans) => {
+        const f = await showPanel(shownPlans);
+        database.prepare("UPDATE agent_cassettes SET items_ciphertext='[{}]' WHERE id=?").run(f.visitId);
+        assert.equal((await askChannel(f, 'GET')).http, 503);
+        assert.equal(nextVisitConfirmation(fixture.session), null);
+        await f.withdrawn('cassette_unreadable');
+        database.prepare('DELETE FROM agent_cassettes WHERE id=?').run(f.visitId);
     });
 });
 
@@ -792,6 +860,7 @@ test('L5: a cassette whose note, dictation and PDFs entered under the previous r
     assert.deepEqual([...review.blockers, ...review.proposalBlockers], []);
     const prepared = await prepareAgentApplication(review, signal);
     legacyAutomaticPass(f.visitId, f.principal, prepared!.items.filter(item => item.kind === 'note' || item.kind === 'transcription' || item.kind === 'pdf'));
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'unavailable', outcome: { stato: 'parziale' } });
     const legacy = snapshot(), legacyNote = (await diary()).find(entry => entry.id === f.noteId);
     assert.equal(legacyNote?.text, soap);
     await refreshAgentIncoming(signal, contentReadPdf);
@@ -806,6 +875,7 @@ test('L5: a cassette whose note, dictation and PDFs entered under the previous r
     assert.deepEqual(added(after, legacy), [0, 0, 1]);
     assert.deepEqual(after.slice(0, 2), legacy.slice(0, 2));
     assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [...f.ids].sort());
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'unavailable', outcome: { stato: 'registrata' } });
     assert.deepEqual(visitApplied(f.visitId).map(event => JSON.parse(event.redacted_metadata).flags), [['automatic'], ['review', 'cassette_complete']]);
     assert.equal(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, posts[0]).eventId, visitApplied(f.visitId)[1]!.event_id);
     assert.throws(() => applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, { ...prepared, phase: 'automatic' }), /AGENT_APPLICATION_DENIED/);

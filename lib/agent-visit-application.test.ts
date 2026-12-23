@@ -120,6 +120,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
         whole(): AgentApplicationInput { return { visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: receipt.revision, items }; } };
 }
 
+const counts = (stato: string, registrate: number, corrette: number, scartate: number, restano: number) => ({ stato, registrate, giaInScheda: 0, corrette, scartate, restano });
 const unverified = { status: 'unavailable', outcome: { stato: 'da_verificare' } };
 async function ask(token: string, id: string, method: 'GET' | 'POST' = 'GET') {
     const url = 'http://127.0.0.1/api/agent/v1/confirmation', authorization = 'Bearer ' + token;
@@ -370,7 +371,7 @@ test('native approval commits and audits exactly one plan, and a valid proof can
     const after = snapshot();
     assert.deepEqual(added(after, before), [2, 2, 1, 1, 2, 1]);
     for (const id of [reference, f.id]) assert.deepEqual(await ask(f.token, id),
-        { status: 'applied', outcome: { stato: 'registrata', registrate: 9, corrette: 0, scartate: 0, restano: 0 } });
+        { status: 'applied', outcome: counts('registrata', 9, 0, 0, 0) });
     assert.deepEqual(await ask(stranger.token, reference), unverified);
     const record = database.prepare('SELECT * FROM audit_events WHERE event_id=?').get(result.eventId) as Record<string, string>;
     assert.equal(record.actor_type, 'user');
@@ -710,7 +711,6 @@ async function decided(...decisions: ('keep' | 'correct' | 'discard')[]) {
     });
     return { ...f, discardVisit: () => discardAgentVisit(fixture.session, { visitId: f.id, cassetteRevision, decision: 'discard_visit' }) };
 }
-const counts = (stato: string, registrate: number, corrette: number, scartate: number, restano: number) => ({ stato, registrate, corrette, scartate, restano });
 
 test('esito: i conteggi vengono dalle decisioni per voce e il client installato non riceve mai un falso esito', async () => {
     type Decision = Parameters<typeof decided>[number];
