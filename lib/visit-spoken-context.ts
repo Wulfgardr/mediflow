@@ -49,8 +49,9 @@ const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').re
 
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
+const literally = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
 function reportsDose(source: string, value: string) {
-    const written = dose(value).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
+    const written = literally(dose(value));
     return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${written}(?!\p{L}|\p{N})`, 'u').test(dose(source));
 }
 
@@ -172,7 +173,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, reading!.contexts);
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
         const whole = legible.includes(title) ? legible : prefix + legible, noted = reading === written && fileName === 'nota-visita.pdf';
-        if (whole.length > hit.length + 1) heard.set(whole, noted ? 'Nella nota' : 'Nel dettato');
+        if (![hit, hit + '.'].includes(whole)) heard.set(whole, noted ? 'Nella nota' : 'Nel dettato');
         const shown = () => confirmable && whole.length <= 800 ? whole : excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
         if (kind === 'exemption') {
@@ -198,9 +199,10 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         }
     }
     if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
-    const reads = (whole: string) => [...doubts.values()].some(message =>
-        /(?<![\p{L}\p{N}])\r(?![\p{L}\p{N}])/u.test(message.slice(message.indexOf('«'), message.lastIndexOf('»') + 1).replaceAll(whole, '\r')));
-    const unread = () => [...heard].filter(([whole]) => !reads(whole));
+    const unread = () => [...heard].filter(([whole]) => {
+        const exact = new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(whole)}(?![\p{L}\p{N}])`, 'u');
+        return [whole.length > 800, ![...doubts.values()].some(message => exact.test(message.slice(message.indexOf('«'), message.lastIndexOf('»') + 1)))].some(Boolean);
+    });
     if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])];
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,

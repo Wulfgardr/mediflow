@@ -969,8 +969,28 @@ test('la voce ripetuta nella stessa frase si legge fino oltre l’ultima volta',
         }
 });
 
+test('un estratto oltre 800 caratteri non lascia mai il gesto', async () => {
+    for (const [tail, readable] of [['a'.repeat(754) + '.', true], ['a'.repeat(755) + '.', false], ['a'.repeat(756) + '-altro. Smentita.', false]] as const) {
+        const text = claim + ' ' + tail;
+        assert.equal(text.length <= 800, readable);
+        for (const [transcripts, pdf] of [[[text], notePdf(claim)], [[], notePdf(allergyNoun.quote).replace(/S: [^]+Ricontrollo\./u, text)]] as const) {
+            const { review, itemId } = await inspect(allergyNoun, [...transcripts], { pdf });
+            assert.equal(review.attributable?.has(itemId) ?? false, readable, String(text.length));
+        }
+    }
+});
+
+test('due citazioni vicine si leggono con tutto il testo intorno, anche divise da un a capo', async () => {
+    const text = 'Prima. '.repeat(40) + 'La figlia ha allergia alla penicillina\n' + 'Riferita nelle lettere, '.repeat(8) + 'allergia alla penicillina. Bene. Fine. ' + 'Dopo. '.repeat(80);
+    const { messages } = await inspect(allergyNoun, [text], { pdf: notePdf(claim) });
+    const plain = text.replace(/\n/gu, ' / ');
+    for (const at of [...plain.matchAll(/allergia alla penicillina/gu)].map(match => match.index))
+        assert.ok(messages.some(message => message.includes(plain.slice(at - 200, at + allergyNoun.quote.length + 400).trim())), JSON.stringify(messages));
+});
+
 test('un testo breve non passa per già letto dentro un’altra parola o con un altro segno', async () => {
-    for (const [speech, row] of [['no.', allergyNoun.quote], ['No.', allergyNoun.quote], [claim + '?', claim + '.'], ['no', 'La nonna parla di allergia alla penicillina.']] as const) {
+    for (const [speech, row] of [['no.', allergyNoun.quote], ['No.', allergyNoun.quote], [claim + '?', claim + '.'], ['no', 'La nonna parla di allergia alla penicillina.'], ['no', claim + ' al nono giorno.'],
+        [allergyNoun.quote + '?', claim + '.'], [allergyNoun.quote + '!', claim + '.']] as const) {
         const { review, itemId, messages } = await inspect(allergyNoun, [speech], { pdf: notePdf(row) });
         assert.ok(messages.some(message => message.includes('«' + speech + '»')), JSON.stringify(messages));
         assert.ok(review.attributable?.has(itemId));
