@@ -183,6 +183,14 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
     }
 
     @MainActor func testForegroundEndsAfterFiveSecondsOfSilence() async throws {
+        try await checkForegroundDeadline(partialResponse: false)
+    }
+
+    @MainActor func testPartialResponseDoesNotRestartForegroundDeadline() async throws {
+        try await checkForegroundDeadline(partialResponse: true)
+    }
+
+    @MainActor private func checkForegroundDeadline(partialResponse: Bool) async throws {
         let (model, _, transport, _, _) = try harness()
         let accepted = expectation(description: "Richiesta trattenuta")
         transport.holdNextList(accepted)
@@ -192,6 +200,10 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         let watchdog = Task {
             try await Task.sleep(for: .seconds(8))
             verification.cancel()
+        }
+        if partialResponse {
+            try await Task.sleep(for: .seconds(3))
+            transport.beginListResponse()
         }
         let verified = await verification.value
         watchdog.cancel()
@@ -358,6 +370,12 @@ private final class OfflineCacheTransport: @unchecked Sendable {
     var requestCount: Int { lock.withLock { intervals.count } }
     func setMode(_ value: Mode) { lock.withLock { mode = value } }
     func holdNextList(_ expectation: XCTestExpectation) { lock.withLock { started = expectation } }
+    func beginListResponse() {
+        guard let request = lock.withLock({ held }), let url = request.request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { return }
+        request.client?.urlProtocol(request, didReceive: response, cacheStoragePolicy: .notAllowed)
+        request.client?.urlProtocol(request, didLoad: Data("[".utf8))
+    }
     func releaseList() {
         let request = lock.withLock { let value = held; held = nil; return value }
         if let request { respond(request) }
