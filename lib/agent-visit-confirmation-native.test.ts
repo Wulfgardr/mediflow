@@ -144,7 +144,7 @@ test('the native launcher and visit writer require a pinned, live peer', { skip:
         const { createAgentMandateStore } = await import('./agent-mandate-store');
         const { createAgentPairingStore } = await import('./agent-pairing-store');
         const { createAgentCassetteStore } = await import('./agent-cassette-store');
-        const { agentConfirmationPatientState, applyConfirmedAgentVisit, hasAgentVisitConfirmationReceipt } = await import('./agent-visit-application');
+        const { agentConfirmationPatientState, applyConfirmedAgentVisit, agentVisitOutcome } = await import('./agent-visit-application');
         const { archiveGenerationForSession } = await import('./security/archive-session-generation');
         const archiveGeneration = archiveGenerationForSession(fixture.session);
         assert.ok(archiveGeneration);
@@ -194,6 +194,6 @@ test('the native launcher and visit writer require a pinned, live peer', { skip:
         assert.throws(() => applyConfirmedAgentVisit(request, fixture.session, plan, { challenge, proof, assertLive: panel.assertLive }),
             /VISIT_CONFIRMATION_NATIVE_DENIED/u);
         assert.deepEqual(fixture.compositionSnapshot(), before);
-        assert.equal(hasAgentVisitConfirmationReceipt(reference, principal), false);
+        assert.equal(agentVisitOutcome(principal, visitId).stato, 'in_attesa');
     });
 });

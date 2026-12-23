@@ -338,8 +338,8 @@ for (const proposal of [allergyNoun, therapy, diagnosis, exemption]) test('È de
         const confirmed = await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution);
         assert.ok(confirmed?.decision === 'correct');
         const { item } = confirmed;
-        if (item.kind === 'allergy') assert.deepEqual(await db.openLocalDraft(item.values.allergies), [{ id: itemId, substance: 'penicillina', attestation: { status: 'reported' } }]);
-        if (item.kind === 'diagnosis') assert.match(JSON.stringify(await db.openLocalDraft(item.values.diagnoses)), /"status":"reported"/u);
+        if (item.kind === 'allergy') assert.deepEqual(await db.openLocalDraft(item.values.allergies!), [{ id: itemId, substance: 'penicillina', attestation: { status: 'reported' } }]);
+        if (item.kind === 'diagnosis') assert.match(JSON.stringify(await db.openLocalDraft(item.values.diagnoses!)), /"status":"reported"/u);
         if (item.kind === 'therapy') assert.equal(item.values.reportSource, speech.length ? 'clinician' : 'caregiver');
         assert.equal(await prepareAgentItemDecision({ ...review, desktopChat: true }, itemId, 'correct', signal, attribution), null);
     }
@@ -513,7 +513,7 @@ test('si può confermare il codice del documento, mai una coppia estranea', asyn
     assert.equal(await confirm('ICD-10'), null);
     const confirmed = await confirm('ICD-9');
     assert.ok(confirmed?.decision === 'correct' && confirmed.item.kind === 'diagnosis');
-    const stored = await db.openLocalDraft(confirmed.item.values.diagnoses);
+    const stored = await db.openLocalDraft(confirmed.item.values.diagnoses!);
     assert.ok(Array.isArray(stored) && stored.some(entry => entry.code === '401.9' && entry.system === 'ICD-9'));
 });
 

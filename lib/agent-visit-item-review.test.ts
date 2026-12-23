@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { agentCassetteFixture } from './test-fixtures/agent-cassette';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
-import { agentItemAwaitsDecision, agentVisitAwaitsReview, inspectAgentVisit, newAgentPatientBlock, prepareAgentApplication, prepareAgentItemDecision } from './agent-visit-review';
+import { agentItemAwaitsDecision, agentVisitAwaitsReview, clearVisitItems, inspectAgentVisit, newAgentPatientBlock, prepareAgentApplication, prepareAgentItemDecision } from './agent-visit-review';
 import type { AgentItemKind } from './agent-cassette-crypto';
 import { decryptData } from './security/security';
 
@@ -192,6 +192,9 @@ test('the first visit uses only the chosen therapy status and still requires the
             assert.equal(await prepareAgentApplication(review, signal, long, {}, choices), null);
         }
         assert.equal(newAgentPatientBlock(review.newPatient, { ...identity, firstName: ' ' + 'R'.repeat(120) + ' ' }), undefined);
+        const withoutDocument = Object.fromEntries(review.visit.items.filter(item => item.kind === 'pdf').map(item => [item.id, { decision: 'discard' as const }]));
+        assert.equal(clearVisitItems(review, withoutDocument, choices).block, 'Tieni una nota, una trascrizione o un PDF per creare la scheda.');
+        assert.equal(await prepareAgentApplication(review, signal, identity, withoutDocument, choices), null);
         const plan = await prepareAgentApplication(review, signal, identity, {}, choices);
         assert.ok(plan?.newPatient);
         const therapy = plan.items.find(item => item.id === f.proposalId);
