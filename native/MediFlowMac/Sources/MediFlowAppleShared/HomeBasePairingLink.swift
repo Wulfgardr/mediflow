@@ -36,7 +36,7 @@ struct HomeBasePairingLink: Equatable, Sendable {
         return Self(origin: origin, fingerprint: fingerprint, computer: computer, offerID: id, secret: secret)
     }
 
-    private static func isHTTPSOrigin(_ address: String) -> Bool {
+    static func isHTTPSOrigin(_ address: String) -> Bool {
         guard let parts = URLComponents(string: address), parts.scheme == "https",
               let host = parts.host, host.utf8.count <= 253,
               !host.isEmpty, parts.user == nil, parts.password == nil, parts.percentEncodedPath.isEmpty,

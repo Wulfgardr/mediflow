@@ -1097,6 +1097,7 @@ struct ClinicalScalesWorkspaceView: View {
     @State private var pendingScale: ClinicalScaleDefinition?
     @State private var selectedScale: ClinicalScaleDraft?
     @State private var showsPatientPicker = false
+    @State private var pickedPatient: HomeBasePatientSummary?
     @State private var readContextID = UUID()
 
     init(capabilities: ClinicalWorkspaceCapabilitiesStore, workspaceModel: PairedPatientsWorkspaceModel) {
@@ -1119,9 +1120,10 @@ struct ClinicalScalesWorkspaceView: View {
             query = ""
             pendingScale = nil
             selectedScale = nil
+            pickedPatient = nil
             showsPatientPicker = false
         }
-        .sheet(isPresented: $showsPatientPicker) { patientPicker }
+        .sheet(isPresented: $showsPatientPicker, onDismiss: openPicked) { patientPicker }
         .sheet(item: $selectedScale) { draft in scaleForm(draft) }
     }
 
@@ -1168,7 +1170,7 @@ struct ClinicalScalesWorkspaceView: View {
                     }
                 case .rows:
                     ForEach(model.visiblePatients) { patient in
-                        Button { Task { await open(patient) } } label: {
+                        Button { pickedPatient = patient; showsPatientPicker = false } label: {
                             VStack(alignment: .leading) {
                                 Text("\(patient.firstName) \(patient.lastName)")
                                 Text(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(patient.taxCode, type: patient.identifierType))
@@ -1194,12 +1196,22 @@ struct ClinicalScalesWorkspaceView: View {
         .id(draft.id)
     }
 
+    private func openPicked() {
+        guard let patient = pickedPatient else { return }
+        pickedPatient = nil
+        guard workspaceModel.selectedPatient?.id != patient.id else { return presentScale() }
+        workspaceModel.leaveChart(or: { pendingScale = nil }) { Task { await open(patient) } }
+    }
+
     private func open(_ patient: HomeBasePatientSummary) async {
         let contextID = readContextID
-        showsPatientPicker = false
         await workspaceModel.loadPatient(patient)
         guard contextID == readContextID, workspaceModel.clinicalWorkspaceConnection != nil,
               workspaceModel.selectedPatient?.id == patient.id else { return }
+        presentScale()
+    }
+
+    private func presentScale() {
         selectedScale = pendingScale.flatMap { workspaceModel.makeScaleDraft($0) }
         pendingScale = nil
     }

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import MediFlowCore
 import XCTest
 @testable import MediFlowAppleShared
 
@@ -29,7 +30,7 @@ final class MobileVisitTests: XCTestCase {
         return MobileVisitDossier(id: UUID(), context: context ?? self.context(), patientName: "Paziente Sintetico",
             acquiredAt: time, expiresAt: time.addingTimeInterval(86_400), sections: [
                 MobileVisitSection(id: "profile", source: "canonical/profile", rows: [
-                    .init(id: "synthetic-patient", version: version, text: "Profilo sintetico")], limitation: nil)
+                    .init(id: "synthetic-patient", version: version, text: "Profilo sintetico")])
             ], omissions: ["Documenti"])
     }
     private func model(now: @escaping () -> Date) -> MobileVisitModel {
@@ -42,9 +43,141 @@ final class MobileVisitTests: XCTestCase {
         return (model, try XCTUnwrap(model.selected?.id))
     }
 
+    func testFirstWritingSurvivesMidnightAndRepeatedHourUntilImport() async throws {
+        for (start, end) in [("2026-12-31T23:59:55+01:00", "2027-01-01T00:05:00+01:00"),
+                             ("2026-10-25T02:45:00+02:00", "2026-10-25T02:15:00+01:00")] {
+            let visit = try XCTUnwrap(ISO8601DateFormatter().date(from: start))
+            var clock = visit.addingTimeInterval(-60)
+            let mobile = model(now: { clock })
+            await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier(at: clock)), consent: true)
+            let id = try XCTUnwrap(mobile.selected?.id)
+            XCTAssertNil(mobile.selectedNote?.visitDate)
+            clock = visit
+            mobile.saveNote("Inizio", for: try XCTUnwrap(mobile.selectedNote?.id))
+            clock = try XCTUnwrap(ISO8601DateFormatter().date(from: end))
+            mobile.saveNote("Fine", for: try XCTUnwrap(mobile.selectedNote?.id))
+            mobile.lock()
+            let reopened = model(now: { clock })
+            await reopened.unlock()
+            reopened.open(id)
+            XCTAssertEqual(reopened.selectedNote?.visitDate, visit)
+            let latest = VisitTestReader(dossier: dossier(at: clock), login: 2)
+            await reopened.reviewOnline(id: id, freshLogin: { _ in latest })
+            var imported: Date?
+            await reopened.importReviewedNote(confirmed: true, freshLogin: { _ in latest },
+                insertIntoOrdinaryComposer: { imported = $0.visitDate })
+            XCTAssertEqual(imported, visit)
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    func testEncryptedV1WithoutVisitDateAllergiesOrTherapyStatusOpensWithoutRewriting() throws {
+        let oldContext: [String: Any] = ["serverURL": "https://localhost:3443/api/v1", "tlsPin": "pin-a",
+            "pairedClientID": "device-a", "pairedTokenDigest": Data(repeating: 1, count: 32).base64EncodedString(),
+            "archiveGeneration": "archive-a", "operatorID": "operator-a", "scopeID": "scope-a", "patientID": "synthetic-patient"]
+        let section: [String: Any] = ["id": "therapies", "source": "legacy", "limitation": "Massimo 100 terapie",
+            "rows": [["id": "a", "version": 1, "text": "Farmaco sintetico · Sospesa"]]]
+        let copy: [String: Any] = ["id": UUID().uuidString, "context": oldContext, "patientName": "Paziente Sintetico",
+            "acquiredAt": 1, "expiresAt": 86401, "sections": [section], "omissions": []]
+        let note: [String: Any] = ["id": UUID().uuidString, "context": oldContext, "text": "Appunto precedente",
+            "revision": 1, "updatedAt": 10]
+        let record: [String: Any] = ["dossier": copy, "note": note, "lastOpenedAt": 10,
+            "preparationLoginDigest": Data(repeating: 2, count: 32).base64EncodedString()]
+        let bytes = try JSONSerialization.data(withJSONObject: [record])
+        let sealed = try XCTUnwrap(AES.GCM.seal(bytes, using: key, authenticating: Data("MediFlow.mobile-visit.v1".utf8)).combined)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("visit-vault.v1")
+        try sealed.write(to: file)
+        let restored = try XCTUnwrap(store.read(key: key).first)
+        XCTAssertEqual(restored.note.text, "Appunto precedente")
+        XCTAssertNil(restored.note.visitDate)
+        XCTAssertNil(restored.dossier.allergies)
+        XCTAssertTrue(restored.dossier.sections[0].rows[0].isPastTherapy)
+        XCTAssertEqual(try Data(contentsOf: file), sealed)
+    }
+
+    func testLegacyNoteRequiresExplicitDateAndFutureCannotBeImported() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Appunto precedente", for: try XCTUnwrap(mobile.selectedNote?.id))
+        mobile.lock()
+        var saved = try store.read(key: key)
+        saved[0].note.visitDate = nil
+        try store.write(saved, key: key)
+        await mobile.unlock()
+        mobile.open(id)
+        XCTAssertNil(mobile.selectedNote?.visitDate)
+        mobile.saveNote("Riscrittura prematura", for: try XCTUnwrap(mobile.selectedNote?.id))
+        XCTAssertEqual(try store.read(key: key).first?.note.text, "Appunto precedente")
+        XCTAssertEqual(mobile.errorMessage, MobileVisitError.missingVisitDate.localizedDescription)
+        XCTAssertThrowsError(try mobile.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .missingVisitDate) }
+        mobile.setVisitDate(instant.addingTimeInterval(1), for: try XCTUnwrap(mobile.selectedNote?.id))
+        XCTAssertNil(mobile.selectedNote?.visitDate)
+        mobile.setVisitDate(try XCTUnwrap(mobile.selectedNote?.updatedAt), for: try XCTUnwrap(mobile.selectedNote?.id))
+        XCTAssertEqual(try mobile.prepareImport(recordID: id).visitDate, instant)
+        let earlier = model(now: { self.instant.addingTimeInterval(-1) })
+        await earlier.unlock()
+        XCTAssertThrowsError(try earlier.prepareImport(recordID: id)) { XCTAssertEqual($0 as? MobileVisitError, .futureVisitDate) }
+    }
+
+    func testEmptyNoteStartsWithFreshDateEvenAfterPreparingAgain() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Prima", for: try XCTUnwrap(mobile.selectedNote?.id))
+        mobile.saveNote("", for: try XCTUnwrap(mobile.selectedNote?.id))
+        XCTAssertNil(mobile.selectedNote?.visitDate)
+        mobile.lock()
+        var records = try store.read(key: key)
+        records[0].note.visitDate = instant
+        try store.write(records, key: key)
+        let later = instant.addingTimeInterval(7200)
+        let next = model(now: { later })
+        await next.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier(at: later)), consent: true)
+        XCTAssertEqual(next.selectedNote?.id, id)
+        XCTAssertNil(next.selectedNote?.visitDate)
+        next.saveNote("Nuova visita", for: try XCTUnwrap(next.selectedNote?.id))
+        XCTAssertEqual(next.selectedNote?.visitDate, later)
+    }
+
+    func testUpdatedAddressRemainsReadableByPreviousVaultReader() async throws {
+        let (mobile, id) = try await prepared()
+        await mobile.prepare(patientID: "other", online: VisitTestReader(dossier: dossier(context: context(patient: "other"))), consent: true)
+        mobile.saveNote("Da conservare", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let moved = context(server: "https://127.0.0.1:3456")
+        await mobile.prepare(patientID: moved.patientID, online: VisitTestReader(dossier: dossier(context: moved)), consent: true)
+        XCTAssertEqual(mobile.selected?.id, id)
+        XCTAssertEqual(mobile.selected?.context.serverURL, moved.serverURL)
+        let box = try AES.GCM.SealedBox(combined: Data(contentsOf: store.fileURL))
+        let clear = try AES.GCM.open(box, using: key, authenticating: Data("MediFlow.mobile-visit.v1".utf8))
+        let old = try JSONDecoder().decode([MobileVisitRecord].self, from: clear)
+        XCTAssertTrue(old.allSatisfy { $0.note.context == $0.dossier.context && $0.note.context.serverURL == $0.dossier.context.serverURL })
+        XCTAssertEqual(old.last?.note.text, "Da conservare")
+    }
+
+    func testInvalidNoteAddressIsRejectedEvenWithMatchingIdentity() async throws {
+        _ = try await prepared()
+        var saved = try store.read(key: key)
+        let old = saved[0].note
+        saved[0].note = MobileVisitNote(id: old.id, context: context(server: "http://localhost"), text: old.text,
+                                        revision: old.revision, updatedAt: old.updatedAt)
+        try store.write(saved, key: key)
+        XCTAssertThrowsError(try store.read(key: key)) { XCTAssertEqual($0 as? MobileVisitError, .corrupt) }
+    }
+
+    func testClockRollbackBetweenImportAndSubmissionRejectsFutureDate() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let binding = try mobile.prepareImport(recordID: id)
+        let earlier = model(now: { self.instant.addingTimeInterval(-1) })
+        await earlier.unlock()
+        XCTAssertThrowsError(try earlier.beginSubmission(binding, candidate: .init(id: binding.entryID, type: "note",
+            date: binding.visitDate, content: "Testo"), composerDigest: Data())) {
+            XCTAssertEqual($0 as? MobileVisitError, .futureVisitDate)
+        }
+        XCTAssertEqual(try earlier.registration(for: binding).phase, .draft)
+    }
+
     func testRestartOfflineRestoresEncryptedNoteWithoutHostSession() async throws {
         let (first, id) = try await prepared()
-        first.saveNote("Appunto sanitario solo sintetico")
+        first.saveNote("Appunto sanitario solo sintetico", for: try XCTUnwrap(first.selectedNote?.id))
         first.lock()
         XCTAssertTrue(first.dossiers.isEmpty)
         XCTAssertEqual(first.noteText, "")
@@ -98,7 +231,7 @@ final class MobileVisitTests: XCTestCase {
 
     func testExactExpiryAndRollbackHideDossierButAllowOwnNoteOffline() async throws {
         let (first, id) = try await prepared()
-        first.saveNote("Conservare anche dopo scadenza")
+        first.saveNote("Conservare anche dopo scadenza", for: try XCTUnwrap(first.selectedNote?.id))
         first.lock()
         for time in [instant.addingTimeInterval(86_400), instant.addingTimeInterval(-1)] {
             let closed = model(now: { time })
@@ -122,12 +255,12 @@ final class MobileVisitTests: XCTestCase {
         var time = instant
         let mobile = model(now: { time })
         await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier()), consent: true)
-        mobile.saveNote("Prima della scadenza")
+        mobile.saveNote("Prima della scadenza", for: try XCTUnwrap(mobile.selectedNote?.id))
         time = instant.addingTimeInterval(86_400)
         mobile.checkExpiry()
         XCTAssertNil(mobile.selected)
         XCTAssertEqual(mobile.noteText, "Prima della scadenza")
-        mobile.saveNote("Dopo scadenza")
+        mobile.saveNote("Dopo scadenza", for: try XCTUnwrap(mobile.selectedNote?.id))
         XCTAssertEqual(try store.read(key: key).first?.note.text, "Dopo scadenza")
     }
 
@@ -143,11 +276,22 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertNil(rollback.selected)
     }
 
+    func testNewAddressWithSameIdentityCanReviewAndImport() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Appunto sintetico", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let moved = VisitTestReader(dossier: dossier(context: context(server: "https://127.0.0.1:3444")), login: 2)
+        await mobile.reviewOnline(id: id, freshLogin: { _ in moved })
+        XCTAssertNotNil(mobile.onlineReview)
+        var imported = false
+        await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in moved }, insertIntoOrdinaryComposer: { _ in imported = true })
+        XCTAssertTrue(imported)
+    }
+
     func testEveryContextDimensionRejectsImportAndPreservesNote() async throws {
         let (mobile, id) = try await prepared()
-        mobile.saveNote("Non riassegnare")
+        mobile.saveNote("Non riassegnare", for: try XCTUnwrap(mobile.selectedNote?.id))
         for changed in [context(patient: "other"), context(archive: "other"), context(operatorID: "other"), context(scope: "other"),
-                        context(server: "https://127.0.0.1:3444"), context(tlsFingerprint: "other"), context(client: "other"), context(token: 2)] {
+                        context(server: "http://localhost:3444"), context(tlsFingerprint: "other"), context(client: "other"), context(token: 2)] {
             await mobile.reviewOnline(id: id, freshLogin: { _ in VisitTestReader(dossier: self.dossier(context: changed), login: 2) })
             XCTAssertNil(mobile.onlineReview)
             XCTAssertEqual(try store.read(key: key).first?.note.text, "Non riassegnare")
@@ -156,7 +300,7 @@ final class MobileVisitTests: XCTestCase {
 
     func testFreshLoginRequiredEvenAfterRestartAndReconnectionDoesNotWrite() async throws {
         let (mobile, id) = try await prepared()
-        mobile.saveNote("Nessun invio automatico")
+        mobile.saveNote("Nessun invio automatico", for: try XCTUnwrap(mobile.selectedNote?.id))
         mobile.lock()
         let restarted = model(now: { self.instant })
         await restarted.unlock()
@@ -175,7 +319,7 @@ final class MobileVisitTests: XCTestCase {
 
     func testChangedVersionsRequireReviewAndASecondReadBeforeImport() async throws {
         let (mobile, id) = try await prepared()
-        mobile.saveNote("Proposta clinica sintetica")
+        mobile.saveNote("Proposta clinica sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
         let changed = VisitTestReader(dossier: dossier(version: 2), login: 2)
         await mobile.reviewOnline(id: id, freshLogin: { _ in changed })
         XCTAssertTrue(mobile.statusMessage?.contains("Fonti cambiate") == true)
@@ -195,7 +339,7 @@ final class MobileVisitTests: XCTestCase {
 
     func testDeniedOnlineAndUncertainComposerOutcomeNeverDeleteOrRetry() async throws {
         let (mobile, id) = try await prepared()
-        mobile.saveNote("Persistente")
+        mobile.saveNote("Persistente", for: try XCTUnwrap(mobile.selectedNote?.id))
         let reader = VisitTestReader(dossier: dossier(), login: 2)
         await mobile.reviewOnline(id: id, freshLogin: { _ in throw MobileVisitError.denied })
         XCTAssertNil(mobile.onlineReview)
@@ -213,7 +357,7 @@ final class MobileVisitTests: XCTestCase {
 
     func testLateLocalUnlockAfterLockCannotRecoverPresentation() async throws {
         let (first, _) = try await prepared()
-        first.saveNote("Conservato e coperto")
+        first.saveNote("Conservato e coperto", for: try XCTUnwrap(first.selectedNote?.id))
         first.lock()
         let unlocker = VisitTestUnlock(key: key)
         unlocker.suspend = true
@@ -245,7 +389,7 @@ final class MobileVisitTests: XCTestCase {
 
     func testLateReviewAndImportAfterLogoutCannotPublishOrInsert() async throws {
         let (mobile, id) = try await prepared()
-        mobile.saveNote("Conservato prima del logout")
+        mobile.saveNote("Conservato prima del logout", for: try XCTUnwrap(mobile.selectedNote?.id))
         let reader = VisitTestReader(dossier: dossier(), login: 2)
         reader.suspend = true
         let review = Task { await mobile.reviewOnline(id: id, freshLogin: { _ in reader }) }
@@ -271,12 +415,259 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertEqual(try store.read(key: key).first?.note.text, "Conservato prima del logout")
     }
 
+    private func submitted(_ mobile: MobileVisitModel, _ id: UUID) throws -> (MobileVisitImport, HomeBaseEntrySummary) {
+        let binding = try mobile.prepareImport(recordID: id)
+        let payload = HomeBaseEntryCreatePayload(id: binding.entryID, type: "note", title: "Visita",
+            date: binding.visitDate, content: "Sintetico")
+        _ = try mobile.beginSubmission(binding, candidate: payload, composerDigest: Data())
+        return (binding, HomeBaseEntrySummary(id: payload.id, patientId: binding.context.patientID, type: payload.type,
+            title: "Visita", date: payload.date, content: payload.content, setting: nil, metadata: nil, attachments: nil,
+            deletedAt: nil, deletionReason: nil, version: 1, createdAt: nil, updatedAt: nil))
+    }
+
+    private func listStatus(_ mobile: MobileVisitModel) -> MobileVisitNoteStatus? {
+        mobile.closeDossier()
+        return mobile.retainedNotes.first?.status
+    }
+
+    func testUncertainSubmissionStaysVisibleInListAfterEditingAndClearing() async throws {
+        let (mobile, id) = try await prepared()
+        XCTAssertEqual(listStatus(mobile), .empty)
+        mobile.open(id)
+        mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+        XCTAssertEqual(listStatus(mobile), .notRegistered)
+        let (binding, _) = try submitted(mobile, id)
+        XCTAssertEqual(listStatus(mobile), .awaitingReceipt)
+        for text in ["Visita sintetica corretta", ""] {
+            mobile.open(id)
+            mobile.saveNote(text, for: try XCTUnwrap(mobile.selectedNote?.id))
+            XCTAssertEqual(listStatus(mobile), .awaitingReceipt, text)
+        }
+        try mobile.allowExplicitRetry(binding)
+        XCTAssertEqual(listStatus(mobile), .awaitingReceipt)
+    }
+
+    func testRegisteredNoteEditedLaterKeepsTheEarlierRegistrationInList() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let (binding, entry) = try submitted(mobile, id)
+        try mobile.confirm(binding, entry: entry)
+        XCTAssertEqual(listStatus(mobile), .registered)
+        for text in ["Visita sintetica corretta", ""] {
+            mobile.open(id)
+            mobile.saveNote(text, for: try XCTUnwrap(mobile.selectedNote?.id))
+            XCTAssertEqual(listStatus(mobile), .editedAfterRegistration, text)
+        }
+        mobile.open(id)
+        mobile.saveNote("Visita sintetica corretta", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let (next, second) = try submitted(mobile, id)
+        XCTAssertEqual(listStatus(mobile), .awaitingReceipt)
+        try mobile.confirm(next, entry: second)
+        XCTAssertEqual(listStatus(mobile), .registered)
+    }
+
+    func testRewritingARegisteredNoteKeepsTheDateOfTheVisit() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let (binding, entry) = try submitted(mobile, id)
+        try mobile.confirm(binding, entry: entry)
+        let date = try XCTUnwrap(mobile.selectedNote?.visitDate)
+        let corrected = model(now: { self.instant.addingTimeInterval(86_400) })
+        await corrected.unlock()
+        for text in ["", "Visita sintetica riscritta", "", "Visita sintetica riscritta di nuovo"] {
+            corrected.open(id)
+            corrected.saveNote(text, for: try XCTUnwrap(corrected.selectedNote?.id))
+            XCTAssertEqual(corrected.selectedNote?.visitDate, date, text)
+            XCTAssertEqual(try store.read(key: key).first?.note.visitDate, date, text)
+        }
+        XCTAssertEqual(try corrected.prepareImport(recordID: id).visitDate, date)
+    }
+
+    func testSentNoteAlreadyLeftWithoutDateRecoversTheDateOfTheVisit() async throws {
+        for confirmed in [true, false] {
+            let (mobile, id) = try await prepared()
+            mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+            let date = try XCTUnwrap(mobile.selectedNote?.visitDate)
+            let (binding, entry) = try submitted(mobile, id)
+            if confirmed { try mobile.confirm(binding, entry: entry) }
+            mobile.lock()
+            var records = try store.read(key: key)
+            records[0].note.text = ""
+            records[0].note.visitDate = nil
+            records[0].note.revision += 1
+            try store.write(records, key: key)
+            let next = model(now: { self.instant.addingTimeInterval(7200) })
+            await next.unlock()
+            next.open(id)
+            next.saveNote("Visita sintetica riscritta", for: try XCTUnwrap(next.selectedNote?.id))
+            XCTAssertEqual(next.selectedNote?.visitDate, date)
+            XCTAssertEqual(next.noteText, "Visita sintetica riscritta")
+            try store.write([], key: key)
+        }
+    }
+
+    func testNoteClearedBeforeTheReceiptKeepsTheDateOfTheVisit() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let date = try XCTUnwrap(mobile.selectedNote?.visitDate)
+        let (binding, entry) = try submitted(mobile, id)
+        let later = model(now: { self.instant.addingTimeInterval(7200) })
+        await later.unlock()
+        later.open(id)
+        later.saveNote("", for: try XCTUnwrap(later.selectedNote?.id))
+        XCTAssertEqual(later.selectedNote?.visitDate, date)
+        try later.confirm(binding, entry: entry)
+        later.open(id)
+        later.saveNote("Visita sintetica riscritta", for: try XCTUnwrap(later.selectedNote?.id))
+        XCTAssertEqual(later.selectedNote?.visitDate, date)
+    }
+
+    func testListStatusTitles() {
+        XCTAssertEqual([MobileVisitNoteStatus.awaitingReceipt, .registered, .editedAfterRegistration, .notRegistered, .empty].map(\.title),
+            ["Invio da verificare", "Registrato", "Modificato dopo la registrazione", "Non registrato", "Nessun appunto"])
+    }
+
+    func testPreviewNormalizesSpacesAndStopsAtTheLastWholeWord() async throws {
+        let (mobile, _) = try await prepared()
+        let ninety = Array(repeating: "parola", count: 12).joined(separator: " ") + " finale"
+        XCTAssertEqual(ninety.count, 90)
+        for (text, expected) in [
+            (String(repeating: " \n", count: 60) + "Dose\n\n  serale", "Dose serale"),
+            ("Controllo a domicilio, condizioni stabili, si alimenta. Ho portato la dose serale a 18 unità.",
+             "Controllo a domicilio, condizioni stabili, si alimenta. Ho portato la dose serale a 18…"),
+            (ninety, ninety), (ninety + " \n ", ninety), (ninety + " e", ninety + "…"),
+            (String(repeating: "a", count: 91), String(repeating: "a", count: 90) + "…"), (" \n ", "")
+        ] {
+            mobile.saveNote(text, for: try XCTUnwrap(mobile.selectedNote?.id))
+            XCTAssertEqual(mobile.selectedNote?.preview, expected)
+        }
+        XCTAssertEqual(mobile.selectedNote?.status, .empty)
+    }
+
+    func testRowActionsNameThePersonAndTheVisit() async throws {
+        let (mobile, _) = try await prepared()
+        let day = ClinicalDatePresentation.timestamp.string(from: instant)
+        XCTAssertEqual(mobile.selectedNote?.accessibilityLabel(for: "Rivedi sul Mac"),
+            "Rivedi sul Mac, Paziente Sintetico, Ultima modifica \(day)")
+        mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+        XCTAssertEqual(mobile.selectedNote?.accessibilityLabel(for: "Rivedi sul Mac"),
+            "Rivedi sul Mac, Paziente Sintetico, Visita del \(day)")
+    }
+
+    func testSubmittedEditorRequiresExplicitReopening() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Testo", for: id)
+        let (binding, entry) = try submitted(mobile, id)
+        XCTAssertFalse(mobile.canEditNote(id))
+        try mobile.confirm(binding, entry: entry)
+        XCTAssertFalse(mobile.canEditNote(id))
+        mobile.open(id)
+        XCTAssertTrue(mobile.canEditNote(id))
+        XCTAssertEqual(mobile.reopenedSubmission, binding.entryID)
+        mobile.closeDossier()
+        XCTAssertNil(mobile.reopenedSubmission)
+        XCTAssertFalse(mobile.canEditNote(id))
+        mobile.open(id)
+        mobile.lock()
+        XCTAssertNil(mobile.reopenedSubmission)
+        XCTAssertFalse(mobile.canEditNote(id))
+    }
+
+    func testLateDateDoesNotAuthorizeAChangedDraftUnderOnlineReview() async throws {
+        let (mobile, first) = try await prepared()
+        mobile.saveNote("Prima", for: first)
+        let secondReader = VisitTestReader(dossier: dossier(context: context(patient: "patient-b")))
+        await mobile.prepare(patientID: "patient-b", online: secondReader, consent: true)
+        let second = try XCTUnwrap(mobile.selectedNote?.id)
+        mobile.saveNote("Seconda", for: second)
+        let current = VisitTestReader(dossier: dossier(context: context(patient: "patient-b")), login: 2)
+        await mobile.reviewOnline(id: second, freshLogin: { _ in current })
+        let reviewed = try XCTUnwrap(mobile.onlineReview)
+        mobile.setVisitDate(instant.addingTimeInterval(-600), for: first)
+        XCTAssertEqual(mobile.onlineReview, reviewed)
+        XCTAssertEqual(mobile.selectedNote?.visitDate, instant)
+        var inserted: MobileVisitImport?
+        await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in current }, insertIntoOrdinaryComposer: { inserted = $0 })
+        XCTAssertEqual(inserted?.recordID, second)
+        XCTAssertEqual(inserted?.visitDate, instant)
+        XCTAssertEqual(try store.read(key: key).first { $0.id == first }?.note.visitDate, instant.addingTimeInterval(-600))
+    }
+
+    func testDelayedChangesCannotReviseMissingFrozenOrRegisteredNotes() async throws {
+        let (mobile, first) = try await prepared()
+        mobile.saveNote("Appunto originale", for: first)
+        let (binding, entry) = try submitted(mobile, first)
+        func reject(_ id: UUID) throws {
+            let before = try Data(contentsOf: store.fileURL)
+            mobile.saveNote("Dettato in ritardo", for: id)
+            XCTAssertNotNil(mobile.errorMessage)
+            mobile.setVisitDate(instant.addingTimeInterval(-3600), for: id)
+            XCTAssertNotNil(mobile.errorMessage)
+            XCTAssertEqual(try Data(contentsOf: store.fileURL), before)
+        }
+        try reject(first)
+        try mobile.confirm(binding, entry: entry)
+        try reject(first)
+        await mobile.prepare(patientID: "patient-b", online: VisitTestReader(dossier: dossier(context: context(patient: "patient-b"))), consent: true)
+        try reject(first)
+        try reject(UUID())
+        mobile.lock()
+        try reject(first)
+    }
+
+    func testDelayedMatchingTextAndDateStillUpdateTheOriginalVisit() async throws {
+        let (mobile, first) = try await prepared()
+        mobile.saveNote("Inizio", for: first)
+        await mobile.prepare(patientID: "patient-b", online: VisitTestReader(dossier: dossier(context: context(patient: "patient-b"))), consent: true)
+        let second = try XCTUnwrap(mobile.selectedNote?.id)
+        let date = instant.addingTimeInterval(-60)
+        mobile.saveNote("Uguale", for: second)
+        mobile.setVisitDate(date, for: second)
+        let before = try XCTUnwrap(mobile.selectedNote)
+        mobile.saveNote("Uguale", for: first)
+        mobile.setVisitDate(date, for: first)
+        XCTAssertEqual(mobile.selectedNote, before)
+        let saved = try XCTUnwrap(store.read(key: key).first { $0.id == first })
+        XCTAssertEqual(saved.note.text, "Uguale")
+        XCTAssertEqual(saved.note.visitDate, date)
+    }
+
+    func testDelayedTextAndDateBelongToTheOriginalVisit() async throws {
+        let (mobile, first) = try await prepared()
+        mobile.saveNote("Prima persona", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let textFromFirst = { mobile.saveNote("Dettato della prima persona", for: first) }
+        let dateFromFirst = { mobile.setVisitDate(self.instant.addingTimeInterval(-60), for: first) }
+        await mobile.prepare(patientID: "patient-b", online: VisitTestReader(dossier: dossier(context: context(patient: "patient-b"))), consent: true)
+        mobile.saveNote("Seconda persona", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let second = try XCTUnwrap(mobile.selectedNote)
+        XCTAssertEqual(mobile.text(for: first), "Prima persona")
+        XCTAssertEqual(mobile.text(for: second.id), "Seconda persona")
+        XCTAssertEqual(mobile.text(for: UUID()), "")
+        mobile.setVisitDate(instant.addingTimeInterval(60), for: second.id)
+        let textWarning = try XCTUnwrap(mobile.errorMessage)
+        textFromFirst()
+        XCTAssertEqual(mobile.noteText, "Seconda persona")
+        XCTAssertEqual(mobile.errorMessage, textWarning)
+        XCTAssertEqual(mobile.text(for: first), "Dettato della prima persona")
+        mobile.setVisitDate(instant.addingTimeInterval(500), for: second.id)
+        let warning = try XCTUnwrap(mobile.errorMessage)
+        dateFromFirst()
+        XCTAssertEqual(mobile.errorMessage, warning)
+        XCTAssertEqual(mobile.selectedNote, second)
+        XCTAssertEqual(mobile.noteText, "Seconda persona")
+        let saved = try store.read(key: key)
+        XCTAssertEqual(saved.first { $0.id == first }?.note.text, "Dettato della prima persona")
+        XCTAssertEqual(saved.first { $0.id == first }?.note.visitDate, instant.addingTimeInterval(-60))
+        XCTAssertEqual(saved.first { $0.id == second.id }?.note.text, "Seconda persona")
+        XCTAssertEqual(saved.first { $0.id == second.id }?.note.visitDate, instant)
+    }
+
     func testPatientSwitchAndRepreparationNeverLoseOrRebaseSavedNote() async throws {
         let (mobile, id) = try await prepared()
-        mobile.saveNote("Primo paziente")
+        mobile.saveNote("Primo paziente", for: try XCTUnwrap(mobile.selectedNote?.id))
         let second = VisitTestReader(dossier: dossier(context: context(patient: "patient-b")))
         await mobile.prepare(patientID: "patient-b", online: second, consent: true)
-        mobile.saveNote("Secondo paziente")
+        mobile.saveNote("Secondo paziente", for: try XCTUnwrap(mobile.selectedNote?.id))
         mobile.open(id)
         XCTAssertEqual(mobile.noteText, "Primo paziente")
         await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: dossier(version: 2)), consent: true)
@@ -335,15 +726,103 @@ extension MobileVisitTests {
             })
     }
 
+    func testAllergiesIncludeReactionAndSeverityAndDistinguishUnreadableFromAbsent() async throws {
+        let json = #"[{"substance":"Sostanza A","reaction":"Orticaria","severity":"severe"}]"#
+        let sealed = try XCTUnwrap(CryptoService.encryptField(json, masterKey: key))
+        let reported = #"[{"substance":"Sostanza A","reaction":"Orticaria","severity":"severe","attestation":{"status":"reported","by":"patient"}}]"#
+        let attested = try XCTUnwrap(CryptoService.encryptField(reported, masterKey: key))
+        for (raw, expected) in [(sealed, "Sostanza A · Orticaria · Grave"),
+                                (attested, "Sostanza A · Riferito · paziente · Orticaria · Grave"),
+                                ("ENC:invalid:unreadable", "Allergie presenti ma non leggibili"),
+                                ("{}", "Allergie presenti ma non leggibili"),
+                                ("[]", "Nessuna allergia registrata nella scheda")] {
+            let adapter = wireAdapter(VisitWireFixture(allergies: raw))
+            let result = try await adapter.acquire(patientID: "synthetic-patient", forImport: false)
+            XCTAssertEqual(result.sections.first?.rows.first?.text, expected)
+        }
+    }
+
+    func testMissingAllergiesDifferFromExplicitNullAndCannotChangeDuringAcquisition() async throws {
+        for (mode, expected) in [("missing-allergies", "Allergie non ricevute dal Mac"), ("normal", "Nessuna allergia registrata nella scheda")] {
+            let copy = try await wireAdapter(VisitWireFixture(mode: mode)).acquire(patientID: "synthetic-patient", forImport: false)
+            XCTAssertEqual(copy.allergies?.rows.first?.text, expected)
+        }
+        for mode in ["vary-allergies", "omit-second"] {
+            do {
+                _ = try await wireAdapter(VisitWireFixture(mode: mode)).acquire(patientID: "synthetic-patient", forImport: false)
+                XCTFail("Letture discordanti: \(mode)")
+            } catch { XCTAssertEqual(error as? MobileVisitError, .changed) }
+        }
+    }
+
+    func testChangedAllergiesRequireReviewEvenAtSameVersion() async throws {
+        let mobile = model(now: { self.instant })
+        let first = try await wireAdapter(VisitWireFixture()).acquire(patientID: "synthetic-patient", forImport: false)
+        let second = try await wireAdapter(VisitWireFixture(allergies: #"[{"substance":"A"}]"#))
+            .acquire(patientID: "synthetic-patient", forImport: true)
+        XCTAssertEqual(first.revisions, second.revisions)
+        XCTAssertNil(dossier().allergies)
+        await mobile.prepare(patientID: "synthetic-patient", online: VisitTestReader(dossier: first), consent: true)
+        mobile.saveNote("Appunto sintetico", for: try XCTUnwrap(mobile.selectedNote?.id))
+        await mobile.reviewOnline(id: first.id, freshLogin: { _ in VisitTestReader(dossier: second, login: 2) })
+        XCTAssertTrue(mobile.statusMessage?.contains("Fonti cambiate") == true)
+        await mobile.importReviewedNote(confirmed: true, freshLogin: { _ in VisitTestReader(dossier: first, login: 2) },
+            insertIntoOrdinaryComposer: { _ in XCTFail("Allergie cambiate dopo la rilettura") })
+        XCTAssertNil(mobile.onlineReview)
+    }
+
+    func testDossierDistinguishesMissingAndUnreadableDiagnosesWithoutRepeatingNameOrLimits() async throws {
+        let codes = try XCTUnwrap(CryptoService.encryptField(#"[{"code":"X","description":"Prova"}]"#, masterKey: key))
+        for (value, expected) in [(nil, "Nessuna diagnosi registrata"), ("ENC:invalid:data", "Diagnosi non leggibili"),
+                                  ("{}", "Diagnosi non leggibili"), (codes, "X - Prova")] {
+            let adapter = wireAdapter(VisitWireFixture(diagnoses: value))
+            let copy = try await adapter.acquire(patientID: "synthetic-patient", forImport: false)
+            let profile = try XCTUnwrap(copy.sections.first { $0.id == "profile" }?.rows.first?.text)
+            XCTAssertTrue(profile.contains(expected), profile)
+            XCTAssertFalse(profile.contains(copy.patientName))
+            XCTAssertFalse(copy.omissions.contains("Funzioni intelligenti"))
+            XCTAssertTrue(copy.sections.allSatisfy { $0.limitation == nil })
+        }
+    }
+
+    func testEveningPreparationCoversNextAfternoonButNotFollowingEvening() {
+        let copy = dossier()
+        XCTAssertTrue(copy.isReadable(at: instant.addingTimeInterval(21 * 3600), lastOpenedAt: instant))
+        XCTAssertFalse(copy.isReadable(at: instant.addingTimeInterval(25 * 3600), lastOpenedAt: instant))
+    }
+
+    func testLimitIncludesDeletedRowsAndUnfamiliarStatusesRemainVisible() async throws {
+        let copy = try await wireAdapter(VisitWireFixture(mode: "limit")).acquire(patientID: "synthetic-patient", forImport: false)
+        let therapies = try XCTUnwrap(copy.sections.first { $0.id == "therapies" })
+        let diary = try XCTUnwrap(copy.sections.first { $0.id == "diary" })
+        XCTAssertEqual(therapies.rows.count, 99)
+        XCTAssertEqual(diary.rows.count, 99)
+        XCTAssertEqual(therapies.limitation, "Possono mancare altre terapie, anche in corso")
+        XCTAssertEqual(diary.limitation, "Possono mancare voci più vecchie")
+        let saved = try JSONDecoder().decode(MobileVisitSection.self, from: JSONEncoder().encode(therapies))
+        XCTAssertEqual(saved.rows.filter { !$0.isPastTherapy }.map(\.id), ["row-0", "row-1"])
+        XCTAssertTrue(saved.rows[0].text.hasSuffix("sperimentale"))
+        XCTAssertTrue(saved.rows[1].text.hasSuffix("Da verificare"))
+        XCTAssertTrue(saved.rows[2].text.hasSuffix("Sospesa"))
+    }
+
+    func testEarlierTherapyCopyRemainsReadableWithoutInventingALimit() throws {
+        let data = Data(#"{"id":"therapies","source":"legacy","limitation":"Massimo 100 terapie","rows":[{"id":"a","version":1,"text":"A · suspended"},{"id":"b","version":2,"text":"B · Concluse"},{"id":"c","version":1,"text":"C · attiva"},{"id":"d","version":1,"text":"D · Sospesa"},{"id":"e","version":1,"text":"E · Conclusa"},{"id":"f","version":1,"text":"F · In corso"}]}"#.utf8)
+        let legacy = try JSONDecoder().decode(MobileVisitSection.self, from: data)
+        XCTAssertNil(legacy.limitation)
+        XCTAssertEqual(legacy.rows.map(\.isPastTherapy), [true, true, false, true, true, false])
+    }
+
     func testCanonicalAdapterAcquiresRealProfileTherapyAndDiaryWithVersionsAndNoWrites() async throws {
         let wire = VisitWireFixture()
         let adapter = wireAdapter(wire)
         let acquired = try await adapter.acquire(patientID: "synthetic-patient", forImport: true)
         XCTAssertEqual(acquired.context.archiveGeneration, "archive-a")
-        XCTAssertEqual(acquired.sections.map(\.id), ["profile", "therapies", "diary"])
+        XCTAssertEqual(acquired.sections.map(\.id), ["allergies", "therapies", "profile", "diary"])
         XCTAssertEqual(acquired.revisions["therapies"]?["therapy-a"], 7)
+        XCTAssertEqual(acquired.sections[1].rows.map(\.text), ["Farmaco sintetico · Dose sintetica · In corso"])
         XCTAssertEqual(acquired.revisions["diary"]?["entry-a"], 3)
-        XCTAssertTrue(acquired.sections[2].rows[0].text.contains("campo non decifrabile"))
+        XCTAssertTrue(acquired.sections.last!.rows[0].text.contains("campo non decifrabile"))
         XCTAssertEqual(acquired.expiresAt.timeIntervalSince(acquired.acquiredAt), 86_400)
         XCTAssertFalse(acquired.omissions.isEmpty)
         XCTAssertEqual(wire.requests.count, 10)
@@ -384,7 +863,13 @@ private final class VisitWireFixture: @unchecked Sendable {
     private var valid = true
     private var profileReads = 0
     let mode: String
-    init(mode: String = "normal") { self.mode = mode }
+    let allergies: String?
+    let diagnoses: String?
+    init(mode: String = "normal", allergies: String? = nil, diagnoses: String? = nil) {
+        self.mode = mode
+        self.allergies = allergies
+        self.diagnoses = diagnoses
+    }
     var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
     var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
 
@@ -411,6 +896,15 @@ private final class VisitWireFixture: @unchecked Sendable {
                           ["key": $0, "status": mode == "no-write-permission" && $0.contains("write") ? "unavailable" : "available",
                            "requiresPairing": true, "description": "synthetic"] as [String: Any]
                       }] as [String: Any]
+        } else if mode == "limit", path.hasSuffix("/entries") || path.hasSuffix("/therapies") {
+            let timestamp = "2026-10-25T09:00:00.000Z"
+            object = (0..<100).map { index -> [String: Any] in
+                var row: [String: Any] = ["id": "row-\(index)", "patientId": "synthetic-patient", "version": 1,
+                    "date": timestamp, "type": "note", "title": "Visita", "content": "Sintetico", "startDate": timestamp,
+                    "drugName": "Farmaco", "dosage": "Dose", "status": index < 3 ? ["sperimentale", "unverified", "suspended"][index] : "completed"]
+                if index == 99 { row["deletedAt"] = timestamp }
+                return row
+            }
         } else if path.hasSuffix("/entries") {
             if mode == "invalidate-after-entry" { valid = false }
             object = [["id": "entry-a", "patientId": "synthetic-patient", "type": "note", "title": "Diario sintetico",
@@ -419,8 +913,11 @@ private final class VisitWireFixture: @unchecked Sendable {
             object = [["id": "therapy-a", "patientId": "synthetic-patient", "drugName": "Farmaco sintetico", "dosage": "Dose sintetica",
                        "status": "active", "startDate": "2026-10-25T09:00:00.000Z", "version": 7]] as [[String: Any]]
         } else if path.hasSuffix("/synthetic-patient") {
-            object = ["id": mode == "wrong-patient" ? "patient-b" : "synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
-                      "taxCode": "SYNTHETIC", "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
+            var patient = ["id": mode == "wrong-patient" ? "patient-b" : "synthetic-patient", "firstName": "Paziente", "lastName": "Sintetico",
+                      "taxCode": "SYNTHETIC", "allergies": allergies as Any, "diagnoses": diagnoses as Any, "version": 2, "ambulatoryId": "scope-a"] as [String: Any]
+            if mode == "missing-allergies" || (mode == "omit-second" && profileReads == 2) { patient["allergies"] = nil }
+            if mode == "vary-allergies" && profileReads == 2 { patient["allergies"] = #"[{"substance":"A"}]"# }
+            object = patient
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         return (response, try JSONSerialization.data(withJSONObject: object))

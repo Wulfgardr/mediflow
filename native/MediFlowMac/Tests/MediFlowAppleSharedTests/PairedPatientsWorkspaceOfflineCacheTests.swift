@@ -51,6 +51,18 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         XCTAssertTrue(model.entries.isEmpty && model.therapies.isEmpty && model.attachments.isEmpty)
     }
 
+    @MainActor func testConnectionLostDuringTheReadKeepsTheLocalCopy() async throws {
+        for code in [URLError.Code.networkConnectionLost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff] {
+            let (model, store, transport, context, _) = try harness()
+            await model.loadPatients()
+            transport.setMode(.lost(code))
+            await model.loadPatients()
+            XCTAssertEqual(model.connectionState, .pairedOfflineDegraded, "\(code)")
+            XCTAssertEqual(model.patients.map(\.id), ["p1"], "\(code)")
+            XCTAssertNotNil(try store.loadPatientList(context: context), "\(code)")
+        }
+    }
+
     @MainActor func testExpiryRemovesVisiblePHIButRetainsReasonAndTimestamp() async throws {
         let (model, store, transport, context, clock) = try harness()
         try seed(store, context: context)
@@ -173,6 +185,100 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         XCTAssertTrue(model.statusMessage?.contains("non disponibile nella cache") == true)
     }
 
+    @MainActor func testForegroundReturnsAsSoonAsMacAnswers() async throws {
+        let (model, _, transport, _, _) = try harness()
+        let start = ContinuousClock.now
+        let verified = await model.checkNetworkRevisionOnForeground()
+        XCTAssertTrue(verified)
+        XCTAssertGreaterThan(transport.requestCount, 0)
+        XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+    }
+
+    @MainActor func testForegroundEndsAfterFiveSecondsOfSilence() async throws {
+        try await checkForegroundDeadline(partialResponse: false)
+    }
+
+    @MainActor func testPartialResponseDoesNotRestartForegroundDeadline() async throws {
+        try await checkForegroundDeadline(partialResponse: true)
+    }
+
+    @MainActor private func checkForegroundDeadline(partialResponse: Bool) async throws {
+        let (model, _, transport, _, _) = try harness()
+        let accepted = expectation(description: "Richiesta trattenuta")
+        transport.holdNextList(accepted)
+        let verification = Task { await model.checkNetworkRevisionOnForeground() }
+        await fulfillment(of: [accepted], timeout: 2)
+        let start = ContinuousClock.now
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(8))
+            verification.cancel()
+        }
+        if partialResponse {
+            try await Task.sleep(for: .seconds(3))
+            transport.beginListResponse()
+        }
+        let verified = await verification.value
+        watchdog.cancel()
+        let elapsed = start.duration(to: .now)
+        XCTAssertFalse(verified)
+        XCTAssertGreaterThan(elapsed, .seconds(4))
+        XCTAssertLessThan(elapsed, .seconds(7))
+    }
+
+    @MainActor func testSlowResponsesKeepForegroundAlive() async throws {
+        let (model, _, transport, _, _) = try harness()
+        await model.loadPatients()
+        await model.loadPatient(OfflineCacheFixture.summary())
+        XCTAssertEqual(model.selectedPatient?.id, "p1")
+        let before = transport.requestCount
+        transport.delayResponses()
+        let verified = await model.checkNetworkRevisionOnForeground()
+        XCTAssertTrue(verified)
+        XCTAssertGreaterThan(transport.requestCount - before, 8)
+        XCTAssertEqual(model.selectedPatient?.id, "p1")
+    }
+
+    @MainActor func testForegroundBoundsOnlyVerificationEvenWhenMacNeverReplies() async throws {
+        let (model, _, transport, _, _) = try harness()
+        let accepted = expectation(description: "Verifica ricevuta dal Mac")
+        transport.holdNextList(accepted)
+        let verification = Task { await model.checkNetworkRevisionOnForeground() }
+        await fulfillment(of: [accepted], timeout: 2)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(transport.timeouts.first), 6)
+        verification.cancel()
+        let shown = await verification.value
+        XCTAssertFalse(shown)
+        await model.loadPatients()
+        XCTAssertGreaterThan(try XCTUnwrap(transport.timeouts.last), 6)
+    }
+
+    @MainActor func testCachedAllergiesPreserveReactionAndSeverityAndNeverAssumeMissingDataIsNegative() {
+        func text(_ value: String?, locked: Bool = false) -> String {
+            CachedPatientProfileView(profile: OfflineCacheFixture.detail(allergies: value), metadata: nil,
+                lockedFields: locked ? ["Allergie"] : []).allergyText
+        }
+        XCTAssertEqual(text(#"[{"substance":"A","reaction":"Orticaria","severity":"severe"},{"substance":"B"}]"#),
+                       "A · Orticaria · Grave\nB")
+        XCTAssertEqual(text("[]"), "Nessuna allergia registrata")
+        XCTAssertEqual(text(nil), "Dato non leggibile in questa copia")
+        XCTAssertEqual(text("["), "Dato non leggibile in questa copia")
+        XCTAssertEqual(text("[]", locked: true), "Dato non leggibile in questa copia")
+    }
+
+    @MainActor func testLockedAllergiesCannotAppearAsAbsentInCachedProfile() async throws {
+        let (model, store, transport, context, _) = try harness()
+        let otherKey = SymmetricKey(data: Data(repeating: 3, count: 32))
+        let allergies = try XCTUnwrap(CryptoService.encryptField("[]", masterKey: otherKey))
+        try store.savePatientList([OfflineCacheFixture.summary()], context: context)
+        try store.savePatientDetail(OfflineCacheFixture.detail(allergies: allergies), context: context)
+        transport.setMode(.unreachable)
+        await model.loadPatients()
+        await model.loadPatient(OfflineCacheFixture.summary())
+        XCTAssertNotNil(model.cachedPatientProfile)
+        XCTAssertNil(model.cachedPatientProfile?.allergies)
+        XCTAssertEqual(model.cachedProfileLockedFields, ["Allergie"])
+    }
+
     @MainActor func testLockedFieldIsDistinctFromAbsentField() async throws {
         let (model, store, transport, context, _) = try harness()
         let otherKey = SymmetricKey(data: Data(repeating: 3, count: 32))
@@ -264,22 +370,31 @@ private final class OfflineCacheClock: @unchecked Sendable {
 }
 
 private final class OfflineCacheTransport: @unchecked Sendable {
-    enum Mode { case online, unreachable, status(Int), scopeDenied(Int) }
+    enum Mode { case online, unreachable, lost(URLError.Code), status(Int), scopeDenied(Int) }
     private let lock = NSLock()
     private var mode: Mode = .online
-    private var count = 0
+    private var slow = false
+    func delayResponses() { lock.withLock { slow = true } }
+    private var intervals: [TimeInterval] = []
+    var timeouts: [TimeInterval] { lock.withLock { intervals } }
     private var held: OfflineCacheURLProtocol?
     private var started: XCTestExpectation?
-    var requestCount: Int { lock.withLock { count } }
+    var requestCount: Int { lock.withLock { intervals.count } }
     func setMode(_ value: Mode) { lock.withLock { mode = value } }
     func holdNextList(_ expectation: XCTestExpectation) { lock.withLock { started = expectation } }
+    func beginListResponse() {
+        guard let request = lock.withLock({ held }), let url = request.request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { return }
+        request.client?.urlProtocol(request, didReceive: response, cacheStoragePolicy: .notAllowed)
+        request.client?.urlProtocol(request, didLoad: Data("[".utf8))
+    }
     func releaseList() {
         let request = lock.withLock { let value = held; held = nil; return value }
         if let request { respond(request) }
     }
     func start(_ request: OfflineCacheURLProtocol) {
         let shouldHold = lock.withLock {
-            count += 1
+            intervals.append(request.request.timeoutInterval)
             if request.request.url?.path.hasSuffix("/patients") == true, let started {
                 held = request
                 self.started = nil
@@ -288,12 +403,14 @@ private final class OfflineCacheTransport: @unchecked Sendable {
             }
             return false
         }
+        if lock.withLock({ slow }) { Thread.sleep(forTimeInterval: 0.6) }
         if !shouldHold { respond(request) }
     }
     private func respond(_ request: OfflineCacheURLProtocol) {
         let mode = lock.withLock { self.mode } // Explicit property avoids initializer shadowing.
         switch mode {
         case .unreachable: request.client?.urlProtocol(request, didFailWithError: URLError(.notConnectedToInternet))
+        case .lost(let code): request.client?.urlProtocol(request, didFailWithError: URLError(code))
         case .status(let status): request.complete(status: status, data: Data())
         case .online, .scopeDenied:
             if case .scopeDenied(let status) = mode, request.request.url?.path.hasSuffix("/ambulatories") == true {

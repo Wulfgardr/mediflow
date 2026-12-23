@@ -12,6 +12,12 @@ struct MobileVisitContext: Codable, Equatable, Sendable {
     let scopeID: String
     let patientID: String
 
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tlsPin == rhs.tlsPin && lhs.pairedClientID == rhs.pairedClientID
+            && lhs.pairedTokenDigest == rhs.pairedTokenDigest && lhs.archiveGeneration == rhs.archiveGeneration
+            && lhs.operatorID == rhs.operatorID && lhs.scopeID == rhs.scopeID && lhs.patientID == rhs.patientID
+    }
+
     var isValid: Bool {
         URL(string: serverURL)?.scheme == "https" && URL(string: serverURL)?.host != nil
             && !tlsPin.isEmpty && !pairedClientID.isEmpty && pairedTokenDigest.count == 32
@@ -23,12 +29,27 @@ struct MobileVisitSection: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let source: String
     let rows: [Row]
-    let limitation: String?
+    var receivedCount: Int? = nil
+
+    var limitation: String? {
+        guard (receivedCount ?? rows.count) >= 100 else { return nil }
+        switch id {
+        case "therapies": return "Possono mancare altre terapie, anche in corso"
+        case "diary": return "Possono mancare voci più vecchie"
+        default: return nil
+        }
+    }
 
     struct Row: Codable, Equatable, Identifiable, Sendable {
         let id: String
         let version: Int
         let text: String
+        var therapyStatus: String? = nil
+
+        var isPastTherapy: Bool {
+            if let therapyStatus { return therapyStatus == "suspended" || therapyStatus == "completed" }
+            return ["suspended", "completed", "Sospese", "Concluse", "Sospesa", "Conclusa"].contains { text.hasSuffix(" · " + $0) }
+        }
     }
 }
 
@@ -40,6 +61,12 @@ struct MobileVisitDossier: Codable, Equatable, Identifiable, Sendable {
     let expiresAt: Date
     let sections: [MobileVisitSection]
     let omissions: [String]
+
+    var allergies: MobileVisitSection? { sections.first { $0.id == "allergies" } }
+
+    func hasSameSources(as other: Self) -> Bool {
+        revisions == other.revisions && allergies?.rows == other.allergies?.rows
+    }
 
     var revisions: [String: [String: Int]] {
         Dictionary(uniqueKeysWithValues: sections.map { section in
@@ -60,11 +87,40 @@ struct MobileVisitDossier: Codable, Equatable, Identifiable, Sendable {
 
 struct MobileVisitNote: Codable, Equatable, Sendable {
     let id: UUID
-    let context: MobileVisitContext
+    var context: MobileVisitContext
     var text: String
     var revision: Int
     var updatedAt: Date
     var patientLabel: String? = nil
+    var visitDate: Date? = nil
+
+    var preview: String {
+        var line = ""
+        for word in text.split(maxSplits: Self.previewLimit, whereSeparator: \.isWhitespace) {
+            let next = line.isEmpty ? String(word) : "\(line) \(word)"
+            guard next.count <= Self.previewLimit else {
+                return (line.isEmpty ? String(word.prefix(Self.previewLimit)) : line) + "…"
+            }
+            line = next
+        }
+        return line
+    }
+
+    private static let previewLimit = 90
+}
+
+enum MobileVisitNoteStatus: Equatable, Sendable {
+    case awaitingReceipt, registered, editedAfterRegistration, notRegistered, empty
+
+    var title: String {
+        switch self {
+        case .awaitingReceipt: return "Invio da verificare"
+        case .registered: return "Registrato"
+        case .editedAfterRegistration: return "Modificato dopo la registrazione"
+        case .notRegistered: return "Non registrato"
+        case .empty: return "Nessun appunto"
+        }
+    }
 }
 
 struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
@@ -74,13 +130,32 @@ struct MobileVisitRecord: Codable, Equatable, Identifiable, Sendable {
     var lastOpenedAt: Date
     var registrations: [MobileVisitRegistration]? = nil
     var id: UUID { dossier.id }
+    var pending: Bool { registrations?.contains(where: \.awaitingReceipt) == true }
+    var sent: Bool { pending || registrations?.contains { $0.phase == .registered } == true }
+    var sentDate: Date? { registrations?.last { $0.payload != nil }?.payload?.date }
+    var confirmed: Bool { registrations?.contains { $0.noteRevision == note.revision && $0.phase == .registered } == true }
+    var status: MobileVisitNoteStatus {
+        if pending { return .awaitingReceipt }
+        if confirmed { return .registered }
+        if sent { return .editedAfterRegistration }
+        return note.preview.isEmpty ? .empty : .notRegistered
+    }
 }
 
 enum MobileVisitError: Error, LocalizedError, Equatable {
+    case missingVisitDate, futureVisitDate, unsavedVisit, missingAmbulatory
+    case preparingVisit, archiveUnavailable, missingKey
     case denied, invalidContext, expired, corrupt, storage, locked, changed, occupied, tooLarge, pendingRegistration, alreadyRegistered
 
     var errorDescription: String? {
         switch self {
+        case .unsavedVisit: return "C’è un appunto non registrato per questa persona. Riaprilo e rivedilo prima di preparare un’altra visita."
+        case .missingAmbulatory: return "Scegli prima l’ambulatorio nell’elenco dei pazienti."
+        case .missingVisitDate: return "Conferma o correggi la data della visita."
+        case .futureVisitDate: return "La data della visita non può essere futura."
+        case .preparingVisit: return "Visita in preparazione. Riprova quando è pronta."
+        case .archiveUnavailable: return "Archivio delle visite non disponibile. Riprova più tardi."
+        case .missingKey: return "Chiave delle visite non disponibile sul dispositivo."
         case .denied: return "Accesso negato. Verifica autenticazione e autorizzazioni."
         case .invalidContext: return "Archivio, paziente, operatore o ambulatorio non corrispondenti. Riaccedi online."
         case .expired: return "Dossier scaduto o orologio incoerente. Puoi aprire il tuo appunto con l’autenticazione del dispositivo."
@@ -105,6 +180,7 @@ struct MobileVisitRegistration: Codable, Equatable, Sendable {
     var composerDigest: Data?
     var acknowledgedVersion: Int?
     var confirmedAt: Date?
+    var awaitingReceipt: Bool { payload != nil && phase != .registered }
 }
 
 struct MobileVisitImport: Equatable {
@@ -114,14 +190,27 @@ struct MobileVisitImport: Equatable {
     let entryID: String
     let context: MobileVisitContext
     let text: String
+    let visitDate: Date
 }
 
 struct MobileVisitRetainedNote: Identifiable, Equatable {
     let id: UUID
     let label: String
+    let preview: String
+    let status: MobileVisitNoteStatus
     let context: MobileVisitContext
     let revision: Int
     let updatedAt: Date
+    let visitDate: Date?
     let dossierExpired: Bool
     let registrations: [MobileVisitRegistration]
+
+    var submitted: Bool { registrations.contains { $0.noteRevision == revision && ($0.payload != nil || $0.phase == .registered) } }
+    var legacySubmission: Bool { submitted && visitDate == nil }
+    var dateLine: String {
+        visitDate.map { "Visita del \(ClinicalDatePresentation.timestamp.string(from: $0))" }
+            ?? "Ultima modifica \(ClinicalDatePresentation.timestamp.string(from: updatedAt))"
+    }
+
+    func accessibilityLabel(for action: String) -> String { "\(action), \(label), \(dateLine)" }
 }

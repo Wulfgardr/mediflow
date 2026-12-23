@@ -44,6 +44,27 @@ final class MobilePairedStatusPresentationTests: XCTestCase {
         XCTAssertEqual(locked.actionTitle, "Accedi")
     }
 
+    func testPairedDeviceAsksForAccessInsteadOfANewPairing() {
+        func presentation(paired: Bool) -> MobilePairedStatusPresentation {
+            .make(connectionState: .notLoaded, isWorking: false, errorMessage: nil, reconciliationLine: "", hasPairing: paired)
+        }
+        XCTAssertEqual(presentation(paired: true).title, "Accesso richiesto")
+        XCTAssertEqual(presentation(paired: true).actionTitle, "Accedi")
+        XCTAssertEqual(presentation(paired: false).title, "Computer non configurato")
+        XCTAssertEqual(presentation(paired: false).actionTitle, "Configura")
+    }
+
+    func testOnlineDataAwaitingAnUpdateAreNotShownAsCurrent() {
+        func presentation(_ awaits: Bool, _ state: PairedPatientsConnectionState = .pairedOnline) -> MobilePairedStatusPresentation {
+            .make(connectionState: state, isWorking: false, errorMessage: nil, reconciliationLine: "", awaitsPatientData: awaits)
+        }
+        XCTAssertEqual(presentation(true).phase, .outdated)
+        XCTAssertEqual(presentation(true).title, "Dati non ancora aggiornati")
+        XCTAssertEqual(presentation(true).actionTitle, "Aggiorna")
+        XCTAssertEqual(presentation(false).phase, .online)
+        XCTAssertEqual(presentation(true, .pairedOfflineDegraded).phase, .offline)
+    }
+
     func testStaleCacheOverridesGenericCachedState() {
         let presentation = MobilePairedStatusPresentation.make(
             connectionState: .cached,

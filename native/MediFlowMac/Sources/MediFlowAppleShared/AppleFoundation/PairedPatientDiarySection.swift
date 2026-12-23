@@ -535,27 +535,35 @@ struct PairedPatientDiarySection: View {
 struct MobileNewDiaryEntryButton: View {
     @ObservedObject var model: PairedPatientsWorkspaceModel
     var onOpenPatient: (() -> Void)?
+    @State private var confirmsDiscard = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         let shape = RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
+        let failed = model.canRetryDiaryDraft
+        let resume = model.hasNewEntryDraft || model.hasStoredDiaryDraft
         Button {
             onOpenPatient?()
-            if model.newEntryEditorDocument.blocks.isEmpty {
-                model.newEntryEditorDocument.appendNewBlock(kind: .paragraph)
+            let patient = model.selectedPatientID
+            Task {
+                guard patient == model.selectedPatientID, await model.resumeDiaryDraft(),
+                      patient == model.selectedPatientID else { return }
+                if model.newEntryEditorDocument.blocks.isEmpty {
+                    model.newEntryEditorDocument.appendNewBlock(kind: .paragraph)
+                }
+                model.activePatientSection = .diary
+                model.isDiaryComposerOpen = true
             }
-            model.activePatientSection = .diary
-            model.isDiaryComposerOpen = true
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "square.and.pencil")
                     .font(.body.weight(.medium))
                     .foregroundStyle(palette.accent)
                     .accessibilityHidden(true)
-                Text(model.hasNewEntryDraft ? "Riprendi la bozza" : "Scrivi la visita…")
+                Text(failed ? "Riprova" : resume ? "Riprendi la bozza" : "Scrivi la visita…")
                     .font(.body)
-                    .foregroundStyle(model.hasNewEntryDraft ? palette.ink : palette.secondary)
+                    .foregroundStyle(resume ? palette.ink : palette.secondary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -567,9 +575,22 @@ struct MobileNewDiaryEntryButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(model.hasNewEntryDraft ? "Riprendi la bozza" : "Scrivi la visita")
+        .accessibilityLabel(failed ? "Riprova" : resume ? "Riprendi la bozza" : "Scrivi la visita")
         .disabled(model.isWorking)
         .accessibilityIdentifier("homebase-open-new-entry-button")
+        if model.canDiscardUnreadableDraft {
+            Button("Scarta la bozza", role: .destructive) { confirmsDiscard = true }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(model.isWorking)
+                .accessibilityIdentifier("discard-unreadable-diary-draft")
+                .alert("Scartare la bozza sul dispositivo?", isPresented: $confirmsDiscard) {
+                    Button("Scarta la bozza", role: .destructive) { model.discardResumedDiaryDraft() }
+                    Button("Annulla", role: .cancel) {}
+                } message: {
+                    Text(PairedPatientsWorkspaceModel.discardDiaryWarning)
+                }
+        }
     }
 }
 #endif

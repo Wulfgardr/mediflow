@@ -1,5 +1,31 @@
 import CryptoKit
 import Foundation
+import MediFlowCore
+
+struct LocalDiaryDraft: Codable {
+    let context: MobileVisitContext
+    let id: String
+    let date: Date
+    let title: String
+    let type: String
+    let html: String
+    let attachmentIDs: Set<String>
+    let transcript: String
+    let response: HomeBaseVisitDraftResponse?
+    let retries: [Retry]
+
+    struct Retry: Codable {
+        let intent: DiaryCreateIntent
+        let payload: MobileVisitEntryPayload
+    }
+}
+
+struct DiaryCreateIntent: Codable, Equatable {
+    let type: String
+    let title: String?
+    let content: String
+    let attachmentIDs: Set<String>
+}
 
 struct MobileVisitStore {
     let directory: URL
@@ -31,7 +57,7 @@ struct MobileVisitStore {
             let records = try JSONDecoder().decode([MobileVisitRecord].self, from: plaintext)
             guard Set(records.map(\.id)).count == records.count,
                   Set(records.map { $0.note.id }).count == records.count,
-                  records.allSatisfy({ $0.dossier.context.isValid && $0.note.context == $0.dossier.context
+                  records.allSatisfy({ $0.dossier.context.isValid && $0.note.context.isValid && $0.note.context == $0.dossier.context
                       && $0.preparationLoginDigest.count == 32 && $0.note.revision >= 0 && $0.note.text.count <= 100_000
                       && Set($0.dossier.sections.map(\.id)).count == $0.dossier.sections.count
                       && $0.dossier.sections.allSatisfy { Set($0.rows.map(\.id)).count == $0.rows.count } }) else {
@@ -42,12 +68,45 @@ struct MobileVisitStore {
     }
 
     func write(_ records: [MobileVisitRecord], key: SymmetricKey) throws {
+        try writeEncrypted(records, to: fileURL, key: key, aad: Self.aad)
+    }
+
+    func draftURL(for context: MobileVisitContext, masterKey: SymmetricKey) throws -> URL {
+        let fields = ["MediFlow.diary.v1", context.tlsPin, context.pairedClientID, context.pairedTokenDigest.base64EncodedString(),
+                      context.archiveGeneration, context.operatorID, context.scopeID, context.patientID]
+        let tag = HMAC<SHA256>.authenticationCode(for: try JSONEncoder().encode(fields), using: masterKey)
+        let name = tag.map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent("diary-\(name).v1")
+    }
+
+    func readDraft(at url: URL, key: SymmetricKey) throws -> LocalDiaryDraft {
+        let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url))
+        let data = try AES.GCM.open(box, using: key, authenticating: Data(url.lastPathComponent.utf8))
+        return try JSONDecoder().decode(LocalDiaryDraft.self, from: data)
+    }
+
+    func saveDraft(_ draft: LocalDiaryDraft, at url: URL, key: SymmetricKey) throws {
+        if fileManager.fileExists(atPath: url.path) {
+            let previous = try readDraft(at: url, key: key)
+            guard previous.id == draft.id, previous.context == draft.context else { throw MobileVisitError.occupied }
+        }
+        let staged = directory.appendingPathComponent(UUID().uuidString)
+        defer { try? fileManager.removeItem(at: staged) }
+        try writeEncrypted(draft, to: staged, key: key, aad: Data(url.lastPathComponent.utf8))
+        if fileManager.fileExists(atPath: url.path) {
+            _ = try fileManager.replaceItemAt(url, withItemAt: staged, options: .usingNewMetadataOnly)
+        } else {
+            try fileManager.moveItem(at: staged, to: url)
+        }
+    }
+
+    private func writeEncrypted(_ value: some Encodable, to fileURL: URL, key: SymmetricKey, aad: Data) throws {
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true,
                                             attributes: [.posixPermissions: 0o700])
             try Self.protect(directory)
-            let plaintext = try JSONEncoder().encode(records)
-            guard let ciphertext = try AES.GCM.seal(plaintext, using: key, authenticating: Self.aad).combined else {
+            let plaintext = try JSONEncoder().encode(value)
+            guard let ciphertext = try AES.GCM.seal(plaintext, using: key, authenticating: aad).combined else {
                 throw MobileVisitError.storage
             }
             #if os(iOS)
