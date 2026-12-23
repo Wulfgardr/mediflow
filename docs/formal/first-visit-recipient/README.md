@@ -42,6 +42,10 @@ Le liste cifrate di allergie e diagnosi seguono lo stesso destinatario di writeA
 
 Un'allergia già in scheda con reazione o gravità diverse, o una terapia con una dose diversa nel nome, ferma la voce prima di Show. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi.
 
+## Raccordo WUL-973: esito letto dalla chat
+
+La conferma nativa si apre solo se nessuna voce è decisa, come il client già richiedeva. Una visita decisa nel frattempo, o con il mandato revocato, viene ritirata prima di offrire il posto a un'altra. Due diagnosi distinte con lo stesso codice entrano nella stessa lista, mentre una voce già in scheda non porta alcuna lista. Se una voce diventa «già in scheda» dopo la lettura del medico, o due proposte della visita indicano dosi diverse dello stesso farmaco, il piano si ferma senza scrivere. Il piano porta `planVersion`: senza quel segno, o con un altro numero, è rifiutato prima di Show e di Commit. Le voci di uno stesso piano si scrivono dalla dose più completa, nella stessa transazione. Destinatario, versione, sessione e generazione del piano non cambiano.
+
 ## Raccordo WUL-852: nome trovato e omonimi nella nuova scheda
 
 `inspectAgentVisit` aggiunge alla nuova scheda i testi in cui cercare il nome. `lib/agent-incoming.ts` pubblica l’elenco dei pazienti già riletto e, quando il server rifiuta per un omonimo, aggiunge le schede ricevute e rilegge l’elenco dopo il rifiuto. `commitAgentVisit` confronta gli omonimi solo quando crea la scheda, prima di inserirla. La dichiarazione «È un’altra persona» indica scheda e versione mostrata: se la scheda cambia, la creazione è rifiutata di nuovo. Codice, nome e dichiarazioni scritti dal medico restano nella coda, legati a visita e revisione, servono solo a preparare la nuova scheda e si cancellano con la fine della sessione. La conferma nativa resta riservata alle visite già associate a una scheda: destinatario presentato, versione, sessione e generazione non cambiano, e il modello continua a escludere la creazione della scheda.

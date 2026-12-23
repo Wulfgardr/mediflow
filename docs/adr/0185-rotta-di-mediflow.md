@@ -1,6 +1,7 @@
 # ADR 0185: Rotta di MediFlow, un centro e un laboratorio
 
-Data: 2026-11-08. Stato: **Accepted** (decisioni di Leonardo dell'8 novembre 2026).
+Data: 2026-11-08. Stato: **Accepted** (decisioni di Leonardo dell'8 novembre 2026), con
+[emendamento del 22 dicembre 2026](#emendamento-del-22-dicembre-2026-la-prossima-versione).
 Supera la sequenza di release 0.9.2-1.0 della [roadmap del 21 settembre](https://github.com/Wulfgardr/mediflow/blob/0652419dac144340a9340ee0d75ce89130941cec/docs/ROADMAP.md) come
 piano di consegna. Non tocca il contratto `/api/v1` né il
 [contratto 0.9.1](../releases/0.9.1-contract.md), che resta intero.
@@ -132,3 +133,28 @@ paziente e una via di escalation.
 - La roadmap del 21 settembre resta come cronologia. Questa rotta la sostituisce come piano di consegna.
 - Il contratto 0.9.1 non cambia perimetro. L'emendamento dell'8 novembre registra le decisioni sulle righe aperte.
 - Nessun impatto sul runtime, sullo schema o sul contratto `/api/v1`.
+
+## Emendamento del 22 dicembre 2026: la prossima versione
+
+Decisione di Leonardo: la 0.9.1 non esce più come candidata a sé. La prossima versione raccoglie i lavori
+già pronti e otto risultati d'uso, in un elenco chiuso:
+
+1. visita a domicilio dal telefono, anche senza rete;
+2. la chat sa com'è finita la visita;
+3. persone senza codice fiscale, visite senza documenti, nome trovato dal sistema;
+4. giro di sei persone senza mescolarle, vaccinazioni comprese;
+5. una lista sola con gli strumenti di lavoro esterni;
+6. MediFlow in quattro schermate, senza AI dentro la scheda;
+7. registrazione in locale;
+8. le stesse operazioni da ogni chat, con lo stesso esito.
+
+Questo cambia i punti 3 e 5:
+
+- Ogni risultato si unisce e si installa appena supera la sua prova, senza aspettare gli altri. La versione
+  esce con i risultati che Leonardo ha accettato. Numero e data si decidono all'uscita.
+- Un'idea nuova entra solo se ne sostituisce una dell'elenco. Altrimenti va nel quaderno.
+- «Prima la 0.9.1, a contratto intero» non vale più. I giri di due settimane riprendono dopo l'uscita.
+
+Restano invariati il centro, la 1.0, la verifica su tre livelli, il quaderno delle idee e la compatibilità
+con gli archivi esistenti: le migrazioni sono solo aggiunte e un archivio nel vecchio formato si deve poter
+aprire, modificare e ripristinare.

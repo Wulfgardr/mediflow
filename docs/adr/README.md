@@ -39,13 +39,13 @@ verifica dello stato successivo.
 - L'[ADR 0193](0193-egress-clinico-controllato-dal-server.md), accettato il 19/11/2026, fa rifiutare dal server le operazioni cliniche dei mandati cloud senza egress dichiarato e toglie dall'applicazione automatica le cassette già depositate così.
 - L'[ADR 0192](0192-segnaposto-con-ruolo-e-date-relative.md), accettato il 19/11/2026, dà un ruolo ai segnaposto verso i modelli cloud, lega i ruoli ai campi dell'output ed esprime le date cliniche come scostamenti in giorni. La data di nascita non esce mai come scostamento.
 
-- L'[ADR 0191](0191-conferma-da-chat-e-cassetta-senza-finestra.md), accettato il 18/11/2026, definisce la conferma da Codex tramite autenticazione macOS e il servizio facoltativo della cassetta con chiave in memoria fino a 8 ore; dal 25/11/2026 il servizio è un modulo del launcher macOS, assente su Windows e Linux.
+- L'[ADR 0191](0191-conferma-da-chat-e-cassetta-senza-finestra.md), accettato il 18/11/2026, definisce la conferma da Codex tramite autenticazione macOS e il servizio facoltativo della cassetta con chiave in memoria fino a 8 ore; dal 25/11/2026 il servizio è un modulo del launcher macOS, assente su Windows e Linux. Dal 22/12/2026 (WUL-973) l'esito della visita si legge dalle decisioni registrate voce per voce.
 
 - [0190-mandato-agenti-e-cassetta-della-visita.md](./0190-mandato-agenti-e-cassetta-della-visita.md): mandato fino a 24 ore, deposito cifrato e applicazione condizionata della visita. Il runtime resta subordinato alla composizione atomica dei writer.
 
 - [0183-autore-delle-voci-di-diario.md](./0183-autore-delle-voci-di-diario.md): autore assegnato dal server, schema 10 e contratto di lettura additivo.
 - [0184-prove-sul-comportamento-e-vincoli-sul-testo.md](./0184-prove-sul-comportamento-e-vincoli-sul-testo.md): prove sul comportamento e vincoli sul testo dei sorgenti ammessi solo per confini, contratti immutabili e verifica formale.
-- [0185-rotta-di-mediflow.md](./0185-rotta-di-mediflow.md): un centro (la cartella dei pazienti che il sistema non vede) e un laboratorio intelligente; giri di due settimane, quaderno delle idee in Linear, orizzonte senza numeri; 0.9.1 a contratto intero.
+- [0185-rotta-di-mediflow.md](./0185-rotta-di-mediflow.md): un centro (la cartella dei pazienti che il sistema non vede) e un laboratorio intelligente; giri di due settimane, quaderno delle idee in Linear, orizzonte senza numeri; dal 22 dicembre 2026 la prossima versione in otto risultati, uniti appena provati.
 
 - [0166-athena-method-runner-boundary.md](./0166-athena-method-runner-boundary.md): **Proposed (2026-10-26)**; I-3b/WUL-790, metodo Fabric separato dal runner locale con byte conservati; ammissione delle venue remote subordinata ad ADR accettato e qualità I-7.
 

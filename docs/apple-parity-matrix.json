@@ -456,7 +456,7 @@
     {
       "area": "aspetto",
       "feature": "Preferenze UI: tema light/dark/system, riduci movimento",
-      "web": "ThemeToggle + reduceMotion + privacy pointer (app/settings/aspetto/page.tsx)",
+      "web": "SettingsThemeControl + reduceMotion + privacy pointer (app/settings/aspetto/page.tsx)",
       "native": "full-parity: tema system/light/dark e riduci movimento nel hub Impostazioni su iOS e macOS; riduci movimento e per-device e non sincronizzato col server, come la preferenza tema web",
       "boundary": "n-a: preferenza UI puramente locale",
       "gap": "full-parity",

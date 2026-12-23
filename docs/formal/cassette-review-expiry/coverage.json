@@ -3,14 +3,14 @@
     "docs/formal/cassette-review-expiry/CassetteReviewExpiry.tla": "7c22f0aecfca9868fa42279c0a577cbe812f51c6771427e5b04306a4ed7c00d4",
     "docs/formal/cassette-review-expiry/MC.cfg": "2fbe331418df21d34d1ff3da187e0655635adbad9d9fcdb22953685af319765d",
     "lib/agent-cassette-queue.ts": "d6ed53de17bd5c291c50dc780160a9b83ea3a2bd37f4836a135351201f21d52e",
-    "lib/agent-cassette-store.ts": "d6aa82ed61755f0e4600a1b49b7dc8519967ca628dc21a42dcea22a4a107554d",
+    "lib/agent-cassette-store.ts": "f12a27600ac76e963c61d468087dd72815cb05df98a06330bb2e4ac786399177",
     "lib/agent-local-kit-store.ts": "eaf1855d7d3986ce87ec448a20c25d6712136d92b6a8f43821abb7440a1cca28",
     "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
     "lib/agent-registration-store.ts": "9289ca9de5bcfc3e74d1347885351b6f46f3c9e12ec60309cf9167d11e04735f",
-    "lib/agent-visit-application-contract.ts": "9b7d2a2f82830b1f7eb45144d80b0063c860ad348ccf1a63b04cf6588a06a1c6",
-    "lib/agent-visit-application.test.ts": "cfba8c14b618d784e3f6bf0bb1e45f8f97e6c513d148662fd0d33defea1160e8",
-    "lib/agent-visit-application.ts": "2115574d9e3dbf4189f21c480a6c9d6041a025904ac1f7eea8207bae93869f3d",
+    "lib/agent-visit-application-contract.ts": "08b3c2b8fc7354608379c90449071079d64ddf5b1967398d6d10f2543b6e9569",
+    "lib/agent-visit-application.test.ts": "6a2f11ac7a1dc660d77253d5cd07a7be7e2ff2ccc59dcd848cd69aeac1053593",
+    "lib/agent-visit-application.ts": "20163851c6b7288fa43218bbd1fbf2f2889904f3165effdd5a2c31ca7caa7936",
     "lib/security/agent-channel.ts": "d69eb604605c12051fd891a8008862a4648463c74bcb403919e16cc3b5308dca"
   },
-  "filesSha256": "250498a3b21c1e669a6e52bc6fc8d789dbb4f5f1596e398cd3ece9a78ebaa5d4"
+  "filesSha256": "474eb194e531e30a24a60478971e590f038fb1d264a878455c90594e009ac1e6"
 }
