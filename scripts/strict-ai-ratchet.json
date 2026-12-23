@@ -3081,7 +3081,7 @@
     "type-assertion": 9
   },
   "lib/domain/documents/anydoc-local-extraction-client.ts": {
-    "catch-discards-error": 8,
+    "catch-discards-error": 7,
     "empty-catch": 1,
     "type-assertion": 22
   },
