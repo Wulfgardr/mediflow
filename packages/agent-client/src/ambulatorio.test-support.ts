@@ -177,13 +177,13 @@ export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv>
             if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
             await closed;
         };
-        return { send, stop };
+        return { send, stop, pid: child.pid };
     };
     let session = launch();
     const deadline = setTimeout(() => { void session.stop(); }, 60000);
     return {
         ...f, files, home, credentials,
-        step: () => lastStep, hint: () => lastHint,
+        pid: () => session.pid, step: () => lastStep, hint: () => lastHint,
         send: (name: string, args: Record<string, unknown>) => session.send(name, args),
         async restart() {
             await session.stop();

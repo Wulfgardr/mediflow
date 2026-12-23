@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readAgentRegistration, saveAgentCredential, saveAgentRegistration } from './credentials';
 import { agentRequest, requestAgentVisitConfirmation, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAgentVisit, AgentClientError, AgentVisitOpenedUnderPreviousMandate } from './visit-client';
 import { parseAgentCommand, agentCommandFailure } from './commands';
@@ -333,8 +334,8 @@ test('retrying the same visit after mandate renewal re-seals identical inputs fo
 test('WUL-973: the CLI reads the decision without exposing identifiers, notes or credentials', async () => {
     const f = await fixture();
     try {
-        const reference = f.confirmationRef;
-        const read = () => cli(['esito-conferma', '--credenziali', f.credentials, '--agente', f.principal.agentRef, '--riferimento', reference], f.root);
+        const reference = f.confirmationRef, coverage = path.join(f.root, 'coverage');
+        const read = () => cli(['esito-conferma', '--credenziali', f.credentials, '--agente', f.principal.agentRef, '--riferimento', reference], f.root, { NODE_V8_COVERAGE: coverage });
         const decision = { stato: 'parziale', registrate: 1, giaInScheda: 2, corrette: 1, scartate: 1, restano: 3 };
         for (const outcome of [decision, { stato: 'sostituita', da: randomUUID() }, { stato: 'da_verificare' }, undefined]) {
             f.onConfirmation({ status: 'unavailable', outcome, ignored: [cf, sentinel, f.token] });
@@ -350,6 +351,12 @@ test('WUL-973: the CLI reads the decision without exposing identifiers, notes or
         assert.equal(failure.stdout, '');
         assert.deepEqual(JSON.parse(failure.stderr), { error: 'AGENT_HTTP_UNAVAILABLE' });
         assert.ok(!fs.existsSync(path.join(f.root, 'unused-clinical', 'medical.db')));
+        const loaded = fs.readdirSync(coverage).flatMap(file => {
+            const report: { result: { url: string }[] } = JSON.parse(fs.readFileSync(path.join(coverage, file), 'utf8'));
+            return report.result;
+        });
+        assert.ok(loaded.some(script => script.url.endsWith('/packages/agent-client/src/visit-client.ts')));
+        assert.ok(!loaded.some(script => /better-sqlite3|\/lib\/(?:db-server|sqlite-schema-open)\./u.test(script.url)));
     } finally { await f.cleanup(); }
 });
 
@@ -382,6 +389,16 @@ test('WUL-973: an older server, historical decisions and an invalid outcome stay
             await assert.rejects(read, /AGENT_HTTP_UNAVAILABLE/u);
         }
     } finally { await f.cleanup(); }
+});
+
+test('the file-descriptor oracle detects a real synthetic SQLite connection as its positive control', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-agent-fd-control-')), file = path.join(root, 'synthetic-control.db');
+    const child = spawn(process.execPath, ['-e', "const Database=require('better-sqlite3');const db=new Database(process.argv[1]);db.exec('CREATE TABLE synthetic(id INTEGER)');process.stdout.write('READY\\n');setInterval(()=>{},1000);", file], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
+    try {
+        await new Promise<void>((resolve, reject) => { const timer = setTimeout(() => reject(new Error('SYNTHETIC_FD_CONTROL_TIMEOUT')), 5000); child.stdout.once('data', () => { clearTimeout(timer); resolve(); }); });
+        assert.match(execFileSync('lsof', ['-a', '-p', String(child.pid), '-Fn'], { encoding: 'utf8' }), /synthetic-control\.db(?:\n|$)/u);
+    } finally { child.kill('SIGTERM'); await closed; fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('cancellation after one committed note leaves an open recoverable cassette and never sends close or structured proposals', async () => {
@@ -505,6 +522,7 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
 }, async () => {
     const f = await ambulatorioFixture();
     const { home, send } = f;
+    const descriptors = () => execFileSync('lsof', ['-a', '-p', String(f.pid()), '-Fn'], { encoding: 'utf8' });
     const physician = 'CF_TEST_00000007', foreign = 'CF_TEST_00000011';
     const pdf = (name: string, lines: string[]) => syntheticPdf(f.files, name, lines);
     const quote = 'Assume Paracetamolo 500 mg al bisogno.';
@@ -514,6 +532,7 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
         assert.equal(spawnSync('pdftotext', ['-v']).status, 0, 'Install poppler-utils for the Ambulatorio acceptance test');
         const acquired = await send('mediflow_acquisisci_visita', { dettato, inizio: new Date(Date.now() - 60000).toISOString() });
         const { visitId } = acquired;
+        assert.doesNotMatch(descriptors(), /\.db(?:-wal|-shm)?(?:\n|$)/u);
         const expectStep = (state: string, next: string) => {
             const step = f.step();
             assert.ok(step);
@@ -577,6 +596,7 @@ test('Ambulatorio admits only a verified visit and retries the same encrypted de
         assert.deepEqual(opened, { reference: opened.reference, status: 'waiting' });
         expectStep('waiting', 'wait_for_review');
         assert.deepEqual(await send('mediflow_esito_conferma_visita', { visitId, reference: opened.reference }), opened);
+        assert.doesNotMatch(descriptors(), /\.db(?:-wal|-shm)?(?:\n|$)/u);
         assert.equal(f.pulls(), 1);
         assert.ok(f.bodies.every(body => ![dettato, cf, quote, f.token].some(secret => body.includes(secret))));
         assert.deepEqual(await send('mediflow_aggiorna_visita', { visitId }), { error: 'DEPOSITO_GIA_AVVIATO' });
