@@ -9,9 +9,6 @@ export const VACCINE_CHOICES = [
     'anti-RSV',
 ] as const;
 
-export const UNREADABLE_VACCINATION_WARNING =
-    'Riga della vaccinazione non riconosciuta: il richiamo non verrà creato.';
-
 export type VaccinationRecord = {
     vaccine: string;
     dose?: string | undefined;
@@ -180,7 +177,6 @@ export function scanVaccinationLines(content: string): VaccinationLineScan {
 
 export function unreadableVaccinationMessage(scan: VaccinationLineScan): string | null {
     if (!scan.invalid.length) return null;
-    if (!scan.valid.length && scan.invalid.length === 1) return UNREADABLE_VACCINATION_WARNING;
     const listed = scan.invalid.map(({ line }) => `«${line.length > 80 ? `${line.slice(0, 80)}…` : line}»`).join(', ');
     return `Riga della vaccinazione non riconosciuta (${listed}): il richiamo non verrà creato.`;
 }
