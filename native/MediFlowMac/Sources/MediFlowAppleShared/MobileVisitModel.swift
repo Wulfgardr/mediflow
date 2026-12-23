@@ -24,7 +24,7 @@ final class MobileVisitModel: ObservableObject {
     private var unavailableDossierIDs: Set<UUID> = []
     private var epoch = UUID()
     private var selectedID: UUID?
-    private var reopenedSubmission: String?
+    private(set) var reopenedSubmission: String?
     private var reviewID: UUID?
     private var reviewedRevision: Int?
 
@@ -118,6 +118,7 @@ final class MobileVisitModel: ObservableObject {
                 selectedID = dossier.id
             }
             try store.write(saved, key: localKey)
+            reopenedSubmission = nil
             records = saved
             key = localKey
             isUnlocked = true
@@ -129,6 +130,7 @@ final class MobileVisitModel: ObservableObject {
     }
 
     func closeDossier() {
+        reopenedSubmission = nil
         selectedID = nil
         onlineReview = nil
         reviewID = nil
@@ -166,10 +168,14 @@ final class MobileVisitModel: ObservableObject {
         records.first { $0.id == id }?.note.text ?? ""
     }
 
+    func canEditNote(_ id: UUID) -> Bool {
+        guard let record = records.first(where: { $0.id == id }), key != nil else { return false }
+        return (!record.pending && !record.confirmed) || (selectedID == id && reopenedSubmission != nil
+            && reopenedSubmission == record.registrations?.last?.entryID)
+    }
+
     private func editableVisit(_ id: UUID) -> MobileVisitRecord? {
-        guard let record = records.first(where: { $0.id == id }), key != nil,
-              (!record.pending && !record.confirmed) || (selectedID == id && reopenedSubmission != nil
-                  && reopenedSubmission == record.registrations?.last?.entryID) else {
+        guard canEditNote(id), let record = records.first(where: { $0.id == id }) else {
             errorMessage = "Modifica non salvata. Riapri l’appunto originale."
             return nil
         }
@@ -242,6 +248,7 @@ final class MobileVisitModel: ObservableObject {
             guard latest.context == record.dossier.context,
                   latest.isReadable(at: now(), lastOpenedAt: latest.acquiredAt) else { throw MobileVisitError.invalidContext }
             selectedID = id
+            reopenedSubmission = nil
             refreshPresentation()
             onlineReview = latest
             errorMessage = nil
