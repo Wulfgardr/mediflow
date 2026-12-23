@@ -9,15 +9,24 @@ public actor HomeBasePatientsClient {
     private let session: URLSession
     @TaskLocal private static var requestTimeout: TimeInterval?
 
-    static func withTimeLimit(seconds: TimeInterval, operation: @escaping @Sendable () async -> Bool) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
-            group.addTask { await $requestTimeout.withValue(seconds) { await operation() } }
+    static func withTimeLimit(seconds: TimeInterval, operation: @Sendable () async -> Bool) async -> Bool {
+        await $requestTimeout.withValue(seconds) { await operation() }
+    }
+
+    private func receive(_ request: URLRequest, sensitive: Bool) async throws -> (Data, URLResponse) {
+        let transfer: @Sendable () async throws -> (Data, URLResponse) = { [session] in
+            try await session.data(for: request, delegate: sensitive ? NativeOrdinaryNoRedirectDelegate() : nil)
+        }
+        guard let timeout = Self.requestTimeout else { return try await transfer() }
+        return try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+            group.addTask(operation: transfer)
             group.addTask {
-                try? await Task.sleep(for: .seconds(seconds))
-                return false
+                try await Task.sleep(for: .seconds(timeout))
+                throw URLError(.timedOut)
             }
             defer { group.cancelAll() }
-            return await group.next() ?? false
+            guard let response = try await group.next() else { throw CancellationError() }
+            return response
         }
     }
 
@@ -1661,8 +1670,7 @@ public actor HomeBasePatientsClient {
             try Task.checkCancellation()
             let sensitive = request.value(forHTTPHeaderField: "Cache-Control") == "no-store"
                 || url.path.hasPrefix("/api/v1/network/ai/chatgpt/ordinary/")
-            let (data, response) = try await session.data(for: request,
-                delegate: sensitive ? NativeOrdinaryNoRedirectDelegate() : nil)
+            let (data, response) = try await receive(request, sensitive: sensitive)
             guard let httpResponse = response as? HTTPURLResponse else {
                 throw HomeBaseClientError.contract
             }
