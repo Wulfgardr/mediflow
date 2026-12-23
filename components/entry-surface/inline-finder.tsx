@@ -9,7 +9,7 @@ import { ICD11_ITALIAN_LEXICON } from '@/lib/reference-data/icd11-italian-lexico
 import type { DiagnosesIndexStatus } from '@/lib/entry-surface/catalog-index-store';
 import type { ClinicalEntryCatalog } from '@/lib/entry-surface/catalog-payload';
 import type { SurfaceItem } from '@/lib/entry-surface/draft-items';
-import { formatVaccinationLine, hasForbiddenVaccinationChar, parseIsoCalendarDate, VACCINE_CHOICES } from '@/lib/vaccination-line';
+import { formatVaccinationLine, hasForbiddenVaccinationChar, parseIsoCalendarDate, parseVaccinationLine, VACCINE_CHOICES } from '@/lib/vaccination-line';
 import { FINDER_TITLE, type FinderKind } from './finder-kinds';
 import styles from './entry-surface.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -113,7 +113,9 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onAddVacci
                 return;
             }
             if (followUpDate && !parseIsoCalendarDate(followUpDate)) { setError('Data del richiamo non valida.'); return; }
-            onAddVaccination?.(formatVaccinationLine({ vaccine, dose, lot, site, followUpDate }));
+            const line = formatVaccinationLine({ vaccine, dose, lot, site, followUpDate });
+            if (!parseVaccinationLine(line).ok) { setError('Scrivi il richiamo solo in «Richiamo dal».'); return; }
+            onAddVaccination?.(line);
         };
         body = <>
             <div className={styles.field}><label htmlFor={vaccineId}>Vaccino</label>
