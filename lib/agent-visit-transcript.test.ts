@@ -666,12 +666,13 @@ test('la dose si confronta senza punteggiatura e con le unità scritte per estes
 });
 
 test('valori o stato diversi restano fermi senza gesto anche quando la fonte nomina un familiare', async () => {
-    for (const [proposal, line] of [
+    const cases: [Proposal, string][] = [
         [{ ...diagnosis, values: { description: 'cardiopatia ischemica' } }, 'La madre ha psoriasi volgare sintetica.'],
         [{ ...therapy, values: { ...therapy.values, dosage: '10 mg al mattino' } }, 'La moglie prende ramipril 5 mg al mattino.'],
         [{ ...exemption, values: { code: '048' } }, 'La madre ha esenzione 013.'],
         [diabetes, 'Terapie sospese:\nLa madre ha diabete mellito.'],
-    ] as [Proposal, string][]) {
+    ];
+    for (const [proposal, line] of cases) {
         const { review, itemId } = await inspect(proposal, [line], { pdf: notePdf(line) });
         assert.equal(review.attributable?.has(itemId) ?? false, false, line);
         assert.equal(await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution), null, line);

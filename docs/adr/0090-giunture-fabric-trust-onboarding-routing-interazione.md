@@ -55,7 +55,10 @@ fail-closed. Il nucleo ADR 0089 non viene ridisegnato.
 ### Giuntura 1: ciclo di vita del trust paired
 
 Modulo `lib/network-pairing-lifecycle.ts`, schema
-`mediflow.network.pairing-lifecycle.v1`.
+`mediflow.network.pairing-lifecycle.v1`. La derivazione dello stato e la
+classificazione della riconnessione, senza chiamanti, sono state rimosse a
+dicembre 2026: decidono i gate del data plane (`lib/network-discovery-auth.ts` e
+le rotte sotto `/api/v1/network`).
 
 - Derivazione pura dello stato di trust da input espliciti (client noto,
   token valido, modalita, capability, stato sessione, lockout), allineata
