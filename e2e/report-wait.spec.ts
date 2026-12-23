@@ -101,7 +101,11 @@ test('il referto arrivato chiude la sua attesa, si riapre e si riapre anche elim
     await closed.getByRole('button', { name: 'Riapri l’attesa' }).click();
     await expect(closed).toHaveCount(0);
     expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'prescribed'], recipes: ['prescribed', 'prescribed'] });
-    await panel.getByTestId('dossier-document').getByRole('button', { name: 'Chiudi questa attesa' }).click();
+    const document = panel.getByTestId('dossier-document');
+    const again = document.getByLabel('Chiude l’attesa: Ecografia addome, chiesta il 30/11');
+    await expect(again).not.toBeChecked();
+    await again.check();
+    await document.getByRole('button', { name: 'Chiudi questa attesa' }).click();
     await expect(closed).toHaveCount(1);
     expect((await state(page, patientId)).statuses).toEqual(['report_received', 'prescribed', 'prescribed']);
 
