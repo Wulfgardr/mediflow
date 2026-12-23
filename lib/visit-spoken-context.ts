@@ -48,9 +48,9 @@ const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').re
 
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
-function without(source: string, value: string | undefined) {
-    const written = dose(String(value)).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
-    return dose(source).replace(new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${written}(?!\p{L}|\p{N})(?: ?\/ ?(?:die|d[iì])(?!\p{L}))?`, 'u'), ' § ');
+function reportsDose(source: string, value: string) {
+    const written = dose(value).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
+    return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${written}(?!\p{L}|\p{N})`, 'u').test(dose(source));
 }
 
 function spokenLines(text: string): string {
@@ -145,7 +145,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     if (note && spoken?.length === 0) {
         if (['allergy', 'exemption'].includes(kind)) doubts.set('', UNHEARD); else hard.push(UNHEARD);
     }
-    if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !without(literal, input.dosage).includes('§')) hard.push('Controlla la dose nella fonte.');
+    if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !reportsDose(literal, input.dosage)) hard.push('Controlla la dose nella fonte.');
     for (const passages of fileName === 'nota-visita.pdf' ? [spoken, written] : [written, spoken]) for (const { part, contexts } of passages ?? []) {
         const [title = '', phrase = '', next = ''] = part.split('\r');
         const prefix = [anyPerson.test(title), spokenDenial.test(title), hasNegation(title), hasSuspension(title)].some(Boolean) ? title + ' / ' : '';
