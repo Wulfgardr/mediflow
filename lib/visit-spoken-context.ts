@@ -54,14 +54,12 @@ const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').re
 
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
-const literally = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
 const greek: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ', 'Α': '(?:alfa|Α)', 'Β': '(?:beta|Β)', 'Γ': '(?:gamma|Γ)' }, unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
 const gap = String.raw`[^\p{L}\p{N}]{0,3}`, spelled = (word: string) => word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1<').replace(/^(\p{L}{3,}?)(?:[hi]?[aeiou])?$/u, '$1>').replace(/(?<=\p{L}{2}|[ΑΒΓ])(?=\p{L}{3})/gu, ' ').replace(/(?<=\p{L})(?=\p{L})/gu, '[.-]?')
     .replace(/ /gu, gap).replace('<', 'h?[aeiou]').replace('>', String.raw`\p{L}*`).replace(/[ΑΒΓ]/gu, letter => greek[letter]!);
 const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${[...unaccented(dictated(name.toLowerCase())).replace(/alfa|beta|gamma/gu, letter => greek[letter]!).matchAll(/\p{L}+|\p{N}+/gu)].map(([word]) => spelled(word)).join(gap)}(?![\p{L}\p{N}])`, 'giu');
 function reportsDose(source: string, value: string) {
-    const written = literally(dose(value));
-    return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${written}(?!\p{L}|\p{N})`, 'u').test(dose(source));
+    return new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${dose(value).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}(?!\p{L}|\p{N})`, 'u').test(dose(source));
 }
 
 function spokenLines(text: string): string {
