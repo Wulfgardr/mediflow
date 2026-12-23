@@ -466,6 +466,62 @@ final class MobileVisitTests: XCTestCase {
         XCTAssertEqual(listStatus(mobile), .registered)
     }
 
+    func testRewritingARegisteredNoteKeepsTheDateOfTheVisit() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let (binding, entry) = try submitted(mobile, id)
+        try mobile.confirm(binding, entry: entry)
+        let date = try XCTUnwrap(mobile.selectedNote?.visitDate)
+        let corrected = model(now: { self.instant.addingTimeInterval(86_400) })
+        await corrected.unlock()
+        for text in ["", "Visita sintetica riscritta", "", "Visita sintetica riscritta di nuovo"] {
+            corrected.open(id)
+            corrected.saveNote(text, for: try XCTUnwrap(corrected.selectedNote?.id))
+            XCTAssertEqual(corrected.selectedNote?.visitDate, date, text)
+            XCTAssertEqual(try store.read(key: key).first?.note.visitDate, date, text)
+        }
+        XCTAssertEqual(try corrected.prepareImport(recordID: id).visitDate, date)
+    }
+
+    func testSentNoteAlreadyLeftWithoutDateRecoversTheDateOfTheVisit() async throws {
+        for confirmed in [true, false] {
+            let (mobile, id) = try await prepared()
+            mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+            let date = try XCTUnwrap(mobile.selectedNote?.visitDate)
+            let (binding, entry) = try submitted(mobile, id)
+            if confirmed { try mobile.confirm(binding, entry: entry) }
+            mobile.lock()
+            var records = try store.read(key: key)
+            records[0].note.text = ""
+            records[0].note.visitDate = nil
+            records[0].note.revision += 1
+            try store.write(records, key: key)
+            let next = model(now: { self.instant.addingTimeInterval(7200) })
+            await next.unlock()
+            next.open(id)
+            next.saveNote("Visita sintetica riscritta", for: try XCTUnwrap(next.selectedNote?.id))
+            XCTAssertEqual(next.selectedNote?.visitDate, date)
+            XCTAssertEqual(next.noteText, "Visita sintetica riscritta")
+            try store.write([], key: key)
+        }
+    }
+
+    func testNoteClearedBeforeTheReceiptKeepsTheDateOfTheVisit() async throws {
+        let (mobile, id) = try await prepared()
+        mobile.saveNote("Visita sintetica", for: try XCTUnwrap(mobile.selectedNote?.id))
+        let date = try XCTUnwrap(mobile.selectedNote?.visitDate)
+        let (binding, entry) = try submitted(mobile, id)
+        let later = model(now: { self.instant.addingTimeInterval(7200) })
+        await later.unlock()
+        later.open(id)
+        later.saveNote("", for: try XCTUnwrap(later.selectedNote?.id))
+        XCTAssertEqual(later.selectedNote?.visitDate, date)
+        try later.confirm(binding, entry: entry)
+        later.open(id)
+        later.saveNote("Visita sintetica riscritta", for: try XCTUnwrap(later.selectedNote?.id))
+        XCTAssertEqual(later.selectedNote?.visitDate, date)
+    }
+
     func testListStatusTitles() {
         XCTAssertEqual([MobileVisitNoteStatus.awaitingReceipt, .registered, .editedAfterRegistration, .notRegistered, .empty].map(\.title),
             ["Invio da verificare", "Registrato", "Modificato dopo la registrazione", "Non registrato", "Nessun appunto"])
