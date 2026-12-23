@@ -36,7 +36,7 @@ Fatti verificati sul tip della lane (Wave 4):
   OCR con state machine dedicata (`app/api/attachments/[id]/route.ts`,
   `lib/domain/documents/document-ocr-queue.ts`). Il DELETE e un hard delete
   e la tabella non ha colonna `version`.
-- L'estrazione OCR gira interamente lato client web (`lib/pdf-service`);
+- L'estrazione OCR gira interamente lato client web;
   l'host riceve al massimo testo gia estratto e hash del documento tramite
   l'endpoint di replay, mai il documento grezzo.
 - `documentInsights` e un campo `ENC:` del record paziente: ogni sua

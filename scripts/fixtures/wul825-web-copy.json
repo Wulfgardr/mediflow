@@ -152,13 +152,13 @@
       "Questa conferma non viene salvata né inviata al server e non sostituisce il consenso nel terminale host. Per una nuova installazione, la procedura locale richiede di scrivere"
     ],
     "added": [
-      "Chiudere questa guida non interrompe un’installazione già avviata sull’home-base. Non è disponibile un arresto dal browser.",
-      "Configura WHO su questo home-base",
-      "Controlla per prima cosa il servizio sull’home-base. Questo comando legge lo stato; non scarica e non avvia WHO:",
-      "Installa e avvia dall’home-base",
-      "Nella cartella MediFlow dell’home-base, usa il comando selezionato in Prepara. Windows usa PowerShell senza bypass della policy; Linux e macOS usano il terminale locale:",
-      "Per il primo download serve una connessione. Controlla sull’home-base lo spazio libero per immagine, catalogo e copie di recupero: questa pagina non lo misura e non dichiara i prerequisiti soddisfatti.",
-      "Questa conferma non viene salvata né inviata al server e non sostituisce il consenso nel terminale home-base. Per una nuova installazione, la procedura locale richiede di scrivere"
+      "Chiudere questa guida non interrompe un’installazione già avviata su questo computer. Non è disponibile un arresto dal browser.",
+      "Configura WHO su questo computer",
+      "Controlla per prima cosa il servizio su questo computer. Questo comando legge lo stato; non scarica e non avvia WHO:",
+      "Installa e avvia da questo computer",
+      "Nella cartella MediFlow di questo computer, usa il comando selezionato in Prepara. Windows usa PowerShell senza bypass della policy; Linux e macOS usano il terminale locale:",
+      "Per il primo download serve una connessione. Controlla su questo computer lo spazio libero per immagine, catalogo e copie di recupero: questa pagina non lo misura e non dichiara i prerequisiti soddisfatti.",
+      "Questa conferma non viene salvata né inviata al server e non sostituisce il consenso nel terminale locale. Per una nuova installazione, la procedura locale richiede di scrivere"
     ]
   },
   {
@@ -167,7 +167,7 @@
       "Il setup host conserva manifesto, consenso, snapshot e prove nella cartella privata MediFlow/WHO. Non espone Docker al Web. Per controllare o riprendere le verifiche del solo servizio creato dalla procedura:"
     ],
     "added": [
-      "Il setup home-base conserva manifesto, consenso, snapshot e prove nella cartella privata MediFlow/WHO. Non espone Docker al Web. Per controllare o riprendere le verifiche del solo servizio creato dalla procedura:"
+      "Il setup locale conserva manifesto, consenso, snapshot e prove nella cartella privata MediFlow/WHO. Non espone Docker al Web. Per controllare o riprendere le verifiche del solo servizio creato dalla procedura:"
     ]
   },
   {

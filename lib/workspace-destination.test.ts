@@ -15,13 +15,24 @@ for (const route of ['/unknown', '/unknown?next=/analytics', '/unknown#/settings
   });
 }
 const routes: [string, string | null, string][] = [
-  ...['incarico', 'turno', 'diario', 'repertori'].map(area => ['/', area, `/?area=${area}`] as [string, string, string]),
-  ['/', 'governance', '/settings'], ['/diary', null, '/?area=diario'],
-  ['/settings', null, '/settings'], ['/settings/ai/modelli', null, '/settings'],
-  ['/analytics', null, '/analytics'], ['/analytics/report', null, '/analytics'],
-  ['/scales', null, '/scales'], ['/scales/catalogo', null, '/scales'], ['/da-decidere', null, '/da-decidere'],
+  ['/', 'turno', '/?area=turno'],
+  ['/', 'diario', '/?area=turno'],
+  ['/diary', null, '/?area=turno'],
+  ['/', 'incarico', '/?area=incarico'],
+  ['/', 'scheda', '/?area=incarico'],
+  ['/', 'revisione', '/?area=incarico'],
+  ['/', 'handoff', '/?area=incarico'],
+  ['/scales', null, '/?area=incarico'],
+  ['/scales/catalogo', null, '/?area=incarico'],
   ['/patients/synthetic-id/modules', null, '/?area=incarico'],
   ['/patients/synthetic-id/diary', 'governance', '/?area=incarico'],
+  ['/da-decidere', null, '/da-decidere'],
+  ['/', 'repertori', '/settings'],
+  ['/', 'governance', '/settings'],
+  ['/analytics', null, '/settings'],
+  ['/analytics/report', null, '/settings'],
+  ['/settings', null, '/settings'],
+  ['/settings/ai/modelli', null, '/settings'],
 ];
 for (const [route, area, expected] of routes) {
   for (const suffix of ['', '/', '?next=/settings-x', '#analytics-x', '/?q=x#scales-x']) {

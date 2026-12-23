@@ -6,13 +6,14 @@ import { compareTherapies, type TherapyRow } from './domain/documents/therapy-ev
 import { visitDiagnosisCodes, type CodeCandidate } from './visit-diagnosis-codes';
 
 import { db, type Patient } from './db';
-import { isClinicalRichTextBlank, isClinicalRichTextHtml, sanitizeClinicalRichTextHtml } from './clinical-rich-text';
+import { clinicalRichTextToPlainText, isClinicalRichTextBlank, isClinicalRichTextHtml, sanitizeClinicalRichTextHtml } from './clinical-rich-text';
 import { cassetteItems } from './agent-cassette-contract';
 import { agentBytes } from './agent-cassette-crypto';
 import { openAgentVisit, type OpenedAgentVisit } from './agent-cassette-client';
 import { newAgentPatientSchema, reviewedAgentApplicationSchema, agentItemDecisionSchema, agentStructuredKind, type ReviewedAgentApplicationInput, type AgentCassetteIndexEntry, type IncomingAgentCassette, type NewAgentPatient,
     type AgentItemDecisionInput, type AgentItemDecision, type AgentCassetteReviewStatus } from './agent-visit-application-contract';
 import { collectDossierTaxCodes, diagnosisName, excludedProfessionalCode } from './domain/documents/dossier-import';
+import type { IdentitySource } from './domain/documents/dossier-identity';
 import { reviewAgentFact } from './agent-visit-facts';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
 import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
@@ -30,13 +31,14 @@ export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedA
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
     itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
-export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName'>;
-type NewAgentPatientReview = {
+export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName' | 'namesakes'>;
+export type NewAgentPatientReview = {
     proposed: AgentPatientIdentity;
     ambulatoryId: string;
     birthDate: string | null;
     physicianTaxCode: string | undefined;
     pdfIdentities: PdfIdentity[];
+    sources: IdentitySource[];
 };
 
 function pdfIdentityBlock({ name, codes }: PdfIdentity, taxCode: string): string | undefined {
@@ -52,7 +54,9 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
         if (block) return block;
     }
     if (review.birthDate && !birthDateMatchesTaxCode(taxCode, review.birthDate)) return 'Controlla la data di nascita nei PDF.';
-    if (!identity.firstName.trim() || !identity.lastName.trim()) return 'Inserisci nome e cognome per creare la scheda.';
+    const lengths = [identity.firstName, identity.lastName].map(name => name.trim().length);
+    if (Math.min(...lengths) === 0) return 'Inserisci nome e cognome per creare la scheda.';
+    if (Math.max(...lengths) > 120) return 'Accorcia nome o cognome: al massimo 120 caratteri.';
     return undefined;
 }
 
@@ -98,6 +102,13 @@ function values(item: OpenedAgentVisit['items'][number]): Record<string, string>
 function documentedBirthDates(text: string): string[] {
     return [...text.matchAll(/\bdata\s+(?:di\s+)?nascita\s*[:.]?\s*(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/giu)]
         .map(([, day, month, year]) => year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0'));
+}
+
+function identitySources(items: readonly ReviewItem[], documents: Iterable<AgentVisitDocument>): IdentitySource[] {
+    const dictated = items.filter(item => item.kind === 'transcription').map(item => clinicalRichTextToPlainText(visitTextContent(item))).filter(Boolean);
+    const derived = ['nota-visita.pdf', dictated.length ? 'trascrizione-visita.pdf' : ''];
+    return [...dictated.map(text => ({ document: null, text })),
+        ...[...documents].filter(({ name }) => !derived.includes(name)).map(({ name, text }) => ({ document: name, text }))];
 }
 
 export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Patient[], physicianTaxCode: string | null, signal: AbortSignal,
@@ -166,7 +177,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         if (dates.length > 1) blockers.push('Controlla la data di nascita nei PDF.');
         newPatient = {
             proposed: { taxCode: cf, firstName: text(visit.anchor.firstName).slice(0, 120), lastName: text(visit.anchor.lastName).slice(0, 120) },
-            ambulatoryId, birthDate: dates[0] ?? null, physicianTaxCode: physician, pdfIdentities,
+            ambulatoryId, birthDate: dates[0] ?? null, physicianTaxCode: physician, pdfIdentities, sources: identitySources(visit.items, documents.values()),
         };
     }
     const attestations = new Map<string, Attestation>();
