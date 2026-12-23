@@ -71,7 +71,7 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
     await expect(editor).toBeFocused();
 
     await editor.fill('Vaccinazione: antinfluenzale; campo ignoto');
-    await expect(page.getByTestId('vaccination-line-warning')).toContainText('Riga della vaccinazione non riconosciuta: il richiamo non verrà creato.');
+    await expect(page.getByTestId('vaccination-line-warning')).toContainText('Riga della vaccinazione non riconosciuta («Vaccinazione: antinfluenzale; campo ignoto»): il richiamo non verrà creato.');
     await expect(editor).toContainText('Vaccinazione: antinfluenzale; campo ignoto');
 
     await editor.fill('Seduta vaccinale in Casa di Comunità.');

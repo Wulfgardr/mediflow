@@ -66,11 +66,12 @@ test('la scansione riconosce righe in elenco puntato e grassetto e cita la riga 
         unreadableVaccinationMessage(scanned),
         'Riga della vaccinazione non riconosciuta («Vaccinazione: antinfluenzale; campo ignoto»): il richiamo non verrà creato.',
     );
-    const singleInvalid = scanVaccinationLines('Vaccinazione: antinfluenzale; campo ignoto');
+    const long = `Programmo il richiamo dal 1/3/2027 ${'in ambulatorio '.repeat(10)}`;
     assert.equal(
-        unreadableVaccinationMessage(singleInvalid),
-        'Riga della vaccinazione non riconosciuta: il richiamo non verrà creato.',
+        unreadableVaccinationMessage(scanVaccinationLines(long)),
+        `Riga della vaccinazione non riconosciuta («${long.slice(0, 80)}…»): il richiamo non verrà creato.`,
     );
+    assert.equal(unreadableVaccinationMessage(scanVaccinationLines('Visita.')), null);
 });
 
 test('i richiami si ricavano dal testo, seguono modifiche e cancellazioni, distinguono dosi diverse e deduplicano righe identiche', () => {
