@@ -16,7 +16,7 @@ final class MobileVisitProductUITests: XCTestCase {
     private func setTestPosture() {
         if let hinge = XCUIDevice.shared.hinge {
             let expected: Double = ProcessInfo.processInfo.environment["MF_TEST_ANGLE"] == "180" ? .pi : 0
-            hinge.angle = expected
+            if abs(hinge.angle - expected) >= 0.01 { hinge.angle = expected }
             let reached = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 abs(hinge.angle - expected) < 0.01
             }, object: hinge)
@@ -26,12 +26,13 @@ final class MobileVisitProductUITests: XCTestCase {
     }
 
     func testFocusedDiaryOffline() { focusedDiary(exit: "visits") }
-    func testFocusedDiaryStorageFailure() { focusedDiary(exit: "failure") }
+    func testFocusedDiaryOfflineAfterBackgroundWait() { focusedDiary(exit: "visits", waitForSuspension: true) }
+    func testFocusedDiaryStorageFailure() { focusedDiary(exit: "failure", waitForSuspension: true) }
     func testFocusedDiaryCancelledUnlock() { focusedDiary(exit: "cancel") }
     func testFocusedDiaryLock() { focusedDiary(exit: "lock") }
     func testFocusedDiaryExpired() { focusedDiary(exit: "expired") }
 
-    private func focusedDiary(exit: String) {
+    private func focusedDiary(exit: String, waitForSuspension: Bool = false) {
         let app = XCUIApplication()
         app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
             "MEDIFLOW_APPLE_UITEST_SILENT_MAC": "1", "MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT": "edited",
@@ -53,6 +54,10 @@ final class MobileVisitProductUITests: XCTestCase {
         field.typeText("Bozza sintetica")
         XCTAssertTrue((field.value as? String)?.contains("Bozza sintetica") == true)
         sendToBackground(app)
+        if waitForSuspension {
+            let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 4)
+            XCTAssertTrue(suspended || app.state == .runningBackground)
+        }
         app.activate()
         if exit != "expired" {
             let button = app.buttons[exit == "lock" ? "privacy-shield-lock" : "privacy-shield-visits"]
@@ -124,6 +129,7 @@ final class MobileVisitProductUITests: XCTestCase {
             waitForUIReady(edit, in: app, timeout: 10)
             edit.tap()
             field = app.textFields["edit-patient-address"].firstMatch
+            scrollTo(field, in: app)
         }
         waitForUIReady(field, in: app, timeout: 5)
         field.tap()
