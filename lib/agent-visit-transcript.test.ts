@@ -1206,7 +1206,7 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
 });
 
 test('una parola che contiene il nome della voce non si legge come una sua menzione', () => {
-    for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.'], ['mais', 'Il paziente non è mai stato male.'], ['miele', 'Mi elenca i farmaci.']] as const)
+    for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.'], ['mais', 'Il paziente non è mai stato male.'], ['miele', 'Mi elenca i farmaci.'], ['vitamina D3', 'Il paziente prende la vitamina D 2 o 3 volte.']] as const)
         assert.deepEqual(prepareTranscript([said]).mentions(name), []);
 });
 
