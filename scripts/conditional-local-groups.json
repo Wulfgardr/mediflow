@@ -5,7 +5,6 @@
       "recipes": [
         "components/lock-screen-pin.browser.test.mjs",
         "scripts/chatgpt-account/account-ui-browser.mjs",
-        "scripts/function-models/ui-browser.mjs",
         "tests/ui06/component-browser.test.mjs",
         "scripts/ink-layout-browser.test.mjs"
       ],
@@ -14,8 +13,7 @@
         "Loopback fixture servers only; no real accounts or application server."
       ],
       "outputArguments": [
-        "scripts/chatgpt-account/account-ui-browser.mjs",
-        "scripts/function-models/ui-browser.mjs"
+        "scripts/chatgpt-account/account-ui-browser.mjs"
       ]
     },
     "fixture-generators": {

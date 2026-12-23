@@ -17,6 +17,9 @@ test('un dato coincidente non copre il conflitto successivo e non si usano i dat
     const transcript = 'Medico: Mi chiamo Xset Casoy.\nPaziente: Sono Xone. Mia madre si chiama Xdema Zcase. Mi chiamo Xone Zsample. Sono nata il 12 marzo 1951.';
     assert.equal(voiceIdentityConflict(transcript, { ...chart, lastName: 'ZSAMPLE' }), null);
     assert.equal(voiceIdentityConflict(transcript + '\nPaziente: Mi chiamo Qaqq Casog.', chart)?.phrase, 'Mi chiamo Qaqq Casog');
+    for (const others of ['i figli', 'i mariti', 'il genero', 'la vicina']) {
+        assert.equal(voiceIdentityConflict(`Sono presenti ${others}. Nome Xlist, cognome Casoy.`, chart), null, others);
+    }
     assert.equal(voiceIdentityConflict('Nessuna presentazione. Pressione 120 su 80.', chart), null);
 });
 

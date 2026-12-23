@@ -183,7 +183,7 @@ export function createAmbulatorioServer(home: string, value: unknown, plugin: st
         inputSchema: z.object(visit).strict(), annotations,
     }, ({ visitId }, { mcpReq }) => confirmation(visitId, { visitId }, mcpReq.signal));
     server.registerTool('mediflow_esito_conferma_visita', {
-        description: 'Legge l’esito con il riferimento restituito da MediFlow.',
+        description: 'Legge l’esito con il riferimento restituito da MediFlow. Se è da verificare, guarda prima la scheda del paziente. Deposita di nuovo solo se la visita non c’è.',
         inputSchema: z.object({ ...visit, reference: z.string().uuid() }).strict(), annotations: { ...annotations, readOnlyHint: true },
     }, ({ visitId, reference }, { mcpReq }) => confirmation(visitId, { reference }, mcpReq.signal));
     return server;

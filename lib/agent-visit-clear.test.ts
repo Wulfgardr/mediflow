@@ -197,6 +197,37 @@ for (const [name, stored, drug, expected] of [
     ['il numero nel nome non è la dose', [['Omega 3', '1 cp/die', 'active']], ['Omega 3', '2 cp/die', 'active'], { dosage: '2 cp/die' }],
     ['il rapporto della miscela non è la dose', [['Insulina 70/30', '10 UI', 'active']], ['Insulina 70/30', '12 UI', 'active'], { dosage: '12 UI' }],
     ['sospensione di una confezione diversa', [['Ramipril 5 mg', '1 cp/die', 'active']], ['Ramipril 10 mg', '', 'suspended'], 'reason'],
+    ...['1 cp/die', '1 cp al mattino', '1 compressa al dì', '1 cp alle 8 e alle 20', '1 cp ore 8-20', '5 mg 1 volta al giorno', '5 mg x 2/die', '5 mg 30 minuti prima di colazione', '5 mg il lunedì', ''].map(stored =>
+        [`posologia «${stored}» della stessa confezione`, [['Ramipril 5 mg', stored, 'active']], ['ramipril', '5 mg', 'active'], 'equivalent'] as const),
+    ...['1/2 cp', 'mezza compressa', '2 cp/die', '20 gocce', '1-0-1', 'secondo schema', '5 mg a scalare', '5 mg 1 cp e 1/2', '5 mg 1/2 cp la sera'].map(stored =>
+        [`posologia «${stored}» più ricca del solo dosaggio dettato`, [['Ramipril 5 mg', stored, 'active']], ['ramipril', '5 mg', 'active'], 'equivalent'] as const),
+    ...['10 mgx2', '5 mg/ml', '5 mg/kg', '5 mg ogni 10 kg', '5 mg per 10 ml', '10 mg al mattino e 5 mg la sera', '5 mg al mattino e 10 mg la sera'].map(stored =>
+        [`posologia «${stored}» che non equivale alla confezione`, [['Ramipril 5 mg', stored, 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }] as const),
+    ['posologia più ricca senza dose nel nome', [['Ramipril', '5 mg 1/2 cp', 'active']], ['Ramipril 5 mg', '', 'active'], 'equivalent'],
+    ...['Ramipril', 'Ramipril 5 mg'].flatMap(pack => [['5+5 mg', '5 mg'], ['10+5 mg', '5 mg'], ['2,5-5 mg', '5 mg'], ['2,5 – 5 mg', '5 mg'], ['5 mg + 5 mg', '5 mg'], ['5/10 mg', '5 mg'], ['2 x 5 mg', '5 mg'], ['5 mgx2', '5 mg'], ['5 mg × 2 cp', '5 mg'], ['5 mg (10 mg la domenica)', '5 mg']]
+        .map(([stored = '', dictated = '']) => [`«${dictated}» non è «${stored}» di ${pack}`, [[pack, stored, 'active']], ['ramipril', dictated, 'active'], { dosage: dictated }] as const)),
+    ...[['10 e 5 μg', '5 μg'], ['2,5 a 5 μg', '5 μg'], ['10 oppure 5 μg', '5 μg'], ['10 μgx2', '5 μg'], ['10 µgx2', '5 μg']].flatMap(([stored = '', dictated = '']) => ['Eutirox', 'Eutirox 5 μg'].map(pack =>
+        [`«${dictated}» non è «${stored}» di ${pack}`, [[pack, stored, 'active']], ['eutirox', dictated, 'active'], { dosage: dictated }] as const)),
+    ...['1 cp da 5 mg e 1 cp', '1 cp e 1 cp da 5 mg', '1 cp da 5 mg al mattino e 1 cp la sera', '1 cp 5 mg e una compressa'].map(stored =>
+        [`«5 mg» non è «${stored}»`, [['Ramipril', stored, 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }] as const),
+    ['due compresse senza dose nel nome', [['Ramipril', '2 cp da 5 mg', 'active']], ['ramipril', '5 mg', 'active'], { dosage: '5 mg' }],
+    ['due compresse della confezione nel nome', [['Ramipril 5 mg', '2 cp da 5 mg', 'active']], ['ramipril', '5 mg', 'active'], 'equivalent'],
+    ['il solo dosaggio non riprende una terapia di un’altra confezione', [['Ramipril 10 mg', '1/2 cp', 'active']], ['ramipril', '5 mg', 'active'], 'reason'],
+    ...[['1 cp e 1/2 cp', '1/2 cp'], ['1 cp al mattino e 2 cp la sera', '2 cp'], ['1/2 cp', '1 cp e 1/2 cp'], ['1 cp/die', '2 cp/die']].map(([stored = '', dictated = '']) =>
+        [`«${dictated}» non è «${stored}»`, [['Ramipril 5 mg', stored, 'active']], ['ramipril', dictated, 'active'], { dosage: dictated }] as const),
+    ['da verificare con la posologia completa', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '5 mg/die', 'unverified'], { dosage: '5 mg/die' }],
+    ['da verificare e poi in corso', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '5 mg', 'active'], { status: 'active' }],
+    ['da verificare e poi in corso con la posologia completa', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '5 mg/die', 'active'], { status: 'active', dosage: '5 mg/die' }],
+    ['da verificare più ricca e poi in corso', [['Ramipril 5 mg', '1/2 cp', 'unverified']], ['ramipril', '5 mg', 'active'], { status: 'active' }],
+    ['da verificare senza posologia e poi con la posologia', [['Ramipril 5 mg', '', 'unverified']], ['Ramipril 5 mg', '1 cp/die', 'unverified'], { dosage: '1 cp/die' }],
+    ['due da verificare, una sola compatibile', [['Ramipril', '5 mg', 'unverified'], ['Ramipril', '10 mg', 'unverified']], ['ramipril', '5 mg', 'active'], { status: 'active' }],
+    ['dose diversa da quella da verificare', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '10 mg', 'active'], 'new'],
+    ['microgrammi scritti in altro modo', [['Levotiroxina 75 µg', '1 cp/die', 'active']], ['levotiroxina', '75 mcg', 'active'], 'equivalent'],
+    ['associazione con la dose per intero', [['Olmesartan/amlodipina 40/5 mg', '1 cp', 'active']], ['Olmesartan/amlodipina', '40/5 mg', 'active'], 'equivalent'],
+    ['associazione con la seconda dose sola', [['Olmesartan/amlodipina 40/5 mg', '1 cp', 'active']], ['Olmesartan/amlodipina', '5 mg', 'active'], 'reason'],
+    ['stesso stato da verificare', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '5 mg', 'unverified'], 'equivalent'],
+    ['dose diversa da verificare', [['Ramipril', '5 mg', 'unverified']], ['ramipril', '10 mg', 'unverified'], 'new'],
+    ['da verificare ma già in corso', [['Ramipril', '5 mg', 'active']], ['ramipril', '5 mg', 'unverified'], 'reason'],
 ] as const) test('Terapia in scheda: ' + name, () => {
     const rows = stored.map(([drugName, dosage, status], id) => ({ id: String(id), drugName, dosage, status, version: 2 }));
     const [drugName, dosage, status] = drug;

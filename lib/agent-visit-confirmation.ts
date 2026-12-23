@@ -1,7 +1,8 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { agentConfirmationFiscalCode, agentConfirmationPatientState, agentVisitOutcome, applyConfirmedAgentVisit, recordDeniedAgentVisitConfirmation } from './agent-visit-application';
-import { readAgentCassette } from './agent-cassette-store';
+import { agentCassetteReviewStatus, readAgentCassette } from './agent-cassette-store';
+import { createAgentMandateStore } from './agent-mandate-store';
 import { openDbServer } from './db-server';
 import { agentCassetteConfirmsNatively, type AgentApplication } from './agent-visit-application-contract';
 import { launchNativeVisitConfirmation, nativeVisitConfirmationConfigured } from './agent-visit-confirmation-native';
@@ -34,7 +35,7 @@ type VisitOutcomeReceipt = VisitConfirmationReceipt & { outcome: AgentVisitOutco
 function installedClientStatus(outcome: AgentVisitOutcome): VisitConfirmationReceipt['status'] {
     if (outcome.stato === 'in_attesa') return 'waiting';
     if (outcome.stato === 'scartata') return 'not_applied';
-    return outcome.stato === 'registrata' && !outcome.corrette && !outcome.scartate ? 'applied' : 'unavailable';
+    return 'corrette' in outcome && !(outcome.corrette + outcome.scartate + outcome.restano) ? 'applied' : 'unavailable';
 }
 
 function sameAgent(first: AgentIdentity, second: AgentIdentity): boolean {
@@ -69,19 +70,27 @@ function waiting(request: Confirmation): boolean {
 }
 
 function fromCassette(request: Confirmation): boolean {
-    const row = readAgentCassette(openDbServer(), request.visitId, request.identity.actorRef);
-    return Boolean(row && sameAgent(row, request.identity) && row.revision === request.revision && agentCassetteConfirmsNatively(row)
-        && agentVisitOutcome(request.identity, request.visitId).stato === 'in_attesa');
+    const database = openDbServer(), row = readAgentCassette(database, request.visitId, request.identity.actorRef);
+    if (!row || !sameAgent(row, request.identity) || row.revision !== request.revision || !agentCassetteConfirmsNatively(row)) return false;
+    const mandate = createAgentMandateStore(database).read(row.mandateRef), { agentDisconnected, reviewBlock } = agentCassetteReviewStatus(database, row);
+    return mandate?.revokedAt === null && mandate.expiresAt > Date.now() && !agentDisconnected && !reviewBlock
+        && agentVisitOutcome(request.identity, request.visitId).stato === 'in_attesa';
 }
 
 function occupied(request: Confirmation): boolean {
-    if (waiting(request) && fromCassette(request)) return true;
-    retire(request, 'denied', 'visit_not_pending');
+    try {
+        if (waiting(request) && fromCassette(request)) return true;
+        retire(request, 'denied', 'visit_not_confirmable');
+    } catch (error) {
+        if (!/^SyntaxError|AGENT_CASSETTE_INVALID/u.test(String(error))) throw error;
+        retire(request, 'denied', 'cassette_unreadable');
+    }
     return false;
 }
 
 export function readVisitConfirmationReceipt(principal: AgentPrincipal, reference: string): VisitOutcomeReceipt {
     const outcome = agentVisitOutcome(principal, reference);
+    requests.forEach(request => occupied(request));
     return { reference, status: installedClientStatus(outcome), outcome };
 }
 
@@ -93,7 +102,7 @@ export function startVisitConfirmation(principal: AgentPrincipal, visitId: strin
 function openVisitConfirmation(principal: AgentPrincipal, visitId: string): boolean {
     const row = readAgentCassette(openDbServer(), visitId, principal.actorRef);
     if (!nativeVisitConfirmationConfigured() || !row || currentArchiveGeneration() !== principal.archiveGeneration) return false;
-    const existing = [...requests.values()].find(occupied);
+    const [existing] = requests.values();
     if (existing) return existing.visitId === visitId && sameAgent(existing.identity, principal);
     const identity = Object.freeze({ actorRef: principal.actorRef, archiveGeneration: principal.archiveGeneration,
         agentRef: principal.agentRef, mandateRef: principal.mandateRef });
@@ -112,17 +121,13 @@ function matchesSession(pending: Confirmation, session: ServerSession): boolean 
 }
 
 export function nextVisitConfirmation(session: ServerSession): VisitConfirmationTicket | null {
-    for (const pending of requests.values()) {
-        if (waiting(pending) && pending.state.kind === 'waiting' && matchesSession(pending, session) && fromCassette(pending)) {
-            return { reference: pending.reference, visitId: pending.visitId, revision: pending.revision };
-        }
-    }
-    return null;
+    const pending = [...requests.values()].find(request => occupied(request) && request.state.kind === 'waiting' && matchesSession(request, session));
+    return pending ? { reference: pending.reference, visitId: pending.visitId, revision: pending.revision } : null;
 }
 
 export async function prepareVisitConfirmation(session: ServerSession, reference: string, patientId: string, patientVersion: number, signal: AbortSignal) {
     const pending = requests.get(reference);
-    if (!pending || !waiting(pending) || pending.state.kind !== 'waiting' || !matchesSession(pending, session) || !fromCassette(pending)) throw denied();
+    if (!pending || !occupied(pending) || pending.state.kind !== 'waiting' || !matchesSession(pending, session)) throw denied();
     const patientState = agentConfirmationPatientState(patientId, patientVersion);
     const prepared = Object.freeze({ sessionId: session.id, patientId, patientVersion, patientState, fiscalCode: agentConfirmationFiscalCode(patientId) });
     const port = mintResourcePort(session);

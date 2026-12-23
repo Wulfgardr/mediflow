@@ -147,13 +147,20 @@ dalla prima chiamata, che è l'identificativo della visita. Il server generico
 e la CLI usano l'identificativo dell'agente. Gli esiti sono:
 
 - `waiting`: nessuna voce è stata decisa;
-- `applied`: tutte le voci sono state tenute senza correzioni;
-- `not_applied`: la visita è stata scartata;
-- `unavailable`: l'esito va verificato in MediFlow, per esempio perché la
-  visita è decisa in parte o ha voci corrette o scartate.
+- `applied`: tutte le voci sono state tenute senza correzioni. Una voce già
+  in scheda non viene scritta di nuovo;
+- `not_applied`: nessuna voce è stata tenuta, perché il medico ha scartato la
+  visita o tutte le sue voci;
+- `unavailable`: il riquadro non si può aprire ora, oppure l'esito va
+  verificato in MediFlow. Succede se la visita è decisa in parte, ha voci
+  corrette o scartate, è stata sostituita, non è completa, non è riconosciuta
+  o è stata registrata da una versione precedente.
 
-L'esito si può chiedere anche dopo un riavvio o un nuovo sblocco. Se il
-riquadro è indisponibile, riprendi da «Da decidere».
+L'esito si può chiedere anche dopo un riavvio o un nuovo sblocco. Contano le
+decisioni prese su quel deposito. Dopo il ripristino di una copia MediFlow può
+non riconoscere la visita e rispondere `da_verificare`: guarda prima la scheda
+del paziente e deposita di nuovo solo se la visita non c'è. Se il riquadro è
+indisponibile, riprendi da «Da decidere».
 
 CLI equivalenti:
 
