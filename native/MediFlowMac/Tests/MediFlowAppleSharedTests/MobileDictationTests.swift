@@ -1061,3 +1061,36 @@ extension MobileDictationTests {
         XCTAssertLessThanOrEqual(clock[1], continuousSeconds())
     }
 }
+
+extension MobileDictationTests {
+    func testZeroTailIsLostAudio() async throws {
+        for (voice, confirmed) in [(pcm, 32_000), (Data(), 0)] {
+            let source = TestSource()
+            let r = MobileDictationRecorder(store: store, source: source)
+            await r.start(stop: stop)
+            source.receive?(.success(voice + Data(count: 48_000)))
+            r.stop()
+            source.receive?(.success(Data(count: 3_200)))
+            XCTAssertEqual(r.state, .finishing)
+            try await Task.sleep(for: .milliseconds(680))
+            XCTAssertEqual(r.state, .interrupted(.audioLost))
+            XCTAssertEqual(r.confirmedSamples, confirmed)
+            XCTAssertFalse(source.running)
+        }
+        let kept = try store.recordings(stop: stop)
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertFalse(try store.inspect(XCTUnwrap(kept.first)).finished)
+    }
+
+    func testZerosThenVoiceAfterStopAreSaved() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm))
+        r.stop()
+        source.receive?(.success(Data(count: 3_200)))
+        source.receive?(.success(Data(count: 3_198) + Data([0, 1])))
+        XCTAssertEqual(r.state, .saved)
+        XCTAssertEqual(r.confirmedSamples, 35_200)
+    }
+}

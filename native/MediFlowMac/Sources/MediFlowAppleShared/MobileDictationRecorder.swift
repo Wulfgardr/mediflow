@@ -170,7 +170,7 @@ final class MobileDictationRecorder: ObservableObject {
                 pending.removeFirst(Store.blockSamples * 2)
                 if confirmedSamples == Store.limit { finish(.limitReached); return }
             }
-            if state == .finishing && !draining { complete(limited: false) }
+            if state == .finishing && !draining && pcm.contains(where: { $0 != 0 }) { complete(limited: false) }
         } catch { fail(error) }
     }
 
