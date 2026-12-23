@@ -11,6 +11,7 @@ struct MobilePairedStatusUITestOverride: Equatable {
 
     enum State: String, CaseIterable {
         case online
+        case outdated
         case cached
         case offline
         case sessionExpired
@@ -42,6 +43,14 @@ struct MobilePairedStatusUITestOverride: Equatable {
 
     var presentation: MobilePairedStatusPresentation {
         switch state {
+        case .outdated:
+            return .make(
+                connectionState: .pairedOnline,
+                isWorking: false,
+                errorMessage: nil,
+                reconciliationLine: "Computer disponibile.",
+                awaitsPatientData: true
+            )
         case .online:
             return .make(
                 connectionState: .pairedOnline,

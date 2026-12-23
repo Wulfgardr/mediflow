@@ -64,7 +64,8 @@ final class MobileVisitSyntheticRuntime: MobileVisitUnlocking {
                 expiresAt: date.addingTimeInterval(86400), sections: [], omissions: [])
             let note = MobileVisitNote(id: UUID(), context: context, text: "Appunto sintetico", revision: mode == "edited" ? 2 : 1,
                 updatedAt: date, patientLabel: copy.patientName, visitDate: mode == "legacy" ? nil : date)
-            let payload = HomeBaseEntryCreatePayload(id: UUID().uuidString, type: "note", date: date, content: "Sintetico")
+            guard let sealedContent = CryptoService.encryptField("Sintetico", masterKey: Self.key) else { throw MobileVisitError.storage }
+            let payload = HomeBaseEntryCreatePayload(id: UUID().uuidString, type: "note", date: date, content: sealedContent)
             let receipt = MobileVisitRegistration(entryID: payload.id, noteRevision: 1, phase: .registered,
                 payload: MobileVisitEntryPayload(payload), acknowledgedVersion: 1, confirmedAt: date)
             let previous = MobileVisitRegistration(entryID: UUID().uuidString, noteRevision: 0, phase: .registered,

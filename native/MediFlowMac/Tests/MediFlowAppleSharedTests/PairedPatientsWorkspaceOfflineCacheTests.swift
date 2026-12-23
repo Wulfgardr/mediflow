@@ -51,6 +51,18 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         XCTAssertTrue(model.entries.isEmpty && model.therapies.isEmpty && model.attachments.isEmpty)
     }
 
+    @MainActor func testConnectionLostDuringTheReadKeepsTheLocalCopy() async throws {
+        for code in [URLError.Code.networkConnectionLost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff] {
+            let (model, store, transport, context, _) = try harness()
+            await model.loadPatients()
+            transport.setMode(.lost(code))
+            await model.loadPatients()
+            XCTAssertEqual(model.connectionState, .pairedOfflineDegraded, "\(code)")
+            XCTAssertEqual(model.patients.map(\.id), ["p1"], "\(code)")
+            XCTAssertNotNil(try store.loadPatientList(context: context), "\(code)")
+        }
+    }
+
     @MainActor func testExpiryRemovesVisiblePHIButRetainsReasonAndTimestamp() async throws {
         let (model, store, transport, context, clock) = try harness()
         try seed(store, context: context)
@@ -358,7 +370,7 @@ private final class OfflineCacheClock: @unchecked Sendable {
 }
 
 private final class OfflineCacheTransport: @unchecked Sendable {
-    enum Mode { case online, unreachable, status(Int), scopeDenied(Int) }
+    enum Mode { case online, unreachable, lost(URLError.Code), status(Int), scopeDenied(Int) }
     private let lock = NSLock()
     private var mode: Mode = .online
     private var slow = false
@@ -398,6 +410,7 @@ private final class OfflineCacheTransport: @unchecked Sendable {
         let mode = lock.withLock { self.mode } // Explicit property avoids initializer shadowing.
         switch mode {
         case .unreachable: request.client?.urlProtocol(request, didFailWithError: URLError(.notConnectedToInternet))
+        case .lost(let code): request.client?.urlProtocol(request, didFailWithError: URLError(code))
         case .status(let status): request.complete(status: status, data: Data())
         case .online, .scopeDenied:
             if case .scopeDenied(let status) = mode, request.request.url?.path.hasSuffix("/ambulatories") == true {

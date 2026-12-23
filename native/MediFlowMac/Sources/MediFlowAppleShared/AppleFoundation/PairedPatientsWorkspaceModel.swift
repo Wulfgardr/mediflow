@@ -413,7 +413,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var sessionCookie: String? {
         didSet {
             guard oldValue != sessionCookie else { return }
-            if sessionCookie == nil { sessionEnded.send() }
+            if sessionCookie == nil, !authenticatesMobileVisit { sessionEnded.send() }
             diaryArchiveGeneration = nil
             invalidateMobileVisitAuthority()
             discardCachedPatientPresentation()
@@ -429,6 +429,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     var cacheIsStale: Bool { cacheMetadata?.isStale == true || cachedProfileMetadata?.isStale == true }
     private var loginGeneration: UInt = 0
     let sessionEnded = PassthroughSubject<Void, Never>()
+    private var authenticatesMobileVisit = false
     private(set) weak var openScale: ClinicalScaleDraft?
     private let clinicalSessionInvalidations = PassthroughSubject<Void, Never>()
     private var mobileVisitBackgroundObserver: AnyCancellable?
@@ -486,7 +487,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var patientDataListBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataCardBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataRevisionUnsupported: PatientDataRevisionKey?
-    private var patientDataRefreshPending = false
+    @Published private(set) var patientDataRefreshPending = false
     private var patientDataRefreshID: UUID?
     private var patientListIncludesDeleted = false
     @Published private(set) var isRefreshingPatientData = false
@@ -5528,7 +5529,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         invalidatePatientLoadContext()
         invalidateCacheAfterReadFailure(error)
         applyPatientLoadFailure(error)
-        if status == 403 {
+        if status == 401 {
+            errorMessage = nil
+        } else {
             patients = []
             clearSelectedPatientWorkspace()
         }
@@ -5537,7 +5540,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     private func checkPatientData(_ trigger: PatientDataTrigger) async -> PatientDataCheck {
         let outcome = await readPatientData(trigger == .automatic && patientDataRefreshPending ? .foreground : trigger)
-        if outcome == .unchanged || outcome == .refreshed { patientDataRefreshPending = false }
+        switch outcome {
+        case .unchanged, .refreshed: if patientDataRefreshPending { patientDataRefreshPending = false }
+        case .interrupted: patientDataRefreshPending = true
+        default: break
+        }
         return outcome
     }
 
@@ -5559,6 +5566,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let client = makeClient()
         let masterKey = self.masterKey
         var macAnswered = false
+        var cardGone = false
         let isCurrent = {
             !Task.isCancelled && self.patientDataRefreshID == requestID && self.workspaceGeneration == generation
                 && self.patientDataRevisionKey == key && !self.patientDataRefreshBlocked
@@ -5575,7 +5583,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             var cardRevision: String?
             var refreshesList = true
             if !unsupported {
-                var cardGone = false
                 var first: String?
                 do { first = try await signal(key.patientID) } catch HomeBaseClientError.httpStatus(let status, _)
                     where status == 404 && key.patientID != nil { cardGone = true }
@@ -5649,7 +5656,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                   workspaceGeneration == generation, patientDataRevisionKey == key else { return .deferred }
             if revokePatientData(after: error) { return .revoked }
             if trigger == .manual { errorMessage = error.localizedDescription }
-            return macAnswered ? .interrupted : .failed
+            return macAnswered && !cardGone ? .interrupted : .failed
         }
     }
 
@@ -6110,7 +6117,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         try requireMobileVisitReviewAvailability()
         let target = [serverURL, tlsPin, pairedClientId, pairedClientToken, ambulatoryId]
         let generation = loginGeneration &+ 1
+        authenticatesMobileVisit = true
         let authenticated = await login(protectingMobileVisitComposer: true)
+        authenticatesMobileVisit = false
         try requireMobileVisitReviewAvailability()
         guard authenticated, loginGeneration == generation, target == [serverURL, tlsPin, pairedClientId, pairedClientToken, ambulatoryId],
               sessionCookie != nil, masterKey != nil, connectionState == .pairedOnline else { throw MobileVisitError.denied }

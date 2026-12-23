@@ -542,6 +542,12 @@ struct PairedPatientsWorkspaceView: View {
     private func patientAllergyStatus(_ detail: HomeBasePatientDetail, horizontal: Bool = false) -> some View {
         let result = PatientAllergiesCodec.decodeResult(detail.allergies)
         #if os(iOS)
+        if awaitsPatientData {
+            Label("Dati non ancora aggiornati", systemImage: "clock.badge.exclamationmark")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LumePalette.warning)
+                .accessibilityIdentifier("patient-data-pending")
+        }
         MobileChartV2PatientFlags(allergies: result.values?.map(\.displayText) ?? [],
             allergiesUnavailable: model.isPatientFieldLocked(.allergies) || result.isUnreadable,
             isADI: detail.isAdi == true, horizontal: horizontal)
@@ -1227,8 +1233,16 @@ struct PairedPatientsWorkspaceView: View {
     }
 
     private var showsWorklistFeedback: Bool {
-        if model.errorMessage != nil { return ![.error, .sessionExpired].contains(mobilePairedStatusPresentation.phase) }
-        return model.statusMessage.map { isVisibleWorkspaceStatus($0, hidesDemo: true) } ?? false
+        let phase = mobilePairedStatusPresentation.phase
+        if model.errorMessage != nil { return phase != .error }
+        return phase != .sessionExpired && model.statusMessage.map { isVisibleWorkspaceStatus($0, hidesDemo: true) } ?? false
+    }
+
+    private var awaitsPatientData: Bool {
+        #if DEBUG
+        if MobilePairedStatusUITestOverride.load()?.state == .outdated { return true }
+        #endif
+        return model.patientDataRefreshPending
     }
 
     private var mobilePairedStatusPresentation: MobilePairedStatusPresentation {
@@ -1243,7 +1257,8 @@ struct PairedPatientsWorkspaceView: View {
             errorMessage: model.errorMessage,
             reconciliationLine: model.reconciliationLine,
             cacheIsStale: model.cacheIsStale,
-            hasPairing: model.hasPairing
+            hasPairing: model.hasPairing,
+            awaitsPatientData: awaitsPatientData
         )
     }
 
@@ -1259,6 +1274,8 @@ struct PairedPatientsWorkspaceView: View {
             switch model.connectionState {
             case .notLoaded, .sessionExpired:
                 showsConnectionSetup = true
+            case .pairedOnline where model.patientDataRefreshPending:
+                Task { await model.refreshPatientData() }
             case .cached, .pairedOnline, .pairedOfflineDegraded:
                 Task { await model.loadPatients() }
             }
