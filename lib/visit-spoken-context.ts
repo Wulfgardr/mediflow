@@ -7,7 +7,7 @@ import { comparable, literalQuote, normalized, reviewAgentFact } from './agent-v
 
 const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.', UNHEARD = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
 const following = (source: string, end: number) => source.slice(end, end + 160).match(/^\s*[^.!?\n]*[.!?]?/u)![0];
-const shortened = '(?:cardio|neuro|pneumo|gastro|fisio|endo|orto|onco|derma|gineco|uro|nefro|reuma|allergo|diabeto|ago|giu)';
+const shortened = '(?:cardio|neuro|pneumo|gastro|fisio|endo|orto|onco|derma|gineco|uro|nefro|reuma|allergo|diabeto|ago|giu)'.replace(/(?<=[:|])\p{L}/gu, letter => `[${letter}${letter.toUpperCase()}]`);
 const sentenceEnd = new RegExp(String.raw`(?:[!?]|(?<=\p{L}{2}[aeiouàèéìòùAEIOU])(?<!(?<!\p{L})${shortened})\.)(?=\s+["'(]?\p{Lu}|\n+(?:[-•*]|\d+[.)] |\p{L}[\p{L}\p{M} '()/-]*:))|$`, 'gu');
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
