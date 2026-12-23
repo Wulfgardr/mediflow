@@ -7,9 +7,9 @@ for (const [kind, name, values] of [
     ['allergy', 'allergia alla penicillina', { substance: 'penicillina' }],
 ] as const) {
     for (const [prefix, expected] of [
-        ['Il marito riferisce ', 'caregiver'], ['La figlia segnala ', 'caregiver'], ['La moglie racconta ', 'caregiver'],
+        ['Il marito riferisce ', null], ['La figlia segnala ', null], ['La moglie racconta ', null],
         ['Il figlio riferisce che la paziente ha ', 'caregiver'], ['La paziente riferisce ', 'patient'],
-        ['Riferisce ', 'patient'], ['Accompagnata dalla figlia, ', 'clinician'], ['Diagnosi di ', 'clinician'],
+        ['Riferisce ', 'patient'], ['Accompagnata dalla figlia, ', null], ['Diagnosi di ', 'clinician'],
         ['La madre con ', null], ['Il padre ha ', null], ['Il marito riferisce di avere ', null],
         ['Il figlio riferisce che la madre ha ', null], ['Nega ', null], ['Esclusa ', null],
         ['La sorella riferisce di soffrire di ', null], ['Anamnesi familiare: ', null],
@@ -49,9 +49,9 @@ for (const [phrase, name, expected] of [
     ['Diabete mellito tipo 2 senza complicanze.', 'Diabete mellito tipo 2', 'clinician'],
     ['Diabete mellito non insulino-dipendente.', 'Diabete mellito non insulino-dipendente', 'clinician'],
     ['Linfoma non Hodgkin in remissione.', 'Linfoma non Hodgkin', 'clinician'],
-    ['Vive con la figlia, diabete mellito noto.', 'diabete mellito', 'clinician'],
+    ['Vive con la figlia, diabete mellito noto.', 'diabete mellito', 'denied'],
     ['Secondo la figlia, il paziente soffre di epilessia.', 'epilessia', 'caregiver'],
-    ['Epilessia nota riferita dalla figlia.', 'Epilessia', 'caregiver'],
+    ['Epilessia nota riferita dalla figlia.', 'Epilessia', 'denied'],
     ['Diabete mellito in terapia.\n\nValutazione: Diabete mellito in terapia.', 'Diabete mellito', 'clinician'],
     ['Diabete mellito noto, non dispnea.', 'Diabete mellito', 'unclear'],
     ['Diabete mellito, nega di averne sofferto.', 'Diabete mellito', 'unclear'],

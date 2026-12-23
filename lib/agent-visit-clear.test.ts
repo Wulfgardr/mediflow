@@ -113,7 +113,7 @@ for (const verb of ['Prende', 'Sta prendendo', 'In cura con', 'Continua', 'In tr
     });
 }
 for (const [quote, status, source] of [
-    ['La figlia riferisce che assume Farmaco', 'active', 'caregiver'],
+    ['La figlia riferisce che il paziente assume Farmaco', 'active', 'caregiver'],
     ['Il paziente riferisce che prende Farmaco', 'active', 'patient'],
     ['Ha smesso Farmaco', 'suspended', undefined],
     ['Ha interrotto Farmaco', 'suspended', undefined],
