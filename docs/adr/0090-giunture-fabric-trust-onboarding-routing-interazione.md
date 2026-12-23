@@ -73,6 +73,7 @@ le rotte sotto `/api/v1/network`).
 - Matrice degli effetti di revoca come dato congelato: logout, cambio PIN,
   disattivazione modalita, dissociazione client, reset admin, revoca host.
   La matrice registra anche cio che ogni evento NON invalida.
+  La matrice è stata tolta il 23/12/2026: nessun codice la leggeva.
 - Revoca host-side minima: rimozione del client dallo stato pairing
   (`removePairedClient`) e route dedicata sotto `/api/v1/network`, protetta
   dal local API token come la conferma. Dopo la revoca il token del client
