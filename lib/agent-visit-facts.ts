@@ -12,7 +12,7 @@ import { agentReviewFieldLabels } from './agent-visit-review-labels';
 type Kind = 'allergy' | 'therapy' | 'diagnosis' | 'observation' | 'exemption' | 'service_prescription';
 const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.', UNHEARD = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
 const changesTherapy = /\b(?:sostituisc\w*|sostituit\w*|tolt[oa]|tolgo|al posto di|non (?:lo |la )?(?:prende|assume) più|sospes[oa]|interrott[oa]|smess[oa])(?!\p{L})/iu;
-const following = (source: string, end: number) => source.slice(end, end + 160).trimStart().match(/^[^.!?\n]*[.!?]?/u)![0];
+const following = (source: string, end: number) => source.slice(end, end + 160).match(/^\s*[^.!?\n]*[.!?]?/u)![0];
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const factDateFields = { service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
 
@@ -53,7 +53,7 @@ export function prepareTranscript(transcripts: string[]) {
                 }
                 const after = following(said, reach);
                 const phrase = said.slice(sentence.start, end) + said.slice(end, reach).replaceAll(hit, ' ');
-                passages.add(title + ':\n' + (phrase.length > 2000 ? remove(phrase) : phrase) + '\n' + after.replaceAll(hit, ' '));
+                passages.add(title + ':\n' + (phrase.length > 2000 ? remove(phrase) : phrase) + after.replaceAll(hit, ' '));
             }
             cache.set(key, [...passages]);
         }
@@ -119,17 +119,17 @@ function readAgentFact(kind: Kind, input: Record<string, string>, source: string
         const end = start + hit.length, span = sentencesAround(source, start, end);
         const sentence = source.slice(span.start, span.end).trim(), title = contextHeading(source, span.start, kind === 'exemption');
         const prefix = !sentence.startsWith(title) && (anyPerson.test(title) || hasNegation(title)) ? title + ': ' : '';
-        const after = following(source, span.end);
+        const next = following(source, span.end), after = next.trimStart();
         const context = clinicalFactContext(kind, values, source, start, end);
         const { by: speaker, passage, excluded } = visitSubject(source, start, end);
         const name = [values.description, values.substance, values.drugName, values.code].find(Boolean) ?? '';
         const { family, negation, doubt, withdrawn } = note
             ? spokenContext(prefix + source.slice(span.start, start).replaceAll('\t', ' '), hit.replaceAll('\t', ' '), source.slice(end, span.end).replaceAll('\t', ' '), after, voice, name)
             : { family: excluded, negation: visitNegation(source, start, end, name), doubt: undefined, withdrawn: false };
-        const phrase = sentence.replace(/[\t\n]+/gu, ' / ');
+        const phrase = (source.slice(span.start, span.end) + (withdrawn ? next : '')).trim().replace(/[\t\n]+/gu, ' / ');
         const changed = note && kind === 'therapy' && (changesTherapy.test(source.slice(start + Math.max(0, hit.toLowerCase().indexOf(name.toLowerCase())), span.end) + (withdrawn ? ' ' + after : ''))
-            || context.suspended && therapyEvidence(sentence, false).status === 'active');
-        shown = excerpt([prefix.trim(), phrase].filter(Boolean).join(' / ') + (withdrawn ? ' ' + after : ''), hit, family);
+            || context.suspended && [hit, sentence].some(part => therapyEvidence(part, false).status === 'active'));
+        shown = excerpt([prefix.trim(), phrase].filter(Boolean).join(' / '), hit, family);
         if (kind === 'exemption' && /\bscadut[oaie]\b/iu.test(sentence)) blockers.push(`Verifica la scadenza. «${shown}»`);
         if (changed) { statusMessage = `Nel dettato: «${shown}» ${STATUS_UNCLEAR}`; context.suspended = false; }
         const check = doubt ?? (withdrawn && !changed ? 'negation' : undefined);
