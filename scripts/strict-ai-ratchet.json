@@ -553,8 +553,7 @@
     "type-assertion": 1
   },
   "components/kree8/areas/diario-area.tsx": {
-    "exact-optional-property-types": 4,
-    "no-unchecked-indexed-access": 6
+    "exact-optional-property-types": 4
   },
   "components/kree8/areas/incarico-area.tsx": {
     "no-unchecked-indexed-access": 6,
