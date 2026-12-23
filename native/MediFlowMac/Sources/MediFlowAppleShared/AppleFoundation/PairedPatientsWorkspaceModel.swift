@@ -1142,8 +1142,12 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         return FileManager.default.fileExists(atPath: file.path)
     }
 
-    func prepareOfflineExit(confirmedProfile: Bool = false) async -> OfflineExit {
-        if !confirmedProfile && (isCreatingPatient || isEditingPatient || isEditingPatientArchive || isEditingEntry) {
+    var hasOpenProfile: Bool {
+        isCreatingPatient || isEditingPatient || isEditingPatientArchive || isEditingEntry
+    }
+
+    func prepareOfflineExit(confirmedProfile: Bool = false, profileWasOpen: Bool = false) async -> OfflineExit {
+        if !confirmedProfile && (hasOpenProfile || profileWasOpen) {
             return .confirmProfile
         }
         guard hasNewEntryDraft else { return .ready }

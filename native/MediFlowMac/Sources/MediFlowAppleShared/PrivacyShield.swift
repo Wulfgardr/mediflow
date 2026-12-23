@@ -246,7 +246,16 @@ private final class PrivacyCoverHostView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: UIScene.didEnterBackgroundNotification, object: nil)
+        if let scene = window?.windowScene {
+            NotificationCenter.default.addObserver(self, selector: #selector(leaveKeyboard),
+                name: UIScene.didEnterBackgroundNotification, object: scene)
+        }
         synchronizeCover()
+    }
+
+    @objc private func leaveKeyboard() {
+        UIView.performWithoutAnimation { window?.endEditing(true) }
     }
 
     private func synchronizeCover() {
@@ -275,7 +284,7 @@ private final class PrivacyCoverHostView: UIView {
 
     private func showControls(in window: UIWindow) {
         previousKeyWindow = window.windowScene?.keyWindow
-        window.makeKey()
+        UIView.performWithoutAnimation { window.makeKey() }
         UIAccessibility.post(notification: .screenChanged, argument: window.rootViewController?.view)
     }
 
