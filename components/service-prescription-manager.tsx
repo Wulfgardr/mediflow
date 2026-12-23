@@ -368,7 +368,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
         setError(null);
         try {
             await db.servicePrescriptions.update(item.id, changes, { suppressNotify: true });
-            if (update.status === 'cancelled' && children.some(row => row.status === 'performed' || row.status === 'report_received')) {
+            if (update.status === 'cancelled' && children.some(row => ['performed', 'report_received'].includes(row.status))) {
                 setError('Le voci già eseguite o con referto restano sulla ricetta e ne determinano lo stato.');
             }
         } catch (reason) {

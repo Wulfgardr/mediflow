@@ -454,27 +454,26 @@ function receiptFlags(previous: string, next: string | undefined) {
     return next === 'report_received' && waitingStates.some(state => state === previous) ? [`report-from:${previous}`] : [];
 }
 
-function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, current: string, fallback: Date | null) {
+function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, fallback: Date | null, current?: string) {
     const i = servicePrescriptionItems;
     const rows = tx.select({ status: i.status, date: i.reportReceivedAt, linked: observations.id })
         .from(i).leftJoin(observations, and(eq(observations.servicePrescriptionItemId, i.id),
             eq(observations.patientId, i.patientId), isNull(observations.deletedAt)))
-        .where(eq(i.prescriptionId, id)).all();
+        .where(eq(i.prescriptionId, id)).orderBy(desc(i.reportReceivedAt)).all();
     if (!rows.length) return;
     const active = rows.filter(row => row.status !== 'cancelled');
     if (!active.length) return { status: 'cancelled', reportReceivedAt: null };
     const pending = active.filter(row => row.status !== 'report_received' && !row.linked);
     if (pending.length) {
         const earliest = waitingStates.find(state => pending.some(row => row.status === state));
-        return { status: waitingStates.some(state => state === current) ? current : earliest ?? 'prescribed', reportReceivedAt: null };
+        return { status: waitingStates.find(state => state === current) ?? earliest ?? 'prescribed', reportReceivedAt: null };
     }
-    const latest = active.reduce<Date | null>((date, row) => row.date && (!date || row.date > date) ? row.date : date, null);
-    return { status: 'report_received', reportReceivedAt: latest ?? fallback };
+    return { status: 'report_received', reportReceivedAt: active[0]?.date ?? fallback };
 }
 
 function reconcilePrescription(tx: ServicePrescriptionWriteTx, context: HostContext | NetworkWriteContext, surface: 'host' | 'network',
     parent: typeof servicePrescriptions.$inferSelect, reopening: boolean) {
-    const result = prescriptionResult(tx, parent.id, reopening ? '' : parent.status, parent.reportReceivedAt);
+    const result = prescriptionResult(tx, parent.id, parent.reportReceivedAt, reopening ? undefined : parent.status);
     if (!result || (parent.status === result.status && parent.reportReceivedAt?.getTime() === result.reportReceivedAt?.getTime())) return;
     const version = parent.version + 1;
     const updated = tx.update(servicePrescriptions).set({ ...result, updatedAt: new Date(), version })
@@ -508,14 +507,6 @@ function matchPrescriptionItems(
 
 const IMPLICIT_CASCADE_REASON = 'status_cascade_without_items';
 
-function planServicePrescriptionItemCascade(tx: ServicePrescriptionWriteTx, parent: { id: string; status: string },
-    next: string, reviewed?: ServicePrescriptionItemRow[]) {
-    const children = reviewed ?? tx.select().from(servicePrescriptionItems).where(eq(servicePrescriptionItems.prescriptionId, parent.id)).all();
-    return children.filter(child => next === 'report_received' || next === 'cancelled'
-        ? child.status !== 'cancelled' && child.status !== next && isServicePrescriptionTransitionAllowed(child.status, next)
-        : child.status === parent.status);
-}
-
 /* Scrive le voci pianificate, ciascuna con il suo audit, nella transazione della prescrizione. */
 function applyServicePrescriptionItemCascade(
     tx: ServicePrescriptionWriteTx,
@@ -530,7 +521,8 @@ function applyServicePrescriptionItemCascade(
         const changedFields = ['status'];
         for (const field of CASCADE_DATE_FIELDS) {
             const parentValue = parentValues[field];
-            if (parentValue === undefined || (child[field] && !(field === 'reportReceivedAt' && parentValue === null && child.status === 'report_received'))) continue;
+            const clearReceipt = field === 'reportReceivedAt' && parentValue === null && child.status === 'report_received';
+            if (parentValue === undefined || (child[field] && !clearReceipt)) continue;
             values[field] = parentValue;
             changedFields.push(field);
         }
@@ -572,11 +564,15 @@ async function updateServicePrescription(
         if (cascade && !cascade.ok) return cascade.response;
         const closing = nextStatus === 'report_received' || nextStatus === 'cancelled';
         if (nextStatus !== undefined && (closing || nextStatus !== existing.status)) {
-            const moves = planServicePrescriptionItemCascade(tx, existing, nextStatus, cascade?.children);
+            const children = cascade?.children ?? tx.select().from(servicePrescriptionItems)
+                .where(eq(servicePrescriptionItems.prescriptionId, existing.id)).all();
+            const moves = children.filter(child => closing
+                ? child.status !== nextStatus && isServicePrescriptionTransitionAllowed(child.status, nextStatus)
+                : child.status === existing.status);
             applyServicePrescriptionItemCascade(tx, context, surface, moves, normalized.values, cascade ? undefined : IMPLICIT_CASCADE_REASON);
         }
         if (closing) {
-            const result = prescriptionResult(tx, existing.id, nextStatus, normalized.values.reportReceivedAt ?? existing.reportReceivedAt);
+            const result = prescriptionResult(tx, existing.id, normalized.values.reportReceivedAt ?? existing.reportReceivedAt);
             if (nextStatus === 'report_received' && result?.status === 'cancelled') {
                 return { status: 409, value: { error: 'Tutte le voci della ricetta sono annullate.', code: 'all_items_cancelled' } };
             }
