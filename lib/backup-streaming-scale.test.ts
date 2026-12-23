@@ -88,7 +88,7 @@ async function fixture(root: string) {
         db.prepare("INSERT INTO settings VALUES ('backupScheduler', ?)").run(JSON.stringify({ config: { enabled: true } }));
         db.pragma('wal_checkpoint(TRUNCATE)');
         const audit = readAudit(db);
-        assert.equal(audit.filter(row => row.proposer_ref !== null).length, 3);
+        assert.equal(audit.filter(row => row.proposer_ref !== null).length, 4);
         return { dataDir, expected: attachmentDigests(db), kit, audit, recoveryKey: recovery.recoveryKey };
     } finally { rawKey.fill(0); db.close(); }
 }

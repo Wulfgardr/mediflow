@@ -68,7 +68,9 @@ che il medico compie gia dentro MediFlow sbloccato.
    I token `mfa_...` e `mfr_...` non compaiono mai nelle risposte HTTP, nei log
    o nell'audit. Se la scrittura dei file nella cartella del kit fallisce, il
    mandato e la registrazione appena creati vengono revocati prima di rispondere.
-   Ad ogni sblocco successivo il rinnovo segue le stesse regole dell'ADR 0190.
+   Ad ogni sblocco successivo il rinnovo segue le stesse regole dell'ADR 0190,
+   comprese quelle sui [permessi aggiunti dopo il collegamento](0190-mandato-agenti-e-cassetta-della-visita.md#permessi-aggiunti-dopo-il-collegamento):
+   il kit resta collegato e i suoi file non cambiano.
    L'ingresso dei contenuti clinici resta vincolato al gesto del medico secondo
    l'[ADR 0195](0195-materiale-dell-agente-dopo-il-gesto-del-medico.md).
 5. **Audit.** La creazione registra `agent.mandate.created` e
