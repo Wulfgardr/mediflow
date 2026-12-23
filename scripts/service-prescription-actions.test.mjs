@@ -53,7 +53,7 @@ function fixture({ ok = true, items = [item] } = {}) {
         });
         return exports;
     }
-    const manager = load('./service-prescription-manager.tsx');
+    const manager = load('../components/service-prescription-manager.tsx');
     return {
         calls, changes,
         action(row) { cursor = 0; return manager.ReportAction({ item: row }); },
@@ -64,7 +64,7 @@ function fixture({ ok = true, items = [item] } = {}) {
         group() {
             const rows = [item, { ...item, id: 'second', ordinal: 2 }];
             const loops = rows.map(row => ({ sourceRef: { id: row.id }, status: { elapsedDays: 20 }, label: row.serviceName }));
-            return load('./attention-group.tsx').AttentionGroup({
+            return load('../components/attention-group.tsx').AttentionGroup({
                 group: { prescribedAt: new Date(), loops }, items: new Map(rows.map(row => [row.id, row])),
             });
         },
