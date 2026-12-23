@@ -264,7 +264,7 @@ const repeated: Proposal = { ...allergy, quote: 'allergia alla penicillina' };
 const own = 'La paziente riferisce allergia alla penicillina.', wife = 'La moglie ha allergia alla penicillina.';
 for (const transcripts of [[own + '\n' + wife], [own, wife], [wife, own]]) test('citazione ripetuta in ' + transcripts.length + ' trascrizioni: ' + transcripts[0], async () => {
     const { review, itemId, messages } = await inspect(repeated, transcripts);
-    assert.deepEqual(messages, transcripts[0] === wife ? [subject(wife + ' ' + own)] : [subject(wife), `Nel dettato: «${own} ${wife}»`]);
+    assert.deepEqual(messages, [subject(transcripts.join(' ').replace('\n', ' '))]);
     assert.equal(review.excluded?.has(itemId), false);
 });
 
@@ -406,9 +406,9 @@ for (const [proposal, speech] of [
     assert.equal(deferred, false);
 });
 
-test('le righe del dettato restano distinte e il titolo della frase prima non si mostra', async () => {
+test('le righe del dettato restano distinte e la frase prima si legge', async () => {
     const { messages } = await inspect(allergy, ['Torace: libero. La madre\nAllergica alla penicillina.']);
-    assert.deepEqual(messages, [subject('La madre / Allergica alla penicillina.')]);
+    assert.deepEqual(messages, [subject('Torace: libero. La madre / Allergica alla penicillina.')]);
     const withdrawn = await inspect(allergyNoun, ['Allergia alla penicillina\nNo']);
     assert.deepEqual(withdrawn.messages, [denied('Allergia alla penicillina / No')]);
 });
@@ -871,6 +871,19 @@ test('un titolo a capo dopo la voce si legge come frase successiva', async () =>
     const line = 'La figlia parla di allergia alla penicillina.', reply = 'Visita allergologica: allergia esclusa.';
     const { review, itemId, messages } = await inspect(allergyNoun, [line + '\n' + reply], { pdf: notePdf(line) });
     assert.ok(messages.some(message => message.includes(line + ' ' + reply)), JSON.stringify(messages));
+    assert.ok(review.attributable?.has(itemId));
+});
+
+const reported = 'La figlia parla di allergia alla penicillina.';
+for (const dictation of [
+    ...['Il referto riporta:\nEsito: allergia esclusa.', 'Il referto dice:\n- allergia esclusa.', 'Il referto riporta:\n1. Allergia esclusa.', 'Sul referto leggo\nConclusioni: allergia esclusa.',
+        'Il referto indica\n- allergia esclusa.', 'La paziente precisa che\n- non ha mai avuto reazioni alla penicillina.', 'Il referto riporta test negativi per:\n- penicillina.',
+        'La paziente mostra il referto:\n\nEsito: allergia esclusa.', 'Ho qui il referto. La esclude.', 'Le chiedo: allergia confermata? Mi risponde di no.'].map(reply => reported + ' ' + reply),
+    'Il referto esclude tutto. ' + reported, 'La paziente smentisce.\n' + reported,
+]) test('frase prima e due frasi dopo si leggono intere: ' + dictation.replaceAll('\n', ' / '), async () => {
+    const { review, itemId, messages } = await inspect(allergyNoun, [dictation], { pdf: notePdf(reported) });
+    const letters = (text: string) => text.replace(/\P{L}+/gu, ' ').trim();
+    assert.ok(messages.some(message => letters(message).includes(letters(dictation))), JSON.stringify(messages));
     assert.ok(review.attributable?.has(itemId));
 });
 
