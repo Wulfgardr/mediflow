@@ -258,7 +258,7 @@ public actor HomeBasePatientsClient {
             displayName: payload.displayName,
             ambulatoryName: payload.ambulatoryName,
             role: payload.role,
-            masterKey: unlockedMasterKey
+            masterKey: unlockedMasterKey, archiveGeneration: payload.archiveGeneration
         )
     }
 
@@ -1903,6 +1903,7 @@ private struct AuthLoginResponse: Decodable {
 }
 
 public struct HomeBaseLoginResult: Sendable {
+    public let archiveGeneration: String?
     public let masterKey: SymmetricKey?
     public let sessionCookie: String
     public let encryptedMasterKey: String?
@@ -1922,8 +1923,9 @@ public struct HomeBaseLoginResult: Sendable {
         displayName: String? = nil,
         ambulatoryName: String? = nil,
         role: String? = nil,
-        masterKey: SymmetricKey? = nil
+        masterKey: SymmetricKey? = nil, archiveGeneration: String? = nil
     ) {
+        self.archiveGeneration = archiveGeneration
         self.sessionCookie = sessionCookie
         self.encryptedMasterKey = encryptedMasterKey
         self.salt = salt
