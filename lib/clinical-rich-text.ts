@@ -72,7 +72,7 @@ export function sanitizeClinicalRichTextHtml(value: string | null | undefined): 
     // attributes, so `<img/src=x onerror=...>` must be matched here too; otherwise it
     // slips past the allowlist untouched. See RESIDUAL_RICH_TEXT_LT_PATTERN for the
     // unterminated-tag backstop.
-    normalized = normalized.replace(/<(\/?)([a-z0-9]+)(?:[\s/][^>]*)?>/gi, (_match, slash: string, rawTag: string) => {
+    normalized = normalized.replace(/<(\/?)([a-z][a-z0-9]*)(?:[\s/][^>]*)?>/gi, (_match, slash: string, rawTag: string) => {
         const tag = rawTag.toLowerCase();
         if (!ALLOWED_RICH_TEXT_TAGS.has(tag)) return '';
         if (tag === 'br') return '<br>';

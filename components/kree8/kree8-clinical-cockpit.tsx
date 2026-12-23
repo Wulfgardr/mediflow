@@ -30,8 +30,6 @@ import {
 } from './cockpit-shared';
 import type {
   AreaId,
-  ClinicalAgendaBridgeClientState,
-  ClinicalAgendaBridgePreview,
   Kree8AgendaClientState,
   Kree8DiaryClientState,
   Kree8PatientClientState,
@@ -62,7 +60,6 @@ export type { AreaId };
 
 function AreaContent({
   area,
-  agendaBridge,
   patientState,
   agendaState,
   diaryState,
@@ -81,7 +78,6 @@ function AreaContent({
   commandTrigger,
 }: {
   area: AreaId;
-  agendaBridge: ClinicalAgendaBridgeClientState;
   patientState: Kree8PatientClientState;
   agendaState: Kree8AgendaClientState;
   diaryState: Kree8DiaryClientState;
@@ -103,7 +99,6 @@ function AreaContent({
     case 'turno':
       return (
         <TurnoArea
-          agendaBridge={agendaBridge}
           patientState={patientState}
           agendaState={agendaState}
           diaryState={diaryState}
@@ -190,9 +185,6 @@ export function Kree8ClinicalCockpit({
   const [commandCenterMode, setCommandCenterMode] = useState<CommandCenterMode>(null);
   const openCommandCenter = useCallback(() => setCommandCenterMode('commands'), []);
   const commandsInWorkspace = useRuntimeWorkspaceCommand(openCommandCenter);
-  const [agendaBridge, setAgendaBridge] = useState<ClinicalAgendaBridgeClientState>({
-    status: 'idle',
-  });
   const snapshotVisibility = useRef({ valid: true });
   const [, invalidateVisibleSnapshots] = useState(0);
   useEffect(() => {
@@ -406,31 +398,6 @@ export function Kree8ClinicalCockpit({
     ...diaryRead,
   };
 
-  useEffect(() => {
-    if (area !== 'turno') return;
-
-    const controller = new AbortController();
-    setAgendaBridge({ status: 'loading' });
-
-    fetch('/api/clinical-agenda/candidates?days=45&pastDays=1&limit=6', {
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error('clinical agenda bridge unavailable');
-        return response.json() as Promise<ClinicalAgendaBridgePreview>;
-      })
-      .then((data) => {
-        setAgendaBridge({ status: 'ready', data });
-      })
-      .catch((error: Error) => {
-        if (error.name === 'AbortError') return;
-        setAgendaBridge({ status: 'error' });
-      });
-
-    return () => controller.abort();
-  }, [area]);
-
   const commandTrigger = (
     <button
       type="button"
@@ -495,7 +462,6 @@ export function Kree8ClinicalCockpit({
               <div ref={focusAreaContent} className={styles.focusContent}>
                 <AreaContent
                   area={area}
-                  agendaBridge={agendaBridge}
                   patientState={patientState}
                   agendaState={agendaState}
                   diaryState={diaryState}
