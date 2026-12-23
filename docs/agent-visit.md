@@ -149,11 +149,14 @@ e la CLI usano l'identificativo dell'agente. Gli esiti sono:
   visita o tutte le sue voci;
 - `unavailable`: il riquadro non si può aprire ora, oppure l'esito va
   verificato in MediFlow. Succede se la visita è decisa in parte, ha voci
-  corrette o scartate, è stata sostituita, non è completa o non è riconosciuta.
+  corrette o scartate, è stata sostituita, non è completa, non è riconosciuta
+  o è stata registrata da una versione precedente.
 
 L'esito si può chiedere anche dopo un riavvio o un nuovo sblocco. Contano le
-decisioni prese su quel deposito: dopo il ripristino di una copia la visita va
-depositata di nuovo. Se il riquadro è indisponibile, riprendi da «Da decidere».
+decisioni prese su quel deposito. Dopo il ripristino di una copia MediFlow può
+non riconoscere la visita e rispondere `da_verificare`: guarda prima la scheda
+del paziente e deposita di nuovo solo se la visita non c'è. Se il riquadro è
+indisponibile, riprendi da «Da decidere».
 
 CLI equivalenti:
 
