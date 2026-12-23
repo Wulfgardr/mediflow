@@ -6156,7 +6156,7 @@
     "catch-discards-error": 4
   },
   "scripts/check-fabric-generative-runtime-crosswalk.mjs": {
-    "catch-discards-error": 6
+    "catch-discards-error": 5
   },
   "scripts/check-fabric-headless-plane-inventories.mjs": {
     "catch-discards-error": 1
