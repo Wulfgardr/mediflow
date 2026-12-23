@@ -228,32 +228,33 @@ function buildServicePrescriptionDraft(patientId: string, form: FormState): Serv
     };
 }
 
-export function ReportAction({ item, onReceived }: { item: ServicePrescriptionItem; onReceived?: (id: string) => void }) {
-    const [saving, setSaving] = useState(false);
-    const [error, setError] = useState('');
+export function ReportAction({ item, onReceived, position }: { item: ServicePrescriptionItem; position: number; onReceived?: (id: string) => void }) {
+    const [attempt, setAttempt] = useState<{ key: string; error: string }>();
+    const key = `${item.id}/${item.version}`;
+    const error = attempt?.key === key ? attempt.error : undefined;
+    const saving = error === '';
     const reopen = item.status === 'report_received';
-    if (item.status === 'cancelled' || (!reopen && item.reportReceivedAt)) return null;
+    if (item.status === 'cancelled') return null;
     async function submit() {
-        setSaving(true);
-        setError('');
+        setAttempt({ key, error: '' });
         try {
             const response = await fetch(`/api/service-prescription-items/${encodeURIComponent(item.id)}`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ version: item.version, patientId: item.patientId, reportAction: reopen ? 'reopen' : 'receive' }),
             });
-            if (response.status === 409) return setError('Questa attesa è cambiata. Rileggi la prescrizione.');
+            if (response.status === 409) return setAttempt({ key, error: 'Questa attesa è cambiata. Rileggi la prescrizione.' });
             if (!response.ok || (await response.json()).success !== true) throw new Error('report_unconfirmed');
             if (!reopen) onReceived?.(item.id);
         } catch (reason) {
-            setError(writeFailureMessage(reason, 'Modifica non confermata. Rileggi la prescrizione prima di riprovare.'));
+            setAttempt({ key, error: writeFailureMessage(reason, 'Modifica non confermata. Rileggi la prescrizione prima di riprovare.') });
         } finally {
             notifyDbChange('service_prescriptions');
             notifyDbChange('service_prescription_items');
-            setSaving(false);
         }
     }
     return <span>
-        <Button variant="text" disabled={saving} onClick={() => void submit()} aria-label={`${reopen ? 'Riapri' : 'Referto ricevuto per'} ${item.serviceName}`}>
+        <Button variant="text" disabled={saving} onClick={event => { if (event.detail < 2) void submit(); }}
+            aria-label={`${reopen ? 'Riapri' : 'Referto ricevuto per'} ${item.serviceName}, voce ${position}`}>
             {saving ? 'Salvataggio…' : reopen ? 'Riapri' : 'Referto ricevuto'}
         </Button>
         {error && <span role="alert">{error}</span>}
@@ -364,9 +365,17 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
             updatedAt: new Date(),
             items: children.map((child) => ({ id: child.id, version: child.version })),
         };
+        setError(null);
         try {
-            await db.servicePrescriptions.update(item.id, changes);
+            await db.servicePrescriptions.update(item.id, changes, { suppressNotify: true });
+            if (update.status === 'cancelled' && children.some(row => row.status === 'performed' || row.status === 'report_received')) {
+                setError('Le voci già eseguite o con referto restano sulla ricetta e ne determinano lo stato.');
+            }
+        } catch (reason) {
+            setError(writeFailureMessage(reason, update.status === 'report_received' && children.length && children.every(row => row.status === 'cancelled')
+                ? 'Tutte le voci della ricetta sono annullate.' : 'Modifica non confermata. Rileggi la ricetta e le sue voci.'));
         } finally {
+            notifyDbChange('service_prescriptions');
             notifyDbChange('service_prescription_items');
         }
     };
@@ -680,7 +689,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                             <div className="mt-3 border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] pt-3">
                                                 <h4 className="mb-2 type-section-heading">Voci richieste · {childItems.length}</h4>
                                                 <ul className="divide-y divide-[color:color-mix(in_srgb,var(--lume-ink)_8%,transparent)]">
-                                                    {childItems.map((child) => {
+                                                    {childItems.map((child, index) => {
                                                         return (
                                                             <li
                                                                 key={child.id}
@@ -696,7 +705,7 @@ export default function ServicePrescriptionManager({ patientId, register, embedd
                                                                     )}
                                                                     <small>{optionLabel(STATUS_OPTIONS, child.status)} {formatDate(child.reportReceivedAt)}</small>
                                                                 </div>
-                                                                <ReportAction item={child} />
+                                                                <ReportAction item={child} position={index + 1} />
                                                                 <Badge tone={catalogMatchStatusSignal(child.matchStatus)} size="xs" className="shrink-0">{MATCH_LABELS[child.matchStatus] ?? 'da codificare'}</Badge>
                                                             </li>
                                                         );

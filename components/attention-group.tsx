@@ -27,17 +27,18 @@ export function AttentionGroup({ group, items, onReceived, onInsertResult }: Att
                 <h3 className={workspaceStyles.attentionGroupTitle}>Prescrizione del {prescribedAt} · {examCount}</h3>
             </div>
             <div>
-                {visibleLoops.map(loop => {
+                {visibleLoops.map((loop, index) => {
                     const item = loop.readOnly ? undefined : items.get(loop.sourceRef.id);
                     return <div key={loop.sourceRef.id} className={workspaceStyles.attentionRow} data-lume-clinical-state="warning">
                         <span className={workspaceStyles.attentionMarker} aria-hidden="true" />
                         <div>
-                            {item ? <button type="button" className={workspaceStyles.attentionAction}
-                                aria-label={`${loop.label}: inserisci risultato`} onClick={() => onInsertResult(loop)}>{loop.label}</button>
-                                : <span className={workspaceStyles.attentionTitle}>{loop.label}</span>}
+                            <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
+                            {item && <button type="button" className={workspaceStyles.attentionAction}
+                                aria-label={`Inserisci risultato per ${loop.label}, voce ${index + 1}`}
+                                onClick={() => onInsertResult(loop)}>Inserisci risultato</button>}
                             <span className={workspaceStyles.attentionNote}>atteso da {loop.status.elapsedDays} giorni</span>
                         </div>
-                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} onReceived={onReceived} /></div>}
+                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} position={index + 1} onReceived={onReceived} /></div>}
                     </div>;
                 })}
             </div>
