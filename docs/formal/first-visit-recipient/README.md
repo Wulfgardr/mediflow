@@ -68,7 +68,7 @@ La visita conserva i fermi calcolati sulla fonte originale prima di leggere la t
 
 ## WUL-852 · Le voci rimandate
 
-Il modello termina con la prima scrittura. Da quel momento la coda Web del medico riceve con la visita il campo facoltativo `recipientIds`. L’audit identifica la scheda con `patient.created` e `patient.updated` o, per le vecchie visite automatiche, con la ricevuta `automatic:<id>`. Un semplice scarto lascia invariato l’abbinamento iniziale.
+Il modello termina con la prima scrittura. Da quel momento la coda Web del medico riceve con la visita il campo facoltativo `recipientIds`. L’audit identifica la scheda con `patient.updated`, con `patient.created` quando la scheda ha l’identificativo della visita o, per le vecchie visite automatiche, con la ricevuta `automatic:<id>`. Un semplice scarto lascia invariato l’abbinamento iniziale.
 
 La coda rilegge quella scheda per ID e confronta i PDF con il suo codice fiscale. Prima della scrittura ricontrolla ID, versione e codice. Una scheda assente, archiviata, eliminata o priva di codice valido ferma la visita, così come due destinatari o un ripristino senza audit verificabile. Se la visita ha già voci registrate, il server scrive solo quando l’audit indica una sola scheda, uguale a quella richiesta. Altrimenti risponde 409.
 
