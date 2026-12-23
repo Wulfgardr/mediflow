@@ -181,6 +181,7 @@ test('trascrizione di una visita: il nome di un familiare non diventa una propos
         'Medico: Suo marito come si chiama? Paziente: Mio marito si chiama Paolo Neri.',
         'Paziente: Il nome del farmaco è Ramipril.',
         'Paziente: Prendo il Ramipril. Cognome del medico di prima Bianchi.',
+        'Sono presenti i figli. Nome Marco, cognome Verdi.',
     ]) assert.deepEqual(spokenNames(text), [], text);
     assert.deepEqual(spokenNames('Paziente: Mia moglie si chiama Maria Rossi. Io mi chiamo Paolo Neri.'),
         [['lastName', 'Neri', 'mi chiamo Paolo Neri'], ['firstName', 'Paolo', 'mi chiamo Paolo Neri']]);
