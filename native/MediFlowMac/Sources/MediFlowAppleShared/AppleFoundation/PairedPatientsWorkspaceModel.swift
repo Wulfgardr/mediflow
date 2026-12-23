@@ -1208,7 +1208,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         isLeavingChart = true
         Task {
             defer { isLeavingChart = false }
-            if mobileVisitDraft == nil, await prepareOfflineExit() == .ready { return proceed() }
+            if mobileVisitDraft == nil, await prepareOfflineExit(confirmedProfile: true) == .ready, !hasOpenProfile { return proceed() }
             guard holdsUnregisteredChanges else { return stay() }
             chartExit = ChartExit(patientName: selectedPatient.map { "\($0.lastName) \($0.firstName)" }, proceed: proceed, stay: stay)
         }

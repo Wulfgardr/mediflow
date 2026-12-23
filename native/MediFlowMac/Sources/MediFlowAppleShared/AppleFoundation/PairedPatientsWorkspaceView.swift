@@ -347,6 +347,7 @@ struct PairedPatientsWorkspaceView: View {
             observationDeletionCandidateId = nil
             confirmsReplacingEntryTemplate = false
             confirmsFHIRExport = false
+            patientViewMode = .active
             #if os(iOS)
             resetChartReturn(endingSession: true)
             #endif
@@ -877,10 +878,14 @@ struct PairedPatientsWorkspaceView: View {
         #endif
     }
 
-    private func openPatient(_ patient: HomeBasePatientSummary) {
+    private func openPatient(_ patient: HomeBasePatientSummary, previews: Bool = false) {
         guard model.canChangePatientSelection else { return }
-        guard model.selectedPatient?.id != patient.id else { return showPatient(patient) }
-        model.leaveChart { showPatient(patient) }
+        let show = {
+            if previews { spreadPreviewID = patient.id }
+            showPatient(patient)
+        }
+        guard model.selectedPatient?.id != patient.id else { return show() }
+        model.leaveChart(then: show)
     }
 
     private func showPatient(_ patient: HomeBasePatientSummary) {
@@ -909,11 +914,8 @@ struct PairedPatientsWorkspaceView: View {
             patientViewMode: $patientViewMode,
             patientSortMode: $patientSortMode,
             onOpenPatient: { patient in
-                if previewsPatient {
-                    guard model.canLoadPatientPreview else { return }
-                    spreadPreviewID = patient.id
-                }
-                openPatient(patient)
+                if previewsPatient, !model.canLoadPatientPreview { return }
+                openPatient(patient, previews: previewsPatient)
             },
             onOpenVisitComposer: {
                 guard let patientID = model.selectedPatient?.id, model.mobileVisitDraft != nil else { return }

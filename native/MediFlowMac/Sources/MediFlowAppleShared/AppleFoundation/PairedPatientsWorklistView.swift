@@ -614,7 +614,7 @@ struct PairedPatientsWorklistView: View {
                       patientID != model.selectedPatientID || model.selectedPatient == nil else {
                     return
                 }
-                Task { await model.loadPatient(patient) }
+                model.leaveChart { Task { await model.loadPatient(patient) } }
             }
         )
     }

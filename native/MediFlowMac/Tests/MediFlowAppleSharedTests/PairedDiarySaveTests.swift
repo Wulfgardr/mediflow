@@ -135,6 +135,10 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertEqual(form, []); XCTAssertNotNil(model.chartExit)
         XCTAssertEqual(model.newTherapyMotivation, "Modifica sintetica")
         model.chartExit = nil
+        model.newEntryEditorDocument = .load(html: "<p>Testo inventato</p>")
+        let both = await leave(model)
+        XCTAssertEqual(both, []); XCTAssertNotNil(model.chartExit); XCTAssertTrue(model.hasStoredDiaryDraft)
+        model.chartExit = nil
         model.ambulatoryId = "scope-a"
         model.selectAmbulatory("scope-b")
         for _ in 0..<300 where model.chartExit == nil { try? await Task.sleep(nanoseconds: 10_000_000) }
