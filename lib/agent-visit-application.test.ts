@@ -641,7 +641,7 @@ test('scheda nuova in due gruppi e sospensione sulla riga con la versione letta'
     assert.deepEqual(snapshot(), unchanged);
     const repeated = (await visit('local', false, 'all', Date.now(), undefined, 'Farmaco ripetuto')).whole();
     const copy = repeated.items.find(row => row.kind === 'therapy')!;
-    patientVersion = applyAgentVisit(request, fixture.session, { ...duplicate, visitId: repeated.visitId, items: [copy], deferredItemIds: repeated.items.filter(row => row !== copy).map(row => row.id) }).patientVersion;
+    patientVersion = applyAgentVisit(request, fixture.session, { ...duplicate, visitId: repeated.visitId, items: [{ ...copy, inRecord: true }], deferredItemIds: repeated.items.filter(row => row !== copy).map(row => row.id) }).patientVersion;
     assert.equal(database.prepare('SELECT count(*) FROM therapies WHERE patient_id=?').pluck().get(f.id), 1);
     assert.deepEqual(agentAppliedItemIds(repeated.visitId), [copy.id]);
     suspend(1);
@@ -662,6 +662,39 @@ for (const dosage of ['1 cp/die', 'non indicata nel documento']) test('Server, t
         visitId: plan.visitId, cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep', item: { ...item, therapyTarget } }));
     assert.deepEqual(snapshot(), before);
 });
+for (const [name, dosage, equivalent] of [['Ramipril 5 mg', '10 mg', false], ['Ramipril 5 mg', '1 cp da 10 mg/die', false], ['Ramipril 5 mg', '2 g', false],
+    ['Ramipril 5 mg', '10 ml', false], ['Insulina 5 UI', '10 unità', false], ['Ramipril 5 mg', '1 cp/die', true]] as const) test(`Server, terapia: ${name} registrata con ${dosage} ${equivalent ? 'vale' : 'non vale'} la dose nel nome`, async () => {
+    const plan = (await visit()).whole(), stored = randomUUID();
+    const proposal = plan.items.find(item => item.kind === 'therapy') ?? assert.fail('missing therapy');
+    assert.ok(proposal.kind === 'therapy');
+    database.prepare("INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,'active',1700000000)").run(stored, fixture.patientId, name + ' ' + stored, dosage);
+    const item = { ...proposal, values: { ...proposal.values, drugName: name + ' ' + stored, dosage: name.replace(/^\w+ /u, '') } };
+    const group = { ...plan, applicationId: randomUUID(), deferredItemIds: plan.items.filter(other => other.id !== item.id).map(other => other.id) };
+    const before = snapshot();
+    assert.throws(() => applyAgentVisit(request, fixture.session, { ...group, items: [item] }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), before);
+    const seen = () => applyAgentVisit(request, fixture.session, { ...group, items: [{ ...item, inRecord: true }] });
+    if (equivalent) assert.equal(seen().status, 'applied');
+    else assert.throws(seen, /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot().slice(0, 6), before.slice(0, 6));
+});
+
+test('Server, terapia: la seconda dose della stessa visita non sostituisce la prima, né insieme né voce per voce', async () => {
+    const { items, ...shape } = (await visit()).whole(), drugName = 'Farmaco doppio 5 mg';
+    const model = items.find(item => item.kind === 'therapy') ?? assert.fail('missing therapy');
+    assert.ok(model.kind === 'therapy');
+    const first = { ...model, id: randomUUID(), values: { ...model.values, drugName, dosage: '10 mg' } }, second = { ...model, id: randomUUID(), values: { ...model.values, drugName, dosage: '5 mg' } };
+    const plan = (await visit('local', false, 'all', Date.now(), undefined, undefined, { ...shape, visitId: randomUUID(), items: [first, second] })).whole();
+    const before = snapshot();
+    assert.throws(() => applyAgentVisit(request, fixture.session, plan), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), before);
+    const keep = { visitId: plan.visitId, cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, decision: 'keep' };
+    decideAgentVisitItem(request, fixture.session, { ...keep, expectedVersion: version(), item: first });
+    const kept = snapshot();
+    for (const therapyTarget of [undefined, { therapyId: first.id, expectedVersion: 1 }]) assert.throws(() => decideAgentVisitItem(request, fixture.session,
+        { ...keep, expectedVersion: version(), item: { ...second, therapyTarget } }), /AGENT_APPLICATION_DENIED/);
+    assert.deepEqual(snapshot(), kept);
+});
 import { therapyCases } from './test-fixtures/visit-therapy-cases';
 for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test('Server, terapia: ' + label, async () => {
     const plan = (await visit()).whole();
@@ -671,7 +704,7 @@ for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test
     const insert = database.prepare('INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,?,?)');
     insert.run(id, fixture.patientId, drugName, stored, status, 1700000000);
     if (extra) insert.run(randomUUID(), fixture.patientId, drugName, '2,5 mg', extra, 1700000000);
-    const item = { ...proposal, values: { ...proposal.values, dosage: dosage || 'non indicata nel documento' } };
+    const item = { ...proposal, values: { ...proposal.values, dosage: dosage || 'non indicata nel documento' }, ...(outcome === 'same' && { inRecord: true }) };
     const group = { ...plan, applicationId: randomUUID(), items: [item], deferredItemIds: plan.items.filter(other => other.id !== item.id).map(other => other.id) };
     const update = (expectedVersion: number, therapyId = id) => decideAgentVisitItem(request, fixture.session, { visitId: plan.visitId,
         cassetteRevision: plan.cassetteRevision, patientId: fixture.patientId, expectedVersion: plan.expectedVersion, decision: 'keep',
