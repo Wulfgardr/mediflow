@@ -51,7 +51,7 @@ export type DocumentProvenance = Readonly<{
     pendingFacts: number;
 }>;
 
-type ItemKind = DossierFact['kind'] | 'scale' | 'checkup';
+type ItemKind = DossierFact['kind'] | 'scale';
 export type ClinicalSource =
     | { kind: 'documento'; sha256: string; attachmentId: string; factId: string; page: number | null; step: string | null }
     | { kind: 'valutazione'; entryId: string }
@@ -165,7 +165,7 @@ export function entrySource(index: ProvenanceIndex, kind: ItemKind, item: { id?:
     return [{ ...source, assessmentLabel: ['Valutazione ' + modes[act.mode], ...portals].join(' · ') }];
 }
 
-export function sourcesForRecord(index: ProvenanceIndex, kind: ItemKind, recordId: string, referencedAttachments: readonly string[] = []): SummaryDocumentSource[] {
+export function sourcesForRecord(index: ProvenanceIndex, kind: ItemKind | 'checkup', recordId: string, referencedAttachments: readonly string[] = []): SummaryDocumentSource[] {
     const known = [...(index.byRecord.get(kind + ':' + recordId) ?? [])];
     for (const attachmentId of referencedAttachments) {
         const document = index.documents.get(attachmentId);

@@ -51,6 +51,16 @@
         "dose": "richiamo",
         "lot": "EX2026-A"
       }
+    },
+    {
+      "name": "data scritta a mano con giorno e mese a una cifra",
+      "line": "Vaccinazione: herpes zoster; dose 1; richiamo dal 1/3/2027",
+      "canonical": "Vaccinazione: herpes zoster; dose 1; richiamo dal 01/03/2027",
+      "record": {
+        "vaccine": "herpes zoster",
+        "dose": "1",
+        "followUpDate": "2027-03-01"
+      }
     }
   ],
   "invalid": [
@@ -92,6 +102,16 @@
     {
       "name": "data impossibile 31 febbraio",
       "line": "Vaccinazione: herpes zoster; richiamo dal 31/02/2027",
+      "reason": "invalid_date"
+    },
+    {
+      "name": "data impossibile con mese a una cifra",
+      "line": "Vaccinazione: herpes zoster; richiamo dal 31/2/2027",
+      "reason": "invalid_date"
+    },
+    {
+      "name": "anno a due cifre non ammesso",
+      "line": "Vaccinazione: herpes zoster; richiamo dal 1/3/27",
       "reason": "invalid_date"
     },
     {

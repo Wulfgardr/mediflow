@@ -2,7 +2,6 @@ import { z } from 'zod';
 import type { ClinicalCandidate, UnavailableScale } from '../clinical-entry-matcher';
 import type { VisitDraft } from '../visit-commit-prepare';
 import { readEncryptedList } from '../encrypted-list';
-import { vaccinationCheckupDateIso, vaccinationCheckupNote } from '../vaccination-line';
 
 const portalSchema = z.object({ portale: z.enum(['FSE', 'SGDT']), consultazione: z.string(), riferimento: z.string().max(180) });
 type Portal = z.infer<typeof portalSchema>;
@@ -11,8 +10,7 @@ export type DiagnosisItem = ItemBase & { kind: 'diagnosis'; code: string; descri
 export type TherapyItem = ItemBase & { kind: 'therapy'; reported?: boolean; aic: string; drugName: string; atc?: string; packaging?: string; catalogVersion: string; catalogSha256: string; dosage: string };
 export type ExemptionItem = ItemBase & { kind: 'exemption'; code: string; description: string; catalogUpdatedAt: string | null; startDate: string };
 export type ProstheticItem = ItemBase & { kind: 'prosthetic'; code: string; selection: { entryId: string; revision: string }; catalogDescription: string; clinicalReason: string };
-export type CheckupItem = ItemBase & { kind: 'checkup'; title: string; followUpDate: string; dose?: string };
-export type SurfaceItem = DiagnosisItem | TherapyItem | ExemptionItem | ProstheticItem | CheckupItem;
+export type SurfaceItem = DiagnosisItem | TherapyItem | ExemptionItem | ProstheticItem;
 export type SurfaceItemKind = SurfaceItem['kind'];
 
 export const ITEM_DESTINATION: Record<SurfaceItemKind, string> = {
@@ -20,19 +18,16 @@ export const ITEM_DESTINATION: Record<SurfaceItemKind, string> = {
     therapy: 'Terapie',
     exemption: 'Esenzioni',
     prosthetic: 'Protesica',
-    checkup: 'Oggi',
 };
 export const ITEM_TAG: Record<SurfaceItemKind, string> = {
     diagnosis: 'Problema',
     therapy: 'Terapia',
     exemption: 'Esenzione',
     prosthetic: 'Presidio',
-    checkup: 'Controllo',
 };
 
 export function itemCode(item: SurfaceItem): string {
     if (item.kind === 'therapy') return item.atc ? `${item.atc} · AIC ${item.aic}` : `AIC ${item.aic}`;
-    if (item.kind === 'checkup') return '';
     return item.code;
 }
 
@@ -46,18 +41,14 @@ export type DraftItemsAction =
     | { type: 'restore'; state: DraftItemsState }
     | { type: 'clear' };
 
-function targetKey(item: SurfaceItem): string {
-    switch (item.kind) {
-        case 'diagnosis': return `diagnosis:${item.code}`;
-        case 'exemption': return `exemption:${item.code}`;
-        case 'therapy': return `therapy:${item.aic}`;
-        case 'prosthetic': return `prosthetic:${item.selection.entryId}`;
-        case 'checkup': return `checkup:${item.title}:${item.followUpDate}`;
-    }
-}
-
 function sameTarget(left: SurfaceItem, right: SurfaceItem) {
-    return targetKey(left) === targetKey(right);
+    if (left.kind !== right.kind) return false;
+    switch (left.kind) {
+        case 'diagnosis': return left.code === (right as DiagnosisItem).code;
+        case 'exemption': return left.code === (right as ExemptionItem).code;
+        case 'therapy': return left.aic === (right as TherapyItem).aic;
+        case 'prosthetic': return left.selection.entryId === (right as ProstheticItem).selection.entryId;
+    }
 }
 
 export function draftItemsReducer(state: DraftItemsState, action: DraftItemsAction): DraftItemsState {
@@ -201,9 +192,6 @@ export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem
                 return { id: item.id, kind: item.kind, code: item.code, description: item.description, catalogUpdatedAt: item.catalogUpdatedAt, startDate: item.startDate };
             case 'prosthetic':
                 return { id: item.id, kind: item.kind, selection: item.selection, catalogDescription: item.catalogDescription, clinicalReason: item.clinicalReason.trim() };
-            case 'checkup':
-                return { id: item.id, kind: item.kind, title: item.title, date: vaccinationCheckupDateIso(item.followUpDate),
-                    notes: vaccinationCheckupNote(input.entry.date, item.dose) };
         }
     });
     const { attachmentIds, ...draft } = input;
@@ -221,7 +209,6 @@ const itemsSchema = z.array(z.discriminatedUnion('kind', [
         startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u) }),
     z.object({ ...base, kind: z.literal('prosthetic'), code: text, selection: z.object({ entryId: text, revision: text }),
         catalogDescription: text, clinicalReason: z.string() }),
-    z.object({ ...base, kind: z.literal('checkup'), title: text, followUpDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u), dose: text.optional() }),
 ])).max(100);
 const dismissedSchema = z.array(text.max(1024)).max(500);
 

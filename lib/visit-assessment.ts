@@ -10,5 +10,5 @@ export const assessment = z.strictObject({
 export type VisitAssessment = z.input<typeof assessment>;
 export const assessedVisit = z.object({
     assessment: assessment.optional(), visitItems: z.array(z.object({ id: z.string().min(1), sourceEntryId: z.string().min(1),
-        kind: z.enum(['diagnosis', 'therapy', 'prosthetic', 'exemption', 'scale', 'checkup']) })).max(100),
+        kind: z.enum(['diagnosis', 'therapy', 'prosthetic', 'exemption', 'scale']) })).max(100),
 });

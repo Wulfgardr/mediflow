@@ -66,9 +66,10 @@ export async function prepareVisitCommit(draft: VisitDraft, patient: Profile, se
     }
     const { assessment: input, ...command } = draft;
     const evaluation = assessment.optional().parse(input);
-    if (evaluation?.portals.some(portal => !items.some(item => item.id === portal.itemId))) throw new Error('Voce della visita assente');
+    const provenanceItems = draft.items.filter(item => item.kind !== 'checkup').map(item => ({ ...item, sourceEntryId }));
+    if (evaluation?.portals.some(portal => !provenanceItems.some(item => item.id === portal.itemId))) throw new Error('Voce della visita assente');
     return visitCommitSchema.parse({ ...command, items, profile,
         entry: { ...draft.entry, title: await sealText(draft.entry.title), content: await sealText(draft.entry.content),
             ...(draft.attachmentIds?.length ? { attachments: await seal(draft.attachmentIds) } : {}),
-            metadata: await seal({ assessment: evaluation, visitItems: draft.items.map(item => ({ ...item, sourceEntryId })) }) } });
+            metadata: await seal({ assessment: evaluation, visitItems: provenanceItems }) } });
 }
