@@ -3610,14 +3610,10 @@
     "type-assertion": 4
   },
   "lib/function-models/ordinary-browser.test.ts": {
-    "type-assertion": 3
+    "type-assertion": 2
   },
   "lib/function-models/ordinary-browser.ts": {
-    "catch-discards-error": 2,
-    "empty-catch": 1,
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 2,
-    "type-assertion": 6
+    "type-assertion": 4
   },
   "lib/function-status.test.ts": {
     "type-assertion": 1
