@@ -52,11 +52,12 @@ test('il salvataggio porta le attese scelte e dice se sono cambiate', async t =>
     let refreshed = 0;
     t.after(subscribeDbChange(() => { refreshed += 1; }, ['service_prescription_items']));
     const closes = [{ id: 'synthetic-item', version: 3 }];
+    const shown = closes.map(wait => ({ ...wait, name: 'Esame in chiaro', requestedAt: '2026-11-30', reference: 'NRE_TEST_000001' }));
     await ports.createAttachment(input, []);
     assert.equal(refreshed, 0);
-    await ports.createAttachment(input, [], closes);
+    await ports.createAttachment(input, [], shown);
     changed = true;
-    await assert.rejects(ports.createAttachment(input, [], closes), ReportWaitChangedError);
+    await assert.rejects(ports.createAttachment(input, [], shown), ReportWaitChangedError);
     assert.deepEqual(sent, [[], closes, closes]);
     assert.equal(refreshed, 2);
 });

@@ -483,7 +483,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                 'X-MediFlow-Patient-Create-Target': context.ambulatoryId,
             } : {}) },
             ...(signal ? { signal } : {}),
-            body: JSON.stringify(collection ? { ...encryptedItem, expectedCollection: collection.expected(), closes: options?.closes } : encryptedItem)
+            body: JSON.stringify(collection ? { ...encryptedItem, expectedCollection: collection.expected(), closes: options?.closes?.map(({ id, version }) => ({ id, version })) } : encryptedItem)
         });
         const res = await (collection ? retireOnFailure(request, collection) : request);
         assertCurrent();

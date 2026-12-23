@@ -25,10 +25,14 @@ async function seed(page: Page, taxCode: string) {
             return response.json();
         };
         const patientId = (await post('/api/patients', { firstName: 'Xloga', lastName: 'Prova', birthDate: '1980-01-01', taxCode })).id;
-        const recipe = (await post('/api/service-prescriptions', { patientId, prescribedAt: '2026-11-30T09:00:00.000Z', status: 'prescribed',
-            category: 'imaging', serviceName: 'Controlli inventati', requestReference: reference, source: 'manual' })).id;
-        for (const [ordinal, serviceName] of ['Ecografia addome', 'Emocromo', 'Visita cardiologica'].entries()) {
-            await post('/api/service-prescription-items', { patientId, prescriptionId: recipe, ordinal, status: 'prescribed', serviceName, matchStatus: 'unmatched' });
+        for (const [name, requestReference, services] of [
+            ['A', reference, ['Ecografia addome']], ['B', 'NRE_TEST_000002', ['Emocromo', 'Visita cardiologica']],
+        ] as const) {
+            const recipe = (await post('/api/service-prescriptions', { patientId, prescribedAt: '2026-11-30T09:00:00.000Z', status: 'prescribed',
+                category: 'other', serviceName: name, requestReference, source: 'manual' })).id;
+            for (const [ordinal, serviceName] of services.entries()) {
+                await post('/api/service-prescription-items', { patientId, prescriptionId: recipe, ordinal, status: 'prescribed', serviceName, matchStatus: 'unmatched' });
+            }
         }
         return patientId;
     }, { taxCode, reference: NRE });
@@ -36,10 +40,11 @@ async function seed(page: Page, taxCode: string) {
 
 const state = (page: Page, patientId: string) => page.evaluate(async id => {
     const read = async (route: string) => (await fetch(`${route}?patientId=${id}`)).json();
-    const items: Array<{ id: string; ordinal: number; status: string; version: number }> = await read('/api/service-prescription-items');
-    const [recipe]: Array<{ status: string }> = await read('/api/service-prescriptions');
+    const items: Array<{ id: string; serviceName: string; status: string; version: number }> = await read('/api/service-prescription-items');
+    const recipes: Array<{ serviceName: string; status: string }> = await read('/api/service-prescriptions');
     const documents: unknown[] = await read('/api/attachments');
-    return { items: items.sort((a, b) => a.ordinal - b.ordinal), statuses: items.map(({ status }) => status), recipe: recipe?.status, documents: documents.length };
+    const byName = (a: { serviceName: string }, b: { serviceName: string }) => a.serviceName.localeCompare(b.serviceName);
+    return { items: items.sort(byName), statuses: items.map(({ status }) => status), recipes: recipes.sort(byName).map(({ status }) => status), documents: documents.length };
 }, patientId);
 
 async function deliver(page: Page, route: string, patientId: string, name: string, lines: string[]) {
@@ -90,12 +95,12 @@ test('il referto arrivato chiude la sua attesa, si riapre e si riapre anche elim
 
     const closed = panel.getByTestId('report-wait-closed');
     await expect(closed).toContainText('Attesa chiusa: Ecografia addome, chiesta il 30/11', { timeout: 60_000 });
-    expect(await state(page, patientId)).toMatchObject({ statuses: ['report_received', 'prescribed', 'prescribed'], recipe: 'prescribed', documents: 1 });
+    expect(await state(page, patientId)).toMatchObject({ statuses: ['report_received', 'prescribed', 'prescribed'], recipes: ['report_received', 'prescribed'], documents: 1 });
     await shots(page, info, closed, 'chiusa');
 
     await closed.getByRole('button', { name: 'Riapri l’attesa' }).click();
     await expect(closed).toHaveCount(0);
-    expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'prescribed']);
+    expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'prescribed'], recipes: ['prescribed', 'prescribed'] });
     await panel.getByTestId('dossier-document').getByRole('button', { name: 'Chiudi questa attesa' }).click();
     await expect(closed).toHaveCount(1);
     expect((await state(page, patientId)).statuses).toEqual(['report_received', 'prescribed', 'prescribed']);
@@ -144,5 +149,5 @@ test('con più attese possibili nessuna è scelta e una voce cambiata ferma tutt
     await question.getByLabel('Emocromo, chiesta il 30/11').check();
     await save.click();
     await expect(panel.getByTestId('report-wait-closed')).toContainText('Attesa chiusa: Emocromo, chiesta il 30/11', { timeout: 60_000 });
-    expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'report_received', 'prescribed'], recipe: 'prescribed', documents: 1 });
+    expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'report_received', 'prescribed'], recipes: ['prescribed', 'prescribed'], documents: 1 });
 });
