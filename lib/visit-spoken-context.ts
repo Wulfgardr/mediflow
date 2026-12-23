@@ -38,10 +38,10 @@ const ownPredicate = new RegExp(String.raw`^(?:(?:il|la|i|le) )?${person} ${verb
 const participle = /(?<!\p{L})(?!rinnovat|riconosciut|rilasciat|ottenut|confermat|concess)\p{L}+(?:at|it|ut|lt|ss|tt|rs|es)[oaie](?!\p{L})/iu;
 const closed = String.raw`(?:scad(?:uto|uta)|(?:decadut|revocat|cessat|terminat|finit|pers|tolt|annullat|ritirat|sospes|respint|negat)[oa]|non (?:è )?(?:più )?(?:attiva|valida))(?!\p{L})`;
 const lapsed = new RegExp(String.raw`(?<!\p{L})${closed}`, 'iu'), lapsing = /(?<!\p{L})(?:aveva|scad(?:e|eva)|fino a\w*)(?!\p{L})/iu;
-const closingRemark = new RegExp(String.raw`^[\s,;:.]*(?:(?:è|stat[oa]|risulta|ma|e|poi|ormai|già|oggi|ora) )*(?:${closed}|scade(?!\p{L}))`, 'iu');
+const closingRemark = new RegExp(String.raw`^[\s,;:.]*(?:(?:è|stat[oa]|risulta|ma|e|poi|ormai|già|oggi|ora) )*${closed}`, 'iu');
 const numeral = String.raw`(?:\d|(?<!\p{L})(?:mezz[oa]|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|\p{L}*(?:venti|trenta|quaranta|cinquanta|cento|mila))(?!\p{L}))`;
 const rectified = /(?<!\p{L})(?:anzi|corregg\w*)(?!\p{L})/iu;
-const adjusted = new RegExp(String.raw`(?<!\p{L})(?:passo|passiamo|port\p{L}+|aument\p{L}*|raddoppi\p{L}*|dimezz\p{L}*|ridu\p{L}+|scal\p{L}+|sal\p{L}+) (?:a|fino a) ${numeral}(?![\d.,]* ?\p{L}* (?:il |lo |la |l')(?!mattina|sera|notte|colazione)\p{L}{5})`, 'iu');
+const adjusted = new RegExp(String.raw`${rectified.source}|(?<!\p{L})(?:passo|passiamo|port\p{L}+|aument\p{L}*|raddoppi\p{L}*|dimezz\p{L}*|ridu\p{L}+|scal\p{L}+|sal\p{L}+) (?:a|fino a) ${numeral}(?![\d.,]* ?\p{L}* (?:il |lo |la |l')(?!mattina|sera|notte|colazione)\p{L}{5})`, 'iu');
 const restated = /\d ?(?:m?c?g|milligramm|microgramm|gramm|gocc|compress|cp|ml|ui|unità)/iu;
 const units: Record<string, string> = { milligramm: 'mg', microgramm: 'mcg', gramm: 'g' };
 const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').replace(/(?<!\p{L})(milligramm|microgramm|gramm)[oi](?!\p{L})/gu, (_, unit: string) => units[unit]!).replace(/[.,;:](?!\d)/gu, ' ').replace(/(?<=\d)(?=\p{L})/gu, ' ').replace(/\s+/gu, ' ').trim();
@@ -89,7 +89,7 @@ function spokenContext(prefix: string, hit: string, suffix: string, after: strin
     const cues = contexts.get(cleaned)!;
     const negation = cleaned.length <= 4000 && visitNegation(cleaned, at, at + hit.length, name);
     const changed = [withdrawn === 'changed', revised === 'changed', /\b(?:al posto di|invece di|fino a\w*|(?:era|stat[oa]|già) in terapia)\b/iu.test(cleaned), change.test(cleaned.slice(before))].some(Boolean);
-    const replaced = [rectified.test(cleaned.slice(before) + ' ' + after), withdrawn === 'changed' && restated.test(after), revised === 'changed' && restated.test(suffix)].some(Boolean);
+    const replaced = [[withdrawn, after], [revised, suffix]].some(([state, reply]) => state === 'changed' && restated.test(String(reply)));
     return { replaced, family, negation, denied: [revised, spokenDenial.test(cleaned), cues.negated].some(Boolean), withdrawn, changed, suspended: cues.suspended };
 }
 const informant = new RegExp(String.raw`(?:secondo (?:il |la |lo )?${person}|${person} (?:riferisce|segnala|racconta|dice|conferma|ricorda)\b|(?:lo accompagna la |col )${person},? ${patient})`, 'iu');
@@ -159,13 +159,13 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
         const shown = () => excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         several ||= Boolean(severalValues(kind, sentence + (withdrawn || kind === 'therapy' && !ownPredicate.test(next.trimStart()) ? ' ' + next : ''), input));
-        if (note && (replaced || kind === 'therapy' && adjusted.test(sentence.slice(index) + ' ' + next))) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
+        if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
         if (kind === 'exemption') {
             const current = (text: string) => text.replace(/non ancora scadut[oa]/giu, ''), tail = sentence.slice(end) + ' ' + next;
             const own = current(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence);
             const over = [lapsed.test(own), closingRemark.test(tail), !severalValues(kind, sentence, input) && overdue.test(current(sentence))].some(Boolean);
-            if (over || lapsing.test(own)) {
-                finished ||= over && !/^[\s,;:.]*scade(?!\p{L})/iu.test(tail);
+            if ([over, lapsing.test(own), /^[\s,;:.]*scade(?!\p{L})/iu.test(tail)].some(Boolean)) {
+                finished ||= over;
                 denied = true; doubts.set('scadenza', `Verifica la scadenza: «${shown()}»`); continue;
             }
         }
