@@ -845,7 +845,7 @@ test('WUL-918 il medico conferma l’allergia attribuita a un familiare, mai la 
     try {
         const drugs = () => database.prepare('SELECT drug_name FROM therapies WHERE patient_id=?').pluck().all(patient.id);
         const applied = () => database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.item.applied' AND request_id=?").pluck().get(visitId);
-        const item = (name: string) => visit.locator('article').filter({ hasText: name });
+        const item = (name: string) => visit.locator('article').filter({ has: page.getByRole('group', { name: 'Decidi ' + name }) });
         await expect(visit.getByRole('button', { name: 'È del paziente', exact: true })).toHaveCount(1, { timeout: 30000 });
         await expect(item('Penicillina').getByText(/La moglie è allergica alla penicillina.*Controlla a chi si riferisce/u)).toBeVisible();
         await expect(item('Penicillina').getByRole('button', { name: 'Tieni', exact: true })).toHaveCount(0);
