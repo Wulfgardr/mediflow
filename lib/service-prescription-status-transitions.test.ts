@@ -597,3 +597,21 @@ test('report commands are refused on the paired writer', async () => {
     assert.equal(result.status, 400);
     assert.equal(auditCount(ids), 0);
 });
+
+for (const [states, expected] of [
+    [['performed', 'booked', 'report_received'], 'booked'],
+    [['booked', 'prescribed', 'report_received'], 'prescribed'],
+] as const) test('reopening among mixed states selects ' + expected, async () => {
+    const ids = seed('report_received', [...states], [null, null, new Date(receivedAt)]);
+    assert.equal((await report(ids, 2, 2, 'reopen')).status, 200);
+    assert.deepEqual([parentRow(ids).status, itemRows(ids)[2]?.status], [expected, 'performed']);
+});
+
+test('bulk receipt fills missing dates without changing an older dated item', async () => {
+    const ids = seed('booked', ['prescribed', 'booked']);
+    sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE id=?').run(stamp - 1, itemIdAt(ids, 0));
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'report_received', reportReceivedAt: receivedAt, items: listed(ids) });
+    assert.equal(result.status, 200);
+    assert.deepEqual(dates(ids), [stamp, stamp - 1, stamp]);
+});
