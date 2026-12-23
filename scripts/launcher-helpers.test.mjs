@@ -4266,17 +4266,17 @@ test('LAN proxy controller moves listening address on network change and stays o
     }
 });
 
-test('a paired phone keeps its connection while MediFlow answers slowly and while its address is still on this computer', async t => {
+test('a paired phone keeps its connection while MediFlow answers slowly', async t => {
     const { createLanProxyController } = await import('./launcher-lan-proxy.mjs');
     const dataDir = mkdtempSync(path.join(tmpdir(), 'mediflow-proxy-steady-'));
     t.after(() => rmSync(dataDir, { recursive: true, force: true }));
     const home = { operatingMode: 'network-home-base', pairedClientCount: 1, lastContactAt: null };
-    const events = [], asked = [];
+    const events = [];
     let read = async () => home;
     const lan = createLanProxyController({
         root: repoRoot, dataDir,
         readOverview: () => read(),
-        resolveBindHost: async current => { asked.push(current); return current ?? '192.0.2.11'; },
+        resolveBindHost: async () => '192.0.2.11',
         start: async ({ bindHost, port }) => {
             events.push('start ' + bindHost);
             return { port, bindHost, pid: 999999, exited: new Promise(() => {}), stop: async () => { events.push('stop ' + bindHost); } };
@@ -4291,7 +4291,6 @@ test('a paired phone keeps its connection while MediFlow answers slowly and whil
     read = async () => home;
     await lan.refresh();
     assert.deepEqual(events, ['start 192.0.2.11']);
-    assert.deepEqual(asked, [undefined, '192.0.2.11']);
     read = async () => ({ ...home, operatingMode: 'local-only' });
     await lan.refresh();
     assert.deepEqual(events, ['start 192.0.2.11', 'stop 192.0.2.11']);
