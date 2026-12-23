@@ -7,6 +7,7 @@ import {
     changedVaccinationFollowUps,
     derivedCheckupId,
     deriveVaccinationCheckups,
+    draftVaccinations,
     formatVaccinationLine,
     hasForbiddenVaccinationChar,
     parseVaccinationLine,
@@ -66,7 +67,7 @@ test('la scansione riconosce righe in elenco puntato e grassetto e cita la riga 
         unreadableVaccinationMessage(scanned),
         'Riga della vaccinazione non riconosciuta («Vaccinazione: antinfluenzale; campo ignoto»): il richiamo non verrà creato.',
     );
-    const long = `Programmo il richiamo dal 1/3/2027 ${'in ambulatorio '.repeat(10)}`;
+    const long = `Vaccinazione: Prova; dopo ${'in ambulatorio '.repeat(10).trim()}`;
     assert.equal(
         unreadableVaccinationMessage(scanVaccinationLines(long)),
         `Riga della vaccinazione non riconosciuta («${long.slice(0, 80)}…»): il richiamo non verrà creato.`,
@@ -151,42 +152,66 @@ test('la pagina e la registrazione leggono la stessa riga anche con parentesi an
     assert.deepEqual(deriveVaccinationCheckups('<p>Vaccinazione: Prova; richiamo dal <s>01/03/2027</s>02/03/2027</p>').map(item => item.followUpDate), ['2027-03-02']);
 });
 
-test('ogni «richiamo dal» visibile diventa un richiamo o un avviso', () => {
-    const read = (content: string) => {
-        const scan = scanVaccinationLines(content);
-        return { created: deriveVaccinationCheckups(content).map(item => `${item.vaccine} ${item.followUpDate}`), refused: scan.invalid.length };
-    };
-    const alfa = { created: ['Alfa 2027-03-01'], refused: 0 };
+const read = (content: string) => ({
+    shown: draftVaccinations(content).map(item => [item.vaccine, item.dose, item.followUpDate].filter(Boolean).join(' · ')),
+    refused: scanVaccinationLines(content).invalid.length,
+    created: deriveVaccinationCheckups(content).length,
+});
+
+test('ogni riga «Vaccinazione:» visibile mostra il richiamo, «Nessun richiamo» o un avviso', () => {
     for (const content of [
         'Nota<s>.<br></s>Vaccinazione: Alfa; richiamo dal 1/3/2027',
-        '**Vaccinazione: Alfa; richiamo dal 1/3/2027**',
         'Nota</s><br>Vaccinazione: <u>Alfa</u>; richiamo dal 1/3/2027',
         '\u00b7\tVaccinazione: Alfa; richiamo dal 1/3/2027',
         '\uf0b7\tVaccinazione: Alfa; richiamo dal 1/3/2027',
+        '- Vaccinazione: Alfa; richiamo dal 1/3/2027',
         '<p>\u2022&nbsp;&nbsp;Vaccinazione: Alfa;\nrichiamo dal 1/3/2027</p>',
         '<ul><li>Uno<ul><li><em>Vaccinazione: Alfa; richiamo dal 1/3/2027</em></li></ul></li></ul>',
         '<p><s>Vaccinazione: Beta; richiamo dal 1/3/2027</p><p>Vaccinazione: Gamma; richiamo dal 1/3/2027</s></p><p>Vaccinazione: Alfa; richiamo dal 1/3/2027</p>',
-    ]) assert.deepEqual(read(content), alfa, content);
+        'Nota<blockquote><p></p></blockquote>Vaccinazione: Alfa; richiamo dal 1/3/2027',
+    ]) assert.deepEqual(read(content), { shown: ['Alfa · 2027-03-01'], refused: 0, created: 1 }, content);
+    for (const content of [
+        'Vaccinazione: Alfa<br>Richiamo dal 2027-03-01',
+        'Vaccinazione: Alfa\nRichiamo dal\n1/3/2027',
+        '<p>Vaccinazione: Alfa</p><p>Richiamo dal</p><p>1/3/2027</p>',
+        '<p>Vaccinazione: Alfa; <s>richiamo dal 1/3/2027</s></p>',
+    ]) assert.deepEqual(read(content), content.includes('<s>') ? { shown: [], refused: 1, created: 0 } : { shown: ['Alfa'], refused: 0, created: 0 }, content);
     for (const content of [
         'Vaccinazione: Alfa; richiamo dal 1<s>0/4/2027<br>Nota </s>2/3/2027',
-        'Vaccinazione: Alfa; dose 1<br>richiamo dal 1/3/2027',
-        'Vaccinazione antinfluenzale, richiamo dal 1/3/2027',
-        'Oggi vaccinazione: Alfa; richiamo dal 1/3/2027',
-        'Vaccinazione: Alfa<br>Richiamo dal 2027-03-01',
-        'Vaccinazione: Alfa<strong>richiamo dal 1/3/2027</strong>',
+        'Vaccinazione: Alfa; dose 1, richiamo dal _1/3/2027_',
+        '<p>Vaccinazione: Alfa; dose 1, richiamo dal <em>1/3/2027</em></p>',
+        '<p>Vaccinazione: Alfa; dose 1, richiamo dal primo marzo 2027</p>',
+        '<p>Vaccinazione: Alfa<strong>richiamo dal 1/3/2027</strong></p>',
+        '**Vaccinazione: Alfa; richiamo dal 1/3/2027**',
         '~~Vaccinazione: Alfa; richiamo dal 1/3/2027~~',
-    ]) assert.deepEqual(read(content), { created: [], refused: 1 }, content);
+    ]) assert.deepEqual(read(content), { shown: [], refused: 1, created: 0 }, content);
+});
+
+test('la dose arriva nel richiamo come è scritta nel diario', () => {
+    for (const line of ['<p>Vaccinazione: Alfa; dose 2*0,5 ml; richiamo dal 01/03/2027</p>', 'Vaccinazione: Alfa; dose 2*0,5 ml; richiamo dal 01/03/2027']) {
+        assert.deepEqual(deriveVaccinationCheckups(line).map(item => item.dose), ['2*0,5 ml'], line);
+    }
+    assert.deepEqual(deriveVaccinationCheckups('<p>Vaccinazione: Alfa_B `x` ~1; dose **1**; richiamo dal 01/03/2027</p>').map(item => [item.vaccine, item.dose]), [['Alfa_B `x` ~1', '**1**']]);
+    for (const mark of ['2*0,5*3 ml', '__1__', '`1`', '~~1~~', '_1_', '\\*1']) {
+        assert.deepEqual(scanVaccinationLines(`Vaccinazione: Alfa; dose ${mark}; richiamo dal 01/03/2027`).invalid.map(item => item.reason), ['forbidden_char'], mark);
+    }
+});
+
+test('fuori dalle righe «Vaccinazione:» il testo resta testo', () => {
     for (const content of [
-        '<s><strong><s>X</s></strong>Vaccinazione: Alfa; richiamo dal 1/3/2027</s>',
-        '<strike>Vaccinazione: Alfa; richiamo dal 1/3/2027</strike>',
+        'Lo richiamo il 2/3/2027 per l’esito della biopsia.',
+        'Richiamo dal 02 0000000 alle ore 13.',
         'Ha ricevuto un richiamo dal reparto. Richiamo dal 118 alle 10.',
         'Richiamo 1/2 del 2025 già fatto.',
-    ]) assert.deepEqual(read(content), { created: [], refused: 0 }, content);
-    assert.deepEqual(read('Nota<blockquote><p></p></blockquote>Vaccinazione: Alfa; richiamo dal 1/3/2027'), alfa);
+        'Vaccinazione antinfluenzale già eseguita in farmacia.',
+        'Oggi vaccinazione: Alfa; richiamo dal 1/3/2027',
+        '<s><strong><s>X</s></strong>Vaccinazione: Alfa; richiamo dal 1/3/2027</s>',
+        '<strike>Vaccinazione: Alfa; richiamo dal 1/3/2027</strike>',
+    ]) assert.deepEqual(read(content), { shown: [], refused: 0, created: 0 }, content);
 });
 
 test('un richiamo scritto senza punto e virgola non diventa parte di un altro campo', () => {
-    for (const line of ['Vaccinazione: Prova richiamo dal 1/3/2027', 'Vaccinazione: Prova; dose 1, richiamo dal 1/3/2027', 'Vaccinazione: Prova; sede deltoide Richiamo dal 1/3/2027', 'Vaccinazione: Prova, richiamo il 1/3/2027']) {
+    for (const line of ['Vaccinazione: Prova richiamo dal 1/3/2027', 'Vaccinazione: Prova; dose 1, richiamo dal 1/3/2027', 'Vaccinazione: Prova; sede deltoide Richiamo dal 1/3/2027']) {
         assert.deepEqual(scanVaccinationLines(line), { valid: [], invalid: [{ line, reason: 'invalid_field' }] });
     }
     for (const line of ['Vaccinazione: antinfluenzale, lotto A1', 'Vaccinazione: richiamo dTpa; dose richiamo', 'Vaccinazione: Alfa; dose richiamo 1/2; richiamo dal 1/3/2027']) assert.equal(scanVaccinationLines(line).valid.length, 1, line);

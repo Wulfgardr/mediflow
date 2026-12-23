@@ -74,8 +74,14 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
     await expect(page.getByTestId('vaccination-line-warning')).toContainText('Riga della vaccinazione non riconosciuta («Vaccinazione: antinfluenzale; campo ignoto»): il richiamo non verrà creato.');
     await expect(editor).toContainText('Vaccinazione: antinfluenzale; campo ignoto');
 
+    await editor.fill('Vaccinazione: antinfluenzale; dose 2*0,5 ml');
+    await expect(page.getByTestId('vaccination-line-warning')).toHaveCount(0);
+    await expect(page.getByTestId('entry-draft-vaccination')).toContainText('Vaccinazione · antinfluenzale');
+    await expect(page.getByTestId('entry-draft-vaccination')).toContainText('Nessun richiamo');
+
     await editor.fill('Seduta vaccinale in Casa di Comunità.');
     await expect(page.getByTestId('vaccination-line-warning')).toHaveCount(0);
+    await expect(page.getByTestId('entry-draft-vaccination')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Aggiungi una vaccinazione', exact: true }).click();
     const finder = page.getByTestId('entry-finder');
@@ -95,7 +101,7 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
 
     const initialLine = `Vaccinazione: herpes zoster; dose 1; lotto PROVA1; sede deltoide sinistro; richiamo dal ${tomorrowIt}`;
     await expect(editor).toContainText(initialLine);
-    const draftCheckup = page.getByTestId('entry-draft-checkup');
+    const draftCheckup = page.getByTestId('entry-draft-vaccination');
     await expect(draftCheckup).toHaveCount(1);
     await expect(draftCheckup).toContainText(`Richiamo · herpes zoster`);
     await expect(draftCheckup).toContainText(`→ Oggi · dal ${tomorrowIt}`);
@@ -113,7 +119,7 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
     await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
     const review = page.getByRole('region', { name: 'Riepilogo della voce' });
     await expect(review).toContainText(correctedLine);
-    const reviewCheckup = review.getByTestId('entry-review-checkup');
+    const reviewCheckup = review.getByTestId('entry-review-vaccination');
     await expect(reviewCheckup).toHaveCount(1);
     await expect(reviewCheckup).toContainText('Richiamo · pneumococco');
     await expect(reviewCheckup).toContainText(`→ Oggi · dal ${todayIt}`);
