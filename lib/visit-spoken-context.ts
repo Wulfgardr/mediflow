@@ -151,15 +151,13 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
             let reach = 0, ahead = 0, title = '', named = [0, 0], missing = legible(text);
             for (const { index, 0: hit } of hits) {
                 let start = index;
-                const end = index + hit.length;
-                if (end <= reach) continue;
+                const end = index + hit.length; if (end <= reach) continue;
                 while (start && !boundary(start - 1)) start--;
                 const labels = source.slice(reach, start).matchAll(/(?:^|[.!?\n]) *([\p{L} ',()-]+:(?![^\n]+\n)|(?:ANAMNESI [\p{Lu} ]+|Anamnesi familiare)(?=\n|$))/gu);
                 for (const { index: at, 0: { length }, 1: label = '' } of labels) [title, named] = [label, [reach + at + length - label.length, reach + at + length]];
                 if (headingStart.test(source.slice(start, end))) title = '';
                 reach = end;
-                while (reach < source.length && !boundary(reach - 1)) reach++;
-                while (Number(hits[ahead]?.index) < reach) ahead++;
+                while (reach < source.length && !boundary(reach - 1)) reach++; while (Number(hits[ahead]?.index) < reach) ahead++;
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
                 const [read, unfound] = end > listed ? [rest, missing]
@@ -233,7 +231,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     });
     if (heard.size > readable) heard = new Map([[unreadable, '']]);
     const unread = (read = ['', ...[...doubts.values()].flatMap(message => [...message.matchAll(/«([^]*)»/gu)].map(([, text = '']) => text))]) => [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(cuts, ''))));
-    if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
+    if ([confirmable, doubts.size].every(Boolean)) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])].map(message => message.replaceAll(added, ' '));
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
         reviewBlockers: [...new Set([...base.reviewBlockers, ...messages])],
