@@ -80,6 +80,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 selectedPatientID = nil
             }
             guard previousID != currentID else { return }
+            if chartExit != nil { chartExit = nil }
             patientCSVImport?.invalidate()
             cancelEditingPatient()
             editablePatientFields = [:]
@@ -443,6 +444,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             unlocker: mobileVisitUnlocker ?? MobileVisitLocalUnlock())
     }()
     @Published private(set) var resumedDiaryDate: Date?
+    @Published var chartExit: ChartExit?
+    private var isLeavingChart = false
     @Published private var diaryResumeFailure: (file: URL, canDiscard: Bool)?
     var canRetryDiaryDraft: Bool {
         guard let failure = diaryResumeFailure else { return false }
@@ -1185,9 +1188,31 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         } catch { return .confirmDiaryLoss }
     }
 
-    var holdsUnregisteredDiaryDraft: Bool { hasNewEntryDraft && mobileVisitDraft == nil && sessionCookie != nil }
+    struct ChartExit {
+        let patientName: String?
+        let proceed: () -> Void
+        let stay: () -> Void
 
-    func storeDiaryDraft() async -> Bool { await prepareOfflineExit(confirmedProfile: true) == .ready }
+        var message: String {
+            "Ci sono modifiche\(patientName.map { " di \($0)" } ?? "") non registrate. Se continui, le perdi."
+        }
+    }
+
+    private var holdsUnregisteredChanges: Bool {
+        sessionCookie != nil && (hasNewEntryDraft || hasOpenProfile)
+    }
+
+    func leaveChart(or stay: @escaping () -> Void = {}, then proceed: @escaping () -> Void) {
+        guard holdsUnregisteredChanges else { return proceed() }
+        guard !isLeavingChart else { return stay() }
+        isLeavingChart = true
+        Task {
+            defer { isLeavingChart = false }
+            if mobileVisitDraft == nil, await prepareOfflineExit() == .ready { return proceed() }
+            guard holdsUnregisteredChanges else { return stay() }
+            chartExit = ChartExit(patientName: selectedPatient.map { "\($0.lastName) \($0.firstName)" }, proceed: proceed, stay: stay)
+        }
+    }
 
     private func saveDiaryDraft(in store: MobileVisitStore, storage: (context: MobileVisitContext, file: URL),
                                 key: SymmetricKey) throws {
@@ -1312,6 +1337,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         password = ""
         discardCachedPatientPresentation()
         clearSelectedPatientWorkspace()
+        chartExit = nil
         patientDataRefreshPending = false
         patients = []
         availableAmbulatories = []
@@ -1722,14 +1748,16 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func selectAmbulatory(_ id: String) {
         let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != ambulatoryId else { return }
-        ambulatoryId = trimmed
-        #if DEBUG
-        if Self.isUITestSeeded {
-            statusMessage = "Scope attivo: \(trimmed)."
-            return
+        leaveChart {
+            self.ambulatoryId = trimmed
+            #if DEBUG
+            if Self.isUITestSeeded {
+                self.statusMessage = "Scope attivo: \(trimmed)."
+                return
+            }
+            #endif
+            Task { await self.loadPatients() }
         }
-        #endif
-        Task { await loadPatients() }
     }
 
     func loadSelectedPatientEntries() async {

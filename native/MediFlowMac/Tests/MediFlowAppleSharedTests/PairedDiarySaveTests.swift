@@ -96,21 +96,88 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), stored)
     }
 
-    @MainActor func testLeavingAChartStoresItsDraftOrKeepsItOpen() async throws {
+    @MainActor private func leave(_ model: PairedPatientsWorkspaceModel) async -> [String] {
+        var steps: [String] = []
+        model.leaveChart(or: { steps.append("resta") }) { steps.append("procede") }
+        for _ in 0..<300 where steps.isEmpty && model.chartExit == nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+        return steps
+    }
+
+    @MainActor func testLeavingAChartStoresItsDraftOrAsksFirst() async throws {
         for prepared in [true, false] {
             let (model, transport) = try harness(mobile: true)
             if prepared { await model.mobileVisit?.prepare() }
-            XCTAssertFalse(model.holdsUnregisteredDiaryDraft)
+            let clean = await leave(model)
+            XCTAssertEqual(clean, ["procede"])
             model.newEntryEditorDocument = .load(html: "<p>Testo inventato</p>")
-            XCTAssertTrue(model.holdsUnregisteredDiaryDraft)
-            let stored = await model.storeDiaryDraft()
-            XCTAssertEqual(stored, prepared); XCTAssertEqual(model.hasStoredDiaryDraft, prepared)
+            let steps = await leave(model)
+            XCTAssertEqual(steps, prepared ? ["procede"] : []); XCTAssertEqual(model.hasStoredDiaryDraft, prepared)
             XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
-            guard prepared else { continue }
-            let (again, _) = try harness(mobile: true, using: transport)
-            let resumed = await again.resumeDiaryDraft()
-            XCTAssertTrue(resumed); XCTAssertEqual(again.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+            if prepared {
+                let (again, _) = try harness(mobile: true, using: transport)
+                let resumed = await again.resumeDiaryDraft()
+                XCTAssertTrue(resumed); XCTAssertEqual(again.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+            } else {
+                let patient = DiaryFixture.patient
+                XCTAssertEqual(model.chartExit?.message,
+                               "Ci sono modifiche di \(patient.lastName) \(patient.firstName) non registrate. Se continui, le perdi.")
+                await model.lockForOfflineVisits().value
+                XCTAssertNil(model.chartExit)
+            }
         }
+    }
+
+    @MainActor func testLeavingAChartAsksForOpenForms() async throws {
+        let (model, _) = try harness(mobile: true)
+        await model.mobileVisit?.prepare()
+        model.newTherapyMotivation = "Modifica sintetica"
+        let form = await leave(model)
+        XCTAssertEqual(form, []); XCTAssertNotNil(model.chartExit)
+        XCTAssertEqual(model.newTherapyMotivation, "Modifica sintetica")
+        model.chartExit = nil
+        model.ambulatoryId = "scope-a"
+        model.selectAmbulatory("scope-b")
+        for _ in 0..<300 where model.chartExit == nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.ambulatoryId, "scope-a"); XCTAssertNotNil(model.selectedPatient)
+        model.chartExit?.proceed()
+        XCTAssertEqual(model.ambulatoryId, "scope-b"); XCTAssertNil(model.selectedPatient); XCTAssertNil(model.chartExit)
+        model.startCreatingPatient()
+        let creation = await leave(model)
+        XCTAssertEqual(creation, []); XCTAssertEqual(model.chartExit?.message, "Ci sono modifiche non registrate. Se continui, le perdi.")
+        await model.lockForOfflineVisits().value
+        XCTAssertNil(model.chartExit)
+    }
+
+    @MainActor func testLeavingAnImportedVisitAsksWithoutUnlocking() async throws {
+        let (model, _, _) = try await mobileScenario()
+        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        let steps = await leave(model)
+        XCTAssertEqual(steps, []); XCTAssertNotNil(model.chartExit); XCTAssertFalse(vault.isUnlocked)
+        XCTAssertNotNil(model.mobileVisitDraft)
+    }
+
+    @MainActor func testASessionEndedWhileUnlockingStaysWithoutAsking() async throws {
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, unlocker: unlocker)
+        await model.mobileVisit?.prepare()
+        model.newEntryEditorDocument = .load(html: "<p>Testo inventato</p>")
+        unlocker.duringUnlock = { [weak model] in model?.lockForOfflineVisits() }
+        let steps = await leave(model)
+        XCTAssertEqual(steps, ["resta"]); XCTAssertNil(model.chartExit)
+    }
+
+    @MainActor func testASecondTapWhileUnlockingIsIgnored() async throws {
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, unlocker: unlocker)
+        await model.mobileVisit?.prepare()
+        model.newEntryEditorDocument = .load(html: "<p>Testo inventato</p>")
+        var steps: [String] = []
+        unlocker.duringUnlock = { [weak model] in
+            model?.leaveChart(or: { steps.append("ignorato") }) { steps.append("secondo") }
+        }
+        let first = await leave(model)
+        XCTAssertEqual(first, ["procede"]); XCTAssertEqual(steps, ["ignorato"])
+        XCTAssertNil(model.chartExit); XCTAssertTrue(model.hasStoredDiaryDraft)
     }
 
     @MainActor private func storedDraft() async throws -> (DiarySaveTransport, URL) {
