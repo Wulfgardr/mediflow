@@ -1227,7 +1227,7 @@ struct PairedPatientsWorkspaceView: View {
     }
 
     private var showsWorklistFeedback: Bool {
-        if model.errorMessage != nil { return mobilePairedStatusPresentation.phase != .error }
+        if model.errorMessage != nil { return ![.error, .sessionExpired].contains(mobilePairedStatusPresentation.phase) }
         return model.statusMessage.map { isVisibleWorkspaceStatus($0, hidesDemo: true) } ?? false
     }
 
@@ -1242,7 +1242,8 @@ struct PairedPatientsWorkspaceView: View {
             isWorking: model.isWorking,
             errorMessage: model.errorMessage,
             reconciliationLine: model.reconciliationLine,
-            cacheIsStale: model.cacheIsStale
+            cacheIsStale: model.cacheIsStale,
+            hasPairing: model.hasPairing
         )
     }
 

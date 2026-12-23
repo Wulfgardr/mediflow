@@ -201,7 +201,7 @@ public actor HomeBasePatientsClient {
             .appendingPathComponent("auth")
             .appendingPathComponent("native")
             .appendingPathComponent("login")
-        let check = try await authCheck(credentials: credentials)
+        let check = try await Self.$requestTimeout.withValue(15) { try await authCheck(credentials: credentials) }
         guard check.status == "ok", check.isSetup, let parameters = check.unlock else { throw HomeBaseClientError.contract }
         let material: CryptoService.UnlockMaterial?
         let body: Data

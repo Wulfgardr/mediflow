@@ -2136,9 +2136,9 @@ public enum HomeBaseTransportIssue: Equatable {
         case .tlsHandshakeFailed:
             return "Handshake TLS fallito. Verifica fingerprint o certificato."
         case .unreachable:
-            return "Home-base non raggiungibile."
+            return "Computer MediFlow non raggiungibile. Fuori dalla sua rete controlla la VPN."
         case .timeout:
-            return "Timeout verso l'home-base."
+            return "Il computer MediFlow non risponde. Fuori dalla sua rete controlla la VPN."
         case .other:
             return "Errore di trasporto verso l'home-base."
         }

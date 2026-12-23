@@ -44,6 +44,16 @@ final class MobilePairedStatusPresentationTests: XCTestCase {
         XCTAssertEqual(locked.actionTitle, "Accedi")
     }
 
+    func testPairedDeviceAsksForAccessInsteadOfANewPairing() {
+        func presentation(paired: Bool) -> MobilePairedStatusPresentation {
+            .make(connectionState: .notLoaded, isWorking: false, errorMessage: nil, reconciliationLine: "", hasPairing: paired)
+        }
+        XCTAssertEqual(presentation(paired: true).title, "Accesso richiesto")
+        XCTAssertEqual(presentation(paired: true).actionTitle, "Accedi")
+        XCTAssertEqual(presentation(paired: false).title, "Computer non configurato")
+        XCTAssertEqual(presentation(paired: false).actionTitle, "Configura")
+    }
+
     func testStaleCacheOverridesGenericCachedState() {
         let presentation = MobilePairedStatusPresentation.make(
             connectionState: .cached,

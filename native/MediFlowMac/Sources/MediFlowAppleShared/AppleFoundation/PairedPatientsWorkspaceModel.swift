@@ -482,7 +482,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
     private enum PatientDataTrigger { case manual, foreground, automatic }
-    private enum PatientDataCheck { case unchanged, refreshed, deferred, unsupported, failed, revoked }
+    private enum PatientDataCheck { case unchanged, refreshed, deferred, unsupported, interrupted, failed, revoked }
     private var patientDataListBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataCardBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataRevisionUnsupported: PatientDataRevisionKey?
@@ -4675,7 +4675,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         switch await checkPatientData(.foreground) {
         case .unchanged, .refreshed, .revoked: return true
         case .failed: return false
-        case .deferred, .unsupported: return await verifyPatientSession()
+        case .deferred, .unsupported, .interrupted: return await verifyPatientSession()
         }
     }
 
@@ -4684,7 +4684,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         while !Task.isCancelled {
             do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
             let outcome = await checkPatientData(.automatic)
-            delay = [.failed, .revoked].contains(outcome) ? min(delay * 2, patientDataMaxBackoff) : patientDataPollInterval
+            delay = [.interrupted, .failed, .revoked].contains(outcome) ? min(delay * 2, patientDataMaxBackoff) : patientDataPollInterval
         }
     }
 
@@ -4758,6 +4758,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             errorMessage = error.localizedDescription
         }
     }
+
+    var hasPairing: Bool { pairedCredentials != nil }
 
     private var pairedCredentials: HomeBasePairedCredentials? {
         let clientId = pairedClientId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5550,12 +5552,13 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         defer {
             if patientDataRefreshID == requestID {
                 patientDataRefreshID = nil
-                isRefreshingPatientData = false
+                if isRefreshingPatientData { isRefreshingPatientData = false }
             }
         }
         let generation = workspaceGeneration
         let client = makeClient()
         let masterKey = self.masterKey
+        var macAnswered = false
         let isCurrent = {
             !Task.isCancelled && self.patientDataRefreshID == requestID && self.workspaceGeneration == generation
                 && self.patientDataRevisionKey == key && !self.patientDataRefreshBlocked
@@ -5564,6 +5567,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             let value = try await client.fetchPatientDataRevision(patientId: patientID, credentials: key.credentials,
                 sessionCookie: key.sessionCookie, ambulatoryId: key.ambulatoryID)
             guard isCurrent() else { throw CancellationError() }
+            macAnswered = value != nil
             return value
         }
         do {
@@ -5645,7 +5649,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                   workspaceGeneration == generation, patientDataRevisionKey == key else { return .deferred }
             if revokePatientData(after: error) { return .revoked }
             if trigger == .manual { errorMessage = error.localizedDescription }
-            return .failed
+            return macAnswered ? .interrupted : .failed
         }
     }
 
@@ -6065,6 +6069,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func mobileVisitReader() throws -> MobileVisitOnlineAdapter {
+        guard sessionCookie == nil || ambulatoryId.trimmedOrNil != nil else { throw MobileVisitError.missingAmbulatory }
         guard let connection = nativeOperatorConnection, let key = connection.masterKey,
               let operatorID = operatorIdentity?.userId, let scope = connection.ambulatoryId,
               connectionState == .pairedOnline else { throw MobileVisitError.denied }
