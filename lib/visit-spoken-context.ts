@@ -10,8 +10,11 @@ const following = (source: string, end: number) => source.slice(end, end + 160).
 const sentenceEnd = /[.!?](?=\s)/gu;
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
-    'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
-const dictated = (value: string) => comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign)).replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n').replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
+    'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
+const signs = '⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉µμ.', plainSigns = '01234567890123456789uu ';
+const decoded = (value: string, alphabet: string) => value.replace(/[\uE000-\uE016]/gu, sign => alphabet.charAt(sign.charCodeAt(0) - 0xE000));
+const dictated = (value: string) => comparable(value.replace(/[\uE000-\uE016]/gu, ' ').replace(/[⁰¹²³⁴-⁹₀-₉µμ]/gu, sign => String.fromCharCode(0xE000 + signs.indexOf(sign)))
+    .replace(/[^¼-¾⅐-⅞]+/gu, text => text.normalize('NFKC')).replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign)).replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n').replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1\uE016 ');
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
 const nearby = String.raw`(?:(?:accompagnat|assistit)[oa]\s+da(?:l|lla|llo)?|(?:vive|abita)\s+con(?:\s+(?:il|la|i|le))?)\s+`;
@@ -103,10 +106,10 @@ function excerpt(text: string, hit: string, family: boolean) {
 }
 
 export function prepareTranscript(transcripts: string[], quotes = '', known = (row: string) => !row) {
-    const list = dictated(quotes), source = [spokenLines(dictated(transcripts.join('\n\n'))), list].filter(Boolean).join('\n\n'), listed = source.length - list.length, cache = new Map<string, { passages: string[]; missing: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length];
+    const list = dictated(quotes), original = [spokenLines(dictated(transcripts.join('\n\n'))), list].filter(Boolean).join('\n\n'), source = decoded(original, plainSigns), listed = source.length - list.length, cache = new Map<string, { passages: string[]; missing: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length];
     const contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
-    const legible = (read: string) => read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
-    const text = source.slice(0, listed).trimEnd();
+    const legible = (read: string) => decoded(read, signs).slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
+    const text = original.slice(0, listed).trimEnd();
     const around = (from: number, to: number) => {
         const left = from - text.slice(Math.max(0, from - 60), from).match(/\S*$/u)![0].length, right = to + text.slice(to, to + 60).match(/^\S*/u)![0].length;
         return '… '.repeat(Number(left > 0)) + legible(text.slice(left, right)) + ' …'.repeat(Number(right < text.length));
@@ -132,8 +135,8 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
                 const stop = Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, first = rowOf(index), last = rowOf(end);
-                const near = (row: string, at: number) => Math.abs(at - (first + last) / 2) <= (last - first) / 2 + 1 || !known(row);
-                const [read, unfound] = end > listed ? [legible(source.slice(listed).split('\n').filter(near).join('\n')), missing]
+                const near = (row: string, at: number) => Math.abs(at - (first + last) / 2) <= (last - first) / 2 + 1 || !known(decoded(row, plainSigns));
+                const [read, unfound] = end > listed ? [legible(original.slice(listed).split('\n').filter(near).join('\n')), missing]
                     : [around(Math.min(Math.max(0, index - 200), ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!), Math.max(hits.findLast(other => other.index < reach)!.index + hit.length + 400, ends[stop]!)), ''];
                 missing = unfound;
                 passages.add([title, shown, quotes && shown.endsWith('\n') ? '' : following(source, reach), read].join('\r'));
@@ -148,7 +151,7 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
 export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], input: Record<string, string>, pdfText: string, literal: string, fileName = '', transcripts: string[] | ReturnType<typeof prepareTranscript> = []) {
     const base = reviewAgentFact(kind, input, pdfText, literal, fileName);
     if (!base) return null;
-    const note = isDictation(fileName), quote = dictated(literal), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
+    const note = isDictation(fileName), quote = decoded(dictated(literal), plainSigns), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
     const reader = Array.isArray(transcripts) ? prepareTranscript(transcripts) : transcripts, spoken = reader(quote, voice);
     const [paper = '', quotes = ''] = pdfText.replace(/^(?:Codice fiscale paziente: [^\n]*\n)?Data visita: [^\n]*\n+/iu, '').split(/Passi del dettato per i fatti strutturati:\s*/u);
     const written = note ? prepareTranscript([paper], quotes, row => !!reader(row, '')?.passages.length)(quote, voice) : undefined;
@@ -199,10 +202,11 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         }
     }
     if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
-    const unread = () => [...heard].filter(([whole]) => {
-        const exact = new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(whole)}(?![\p{L}\p{N}])`, 'u');
-        return [whole.length > 800, ![...doubts.values()].some(message => exact.test(message.slice(message.indexOf('«'), message.lastIndexOf('»') + 1)))].some(Boolean);
-    });
+    const unread = () => {
+        const read = ['', ...[...doubts.values()].map(message => message.slice(message.indexOf('«') + 1, message.lastIndexOf('»')))];
+        const within = (whole: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${literally(whole)}(?![\p{L}\p{N}])`, 'u').test(read.filter(text => text.includes(whole)).join('\r'));
+        return [...heard].filter(([whole]) => whole.length > 800 || ![() => read.includes(whole), () => within(whole)].some(known => known()));
+    };
     if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])];
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
