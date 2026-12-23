@@ -41,7 +41,7 @@ export type VaccinationLineScan = {
 const FORBIDDEN_VALUE_CHAR = /[;\r\n]/u;
 const LINE_START_PATTERN = /^[^\p{L}]*(?=vaccinazione:)/iu;
 const MARKDOWN_MARK_PATTERN = /([*_`~])[^]*\1|\\/u;
-const MARKDOWN_WRAPPING_PATTERN = /\](?:\([^)]*\)|\[[^\]]*\])|[*_`~\\[\]]/gu;
+const MARKDOWN_WRAPPING_PATTERN = /\](?:\(.*?\)(?=:)|\[[^\]]*\])|[*_`~\\[\]]/gu;
 const PREFIX_PATTERN = /^vaccinazione:/iu;
 const MISPLACED_FOLLOW_UP_PATTERN = /[^;\s]\s*richiamo\s+dal/iu;
 const RICH_TEXT_TOKEN_PATTERN = /<(\/?)([a-z0-9]+)>|[^<]+/giu;
