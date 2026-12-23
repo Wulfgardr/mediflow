@@ -1189,7 +1189,7 @@ test('i puntini scritti nella nota restano distinti da quelli aggiunti dove il t
 });
 
 test('oltre quaranta tratti da leggere non c’è un gesto e il tempo cresce con la lunghezza', async () => {
-    const told = (rows: number) => 'La madre ha allergia ad ASA. ' + Array.from({ length: rows }, (_, day) => `Giorno ${day + 1}: prende ASA dopo i pasti e ` + 'la pressione resta regolare '.repeat(24) + '. ').join('');
+    const told = (rows: number) => 'La madre ha allergia ad ASA. ' + Array.from({ length: rows }, (_, day) => 'Pressione regolare. '.repeat(24) + `Giorno ${day + 1}: prende ASA dopo i pasti. `).join('');
     const asa: Proposal = { ...allergy, values: { ...allergy.values, substance: 'ASA' }, quote: 'allergia ad ASA' };
     const few = await inspect(asa, [told(30)]), many = await inspect(asa, [told(60)]);
     assert.ok(few.review.attributable?.has(few.itemId));
