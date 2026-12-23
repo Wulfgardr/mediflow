@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Attachment, ClinicalEntry, Diagnosis, Observation, ServicePrescription, Therapy } from './db';
+import { projectVisitReference } from './patient-therapy-changes.ts';
+import { projectPatientSummary, type PatientSummaryInput, type SummaryRow } from './patient-summary.ts';
+import { summaryInFiveLines, type SummaryLine } from './patient-summary-lines.ts';
+
+const P = 'persona-inventata', SHA = 'b'.repeat(64);
+const day = (value: number) => new Date(Date.UTC(2026, 10, value, 12));
+const readAt = day(28);
+const visit: ClinicalEntry = { id: 'visita', patientId: P, type: 'visit', title: 'Visita', content: 'Testo', date: day(10), createdAt: day(10), updatedAt: day(10) };
+const therapy = (id: string, fields: Partial<Therapy> = {}): Therapy => ({ id, patientId: P, drugName: `Farmaco ${id}`, dosage: '1 cp', status: 'active', startDate: day(1), createdAt: day(1), version: 1, ...fields });
+const problem = (id: string): Diagnosis => ({ id, code: 'X01', description: `Problema ${id}`, system: 'ICD-10', date: day(2) });
+const value = (id: string, fields: Partial<Observation> = {}): Observation => ({ id, patientId: P, codeSystem: 'LOINC', code: id, display: `Valore ${id}`, unitSystem: 'UCUM', unitCode: 'mg/dL', value: 5, observedAt: day(20), createdAt: day(20), ...fields });
+const service = (id: string, fields: Partial<ServicePrescription> = {}): ServicePrescription => ({ id, patientId: P, prescribedAt: day(12), status: 'booked', category: 'lab', serviceName: `Esame ${id}`, source: 'manual', version: 1, createdAt: day(12), ...fields });
+const letter = (atcs: readonly string[]): Attachment => ({
+    id: 'lettera', patientId: P, name: 'lettera.pdf', type: 'application/pdf', size: 10, path: 'uploads/lettera.pdf', createdAt: day(20),
+    parseEvidenceArtifactSnapshot: JSON.stringify({ dossier: {
+        schemaVersion: 'mediflow.document_dossier.v1', importId: 'import-inventato',
+        source: { sha256: SHA, byteLength: 10, mediaType: 'application/pdf', kind: 'pdf', relativePath: 'lettera.pdf', fileName: 'lettera.pdf' },
+        preservation: { state: 'verified', reusedExisting: false },
+        extraction: { state: 'extracted', engine: 'anydoc', pageCount: 1, ocrPageCount: 0, unitBasis: 'pages', units: [], text: { location: 'inline', sha256: SHA, chars: 0, inline: '' } },
+        identity: { taxCodes: [], status: 'matched', confirmedAt: '2026-11-20T00:00:00.000Z' }, documentDate: null, classification: {},
+        facts: atcs.map(atc => ({ factId: atc, kind: 'therapy', origin: 'prepared', evidence: { unit: 1, start: 0, end: 4, excerpt: 'Testo' }, negated: false, values: { atc, dosage: '3 cp' }, decision: 'pending' })),
+        residualReview: { state: 'acknowledged' }, applied: [], updatedAt: '2026-11-20T00:00:00.000Z',
+    } }),
+});
+const atcs = ['A01', 'A02', 'A03'];
+const rich = (overrides: Partial<PatientSummaryInput> = {}): PatientSummaryInput => ({
+    patient: { id: P, diagnoses: [problem('uno'), problem('due')], exemptions: ['048'],
+        allergies: [{ substance: 'Arachidi', severity: 'mild' }, { substance: 'Lattice' }, { substance: 'Nichel' }, { substance: 'Penicillina', severity: 'severe' }] },
+    reference: projectVisitReference(P, [visit], readAt), readAt, entries: [visit],
+    therapies: [...atcs.map(atc => therapy(atc, { atc })), therapy('quarta'), therapy('quinta', { createdAt: day(15) }), therapy('sesta', { status: 'suspended', updatedAt: day(18), version: 2 })],
+    observations: [value('potassio', { value: 9, refHigh: '6' }), value('peso'), value('creatinina')],
+    checkups: [{ id: 'controllo', patientId: P, date: day(30), title: 'Controllo', status: 'pending', createdAt: day(12) }],
+    attachments: [letter(atcs)], servicePrescriptions: [service('atteso'), service('refertato', { status: 'report_received', reportReceivedAt: day(21) })],
+    servicePrescriptionItems: [], prostheticPrescriptions: [], ...overrides,
+});
+const bare = (overrides: Partial<PatientSummaryInput> = {}): PatientSummaryInput => ({
+    patient: { id: P, diagnoses: [], allergies: [] }, reference: projectVisitReference(P, [visit], readAt), readAt, entries: [visit],
+    therapies: [], observations: [], checkups: [], attachments: [], servicePrescriptions: [], servicePrescriptionItems: [], prostheticPrescriptions: [], ...overrides,
+});
+const sealed = (...fields: string[]) => Object.assign({ id: P, allergies: [], diagnoses: [] }, Object.fromEntries(fields.map(field => [field, 'ENC:illeggibile'])));
+const lines = (input: PatientSummaryInput) => summaryInFiveLines(projectPatientSummary(input));
+const line = (input: PatientSummaryInput, id: SummaryLine['id']) => lines(input).find(item => item.id === id)!;
+const titles = (rows: readonly SummaryRow[]) => rows.map(row => row.title);
+
+test('le righe sono sempre cinque, nello stesso ordine, con al massimo due voci e il conto esatto delle altre', () => {
+    for (const input of [rich(), bare()]) {
+        assert.deepEqual(lines(input).map(item => item.title), ['Da chiarire', 'Da sapere subito', 'Cambiato dall’ultima visita', 'Ultimi risultati', 'In sospeso e dati mancanti']);
+        const summary = projectPatientSummary(input), shown = summaryInFiveLines(summary).flatMap(item => [...item.shown, ...item.rest]);
+        assert.deepEqual(shown.map(row => row.key).sort(), summary.sections.flatMap(section => section.rows.map(row => row.key)).sort());
+        for (const item of summaryInFiveLines(summary)) {
+            assert.ok(item.shown.length <= 2);
+            assert.ok(item.shown.length === 2 || !item.rest.length, item.id);
+            for (const row of [...item.shown, ...item.rest]) assert.ok(row.sources.length, row.key);
+        }
+    }
+    assert.deepEqual(lines(rich()).map(item => [item.shown.length, item.rest.length]), [[2, 1], [2, 10], [2, 4], [2, 2], [2, 1]]);
+});
+
+test('le allergie vengono prima e quelle rimaste nel conto sono dichiarate', () => {
+    const known = line(rich(), 'da_sapere');
+    assert.deepEqual(titles(known.shown), ['Arachidi', 'Lattice']);
+    assert.equal(known.more, '+10, di cui 2 allergie');
+    const one = line(rich({ patient: { id: P, diagnoses: [], allergies: ['Iodio', 'Lattice', 'Nichel'].map(substance => ({ substance })) } }), 'da_sapere');
+    assert.equal(one.more, '+6, di cui 1 allergia');
+    assert.equal(line(rich(), 'da_chiarire').more, '+1');
+    assert.equal(line(bare(), 'da_chiarire').more, null);
+});
+
+test('allergie assenti o illeggibili aprono «Da sapere subito» e non sono mai rese come «nessuna»', () => {
+    for (const [patient, title] of [[sealed(), 'Allergie non registrate'], [sealed('allergies'), 'Allergie non leggibili']] as const) {
+        const known = line(rich({ patient: { ...patient, diagnoses: [problem('uno')] } }), 'da_sapere');
+        assert.deepEqual(titles(known.shown), [title, 'Problema uno']);
+        assert.doesNotMatch(JSON.stringify(known), /nessun/iu);
+    }
+});
+
+test('una sezione non letta si dichiara su ogni riga che ne dipende e toglie il testo di riga vuota', () => {
+    const cases: [Partial<PatientSummaryInput>, string, SummaryLine['id'][]][] = [
+        [{ therapies: null }, 'Terapie non lette', ['da_chiarire', 'da_sapere', 'cambiato']],
+        [{ attachments: null }, 'Documenti non letti', ['da_chiarire', 'cambiato', 'in_sospeso']],
+        [{ entries: null, reference: { latest: null, undated: false } }, 'Diario non letto', ['cambiato']],
+        [{ observations: null }, 'Parametri non letti', ['cambiato', 'risultati', 'in_sospeso']],
+        [{ checkups: null }, 'Controlli non letti', ['in_sospeso']],
+        [{ servicePrescriptions: null, servicePrescriptionItems: null }, 'Prestazioni non lette', ['risultati', 'in_sospeso']],
+        [{ prostheticPrescriptions: null }, 'Ausili non letti', ['da_sapere']],
+        [{ patient: sealed('diagnoses') }, 'Problemi non letti', ['da_chiarire', 'da_sapere']],
+        [{ patient: sealed('exemptions') }, 'Esenzioni non lette', ['da_sapere']],
+        [{ patient: sealed('exemptionDetails') }, 'Esenzioni non lette', ['da_sapere']],
+    ];
+    for (const [overrides, title, expected] of cases) for (const base of [rich, bare]) {
+        const told = lines(base(overrides)).filter(item => titles(item.unread).includes(title));
+        assert.deepEqual(told.map(item => item.id), expected, title);
+        for (const item of told) {
+            assert.equal(item.empty, null, title);
+            assert.ok(![...item.shown, ...item.rest].some(row => row.title === title), title);
+        }
+    }
+});
+
+test('tutto non letto: nessuna riga dice «nessuna» e nessun problema illeggibile diventa «Nessun problema»', () => {
+    const blind = lines(bare({ entries: null, reference: { latest: null, undated: false }, therapies: null, observations: null, checkups: null, attachments: null,
+        servicePrescriptions: null, servicePrescriptionItems: null, prostheticPrescriptions: null, patient: sealed('allergies', 'diagnoses', 'exemptions') }));
+    assert.doesNotMatch(JSON.stringify(blind), /nessun|niente/iu);
+    for (const item of blind) assert.ok(item.unread.length, item.id);
+});
+
+test('una riga letta e vuota lo dice, senza visita lo dichiara la riga dei cambiamenti', () => {
+    assert.deepEqual(lines(bare()).map(item => item.empty), ['Nessuna differenza fra la scheda e i documenti letti.', null, 'Nessun cambiamento in terapie, parametri e documenti.', 'Nessun risultato registrato.', null]);
+    assert.deepEqual(titles(line(bare(), 'in_sospeso').shown), ['Nessun problema registrato', 'Nessuna terapia in corso registrata']);
+    assert.equal(line(bare({ patient: { id: P, allergies: [], diagnoses: [problem('uno')] }, therapies: [therapy('una')] }), 'in_sospeso').empty, 'Niente in sospeso.');
+    const unseen = line(bare({ reference: { latest: null, undated: false }, entries: [] }), 'cambiato');
+    assert.deepEqual([titles(unseen.shown), unseen.empty], [['Nessuna visita registrata'], null]);
+});

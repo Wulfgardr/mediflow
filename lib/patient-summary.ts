@@ -3,6 +3,7 @@ import { diagnosisHistory } from './diagnosis-decision';
 import type {
     Attachment, Checkup, ClinicalEntry, Diagnosis, Observation, Patient, ProstheticPrescription, ServicePrescription, ServicePrescriptionItem, Therapy, VisitExemption,
 } from '@/lib/db';
+import { readEncryptedList } from './encrypted-list';
 import { ALLERGY_SEVERITY_LABELS, patientAllergiesSchema } from './patient-allergies';
 import { classifyObservationRange } from './observation-range';
 import { deriveOpenLoops } from './patient-open-loops';
@@ -171,8 +172,9 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
             ...NO_DATES, sources: sources({ kind: 'record', table: 'patients', id: patient.id, field: 'allergies', ...(allergy.id ? { itemIds: [allergy.id] } : {}) }),
         })));
     }
-    const diagnoses: Diagnosis[] = Array.isArray(patient.diagnoses) ? patient.diagnoses : [];
-    if (diagnoses.length === 0) absent.push(missing('problems', 'problems', 'Nessun problema registrato', record('patients', patient.id, 'diagnoses')));
+    const diagnoses = readEncryptedList<Diagnosis>(patient.diagnoses) ?? [];
+    if (!readEncryptedList(patient.diagnoses)) absent.push(missing('unread', 'unread:diagnoses', 'Problemi non letti', record('patients', patient.id, 'diagnoses')));
+    else if (diagnoses.length === 0) absent.push(missing('problems', 'problems', 'Nessun problema registrato', record('patients', patient.id, 'diagnoses')));
     rows.push(...[...diagnoses].sort((left, right) => time(recordDate(right.date)) - time(recordDate(left.date))
         || compareText(left.description, right.description) || compareText(left.code, right.code)).map(diagnosis => ({
         key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: [attestationLabel(diagnosis.attestation), problemCode(diagnosis, input)].filter(Boolean).join(' · ') || undefined,
@@ -192,6 +194,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
             };
         }));
     }
+    if (!readEncryptedList(patient.exemptions) || !readEncryptedList(patient.exemptionDetails)) absent.push(missing('unread', 'unread:exemptions', 'Esenzioni non lette', record('patients', patient.id, 'exemptions')));
     rows.push(...exemptionRows(input, index));
     if (input.prostheticPrescriptions === null) absent.push(missing('unread', 'unread:prosthetic_prescriptions', UNREAD_LABELS.prosthetic_prescriptions, collection('prosthetic_prescriptions', patient.id)));
     rows.push(...prostheticRows(input, index));
