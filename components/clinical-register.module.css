@@ -246,10 +246,11 @@ form.patientForm {
 .therapyHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--lume-rule-strong); }
 .therapyHeading h2 { margin: 0; padding: 0; font: 600 0.75rem/1.5 var(--lume-font-sans); }
 .therapyHeading h2 > span { margin-left: 12px; font: 400 0.8125rem/1.5 var(--lume-font-sans); letter-spacing: 0; text-transform: none; color: var(--lume-ink-muted); }
-.therapyActions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block: -6px; }
+.therapyTable td { vertical-align: baseline; }
+.therapyActions { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 0; }
 @media (pointer: fine) and (min-width: 701px) {
- .therapyActions :global(.mf-button-text) { min-height: 32px; padding-block: 4px; }
- .therapyActions :global(.mf-button-icon) { min-height: 32px; min-width: 32px; height: 32px; width: 32px; padding: 0; }
+ :global(html:root[data-lume]) .therapyActions :global(.mf-button-text) { min-height: 0; min-width: 0; padding: 0; font: var(--type-strong); }
+ :global(html:root[data-lume]) .therapyActions :global(.mf-button-icon) { min-height: 0; min-width: 24px; height: 21px; width: 24px; padding: 0; line-height: 1.5; }
 }
 @media (min-width: 701px) { .therapyTable :is(th,td):last-child { width: 9rem; } }
 @media (min-width: 1180px) {
