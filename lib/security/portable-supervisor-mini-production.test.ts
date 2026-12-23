@@ -226,8 +226,8 @@ for (const { ending, revokedRequest } of scenarios) {
   test(`production Mini uses genuine Web authority and terminates on ${ending}`, { timeout: 15_000 }, async (t) => {
     const expectedItems = ending === 'empty_eof' ? 0 : 1;
     // Fixture setup, before the no-write baseline; not a write delegated to the agent.
-    dbServer.$client.prepare('UPDATE service_prescription_items SET report_received_at = ? WHERE id = ?')
-      .run(expectedItems === 0 ? Math.floor(Date.now() / 1_000) : null, ITEM);
+    dbServer.$client.prepare('UPDATE service_prescription_items SET status = ?, report_received_at = ? WHERE id = ?')
+      .run(...(expectedItems === 0 ? ['report_received', Math.floor(Date.now() / 1_000)] : ['prescribed', null]), ITEM);
     const children: ChildProcess[] = [];
     const exits: Promise<void>[] = [];
     let webOutput = '', miniOutput = '';
@@ -239,7 +239,7 @@ for (const { ending, revokedRequest } of scenarios) {
       }
       await Promise.all(exits);
       dbServer.$client.prepare('UPDATE patients SET version = 7 WHERE id = ?').run(PATIENT);
-      dbServer.$client.prepare('UPDATE service_prescription_items SET report_received_at = NULL WHERE id = ?').run(ITEM);
+      dbServer.$client.prepare("UPDATE service_prescription_items SET status = 'prescribed', report_received_at = NULL WHERE id = ?").run(ITEM);
     });
     runtime = createPortableSupervisorProductionV1('mini', {
       webDirectory, webTargetPath,

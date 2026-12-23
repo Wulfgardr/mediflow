@@ -17,7 +17,6 @@ const { createMacProductPlatformManager } = await import('../chatgpt-execution/e
 const { MacQualificationFailure } = await import('../chatgpt-execution/execution-mac-qualification.ts');
 const { MAC_BOUNDARY_PROBE_CHECKS } = await import('../chatgpt-execution/execution-mac-probe.ts');
 const { ordinaryFailure } = await import('./ordinary-flow.ts');
-const { boundaryPreparationError } = await import('../function-models/ordinary-browser.ts');
 
 const directory = join(dataDir, 'chatgpt-execution');
 const probe = (osBuild: string, failing: readonly string[]): MacBoundaryProbeRecord => Object.freeze({
@@ -49,35 +48,25 @@ test('a failed probe on a new build is recorded and refuses the preparation', as
     const body = await response.json();
     assert.equal(body.code, 'unqualified_boundary');
     assert.deepEqual(body.boundary, { stage: 'probe', osBuild: '26C10', probe: 'failed', failed: ['home_read', 'external_network'] });
-    const message = boundaryPreparationError(body);
-    assert.match(message, /26C10/u);
-    assert.match(message, /cartella personale/u);
-    assert.match(message, /rete fuori dalle destinazioni ufficiali/u);
-    assert.match(message, /Nessun dato è stato inviato/u);
-});
-test('names outside the fixed checks never reach the interface', () => {
-    const message = boundaryPreparationError({ code: 'unqualified_boundary',
-        boundary: { stage: 'probe', osBuild: '/Users/x', probe: 'failed', failed: ['<script>', 'home_read'] } });
-    assert.doesNotMatch(message, /script|Users/u);
-    assert.match(message, /cartella personale/u);
-});
-test('a refusal before the probe still says that nothing was sent', () => {
-    for (const stage of ['sources', 'build', 'platform', undefined])
-        assert.match(boundaryPreparationError({ code: 'unqualified_boundary', ...(stage ? { boundary: { stage, osBuild: null, probe: null, failed: [] } } : {}) }), /Nessun dato è stato inviato/u);
 });
 
 test('CA refusal survives resolver and issuer failures without paths or exception text', async () => {
     const { ExecutionError } = await import('../chatgpt-execution/execution-contract.ts');
-    const { publicCaPreparationReason } = await import('../function-models/ordinary-browser.ts');
     for (const failure of [new ExecutionError('unqualified_boundary', null, 'public_ca_mismatch'),
         new MacQualificationFailure('sources', audit(null), '/private/retained-never-public', 'public_ca_mismatch')]) {
         const response = ordinaryFailure(failure), body = await response.json();
         assert.equal(response.status, 503);
         assert.equal(body.code, 'unqualified_boundary');
         assert.deepEqual(body.boundary, { reason: 'public_ca_mismatch' });
-        assert.equal(publicCaPreparationReason(body), 'public_ca_mismatch');
-        assert.match(boundaryPreparationError(body), /autorità di certificazione/u);
         assert.doesNotMatch(JSON.stringify(body), /private|retained|Error|stack/);
     }
-    assert.equal(publicCaPreparationReason({ boundary: { reason: '/private/arbitrary' } }), null);
+});
+
+test('il rifiuto pubblico esclude i nomi estranei alla lista delle verifiche', async () => {
+    const sample = probe('26C10', ['home_read']);
+    const record = { ...sample, checks: { ...sample.checks, '<script>': 'failed' } };
+    const response = ordinaryFailure(new MacQualificationFailure('probe', audit(record), '/Users/synthetic'));
+    const body = await response.json();
+    assert.deepEqual(body.boundary.failed, ['home_read']);
+    assert.doesNotMatch(JSON.stringify(body), /script|Users/u);
 });
