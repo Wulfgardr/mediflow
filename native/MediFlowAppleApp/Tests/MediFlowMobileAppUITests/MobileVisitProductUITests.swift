@@ -217,7 +217,7 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertFalse(row.exists)
         guard exit == "visits" || exit == "lock" || exit == "discard" else { return }
         app.terminate()
-        if exit == "discard" { app.launchEnvironment["MEDIFLOW_APPLE_UITEST_CANCEL_UNLOCK"] = "1" }
+        if exit == "discard" { app.launchEnvironment["MEDIFLOW_APPLE_UITEST_MISSING_VISIT_KEY"] = "1" }
         app.launch()
         waitForUIReady(row, in: app)
         row.tap()
@@ -238,6 +238,7 @@ final class MobileVisitProductUITests: XCTestCase {
             discard.tap()
             let alert = app.alerts.firstMatch
             XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.staticTexts["Questo testo non è mai stato registrato nel diario. Se scarti la bozza, lo perdi."].exists)
             alert.buttons["Annulla"].firstMatch.tap()
             XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
             XCTAssertEqual(write.label, "Riprova")

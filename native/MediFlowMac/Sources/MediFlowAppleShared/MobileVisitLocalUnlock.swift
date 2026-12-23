@@ -32,6 +32,20 @@ final class MobileVisitLocalUnlock: MobileVisitUnlocking {
         return key
     }
 
+    nonisolated static func existingKey(status: OSStatus, data: Data?) throws -> SymmetricKey {
+        switch status {
+        case errSecSuccess:
+            guard let data, data.count == 32 else { throw MobileVisitError.missingKey }
+            return SymmetricKey(data: data)
+        case errSecUserCanceled:
+            throw MobileVisitError.locked
+        case errSecAuthFailed, errSecInteractionNotAllowed, errSecNotAvailable:
+            throw MobileVisitError.denied
+        default:
+            throw MobileVisitError.missingKey
+        }
+    }
+
     nonisolated private static func readKey(auth: LAContext, createIfMissing: Bool) throws -> SymmetricKey {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -44,8 +58,9 @@ final class MobileVisitLocalUnlock: MobileVisitUnlocking {
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecSuccess, let data = item as? Data, data.count == 32 { return SymmetricKey(data: data) }
-        guard status == errSecItemNotFound, createIfMissing else { throw MobileVisitError.denied }
+        if status != errSecItemNotFound || !createIfMissing {
+            return try existingKey(status: status, data: item as? Data)
+        }
         guard auth.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil),
               let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
                                                           .userPresence, nil) else { throw MobileVisitError.denied }

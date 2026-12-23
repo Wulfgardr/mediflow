@@ -47,6 +47,8 @@ struct PairedDiaryComposerView: View {
                         .confirmationDialog("Scartare la bozza sul dispositivo?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
                             Button("Scarta la bozza", role: .destructive) { model.discardResumedDiaryDraft() }
                             Button("Annulla", role: .cancel) {}
+                        } message: {
+                            Text(PairedPatientsWorkspaceModel.discardDiaryWarning)
                         }
                 }
                 newEntryForm
