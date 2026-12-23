@@ -224,7 +224,7 @@ test('un dettato pulito non toglie il blocco trovato nella nota', async () => {
         assert.deepEqual(heard.messages, alone.messages);
         assert.equal(alone.review.excluded?.has(alone.itemId), excluded);
         assert.equal(heard.review.excluded?.has(heard.itemId), false);
-        assert.equal(heard.review.attributable?.get(heard.itemId), excluded ? 'È del paziente' : 'È confermata');
+        assert.equal(heard.review.attributable?.get(heard.itemId), excluded ? 'È del paziente' : undefined);
         assert.equal(heard.deferred, true);
     }
 });
@@ -448,10 +448,12 @@ for (const [proposal, line] of [
     ...['Niente', 'Nulla'].map(part => [allergyNoun, part + ' allergia alla penicillina.'] as const),
     ...["L'allergologo l'ha esclusa", 'È stata esclusa', 'I test sono negativi', 'Non risulta', 'Il paziente nega', 'Era un errore', 'Cioè no', 'Come non detto', 'La sorella, non lei', "Ce l'ha la figlia", 'È della moglie', 'Il padre', 'Non confermata', 'È falso', 'Per niente', 'Test negativi', 'Del figlio', 'Lo nega'].map(part => [allergyNoun, 'Allergia alla penicillina. ' + part + '.'] as const),
 ] as const) test('il medico deve confermare: ' + line, async () => {
-    const { review, itemId, deferred } = await inspect(proposal, [line]);
+    const { review, itemId, messages, deferred } = await inspect(proposal, [line]);
+    const negated = proposal.kind === 'therapy' && messages.some(message => message.includes('c’è una negazione'));
     assert.equal(deferred, true);
-    assert.ok(review.attributable?.has(itemId));
-    assert.ok(await prepareAgentItemDecision(review, itemId, 'correct', signal, { ...attribution, attestation: 'to_verify' }));
+    assert.equal(review.attributable?.has(itemId) ?? false, !negated);
+    assert.equal(Boolean(await prepareAgentItemDecision(review, itemId, 'correct', signal, { ...attribution, attestation: 'to_verify' })), !negated);
+    if (negated) assert.ok(await prepareAgentItemDecision(review, itemId, 'correct', signal, { dosage: '10 mg al mattino', status: 'active' }));
 });
 
 for (const tail of ['. Lo sospendo', '. Tolto', '. Lo togliamo per la tosse', '. Da oggi stop', ". L'ha smesso", '. Sospendo ramipril e inizio losartan 50', '. Il cardiologo lo ha tolto', '. Ha smesso', '. Va sospeso', '. Passo a losartan', '. Smesso ieri', '. Interrotto ieri', '. Non più', ', lo togliamo', ', passiamo a losartan', ', lo cambio con losartan', ', anzi 10 mg', ', sostituito con losartan', ', tolto ieri', '. Mi correggo, 10 mg']) {
@@ -563,7 +565,7 @@ test('anche «non ancora scaduta» conserva la negazione rilevata sulla fonte', 
     const quote = 'Esenzione 013 non ancora scaduta';
     const { review, itemId, deferred } = await inspect({ ...exemption, quote }, [quote + '.']);
     assert.equal(deferred, true);
-    assert.equal(review.attributable?.get(itemId), 'È confermata');
+    assert.equal(review.attributable?.has(itemId) ?? false, false);
 });
 
 for (const heading of ['ANAMNESI FAMILIARE', 'Anamnesi familiare', 'Niente:', 'Nulla:']) test('il titolo governa il seguito della lista: ' + heading, async () => {
@@ -596,7 +598,7 @@ for (const [proposal, line] of [
     const { review, itemId, deferred } = await inspect(proposal, [], { pdf: notePdf(line) });
     assert.equal(deferred, true);
     assert.equal(await prepareAgentItemDecision(review, itemId, 'keep', signal), null);
-    if (line.startsWith('Terapie sospese') || line.endsWith('Non attiva')) assert.equal(review.attributable?.has(itemId), false);
+    if (line.startsWith('Terapie sospese') || line.endsWith('Non attiva') || line.endsWith('Non più.')) assert.equal(review.attributable?.has(itemId), false);
     else if (proposal.kind !== 'observation') assert.ok(review.attributable?.has(itemId));
 });
 
@@ -786,4 +788,21 @@ test('una dose cambiata per un altro farmaco non ferma la voce chiara', async ()
     for (const [proposal, line] of [[exemption, 'Esenzione 013. Aumento a 20 mg l’atorvastatina.'], [therapy, 'Prende ramipril 5 mg al mattino. Aumento a 20 mg l’atorvastatina.']] as const) assert.deepEqual((await inspect(proposal, [line])).messages, [], line);
     const quote = 'Prende levotiroxina 75 µg';
     assert.deepEqual((await inspect(medicine('levotiroxina', '75 mcg', quote), [quote + '.'])).messages, []);
+});
+
+for (const [proposal, line] of [[exemption, 'Non ha più l’esenzione 013. Ha la 048.'], [exemption, 'Non ha più l’esenzione 013. Da dicembre è scaduta.'], [exemption, 'Esenzione 013 non rinnovata alla scadenza.'], [exemption, 'Esenzione 013 non più in vigore.'],
+    [exemption, 'La moglie ha esenzione 013. Ha la 048.'], [exemption, 'La moglie ha esenzione 013. Da dicembre è scaduta.'], [therapy, 'Non prende ramipril 5 mg al mattino. La figlia riferisce che ne prende 10 mg.'], [therapy, 'La moglie prende ramipril 5 mg al mattino. La figlia riferisce che ne prende 10 mg.'],
+    [therapy, 'La moglie prende ramipril 5 mg al mattino. Ne prende un quarto di compressa.']] as const) test('una voce negata o corretta dalla frase dopo non si conferma con un gesto: ' + line, async () => {
+    const quote = line.includes('l’esenzione') ? 'l’esenzione 013' : proposal.quote;
+    const { review, itemId, deferred } = await inspect({ ...proposal, quote }, [line]);
+    assert.equal(deferred, true);
+    assert.equal(review.attributable?.has(itemId) ?? false, false);
+    for (const decision of ['keep', 'correct'] as const) assert.equal(await prepareAgentItemDecision(review, itemId, decision, signal, { ...attribution, status: 'active' }), null);
+});
+
+test('il controllo programmato nella frase dopo lascia chiara la voce', async () => {
+    for (const [proposal, line] of [[therapy, 'Prende ramipril 5 mg al mattino. Lo rivedo tra tre mesi.'], [exemption, 'Esenzione 013. Lo rivedo tra tre mesi.']] as const) {
+        const { messages, deferred } = await inspect(proposal, [line]);
+        assert.deepEqual([messages, deferred], [[], false], line);
+    }
 });

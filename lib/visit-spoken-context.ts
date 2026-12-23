@@ -32,9 +32,10 @@ const minorFindings = ['febbre', 'dolor[ei]', 'tosse', 'dispnea', 'nausea', 'vom
 
 const completeLine = new RegExp(String.raw`^(?:(?:${nearby}|presente (?:la|il) |ha (?:due|tre|quattro) )${person})$`, 'iu');
 const interrupted = /\b(?:che|niente|nulla|non|neg\w*|senza|nessun\w*|mai|mica|sment\w*|rifiut\w*|esclus\w*|assenza)\b/iu;
-const change = /\b(?:anzi|corregg\w*|sostitui\w*|to(?:l[gt]|gl)\w*|sme[st]\w*|(?:passo|passiamo) a|fino a\w*|lo (?!toller)\p{L}+|la \p{L}+(?:o|iamo)|l'h\w+)(?!\p{L})/iu;
+const change = /\b(?:anzi|corregg\w*|sostitui\w*|to(?:l[gt]|gl)\w*|sme[st]\w*|(?:passo|passiamo) a|fino a\w*|lo (?!toller|rived|ricontroll|riveng)\p{L}+|la (?!rived|ricontroll)\p{L}+(?:o|iamo)|l'h\w+)(?!\p{L})/iu;
 const namedDrug = /^(?:sospes[ao]|interrott[ao]|smess[ao]) (?:il |la |l')?([\p{L}-]+(?:pril|sartan|statina|ololo|formina|prazolo|aspirina))[.!?]?$/iu;
 const ownPredicate = new RegExp(String.raw`^(?:(?:il|la|i|le) )?${person} ${verb} `, 'iu');
+const relativeDrug = new RegExp(String.raw`^\s*(?:(?:il|la|i|le) )?${person} (?:prende|assume|usa) `, 'iu');
 const participle = /(?<!\p{L})(?!rinnovat|riconosciut|rilasciat|ottenut|confermat|concess)\p{L}+(?:at|it|ut|lt|ss|tt|rs|es)[oaie](?!\p{L})/iu;
 const closed = String.raw`(?:scad(?:uto|uta)|(?:decadut|revocat|cessat|terminat|finit|pers|tolt|annullat|ritirat|sospes|respint|negat)[oa]|non (?:è )?(?:più )?(?:attiva|valida))(?!\p{L})`;
 const lapsed = new RegExp(String.raw`(?<!\p{L})${closed}`, 'iu'), lapsing = /(?<!\p{L})(?:aveva|scad(?:e|eva)|fino a\w*)(?!\p{L})/iu;
@@ -47,7 +48,7 @@ const units: Record<string, string> = { milligramm: 'mg', microgramm: 'mcg', gra
 const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').replace(/(?<!\p{L})(milligramm|microgramm|gramm)[oi](?!\p{L})/gu, (_, unit: string) => units[unit]!).replace(/[.,;:](?!\d)/gu, ' ').replace(/(?<=\d)(?=\p{L})/gu, ' ').replace(/\s+/gu, ' ').trim();
 
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
-const otherValue: Record<string, RegExp> = { exemption: /(?<![\p{L}\p{N}]|\d[.,])(?:\d{3}|\p{L}\d{2})(?![\p{L}\p{N}]|[.,]\d)/iu, therapy: new RegExp(String.raw`§ *\/|${numeral}|(?<!\p{L})(?:(?:mattin|ser[ae]|nott|pranz|cen[ae]|colazion|giorn|settiman|al mese|volt[ae]|altern|bisogn|doppi|raddopp|dimezz|metà)\p{L}*|bis|ter|or[ae])(?!\p{L})`, 'iu') };
+const otherValue: Record<string, RegExp> = { exemption: /(?<![\p{L}\p{N}]|\d[.,])(?:\d{3}|\p{L}\d{2})(?![\p{L}\p{N}]|[.,]\d)/iu, therapy: new RegExp(String.raw`§ *\/|${numeral}|(?<!\p{L})(?:(?:mattin|ser[ae]|nott|pranz|cen[ae]|colazion|giorn|settiman|al mese|volt[ae]|altern|bisogn|doppi|raddopp|dimezz|metà|quart[oi]|terz[oi]|compress|capsul|gocc|bustin|fial|puff|cucchiai)\p{L}*|bis|ter|or[ae])(?!\p{L})`, 'iu') };
 
 function without(source: string, value: string | undefined) {
     const written = dose(String(value)).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
@@ -143,7 +144,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const hard = base.reviewBlockers.filter(rule => !note || base.suspension || !['Controlla a chi si riferisce il passaggio.', 'Il testo nega questa informazione: correggi il fatto o rifiutalo.',
         'Rileggi il passaggio e aggiungi il dato a mano se pertinente.', base.subjectConflict && rule.startsWith('Valori o persona diversi dal passaggio citato:') && rule].includes(rule));
     const contextual = base.reviewBlockers.length > hard.length, doubts = new Map<string, string>(), { values } = base;
-    let finished = false, several = false, { attestation, excluded, denied } = base, statusMessage = '', context = literal;
+    let barred = false, several = false, { attestation, excluded, denied } = base, statusMessage = '', context = literal;
     const name = [input.description, input.substance, input.drugName, input.code].find(Boolean) ?? '';
     if (note && spoken?.length === 0) {
         if (['allergy', 'exemption'].includes(kind)) doubts.set('', UNHEARD); else hard.push(UNHEARD);
@@ -158,15 +159,16 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, contexts);
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
         const shown = () => excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
-        several ||= Boolean(severalValues(kind, sentence + (withdrawn || kind === 'therapy' && !ownPredicate.test(next.trimStart()) ? ' ' + next : ''), input));
+        several ||= Boolean(severalValues(kind, sentence + (relativeDrug.test(next) ? '' : ' ' + next), input));
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
+        barred ||= kind === 'exemption' && overdue.test(next);
         if (kind === 'exemption') {
             const current = (text: string) => text.replace(/non ancora scadut[oa]/giu, ''), tail = sentence.slice(end) + ' ' + next;
             const own = current(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence);
             const over = [lapsed.test(own), closingRemark.test(tail), !severalValues(kind, sentence, input) && overdue.test(current(sentence))].some(Boolean);
             if ([over, lapsing.test(own), /^[\s,;:.]*scade(?!\p{L})/iu.test(tail)].some(Boolean)) {
-                finished ||= over;
-                denied = true; doubts.set('scadenza', `Verifica la scadenza: «${shown()}»`); continue;
+                barred ||= over;
+                doubts.set('scadenza', `Verifica la scadenza: «${shown()}»`); continue;
             }
         }
         if (attestation && [doubtfulDiagnosis(sentence, index, end), /\b(?:se|qualora|da accertare)\b/iu.test(sentence)].some(Boolean)) attestation = { ...attestation, status: 'to_verify' };
@@ -189,5 +191,5 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const messages = [...new Set([...doubts.values(), ...hard])];
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
         reviewBlockers: [...new Set([...base.reviewBlockers, ...messages])],
-        attribution: note && doubts.size && !hard.length && !finished && ['therapy', 'diagnosis', 'allergy', 'exemption'].includes(kind) && (denied ? 'È confermata' : 'È del paziente') };
+        attribution: note && doubts.size && !hard.length && !barred && (denied ? ['diagnosis', 'allergy'] : ['therapy', 'diagnosis', 'allergy', 'exemption']).includes(kind) && (denied || doubts.has('scadenza') ? 'È confermata' : 'È del paziente') };
 }
