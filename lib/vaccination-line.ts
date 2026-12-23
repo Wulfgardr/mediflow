@@ -39,13 +39,11 @@ export type VaccinationLineScan = {
 };
 
 const FORBIDDEN_VALUE_CHAR = /[;\r\n]/u;
-const NEWLINE_CHAR = /[\r\n]/u;
 const LINE_START_PATTERN = /^[^\p{L}]*(?=vaccinazione:)/iu;
 const MARKDOWN_MARK_PATTERN = /([*_`~])[^]*\1|\\/u;
-const MARKDOWN_LINK_PATTERN = /[[\]]|&#/u;
 const MARKDOWN_WRAPPING_PATTERN = /\](?:\([^)]*\)|\[[^\]]*\])|[*_`~\\[\]]/gu;
 const PREFIX_PATTERN = /^vaccinazione:/iu;
-const MISPLACED_FOLLOW_UP_PATTERN = /richiamo\s+dal/iu;
+const MISPLACED_FOLLOW_UP_PATTERN = /[^;\s]\s*richiamo\s+dal/iu;
 const RICH_TEXT_TOKEN_PATTERN = /<(\/?)([a-z0-9]+)>|[^<]+/giu;
 const INLINE_TAGS = new Set(['strong', 'em', 'u']);
 const FIELD_PATTERN = /^(dose|lotto|sede|richiamo\s+dal)\s+(.+)$/iu;
@@ -124,20 +122,20 @@ export function formatVaccinationLine(record: VaccinationRecord): string {
 }
 
 export function parseVaccinationLine(raw: string): VaccinationLineParseResult {
-    if (NEWLINE_CHAR.test(raw)) return { ok: false, reason: 'forbidden_char' };
+    if (/[\r\n]/u.test(raw)) return { ok: false, reason: 'forbidden_char' };
     const trimmed = raw.trim();
     if (!PREFIX_PATTERN.test(trimmed)) return { ok: false, reason: 'prefix' };
     const segments = trimmed.slice('vaccinazione:'.length).split(';');
     const vaccine = segments[0]?.trim();
     if (!vaccine) return { ok: false, reason: 'empty_vaccine' };
-    if (MISPLACED_FOLLOW_UP_PATTERN.test(vaccine)) return { ok: false, reason: 'invalid_field' };
+    if (MISPLACED_FOLLOW_UP_PATTERN.test(trimmed)) return { ok: false, reason: 'invalid_field' };
     const value: VaccinationRecord = { vaccine };
     for (const segment of segments.slice(1)) {
         const match = FIELD_PATTERN.exec(segment.trim());
         const key = match?.[1]?.toLowerCase().replace(/\s+/gu, ' ');
         const fieldValue = match?.[2]?.trim();
         const field = key ? FIELD_KEYS[key] : undefined;
-        if (!field || !fieldValue || MISPLACED_FOLLOW_UP_PATTERN.test(fieldValue)) return { ok: false, reason: 'invalid_field' };
+        if (!field || !fieldValue) return { ok: false, reason: 'invalid_field' };
         if (value[field] !== undefined) return { ok: false, reason: 'duplicate_field' };
         const resolved = field === 'followUpDate' ? parseItalianCalendarDate(fieldValue) : fieldValue;
         if (!resolved) return { ok: false, reason: 'invalid_date' };
@@ -162,12 +160,12 @@ export function scanVaccinationLines(content: string): VaccinationLineScan {
     const scan: VaccinationLineScan = { valid: [], invalid: [] };
     const stored = sanitizeClinicalRichTextHtml(content);
     const rich = isClinicalRichTextHtml(stored);
-    const formatted = !rich && MARKDOWN_MARK_PATTERN.test(stored);
     for (const visible of visibleLines(rich ? stored.replace(/\r?\n/gu, ' ') : stored)) {
         const line = visible.replace(LINE_START_PATTERN, '').trim();
-        const words = rich ? line : visible.replace(MARKDOWN_WRAPPING_PATTERN, '').replace(LINE_START_PATTERN, '').trim();
+        const words = visible.replace(MARKDOWN_WRAPPING_PATTERN, '').replace(LINE_START_PATTERN, '').trim();
         if (!PREFIX_PATTERN.test(words)) continue;
-        const parsed = formatted || (!rich && MARKDOWN_LINK_PATTERN.test(line)) ? { ok: false, reason: 'forbidden_char' } as const : parseVaccinationLine(line);
+        const formatted = !rich && (/[[\]]/u.test(line) || MARKDOWN_MARK_PATTERN.test(stored));
+        const parsed = formatted ? { ok: false, reason: 'forbidden_char' } as const : parseVaccinationLine(line);
         if (parsed.ok) scan.valid.push({ line, record: parsed.value });
         else scan.invalid.push({ line, reason: parsed.reason });
     }
