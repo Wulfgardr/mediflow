@@ -52,6 +52,28 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertEqual(clean, .ready)
     }
 
+    @MainActor func testStayingOnProfileLetsPendingPreparationFinish() async throws {
+        let (model, transport) = try harness(mobile: true)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        await coordinator.prepare()
+        let store = coordinator.vault.store
+        let previous = try Data(contentsOf: store.fileURL)
+        model.newTherapyMotivation = "Terapia di prova"
+        let started = transport.holdNext(method: "GET")
+        let preparation = Task { await coordinator.prepare() }
+        await fulfillment(of: [started], timeout: 3)
+        let decision = await model.prepareOfflineExit()
+        XCTAssertEqual(decision, .confirmProfile)
+        XCTAssertTrue(coordinator.vault.isBusy)
+        transport.release()
+        await preparation.value
+        XCTAssertFalse(coordinator.vault.isBusy)
+        XCTAssertNil(coordinator.vault.errorMessage)
+        XCTAssertNotEqual(try Data(contentsOf: store.fileURL), previous)
+        XCTAssertEqual(try store.read(key: DiaryFixture.key).count, 1)
+        XCTAssertEqual(model.newTherapyMotivation, "Terapia di prova")
+    }
+
     @MainActor func testOfflineExitRetiresPendingPreparationBeforePreservingDiary() async throws {
         let (model, transport) = try harness(mobile: true)
         let coordinator = try XCTUnwrap(model.mobileVisit)

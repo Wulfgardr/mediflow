@@ -1156,10 +1156,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func prepareOfflineExit(confirmedProfile: Bool = false, profileWasOpen: Bool = false) async -> OfflineExit {
-        mobileVisit?.vault.cancelPendingWork()
         if !confirmedProfile && (hasOpenProfile || profileWasOpen) {
             return .confirmProfile
         }
+        mobileVisit?.vault.cancelPendingWork()
         guard hasNewEntryDraft else { return .ready }
         guard let vault = mobileVisit?.vault else { return .unlockFailed }
         let draftID = newEntryDraftId
