@@ -315,7 +315,7 @@ test('Indice Impostazioni: tastiera e bersagli in compatto e zoom reale', async 
             await details.focus(); await expect(details).toBeFocused(); await page.keyboard.press('Enter'); await expect(details).toHaveAttribute('aria-expanded', 'true');
             await page.keyboard.press('Enter'); await expect(details).toHaveAttribute('aria-expanded', 'false');
             await page.keyboard.press('Tab'); await expect(action).toBeFocused();
-            await page.keyboard.press('Tab'); await expect(diagnostic).toBeFocused();
+            await page.keyboard.press('Tab'); await expect(diagnostic).toBeFocused(); await expect(page.getByRole('tooltip')).toHaveCount(0);
             await diagnostic.evaluate(element => element.scrollIntoView({ block: 'center' }));
             expect(await diagnostic.evaluate(element => { const box = element.getBoundingClientRect(), hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return { height: box.height, width: box.width, reachable: hit === element || element.contains(hit) }; })).toMatchObject({ reachable: true });
             const minimum = await page.evaluate(() => innerWidth <= 700 || matchMedia('(pointer: coarse)').matches ? 44 : 40);
