@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { DocumentInsight } from '../../db';
-import { auditHistoricalDiagnoses, groundDiagnosisInText, parseDiagnosisCode } from './historical-diagnosis-grounding';
+import { groundDiagnosisInText, parseDiagnosisCode } from './historical-diagnosis-grounding';
 
 // Documento sintetico: la BPCO c'è, lo scompenso sinistro (I50.1) no.
 const SYNTHETIC_LETTER = [
@@ -11,33 +10,9 @@ const SYNTHETIC_LETTER = [
     'Terapia: tiotropio 2,5 mcg 2 puff/die.',
 ].join('\n');
 
-function insight(id: string, rawMarkdown: string, diagnoses: { code: string; description: string; system?: string }[]): DocumentInsight {
-    return {
-        id,
-        date: new Date('2026-01-10T09:00:00Z'),
-        fileName: `${id}.pdf`,
-        rawMarkdown,
-        summary: '',
-        extractedData: { diagnoses: diagnoses.map((item) => ({ system: 'ICD-10', ...item }) as never) },
-    };
-}
-
 test('il controllo trova la diagnosi inventata e riconosce quella presente nel documento', () => {
-    const { totals, rows } = auditHistoricalDiagnoses([{
-        patientId: 'paziente-sintetico',
-        insights: [insight('dimissione', SYNTHETIC_LETTER, [
-            { code: 'J44.1', description: 'Broncopneumopatia cronica ostruttiva con riacutizzazione' },
-            { code: 'I50.1', description: 'Insufficienza ventricolare sinistra' },
-        ])],
-    }]);
-
-    assert.equal(totals.diagnoses, 2);
-    assert.equal(totals.explicit, 1);
-    assert.equal(totals.none, 1);
-    assert.equal(totals.patientsWithNone, 1);
-    const invented = rows.filter((row) => row.grounding.class === 'none');
-    assert.deepEqual(invented.map((row) => row.code), ['I50.1']);
-    assert.deepEqual(rows.find((row) => row.code === 'J44.1')?.grounding, { class: 'explicit', basis: 'description' });
+    assert.deepEqual(groundDiagnosisInText(SYNTHETIC_LETTER, { code: 'J44.1', description: 'Broncopneumopatia cronica ostruttiva con riacutizzazione' }), { class: 'explicit', basis: 'description' });
+    assert.deepEqual(groundDiagnosisInText(SYNTHETIC_LETTER, { code: 'I50.1', description: 'Insufficienza ventricolare sinistra' }), { class: 'none', basis: null });
 });
 
 test('il codice scritto nel documento basta, con punto, virgola, senza separatore o con prefisso', () => {
@@ -93,17 +68,6 @@ test('parole presenti ma sparse o solo in parte danno un riscontro parziale', ()
     assert.equal(groundDiagnosisInText(far, { code: '', description: 'Anemia sideropenica' }).class, 'partial');
 });
 
-test('un documento senza testo si conta a parte e le voci vuote non si contano', () => {
-    const { totals } = auditHistoricalDiagnoses([
-        { patientId: 'a', insights: [insight('vuoto', '  \n ', [{ code: 'E11.9', description: 'Diabete mellito tipo 2' }])] },
-        { patientId: 'b', insights: [insight('nulla', 'Visita di controllo', [{ code: '', description: '' }])] },
-        { patientId: 'c', insights: [] },
-    ]);
-    assert.equal(totals.noText, 1);
-    assert.equal(totals.diagnoses, 1);
-    assert.equal(totals.emptySkipped, 1);
-    assert.equal(totals.patientsWithDiagnoses, 1);
-    assert.equal(totals.patientsWithNone, 0);
-    assert.equal(totals.insights, 2);
-    assert.equal(totals.insightsWithDiagnoses, 1);
+test('un documento senza testo ha un esito a parte', () => {
+    assert.deepEqual(groundDiagnosisInText('  \n ', { code: 'E11.9', description: 'Diabete mellito tipo 2' }), { class: 'no_text', basis: null });
 });

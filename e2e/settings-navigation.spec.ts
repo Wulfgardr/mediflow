@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { openUnlockedDocument, bootstrapUnlockedSession } from './utils';
 
-const firstView = ['/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/intelligenza', '/settings/avanzate'];
-const advanced = ['/settings/repertori', '/settings/conservazione', '/settings/ai/modelli', '/settings/ai/funzioni#functions-advanced-title', '/settings/ai/governance',
+const firstView = ['/settings/profilo', '/settings/ambulatories', '/settings/accesso', '/settings/backup', '/settings/aspetto', '/settings/intelligenza', '/settings/repertori', '/analytics', '/settings/avanzate'];
+const advanced = ['/settings/conservazione', '/settings/ai/modelli', '/settings/ai/funzioni#functions-advanced-title', '/settings/ai/governance',
     '/settings/compliance', '/settings/diagnostica', '/settings/sviluppo', '/settings/zona-pericolo'];
 const capturesDirectory = process.env.SETTINGS_NAVIGATION_SCREENSHOTS;
 
@@ -102,11 +102,11 @@ for (const width of [1440, 768, 390]) test(`Impostazioni: sei voci e Avanzate, u
         await (width >= 1024 ? page.getByTestId('settings-search-trigger') : page.getByTestId('settings-search-trigger-mobile')).click();
         await page.getByTestId('settings-search-input').fill('repertori');
         const result = page.getByTestId('settings-search-result-repertori');
-        await expect(result.locator('[data-settings-search-trail]')).toHaveText('Avanzate › Elenchi e codifiche');
+        await expect(result.locator('[data-settings-search-trail]')).toHaveText('Repertori');
         await capture('ricerca', theme);
         await page.keyboard.press('Enter');
         await expect(page).toHaveURL(/\/settings\/repertori$/u);
-        await expect(sidebar.locator('a[aria-current="page"]:visible')).toHaveText('Elenchi e codifiche');
+        await expect(sidebar.locator('a[aria-current="page"]:visible')).toHaveText('Repertori');
     }
     expect(writes).toEqual([]);
 });
@@ -186,7 +186,7 @@ test('Impostazioni: la panoramica e le voci di primo livello parlano senza gergo
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.route('**/api/siss/session-status', route => route.fulfill({ json: { status: 'unavailable', source: 'synthetic', checkpoints: [] } }));
     await bootstrapUnlockedSession(page, '1234');
-    for (const route of ['/settings', ...firstView]) {
+    for (const route of ['/settings', ...firstView.filter(item => item.startsWith('/settings'))]) {
         await openUnlockedDocument(page, route);
         await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
         await page.waitForLoadState('networkidle').catch(() => undefined);
@@ -230,7 +230,7 @@ test('Impostazioni: la ricerca apre il blocco che il medico cerca', async ({ pag
     await expect(page.getByTestId('settings-devices-section')).toBeInViewport();
     await expect(page.getByTestId('settings-network-mode-value')).toContainText('Collegamento');
 
-    await search('repertori', 'repertori', 'Avanzate › Elenchi e codifiche');
+    await search('repertori', 'repertori', 'Repertori');
     await expect(page).toHaveURL(/\/settings\/repertori$/u);
     await search('cambiare pin', 'accesso', 'Accesso e dispositivi › Cambio PIN');
     await expect(page).toHaveURL(/\/settings\/accesso#cambio-pin$/u);

@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiConflictError, db, type ClinicalEntry } from '@/lib/db';
 import { LEGACY_REVISION_MESSAGE } from '@/lib/diary-revision-envelope';
 import { clinicalRichTextToPlainText } from '@/lib/clinical-rich-text';
+import { changedVaccinationFollowUps } from '@/lib/vaccination-line';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from '@/lib/locked-field-guard';
 import { notifyDbChange, useLiveQueryState } from '@/lib/live-query';
 import { ClinicalRichTextContent } from './clinical-rich-text-content';
@@ -68,6 +69,7 @@ function CorrectionEditor({ entry, version, close }: { entry: ClinicalEntry; ver
     const changed = title.trim() !== initial.title || content !== initial.content;
     const valid = title.trim().length > 0 && clinicalRichTextToPlainText(content).trim().length > 0;
     const stale = initial.version !== version;
+    const followUpWarning = changedVaccinationFollowUps(initial.content, content);
 
     async function save(event: FormEvent) {
         event.preventDefault();
@@ -100,6 +102,7 @@ function CorrectionEditor({ entry, version, close }: { entry: ClinicalEntry; ver
         <label className="block">Titolo<input className="mf-input block w-full" value={title} onChange={event => setTitle(event.target.value)} /></label>
         <ClinicalRichTextEditor label="Testo della rettifica" value={content} onChange={setContent} />
         {stale || error ? <p role="alert">{error || 'La voce è cambiata. Chiudi la rettifica e riapri la versione attuale.'}</p> : null}
+        {followUpWarning ? <p role="status" data-testid="entry-revision-checkup-warning">{followUpWarning}</p> : null}
         <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={pending || stale || !changed || !valid}>Salva rettifica</Button>
             <Button type="button" variant="secondary" disabled={pending} onClick={close}>Annulla</Button>
@@ -114,9 +117,9 @@ export function PatientEntryRevisions({ entry, children }: { entry: ClinicalEntr
     if (!version) return children;
     const readable = [entry.title, entry.content].every(value => !isLockedDataPlaceholder(value) && !isEncryptedFieldValue(value));
 
-    return <div className="space-y-3">
+    return <div className="grid gap-0.5">
         {history ? <History key={version} entry={entry} version={version} current={children} /> : children}
-        {!editing ? <div className="flex flex-wrap gap-2">
+        {!editing ? <div className="flex flex-wrap gap-3">
             {readable ? <Button type="button" variant="text" onClick={() => { setHistory(false); setEditing(true); }}>Rettifica</Button> : null}
             <Button type="button" variant="text" aria-expanded={history} onClick={() => setHistory(open => !open)}>Storico delle rettifiche</Button>
         </div> : null}

@@ -117,10 +117,28 @@ test('Misure: chiusura e ripresa conservano bozza, select e data; invio usa il p
     await page.setViewportSize({ width: 768, height: 1000 });
     const id = await fixture(page, 0);
     await page.evaluate(() => { document.documentElement.classList.remove('light'); document.documentElement.classList.add('dark'); });
-    await creation(page).click();
+    await creation(page).focus();
+    await creation(page).press('Enter');
     const form = register(page).locator('form');
     const parameter = form.getByRole('combobox', { name: 'Parametro', exact: true });
     await expect(parameter).toBeFocused();
+    const choiceField = form.locator('[data-choice-field]').first();
+    await expect(choiceField).toBeVisible();
+    const choiceMetrics = await parameter.evaluate(element => {
+        const css = getComputedStyle(element);
+        return {
+            height: element.getBoundingClientRect().height,
+            outlineWidth: parseFloat(css.outlineWidth),
+            outlineStyle: css.outlineStyle,
+            describedBy: element.getAttribute('aria-describedby') ?? '',
+        };
+    });
+    expect(choiceMetrics.height).toBeGreaterThanOrEqual(40);
+    expect(choiceMetrics.outlineWidth).toBeGreaterThan(0);
+    expect(['none', 'hidden']).not.toContain(choiceMetrics.outlineStyle);
+    expect(choiceMetrics.describedBy).toContain('-hint');
+    await expect(choiceField).toContainText('LOINC');
+    await expect(parameter).toHaveAccessibleDescription(/LOINC/u);
     await expect(page.locator('.mf-button-primary:visible, .ui-btn-primary:visible')).toHaveCount(1);
     const value = form.getByLabel('Valore', { exact: true });
     const indicator = () => value.evaluate(element => {
@@ -162,9 +180,9 @@ test('Misure: chiusura e ripresa conservano bozza, select e data; invio usa il p
     await test.info().attach('scrittura-misura-osservata', { contentType: 'application/json', body: JSON.stringify(body) });
     expect(body).toMatchObject({ patientId: id, code: '2339-0', unitCode: 'mg/dL', value: 95.5, source: 'manual' });
     expect(body.id).toMatch(/^[0-9a-f-]{36}$/);
-    await expect(register(page).getByRole('cell', { name: '95.5 mg/dL', exact: true })).toBeVisible();
+    await expect(register(page).getByRole('cell', { name: '95,5 mg/dL', exact: true })).toBeVisible();
     await register(page).getByRole('button', { name: 'Glicemia su sangue intero', exact: true }).click();
-    await expect(history(page)).toContainText('95.5');
+    await expect(history(page)).toContainText('95,5');
     await expect(form.getByLabel('Valore', { exact: true })).toHaveValue('');
 });
 

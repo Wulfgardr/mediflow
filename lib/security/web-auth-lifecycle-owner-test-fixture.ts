@@ -10,6 +10,7 @@ import {
     resolve,
     retire,
     retireForUser,
+    type WebSessionProjection,
 } from './web-auth-lifecycle-owner-adapter';
 import { syntheticWebClientRequest } from './loopback-ingress-test-fixture';
 import { presentedWebSessionProof, webSessionProofBindings } from './web-session-proof';
@@ -17,7 +18,7 @@ import type { ServerSession } from './server-session';
 
 type SyntheticWebUser = Readonly<{ id: string; username: string; role: string }>;
 export type SyntheticWebSessionContext = Readonly<{
-    session: ServerSession;
+    session: WebSessionProjection;
     controlId: string;
     etag: string;
 }>;
@@ -47,7 +48,7 @@ export function issueSyntheticWebSessionContext(user: SyntheticWebUser, suffix: 
     if (process.env.MEDIFLOW_DATA_DIR && existsSync(join(process.env.MEDIFLOW_DATA_DIR, 'medical.db')))
         bindSessionToArchive(resolution.projection, currentArchiveGeneration());
     return Object.freeze({
-        session: resolution.projection as ServerSession,
+        session: resolution.projection,
         controlId: control.controlId,
         etag: issued.etag,
     });

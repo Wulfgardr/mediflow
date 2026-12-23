@@ -9,13 +9,6 @@ export const SETTINGS_LABEL_CLASS = styles.settingLabel;
 export const SETTINGS_PRIMARY_BUTTON_CLASS = 'mf-button-primary';
 export const SETTINGS_SECONDARY_BUTTON_CLASS = 'mf-button-secondary';
 
-/* WUL-676: proposal copy is explicit and presentation-only. The
-   original description remains available on every non-proposal surface and
-   inside the proposal disclosure when the short copy differs. */
-const PROPOSAL_INTRO_COPY: Record<string, string> = {
-    'Funzioni cliniche': 'Scegli quali funzioni usare nella cartella.',
-};
-
 export function SettingsSectionIntro({
     title,
     description,
@@ -23,19 +16,11 @@ export function SettingsSectionIntro({
     title: string;
     description: string;
 }) {
-    const proposalDescription = PROPOSAL_INTRO_COPY[title] ?? description;
-
     return (
         <div className={styles.sectionIntro}>
             <h2>{title}</h2>
             <div className={proposalStyles.proposalDescription}>
-                <p>{proposalDescription}</p>
-                {proposalDescription !== description ? (
-                    <details className={proposalStyles.proposalDetail}>
-                        <summary>Dettagli</summary>
-                        <p>{description}</p>
-                    </details>
-                ) : null}
+                <p>{description}</p>
             </div>
             <p className={proposalStyles.originalDescription}>{description}</p>
         </div>

@@ -49,10 +49,6 @@ export function catalogFreshnessSignal(freshness: CatalogFreshness): SemanticSig
   }
 }
 
-export function sharedKillSwitchSignal(enabled: boolean): SemanticSignal {
-  return enabled ? 'success' : 'critical';
-}
-
 export type CatalogMatchStatus = 'unmatched' | 'candidate' | 'matched' | 'manual' | 'not_found';
 
 export function catalogMatchStatusSignal(status: CatalogMatchStatus): SemanticSignal {

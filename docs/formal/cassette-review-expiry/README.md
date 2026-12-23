@@ -23,3 +23,17 @@ La cassetta chiusa e ammessa è il punto di partenza di [agent-item-decision](..
 La nuova operazione richiede un permesso al deposito. La decisione su un’allergia passa da Review come ogni altra proposta chiusa. La validità della fonte clinica è distinta dalla prova di autorizzazione evidence del modello.
 
 Il confronto della dose scritta nel nome del farmaco aggiunge un 409 prima del commit, già previsto dal modello. Scadenza, revoca e sessione medica non cambiano.
+
+## Raccordo WUL-973: una sola lettura degli eventi della cassetta
+
+`agentCassetteEvent` legge scarto, sostituzione e correzione aperta con medico, agente, tipo e cassetta, senza il mandato: la sostituzione porta il mandato della correzione, che dopo uno sblocco è diverso. L'evento di scarto porta sempre il mandato della sua cassetta, quindi il risultato non cambia. Ammissione, scadenza e revoca restano quelle del modello.
+
+Un piano senza `planVersion`, due dosi diverse o una terapia «Da verificare» già in corso ricevono un 409 prima del commit, già previsto dal modello.
+
+## Raccordo WUL-852: omonimi nella nuova scheda
+
+`commitAgentVisit` rifiuta con 409 una nuova scheda se nell’ambulatorio c’è un omonimo che il medico non ha dichiarato come altra persona nella versione corrente. È un diniego prima del commit, già previsto dal modello: scheda, cassetta e audit restano invariati. Scadenza, revoca, sessione medica e revisione esplicita non cambiano.
+
+## Raccordo WUL-590: permessi aggiunti dal medico
+
+`evidence` comprende i permessi che il medico ha aggiunto dopo l’abbinamento, presenti nel mandato del deposito e autorizzati nell’audit entro la sua emissione. Il gesto sostituisce il mandato corrente, come un rinnovo. Una visita chiusa prima resta disponibile alla revisione esplicita e un agente scaduto o scollegato continua a non poter depositare.

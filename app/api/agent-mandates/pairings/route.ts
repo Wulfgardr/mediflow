@@ -1,6 +1,5 @@
 import { acceptsConfirmationPin } from '@/lib/security/pin-input';
-import { requireAgentSettingsSession } from '@/lib/security/agent-settings-session';
-import { verifyHostCredentials } from '@/lib/security/host-credential-verification';
+import { isCurrentAgentSettingsSession, requireAgentSettingsSession, verifyAgentSettingsPin } from '@/lib/security/agent-settings-session';
 import { createAgentPairingStore } from '@/lib/agent-pairing-store';
 import { AgentMandateDenied } from '@/lib/agent-mandate-store';
 import { openDbServer } from '@/lib/db-server';
@@ -27,13 +26,10 @@ export async function POST(request: Request): Promise<Response> {
             return reply({ code: 'INVALID_INPUT' }, 400);
         if (renewable) {
             if (!acceptsConfirmationPin(body.pin, request.headers, 'numeric')) return reply({ code: 'INVALID_INPUT' }, 400);
-            const verified = await verifyHostCredentials({ username: current.session.username, pin: body.pin });
-            if (verified.kind !== 'verified' || verified.account.id !== current.session.userId)
+            if (await verifyAgentSettingsPin(current.session.username, body.pin) !== current.session.userId)
                 return reply({ code: 'PAIRING_APPROVAL_DENIED' }, 403);
         }
-        const fresh = await requireAgentSettingsSession(request, true);
-        if (fresh?.session.id !== current.session.id || fresh.session.userId !== current.session.userId || fresh.generation !== current.generation)
-            return reply({ code: 'PAIRING_APPROVAL_DENIED' }, 403);
+        if (!await isCurrentAgentSettingsSession(request, current)) return reply({ code: 'PAIRING_APPROVAL_DENIED' }, 403);
         return reply(createAgentPairingStore(openDbServer()).approve(body.requestId, body.code, body.mandateRef,
             current.session.userId, current.generation, renewable));
     } catch (error) { return reply({ code: 'PAIRING_APPROVAL_DENIED' }, error instanceof AgentMandateDenied ? 403 : 503); }

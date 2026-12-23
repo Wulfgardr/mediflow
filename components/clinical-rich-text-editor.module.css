@@ -1,4 +1,6 @@
 .root { container: clinical-editor / inline-size; }
+:global(:root) .root [data-lume-editor-surface='field']:focus,
+:global(:root) .root [data-lume-editor-surface='field']:focus-visible { outline: none; }
 .root .toolbar .more.more { display: none; }
 @container clinical-editor (max-width: 560px) {
     .root .toolbar [data-formatting-secondary][data-formatting-secondary] { display: none; }

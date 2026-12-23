@@ -375,8 +375,8 @@
     },
     {
       "area": "turno",
-      "feature": "Agenda di oggi / turno + bridge candidati agenda clinica",
-      "web": "agenda odierna, stat card, filtri, GET /api/clinical-agenda/candidates read-only (components/kree8/areas/turno-area.tsx)",
+      "feature": "Agenda di oggi / turno",
+      "web": "agenda odierna, stat card, filtri (components/kree8/areas/turno-area.tsx)",
       "native": "full: vista Agenda nativa con statistiche visite oggi/pianificate/pazienti attivi, lista prossime visite e pill di stato, caricata da AgendaWorkspaceView/AgendaWorkspaceModel e logica AgendaPresentation.swift. Bridge candidati esterni da mail escluso: sorgenti host-local, non paired, e AI_QUEUE web mock.",
       "boundary": "exposed: GET /api/v1/network/checkups con capability network.replica.readonly-agenda, scope ambulatoriale, filtri plaintext e limit cap",
       "gap": "full-parity",
@@ -456,7 +456,7 @@
     {
       "area": "aspetto",
       "feature": "Preferenze UI: tema light/dark/system, riduci movimento",
-      "web": "ThemeToggle + reduceMotion + privacy pointer (app/settings/aspetto/page.tsx)",
+      "web": "SettingsThemeControl + reduceMotion + privacy pointer (app/settings/aspetto/page.tsx)",
       "native": "full-parity: tema system/light/dark e riduci movimento nel hub Impostazioni su iOS e macOS; riduci movimento e per-device e non sincronizzato col server, come la preferenza tema web",
       "boundary": "n-a: preferenza UI puramente locale",
       "gap": "full-parity",

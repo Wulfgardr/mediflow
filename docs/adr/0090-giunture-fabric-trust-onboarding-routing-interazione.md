@@ -55,7 +55,10 @@ fail-closed. Il nucleo ADR 0089 non viene ridisegnato.
 ### Giuntura 1: ciclo di vita del trust paired
 
 Modulo `lib/network-pairing-lifecycle.ts`, schema
-`mediflow.network.pairing-lifecycle.v1`.
+`mediflow.network.pairing-lifecycle.v1`. Le funzioni che derivavano lo
+stato e classificavano la riconnessione, senza chiamanti, sono state rimosse a
+dicembre 2026: decidono i gate del data plane (`lib/network-discovery-auth.ts` e
+le rotte sotto `/api/v1/network`).
 
 - Derivazione pura dello stato di trust da input espliciti (client noto,
   token valido, modalita, capability, stato sessione, lockout), allineata
@@ -70,6 +73,7 @@ Modulo `lib/network-pairing-lifecycle.ts`, schema
 - Matrice degli effetti di revoca come dato congelato: logout, cambio PIN,
   disattivazione modalita, dissociazione client, reset admin, revoca host.
   La matrice registra anche cio che ogni evento NON invalida.
+  La matrice è stata tolta il 23/12/2026: nessun codice la leggeva.
 - Revoca host-side minima: rimozione del client dallo stato pairing
   (`removePairedClient`) e route dedicata sotto `/api/v1/network`, protetta
   dal local API token come la conferma. Dopo la revoca il token del client

@@ -14,7 +14,8 @@ export function readPatientOpenLoopProjection(input: {
         || input.observations.some(row => row.patientId !== input.patientId)) {
         throw new Error('Patient scope mismatch');
     }
-    const projection = deriveOpenLoopProjection(input);
+    const projection = deriveOpenLoopProjection({ ...input, prescriptions: input.prescriptions.map(({ id, prescribedAt, scheduledAt }) =>
+        ({ id, prescribedAt, scheduledAt: scheduledAt ?? null })) });
     const row = (loop: OpenLoop) => ({
         kind: loop.kind,
         label: loop.label,

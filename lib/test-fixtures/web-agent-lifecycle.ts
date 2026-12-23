@@ -18,5 +18,6 @@ export function recordWebAgentLifecycle(db: Database.Database, actor: string): v
     const { request } = pairings.request('Synthetic backup agent', ['visita.apri']);
     pairings.approve(request.id, request.code, mandate.id, actor, generation, true);
     registrations.renew(actor, generation, 'synthetic-backup-unlock');
+    registrations.extend(request.id, actor, generation, 'synthetic-backup-extension', ['visita.proponi.allergia']);
     registrations.revoke(request.id, actor, generation);
 }

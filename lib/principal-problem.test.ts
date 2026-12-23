@@ -1,23 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cleanDiagnosisDescription,
   isClinicalCode,
   rankClinicalProblems,
   selectPrincipalProblem,
   splitDiagnosisLabel,
 } from './principal-problem';
+import { cleanClinicalStatement } from './clinical-statement-text';
 
 const diagnosis = (description: string, code = '', system = code ? 'ICD-10' : '') => ({ code, system, description, date: null });
 
 test('la provenienza documentale non entra nel nome della patologia', () => {
-  assert.equal(cleanDiagnosisDescription('Cardiopatia ischemica · Documentato 03/07/2025; data del documento 01/07/2025'), 'Cardiopatia ischemica');
-  assert.equal(cleanDiagnosisDescription('Diabete mellito di tipo 2, documentato dal diabetologo'), 'Diabete mellito di tipo 2');
-  assert.equal(cleanDiagnosisDescription('Ipertensione arteriosa (documentata in lettera di dimissione)'), 'Ipertensione arteriosa');
-  assert.equal(cleanDiagnosisDescription('BPCO; data del documento 12/02/2024'), 'BPCO');
-  assert.equal(cleanDiagnosisDescription('Insufficienza renale cronica stadio 4'), 'Insufficienza renale cronica stadio 4');
-  assert.equal(cleanDiagnosisDescription('Obesità di I grado'), 'Obesità di I grado');
-  assert.equal(cleanDiagnosisDescription('Documentato 03/07/2025; data del documento 03/07/2025'), '');
+  assert.equal(cleanClinicalStatement('Cardiopatia ischemica · Documentato 03/07/2025; data del documento 01/07/2025'), 'Cardiopatia ischemica');
+  assert.equal(cleanClinicalStatement('Diabete mellito di tipo 2, documentato dal diabetologo'), 'Diabete mellito di tipo 2');
+  assert.equal(cleanClinicalStatement('Ipertensione arteriosa (documentata in lettera di dimissione)'), 'Ipertensione arteriosa');
+  assert.equal(cleanClinicalStatement('BPCO; data del documento 12/02/2024'), 'BPCO');
+  assert.equal(cleanClinicalStatement('Insufficienza renale cronica stadio 4'), 'Insufficienza renale cronica stadio 4');
+  assert.equal(cleanClinicalStatement('Obesità di I grado'), 'Obesità di I grado');
+  assert.equal(cleanClinicalStatement('Documentato 03/07/2025; data del documento 03/07/2025'), '');
 });
 
 test('solo un vero codice clinico diventa codice', () => {

@@ -18,7 +18,8 @@ export function executeAgentCommand(command: AgentCommand, directory = defaultAg
         case 'ritira': return retrieveAgentMandate(directory, command.agentRef, signal);
         case 'riprendi': return resumeAgentVisit(directory, command.agentRef, command.visitId, signal);
         case 'apri-conferma': return requestAgentVisitConfirmation(directory, command.agentRef, { visitId: command.visitId }, signal);
-        case 'esito-conferma': return requestAgentVisitConfirmation(directory, command.agentRef, { reference: command.reference }, signal);
+        case 'esito-conferma': return requestAgentVisitConfirmation(directory, command.agentRef, { reference: command.reference }, signal)
+            .then(({ status, outcome }) => ({ status, outcome: outcome?.stato === 'sostituita' ? { stato: outcome.stato } : outcome }));
     }
 }
 export function parseAgentCommand(argv: string[]): { command: AgentCommand; directory?: string } {
