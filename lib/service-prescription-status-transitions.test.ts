@@ -684,3 +684,45 @@ for (const kind of ['active', 'deleted', 'other', 'none']) test('cancellation co
     assert.equal(result.value.retained, kind === 'active' ? 2 : 1);
     assert.equal(parentRow(ids).status, 'performed');
 });
+
+function addLinkedResult(ids: Seeded, index: number) {
+    sql.prepare(`INSERT INTO observations(id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id)
+        VALUES (?, ?, 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', ?, 'manual', ?)`)
+        .run(next('obs'), ids.patientId, stamp, itemIdAt(ids, index));
+}
+
+for (const second of [false, true]) test('riapri non lascia una data da ereditare, altra voce ' + second, async t => {
+    const ids = seed('booked', second ? ['booked', 'booked'] : ['booked']);
+    ids.itemIds.forEach((_, i) => addLinkedResult(ids, i));
+    t.mock.timers.enable({ apis: ['Date'], now: stamp * 1000 });
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    assert.equal(dates(ids)[0], stamp);
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
+    const undone = dates(ids);
+    t.mock.timers.tick(86400000);
+    const index = second ? 1 : 0;
+    assert.equal((await report(ids, index, second ? 2 : 4, 'receive')).status, 200);
+    assert.deepEqual([undone[0], undone[1], dates(ids)[0], dates(ids)[index + 1]], [null, null, stamp + 86400, stamp + 86400]);
+});
+
+for (const sibling of [false, true]) test('riapri conserva la data ereditata anche dopo una modifica, altra voce refertata ' + sibling, async () => {
+    const ids = seed('report_received', sibling ? ['booked', 'report_received'] : ['booked']);
+    const historical = Date.parse('2025-10-15T12:00:00Z') / 1000;
+    sql.prepare('UPDATE service_prescriptions SET report_received_at=? WHERE id=?').run(historical, ids.prescriptionId);
+    addLinkedResult(ids, 0);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    assert.equal(dates(ids)[1], historical);
+    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 0) }, { version: 3, ordinal: 5 })).status, 200);
+    assert.equal((await report(ids, 0, 4, 'reopen')).status, 200);
+    assert.deepEqual(dates(ids).slice(0, 2), [historical, null]);
+});
+
+test('una chiusura ordinaria conta i risultati e una correzione Web non è il secondo annullo da rete', async () => {
+    const ids = seed('booked', ['booked', 'booked']);
+    addLinkedResult(ids, 0);
+    const update = (index: number, status: string) => writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, index) }, { version: 2, status });
+    assert.equal((await update(1, 'report_received')).status, 200);
+    assert.equal(parentRow(ids).status, 'report_received');
+    assert.equal((await update(0, 'cancelled')).status, 200);
+    assert.equal(itemRows(ids)[0]?.status, 'cancelled');
+});
