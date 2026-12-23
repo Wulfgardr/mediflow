@@ -6,7 +6,7 @@ import { isDictation } from './clinical-attestation';
 import { comparable, literalQuote, normalized, reviewAgentFact } from './agent-visit-facts';
 
 const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.', UNHEARD = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
-const following = (source: string, end: number) => source.slice(end, end + 160).match(/^\s*[^.!?\n]*[.!?]?/u)![0];
+const following = (source: string, end: number) => source.slice(end, end + 600).match(/^\s*[^.!?\n]*[.!?]?/u)![0];
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
     'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
@@ -139,6 +139,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const written = note ? prepareTranscript([paper], quotes)(quote, voice) : [];
     const hard = base.reviewBlockers.filter(rule => !note || base.suspension || !['Controlla a chi si riferisce il passaggio.', 'Il testo nega questa informazione: correggi il fatto o rifiutalo.',
         'Rileggi il passaggio e aggiungi il dato a mano se pertinente.', base.subjectConflict && rule.startsWith('Valori o persona diversi dal passaggio citato:') && rule].includes(rule));
+    const confirmable = note && ['diagnosis', 'allergy'].includes(kind), heard = new Map<string, string>();
     const contextual = base.reviewBlockers.length > hard.length, doubts = new Map<string, string>(), { values } = base;
     let { attestation, excluded, denied } = base, statusMessage = '', context = literal;
     const name = [input.description, input.substance, input.drugName, input.code].find(Boolean) ?? '';
@@ -154,7 +155,9 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const { index, 0: hit } = match, end = index + hit.length;
         const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, contexts);
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
-        const shown = () => excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
+        const whole = (prefix + phrase + next).trim().replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ');
+        if (whole.length > hit.length + 1) heard.set(whole, passages === written && fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato');
+        const shown = () => confirmable && whole.length <= 800 ? whole : excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
         if (kind === 'exemption') {
             const current = (text: string) => text.replace(/non ancora scadut[oa]/giu, ''), tail = sentence.slice(end) + ' ' + next;
@@ -179,8 +182,10 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         }
     }
     if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
+    const unread = () => [...heard].filter(([whole]) => ![...doubts.values()].some(message => message.includes(whole.replace(/[.!?]$/u, ''))));
+    if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])];
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
         reviewBlockers: [...new Set([...base.reviewBlockers, ...messages])],
-        attribution: note && doubts.size && !hard.length && ['diagnosis', 'allergy'].includes(kind) && (denied ? 'È confermata' : 'È del paziente') };
+        attribution: confirmable && doubts.size && !hard.length && !unread().length && (denied ? 'È confermata' : 'È del paziente') };
 }
