@@ -701,9 +701,9 @@ for (const [name, drugName, doses] of [
 });
 
 const doseWritings = ['', '5 mg', '5MG', '5 mg/die', '5 mg al mattino', '5 mg x 2/die', '5 mg 1 cp la sera', '1 cp 5 mg', '1 cp/die', '1/2 cp', '2 cp/die', '10 mg',
-    '10 mgx2', '2,5 mg', '5 mcg', '5 μg', '5 µg/die', '10 μg', '5 mg/ml', '10 gocce', '5 mg a scalare', '5 mg mezza cp'];
+    '10 mgx2', '2,5 mg', '5 mcg', '5 μg', '5 µg/die', '10 μg', '5 mg/ml', '10 gocce', '5 mg a scalare', '5 mg mezza cp', '2 cp', '1 cp e 1/2 cp', '1 cp al mattino e 2 cp la sera'];
 const fiveMilligrams = ['5 mg/die', '5 mg al mattino', '5 mg x 2/die', '5 mg 1 cp la sera', '1 cp 5 mg'];
-const fullerWritings = new Map([['5 mg', fiveMilligrams], ['5MG', fiveMilligrams], ['5 mcg', ['5 µg/die']], ['5 μg', ['5 µg/die']]]);
+const fullerWritings = new Map([['5 mg', fiveMilligrams], ['5MG', fiveMilligrams], ['5 mcg', ['5 µg/die']], ['5 μg', ['5 µg/die']], ['2 cp', ['2 cp/die']]]);
 const sameWritings = [['5 mg', '5MG'], ['5 mcg', '5 μg']];
 function admittedDoses(first: string, second: string, pack: string) {
     if (!first || !second) return [first || second || 'non indicata nel documento'];
@@ -713,7 +713,7 @@ function admittedDoses(first: string, second: string, pack: string) {
 }
 for (const pack of ['5 mg', '']) test(`due dosi nella stessa visita per lo stesso farmaco${pack && ' da ' + pack}: stesso esito nei due ordini e nessuna voce persa`, async t => {
     const pairs = doseWritings.flatMap((first, index) => doseWritings.slice(index).map((second, offset) => ({ first, second,
-        drugName: `Sintetico ${String.fromCharCode(97 + index, 97 + offset)} ${pack}`.trim() })));
+        drugName: `Sintetico${String.fromCharCode(97 + index, 97 + offset)} ${pack}`.trim() })));
     while (pairs.length) for (const group of [pairs.splice(0, 30)]) for (const order of [group, group.map(({ first, second, drugName }) => ({ first: second, second: first, drugName }))]) {
         const f = await depositProposals(t, order.flatMap(({ first, second, drugName }) => [first, second].map(dosage =>
             proposal('therapy', `Continua ${drugName} ${dosage}`.trim(), { drugName, ...(dosage && { dosage }) }))));
@@ -796,6 +796,42 @@ for (const statuses of [['active', 'unverified'], ['unverified', 'active']]) tes
     assert.deepEqual((await therapyRows()).map(row => [row.id, row.status]), [[activeId, 'active']]);
     assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [f.reportId, activeId].sort());
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, { ...recorded(2), stato: 'parziale', restano: 1 });
+});
+
+for (const [name, second, statuses, stored] of [
+    ['«Da verificare» con la posologia completa', '5 mg/die', ['unverified', 'unverified'], ['5 mg/die', 'unverified']],
+    ['«Da verificare» e poi «In corso»', '5 mg', ['unverified', 'active'], ['5 mg', 'active']],
+    ['«Da verificare» e poi «In corso» con la posologia completa', '5 mg/die', ['unverified', 'active'], ['5 mg/die', 'active']],
+    ['concluse dallo stesso giorno, la seconda con la posologia completa', '5 mg/die', ['completed', 'completed'], ['5 mg/die', 'completed']],
+] as const) test('la stessa terapia decisa una voce per volta resta una riga sola: ' + name, async t => {
+    const startDate = ['2023', '11', '14'], f = await choosingStatuses(t, [prescribed('5 mg', startDate), prescribed(second, startDate)], ['unverified', statuses[1]]), decide = await decideThroughQueue(t);
+    const [firstId = '', secondId = ''] = f.therapyIds;
+    assert.equal(await decide(f.visitId, firstId, 'keep', { status: statuses[0] }), true);
+    await reread();
+    assert.equal(await decide(f.visitId, secondId, 'keep', { status: statuses[1] }), true);
+    assert.deepEqual((await therapyRows()).map(row => [row.id, row.dosage, row.status]), [[firstId, ...stored]]);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(3));
+});
+
+test('otto terapie croniche dettate con il solo dosaggio restano come sono in scheda e il medico decide solo quella cambiata', async t => {
+    const chart = [['Bisoprololo 5 mg', '1/2 cp'], ['Metformina 500 mg', '1-0-1'], ['Furosemide 25 mg', '2 cp/die'], ['Ramipril 5 mg', '1 cp/die'],
+        ['Atorvastatina 20 mg', '1 cp la sera'], ['Allopurinolo 100 mg', 'mezza compressa'], ['Pantoprazolo 20 mg', '20 mg al mattino a digiuno'], ['Amlodipina 5 mg', '1 cp/die']] as const;
+    const dictated = chart.map(([name]) => name.split(/ (?=\d)/)).map(([name = '', dosage = '']) => name === 'Amlodipina' ? [name, '5 mg 2 cp/die'] as const : [name, dosage] as const);
+    const f = await depositProposals(t, dictated.map(([drugName, dosage]) => proposal('therapy', `Continua ${drugName} ${dosage}`, { drugName, dosage })));
+    for (const [drugName, dosage] of chart) database.prepare("INSERT INTO therapies(id, patient_id, drug_name, dosage, status, start_date) VALUES (?,?,?,?,'active',1700000000)")
+        .run(randomUUID(), fixture.patientId, drugName, dosage);
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
+    await reread();
+    const changed = f.ids.at(-1);
+    assert.deepEqual(shownVisit(f.visitId)?.inRecordItemIds, f.ids.slice(1, -1));
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), f.ids.slice(0, -1).sort());
+    assert.deepEqual((await therapyRows()).map(row => [row.drugName, row.dosage]).sort(), chart.map(row => [...row]).sort());
+    const decide = await decideThroughQueue(t);
+    await reread();
+    assert.equal(await decide(f.visitId, changed ?? '', 'keep'), true);
+    assert.deepEqual((await therapyRows()).find(row => row.drugName.startsWith('Amlodipina'))?.dosage, '5 mg 2 cp/die');
 });
 
 for (const [name, dosage, startDate, written] of [
