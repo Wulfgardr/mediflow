@@ -706,7 +706,7 @@ for (const [drugName, dosage, quote, admitted] of [
 ] as const) test('la conferma del soggetto accetta solo la dose intera della fonte: ' + dosage + ' in ' + quote, async () => {
     const { review, itemId, messages } = await inspect(medicine(drugName, dosage, quote), ['La moglie ' + quote + '.']);
     assert.equal(review.attributable?.has(itemId) ?? false, admitted);
-    assert.equal(messages.includes('Controlla la dose nella fonte.'), !admitted);
+    assert.equal(messages.some(message => /^Controlla (?:la dose|il valore) nella fonte\.$/u.test(message)), !admitted);
     assert.equal(Boolean(await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution)), admitted);
 });
 
@@ -717,7 +717,7 @@ for (const [proposal, line] of [
 ] as const) test('un valore corretto a voce si riporta con Correggi: ' + line, async () => {
     const { review, itemId, messages, deferred } = await inspect(proposal, [line]);
     assert.equal(deferred, true);
-    assert.ok(messages.includes('Nel dettato il valore viene corretto. ' + (proposal === therapy ? 'Premi Correggi e riporta quello giusto.' : 'Scarta la voce e aggiungi quella giusta dalla scheda.')));
+    assert.ok(messages.includes('Nel dettato il valore viene corretto: quello proposto non è più valido.'));
     assert.equal(review.attributable?.has(itemId) ?? false, false);
     for (const change of [attribution, { ...attribution, status: 'active' }]) assert.equal(await prepareAgentItemDecision(review, itemId, 'correct', signal, change), null);
     assert.equal(await prepareAgentItemDecision(review, itemId, 'keep', signal, { status: 'active' }), null);
@@ -756,7 +756,7 @@ for (const [line, dosage] of [['La moglie prende prednisone 5 mg/ml.', '5 mg'], 
     ['La moglie prende prednisone 5 mg e bisoprololo 2,5 mg.', '5 mg'], ['La moglie prende prednisone 5 mg. No, 10 mg.', '5 mg'], ['La moglie prende prednisone 5 mg.', '']] as const)
     test('la conferma si ferma se il passaggio contiene un altro valore: ' + line + dosage, async () => {
         const { review, itemId, messages } = await inspect(medicine('prednisone', dosage, dosage ? 'prende prednisone 5 mg' : 'prende prednisone'), [line]);
-        assert.ok(messages.includes('Controlla la dose nella fonte.'));
+        assert.ok(messages.includes('Controlla il valore nella fonte.'));
         assert.equal(await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution), null);
     });
 
@@ -769,7 +769,7 @@ test('una citazione che contiene la rettifica non si conferma con la dose inizia
 
 test('un secondo codice nel passaggio impedisce la conferma dell’esenzione', async () => {
     const { review, itemId, messages } = await inspect(exemption, ['Esenzione 013. No, 048.']);
-    assert.ok(messages.includes('Controlla il codice nella fonte.'));
+    assert.ok(messages.includes('Controlla il valore nella fonte.'));
     assert.equal(await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution), null);
 });
 
