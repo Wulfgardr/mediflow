@@ -44,8 +44,8 @@ final class PairedDiarySaveTests: XCTestCase {
         let checkup = await model.prepareOfflineExit()
         XCTAssertEqual(checkup, .confirmProfile)
         model.cancelEditingCheckup()
-        model.startEditingObservation(.init(id: "o", patientId: patient, codeSystem: "http://loinc.org", code: "8480-6",
-            display: "Sintetico", unitSystem: "http://unitsofmeasure.org", unitCode: "mm[Hg]", value: "120", notes: nil,
+        model.startEditingObservation(.init(id: "o", patientId: patient, codeSystem: "LOINC", code: "8480-6",
+            display: "Sintetico", unitSystem: "UCUM", unitCode: "mm[Hg]", value: "120", notes: nil,
             observedAt: Date(), source: nil, version: 1, createdAt: nil, updatedAt: nil, deletedAt: nil, deletionReason: nil))
         let observation = await model.prepareOfflineExit()
         XCTAssertEqual(observation, .confirmProfile)
