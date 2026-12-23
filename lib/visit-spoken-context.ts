@@ -117,7 +117,8 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
         const read = [...source.matchAll(/\S+/gu)], opens = new Uint32Array(source.length + 1), closes = new Uint32Array(source.length + 1), fits = read.length === shown.length;
         let from = 0, after = 0, last = 0;
         read.forEach(({ index, 0: word }, at) => shown.slice(at, at + 1).forEach(({ start, end }) => {
-            opens.fill(start, from, index + word.length), closes.fill(last, after, index + 1);
+            opens.fill(start, from, index + word.length);
+            closes.fill(last, after, index + 1);
             [from, after, last] = [index + word.length, index + 1, end];
         }));
         closes.fill(last, after);
@@ -141,9 +142,8 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
         if (!source) return;
         const key = JSON.stringify([quote, voice]);
         if (!cache.has(key)) {
-            const passages = new Map<string, string[]>(), remove = minorDenials(voice);
+            const passages = new Map<string, string[]>(), remove = minorDenials(voice), hits = literalQuote(source, quote), rest = legible(rows.filter((row, at) => [hits.some(beside(at)), !known(row)].some(Boolean)).join('\n'));
             let reach = 0, title = '', named = [0, 0], missing = legible(text);
-            const hits = literalQuote(source, quote), rest = legible(rows.filter((row, at) => [hits.some(beside(at)), !known(row)].some(Boolean)).join('\n'));
             for (const { index, 0: hit } of hits) {
                 let start = index;
                 const end = index + hit.length;
