@@ -77,20 +77,19 @@ test('le sei lettere del codice dettato con i numeri a parole, compitate o spezz
     for (const text of ['MARIO NRE MRA ottanta A zero uno.', 'Codice NRE MRA.']) assert.deepEqual(names(text, mra), [], text);
 });
 
-test('le sei lettere del codice non sono un nome nella frase che nomina il codice né in quella dopo', () => {
+test('le sei lettere nell’ordine del codice non sono un nome se il testo nomina un codice', () => {
     const leo = taxCode('REALEO82B12F205'), mra = taxCode('NREMRA80A01F205');
     for (const text of ['Il codice fiscale è questo. Rea Leo, anno ottantadue, mese bi, giorno dodici.', 'Il codice fiscale del signore è questo. Rea Leo, anno ottantadue.',
-        'Ecco il codice, lo leggo dalla tessera sanitaria che mi porge adesso: Rea Leo, anno ottantadue.', 'CF.\nRea Leo, anno ottantadue.', 'C.F. Rea Leo, anno ottantadue.', 'Rea Leo, anno ottantadue: questo è il codice.',
+        'Ecco il codice, lo leggo dalla tessera sanitaria che mi porge adesso: Rea Leo, anno ottantadue.', 'CF.\nRea Leo, anno ottantadue.', 'C.F. Rea Leo, anno ottantadue.', 'C. F. Rea Leo, anno ottantadue.', 'Il C.F. è questo. Rea Leo, anno ottantadue.',
+        `Il codice fiscale, che leggo dalla tessera${' portata oggi dal signore e molto sbiadita'.repeat(8)}, è il seguente: Rea Leo, anno ottantadue.`, 'Paziente: Rea Leo. Codice fiscale REA LEO ottanta A zero uno F due zero cinque M.', 'Rea Leo, anno ottantadue: questo è il codice.',
         'Codice fiscale paziente: Rea Leo, anno ottantadue.', `Codice fiscale ${leo} Cognome e nome REA LEO`, `Codice fiscale del signor Rea Leo: ${leo}`]) assert.deepEqual(names(text, leo), [], text);
     assert.deepEqual(names('Il codice fiscale è questo. Nre Mra, anno ottanta, mese a, giorno uno.', mra), []);
-    for (const text of ['Il codice fiscale è questo. Rea Leo, anno ottantadue. Visito Rea Leo.', 'Il codice fiscale è questo. Leo Rea è il paziente.']) {
-        assert.deepEqual(names(text, leo), [['Leo', 'Rea']], text);
-    }
+    assert.deepEqual(names('Il codice fiscale è questo. Rea Leo, anno ottantadue. Leo Rea è il paziente.', leo), [['Leo', 'Rea']]);
 });
 
 test('chi si chiama con le stesse lettere del codice resta trovabile altrove nel testo', () => {
     const leo = taxCode('REALEO80A01F205');
-    for (const text of ['Paziente: Rea Leo. Codice fiscale REA LEO ottanta A zero uno F due zero cinque M.', 'Codice fiscale REA LEO ottanta A zero uno. Visito Leo Rea, ottanta anni.', 'Visito Rea Leo, ottanta anni.', 'Rea Leo ha due figli.', 'Rea Leo, tre giorni di febbre.', 'REA LEO 01/01/1980 M',
+    for (const text of ['Codice fiscale REA LEO ottanta A zero uno. Visito Leo Rea, ottanta anni.', 'Visito Rea Leo, ottanta anni.', 'Rea Leo ha due figli.', 'Rea Leo, tre giorni di febbre.', 'REA LEO 01/01/1980 M',
         'REA LEO 46 anni', 'Codice fiscale: Cognome REA Nome LEO']) {
         assert.deepEqual(names(text, leo), [['Leo', 'Rea']], text);
     }
