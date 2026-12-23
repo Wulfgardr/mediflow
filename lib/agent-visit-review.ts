@@ -188,19 +188,19 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             const reason = !row.desktopChat ? CHECKUP_SOURCE_UNVERIFIED
                 : desktopProposalItem.safeParse({ kind: item.kind, origin: item.value.origin, values: item.value.values }).success ? null : DESKTOP_PROPOSAL_UNREADABLE;
             if (reason) itemBlockers.set(item.id, [reason]);
-            else if (desktopProposalOrigin(row, item)?.basis === 'model') proposalBlockers.push(MODEL_HYPOTHESIS_NEEDS_DECISION);
+            else if (desktopProposalOrigin(row, item)?.basis === 'model' && !proposalBlockers.includes(MODEL_HYPOTHESIS_NEEDS_DECISION)) proposalBlockers.push(MODEL_HYPOTHESIS_NEEDS_DECISION);
             continue;
         }
         const source = documents.get(sourceHash(item));
-        const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
-        const fact = source && reviewVisitFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
-        if (fact?.excluded) excluded.add(item.id);
-        if (fact?.attribution) attributable.set(item.id, fact.attribution);
-        if (!fact || !source) {
+        if (!source) {
             const label = proposalLabels[item.kind];
             itemBlockers.set(item.id, ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + label + ' o scartala.' : 'scarta ' + label + '.')]);
             continue;
         }
+        const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
+        const fact = reviewVisitFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
+        if (fact.excluded) excluded.add(item.id);
+        if (fact.attribution) attributable.set(item.id, fact.attribution);
         const found = fact.messages.length ? fact.messages : fact.reviewBlockers;
         if (fact.attestation?.status === 'to_verify') attestations.set(item.id, { status: 'to_verify' });
         if (fact.attestation && !fact.excluded && !found.length) {
