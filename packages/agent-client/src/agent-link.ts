@@ -100,7 +100,8 @@ export async function completeAgentPairing(directory: string, requestId: string,
     saveAgentCredential(directory, { agentRef: requestId, mandateRef: receipt.mandateRef, token: issued.token, expiresAt: Number(issued.expiresAt), origin: state.origin });
     return { agentRef: requestId, mandateRef: receipt.mandateRef, status: 'approved' as const, expiresAt: issued.expiresAt };
 }
-export async function retrieveMandate(directory: string, agentRef: string, signal?: AbortSignal, origin?: string) {
+type MandateCache = 'save' | 'memory';
+export async function retrieveMandate(directory: string, agentRef: string, signal?: AbortSignal, origin?: string, cache: MandateCache = 'save') {
     const registration = readAgentRegistration(directory, agentRef);
     if (!registration || origin && registration.origin !== origin) throw new AgentClientError('AGENT_ACCESS_DENIED', 401);
     const value = await agentRequest(registration.origin, '/api/agent/v1/mandate', 'Bearer ' + registration.token, undefined, signal);
@@ -112,14 +113,14 @@ export async function retrieveMandate(directory: string, agentRef: string, signa
         || !record(issued) || typeof issued.token !== 'string' || !/^mfa_[A-Za-z0-9_-]{43}$/u.test(issued.token))
         throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
     const access = { agentRef, mandateRef: receipt.mandateRef, expiresAt: receipt.expiresAt, token: issued.token, origin: registration.origin };
-    saveAgentCredential(directory, access);
+    if (cache === 'save') saveAgentCredential(directory, access);
     return { access, receipt: { agentRef, mandateRef: access.mandateRef, issuedAt: receipt.issuedAt, expiresAt: access.expiresAt } };
 }
 export async function retrieveAgentMandate(directory: string, agentRef: string, signal?: AbortSignal, origin?: string) {
     return (await retrieveMandate(directory, agentRef, signal, origin)).receipt;
 }
 export async function withCurrentAgentCredential<T>(directory: string, agentRef: string, signal: AbortSignal | undefined,
-    origin: string | undefined, perform: (access: AgentCredential) => Promise<T>) {
+    origin: string | undefined, perform: (access: AgentCredential) => Promise<T>, cache: MandateCache = 'save') {
     const cached = readAgentCredential(directory, agentRef);
     if (cached && origin && cached.origin !== origin) throw new AgentClientError('AGENT_ACCESS_DENIED', 401);
     if (cached) {
@@ -128,7 +129,7 @@ export async function withCurrentAgentCredential<T>(directory: string, agentRef:
             if (!(error instanceof AgentClientError) || error.status !== 401 || !readAgentRegistration(directory, agentRef)) throw error;
         }
     }
-    const { access } = await retrieveMandate(directory, agentRef, signal, origin);
+    const { access } = await retrieveMandate(directory, agentRef, signal, origin, cache);
     return { access, result: await perform(access) };
 }
 export async function loadAgentVisitContext(directory: string, agentRef: string, signal?: AbortSignal, origin?: string) {

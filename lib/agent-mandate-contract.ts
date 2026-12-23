@@ -1,11 +1,12 @@
-import { desktopChannels } from '../packages/aip/src/desktop-chat-channel';
+import { desktopChannelFor, desktopChannels } from '../packages/aip/src/desktop-chat-channel';
 
 export const AGENT_OPERATIONS = [
     'visita.apri', 'visita.allega', 'visita.trascrizione', 'visita.nota',
     'visita.proponi.terapia', 'visita.proponi.prestazione', 'visita.proponi.diagnosi',
     'visita.proponi.esenzione', 'visita.proponi.osservazione', 'visita.chiudi',
 ] as const;
-export const VISIT_OPERATIONS = [...AGENT_OPERATIONS, 'visita.proponi.controllo', 'visita.proponi.allergia'] as const;
+const ADDED_OPERATIONS = ['visita.proponi.controllo', 'visita.proponi.allergia'] as const;
+export const VISIT_OPERATIONS = [...AGENT_OPERATIONS, ...ADDED_OPERATIONS] as const;
 export const MANDATE_OPERATIONS = [...VISIT_OPERATIONS, ...desktopChannels.map(channel => channel.scope)] as const;
 export type AgentOperation = typeof MANDATE_OPERATIONS[number];
 export const clinicalContentAllowed = (provider: AgentMandateInput['provider'], allowsClinicalEgress: boolean | number) =>
@@ -30,6 +31,14 @@ export type AgentMandate = Omit<AgentMandateInput, 'durationMs'> & {
 export function validAgentOperations(value: unknown): value is [AgentOperation, ...AgentOperation[]] {
     return Array.isArray(value) && value.length > 0 && value.length <= MANDATE_OPERATIONS.length
         && new Set(value).size === value.length && value.every(operation => MANDATE_OPERATIONS.includes(operation));
+}
+
+export function addableOperations(approved: readonly AgentOperation[]): AgentOperation[] {
+    return desktopChannelFor(approved) ? [] : ADDED_OPERATIONS.filter(operation => !approved.includes(operation));
+}
+
+export function approvedOperations(requested: readonly AgentOperation[], mandated: readonly AgentOperation[]): AgentOperation[] {
+    return [...requested, ...addableOperations(requested).filter(operation => mandated.includes(operation))];
 }
 
 export function compatibleMandate(mandate: Pick<AgentMandate, 'provider' | 'allowsClinicalEgress' | 'operations'>, requested: readonly AgentOperation[]) {

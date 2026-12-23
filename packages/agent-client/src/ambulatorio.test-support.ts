@@ -29,6 +29,7 @@ export async function fixture(model: 'local' | 'openai' = 'local', scopes?: Agen
     const file = path.join(files, 'estrazione-preparata.json'); fs.writeFileSync(file, JSON.stringify(extraction));
     const bodies: string[] = [], events: string[] = [];
     let closingOverride: Record<string, unknown> = {}, openingOverride: Record<string, unknown> = {};
+    let confirmation: Record<string, unknown> = {};
     let afterNote: (() => void | Promise<void>) | undefined;
     let afterContext: (() => void) | undefined;
     let droppedOperation: string | undefined;
@@ -75,7 +76,7 @@ export async function fixture(model: 'local' | 'openai' = 'local', scopes?: Agen
             return;
         }
         if (request.url === '/api/agent/v1/confirmation?reference=' + confirmationRef && request.method === 'GET') {
-            response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ reference: confirmationRef, status: 'waiting' }));
+            response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ reference: confirmationRef, status: 'waiting', ...confirmation }));
             return;
         }
         if (request.url === '/api/agent/v1/context') {
@@ -107,11 +108,12 @@ export async function fixture(model: 'local' | 'openai' = 'local', scopes?: Agen
     if (!endpoint || typeof endpoint === 'string') throw new Error('Missing local server port');
     const origin = 'http://127.0.0.1:' + endpoint.port;
     saveAgentCredential(credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id, token: f.token, expiresAt: f.mandate.expiresAt, origin });
-    return { ...f, longToken, onOpen: (change: Record<string, unknown>) => { openingOverride = change; },
+    return { ...f, longToken, confirmationRef, onConfirmation: (value: Record<string, unknown>) => { confirmation = value; },
+        onOpen: (change: Record<string, unknown>) => { openingOverride = change; },
         onClose: (change: Record<string, unknown>) => { closingOverride = change; }, pulls: () => pulls, contexts: () => contexts,
         afterContext: (action: () => void) => { afterContext = action; }, rotate: (next: string) => { token = next; },
         installRegistration: () => saveAgentRegistration(credentials, { agentRef: f.principal.agentRef, origin, token: longToken }),
-        root, files, credentials, file, transcription, extraction, bodies, events, origin, afterNote: (action: () => void | Promise<void>) => { afterNote = action; }, drop: (operation = 'visita.nota') => { droppedOperation = operation; }, deny: () => { denied = true; }, allow: () => { denied = false; }, scope: () => { operations = ['visita.apri', 'visita.nota', 'visita.chiudi']; },
+        root, files, credentials, file, transcription, extraction, bodies, events, origin, afterNote: (action: () => void | Promise<void>) => { afterNote = action; }, drop: (operation = 'visita.nota') => { droppedOperation = operation; }, deny: () => { denied = true; }, allow: () => { denied = false; }, scope: (allowed: AgentOperation[] = ['visita.apri', 'visita.nota', 'visita.chiudi']) => { operations = allowed; },
         async cleanup() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); f.database.close(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
@@ -175,13 +177,13 @@ export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv>
             if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
             await closed;
         };
-        return { send, stop };
+        return { send, stop, pid: child.pid };
     };
     let session = launch();
     const deadline = setTimeout(() => { void session.stop(); }, 60000);
     return {
         ...f, files, home, credentials,
-        step: () => lastStep, hint: () => lastHint,
+        pid: () => session.pid, step: () => lastStep, hint: () => lastHint,
         send: (name: string, args: Record<string, unknown>) => session.send(name, args),
         async restart() {
             await session.stop();

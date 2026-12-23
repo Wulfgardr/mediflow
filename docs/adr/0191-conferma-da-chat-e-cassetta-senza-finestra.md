@@ -598,3 +598,19 @@ passa a `sostituita` e la correzione arriva in «Da decidere».
   vale solo se ogni voce è stata tenuta senza correzioni e ha il suo segno,
   `not_applied` solo se la visita è scartata. Gli altri casi rispondono
   `waiting` o `unavailable`.
+
+## Aggiornamento del 23/12/2026 · Lettura dalla chat (WUL-973)
+
+Il client verifica il riferimento richiesto, i quattro valori di `status` e
+la forma di `outcome`. Se manca il campo, la chat dice «Chiudi e riapri
+MediFlow». Se il campo è presente e non valido, il client segnala un errore.
+Solo una risposta esplicita di MediFlow può dare `da_verificare`.
+
+Il comando `esito-conferma` usa il `visitId` della ricevuta di deposito e
+restituisce solo `status`, lo stato della visita e i conteggi disponibili.
+Il riferimento e l'identificativo della sostituzione restano nel client.
+Il client tiene in memoria il mandato ritirato per questa lettura e lascia
+intatti i file delle credenziali e la ricevuta di `deposita`.
+Il server MCP generico che chiedeva
+il codice fiscale al modello è stato rimosso. Il plugin Ambulatorio ha un
+proprio server.

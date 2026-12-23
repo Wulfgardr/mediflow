@@ -32,6 +32,10 @@ Conservare `agentRef` dalla ricevuta. Dopo lo sblocco con PIN o passphrase, o do
 in Agenti o la scadenza del mandato interrompono l’accesso. «Esci», il blocco per inattività, la
 chiusura del browser e il riavvio del server non lo interrompono.
 
+Se MediFlow introduce un permesso dopo il collegamento, la pagina Agenti lo
+mostra accanto all’agente. Il medico lo autorizza con il PIN, senza ripetere
+l’abbinamento, e vale dalla visita successiva.
+
 ```sh
 npm run agent:visita -- ritira --agente UUID-AGENTE
 ```
@@ -82,19 +86,23 @@ dati della scheda con le proposte e applicare una visita o tutte quelle senza
 dubbi. Nulla della visita entra in cartella prima di questo gesto o della
 conferma nativa.
 
-## Trasporto MCP
+## Leggere l’esito nella chat
+
+Per sapere com’è finita la visita usa l’identificativo della ricevuta di
+deposito. La lettura non richiede di aprire il riquadro di conferma.
 
 ```sh
-npm run agent:mcp -- --credenziali /percorso/privato
+npm run agent:visita -- esito-conferma --agente UUID-AGENTE --riferimento UUID-VISITA
 ```
 
-Il processo comunica su standard input/output. Espone `mediflow_collega`,
-`mediflow_completa_collegamento`, `mediflow_ritira_mandato`, `mediflow_deposita_visita` e
-`mediflow_riprendi_visita`. Su macOS puoi anche chiedere la conferma della
-visita e leggerne l’esito. CLI e MCP chiamano lo stesso client, con gli stessi
-permessi e ricevute. Standard output contiene soltanto il protocollo MCP.
+La CLI restituisce `status` e, se presente, `outcome`. Leggi `outcome.stato`
+e i conteggi delle voci secondo [ADR 0191](./adr/0191-conferma-da-chat-e-cassetta-senza-finestra.md).
+Le voci già in scheda sono contate a parte. Se ci sono correzioni, vale ciò
+che è in scheda. Per una visita parziale, finisci in «Da decidere».
+Se manca `outcome`, il server è di una versione precedente. Chiudi e riapri
+MediFlow. Una risposta non valida interrompe la lettura.
 
-## Leggere l’esito nella chat
+## Trasporto MCP del plugin Ambulatorio
 
 Leggi l’esito in `content`. Se il client mostra anche una scheda, usa
 `structuredContent` per i dati dell’operazione. I tre canali MCP descrivono
@@ -139,8 +147,8 @@ del Mac» apre il dialogo di sistema con un vincolo sulla password dell'account.
 MediFlow valuta il vincolo `devicePasscode` con LocalAuthentication e riceve l'esito.
 Il server MCP del plugin usa il collegamento della visita depositata.
 `mediflow_esito_conferma_visita` riceve il visitId e il `reference` restituito
-dalla prima chiamata, che è l'identificativo della visita. Il server generico
-e la CLI usano l'identificativo dell'agente. Gli esiti sono:
+dalla prima chiamata, che è l'identificativo della visita. La CLI usa anche
+l'identificativo dell'agente. Il campo `status` conserva quattro valori.
 
 - `waiting`: nessuna voce è stata decisa;
 - `applied`: tutte le voci sono state tenute senza correzioni. Una voce già
@@ -155,14 +163,12 @@ e la CLI usano l'identificativo dell'agente. Gli esiti sono:
 L'esito si può chiedere anche dopo un riavvio o un nuovo sblocco. Contano le
 decisioni prese su quel deposito. Dopo il ripristino di una copia MediFlow può
 non riconoscere la visita e rispondere `da_verificare`: guarda prima la scheda
-del paziente e deposita di nuovo solo se la visita non c'è. Se il riquadro è
-indisponibile, riprendi da «Da decidere».
+del paziente. Se il riquadro è indisponibile, riprendi da «Da decidere».
 
-CLI equivalenti:
+Per aprire il riquadro dalla CLI usa questo comando.
 
 ```sh
 npm run agent:visita -- apri-conferma --agente UUID-AGENTE --visita UUID-VISITA
-npm run agent:visita -- esito-conferma --agente UUID-AGENTE --riferimento UUID-VISITA
 ```
 
 ## Seduta del giorno

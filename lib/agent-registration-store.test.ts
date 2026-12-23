@@ -6,10 +6,12 @@ import { initializeSqliteSchema } from './sqlite-schema';
 import { createAgentPairingStore } from './agent-pairing-store';
 import { createAgentMandateStore } from './agent-mandate-store';
 import { createAgentRegistrationStore } from './agent-registration-store';
-import { MANDATE_MAX_DURATION_MS } from './agent-mandate-contract';
+import { MANDATE_MAX_DURATION_MS, type AgentOperation } from './agent-mandate-contract';
+import { desktopChannels, desktopOperations } from '../packages/aip/src/desktop-chat-channel';
 import { readSqliteArchiveGeneration, rotateSqliteArchiveGeneration } from './archive-generation';
 
-function fixture() {
+function fixture(requested: AgentOperation[] = ['visita.apri', 'visita.chiudi'],
+    mandated: AgentOperation[] = ['visita.apri', 'visita.nota', 'visita.chiudi']) {
     const database = new Database(':memory:');
     database.pragma('foreign_keys=ON');
     initializeSqliteSchema(database);
@@ -20,12 +22,12 @@ function fixture() {
     let time = 1900000000000;
     const now = () => time;
     const mandates = createAgentMandateStore(database, now);
-    const template = mandates.create({ id: randomUUID(), durationMs: 3600000, operations: ['visita.apri', 'visita.nota', 'visita.chiudi'],
+    const template = mandates.create({ id: randomUUID(), durationMs: 3600000, operations: mandated,
         provider: 'openai', allowsClinicalEgress: true, publicKey: 'B' + 'A'.repeat(86) + '=',
         wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) }, actor, generation);
     const pairings = createAgentPairingStore(database, now);
     const registrations = createAgentRegistrationStore(database, now);
-    const pairing = pairings.request('Synthetic agent', ['visita.apri', 'visita.chiudi']);
+    const pairing = pairings.request('Synthetic agent', requested);
     const id = pairing.request.id;
     return { database, actor, generation, template, mandates, registrations, id, now,
         advance: (ms: number) => { time += ms; },
@@ -40,6 +42,12 @@ function fixture() {
             return response.registrationCredential.token;
         },
         retrieve: (token: string) => registrations.retrieve(token),
+        extend: (ref: string, added: AgentOperation[]) => registrations.extend(id, actor, generation, ref, added),
+        addable: () => registrations.list(actor)[0]?.addable,
+        rewrite: (mandateRef: string, operations: string[]) =>
+            database.prepare('UPDATE agent_mandates SET operations=? WHERE id=?').run(JSON.stringify(operations), mandateRef),
+        written: () => ['agent_mandates', 'agent_unlock_grants', 'agent_registrations', 'agent_pairing_requests', 'audit_events']
+            .map(table => database.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()),
         principal: (token: string) => database.transaction(() => registrations.principal(token)).immediate(),
     };
 }
@@ -61,12 +69,15 @@ test('only a registered agent retrieves current unlock authority, once per unloc
         assert.equal(f.principal(long), null);
         assert.deepEqual(f.principal(first.token)?.operations, ['visita.apri', 'visita.chiudi']);
         assert.equal(f.principal(first.token)?.allowsClinicalEgress, true);
-        assert.equal(f.mandates.read(first.mandateRef)?.wrappedPrivateKey, f.template.wrappedPrivateKey);
-        const audit = f.database.prepare(`SELECT actor_ref,proposer_ref,mandate_ref,source_surface,model_provider
+        const issued = f.mandates.read(first.mandateRef);
+        assert.deepEqual([issued?.provider, issued?.allowsClinicalEgress, issued?.publicKey, issued?.wrappedPrivateKey],
+            [f.template.provider, f.template.allowsClinicalEgress, f.template.publicKey, f.template.wrappedPrivateKey]);
+        const audit = f.database.prepare(`SELECT actor_ref,proposer_ref,mandate_ref,source_surface,model_provider,redacted_metadata
             FROM audit_events WHERE event_type='agent.mandate.renewed'`).all();
-        assert.deepEqual(audit, [{ actor_ref: f.actor, proposer_ref: f.id, mandate_ref: first.mandateRef, source_surface: 'web', model_provider: 'openai' }]);
+        assert.deepEqual(audit, [{ actor_ref: f.actor, proposer_ref: f.id, mandate_ref: first.mandateRef, source_surface: 'web',
+            model_provider: 'openai', redacted_metadata: null }]);
         assert.deepEqual(f.registrations.list(f.actor), [{ id: f.id, name: 'Synthetic agent', revokedAt: null, lastRenewalAt: f.now(),
-            currentMandate: { provider: 'openai', allowsClinicalEgress: true, expiresAt: first.expiresAt, revokedAt: null } }]);
+            addable: ['visita.proponi.controllo', 'visita.proponi.allergia'] }]);
         assert.equal(f.registrations.listOneOffMandates(f.actor).some(mandate => mandate.id === first.mandateRef), false);
         for (const secret of [long, first.token]) assert.equal(f.database.serialize().includes(Buffer.from(secret)), false);
     } finally { f.database.close(); }
@@ -202,5 +213,244 @@ test('lo sblocco salta un abbinamento precedente incompatibile con il canale, se
         f.renew('arrivo-da-versione-precedente');
         assert.equal(f.database.prepare('SELECT count(*) FROM agent_unlock_grants').pluck().get(), 0);
         assert.throws(() => f.retrieve(token), /AGENT_MANDATE_DENIED/u);
+    } finally { f.database.close(); }
+});
+
+test('il medico aggiunge un permesso allo stesso agente, che lo conserva dopo il blocco e i rinnovi', () => {
+    const f = fixture();
+    try {
+        const long = f.register();
+        f.renew('sblocco');
+        const before = f.retrieve(long);
+        const registered = f.database.prepare('SELECT id,template_ref,token_hash FROM agent_registrations');
+        const requested = f.database.prepare('SELECT * FROM agent_pairing_requests');
+        const agent = registered.get(), request = requested.get();
+        f.advance(1);
+        f.extend('gesto', ['visita.proponi.allergia']);
+        const after = f.retrieve(long);
+        assert.equal(after.agentRef, before.agentRef);
+        assert.deepEqual([registered.get(), requested.get()], [agent, request]);
+        assert.equal(after.expiresAt - after.issuedAt, MANDATE_MAX_DURATION_MS);
+        assert.equal(after.issuedAt, f.now());
+        assert.equal(f.principal(before.token), null);
+        const granted = ['visita.apri', 'visita.chiudi', 'visita.proponi.allergia'];
+        assert.deepEqual(f.principal(after.token)?.operations, granted);
+        const mandate = f.mandates.read(after.mandateRef);
+        assert.deepEqual([mandate?.provider, mandate?.allowsClinicalEgress, mandate?.publicKey, mandate?.wrappedPrivateKey],
+            [f.template.provider, f.template.allowsClinicalEgress, f.template.publicKey, f.template.wrappedPrivateKey]);
+        assert.deepEqual(f.mandates.read(before.mandateRef)?.operations, ['visita.apri', 'visita.chiudi']);
+        assert.deepEqual(f.database.prepare(`SELECT event_type,actor_ref,proposer_ref,mandate_ref,model_provider,redacted_metadata FROM audit_events
+            WHERE occurred_at=? ORDER BY rowid`).all(f.now()), [
+            { event_type: 'agent.mandate.created', actor_ref: f.actor, proposer_ref: null, mandate_ref: null, model_provider: null, redacted_metadata: null },
+            { event_type: 'agent.mandate.renewed', actor_ref: f.actor, proposer_ref: f.id, mandate_ref: after.mandateRef, model_provider: 'openai',
+                redacted_metadata: '{"flags":["operation:visita.proponi.allergia"]}' },
+        ]);
+        assert.deepEqual(f.addable(), ['visita.proponi.controllo']);
+        f.mandates.revokeAll(f.actor, f.generation);
+        assert.equal(f.principal(after.token), null);
+        assert.deepEqual(f.addable(), ['visita.proponi.controllo']);
+        f.advance(1);
+        f.renew('nuovo-sblocco');
+        assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, granted);
+        assert.equal(f.database.prepare('SELECT redacted_metadata FROM audit_events ORDER BY rowid DESC').pluck().get(),
+            '{"flags":["operation:visita.proponi.allergia"]}');
+        assert.deepEqual(f.addable(), ['visita.proponi.controllo']);
+    } finally { f.database.close(); }
+});
+
+test('un orologio che torna indietro o salta avanti non toglie un permesso già autorizzato', () => {
+    const f = fixture();
+    try {
+        const long = f.register();
+        f.extend('gesto', ['visita.proponi.allergia']);
+        const granted = ['visita.apri', 'visita.chiudi', 'visita.proponi.allergia'];
+        for (const [index, step] of [-60_000, 60_000, -1, 86_400_000, -86_400_000].entries()) {
+            f.advance(step);
+            f.renew('sblocco-' + index);
+            assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, granted);
+            assert.deepEqual(f.addable(), ['visita.proponi.controllo']);
+        }
+    } finally { f.database.close(); }
+});
+
+test('due invii dello stesso elenco e uno sblocco in ritardo lasciano un solo agente con il permesso', () => {
+    const f = fixture();
+    try {
+        const long = f.register();
+        f.extend('prima-finestra', ['visita.proponi.controllo', 'visita.proponi.allergia']);
+        const once = f.written();
+        f.extend('seconda-finestra', ['visita.proponi.controllo', 'visita.proponi.allergia']);
+        assert.deepEqual(f.written(), once);
+        f.renew('sblocco-in-ritardo');
+        assert.deepEqual(f.principal(f.retrieve(long).token)?.operations,
+            ['visita.apri', 'visita.chiudi', 'visita.proponi.controllo', 'visita.proponi.allergia']);
+        assert.deepEqual(f.addable(), []);
+        assert.equal(f.registrations.list(f.actor).length, 1);
+    } finally { f.database.close(); }
+});
+
+test('una richiesta di permessi fuori elenco, di un altro medico o dopo la revoca non scrive nulla', () => {
+    const f = fixture();
+    try {
+        f.register();
+        f.renew('sblocco');
+        const before = f.written();
+        const refused = (id: string, actor: string, generation: string, added: AgentOperation[]) => {
+            assert.throws(() => f.registrations.extend(id, actor, generation, 'gesto', added), /AGENT_MANDATE_DENIED/u);
+            assert.deepEqual(f.written(), before);
+        };
+        const allergy: AgentOperation[] = ['visita.proponi.allergia'];
+        for (const scope of ['chat.claude', 'chat.codex', 'visita.nota', 'visita.proponi.terapia'] as const) {
+            refused(f.id, f.actor, f.generation, [scope]);
+            refused(f.id, f.actor, f.generation, [...allergy, scope]);
+        }
+        refused(f.id, 'altro-medico', f.generation, allergy);
+        refused(f.id, f.actor, 'altra-generazione', allergy);
+        refused(randomUUID(), f.actor, f.generation, allergy);
+        const lock = f.database.prepare('UPDATE users SET locked_until=?');
+        lock.run(f.now() / 1000 + 500);
+        refused(f.id, f.actor, f.generation, allergy);
+        lock.run(null);
+        f.database.exec(`CREATE TRIGGER synthetic_extension_fault BEFORE INSERT ON audit_events
+            WHEN NEW.event_type='agent.mandate.renewed' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_EXTENSION_FAULT'); END`);
+        assert.throws(() => f.extend('gesto', allergy), /SYNTHETIC_EXTENSION_FAULT/u);
+        assert.deepEqual(f.written(), before);
+        f.database.exec('DROP TRIGGER synthetic_extension_fault');
+        f.revoke();
+        assert.deepEqual(f.addable(), []);
+        const revoked = f.written();
+        assert.throws(() => f.extend('gesto', allergy), /AGENT_MANDATE_DENIED/u);
+        assert.deepEqual(f.written(), revoked);
+    } finally { f.database.close(); }
+});
+
+for (const channel of desktopChannels) for (const [name, operations] of [
+    ['completa', [...desktopOperations(channel)]], ['parziale', [channel.scope, 'visita.apri']],
+] satisfies [string, AgentOperation[]][]) test(`una chat ${channel.label} ${name} non riceve permessi nuovi`, () => {
+    const f = fixture(['visita.apri']);
+    try {
+        const pairing = createAgentPairingStore(f.database, f.now);
+        const { request } = pairing.request('Synthetic chat', operations);
+        const mandate = f.mandates.create({ id: randomUUID(), operations, durationMs: 60_000, provider: channel.recipient.provider,
+            allowsClinicalEgress: true, publicKey: f.template.publicKey, wrappedPrivateKey: f.template.wrappedPrivateKey }, f.actor, f.generation);
+        pairing.approve(request.id, request.code, mandate.id, f.actor, f.generation, true);
+        assert.deepEqual(f.registrations.list(f.actor)[0]?.addable, []);
+        const before = f.written();
+        for (const added of ['visita.proponi.allergia', 'visita.allega'] as const)
+            assert.throws(() => f.registrations.extend(request.id, f.actor, f.generation, 'gesto', [added]), /AGENT_MANDATE_DENIED/u);
+        assert.deepEqual(f.written(), before);
+    } finally { f.database.close(); }
+});
+
+test('un canale delle chat comparso nel mandato corrente non arriva mai a un agente per le visite', () => {
+    for (const scope of ['chat.claude', 'chat.codex']) {
+        const f = fixture();
+        try {
+            const long = f.register();
+            f.extend('gesto', ['visita.proponi.allergia']);
+            const issued = f.retrieve(long);
+            f.rewrite(issued.mandateRef, ['visita.apri', 'visita.chiudi', 'visita.proponi.allergia', scope]);
+            assert.equal(f.principal(issued.token), null);
+            assert.throws(() => f.retrieve(long), /AGENT_MANDATE_DENIED/u);
+            f.renew('sblocco');
+            assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, ['visita.apri', 'visita.chiudi', 'visita.proponi.allergia']);
+        } finally { f.database.close(); }
+    }
+});
+
+test('un permesso sconosciuto o mai richiesto nel mandato corrente viene ignorato e gli altri restano', () => {
+    const f = fixture();
+    try {
+        const long = f.register();
+        f.extend('gesto', ['visita.proponi.allergia']);
+        const issued = f.retrieve(long);
+        f.rewrite(issued.mandateRef, ['visita.apri', 'visita.chiudi', 'visita.nota', 'visita.proponi.allergia', 'visita.proponi.futuro']);
+        const granted = ['visita.apri', 'visita.chiudi', 'visita.proponi.allergia'];
+        assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, granted);
+        f.renew('sblocco');
+        const renewed = f.retrieve(long);
+        assert.deepEqual(f.principal(renewed.token)?.operations, granted);
+        assert.deepEqual(f.mandates.read(renewed.mandateRef)?.operations, granted);
+    } finally { f.database.close(); }
+});
+
+test('un permesso comparso nel mandato senza il gesto del medico su quell’agente non vale e non passa al rinnovo', () => {
+    const f = fixture();
+    try {
+        const long = f.register();
+        const requested = ['visita.apri', 'visita.chiudi'], all = [...requested, 'visita.proponi.controllo', 'visita.proponi.allergia'];
+        f.renew('sblocco');
+        const before = f.retrieve(long).mandateRef;
+        const inert = (ref: string, granted: string[]) => {
+            f.rewrite(f.retrieve(long).mandateRef, all);
+            assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, granted);
+            f.advance(1);
+            f.renew(ref);
+            assert.deepEqual(f.mandates.read(f.retrieve(long).mandateRef)?.operations, granted);
+        };
+        inert('dopo-la-manomissione', requested);
+        assert.deepEqual(f.addable(), ['visita.proponi.controllo', 'visita.proponi.allergia']);
+        const event = f.database.prepare(`INSERT INTO audit_events(event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,
+            subject_type,subject_ref,source_surface,proposer_ref,mandate_ref,redacted_metadata,created_at)
+            VALUES (?,1,?,?,?,'user',?,'agent_operation',?,?,?,?,'{"flags":["operation:visita.proponi.allergia"]}',1)`);
+        const renewed = 'agent.mandate.renewed';
+        const current = f.retrieve(long).mandateRef;
+        for (const [type, outcome, actor, agent, surface, proposer, mandate] of [
+            [renewed, 'success', f.actor, 'altro-agente', 'web', f.id, current], [renewed, 'success', f.actor, f.id, 'web', 'altro-agente', current],
+            [renewed, 'success', 'altro-medico', f.id, 'web', f.id, current], [renewed, 'failure', f.actor, f.id, 'web', f.id, current],
+            [renewed, 'success', f.actor, f.id, 'agent', f.id, current], ['agent.client.registered', 'success', f.actor, f.id, 'web', f.id, current],
+            [renewed, 'success', f.actor, f.id, 'web', f.id, f.template.id], [renewed, 'success', f.actor, f.id, 'web', f.id, null],
+        ] as const) event.run(randomUUID(), type, f.now(), outcome, actor, agent, surface, proposer, mandate);
+        inert('dopo-gli-eventi-estranei', requested);
+        f.advance(1);
+        f.extend('gesto', ['visita.proponi.allergia']);
+        inert('dopo-il-gesto', [...requested, 'visita.proponi.allergia']);
+        f.rewrite(before, all);
+        const old = f.mandates.read(before)!;
+        assert.deepEqual(f.registrations.operationsUnder(f.id, ['visita.apri', 'visita.chiudi'], old), requested);
+        const latest = f.retrieve(long).mandateRef;
+        f.rewrite(latest, requested);
+        assert.deepEqual(f.registrations.operationsUnder(f.id, ['visita.apri', 'visita.chiudi'], f.mandates.read(latest)!), requested);
+    } finally { f.database.close(); }
+});
+
+test('la richiesta accetta solo permessi nati dopo il collegamento, anche insieme a uno già aggiunto', () => {
+    const f = fixture(['visita.apri', 'visita.nota', 'visita.chiudi']);
+    try {
+        f.register();
+        f.extend('gesto', ['visita.proponi.allergia']);
+        const before = f.written();
+        for (const added of [['visita.nota'], ['visita.nota', 'visita.proponi.controllo'], ['visita.proponi.allergia', 'visita.nota']] satisfies AgentOperation[][]) {
+            assert.throws(() => f.extend('altro-gesto', added), /AGENT_MANDATE_DENIED/u);
+            assert.deepEqual(f.written(), before);
+        }
+        f.extend('gesto-ripetuto', ['visita.proponi.allergia']);
+        assert.deepEqual(f.written(), before);
+        f.extend('gesto-nuovo', ['visita.proponi.allergia', 'visita.proponi.controllo']);
+        assert.deepEqual(f.addable(), []);
+    } finally { f.database.close(); }
+});
+
+test('un mandato modello con permessi mai richiesti non li concede: restano da autorizzare', () => {
+    const f = fixture(['visita.apri', 'visita.chiudi'], ['visita.apri', 'visita.nota', 'visita.chiudi', 'visita.proponi.allergia']);
+    try {
+        const long = f.register();
+        assert.deepEqual(f.addable(), ['visita.proponi.controllo', 'visita.proponi.allergia']);
+        f.renew('sblocco');
+        assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, ['visita.apri', 'visita.chiudi']);
+        assert.deepEqual(f.addable(), ['visita.proponi.controllo', 'visita.proponi.allergia']);
+    } finally { f.database.close(); }
+});
+
+test('il gesto preparato prima del ripristino dell’archivio non vale sull’archivio nuovo', () => {
+    const f = fixture();
+    try {
+        f.register();
+        f.renew('sblocco');
+        f.database.transaction(() => rotateSqliteArchiveGeneration(f.database)).immediate();
+        const before = f.written();
+        assert.throws(() => f.extend('gesto', ['visita.proponi.allergia']), /AGENT_MANDATE_DENIED/u);
+        assert.deepEqual(f.written(), before);
+        assert.deepEqual(f.registrations.list(f.actor), []);
     } finally { f.database.close(); }
 });
