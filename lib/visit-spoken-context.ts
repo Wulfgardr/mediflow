@@ -124,8 +124,9 @@ export function prepareTranscript(transcripts: string[], quotes = '', known = (r
                 while (reach < source.length && !boundary(reach - 1)) reach++;
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
-                const stop = ends.findIndex(at => at >= end) + 1, rows = source.slice(listed).split('\n');
-                const read = end > listed ? rows.filter(row => [hit.includes(row), row.includes(hit), !known(row)].some(Boolean)).join('\n') : source.slice(ends.findLast(at => at <= start), ends[stop]);
+                const stop = ends.findIndex(at => at >= end) + 1, [first, last] = [index, end].map(at => source.slice(listed, at).split('\n').length - 1) as [number, number];
+                const near = (row: string, at: number) => [Math.abs(at - (first + last) / 2) <= (last - first) / 2 + 1, !known(row)].some(Boolean);
+                const read = end > listed ? source.slice(listed).split('\n').filter(near).join('\n') : source.slice(ends.findLast(at => at <= start), ends[stop]);
                 const legible = read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
                 passages.add([title, shown, quotes && shown.endsWith('\n') ? '' : following(source, reach), legible].join('\r'));
             }
