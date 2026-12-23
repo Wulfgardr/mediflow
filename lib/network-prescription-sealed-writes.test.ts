@@ -165,3 +165,22 @@ for (const [target, first] of [['performed', 'report_received'], ['booked', 'boo
         assert.deepEqual(sql.prepare('SELECT status,report_received_at,version FROM service_prescription_items WHERE prescription_id=?').raw().all(parent), [[target, null, 3], [target, null, 3]]);
     });
 }
+
+for (const active of [true, false]) test('Apple 0.9.0: annullo della voce dopo la ricetta, risultato attivo ' + active, async () => {
+    const parent = 'cancel-' + active;
+    const child = parent + '-item';
+    sql.prepare("INSERT INTO service_prescriptions(id,patient_id,prescribed_at,service_name,status,version) VALUES (?,'synthetic-patient',1767225600,'Sintetica','prescribed',3)").run(parent);
+    sql.prepare(`INSERT INTO service_prescription_items(id,patient_id,prescription_id,service_name,status,version)
+        VALUES (?,'synthetic-patient',?,'Sintetica','prescribed',2)`).run(child, parent);
+    sql.prepare(`INSERT INTO observations(id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id, deleted_at)
+        VALUES (?, 'synthetic-patient', 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', 1767300000, 'manual', ?, ?)`).run(child, child, active ? null : 1767310000);
+    const put = (id: string, version: number, route: Route) => route.PUT!(request('PUT', { version, status: 'cancelled' }), { params: Promise.resolve({ id }) });
+    assert.equal((await put(parent, 3, families[1]!.routes[1]!)).status, 200);
+    const afterParent = () => sql.prepare('SELECT status, version FROM service_prescription_items WHERE id=?').raw().get(child);
+    const expected = active ? ['prescribed', 2] : ['cancelled', 3];
+    assert.deepEqual(afterParent(), expected);
+    const response = await put(child, 2, families[2]!.routes[1]!);
+    assert.deepEqual(afterParent(), expected);
+    assert.equal(response.status, active ? 409 : 200);
+    if (active) assert.equal((await response.json()).code, 'linked_result');
+});
