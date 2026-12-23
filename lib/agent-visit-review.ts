@@ -24,7 +24,7 @@ import { readEncryptedList, UNREADABLE_LIST } from './encrypted-list';
 import { desktopProposalItem, desktopProposalOriginSchema, type DesktopProposalOrigin } from './desktop-chat/proposal-intake';
 
 export type AgentVisitDocument = AgentVisitPdf & { id: string; name: string; hash: string };
-export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
+export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; registered?: Patient | undefined; newPatient: NewAgentPatientReview | null;
     attestations?: Map<string, Attestation>; excluded?: Set<string>; attributable?: Map<string, string>; statusMessages?: Map<string, string>;
     candidates?: Map<string, CodeCandidate[]>; therapyRows?: TherapyRow[];
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
@@ -108,18 +108,18 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const blockers: string[] = [], proposalBlockers: string[] = [], statusMessages = new Map<string, string>();
     const closed = row.status === 'closed', { appliedItemIds, discardedItemIds = [], recipientIds = [] } = row;
     const validCode = (code: string) => code === code.toUpperCase() && code !== physician && isValidItalianTaxCode(code);
-    let patient: Patient | null = null, newAmbulatoryId: string | undefined;
+    let patient: Patient | null = null, registered: Patient | undefined, newAmbulatoryId: string | undefined;
     if (row.reviewBlock === 'deposit_unverified') blockers.push('Non è stato possibile verificare l’autorizzazione al deposito.');
-    else if (appliedItemIds.length) {
-        const recipient = patients.find(chart => chart.id === recipientIds[0]);
+    if (appliedItemIds.length) {
+        registered = recipientIds.length === 1 ? patients.find(chart => chart.id === recipientIds[0]) : undefined;
         if (!recipientIds.length) blockers.push('Per completare una visita già decisa in parte, serve la scheda del paziente.');
         else if (recipientIds.length > 1) blockers.push('Le voci della visita risultano registrate in più schede.');
-        else if (!recipient) blockers.push('La scheda della visita non è nell’elenco dei pazienti.');
-        else if (recipient.deletedAt) blockers.push('La scheda della visita è stata eliminata.');
-        else if (recipient.isArchived) blockers.push('La scheda della visita è archiviata.');
-        else if (!validCode(chartCode(recipient))) blockers.push('Controlla il codice fiscale nella scheda della visita.');
-        else patient = recipient;
-    } else {
+        else if (!registered) blockers.push('La scheda della visita non è nell’elenco dei pazienti.');
+        else if (registered.deletedAt) blockers.push('La scheda della visita è stata eliminata.');
+        else if (registered.isArchived) blockers.push('La scheda della visita è archiviata.');
+        else if (!validCode(chartCode(registered))) blockers.push('Controlla il codice fiscale nella scheda della visita.');
+        else patient = registered;
+    } else if (!row.reviewBlock) {
         const matches = validCode(cf) ? patients.filter(chart => !chart.deletedAt && chartCode(chart) === cf) : [];
         if (matches.length > 1) blockers.push('Più schede hanno questo codice fiscale.');
         else if (matches[0]?.isArchived) blockers.push('La scheda con questo codice fiscale è archiviata.');
@@ -269,7 +269,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         }
     }
     for (const id of inRecordItemIds) attributable.delete(id);
-    return { visit, patient, newPatient, attestations, excluded, attributable, statusMessages, candidates, therapyRows, documents: [...documents.values()], appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers: [...proposalBlockers, ...[...itemBlockers.values()].flat()], itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
+    return { visit, patient, registered, newPatient, attestations, excluded, attributable, statusMessages, candidates, therapyRows, documents: [...documents.values()], appliedItemIds, discardedItemIds, correctedItemIds: row.correctedItemIds ?? [], currentSummary, blockers, proposalBlockers: [...proposalBlockers, ...[...itemBlockers.values()].flat()], itemBlockers, itemNeeds, inRecordItemIds, reviewBlock: row.reviewBlock, agentDisconnected: row.agentDisconnected, desktopChat: row.desktopChat };
 }
 export async function reopenReviewedAgentItems(review: AgentVisitReview, row: IncomingAgentCassette): Promise<AgentVisitReview['visit']['items'] | null> {
     const visit = await openAgentVisit(row), deposited = cassetteItems(row);

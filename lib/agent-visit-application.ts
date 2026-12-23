@@ -78,6 +78,10 @@ function visitRecipients(visitId: string): string[] {
     const automatic = legacy.filter(row => JSON.parse(row.metadata ?? '{}').flags?.includes('automatic')).map(row => row.request?.match(/^automatic:(.+)$/u)?.[1]);
     return [...new Set([...updated.map(row => row.id), ...automatic].filter((id): id is string => Boolean(id)))];
 }
+function requireRegisteredRecipient(visitId: string, patientId: string): void {
+    const recipients = visitRecipients(visitId);
+    if (recipients.some(id => id !== patientId) || (!recipients.length && agentAppliedItemIds(visitId).length)) throw new AgentApplicationDenied(409);
+}
 export function incomingVisitDecisions(id: string) {
     const appliedItemIds = agentAppliedItemIds(id);
     return { appliedItemIds, discardedItemIds: agentDiscardedItemIds(id), correctedItemIds: agentCorrectedItemIds(id),
@@ -261,7 +265,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             if (metadata.reasonCode !== fingerprint || metadata.counts !== selected.length || !Number.isSafeInteger(metadata.resourceVersion) || metadata.resourceVersion < 1) throw new AgentApplicationDenied(409);
             return receipt(replay.eventId, selected.length, metadata.resourceVersion);
         }
-        if (visitRecipients(cassette.id).some(recipient => recipient !== input.patientId)) throw new AgentApplicationDenied(409);
+        requireRegisteredRecipient(cassette.id, input.patientId);
         const baseFlags = [input.phase, ...confirmationFlags], audit = decisionAudit(session, cassette, generation, baseFlags);
         if (input.newPatient) {
             const { taxCode, firstName, lastName, birthDate, ambulatoryId, namesakes: declared = [] } = input.newPatient;
@@ -375,7 +379,7 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
         if (input.decision === 'discard') {
             eventId = recordAgentItem(tx, 'agent.item.discarded', audit, itemId, { reasonCode: fingerprint, flags: audit.flags });
         } else {
-            if (visitRecipients(cassette.id).some(recipient => recipient !== input.patientId)) throw new AgentApplicationDenied(409);
+            requireRegisteredRecipient(cassette.id, input.patientId);
             const write = { request, session, patientId: input.patientId, audit, visitItemIds: deposited.map(item => item.id), proposed: [] };
             admitAgentPatient(tx, write, input.expectedVersion, [input.item]);
             const { version, flags } = writeAgentItem(tx, write, input.item, input.expectedVersion, true);

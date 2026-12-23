@@ -212,15 +212,14 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                     cassette = JSON.stringify({ ...row, anchorCiphertext: undefined, itemsCiphertext: undefined });
                     const known = queued(row.id);
                     if (known && inspected.get(known) === cassette + chart(known)) { visits.push(known); continue; }
-                    const current = row.archiveGeneration === clientArchiveGeneration();
-                    review = await inspectAgentVisit(row, current ? patients : [], profile.doctorTaxCode ?? null, signal, readPdf, current ? ambulatoryId : undefined);
+                    review = await inspectAgentVisit(row, patients, profile.doctorTaxCode ?? null, signal, readPdf, ambulatoryId);
                 } catch (error) {
                     if (signal.aborted) throw error;
                     unreadableVisits.push(summary);
                     continue;
                 }
                 const { id, archiveGeneration, status, revision, depositedAt } = review.visit.cassette;
-                if (archiveGeneration !== clientArchiveGeneration()) review.blockers = ['Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.'];
+                if (archiveGeneration !== clientArchiveGeneration()) review.blockers.push('Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.');
                 if (status === 'closed' && review.visit.items.length && review.visit.items.every(item => agentItemDecided(review, item.id))) continue;
                 const shown = { ...review, documents: [], visit: { ...review.visit, cassette: { id, archiveGeneration, status, revision, depositedAt },
                     items: review.visit.items.map(item => item.kind === 'pdf' ? { ...item, value: { name: item.value.name } } : item) } };
