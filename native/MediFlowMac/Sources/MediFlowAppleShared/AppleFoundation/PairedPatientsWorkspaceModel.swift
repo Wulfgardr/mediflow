@@ -1232,7 +1232,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 case MobileVisitError.denied, MobileVisitError.locked, is CancellationError:
                     diaryResumeFailure = (storage.file, false)
                     errorMessage = "Bozza non sbloccata. Riprova a sbloccarla sul dispositivo."
-                case MobileVisitError.archiveUnavailable:
+                case MobileVisitError.preparingVisit, MobileVisitError.archiveUnavailable:
                     diaryResumeFailure = (storage.file, false)
                     errorMessage = error.localizedDescription
                 default:
@@ -1787,12 +1787,34 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 payload = try vault.beginSubmission(mobileBinding, candidate: payload, composerDigest: digest)
             } else if let file = self.resumedDiaryFile {
                 guard let vault = self.mobileVisit?.vault else { throw MobileVisitError.locked }
-                let key = try await vault.authorizeDiary()
+                @MainActor func stopRegistration(_ message: String) {
+                    guard isCurrent(), self.newEntryDraftId == draftID, self.resumedDiaryFile == file else { return }
+                    let unchanged = self.newDiarySnapshot == submitted && self.hasNewEntryDraft
+                        && self.newEntryVisitTranscriptMutationReference == transcriptMutation
+                    self.errorMessage = unchanged ? message + " Il testo è ancora nel diario." : message
+                }
+                let key: SymmetricKey
+                do { key = try await vault.authorizeDiary() }
+                catch {
+                    switch error {
+                    case MobileVisitError.preparingVisit, MobileVisitError.archiveUnavailable, MobileVisitError.missingKey:
+                        stopRegistration(error.localizedDescription)
+                    case MobileVisitError.locked, is CancellationError:
+                        stopRegistration("Sblocco annullato. Riprova a sbloccare la bozza.")
+                    default:
+                        stopRegistration("Sblocco non riuscito. Riprova a sbloccare la bozza.")
+                    }
+                    return
+                }
                 guard isCurrent(), self.newEntryDraftId == draftID, let storage = self.diaryStorage,
                       storage.file == file, self.resumedDiaryFile == file else { throw MobileVisitError.invalidContext }
                 guard self.newDiarySnapshot == submitted,
                       self.newEntryVisitTranscriptMutationReference == transcriptMutation else { throw MobileVisitError.changed }
-                try self.saveDiaryDraft(in: vault.store, storage: storage, key: key)
+                do { try self.saveDiaryDraft(in: vault.store, storage: storage, key: key) }
+                catch {
+                    stopRegistration("Bozza non salvata sul dispositivo. Controlla lo spazio disponibile e riprova.")
+                    return
+                }
             }
             let acknowledgement = try await self.makeClient().createEntry(patientId: patientId, payload: payload,
                 credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: scope)

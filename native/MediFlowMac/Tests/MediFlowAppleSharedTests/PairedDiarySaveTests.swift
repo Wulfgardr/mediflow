@@ -288,6 +288,65 @@ final class PairedDiarySaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), previous)
     }
 
+    @MainActor func testRegisterAfterCancelledUnlockKeepsDraftAndWaitsForRetry() async throws {
+        let (transport, url) = try await storedDraft()
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, using: transport, unlocker: unlocker)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        let original = try Data(contentsOf: url)
+        unlocker.failure = MobileVisitError.locked
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(model.errorMessage, "Sblocco annullato. Riprova a sbloccare la bozza. Il testo è ancora nel diario.")
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        unlocker.failure = MobileVisitError.denied
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(model.errorMessage, "Sblocco non riuscito. Riprova a sbloccare la bozza. Il testo è ancora nel diario.")
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        unlocker.failure = nil
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        XCTAssertFalse(model.hasStoredDiaryDraft)
+    }
+
+    @MainActor func testRegisterDuringPreparationKeepsDraftAndWaitsForRetry() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        let original = try Data(contentsOf: url)
+        let started = transport.holdNext(method: "GET")
+        let pending = Task { await coordinator.prepare() }
+        await fulfillment(of: [started], timeout: 3)
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(model.errorMessage, "Visita in preparazione. Riprova quando è pronta. Il testo è ancora nel diario.")
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        transport.release()
+        await pending.value
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        XCTAssertFalse(model.hasStoredDiaryDraft)
+    }
+
+    @MainActor func testFailedRegisterDoesNotPromiseTextClearedDuringUnlock() async throws {
+        let (transport, _) = try await storedDraft()
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, using: transport, unlocker: unlocker)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        unlocker.duringUnlock = { [weak model] in model?.newEntryEditorDocument = .init() }
+        unlocker.failure = MobileVisitError.locked
+        await model.createEntryForSelectedPatient()
+        XCTAssertFalse(model.hasNewEntryDraft)
+        XCTAssertEqual(model.errorMessage, "Sblocco annullato. Riprova a sbloccare la bozza.")
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+    }
+
     @MainActor func testResumedDraftFailedWritePreventsPost() async throws {
         let (transport, url) = try await storedDraft()
         let original = try Data(contentsOf: url)
@@ -298,8 +357,13 @@ final class PairedDiarySaveTests: XCTestCase {
         failure.fail = true
         await model.createEntryForSelectedPatient()
         XCTAssertTrue(transport.entryCreates.isEmpty)
-        XCTAssertTrue(model.hasNewEntryDraft)
+        XCTAssertEqual(model.errorMessage, "Bozza non salvata sul dispositivo. Controlla lo spazio disponibile e riprova. Il testo è ancora nel diario.")
+        XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
         XCTAssertEqual(try Data(contentsOf: url), original)
+        failure.fail = false
+        await model.createEntryForSelectedPatient()
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        XCTAssertFalse(model.hasStoredDiaryDraft)
     }
 
     @MainActor func testAcknowledgementDetachesDraftEvenIfRemovalFails() async throws {
