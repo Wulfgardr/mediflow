@@ -79,6 +79,7 @@ function Sparkline({ values }: { values: number[] }) {
                 strokeWidth="1.5"
                 strokeLinejoin="round"
                 strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
             />
         </svg>
     );
@@ -526,7 +527,7 @@ export default function ObservationManager({
                             <td><DisclosureControl onToggle={() => toggleGroup(group.key)} expanded={openGroups.has(group.key)} controls={group.regionId}>
                                 {italianLoincLabel(group.code, group.display)}
                             </DisclosureControl></td>
-                            <td className={`${styles.value} ${flag ? styles.critical : ''}`}>{latest.value} <span className={styles.muted}>{formatUnitForDisplay(group.unitCode)}</span>{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</td>
+                            <td className={`${styles.value} ${flag ? styles.critical : ''}`}>{formatMeasureValue(latest.value, null)} <span className={styles.muted}>{formatUnitForDisplay(group.unitCode)}</span>{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</td>
                             <td className={styles.muted}><time>{new Date(latest.observedAt).toLocaleDateString('it-IT')}</time></td>
                             <td className={styles.secondaryColumn}>{delta === null ? '–' : <span className="inline-flex items-center gap-1">{delta > 0 ? <TrendingUp size={14} aria-label="in aumento" /> : delta < 0 ? <TrendingDown size={14} aria-label="in calo" /> : <Minus size={14} aria-label="stabile" />}{delta > 0 ? '+' : ''}{delta.toLocaleString('it-IT')}</span>}</td>
                         </tr>;
@@ -547,7 +548,7 @@ export default function ObservationManager({
                                 <table className={`${styles.table} ${styles.observationHistory}`}><thead><tr><th>Data</th><th>Valore</th><th aria-label="Azioni" /></tr></thead><tbody>{visibleItems.map(item => {
                                     const flag = classifyObservationRange(item.value, item.refLow, item.refHigh); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
                                     return <tr key={item.id}><td className={styles.muted}><time dateTime={new Date(item.observedAt).toISOString()}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
-                                        <td><strong className={flag ? styles.critical : undefined}>{item.value}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</td>
+                                        <td><strong className={flag ? styles.critical : undefined}>{formatMeasureValue(item.value, null)}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</td>
                                         <td><PatientSheetMenu label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}
                                             trigger={props => <Button {...tooltipProps('Azioni sulla misura')} {...props} variant="icon" aria-label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
                                             <button {...tooltipProps('Sposta nel cestino questa misura')} type="button" role="menuitem" onClick={() => deleteObservation(item.id)}>Elimina misura</button>

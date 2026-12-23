@@ -9,16 +9,16 @@
 
 .close { inline-size: 44px; block-size: 44px; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--lume-ink) 14%, transparent); border-radius: var(--lume-radius-control); background: var(--lume-surface-field); color: var(--lume-ink); cursor: pointer; }
 
-.searchField { min-height: 48px; margin: 0 12px 8px; padding: 0 12px; display: flex; align-items: center; gap: 10px; border: 1px solid color-mix(in srgb, var(--lume-ink) 14%, transparent); border-radius: var(--lume-radius-control); background: var(--lume-surface-field); color: var(--lume-ink-muted); }
+.searchField { min-height: 48px; margin: 0 20px 8px; padding: 0 12px; display: flex; align-items: center; gap: 10px; border: 1px solid color-mix(in srgb, var(--lume-ink) 14%, transparent); border-radius: var(--lume-radius-control); background: var(--lume-surface-field); color: var(--lume-ink-muted); }
 
 .searchField:focus-within { border-color: var(--lume-accent); box-shadow: var(--lume-focus-ring); }
 .searchField input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--lume-ink); font: inherit; }
 .searchField kbd, .shortcuts kbd { color: var(--lume-ink); font: 600 0.75rem/1.2 var(--lume-font-sans); }
 
-.commandList { margin: 0; padding: 8px 12px 14px; display: grid; gap: 4px; list-style: none; }
-.command, .commandActive { width: 100%; min-height: 52px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: var(--lume-radius-control); background: transparent; text-align: left; text-decoration: none; cursor: pointer; }
+.commandList { margin: 0; padding: 8px 20px 16px; display: grid; gap: 4px; list-style: none; }
+.command, .commandActive { width: 100%; min-height: 52px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px; border: 0; border-radius: var(--lume-radius-control); background: transparent; text-align: left; text-decoration: none; cursor: pointer; }
 .command { color: var(--lume-ink-muted); }
-.commandActive { background: var(--lume-surface-field); color: var(--lume-ink); }
+.commandActive { background: var(--lume-record-compact-island); box-shadow: inset 0 0 0 1px var(--lume-record-island-rule); color: var(--lume-ink); }
 .command b, .commandActive b { display: block; font-size: 0.8125rem; }
 .command small, .commandActive small { display: block; margin-top: 2px; color: var(--lume-ink-muted); font-size: 0.75rem; }
 .empty { margin: 0; padding: 24px; color: var(--lume-ink-muted); text-align: center; }

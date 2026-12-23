@@ -1,6 +1,6 @@
 /* journal rows prioritize prose, keeping state and provenance explicit. */
-.diary { display: grid; padding-bottom: 24px; }
-.entry { padding: 24px 0; border-bottom: 1px solid color-mix(in srgb, var(--lume-ink) 13%, transparent); }
+.diary { display: grid; padding-bottom: 16px; }
+.entry { padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--lume-ink) 13%, transparent); }
 .entry:first-child { padding-top: 0; }
 .entry > div { padding: 18px 22px; border-radius: 8px; box-shadow: none; background: transparent; }
 .entry:focus-visible { outline: 2px solid var(--lume-accent); outline-offset: 5px; border-radius: 3px; }
@@ -19,19 +19,24 @@
 .entry > div { padding: 16px 0; border-radius: 0; }
 
 .patientDiary { container-type: inline-size; min-width: 0; }
-.patientEntry { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 24px; min-width: 0; }
+.patientEntry { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 16px; min-width: 0; }
 .patientEntry > div { min-width: 0; padding: 0; border: 0; background: transparent; }
-.margin { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; }
-.patientEntry .header { gap: 12px; margin-bottom: 12px; }
+.margin { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; color: var(--lume-ink-muted); font: var(--type-meta); font-variant-numeric: tabular-nums; }
+.patientEntry .header { gap: 8px; margin-bottom: 2px !important; align-items: center; }
 .patientEntry .header > div { min-width: 0; }
 .patientEntry .identity > span { font-size: 0.875rem; }
 .patientEntry .identity > div { color: var(--lume-ink-muted); }
 .patientEntry .header :global([role='menuitem']) { width: 100%; height: auto; min-height: 44px; }
 .patientEntry .header :global(.mf-button-text) { width: auto; height: auto; min-height: 44px; }
-.entryTitle { margin: 0 0 8px; color: var(--lume-ink); font: var(--type-strong); overflow-wrap: anywhere; }
+.entryTitle { margin: 0 0 2px; color: var(--lume-ink); font: var(--type-strong); overflow-wrap: anywhere; }
 .patientEntry :global(.prose) { overflow-wrap: anywhere; }
-.metadataNotice { margin-top: 8px; color: var(--lume-ink-muted); font: var(--type-meta); }
-.registration { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; color: var(--lume-ink-muted); font: var(--type-meta); }
+.patientEntry :global(.prose p) { margin: 0; }
+.metadataNotice { margin-top: 4px; color: var(--lume-ink-muted); font: var(--type-meta); }
+.registration { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; color: var(--lume-ink-muted); font: var(--type-meta); }
+@media (pointer: fine) and (min-width: 701px) {
+    .patientEntry .header button { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; }
+    .patientEntry :global(.mf-button-text) { min-height: 22px; padding: 0; }
+}
 .patientEntry :global(.mf-option-card) { min-height: 44px; padding: 8px 0 !important; border: 0; border-radius: 0 !important; background: transparent; box-shadow: none; }
 .patientEntry :global(.truncate) { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 @container patient-canvas (width < 700px) {
@@ -66,5 +71,5 @@
 .readingDiary .margin { flex-direction: column; align-content: flex-start; justify-content: flex-start; gap: 2px; }
 
 :global([data-record-tray='diario']) .diary { padding-bottom: 0; }
-:global([data-record-tray='diario']) .diary > .entry { padding-block: 12px; border-color: var(--lume-record-island-rule); }
+:global([data-record-tray='diario']) .diary > .entry { padding-block: 10px; border-color: var(--lume-record-island-rule); }
 :global([data-record-tray='diario']) .diary > .entry:last-child { border-bottom: 0; }

@@ -60,10 +60,10 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
         }
         expect(Math.abs(rail.width - 232)).toBeLessThanOrEqual(3);
         expect(Math.abs(main.x - 244)).toBeLessThanOrEqual(4);
-        expect(Math.abs(surface.y - 217)).toBeLessThanOrEqual(2);
-        for (const [tray, left, width] of [[trays[0], 259, 326], [trays[1], 597, 376], [trays[2], 985, 314]] as const) {
+        expect(Math.abs(surface.y - 215)).toBeLessThanOrEqual(2);
+        for (const [tray, left, width] of [[trays[0], 268, 320], [trays[1], 600, 370], [trays[2], 982, 308]] as const) {
             expect(Math.abs(tray.x - left)).toBeLessThanOrEqual(4);
-            expect(Math.abs(tray.y - 417)).toBeLessThanOrEqual(2);
+            expect(Math.abs(tray.y - 383)).toBeLessThanOrEqual(2);
             expect(tray.y).toBeGreaterThan(surface.y + surface.height);
             expect(Math.abs(tray.y - trays[0].y)).toBeLessThanOrEqual(1);
             expect(Math.abs(tray.width - width)).toBeLessThanOrEqual(4);

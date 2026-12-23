@@ -138,7 +138,15 @@ test('Terapie: indicazione, periodo e codici si leggono nella riga, e le sezioni
   await expect(pane.getByRole('combobox', { name: 'Collegamento clinico', exact: true })).toBeVisible();
   const boundary = () => pane.getByRole('textbox', { name: 'Posologia', exact: true }).evaluate(async element => {
     const channel = (value: number) => { const unit = value / 255; return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4; };
-    const luminance = (color: string) => { const [red, green, blue] = color.match(/[\d.]+/gu)!.map(Number); return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue); };
+    const painter = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!;
+    const luminance = (color: string) => {
+      painter.clearRect(0, 0, 1, 1);
+      painter.fillStyle = color;
+      painter.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = painter.getImageData(0, 0, 1, 1).data;
+      if (alpha !== 255) throw new Error(`colore non opaco: ${color}`);
+      return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue);
+    };
     await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
     const style = getComputedStyle(element);
     const border = luminance(style.borderTopColor);
