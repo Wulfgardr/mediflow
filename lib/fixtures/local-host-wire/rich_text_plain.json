@@ -32,7 +32,7 @@
   {
     "name": "tag non chiuso",
     "input": "<p>Valore <140 e x < y</p><p>fine <strong",
-    "plain": "Valore fine <strong"
+    "plain": "Valore <140 e x < y\nfine <strong"
   },
   {
     "name": "testo senza html",

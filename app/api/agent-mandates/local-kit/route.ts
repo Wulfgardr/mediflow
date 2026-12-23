@@ -1,6 +1,6 @@
 import { createAgentLocalKitHttp } from '@/lib/security/agent-local-kit-http';
 import { readAuthenticatedWebSession } from '@/lib/security/server-auth';
-import { verifyHostCredentials } from '@/lib/security/host-credential-verification';
+import { verifyAgentSettingsPin } from '@/lib/security/agent-settings-session';
 import { createAgentLocalKitStore } from '@/lib/agent-local-kit-store';
 import { createAgentRegistrationStore } from '@/lib/agent-registration-store';
 import { confirmDirectAgentRenewal } from '@/lib/security/agent-unlock-session';
@@ -10,10 +10,7 @@ import { openDbServer } from '@/lib/db-server';
 export const runtime = 'nodejs';
 const handlers = createAgentLocalKitHttp({
     session: readAuthenticatedWebSession,
-    async verifyPin(username, pin) {
-        const result = await verifyHostCredentials({ username, pin });
-        return result.kind === 'verified' ? result.account.id : null;
-    },
+    verifyPin: verifyAgentSettingsPin,
     store: () => createAgentLocalKitStore(openDbServer()),
     renew(request, session, generation) {
         const controlId = webAuthControlIdFromRequest(request);

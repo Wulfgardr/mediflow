@@ -159,8 +159,11 @@ for (const producer of ['Web full backup', 'Scheduled backup'] as const) {
                 const lifecycle = source.prepare("SELECT * FROM audit_events WHERE source_surface='web' AND subject_type='agent_operation' ORDER BY event_type, event_id");
                 const expected = lifecycle.all() as { event_id: string; event_type: string }[];
                 assert.deepEqual(expected.map(row => row.event_type), [
-                    'agent.client.registered', 'agent.client.revoked', 'agent.mandate.created', 'agent.mandate.created', 'agent.mandate.renewed',
+                    'agent.client.registered', 'agent.client.revoked', 'agent.mandate.created', 'agent.mandate.created', 'agent.mandate.created',
+                    'agent.mandate.renewed', 'agent.mandate.renewed',
                 ]);
+                assert.deepEqual(source.prepare("SELECT redacted_metadata FROM audit_events WHERE event_type='agent.mandate.renewed' ORDER BY redacted_metadata").pluck().all(),
+                    [null, '{"flags":["operation:visita.proponi.allergia"]}']);
 
                 let artifactPath: string;
                 if (producer === 'Web full backup') {

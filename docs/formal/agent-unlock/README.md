@@ -13,7 +13,7 @@ della cassetta sono verificati dalle prove TypeScript e HTTP.
 | Login, conferma tardiva | `beginAgentUnlock`, `confirmAgentUnlock` |
 | Blocco per inattività, blocco manuale | `completeExactWebP3ApplicationLock`; solo il manuale chiama `revokeAll` |
 | Trasferimento e recupero | `confirmSharedAgentUnlock` con la generazione e il controllo Web della scheda. Il recupero ritira l’accesso prima che lo sblocco possa ripartire. |
-| Emissione | `renew` in agent-registration-store, una transazione IMMEDIATE per tutti i client |
+| Emissione | `renew` in agent-registration-store, una transazione IMMEDIATE per tutti i client. `extend` emette per il solo agente scelto dal medico, con il controllo Web della scheda usato da «Rinnova accesso» |
 | Ritiro | `retrieve` verifica scadenza, corrente e revoca prima di consegnare il token, senza richiedere la sessione Web |
 | Deposito | `principal` rilegge gli stessi vincoli dentro la transazione del deposito |
 
