@@ -145,9 +145,3 @@ test('keeps controlled error unions explicit and host attachment faults internal
     const source = readFileSync(new URL('./server-session-smart-import-ingest-http.ts', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /default:\s*return null;/u);
 });
-
-test('route remains a thin dynamic Node adapter over production ingest composition', () => {
-    const source = readFileSync(new URL('../../app/api/ai/smart-import/ingest/route.ts', import.meta.url), 'utf8');
-    assert.match(source, /acquireAuthenticatedSmartImportAttachmentIngest/u);
-    assert.doesNotMatch(source, /requireSession|createServerSessionProjectionOwnerRegistry|issueSelection|createTypedProjectionBroker|preview|apply/u);
-});

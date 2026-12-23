@@ -1,19 +1,14 @@
 import { scopedNotesOpenInput } from './fixtures/scoped-profile-notes-query';
 import { randomUUID } from 'node:crypto';
 import { expect, type Page, type Request, type TestInfo } from '@playwright/test';
-import { parseDocumentSynthesisPreviewWire } from '../lib/ai-providers/fabric/document-synthesis-preview-wire';
 import { openDocumentActions, openPatientSection } from './utils';
 
 type Options = Readonly<{
     confirmedSyntheticSandbox: true;
     patientUrl: string;
     expectedPageTitle: RegExp;
-    synthesis: Readonly<{ mode: 'disabled' }> | Readonly<{
-        mode: 'observe-real-result'; ambulatoryId: string; expectedExecutedModel: string;
-        expectedSyntheticPatientName: string;
-    }>;
 }>;
-type ObservedRequest = Readonly<{ method: string; path: string; metadataOnly?: boolean; patientId?: string | null; bodyKeys?: readonly string[]; collectionRows?: number | null }>;
+type ObservedRequest = Readonly<{ method: string; path: string; metadataOnly?: boolean; patientId?: string | null; collectionRows?: number | null }>;
 const PREFIX = '/api/ai/document-synthesis/';
 
 export async function assertDocumentFlowRealRoutes(page: Page, info: TestInfo, options: Options): Promise<void> {
@@ -34,13 +29,12 @@ export async function assertDocumentFlowRealRoutes(page: Page, info: TestInfo, o
         if (requestUrl.origin !== url.origin) { externalRequests.push(requestUrl.origin); return; }
         const method = request.method(); const path = requestUrl.pathname;
         if (!path.startsWith('/api/')) return;
-        const keys = path.startsWith(PREFIX) && method === 'POST' ? Object.keys(request.postDataJSON() ?? {}).sort() : undefined;
         const collection = (method === 'POST' && path === '/api/attachments') || (method === 'DELETE' && /^\/api\/attachments\/[^/]+$/u.test(path))
             ? (request.postDataJSON() as { expectedCollection?: unknown } | null)?.expectedCollection : undefined;
         const collectionRows = collection === undefined ? undefined : Array.isArray(collection) ? collection.length : null;
         requests.push({ method, path, ...(method === 'GET' && ['/api/attachments', '/api/observations'].includes(path)
             ? { patientId: requestUrl.searchParams.get('patientId') } : {}), ...(method === 'GET' && path === '/api/attachments'
-            ? { metadataOnly: requestUrl.searchParams.get('metadata') === 'true' } : {}), ...(keys ? { bodyKeys: keys } : {}),
+            ? { metadataOnly: requestUrl.searchParams.get('metadata') === 'true' } : {}),
             ...(collectionRows !== undefined ? { collectionRows } : {}) });
         if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return;
         if (scopedNotesOpenInput(request, url.pathname.split('/')[2], url.origin)) return;
@@ -49,9 +43,7 @@ export async function assertDocumentFlowRealRoutes(page: Page, info: TestInfo, o
         const settings = method === 'POST' && path === '/api/settings' ? request.postDataJSON() : null;
         const shellPreference = settings?.key === 'uiReduceTransparency' && settings.value === false
             && Object.keys(settings).sort().join(',') === 'key,value';
-        const explicitPreview = options.synthesis.mode === 'observe-real-result' && method === 'POST'
-            && [PREFIX + 'capture', PREFIX + 'ingest', PREFIX + 'preview', '/api/ai/smart-import/selection', '/api/settings/ai/functions/preview'].includes(path);
-        if (!attachmentWrite && !explicitPreview && !shellPreference) unexpectedWrites.push(`${method} ${path}`);
+        if (!attachmentWrite && !shellPreference) unexpectedWrites.push(`${method} ${path}`);
     };
     const onPageError = () => { pageErrors.push('pageerror'); };
     const onConsole = (message: { type(): string; text(): string }) => {
@@ -108,7 +100,6 @@ export async function assertDocumentFlowRealRoutes(page: Page, info: TestInfo, o
         expect(writes('POST')).toHaveLength(2);
         expect(writes('POST').map((item) => item.collectionRows)).toEqual([0, 1]);
         expect(synthesisCalls()).toEqual([]);
-        await expect(docs.getByLabel('Documento da sintetizzare')).toHaveValue('');
         for (const name of names) {
             const row = rows.filter({ has: page.getByRole('heading', { name, exact: true }) });
             await expect(row).toContainText('Caricato il');
@@ -129,79 +120,12 @@ export async function assertDocumentFlowRealRoutes(page: Page, info: TestInfo, o
         await expect(page.locator('iframe, object, embed')).toHaveCount(0);
         await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
         await expect(page.getByTestId('document-viewer')).toHaveCount(0);
-        await openDocumentActions(page, names[0]);
-        await first.getByRole('menuitem', { name: `Prepara sintesi di ${names[0]}`, exact: true }).click();
-        await expect(docs.getByLabel('Documento da sintetizzare')).toHaveValue(firstId!);
-        await expect(page.getByTestId('document-preview-text')).toHaveText(files[0].buffer.toString('utf8'));
-        expect(detailReads().map((item) => item.path)).toEqual(['/api/attachments/' + firstId, '/api/attachments/' + firstId]);
-        expect(synthesisCalls()).toEqual([]);
-        if (options.synthesis.mode === 'disabled') {
-            await expect(docs.getByTestId('document-upload-synthesis-disabled-note')).toBeVisible();
-            await expect(docs.locator('[data-testid^="document-synthesis-fabric-review-"]')).toHaveCount(0);
-        } else {
-            const scenario = options.synthesis;
-            const card = docs.getByTestId(`document-synthesis-fabric-review-${firstId}`);
-            await card.getByRole('button', { name: 'Genera proposta', exact: true }).click();
-            await expect(card.getByText(`Paziente: ${scenario.expectedSyntheticPatientName}`, { exact: true })).toBeVisible();
-            const submit = card.getByRole('button', { name: 'Conferma e genera proposta', exact: true });
-            await expect(submit).toBeDisabled();
-            await expect(card.getByRole('checkbox')).toBeDisabled();
-            await card.getByLabel('Ambulatorio per questa proposta').selectOption(scenario.ambulatoryId);
-            await expect(card.getByRole('checkbox')).not.toBeChecked();
-            await card.getByRole('checkbox').check();
-            await card.getByRole('button', { name: 'Annulla', exact: true }).click();
-            expect(synthesisCalls()).toEqual([]);
-            await card.getByRole('button', { name: 'Genera proposta', exact: true }).click();
-            await expect(card.getByRole('checkbox')).not.toBeChecked();
-            await expect(card.getByLabel('Ambulatorio per questa proposta')).toHaveValue('');
-            await card.getByLabel('Ambulatorio per questa proposta').selectOption(scenario.ambulatoryId);
-            await card.getByRole('checkbox').check();
-            const pending = page.waitForResponse((response) => new URL(response.url()).pathname === PREFIX + 'preview' && response.request().method() === 'POST');
-            await submit.click();
-            const response = await pending;
-            expect(response.ok(), 'Enabled scenario requires an observed successful real preview, not an accepted error').toBe(true);
-            const wire = parseDocumentSynthesisPreviewWire(await response.json());
-            expect(wire).not.toBeNull();
-            if (!wire) throw new Error('Real host returned an invalid publication');
-            expect(wire.publication.receipt.providerBindingReceipt.model).toBe(scenario.expectedExecutedModel);
-            expect(wire.publication.receipt.writesPerformed).toBe(0);
-            const result = card.getByTestId('document-synthesis-fabric-result');
-            await expect(result).toContainText(wire.publication.output.summary);
-            await expect(result.locator('dt', { hasText: 'Modello usato' }).locator('xpath=following-sibling::dd[1]')).toHaveText(scenario.expectedExecutedModel);
-            await expect(card.getByTestId('model-picker-document_synthesis')).toHaveCount(0);
-            const citations = result.locator('[data-disclosure]').filter({ has: page.getByRole('button', { name: 'Citazioni dal documento' }) });
-            await expect(citations.locator(':scope > div > [data-disclosure-control]')).toHaveAttribute('aria-expanded', 'false');
-            await citations.locator(':scope > div > [data-disclosure-control]').click();
-            await expect(citations.locator(':scope > div > [data-disclosure-control]')).toHaveAttribute('aria-expanded', 'true');
-            await expect(citations.locator(':scope > div[id]')).toBeVisible();
-            await expect(citations.locator('blockquote')).toHaveCount(wire.publication.citations.length);
-            for (let index = 0; index < wire.publication.citations.length; index += 1) await expect(citations.locator('blockquote').nth(index)).toHaveText(wire.publication.citations[index].quote);
-            const verification = result.locator('[data-disclosure]').filter({ has: page.getByRole('button', { name: 'Dettagli di verifica' }) });
-            await expect(verification.locator(':scope > div > [data-disclosure-control]')).toHaveAttribute('aria-expanded', 'false');
-            await verification.locator(':scope > div > [data-disclosure-control]').click();
-            await expect(verification.locator(':scope > div > [data-disclosure-control]')).toHaveAttribute('aria-expanded', 'true');
-            await expect(verification.locator(':scope > div[id]')).toBeVisible();
-            await expect(verification).toContainText(wire.publication.receipt.outputSha256);
-            await expect(verification).toContainText('0 scritture');
-            expect(synthesisCalls().map(({ path, bodyKeys }) => ({ path, bodyKeys }))).toEqual([
-                { path: PREFIX + 'capture', bodyKeys: ['attachmentId'] },
-                { path: PREFIX + 'ingest', bodyKeys: ['captureHandle'] },
-                { path: PREFIX + 'preview', bodyKeys: ['previewHandle'] },
-            ]);
-            await page.screenshot({ path: info.outputPath('document-flow-real-result.png'), fullPage: false });
-            await openDocumentActions(page, names[1]);
-            await second.getByRole('menuitem', { name: `Prepara sintesi di ${names[1]}`, exact: true }).click();
-            await expect(docs.getByTestId('document-synthesis-fabric-result')).toHaveCount(0);
-            expect(synthesisCalls()).toHaveLength(3);
-        }
-        const synthesisCount = synthesisCalls().length;
-        await docs.getByLabel('Documento da sintetizzare').selectOption(secondId!);
+        await second.getByRole('button', { name: `Visualizza ${names[1]}`, exact: true }).click();
         await expect(page.getByTestId('document-preview-text')).toHaveText(files[1].buffer.toString('utf8'));
-        if (options.synthesis.mode === 'disabled') expect(detailReads().map((item) => item.path)).toEqual([
-            '/api/attachments/' + firstId, '/api/attachments/' + firstId, '/api/attachments/' + secondId,
+        expect(detailReads().map((item) => item.path)).toEqual([
+            '/api/attachments/' + firstId, '/api/attachments/' + secondId,
         ]);
-        else expect(detailReads().at(-1)?.path).toBe('/api/attachments/' + secondId);
-        expect(synthesisCalls()).toHaveLength(synthesisCount);
+        expect(synthesisCalls()).toEqual([]);
         assertScopedMetadataReads();
         await page.setViewportSize({ width: 390, height: 844 });
         await docs.scrollIntoViewIfNeeded();
