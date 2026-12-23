@@ -2,7 +2,7 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -454,7 +454,7 @@ function receiptFlags(previous: string, next: string | undefined) {
     return next === 'report_received' && waitingStates.some(state => state === previous) ? [`report-from:${previous}`] : [];
 }
 
-function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, fallback: Date | null, current?: string) {
+function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, fallback: Date | null, current?: string, countLinked = true) {
     const i = servicePrescriptionItems;
     const rows = tx.select({ status: i.status, date: i.reportReceivedAt, linked: observations.id })
         .from(i).leftJoin(observations, and(eq(observations.servicePrescriptionItemId, i.id),
@@ -463,7 +463,7 @@ function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, fallback
     if (!rows.length) return;
     const active = rows.filter(row => row.status !== 'cancelled');
     if (!active.length) return { status: 'cancelled', reportReceivedAt: null };
-    const pending = active.filter(row => row.status !== 'report_received' && !row.linked);
+    const pending = active.filter(row => row.status !== 'report_received' && !(countLinked && row.linked));
     if (pending.length) {
         const earliest = waitingStates.find(state => pending.some(row => row.status === state));
         return { status: waitingStates.find(state => state === current) ?? earliest ?? 'prescribed', reportReceivedAt: null };
@@ -472,8 +472,8 @@ function prescriptionResult(tx: ServicePrescriptionWriteTx, id: string, fallback
 }
 
 function reconcilePrescription(tx: ServicePrescriptionWriteTx, context: HostContext | NetworkWriteContext, surface: 'host' | 'network',
-    parent: typeof servicePrescriptions.$inferSelect, reopening: boolean) {
-    const result = prescriptionResult(tx, parent.id, parent.reportReceivedAt, reopening ? undefined : parent.status);
+    parent: typeof servicePrescriptions.$inferSelect, reopening: boolean, countLinked: boolean) {
+    const result = prescriptionResult(tx, parent.id, parent.reportReceivedAt, reopening ? undefined : parent.status, countLinked);
     if (!result || (parent.status === result.status && parent.reportReceivedAt?.getTime() === result.reportReceivedAt?.getTime())) return;
     const version = parent.version + 1;
     const updated = tx.update(servicePrescriptions).set({ ...result, updatedAt: new Date(), version })
@@ -562,8 +562,8 @@ async function updateServicePrescription(
         if (body.items && nextStatus === undefined) return badRequest('Items cascade requires a status');
         const cascade = body.items === undefined ? null : matchPrescriptionItems(tx, existing.id, body.items);
         if (cascade && !cascade.ok) return cascade.response;
-        const closing = nextStatus === 'report_received' || nextStatus === 'cancelled';
-        if (nextStatus !== undefined && (closing || nextStatus !== existing.status)) {
+        const closing = nextStatus !== existing.status && (nextStatus === 'report_received' || nextStatus === 'cancelled');
+        if (nextStatus !== undefined && nextStatus !== existing.status) {
             const children = cascade?.children ?? tx.select().from(servicePrescriptionItems)
                 .where(eq(servicePrescriptionItems.prescriptionId, existing.id)).all();
             const moves = children.filter(child => closing
@@ -861,7 +861,9 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         } else if (command) {
             if (!waitingStates.some(state => state === existing.status)) return changed;
             values.status = 'report_received';
-            values.reportReceivedAt = existing.reportReceivedAt ?? new Date();
+            const dated = parent.reportReceivedAt && tx.select({ id: servicePrescriptionItems.id }).from(servicePrescriptionItems)
+                .where(and(eq(servicePrescriptionItems.prescriptionId, parent.id), isNotNull(servicePrescriptionItems.reportReceivedAt))).get();
+            values.reportReceivedAt = existing.reportReceivedAt ?? (parent.status === 'report_received' && !dated ? parent.reportReceivedAt : null) ?? new Date();
         }
         const nextStatus = values.status;
         if (command?.reportAction !== 'reopen' && nextStatus !== undefined && !isServicePrescriptionTransitionAllowed(existing.status, nextStatus)) {
@@ -871,7 +873,12 @@ async function updateServicePrescriptionItem(context: (HostContext | NetworkWrit
         const updated = tx.update(servicePrescriptionItems).set({ ...values, version: expectedVersion + 1 })
             .where(and(eq(servicePrescriptionItems.id, context.id), eq(servicePrescriptionItems.version, expectedVersion))).run();
         if (updated.changes !== 1) throw new Error('Service prescription item update did not write exactly one row');
-        if (nextStatus !== undefined || values.reportReceivedAt !== undefined) reconcilePrescription(tx, context, surface, parent, command?.reportAction === 'reopen');
+        const seconds = (date: Date | null) => date && Math.floor(date.getTime() / 1000);
+        const dateChanged = values.reportReceivedAt !== undefined && seconds(values.reportReceivedAt) !== seconds(existing.reportReceivedAt);
+        if ((nextStatus !== undefined && nextStatus !== existing.status) || dateChanged) {
+            const countLinked = command !== undefined || !waitingStates.some(state => state === nextStatus);
+            reconcilePrescription(tx, context, surface, parent, command?.reportAction === 'reopen', countLinked);
+        }
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', context.id, {
             changedFields: listChangedFields(values, ['updatedAt']), resourceVersion: expectedVersion + 1, flags: receiptFlags(existing.status, nextStatus),
         }));

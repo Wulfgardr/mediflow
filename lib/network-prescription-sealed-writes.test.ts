@@ -143,3 +143,25 @@ test('a prosthetic prescription sealed by the mobile app reads back on the Web, 
     assert.equal(webRow.description, webEnvelope);
     assert.equal(await open(webRow.description), 'Ausilio sintetico dal Web');
 });
+
+for (const [target, first] of [['performed', 'report_received'], ['booked', 'booked']] as const) {
+    for (const reversed of [false, true]) test(`Apple 0.9.0: ${target} con risultati collegati, ordine inverso ${reversed}`, async () => {
+        const parent = target + String(reversed);
+        const children = [parent + '-a', parent + '-b'];
+        sql.prepare("INSERT INTO service_prescriptions(id,patient_id,prescribed_at,service_name,status,version) VALUES (?,'synthetic-patient',1767225600,'Sintetica','prescribed',3)").run(parent);
+        children.forEach((id, index) => {
+            sql.prepare(`INSERT INTO service_prescription_items(id,patient_id,prescription_id,service_name,status,report_received_at,version)
+                VALUES (?,'synthetic-patient',?,'Sintetica',?,?,2)`).run(id, parent, index ? 'prescribed' : first, !index && first === 'report_received' ? 1767300000 : null);
+            sql.prepare(`INSERT INTO observations(id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id)
+                VALUES (?, 'synthetic-patient', 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', 1767300000, 'manual', ?)`).run(id, id);
+        });
+        const put = async (id: string, version: number, route: Route) => (await route.PUT!(request('PUT', {
+            version, status: target, [target === 'performed' ? 'performedAt' : 'scheduledAt']: '2026-02-01T10:00:00Z',
+        }), { params: Promise.resolve({ id }) })).status;
+        const codes = [await put(parent, 3, families[1]!.routes[1]!)];
+        for (const id of reversed ? children.reverse() : children) codes.push(await put(id, 2, families[2]!.routes[1]!));
+        assert.deepEqual(codes, [200, 200, 200]);
+        assert.deepEqual(sql.prepare('SELECT status,report_received_at,version FROM service_prescriptions WHERE id=?').raw().get(parent), [target, null, 4]);
+        assert.deepEqual(sql.prepare('SELECT status,report_received_at,version FROM service_prescription_items WHERE prescription_id=?').raw().all(parent), [[target, null, 3], [target, null, 3]]);
+    });
+}

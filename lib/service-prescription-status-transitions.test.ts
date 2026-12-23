@@ -615,3 +615,55 @@ test('bulk receipt fills missing dates without changing an older dated item', as
     assert.equal(result.status, 200);
     assert.deepEqual(dates(ids), [stamp, stamp - 1, stamp]);
 });
+
+for (const scenario of ['single', 'two', 'dated']) test('receipt on a dated prescription: ' + scenario, async () => {
+    const ids = seed('report_received', scenario === 'single' ? ['booked'] : [scenario === 'dated' ? 'report_received' : 'booked', 'booked']);
+    const original = Date.parse('2025-10-15T10:00:00Z') / 1000;
+    sql.prepare('UPDATE service_prescriptions SET report_received_at=? WHERE id=?').run(original, ids.prescriptionId);
+    const start = Math.floor(Date.now() / 1000);
+    if (scenario === 'dated') sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE id=?').run(original, itemIdAt(ids, 0));
+    else {
+        assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+        assert.equal(dates(ids)[1], original);
+    }
+    if (scenario === 'single') return assert.deepEqual(dates(ids), [original, original]);
+    assert.equal((await report(ids, 1, 2, 'receive')).status, 200);
+    const latest = Number(dates(ids)[2]);
+    assert.ok(latest >= start && latest <= Date.now() / 1000);
+    assert.deepEqual(dates(ids), [latest, original, latest]);
+});
+
+for (const status of ['report_received', 'cancelled']) for (const child of ['prescribed', 'cancelled']) {
+    test('repeating ' + status + ' with a note preserves ' + child, async () => {
+        const ids = seed(status, [child]);
+        const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+            { version: 3, status, notes: 'ENC:c3ludGhldGlj:c3ludGhldGlj', items: listed(ids) });
+        assert.equal(result.status, 200);
+        assert.deepEqual([parentRow(ids).status, itemRows(ids)[0]?.status, itemRows(ids)[0]?.version], [status, child, 2]);
+    });
+}
+
+for (const patch of [{ status: 'booked' }, { reportReceivedAt: receivedAt }, { reportReceivedAt: receivedAt.replace('Z', '.123Z') }]) test('unchanged item with note ' + JSON.stringify(patch), async () => {
+    const ids = seed('report_received', ['booked']);
+    sql.prepare('UPDATE service_prescriptions SET report_received_at=? WHERE id=?').run(stamp, ids.prescriptionId);
+    sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE prescription_id=?').run(stamp, ids.prescriptionId);
+    const result = await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 0) },
+        { version: 2, notes: 'ENC:c3ludGhldGlj:c3ludGhldGlj', ...patch });
+    assert.equal(result.status, 200);
+    assert.deepEqual([parentRow(ids).status, parentRow(ids).version, dates(ids)], ['report_received', 3, [stamp, stamp]]);
+});
+
+for (const [status, action] of [['cancelled', 'receive'], ['cancelled', 'reopen'], ['report_received', 'receive'], ['booked', 'reopen']] as const)
+    test('refuse ' + action + ' on ' + status, async () => {
+        const ids = seed('booked', [status]);
+        assert.equal((await report(ids, 0, 2, action)).status, 409);
+        assert.deepEqual([itemRows(ids)[0]?.version, auditCount(ids)], [2, 0]);
+    });
+
+test('an already dated result takes precedence over a requested date', async () => {
+    const ids = seed('booked', ['report_received']);
+    sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE prescription_id=?').run(stamp - 100, ids.prescriptionId);
+    assert.equal((await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'report_received', reportReceivedAt: receivedAt })).status, 200);
+    assert.deepEqual(dates(ids), [stamp - 100, stamp - 100]);
+});
