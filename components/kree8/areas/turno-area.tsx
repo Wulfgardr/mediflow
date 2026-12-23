@@ -190,10 +190,7 @@ function OggiDiarioRecente({
 
   return (
     <section className={surface.tray} data-record-tray="diario-recente" aria-labelledby="oggi-diario-heading" aria-busy={pending}>
-      <div className={agendaStyles.zoneHeader}>
-        <h2 id="oggi-diario-heading" className={surface.zoneTitle}>Ultime voci del diario</h2>
-        <Link prefetch={false} className={agendaStyles.actionLink} href="/?area=diario">Tutto il diario<ChevronRight size={14} aria-hidden /></Link>
-      </div>
+      <h2 id="oggi-diario-heading" className={surface.zoneTitle}>Ultime voci del diario</h2>
       {pending && <ViewState state="loading" title="Caricamento diario…"
         {...(hasSnapshot ? { detail: 'Aggiornamento in corso. Sono mostrate le ultime voci lette.' } : {})} />}
       {diaryState.status === 'error' && <ViewState state="error" title="Diario non disponibile."
@@ -219,6 +216,7 @@ function OggiDiarioRecente({
         </div>
       )}
       {diaryState.status === 'ready' && recent.length === 0 && <ViewState state="empty" title="Nessuna voce recente nel diario." />}
+      <Link prefetch={false} className={`${agendaStyles.actionLink} ${agendaStyles.zoneLink}`} href="/?area=diario">Tutto il diario<ChevronRight size={14} aria-hidden /></Link>
     </section>
   );
 }
