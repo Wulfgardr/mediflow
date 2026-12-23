@@ -866,3 +866,10 @@ test('nei passi della nota si legge anche la riga che smentisce', async () => {
     const listed = await inspect(allergyNoun, [], { pdf: notePdf(line + '\nramipril 5 mg al mattino\nesenzione 048') });
     assert.deepEqual(listed.messages.filter(message => message.includes('ramipril')), []);
 });
+
+test('un titolo a capo dopo la voce si legge come frase successiva', async () => {
+    const line = 'La figlia parla di allergia alla penicillina.', reply = 'Visita allergologica: allergia esclusa.';
+    const { review, itemId, messages } = await inspect(allergyNoun, [line + '\n' + reply], { pdf: notePdf(line) });
+    assert.ok(messages.some(message => message.includes(line + ' ' + reply)), JSON.stringify(messages));
+    assert.ok(review.attributable?.has(itemId));
+});
