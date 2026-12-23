@@ -1211,7 +1211,7 @@ test('una parola che contiene il nome della voce non si legge come una sua menzi
 });
 
 test('un nome iniziato e mai finito non rallenta la ricerca', () => {
-    for (const [name, said] of [['broncopneumopatia cronica ostruttiva', 'b r n c p n m p t '], ['penicillina', 'pp - e - nn - i - cc - i - '], ['α-Gal', 'alfa g '], ['BPCO grave', 'B. P. C. O. '], ['uva', 'u-v-']] as const) {
+    for (const [name, said] of [['broncopneumopatia cronica ostruttiva', 'b - r - n - c - p - n - m - p - t - c - r - n - c - s - t - r - '], ['penicillina', 'pp - e - nn - i - cc - i - '], ['α-Gal', 'alfa g '], ['BPCO grave', 'B. P. C. O. '], ['uva', 'u-v-']] as const) {
         const reader = prepareTranscript([said.repeat(20000 / said.length)]), elapsed = quickest(150, () => { reader.mentions(name); });
         assert.ok(elapsed < 150, `${name}: ${elapsed}`);
     }
