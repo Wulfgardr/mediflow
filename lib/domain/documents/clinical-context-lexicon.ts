@@ -329,9 +329,9 @@ export function spokenContext(prefix: string, hit: string, suffix: string, after
     const withdrawn = withdrawal.test(after) && (!other || voice.includes(other));
     const start = separate && separate[0].length <= prefix.trimStart().length && !voice.includes(separate[1]?.toLowerCase() ?? 'caduta') ? prefix.trimStart().slice(separate[0].length) : prefix;
     const cleaned = minorDenials(voice)(start + hit + suffix);
-    const subject = patientSubject.exec(cleaned);
-    const family = anyPerson.test(cleaned) && (!subject || subject.index > start.length + Math.max(0, hit.toLowerCase().indexOf(name.toLowerCase())) || anyPerson.test(cleaned.slice(subject.index + subject[0].length)) || possessive.test(cleaned));
     const at = cleaned.indexOf(hit);
+    const subject = patientSubject.exec(cleaned);
+    const family = anyPerson.test(cleaned) && (!subject || subject.index + subject[0].length > at + Math.max(0, hit.toLowerCase().indexOf(name.toLowerCase())) || anyPerson.test(cleaned.slice(subject.index + subject[0].length)) || possessive.test(cleaned));
     const negation = at < 0 ? 'unclear' : visitNegation(cleaned, at, at + hit.length, name);
     const doubt: 'subject' | 'negation' | undefined = family ? 'subject' : [negation, spokenDenial.test(cleaned), hasNegation(cleaned.replace(hit, ' '))].some(Boolean) ? 'negation' : undefined;
     return { family, negation, doubt, withdrawn };
