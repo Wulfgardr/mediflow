@@ -164,8 +164,7 @@ export function scanVaccinationLines(content: string): VaccinationLineScan {
         const line = visible.replace(LINE_START_PATTERN, '').trim();
         const words = visible.replace(MARKDOWN_WRAPPING_PATTERN, '').replace(LINE_START_PATTERN, '').trim();
         if (!PREFIX_PATTERN.test(words)) continue;
-        const formatted = !rich && (/[[\]]/u.test(line) || MARKDOWN_MARK_PATTERN.test(stored));
-        const parsed = formatted ? { ok: false, reason: 'forbidden_char' } as const : parseVaccinationLine(line);
+        const parsed = !rich && (/[[\]]/u.test(line) || MARKDOWN_MARK_PATTERN.test(stored)) ? { ok: false, reason: 'forbidden_char' } as const : parseVaccinationLine(line);
         if (parsed.ok) scan.valid.push({ line, record: parsed.value });
         else scan.invalid.push({ line, reason: parsed.reason });
     }
