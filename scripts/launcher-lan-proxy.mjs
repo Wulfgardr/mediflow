@@ -206,7 +206,7 @@ export function createLanProxyController({
       await stopOrphanLanProxy(dataDir, null);
       try {
         const started = await start({ root, dataDir, target, port, bindHost: nextBindHost });
-        const active = { ...started, bindHost: started.bindHost ?? nextBindHost };
+        const active = { bindHost: nextBindHost, ...started };
         proxy = active;
         failures = 0;
         log(`Collegamento per iPhone e iPad acceso su ${active.bindHost}:${active.port}.`);
