@@ -825,6 +825,11 @@ for (const [proposal, line] of [
     [asthma, 'La moglie parla di asma bronchiale. Il paziente precisa che lo pneumologo ha poi escluso la diagnosi.'],
     [allergyNoun, 'La figlia parla di allergia alla penicillina, segnalata molti anni fa durante un ricovero per polmonite e riportata da allora nelle lettere di dimissione e nella scheda del medico di famiglia, ma la paziente porta il referto della visita allergologica che esclude questa allergia.'],
     [asthma, 'La moglie parla di asma bronchiale. Il paziente porta il referto della visita di marzo, eseguita dopo il ricovero in pneumologia con spirometria, test di broncodilatazione e controllo a distanza di sei mesi, nel quale lo specialista conclude che la diagnosi non è confermata.'],
+    [allergyNoun, 'La figlia parla di allergia alla penicillina. La dott.ssa Casoy la esclude.'],
+    [asthma, 'La moglie parla di asma bronchiale. Il referto del 12.03.2026 esclude la diagnosi.'],
+    [allergyNoun, 'La figlia parla di allergia alla penicillina. La visita allergol. Zsample del 3 marzo la esclude.'],
+    [allergyNoun, 'La figlia, sentita la sig.ra Casoy, parla di allergia alla penicillina. No. Il paziente la prende senza reazioni.'],
+    [asthma, 'La moglie parla di asma bronchiale… Lo pneumologo la esclude.'],
 ] as const) test('accanto al gesto si legge per intero anche la smentita: ' + line, async () => {
     for (const pdf of [notePdf(line), notePdf(line.split('. ')[0]!), notePdf(proposal.quote)]) {
         const { review, itemId, messages, deferred } = await inspect(proposal, [line], { pdf });
@@ -845,4 +850,19 @@ test('il dettato si legge accanto al dubbio nato nella nota', async () => {
     const { review, itemId, messages } = await inspect(allergyNoun, ['Allergia alla penicillina. La paziente precisa che i test eseguiti in ospedale erano tutti a posto.'], { pdf: notePdf('La figlia riferisce la sua allergia alla penicillina.') });
     assert.ok(messages.some(message => message.includes('i test eseguiti in ospedale erano tutti a posto')), JSON.stringify(messages));
     assert.ok(review.attributable?.has(itemId));
+});
+
+for (const length of [799, 800, 1400, 3000]) test('una frase dopo troppo lunga non lascia il gesto: ' + length, async () => {
+    const line = 'La figlia parla di allergia alla penicillina.', reply = 'Il paziente porta ' + 'altri dati '.repeat(length).slice(0, length - 65).trimEnd() + ' e la esclude.';
+    const { review, itemId, messages } = await inspect(allergyNoun, [line + ' ' + reply], { pdf: notePdf(line) });
+    assert.equal(!!review.attributable?.has(itemId), messages.some(message => message.includes(line + ' ' + reply)));
+    assert.equal(!!review.attributable?.has(itemId), (line + ' ' + reply).length <= 800);
+});
+
+test('nei passi della nota si legge anche la riga che smentisce', async () => {
+    const line = 'La figlia parla di allergia alla penicillina', reply = 'La paziente lo nega.';
+    const { messages } = await inspect(allergyNoun, [], { pdf: notePdf(line + '\n' + reply) });
+    assert.ok(messages.some(message => message.includes(line + ' / ' + reply)), JSON.stringify(messages));
+    const listed = await inspect(allergyNoun, [], { pdf: notePdf(line + '\nramipril 5 mg al mattino\nesenzione 048') });
+    assert.deepEqual(listed.messages.filter(message => message.includes('ramipril')), []);
 });
