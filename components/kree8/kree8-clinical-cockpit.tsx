@@ -3,13 +3,12 @@
 import sectionRecipe from '@/components/ink-section.module.css';
 
 import dynamic from 'next/dynamic';
-import { Suspense, type FocusEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useRuntimeWorkspaceArea, useRuntimeWorkspaceCommand } from '@/components/runtime-twin-workspace';
 import { CircleHelp } from 'lucide-react';
 
 import { db } from '@/lib/db';
-/* WUL-UIUX Fase 7: pipeline dati del Quadro condivisa con la Scheda. */
 import {
   mapCheckupsForKree8,
   type Kree8Patient,
@@ -19,22 +18,15 @@ import { useLiveQueryState } from '@/lib/live-query';
 import { subscribeClientAccountAuthority } from '@/lib/security/client-auth-api';
 import { readCockpitRows } from './cockpit-read-snapshot';
 import { readWorkspacePatientDirectory } from '@/lib/workspace-patient-directory';
-import { ThemeToggle } from '@/components/theme-toggle';
-// WUL-297: persistent privacy affordance in the app header.
-import { PrivacyModeToggle } from '@/components/privacy-mode-toggle';
 import { DiarioArea } from './areas/diario-area';
 import { RepertoriArea } from './areas/repertori-area';
 import { IncaricoArea } from './areas/incarico-area';
 import type { CommandCenterMode } from './kree8-command-center';
 import {
   AREA_ID_VALUES,
-  AREAS,
-  PRIMARY_AREA_IDS,
-  Toolbar,
   buildGlobalDiaryState,
   classNames,
   mapPatientsForKree8,
-  railAreaIsSelected,
 } from './cockpit-shared';
 import type {
   AreaId,
@@ -43,11 +35,14 @@ import type {
   Kree8AgendaClientState,
   Kree8DiaryClientState,
   Kree8PatientClientState,
-  StatusFilter,
 } from './cockpit-shared';
 import styles from './kree8-clinical-cockpit-shell.module.css';
 
-const AREA_HINTS: Record<AreaId, string> = { turno: 'Appuntamenti e controlli in scadenza', incarico: 'Elenco dei pazienti in carico e ricerca', scheda: 'Quadro clinico del paziente aperto', diario: 'Ultime voci cliniche di tutti i pazienti', revisione: 'Documenti del paziente da rivedere', repertori: 'Cataloghi locali di farmaci, esenzioni, diagnosi e ausili', handoff: 'Servizi SISS e passaggi verso i portali regionali', governance: 'Impostazioni della postazione' };
+const SUBAREA_HINTS: Partial<Record<AreaId, string>> = {
+  scheda: 'Quadro clinico del paziente aperto',
+  revisione: 'Documenti del paziente da rivedere',
+  handoff: 'Servizi SISS e passaggi verso i portali regionali',
+};
 import { useTerritorialPacks } from '@/lib/territorial-pack-client';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
@@ -65,38 +60,8 @@ const Kree8CommandCenter = dynamic(() => import('./kree8-command-center').then(m
 export { AREA_ID_VALUES };
 export type { AreaId };
 
-function revealFocusedRailControl(event: FocusEvent<HTMLElement>): void {
-  const rail = event.currentTarget;
-  const target = event.target;
-  if (!(target instanceof HTMLElement)) return;
-
-  const focusOutset =
-    Number.parseFloat(getComputedStyle(rail).getPropertyValue('--k8-rail-focus-outset')) || 0;
-  const horizontalDelta = () => {
-    const railRect = rail.getBoundingClientRect();
-    const targetRect = target.getBoundingClientRect();
-    const scrollportLeft = railRect.left + rail.clientLeft;
-    const scrollportRight = scrollportLeft + rail.clientWidth;
-    const leftOverflow = targetRect.left - focusOutset - scrollportLeft;
-    if (leftOverflow < 0) return leftOverflow;
-    return Math.max(0, targetRect.right + focusOutset - scrollportRight);
-  };
-
-  if (horizontalDelta() === 0) return;
-  target.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
-  const residualDelta = horizontalDelta();
-  if (residualDelta === 0) return;
-
-  const maxScrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
-  rail.scrollLeft = Math.min(maxScrollLeft, Math.max(0, rail.scrollLeft + residualDelta));
-}
-
-/* ───────────────────────── shell ───────────────────────── */
-
 function AreaContent({
   area,
-  filter,
-  setFilter,
   agendaBridge,
   patientState,
   agendaState,
@@ -116,8 +81,6 @@ function AreaContent({
   commandTrigger,
 }: {
   area: AreaId;
-  filter: StatusFilter;
-  setFilter: (filter: StatusFilter) => void;
   agendaBridge: ClinicalAgendaBridgeClientState;
   patientState: Kree8PatientClientState;
   agendaState: Kree8AgendaClientState;
@@ -140,12 +103,12 @@ function AreaContent({
     case 'turno':
       return (
         <TurnoArea
-          filter={filter}
-          setFilter={setFilter}
           agendaBridge={agendaBridge}
           patientState={patientState}
           agendaState={agendaState}
+          diaryState={diaryState}
           onRetry={onRetryAgenda}
+          onRetryDiary={onRetryDiary}
           commandTrigger={commandTrigger}
         />
       );
@@ -200,13 +163,6 @@ function AreaContent({
   }
 }
 
-const RECORD_PAGE_AREAS: ReadonlySet<AreaId> = new Set<AreaId>(['turno', 'incarico', 'diario', 'repertori', 'revisione', 'handoff', 'governance']);
-
-function isRecordPageArea(area: AreaId, territorialHandoff: boolean): boolean {
-  if (!RECORD_PAGE_AREAS.has(area)) return false;
-  return area !== 'handoff' || territorialHandoff;
-}
-
 type Kree8ClinicalCockpitProps = {
   initialArea?: AreaId;
   initialPatientId?: string;
@@ -216,12 +172,10 @@ type Kree8ClinicalCockpitProps = {
 export function Kree8ClinicalCockpit({
   initialArea = 'turno',
   initialPatientId,
-  operatorName: operatorNameProp,
 }: Kree8ClinicalCockpitProps) {
   const router = useRouter();
   const territorialPacks = useTerritorialPacks();
   const territorialHandoff = territorialPacks.lombardy;
-  const operatorName = operatorNameProp || 'Sessione locale';
   const [localArea, setLocalArea] = useState<AreaId | null>(null);
   const [previousRouteArea, setPreviousRouteArea] = useState(initialArea);
   if (previousRouteArea !== initialArea) {
@@ -232,7 +186,6 @@ export function Kree8ClinicalCockpit({
   useRuntimeWorkspaceArea(area);
   const [areaFocusRequest, setAreaFocusRequest] = useState(0);
   const lastFocusedView = useRef({ area, request: areaFocusRequest });
-  const [filter, setFilter] = useState<StatusFilter>('all');
   const [patientSearchFocusSignal, setPatientSearchFocusSignal] = useState(0);
   const [commandCenterMode, setCommandCenterMode] = useState<CommandCenterMode>(null);
   const openCommandCenter = useCallback(() => setCommandCenterMode('commands'), []);
@@ -444,10 +397,10 @@ export function Kree8ClinicalCockpit({
   };
   const diaryRead = sectionRead(liveDiaryRows, diaryLoading, diaryError, diarySnapshot?.retainOnRefresh);
   const diaryHasSnapshot = diaryRead.hasSnapshot;
-  const inDiary = area === 'diario';
+  const showDiaryEntries = area === 'diario' || area === 'turno';
   const diaryProjection = useMemo(() => diaryHasSnapshot
-    ? buildGlobalDiaryState(liveDiaryRows!, mappedPatients, inDiary)
-    : { entries: [], activeCount: 0, patientCount: 0 }, [diaryHasSnapshot, liveDiaryRows, mappedPatients, inDiary]);
+    ? buildGlobalDiaryState(liveDiaryRows!, mappedPatients, showDiaryEntries)
+    : { entries: [], activeCount: 0, patientCount: 0 }, [diaryHasSnapshot, liveDiaryRows, mappedPatients, showDiaryEntries]);
   const diaryState: Kree8DiaryClientState = {
     ...diaryProjection,
     ...diaryRead,
@@ -478,16 +431,7 @@ export function Kree8ClinicalCockpit({
     return () => controller.abort();
   }, [area]);
 
-  const patientNavMeta =
-    patientState.status === 'ready'
-      ? String(patientState.patients.filter((patient) => patient.list === 'attivi').length)
-      : patientState.status === 'error'
-        ? 'n.d.'
-        : '…';
-  const diaryNavMeta = diaryState.status === 'ready' ? String(diaryState.activeCount) : '…';
-
-  const recordPage = isRecordPageArea(area, territorialHandoff);
-  const commandTrigger = recordPage ? (
+  const commandTrigger = (
     <button
       type="button"
       className={classNames(styles.commandTrigger, 'min-[1001px]:hidden!')}
@@ -498,7 +442,7 @@ export function Kree8ClinicalCockpit({
     >
       <CircleHelp size={16} aria-hidden="true" />
     </button>
-  ) : undefined;
+  );
 
   return (
     <div
@@ -507,80 +451,12 @@ export function Kree8ClinicalCockpit({
       data-testid="lume-frame"
       data-lume-frame-element="shell"
     >
-      <aside
-        className={styles.rail}
-        data-testid="lume-frame-rail"
-        data-lume-frame-element="rail"
-        onFocusCapture={revealFocusedRailControl}
-      >
-        <div className={styles.brand}>
-          <span className={styles.brandMark}>MF</span>
-          <span className={styles.brandWord}>MEDIFLOW</span>
-          <span className={styles.brandActions}>
-            {/* WUL-297: persistent privacy affordance in the app header */}
-            <PrivacyModeToggle />
-            <span className={styles.brandThemeToggle}>
-              <ThemeToggle />
-            </span>
-            {/* WUL-UIUX: campanella rimossa: sembrava un centro notifiche
-                ma non faceva nulla. Torna quando esistera un centro notifiche reale. */}
-          </span>
-        </div>
-
-        <span className={styles.railLabel}>Navigazione</span>
-        {AREAS.filter((a) => PRIMARY_AREA_IDS.includes(a.id)).map((a) => {
-          const selected = railAreaIsSelected(a.id, area);
-          const navMeta =
-            a.id === 'incarico'
-              ? patientNavMeta
-              : a.id === 'diario'
-                ? diaryNavMeta
-                : a.meta;
-          return (
-            <button {...tooltipProps(AREA_HINTS[a.id])}
-              key={a.id}
-              type="button"
-              onClick={() => openArea(a.id)}
-              className={classNames(styles.navItem, selected && styles.navSelected)}
-              aria-current={selected ? 'page' : undefined}
-              data-lume-frame-nav="true"
-              data-lume-frame-element="nav-item"
-            >
-              <span>{a.label}</span>
-              {navMeta && <span className={`${styles.navMeta} lume-registro`}>{navMeta}</span>}
-            </button>
-          );
-        })}
-
-        <div className={styles.railFooter}>
-          {/* WUL-UIUX: un solo ThemeToggle (qui rimosso): era renderizzato
-              due volte, nel brand e a piè rail, con lo stesso stato. */}
-          <span className={styles.railTag}>
-            <span className={styles.railDot} />
-            Mac principale
-          </span>
-        </div>
-      </aside>
-
       <section
         className={styles.canvas}
         data-lume-context={area}
         data-testid="lume-frame-canvas"
         data-lume-frame-element="canvas"
       >
-        {recordPage ? null : <Toolbar
-          activeArea={area}
-          filter={filter}
-          setFilter={setFilter}
-          onOpenArea={openArea}
-          onSearchRequest={() => {
-            openArea('incarico', false);
-            setPatientSearchFocusSignal((current) => current + 1);
-          }}
-          onOpenCommand={openCommandCenter}
-          commandsInWorkspace={commandsInWorkspace}
-          operatorName={operatorName}
-        />}
         <div
           className={styles.framePanel}
           data-testid="lume-frame-panel"
@@ -593,9 +469,6 @@ export function Kree8ClinicalCockpit({
             data-testid="lume-frame-focus"
             data-lume-frame-element="focus"
           >
-            {/* WUL-UIUX: where-am-i persistente nelle sotto-aree paziente
-                (il rail le colora come Pazienti): tab Quadro / Documenti / SISS con
-                aria-current e nome del paziente attivo. */}
             {(area === 'scheda' || area === 'revisione' || area === 'handoff') ? (
               <nav className={styles.subareaTabs} aria-label="Sezioni del paziente">
                 {selectedPatient ? (
@@ -606,7 +479,7 @@ export function Kree8ClinicalCockpit({
                   { id: 'revisione' as AreaId, label: 'Documenti' },
                   { id: 'handoff' as AreaId, label: 'SISS' },
                 ]).filter((tab) => tab.id !== 'handoff' || territorialHandoff).map((tab) => (
-                  <button {...tooltipProps(AREA_HINTS[tab.id])}
+                  <button {...tooltipProps(SUBAREA_HINTS[tab.id])}
                     key={tab.id}
                     type="button"
                     onClick={() => openArea(tab.id)}
@@ -621,9 +494,7 @@ export function Kree8ClinicalCockpit({
             <Suspense fallback={<AreaLoading />}>
               <div ref={focusAreaContent} className={styles.focusContent}>
                 <AreaContent
-                  setFilter={setFilter}
                   area={area}
-                  filter={filter}
                   agendaBridge={agendaBridge}
                   patientState={patientState}
                   agendaState={agendaState}

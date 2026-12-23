@@ -581,12 +581,12 @@ async function holdTherapyResponse(page: Page, patientId: string, therapyId: str
 async function leaveTherapyContext(page: Page, destination: 'patient' | 'unmount', other: Fixture) {
   const link = destination === 'patient'
     ? page.getByRole('navigation', { name: 'Cartelle aperte', exact: true }).locator(`a[href="/patients/${other.patientId}/modules"]`)
-    : page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Analisi', exact: true });
+    : page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true });
   await link.click();
   const discard = page.getByRole('dialog', { name: 'Lasciare la compilazione?', exact: true });
   await expect(discard).toBeVisible();
   await discard.getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
-  await expect(page).toHaveURL(destination === 'patient' ? new RegExp(`/patients/${other.patientId}/modules`) : /\/analytics$/);
+  await expect(page).toHaveURL(destination === 'patient' ? new RegExp(`/patients/${other.patientId}/modules`) : /\/settings$/);
   await expect(deleteRecovery(page)).toHaveCount(0);
 }
 
