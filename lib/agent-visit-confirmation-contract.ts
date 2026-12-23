@@ -19,7 +19,6 @@ export const visitConfirmationActionSchema = z.discriminatedUnion('action', [
     z.object({ action: z.literal('dismiss'), reference: visitConfirmationId }).strict(),
 ]);
 
-export type VisitConfirmationRegistration = z.infer<typeof visitRegistrationSchema>;
 export type VisitConfirmationProof = z.infer<typeof visitProofSchema>;
 export type VisitConfirmationReceipt = { reference: string; status: 'waiting' | 'applied' | 'not_applied' | 'unavailable' };
 export type AgentVisitOutcome = { stato: 'registrata' | 'parziale' | 'in_attesa' | 'scartata'; registrate: number; giaInScheda: number; corrette: number; scartate: number; restano: number }

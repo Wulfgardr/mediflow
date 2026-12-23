@@ -679,7 +679,7 @@ for (const [name, dosage, equivalent] of [['Ramipril 5 mg', '10 mg', false], ['R
     assert.deepEqual(snapshot().slice(0, 6), before.slice(0, 6));
 });
 
-test('Server, terapia: la seconda dose della stessa visita non sostituisce la prima, né insieme né voce per voce', async () => {
+test('Server, terapia: la seconda dose della stessa visita non sostituisce la prima, né insieme né voce per voce, e resta possibile se la prima viene tolta', async () => {
     const { items, ...shape } = (await visit()).whole(), drugName = 'Farmaco doppio 5 mg';
     const model = items.find(item => item.kind === 'therapy') ?? assert.fail('missing therapy');
     assert.ok(model.kind === 'therapy');
@@ -694,6 +694,9 @@ test('Server, terapia: la seconda dose della stessa visita non sostituisce la pr
     for (const therapyTarget of [undefined, { therapyId: first.id, expectedVersion: 1 }]) assert.throws(() => decideAgentVisitItem(request, fixture.session,
         { ...keep, expectedVersion: version(), item: { ...second, therapyTarget } }), /AGENT_APPLICATION_DENIED/);
     assert.deepEqual(snapshot(), kept);
+    database.prepare('UPDATE therapies SET deleted_at=1700000000 WHERE id=?').run(first.id);
+    assert.equal(decideAgentVisitItem(request, fixture.session, { ...keep, expectedVersion: version(), item: second }).visitState, 'applied');
+    assert.equal(database.prepare('SELECT dosage FROM therapies WHERE id=?').pluck().get(second.id), '5 mg');
 });
 import { therapyCases } from './test-fixtures/visit-therapy-cases';
 for (const [label, stored, dosage, status, extra, outcome] of therapyCases) test('Server, terapia: ' + label, async () => {
