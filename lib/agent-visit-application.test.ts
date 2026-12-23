@@ -695,3 +695,12 @@ test('a single service without explicit lines creates one matching item and a re
     assert.deepEqual(database.prepare('SELECT patient_id, service_name, status, scheduled_at FROM service_prescription_items WHERE prescription_id=?').all(service.id),
         [{ patient_id: fixture.patientId, service_name: service.values.serviceName, status: 'booked', scheduled_at: Date.parse('2026-12-15') / 1000 }]);
 });
+
+test('the only line carries the service code and original receipt date', async () => {
+    const input = (await visit()).whole();
+    const service = input.items.find(item => item.kind === 'service')!;
+    Object.assign(service.values, { lineItems: [], codeSystem: 'SYN', serviceCode: 'TEST', status: 'report_received', reportReceivedAt: '2026-11-20' });
+    applyAgentVisit(request, fixture.session, input);
+    assert.deepEqual(database.prepare('SELECT code_system, service_code, report_received_at FROM service_prescription_items WHERE prescription_id=?').all(service.id),
+        [{ code_system: 'SYN', service_code: 'TEST', report_received_at: Date.parse('2026-11-20') / 1000 }]);
+});

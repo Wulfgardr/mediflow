@@ -195,6 +195,7 @@ test('reads the host-owned selection through the Application Service and publish
 
         assert.equal(result.outcome, 'read');
         assert.equal(result.items.length, 2);
+        assert.equal(result.items[1]?.openedAt, NOW - 25 * DAY_SECONDS * 1000);
         assert.deepEqual(result.items.map((item) => item.kind), ['series_stalled', 'results_pending']);
         for (const item of result.items) {
             assert.match(item.loopRef, /^aipl_[0-9a-f]{64}$/u);
@@ -402,5 +403,22 @@ test('revalidates membership after the final scope and broker callbacks before p
     } finally {
         afterFinalize.candidate.service.dispose();
         restoreMembership();
+    }
+});
+
+test('a historical prescription without children has its own opaque loop and revision', async () => {
+    const database = new Database(databasePath);
+    const value = harness();
+    try {
+        database.prepare(`INSERT INTO service_prescriptions(id, patient_id, prescribed_at, status, category, service_name, version)
+            VALUES ('legacy', ?, ?, 'prescribed', 'lab', 'Storica sintetica', 7)`).run(PATIENT_ID, NOW / 1000 - 35 * DAY_SECONDS);
+        const result = await value.candidate.service.read(await value.permit(), READ_INPUT);
+        assert.deepEqual(result.items.filter(item => item.kind === 'results_pending').map(item => [item.openedAt, item.revision]),
+            [[NOW - 35 * DAY_SECONDS * 1000, 7], [NOW - 25 * DAY_SECONDS * 1000, database.prepare('SELECT version FROM service_prescription_items WHERE patient_id=?').pluck().get(PATIENT_ID)]]);
+        assert.doesNotMatch(JSON.stringify(result), /Storica sintetica|legacy/u);
+    } finally {
+        database.prepare("DELETE FROM service_prescriptions WHERE id='legacy'").run();
+        database.close();
+        value.candidate.service.dispose();
     }
 });
