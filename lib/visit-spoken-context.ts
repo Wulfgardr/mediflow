@@ -137,12 +137,12 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
     const sentences = (start: number, end: number) => [ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!, ends[Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1)]!];
     const heading = (from: number, to: number, { opens, closes, fits } = aligned()) => [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
     const mentions = (name: string) => {
-        const groups: number[][] = [];
+        const groups = [[0, 0, 0, -1]];
         for (const { index, 0: { length } } of unaccented(source.slice(0, listed)).matchAll(naming(name))) {
-            const end = index + length, [before = 0, after = 0] = sentences(index, end), group = groups.at(-1);
-            if (group && before < group[3]! && after - group[2]! <= 600) group.splice(1, 3, end, group[2]!, after); else groups.push([index, end, before, after]);
+            const end = index + length, [before = 0, after = 0] = sentences(index, end), group = groups.at(-1)!;
+            if ([before < group[3]!, after - group[2]! <= 600].every(Boolean)) group.splice(1, 3, end, group[2]!, after); else if (groups.push([index, end, before, after]) > readable + 1) return [unreadable];
         }
-        return groups.slice(0, readable + 1).map(([start, end, ...limits]) => around(start!, end!, limits, Math.max, Math.min));
+        return groups.slice(1).map(([start, end, ...limits]) => around(start!, end!, limits, Math.max, Math.min));
     };
     const boundary = (at: number) => /^(?:[!?\n]|\.(?![\p{L}\p{N}]))/u.test(source.slice(at, at + 2)), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, beside = (at: number) => ({ index, 0: { length } }: RegExpExecArray) => [index + length > listed, at >= rowOf(index) - 1, at <= rowOf(index + length) + 1].every(Boolean);
     return Object.assign((quote: string, voice: string) => {
@@ -166,7 +166,7 @@ export function prepareTranscript(transcripts: string[], list = '', known = sayi
                 const [read, unfound] = end > listed ? [rest, missing]
                     : [around(index, Math.max(...hits.filter(other => other.index < reach).map(other => other.index + other[0].length)), sentences(start, end)), ''];
                 missing = unfound;
-                const part = [title, shown, list && shown.endsWith('\n') ? '' : following(source, reach), read, title && heading(named[0]!, named[1]!)];
+                const part = [title, shown, [following(source, reach), ''][Number([list, shown.endsWith('\n')].every(Boolean))]!, read, title && heading(named[0]!, named[1]!)];
                 passages.set(part.join('\r'), part);
             }
             cache.set(key, { passages: [...passages.values()], missing, rest });
@@ -184,14 +184,14 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const noted = prepareTranscript([paper], quotes, [undefined, reader.says][Number(Boolean(spoken))]), written = note ? noted(quote, voice) : undefined;
     const hard = base.reviewBlockers.filter(rule => !note || base.suspension || !['Controlla a chi si riferisce il passaggio.', 'Il testo nega questa informazione: correggi il fatto o rifiutalo.',
         'Rileggi il passaggio e aggiungi il dato a mano se pertinente.', base.subjectConflict && rule.startsWith('Valori o persona diversi dal passaggio citato:') && rule].includes(rule));
-    const confirmable = note && ['diagnosis', 'allergy'].includes(kind), heard = new Map<string, string>();
+    const confirmable = note && ['diagnosis', 'allergy'].includes(kind);
     const contextual = base.reviewBlockers.length > hard.length, doubts = new Map<string, string>(), { values } = base;
-    let { attestation, excluded, denied } = base, statusMessage = '', context = literal;
+    let { attestation, excluded, denied } = base, statusMessage = '', context = literal, heard = new Map<string, string>();
     const name = [input.description, input.substance, input.drugName, input.code].find(Boolean) ?? '';
     if (note && spoken?.passages.length === 0) {
         if (['allergy', 'exemption'].includes(kind)) doubts.set('', UNHEARD); else hard.push(UNHEARD);
     }
-    if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !reportsDose(literal, input.dosage)) hard.push('Controlla la dose nella fonte.');
+    if ([note, kind === 'therapy', input.dosage, input.dosage !== 'non indicata nel documento', !reportsDose(literal, String(input.dosage))].every(Boolean)) hard.push('Controlla la dose nella fonte.');
     const [main, origin] = spoken ? [spoken, 'Nel dettato'] : [written, 'Nella nota'], cited = printed(literal).trim();
     heard.set(main?.missing ?? '', origin);
     heard.set(['', unreadable][Number(written?.passages.length === 0)]!, 'Nella nota');
@@ -234,11 +234,12 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         [written!.rest, ...noted.mentions(name)].forEach(read => heard.set(read, 'Nella nota'));
         reader.mentions(name).forEach(read => heard.set(read, 'Nel dettato'));
     });
+    if (heard.size > readable) heard = new Map([[unreadable, '']]);
     const unread = () => {
         const read = ['', ...[...doubts.values()].flatMap(message => [...message.matchAll(/«([^]*)»/gu)].map(([, text = '']) => text))];
-        return [...heard].filter(([whole]) => [heard.size > readable, whole.length > 800].some(Boolean) || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(cuts, ''))));
+        return [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(cuts, ''))));
     };
-    if (confirmable && doubts.size && heard.size <= readable) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
+    if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])].map(message => message.replaceAll(added, ' '));
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
         reviewBlockers: [...new Set([...base.reviewBlockers, ...messages])],
