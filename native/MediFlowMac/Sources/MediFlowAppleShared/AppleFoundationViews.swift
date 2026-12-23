@@ -27,6 +27,7 @@ public struct AppleFoundationMobileRootView: View {
     @State private var patientPreviewID: String?
     @State private var showsAdjacentDiary = false
     @State private var showsMeasuresFirst = false
+    @State private var showsOfflineVisits = false
     @State private var foregroundGate = PrivacyShield.ForegroundGate.open
     @StateObject private var navigationRouter = ClinicalNavigationRouter()
     @StateObject private var workspaceModel = PairedPatientsWorkspaceModel()
@@ -73,7 +74,7 @@ public struct AppleFoundationMobileRootView: View {
     }
 
     private var workspaceBody: some View {
-        Group {
+        ZStack {
             #if os(macOS)
             NavigationSplitView {
                 desktopSidebar
@@ -82,7 +83,16 @@ public struct AppleFoundationMobileRootView: View {
                     .inkWorkspaceTitle(section.title)
             }
             #else
-            if usesSplitLayout {
+            if showsOfflineVisits {
+                MobileVisitNavigation(model: workspaceModel, close: { showsOfflineVisits = false }) {
+                    section = .patients
+                    patientDestinationID = workspaceModel.selectedPatientID
+                }
+                .task(id: foregroundGate) {
+                    guard foregroundGate == .openingVisits, !Task.isCancelled else { return }
+                    foregroundGate = .open
+                }
+            } else if usesSplitLayout {
                 HStack(spacing: 0) {
                     mobileClinicalSidebar.frame(width: 192)
                     Divider()
@@ -143,7 +153,8 @@ public struct AppleFoundationMobileRootView: View {
             appearance: appearance,
             gate: $foregroundGate,
             verify: { await workspaceModel.checkNetworkRevisionOnForeground() },
-            lock: { await workspaceModel.lockSessionNow() }
+            lock: { await workspaceModel.lockSessionNow() },
+            visits: offlineVisitAction
         )
         .task(id: PatientDataObservation(
             enabled: PrivacyShield.observesPatientData(scenePhase: scenePhase, gate: foregroundGate),
@@ -155,6 +166,19 @@ public struct AppleFoundationMobileRootView: View {
         .tint(PlatformColors.freshInk)
         .foregroundStyle(PlatformColors.ink)
         .inkRegister()
+    }
+
+    private var offlineVisitAction: (@MainActor () -> Void)? {
+        guard foregroundGate.allowsOfflineVisits, workspaceModel.mobileVisit?.vault.hasStoredVisits == true else { return nil }
+        return { openOfflineVisits() }
+    }
+
+    private func openOfflineVisits() {
+        guard foregroundGate.allowsOfflineVisits else { return }
+        foregroundGate = .openingVisits
+        workspaceModel.lockForOfflineVisits()
+        section = .patients
+        showsOfflineVisits = true
     }
 
     private var desktopSidebar: some View {

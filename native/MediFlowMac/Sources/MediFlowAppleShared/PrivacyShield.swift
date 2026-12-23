@@ -23,7 +23,10 @@ enum PrivacyShield {
     enum ForegroundGate: Equatable {
         case open
         case awaitingMac
+        case openingVisits
         case failed
+
+        var allowsOfflineVisits: Bool { self == .awaitingMac || self == .failed }
     }
 
     static func shouldRedact(
@@ -73,6 +76,7 @@ private struct PrivacyShieldModifier: ViewModifier {
     @Binding var gate: PrivacyShield.ForegroundGate
     let verify: @MainActor () async -> Bool
     let lock: @MainActor () async -> Void
+    let visits: (@MainActor () -> Void)?
     @State private var attempt = 0
     @State private var locksBeforeVerifying = false
 
@@ -93,7 +97,7 @@ private struct PrivacyShieldModifier: ViewModifier {
             }
             #if os(iOS)
             .background(PrivacyCoverAnchor(cover: PrivacyShield.coversPresentations(gate: gate)
-                ? AnyView(PrivacyGateCover(gate: gate, retry: retry, lock: lockAndVerify))
+                ? AnyView(PrivacyGateCover(gate: gate, retry: retry, lock: lockAndVerify, visits: visits))
                 : nil))
             #endif
             .onChange(of: scenePhase) { phase in
@@ -106,6 +110,7 @@ private struct PrivacyShieldModifier: ViewModifier {
                     locksBeforeVerifying = false
                     await lock()
                 }
+                guard !Task.isCancelled, gate == .awaitingMac else { return }
                 let safeToShow = await verify()
                 guard !Task.isCancelled, gate == .awaitingMac else { return }
                 gate = PrivacyShield.gate(afterVerification: safeToShow)
@@ -113,11 +118,13 @@ private struct PrivacyShieldModifier: ViewModifier {
     }
 
     private func retry() {
+        guard gate.allowsOfflineVisits else { return }
         attempt += 1
         gate = .awaitingMac
     }
 
     private func lockAndVerify() {
+        guard gate.allowsOfflineVisits else { return }
         locksBeforeVerifying = true
         retry()
     }
@@ -153,6 +160,7 @@ private struct PrivacyGateCover: View {
     let gate: PrivacyShield.ForegroundGate
     let retry: () -> Void
     let lock: () -> Void
+    let visits: (@MainActor () -> Void)?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -171,6 +179,11 @@ private struct PrivacyGateCover: View {
                     .accessibilityIdentifier("privacy-shield-retry")
             } else {
                 ProgressView("Verifica con il Mac")
+            }
+            if let visits {
+                Button("Vai alle visite senza rete", action: visits)
+                    .buttonStyle(LumePrimaryButtonStyle())
+                    .accessibilityIdentifier("privacy-shield-visits")
             }
             Button("Blocca la sessione", action: lock)
                 .buttonStyle(.bordered)
@@ -239,8 +252,9 @@ extension View {
         appearance: AppleAppearanceStore,
         gate: Binding<PrivacyShield.ForegroundGate>,
         verify: @escaping @MainActor () async -> Bool,
-        lock: @escaping @MainActor () async -> Void
+        lock: @escaping @MainActor () async -> Void,
+        visits: (@MainActor () -> Void)?
     ) -> some View {
-        modifier(PrivacyShieldModifier(appearance: appearance, gate: gate, verify: verify, lock: lock))
+        modifier(PrivacyShieldModifier(appearance: appearance, gate: gate, verify: verify, lock: lock, visits: visits))
     }
 }
