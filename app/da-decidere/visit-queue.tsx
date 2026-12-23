@@ -9,8 +9,8 @@ import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
 import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
 import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
-import { agentStructuredKind, type AgentCassetteIndexEntry, type AgentItemDecision } from '@/lib/agent-visit-application-contract';
-import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels, agentReviewFieldValues as fieldValues,
+import { agentProfileFields, isProfileKind, agentStructuredKind, type AgentCassetteIndexEntry, type AgentItemDecision } from '@/lib/agent-visit-application-contract';
+import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
 import surface from '@/components/record-surface.module.css';
 import DocumentViewer from '@/components/document-viewer';
@@ -49,10 +49,7 @@ const DATE_FIELDS = new Set(['startDate', 'endDate', 'observedAt', 'date']);
 function parseSoapSections(text: string) {
     const parts = text.trim().split(/\n(?=[^\S\n]*[SOAP][^\S\n]*:)/u);
     if (parts.length < 2 || !/^[SOAP][^\S\n]*:/u.test(parts[0]!)) return null;
-    return parts.map(part => {
-        const body = part.trim(), key = body[0]!;
-        return { key, label: SOAP_LABELS[key], body };
-    });
+    return parts.map(part => part.trim());
 }
 
 const itemValues = (item: VisitItem) => agentFields(item.value.values);
@@ -68,9 +65,7 @@ function proposalHeadline(item: VisitItem, pdfLabels: ReadonlyMap<string, string
     return (details[kind] ?? [main]).filter(Boolean).join(' · ');
 }
 
-function formatDepositTime(timestamp: number): string {
-    return new Date(timestamp).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
-}
+const formatDepositTime = new Intl.DateTimeFormat('it-IT', { dateStyle: 'short', timeStyle: 'short' }).format;
 
 function itemSource(item: VisitItem) {
     const { fileName, documentDate } = agentFields(item.value.source);
@@ -79,21 +74,14 @@ function itemSource(item: VisitItem) {
 }
 
 function documentLabels(items: VisitItem[]): Map<string, string> {
-    const dates = new Map<string, string | undefined>(), labels = new Map<string, string>();
-    for (const item of items) {
-        if (item.kind === 'pdf' && typeof item.value.name === 'string') dates.set(item.value.name, undefined);
-    }
-    for (const source of items.map(itemSource)) {
-        if (source && !dates.get(source.fileName)) dates.set(source.fileName, source.date);
-    }
-    const used = new Map<string, number>();
-    for (const [fileName, date] of dates) {
-        const label = agentReviewDocumentLabel(fileName, date);
-        const count = (used.get(label) ?? 0) + 1;
+    const dates = new Map<string, string | undefined>(), used = new Map<string, number>();
+    for (const { kind, value } of items) if (kind === 'pdf' && typeof value.name === 'string') dates.set(value.name, undefined);
+    for (const source of items.map(itemSource)) if (source && !dates.get(source.fileName)) dates.set(source.fileName, source.date);
+    return new Map([...dates].map(([fileName, date]) => {
+        const label = agentReviewDocumentLabel(fileName, date), count = (used.get(label) ?? 0) + 1;
         used.set(label, count);
-        labels.set(fileName, count === 1 ? label : `${label} (${count})`);
-    }
-    return labels;
+        return [fileName, count === 1 ? label : `${label} (${count})`];
+    }));
 }
 
 function CorrectionForm({ item, values, busy, onChange, onCancel, onSave }: {
@@ -101,19 +89,16 @@ function CorrectionForm({ item, values, busy, onChange, onCancel, onSave }: {
     onCancel: () => void; onSave: (values: Record<string, string>) => void;
 }) {
     const fields = agentItemCorrectable(item.kind) ? AGENT_CORRECTABLE_FIELDS[item.kind] : [];
-    const read = (form: HTMLFormElement) => {
-        const data = new FormData(form);
-        return Object.fromEntries(fields.map(field => [field, String(data.get(field) ?? '')]));
-    };
-    return <form className={css.correction} onSubmit={event => { event.preventDefault(); onSave(read(event.currentTarget)); }}
-        onChange={event => onChange(read(event.currentTarget))}
+    const read = (data: FormData) => Object.fromEntries(fields.map(field => [field, String(data.get(field) ?? '')]));
+    return <form className={css.correction} onSubmit={event => { event.preventDefault(); onSave(read(new FormData(event.currentTarget))); }}
+        onChange={event => onChange(read(new FormData(event.currentTarget)))}
         aria-label={'Correggi ' + agentReviewItemLabels[item.kind].toLowerCase()}>
         {fields.map(field => <label key={field} className={css.correctionField}>
             <span>{fieldLabels[field] ?? field}</span>
             {field === 'status'
                 ? <select name={field} defaultValue={values[field] ?? ''} disabled={busy} className="mf-input" required>
                     {values[field] ? null : <option value="" disabled>Scegli</option>}
-                    {AGENT_THERAPY_STATUSES.map(status => <option key={status} value={status}>{fieldValues.status?.[status] ?? status}</option>)}
+                    {AGENT_THERAPY_STATUSES.map(status => <option key={status} value={status}>{agentReviewDisplayValue('status', status)}</option>)}
                 </select>
                 : <input name={field} type={DATE_FIELDS.has(field) ? 'date' : 'text'} disabled={busy} className="mf-input"
                     defaultValue={DATE_FIELDS.has(field) ? (values[field] ?? '').slice(0, 10) : values[field] ?? ''} />}
@@ -131,7 +116,7 @@ function StatusChoice({ item, chosen, busy, onChoose }: { item: VisitItem; chose
         <legend>{fieldLabels.status}</legend>
         {AGENT_THERAPY_STATUSES.map(status => <label key={status}>
             <input type="radio" name={'stato-' + item.id} value={status} checked={chosen === status} disabled={busy} onChange={() => onChoose(status)} />
-            {fieldValues.status?.[status] ?? status}
+            {agentReviewDisplayValue('status', status)}
         </label>)}
     </fieldset>;
 }
@@ -147,9 +132,8 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
         <span className={surface.pillNeutral}>{draftLabels[draft.decision]}</span>
         <Button {...tooltipProps('Riporta la proposta allo stato da decidere')} variant="text" disabled={busy} onClick={onUndo}>Annulla scelta</Button>
     </div>;
-    const confirm = review.attributable?.get(item.id);
-    const canWrite = agentItemCanWrite(review) && !review.excluded?.has(item.id);
-    const unreadable = agentItemListUnreadable(review, item);
+    const confirm = review.attributable?.get(item.id), cannotWrite = [busy, !agentItemCanWrite(review), review.excluded?.has(item.id)].some(Boolean);
+    const unreadable = isProfileKind(item.kind) && agentItemListUnreadable(review, item) && UNREADABLE_LIST[agentProfileFields[item.kind]];
     const canDiscard = canDiscardIncomingAgentVisit(review.visit.cassette) && agentItemDiscardAdmitted(review);
     const source = review.attestations?.get(item.id);
     const needsPdf = !review.newPatient && source?.status === 'documented' && (!chosen || chosen === source.status) && !review.appliedItemIds.includes(source.evidence?.attachmentId ?? '');
@@ -157,15 +141,15 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
     const reasonId = `correggi-${review.visit.cassette.id}-${item.id}`;
     return <div className={css.itemActions} role="group" aria-label={'Decidi ' + label} data-decision-group>
         {needsPdf && <span className={css.correctionNote}>Per tenere la voce con riscontro, applica la visita o tieni prima il PDF.</span>}
-        {unreadable ? <span id={reasonId} className={css.correctionNote}>{UNREADABLE_LIST[item.kind === 'allergy' ? 'allergies' : item.kind === 'diagnosis' ? 'diagnoses' : 'exemptions']}</span> : null}
+        {unreadable ? <span id={reasonId} className={css.correctionNote}>{unreadable}</span> : null}
         <Button {...tooltipProps('Esclude questa proposta: non sarà scritta in cartella')} variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
-        {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={busy || !canWrite || unreadable} aria-describedby={unreadable ? reasonId : undefined}
+        {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={cannotWrite || Boolean(unreadable)} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
         {confirm && therapy?.target && <span className={css.correctionNote}>Farmaco già in scheda. Premi Correggi per aggiornarlo.</span>}
         {confirm ? <Button {...tooltipProps('Registra questa voce come riferita')} variant="secondary"
             disabled={[busy, !agentItemCanWrite(review), missing, therapy?.reason, therapy?.equivalent, therapy?.target, review.candidates?.has(item.id) && choices?.code === undefined].some(Boolean)}
             onClick={() => onDecide('correct', { ...choices, attribution: 'patient' })}>{confirm}</Button> :
-        <Button {...tooltipProps(therapy?.target ? 'Conferma le modifiche alla terapia esistente' : 'Conferma questa voce')} variant="secondary" disabled={busy || !canWrite || Boolean(cannotKeep)} onClick={() => onDecide('keep')}>{therapy?.target ? 'Aggiorna la terapia in scheda' : 'Tieni'}</Button>}
+        <Button {...tooltipProps(therapy?.target ? 'Conferma le modifiche alla terapia esistente' : 'Conferma questa voce')} variant="secondary" disabled={cannotWrite || cannotKeep} onClick={() => onDecide('keep')}>{therapy?.target ? 'Aggiorna la terapia in scheda' : 'Tieni'}</Button>}
     </div>;
 }
 
@@ -182,8 +166,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const { showToast } = useToast();
     const [applying, setApplying] = useState<string | null>(null);
     const [pdf, setPdf] = useState<{ base64: string; name: string } | null>(null);
-    const [pdfState, setPdfState] = useState<{ openingPdf?: true; pdfError?: string }>({});
-    const { openingPdf, pdfError } = pdfState;
+    const [{ openingPdf, pdfError }, setPdfState] = useState<{ openingPdf?: true; pdfError?: string }>({});
     const [codeChoices, setCodeChoices] = useState<Record<string, { code: string; system: string; selection?: string | undefined }>>({});
     const [correcting, setCorrecting] = useState<{ key: string; values: Record<string, string> } | null>(null);
     const [feedback, setFeedback] = useState<DecisionFeedback | null>(null);
@@ -333,11 +316,11 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 proposals.length && (proposals.length === 1 ? '1 proposta' : `${proposals.length} proposte`)].filter(Boolean).join(' · ');
             const itemMessages = (item: VisitItem) => review.itemBlockers.get(item.id)?.map(message => <p key={message} className={css.itemBlocker}>{message}</p>);
             const gestures = (item: VisitItem, therapy?: ReturnType<typeof visitTherapy>) => {
-                const status = chosenStatus[statusKey(item.id)], code = codeChoices[statusKey(item.id)];
+                const key = statusKey(item.id), status = chosenStatus[key], code = codeChoices[key];
                 return <>
                     {itemError?.itemId === item.id ? <p role="alert" className={css.itemAlert}>{itemError.message}</p> : null}
-                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === statusKey(item.id) ? null : <ItemGestures chosen={labels[statusKey(item.id)]} therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={review.itemNeeds.has(item.id) && !status || review.attestations?.get(item.id)?.status === 'to_verify' && !labels[statusKey(item.id)]} draft={decisions[item.id]}
-                        onCorrect={() => setCorrecting({ key: statusKey(item.id), values: itemValues(item) })}
+                    {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === key ? null : <ItemGestures chosen={labels[key]} therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={review.itemNeeds.has(item.id) && !status || review.attestations?.get(item.id)?.status === 'to_verify' && !labels[key]} draft={decisions[item.id]}
+                        onCorrect={() => setCorrecting({ key, values: itemValues(item) })}
                         onUndo={() => stageNewAgentVisitItem(visit.cassette.id, visit.cassette.revision, item.id, null)}
                         choices={{ ...physicianChoices[item.id], ...(code && { code: code.code, system: code.system }) }}
                         onDecide={(decision, correction) => { void decide(review, item.id, decision, decision === 'keep' ? physicianChoices[item.id] : correction); }} />}
@@ -389,7 +372,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                             <h3>{agentReviewItemLabels[item.kind]}</h3>
                         </div>
                         {soap ? <dl className={css.soap}>
-                            {soap.map(section => <div key={section.key}><dt>{section.label}</dt><dd>{section.body}</dd></div>)}
+                            {soap.map((body, index) => <div key={index}><dt>{SOAP_LABELS[body[0]!]}</dt><dd>{body}</dd></div>)}
                         </dl> : <p className={css.prose}>{noteText}</p>}
                         {itemMessages(item)}
                         {gestures(item)}
@@ -407,7 +390,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                                 const origin = desktopProposalOrigin(review, item);
                                 const committed = active?.itemId === item.id && active.phase === 'committed';
                                 const currentInRecord = committed ? undefined : review.currentSummary.get(item.id);
-                                const therapy = visitTherapy(review, item, chosenStatus[statusKey(item.id)]);
+                                const therapy = visitTherapy(review, item, physicianChoices, decisions);
                                 const blocked = review.itemBlockers.has(item.id);
                                 const decision = committed ? active : decisions[item.id];
                                 const edit = correcting?.key === statusKey(item.id) ? correcting : null;
