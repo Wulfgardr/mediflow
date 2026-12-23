@@ -1149,3 +1149,10 @@ test('una citazione che la nota contiene solo con altri segni non lascia un gest
     const quote = 'allergia alla penicillina dose n. 2', { review, itemId } = await inspect({ ...allergy, quote }, [`La madre ha ${quote}.`], { pdf: notePdf('La madre ha allergia alla penicillina dose n.\n2.') });
     await assertNoGesture(review, itemId);
 });
+
+test('una nota lunga senza punti che nomina la voce mostra il tratto intorno e conserva il gesto', async () => {
+    const words = 'parola del racconto '.repeat(40), denial = 'il paziente tollera la penicillina da anni';
+    const { review, itemId, messages } = await inspect(allergyNoun, [claim], { pdf: notePdf(allergyNoun.quote).replace('Visita sintetica di controllo.', words + denial + ' ' + words) });
+    assert.ok(messages.some(message => message.startsWith('Nella nota: «… ') && message.includes(denial) && message.endsWith(' …»')), JSON.stringify(messages));
+    assert.ok(review.attributable?.has(itemId));
+});

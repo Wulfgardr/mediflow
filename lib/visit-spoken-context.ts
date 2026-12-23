@@ -16,6 +16,7 @@ const spaced = (value: string) => value.replace(/\r\n?/gu, '\n').replace(/[^\S\n
 const dictated = (value: string) => spaced(comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign))).replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
 const printed = (value: string) => spaced(value.normalize('NFC').replace(/\p{Cf}/gu, ''));
 const contains = (text: string, whole: string) => / \r(?:[\p{L}\p{N}][.,;:!?…)»"]*|[^\p{L}\p{N}]) /u.test(` ${text} `.split(whole).join('\r' + whole.slice(-1)));
+const saying = (texts: string[], text = printed(texts.join('\n\n')).replace(/\n+/gu, ' ')) => (row: string) => contains(text, row);
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
 const nearby = String.raw`(?:(?:accompagnat|assistit)[oa]\s+da(?:l|lla|llo)?|(?:vive|abita)\s+con(?:\s+(?:il|la|i|le))?)\s+`;
@@ -106,7 +107,7 @@ function excerpt(text: string, hit: string, family: boolean) {
     return (from ? '… ' : '') + passage + (to < 0 ? '' : ' …');
 }
 
-export function prepareTranscript(transcripts: string[], list = '', known?: (row: string) => boolean) {
+export function prepareTranscript(transcripts: string[], list = '', known = saying(transcripts)) {
     const searched = dictated(list), text = printed(transcripts.join('\n\n')).trimEnd(), rows = printed(list).split('\n'), original = text + '\n\n' + rows.join('\n'), source = [spokenLines(dictated(transcripts.join('\n\n'))), searched].filter(Boolean).join('\n\n'), listed = source.length - searched.length;
     const cache = new Map<string, { passages: string[][]; missing: string; rest: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length];
     const contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
@@ -131,28 +132,21 @@ export function prepareTranscript(transcripts: string[], list = '', known?: (row
         return [unreadable, '… '.repeat(Number(left > 0)) + legible(text.slice(left, right)) + ' …'.repeat(Number(right < text.length))][Number(fits)]!;
     };
     const sentences = (start: number, end: number) => [ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!, ends[Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1)]!];
-    const heading = (from: number, to: number) => {
-        const { opens, closes, fits } = aligned();
-        return [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
-    };
-    const says = (row: string) => contains(text.replace(/\n+/gu, ' '), row);
+    const heading = (from: number, to: number, { opens, closes, fits } = aligned()) => [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
     const mentions = (name: string) => {
         const stem = literally(dictated(name)).replace(/(?<=\p{L}{6})[aeio]$/u, String.raw`\p{L}*`).replace(/\s+/gu, String.raw`\s+`);
         return [...source.slice(0, listed).matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}])${stem}(?![\p{L}\p{N}])`, 'giu'))]
             .map(({ index, 0: { length } }) => around(index, index + length, sentences(index, index + length), Math.max, Math.min));
     };
     const rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1;
-    const steps = (hits: RegExpExecArray[]) => {
-        const spans = hits.map(({ index, 0: { length } }) => [index + length, rowOf(index) - 1, rowOf(index + length) + 1]);
-        return rows.filter((row, at) => spans.some(([end, from, to]) => end! > listed && at >= from! && at <= to!) || !(known ?? says)(row)).join('\n');
-    };
+    const beside = (at: number) => ({ index, 0: { length } }: RegExpExecArray) => [index + length > listed, at >= rowOf(index) - 1, at <= rowOf(index + length) + 1].every(Boolean);
     return Object.assign((quote: string, voice: string) => {
         if (!source) return;
         const key = JSON.stringify([quote, voice]);
         if (!cache.has(key)) {
             const passages = new Map<string, string[]>(), remove = minorDenials(voice);
             let reach = 0, title = '', named = [0, 0], missing = legible(text);
-            const hits = literalQuote(source, quote);
+            const hits = literalQuote(source, quote), rest = legible(rows.filter((row, at) => [hits.some(beside(at)), !known(row)].some(Boolean)).join('\n'));
             for (const { index, 0: hit } of hits) {
                 let start = index;
                 const end = index + hit.length;
@@ -166,16 +160,16 @@ export function prepareTranscript(transcripts: string[], list = '', known?: (row
                 while (reach < source.length && !boundary(reach - 1)) reach++;
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
-                const [read, unfound] = end > listed ? [legible(steps(hits)), missing]
+                const [read, unfound] = end > listed ? [rest, missing]
                     : [around(index, Math.max(...hits.filter(other => other.index < reach).map(other => other.index + other[0].length)), sentences(start, end)), ''];
                 missing = unfound;
                 const part = [title, shown, list && shown.endsWith('\n') ? '' : following(source, reach), read, title && heading(named[0]!, named[1]!)];
                 passages.set(part.join('\r'), part);
             }
-            cache.set(key, { passages: [...passages.values()], missing, rest: legible(steps(hits)) });
+            cache.set(key, { passages: [...passages.values()], missing, rest });
         }
         return { ...cache.get(key)!, contexts };
-    }, { says, mentions });
+    }, { says: known, mentions });
 }
 
 export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], input: Record<string, string>, pdfText: string, literal: string, fileName = '', transcripts: string[] | ReturnType<typeof prepareTranscript> = []) {
@@ -184,7 +178,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const note = isDictation(fileName), quote = dictated(literal), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
     const reader = Array.isArray(transcripts) ? prepareTranscript(transcripts) : transcripts, spoken = reader(quote, voice);
     const [paper = '', quotes = ''] = pdfText.replace(/^(?:Codice fiscale paziente: [^\n]*\n)?Data visita: [^\n]*\n+/iu, '').split(/Passi del dettato per i fatti strutturati:\s*/u);
-    const noted = prepareTranscript([paper], quotes, spoken && reader.says), written = note ? noted(quote, voice) : undefined;
+    const noted = prepareTranscript([paper], quotes, [undefined, reader.says][Number(Boolean(spoken))]), written = note ? noted(quote, voice) : undefined;
     const hard = base.reviewBlockers.filter(rule => !note || base.suspension || !['Controlla a chi si riferisce il passaggio.', 'Il testo nega questa informazione: correggi il fatto o rifiutalo.',
         'Rileggi il passaggio e aggiungi il dato a mano se pertinente.', base.subjectConflict && rule.startsWith('Valori o persona diversi dal passaggio citato:') && rule].includes(rule));
     const confirmable = note && ['diagnosis', 'allergy'].includes(kind), heard = new Map<string, string>();
@@ -234,7 +228,10 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         }
     }
     if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
-    if ([confirmable, doubts.size, name].every(Boolean)) for (const [read, intro] of [...[written?.rest ?? '', ...noted.mentions(name)].map(read => [read, 'Nella nota']), ...reader.mentions(name).map(read => [read, 'Nel dettato'])]) heard.set(read!, intro!);
+    [name].filter(() => [confirmable, doubts.size, name].every(Boolean)).forEach(name => {
+        [written!.rest, ...noted.mentions(name)].forEach(read => heard.set(read, 'Nella nota'));
+        reader.mentions(name).forEach(read => heard.set(read, 'Nel dettato'));
+    });
     const unread = () => {
         const read = ['', ...[...doubts.values()].map(message => message.slice(message.indexOf('«') + 1, message.lastIndexOf('»')))];
         return [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(/^… | …$/gu, ''))));
