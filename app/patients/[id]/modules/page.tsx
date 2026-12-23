@@ -45,7 +45,7 @@ import { PatientHeaderActions } from '@/components/patient-header-actions';
 import { EntrySurface, type EntrySurfaceOpening } from '@/components/entry-surface/entry-surface';
 import PatientReviewQueueSummaryPanel from '@/components/patient-review-queue-summary';
 import ProstheticPrescriptionManager from '@/components/prosthetic-prescription-manager';
-import ServicePrescriptionManager, { ReportAction } from '@/components/service-prescription-manager';
+import ServicePrescriptionManager, { ReportConfirmation, type ReportNotice } from '@/components/service-prescription-manager';
 import sissStyles from '@/components/siss-workspace.module.css';
 import TherapyManager from '@/components/therapy-manager';
 import Timeline from '@/components/timeline';
@@ -302,9 +302,12 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
             if (anchor) window.location.hash = anchor;
         }
     };
-    const [lastReport, setLastReport] = useState('');
+    const [lastReport, setLastReport] = useState<ReportNotice>();
+    const [reportIssues, setReportIssues] = useState<Record<string, string>>({});
+    const feedback = { onNotice: setLastReport, onIssue: (key: string, error: string) => setReportIssues(previous => ({ ...previous, [key]: error })) };
     const itemsById = useMemo(() => new Map(servicePrescriptionItems?.filter(item => item.patientId === id).map(item => [item.id, item])), [servicePrescriptionItems, id]);
-    const received = itemsById.get(lastReport);
+    const received = lastReport && itemsById.get(lastReport.id);
+    const issues = Object.entries(reportIssues).filter(([key, error]) => error && itemsById.has(key));
     const openLoopProjection = useMemo(
         () => servicePrescriptionItems && servicePrescriptions && observations
             ? deriveOpenLoopProjection({
@@ -670,7 +673,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                     sources={loadingSource ? undefined : sourceSelection} entries={entriesError ? undefined : entries}
                     chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
-                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || received?.status === 'report_received'} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
+                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || issues.length > 0 || Boolean(received)} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
                         <div className={disclosure.attentionHeading}>
 
@@ -691,15 +694,14 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                                     />
                                 </div>
                             ) : null}
-                            {received?.status === 'report_received' && <div role="status">
-                                Referto ricevuto per {received.serviceName} <ReportAction item={received} />
-                            </div>}
+                            <ReportConfirmation item={received} notice={received && lastReport} {...feedback} />
+                            {issues.map(([key, error]) => <div role="alert" key={key}>{itemsById.get(key)?.serviceName}. {error}</div>)}
                             {openLoopProjection.groups.map((group) => (
                                 <AttentionGroup
                                     key={group.prescriptionId}
                                     group={group}
                                     items={itemsById}
-                                    onReceived={setLastReport}
+                                    {...feedback}
                                     onInsertResult={openObservationForm}
                                 />
                             ))}
@@ -804,7 +806,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                     <TherapyManager patientId={id} patient={patient} register={therapyRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={<>{portalStrip('prescription.create', 'Apri PRREG (CF copiato)', 'La ricetta si emette su PRREG.')}<PluginPrescribingGuide /></>} />
 
-                    <ServicePrescriptionManager patientId={id} register={serviceRegister} embedded surfaceClassName={workspaceStyles.clinicalSection}
+                    <ServicePrescriptionManager patientId={id} register={serviceRegister} clearIssue={key => feedback.onIssue(key, '')} embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={territorialPacks.lombardy ? <>{portalStrip('prescription.create', 'Prescrivi su PRREG (CF copiato)', 'Registro locale di richieste, prenotazioni e referti. La ricetta si emette sul Prescrittivo Regionale.')}
                             <MountOnSectionOpen><ServicePackageProposals patientId={id}
                             territorialCapability={territorialPacks.capability} diagnoses={diagnosisItems}
