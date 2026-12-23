@@ -23,15 +23,15 @@ const oneUnit = phrase(String.raw`(?:(?:1|una?) ?)?(?:cp[rs]?|compress[ae]|capsu
 const without = (dosage: string, words: RegExp) => dosage.replace(words, ' ').replace(/[\s,;()]+/gu, ' ').trim();
 const writtenDosage = (dosage?: string | null) => dosage === AGENT_DOSAGE_NOT_STATED ? '' : normalizeDosage(dosage);
 const packStrength = (name?: string | null) => normalizeDosage(name).match(/(?<![^\s(])\d[\d./]*(?:mg|mcg|g|ml|ui|u|unità)(?:\/[^\s,;()]+)?(?! ?\+|[\p{L}\d])/u)?.[0];
-const strength = String.raw`\d[\d./]*(?:kg|mg|mcg|g|ml|ui|u|unità)(?:\/(?!die|d[iì]|giorno|sett|mese)[^\s,;()]+)?`;
+const strength = String.raw`\d[\d./]*(?:kg|mg|mcg|[µμ]?g|ml|ui|u|unità)(?:\/(?!die|d[iì]|giorno|sett|mese)[^\s,;()]+)?`;
 const onlyStrength = new RegExp(`^${strength}$`, 'u');
-const strengths = (dosage: string) => [...dosage.matchAll(new RegExp(String.raw`(?:\d[\d./]* ?[-+–x×*] ?)*${strength}(?: ?[-+–x×*] ?\d[^\s,;()]*)*(?!\p{L})`, 'gu'))];
+const strengths = (dosage: string) => [...dosage.matchAll(new RegExp(String.raw`(?:\d[\d./]* ?(?:[-+–x×*eoa]|oppure|poi|fino a) ?)*${strength}(?: ?[-+–x×*] ?\d[^\s,;()]*)*(?!\p{L})`, 'gu'))];
 const bareName = (name?: string | null) => name?.replace(/\s+\d[\d.,/+\s]*(?:(?:mg|mcg|g|ml|ui|u|[µμ]g)\b.*|%.*)?$/iu, '');
 const nameDose = (name?: string | null) => (normalizeDosage(name).match(/\b\d[\d.]*(?![\d.]|c[aeop]|bust|fial|flac)[^\s,;()/+]*/gu) ?? []).join(' ');
 
 export function doseIncluded(stored: Medicine, dosage?: string | null) {
-    const part = writtenDosage(dosage), full = writtenDosage(stored.dosage), dose = without(full, frequency);
-    return ['', full, dose].includes(part) || onlyStrength.test(part) && part === (without(dose, oneUnit) || packStrength(stored.drugName));
+    const part = writtenDosage(dosage), full = writtenDosage(stored.dosage), dose = without(full, frequency), bare = without(dose, oneUnit);
+    return ['', full, dose].includes(part) || onlyStrength.test(part) && part === (bare || packStrength(stored.drugName)) && (!bare || full.startsWith(part + ' ') || !dose.match(oneUnit)?.[1]);
 }
 export function doseRecorded(stored: Medicine, dosage?: string | null) {
     const part = writtenDosage(dosage), full = writtenDosage(stored.dosage), named = part === packStrength(stored.drugName) || full.startsWith(part + ' ');
