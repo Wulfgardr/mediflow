@@ -396,7 +396,12 @@
   },
   {
     "file": "lib/security/server-session-smart-import-ingest-http.test.ts",
-    "sentinel": "/requireSession|createServerSessionProjectionOwnerRegistry|issueSelection|createTypedProjectionBroker|preview|apply/u",
-    "reason": "WUL-766: la rotta app/api/ai/smart-import/ingest è stata rimossa con l’importazione assistita della scheda Web; restano le prove sul modulo server."
+    "sentinel": "synthetic raw",
+    "reason": "La prova controllava il messaggio HTTP di errore del gestore Smart Import Web. La rotta era già rimossa e il gestore è stato eliminato. Il servizio autenticato conserva le prove sui rifiuti in smart-import-gpui-contract.test.ts."
+  },
+  {
+    "file": "lib/security/server-session-smart-import-ingest-http.test.ts",
+    "sentinel": "/default:\\s*return null;/u",
+    "reason": "Il controllo sul ramo predefinito riguardava esclusivamente la traduzione degli errori nel gestore HTTP Smart Import rimosso insieme al test. Il percorso nativo usa un altro gestore."
   }
 ]
