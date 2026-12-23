@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewAgentFact } from './agent-visit-facts';
-import { reviewVisitFact } from './visit-spoken-context';
+import { prepareTranscript, reviewVisitFact } from './visit-spoken-context';
 
 type Voice = { kind: Parameters<typeof reviewVisitFact>[0]; values: Record<string, string>; quote: string; clause: string };
 const ramipril = { drugName: 'ramipril', dosage: '5 mg al mattino' }, psoriasis = { description: 'psoriasi volgare sintetica' };
@@ -127,4 +127,21 @@ test('una voce chiara nella visita è chiara anche sulla sola fonte', { timeout:
         }
     }
     assert.ok(clear > 0 && blocked > 1000);
+});
+
+test('ogni grafia del nome si riconosce da ogni altra, nei due sensi', () => {
+    const words = ['api', 'uva', 'oca', 'arancia', 'penicillina', 'cotrimossazolo', 'betalattamici', 'gammaglobuline', 'alfalattoalbumina', 'caffè verde', 'caffè/orzo', 'beta bloccanti', 'ACE inibitori'];
+    const letters = ['ASA', 'TIA', 'PPI', 'IRA', 'HIV', 'BPCO', 'FANS'];
+    const same = (word: string) => word, accents = { è: "e'", é: "e'" } as Record<string, string>;
+    const signs = [same, (word: string) => word.toUpperCase(), (word: string) => word.toLowerCase(), (word: string) => word.replace(/[èé]/gu, 'e'), (word: string) => word.replace(/[èé]/gu, sign => accents[sign]!),
+        (word: string) => word.replace(/alfa/gu, 'α').replace(/beta/gu, 'β').replace(/gamma/gu, 'γ'), (word: string) => word.replace(/alfa/gu, 'Α').replace(/beta/gu, 'Β').replace(/gamma/gu, 'Γ')];
+    const joints = [same, ...['', '-', ' - ', ' / ', ', ', ' (', '\n'].map(joint => (word: string) => word.replace(/[ /]/gu, joint)), ...['-', ' ', ' - '].map(joint => (word: string) => word.replace(/^(alfa|beta|gamma|co)(?=\p{L})/u, `$1${joint}`))];
+    const endings = [same, ...'aeiou'].map(end => (word: string) => typeof end === 'string' ? word.replace(/(?<=\p{L}{2})[aeiou]$/u, end) : word);
+    const dotted = [same, ...['.', '-', ' ', '. '].map(joint => (word: string) => [...word].join(joint)), (word: string) => [...word, ''].join('.')];
+    const forms = [...words.map(word => [...new Set(joints.flatMap(joint => endings.flatMap(end => signs.map(sign => sign(joint(end(word)))))))]), ...letters.map(word => [...new Set(dotted.flatMap(dot => [dot(word), dot(word).toLowerCase()]))])];
+    const missed = forms.flatMap(group => {
+        const said = group.map(form => prepareTranscript([`Il paziente tollera ${form} senza reazioni.`]));
+        return group.flatMap(name => said.flatMap((reader, index) => reader.mentions(name).length === 1 ? [] : [`${name} | ${group[index]}`]));
+    });
+    assert.deepEqual(missed.slice(0, 20), []);
 });
