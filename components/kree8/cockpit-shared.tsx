@@ -101,7 +101,7 @@ type Kree8AgendaClientState = {
 
 type DiaryEntryState = PatientDiaryWorkflowState | 'deleted';
 
-const ENTRY_STATE_PILL: Record<DiaryEntryState, string> = {
+const ENTRY_STATE_PILL: Record<DiaryEntryState, string | undefined> = {
   draft: surface.pillWarning,
   signed: surface.pillSuccess,
   recorded: surface.pillNeutral,
