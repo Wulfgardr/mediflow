@@ -4,7 +4,8 @@ import { useDeferredValue, useMemo, useRef, useState, type Dispatch } from 'reac
 import Link from 'next/link';
 import { matchClinicalEntry, mentionsLexiconDiagnosis } from '@/lib/clinical-entry-matcher';
 import { loadClinicalEntryDiagnoses, useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
-import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type CheckupItem, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { formatItalianCalendarDate, type DerivedVaccinationCheckup } from '@/lib/vaccination-line';
 import { InlineFinder, type FinderRequest } from './inline-finder';
 import { ADD_KINDS, FINDER_TITLE, FINDER_TOOLTIP, type FinderKind } from './finder-kinds';
 import { RecognizedChips } from './recognized-chips';
@@ -23,7 +24,6 @@ export function itemDetail(item: SurfaceItem): string {
         case 'exemption': return `dal ${new Date(item.startDate + 'T00:00:00').toLocaleDateString('it-IT')}`;
         case 'prosthetic': return 'bozza di prescrizione';
         case 'diagnosis': return item.description;
-        case 'checkup': return `dal ${new Date(item.followUpDate + 'T00:00:00').toLocaleDateString('it-IT')}`;
     }
 }
 
@@ -39,11 +39,12 @@ export function useSurfaceChips(text: string, state: DraftItemsState, existing: 
     return { status: catalogState.status, catalog, chips, diagnoses };
 }
 
-export function DraftElements({ recognition, state, dispatch, onAddVaccination, patientId, initialFinder }: {
+export function DraftElements({ recognition, state, derivedCheckups = [], dispatch, onAddVaccination, patientId, initialFinder }: {
     recognition: ReturnType<typeof useSurfaceChips>;
     state: DraftItemsState;
+    derivedCheckups?: readonly DerivedVaccinationCheckup[];
     dispatch: Dispatch<DraftItemsAction>;
-    onAddVaccination?: (line: string, checkup?: CheckupItem) => void;
+    onAddVaccination?: (line: string) => void;
     patientId: string;
     initialFinder?: FinderKind;
 }) {
@@ -102,7 +103,7 @@ export function DraftElements({ recognition, state, dispatch, onAddVaccination, 
         </RecordToolbar>
         {finder ? <InlineFinder key={`${finder.kind}:${finder.chip ?? ''}`} request={finder} catalog={catalog} diagnoses={diagnoses}
             onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }}
-            onAddVaccination={(line, checkup) => { onAddVaccination?.(line, checkup); close(); }} /> : null}
+            onAddVaccination={line => { onAddVaccination?.(line); close(); }} /> : null}
         <section className={styles.items} aria-labelledby="nella-bozza-titolo">
             <h3 id="nella-bozza-titolo" className={styles.sub}>Nella bozza</h3>
             <ul>
@@ -110,31 +111,36 @@ export function DraftElements({ recognition, state, dispatch, onAddVaccination, 
                     <span className={styles.freshDot} aria-hidden="true" />
                     <span><b>Diario</b> · la voce scritta qui sopra<small>→ Diario</small></span>
                 </li>
-                {state.items.map(item => {
-                    const code = itemCode(item);
-                    return <li key={item.id} className={styles.itemRow} data-testid="entry-draft-item">
-                        <span className={styles.freshDot} aria-hidden="true" />
-                        <span><b>{ITEM_TAG[item.kind]}</b> · {item.label}{code ? <> <span className="lume-code">{code}</span></> : null}
-                            <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
-                        <button {...tooltipProps('Toglie questo elemento dalla bozza')} type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
-                            onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
-                    </li>;
-                })}
+                {state.items.map(item => <li key={item.id} className={styles.itemRow} data-testid="entry-draft-item">
+                    <span className={styles.freshDot} aria-hidden="true" />
+                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
+                        <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
+                    <button {...tooltipProps('Toglie questo elemento dalla bozza')} type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
+                        onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
+                </li>)}
+                {derivedCheckups.map(checkup => <li key={checkup.key} className={styles.itemRow} data-testid="entry-draft-checkup">
+                    <span className={styles.freshDot} aria-hidden="true" />
+                    <span><b>Richiamo</b> · {checkup.vaccine}<small>→ Oggi · dal {formatItalianCalendarDate(checkup.followUpDate)}</small></span>
+                </li>)}
             </ul>
         </section>
     </div>;
 }
 
-export function ReviewElements({ items, dispatch, assessment }: { assessment: boolean; items: SurfaceItem[]; dispatch: Dispatch<DraftItemsAction> }) {
-    if (!items.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
+export function ReviewElements({ items, derivedCheckups = [], dispatch, assessment }: {
+    assessment: boolean;
+    items: SurfaceItem[];
+    derivedCheckups?: readonly DerivedVaccinationCheckup[];
+    dispatch: Dispatch<DraftItemsAction>;
+}) {
+    if (!items.length && !derivedCheckups.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
     return <ul className={styles.reviewItems} aria-label="Elementi della visita">
         {items.map(item => {
             const { portal } = item;
-            const code = itemCode(item);
             return <li key={item.id} data-included={item.included}>
                 <label>
                     <input type="checkbox" checked={item.included} onChange={() => dispatch({ type: 'toggle', id: item.id })} />
-                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label}{code ? <> <span className="lume-code">{code}</span></> : null}
+                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
                         <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
                 </label>
                 {assessment && item.included && <div className={styles.consultation}>
@@ -151,5 +157,11 @@ export function ReviewElements({ items, dispatch, assessment }: { assessment: bo
                 </div>}
             </li>;
         })}
+        {derivedCheckups.map(checkup => <li key={checkup.key} data-testid="entry-review-checkup">
+            <div className={styles.readonlyReviewItem}>
+                <b>Richiamo</b> · {checkup.vaccine}
+                <small>→ Oggi · dal {formatItalianCalendarDate(checkup.followUpDate)}</small>
+            </div>
+        </li>)}
     </ul>;
 }

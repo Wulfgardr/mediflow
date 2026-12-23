@@ -8,8 +8,8 @@ import { clinicalWords } from '@/lib/clinical-entry-index';
 import { ICD11_ITALIAN_LEXICON } from '@/lib/reference-data/icd11-italian-lexicon';
 import type { DiagnosesIndexStatus } from '@/lib/entry-surface/catalog-index-store';
 import type { ClinicalEntryCatalog } from '@/lib/entry-surface/catalog-payload';
-import type { CheckupItem, SurfaceItem } from '@/lib/entry-surface/draft-items';
-import { formatVaccinationLine, parseIsoCalendarDate, vaccinationCheckupTitle, VACCINE_CHOICES } from '@/lib/vaccination-line';
+import type { SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { formatVaccinationLine, hasForbiddenVaccinationChar, parseIsoCalendarDate, VACCINE_CHOICES } from '@/lib/vaccination-line';
 import { FINDER_TITLE, type FinderKind } from './finder-kinds';
 import styles from './entry-surface.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -72,7 +72,7 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onAddVacci
     catalog: ClinicalEntryCatalog | undefined;
     diagnoses: DiagnosesIndexStatus;
     onAccept: (item: SurfaceItem) => void;
-    onAddVaccination?: (line: string, checkup?: CheckupItem) => void;
+    onAddVaccination?: (line: string) => void;
     onClose: () => void;
 }) {
     const [query, setQuery] = useState(request.query);
@@ -102,19 +102,18 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onAddVacci
         const submitVaccination = () => {
             const vaccine = (vaccineChoice === '__altro__' ? customVaccine : vaccineChoice).trim();
             if (!vaccine) { setError('Scegli o scrivi il vaccino.'); return; }
-            if (followUpDate && !parseIsoCalendarDate(followUpDate)) { setError('Data del richiamo non valida.'); return; }
-            const trimmedDose = dose.trim();
-            try {
-                const line = formatVaccinationLine({ vaccine, dose, lot, site, followUpDate });
-                const title = vaccinationCheckupTitle(vaccine);
-                const checkup: CheckupItem | undefined = followUpDate
-                    ? { ...base, kind: 'checkup', label: title, title, followUpDate, ...(trimmedDose ? { dose: trimmedDose } : {}) }
-                    : undefined;
-                onAddVaccination?.(line, checkup);
-            } catch (cause) {
-                void cause;
-                setError('Non usare il punto e virgola nei campi della vaccinazione.');
+            const invalidField = ([
+                ['Vaccino', vaccine],
+                ['Dose', dose],
+                ['Lotto', lot],
+                ['Sede', site],
+            ] as const).find(([, value]) => hasForbiddenVaccinationChar(value));
+            if (invalidField) {
+                setError(`Il campo «${invalidField[0]}» non può contenere «;» o a capo.`);
+                return;
             }
+            if (followUpDate && !parseIsoCalendarDate(followUpDate)) { setError('Data del richiamo non valida.'); return; }
+            onAddVaccination?.(formatVaccinationLine({ vaccine, dose, lot, site, followUpDate }));
         };
         body = <>
             <div className={styles.field}><label htmlFor={vaccineId}>Vaccino</label>
