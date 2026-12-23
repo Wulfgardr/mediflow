@@ -153,8 +153,10 @@ test('Codex già collegato riceve i nuovi permessi con un PIN e resta lo stesso 
         expect(unlocked).not.toHaveProperty('skipped');
         expect([before.mandateRef, after.mandateRef]).not.toContain(unlocked.mandateRef);
         expect(readAgentRegistration(credentials, agentRef)).toEqual(registration);
-        expect(database.prepare("SELECT redacted_metadata FROM audit_events WHERE event_type='agent.mandate.renewed' AND redacted_metadata IS NOT NULL").pluck().all())
-            .toEqual([JSON.stringify({ flags: added.map(operation => 'operation:' + operation) })]);
+        const flags = JSON.stringify({ flags: added.map(operation => 'operation:' + operation) });
+        expect(database.prepare(`SELECT mandate_ref,redacted_metadata FROM audit_events
+            WHERE event_type='agent.mandate.renewed' AND redacted_metadata IS NOT NULL ORDER BY rowid`).all())
+            .toEqual([after, unlocked].map(({ mandateRef }) => ({ mandate_ref: mandateRef, redacted_metadata: flags })));
     } finally { database.close(); }
 });
 
