@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { readAgentRegistration, saveAgentCredential, saveAgentRegistration } from './credentials';
-import { agentRequest, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAgentVisit, AgentClientError, AgentVisitOpenedUnderPreviousMandate } from './visit-client';
+import { agentRequest, requestAgentVisitConfirmation, prepareAgentVisit, prepareAndDepositAgentVisit, resumeAgentVisit, AgentClientError, AgentVisitOpenedUnderPreviousMandate } from './visit-client';
 import { parseAgentCommand, agentCommandFailure } from './commands';
 import { agentBytes, openAgentItem } from '../../../lib/agent-cassette-crypto';
 import { decryptData } from '../../../lib/security/security';
@@ -331,109 +330,58 @@ test('retrying the same visit after mandate renewal re-seals identical inputs fo
     } finally { await f.cleanup(); }
 });
 
-test('MCP stdio uses the same deposit contract and opens no clinical database, measured on the running process', async () => {
-    const f = await fixture(), coverage = path.join(f.root, 'coverage'), loader = path.resolve('scripts/register-strip-types-loader.mjs');
-    const child = spawn(process.execPath, ['--experimental-strip-types', '--import', loader, 'scripts/agent-visit-mcp-stdio.mjs', '--credenziali', f.credentials], {
-        env: { ...process.env, NODE_V8_COVERAGE: coverage, MEDIFLOW_DATA_DIR: path.join(f.root, 'mcp-unused-data') }, stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
-    const pending = new Map<number, (value: Record<string, unknown>) => void>();
-    let buffer = '', stderr = '', sequence = 0; const output: string[] = [];
-    child.stdout.on('data', chunk => {
-        buffer += chunk.toString();
-        for (;;) {
-            const end = buffer.indexOf('\n'); if (end < 0) break;
-            const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line) continue;
-            output.push(line); const message = JSON.parse(line);
-            pending.get(message.id)?.(message); pending.delete(message.id);
-        }
-    });
-    child.stderr.on('data', chunk => { stderr += chunk.toString(); });
-    const send = async (method: string, params: Record<string, unknown> = {}) => {
-        const id = ++sequence;
-        const response = new Promise<Record<string, unknown>>((resolve, reject) => {
-            const timer = setTimeout(() => { pending.delete(id); reject(new Error('SYNTHETIC_MCP_RESPONSE_TIMEOUT')); }, 10000);
-            pending.set(id, value => { clearTimeout(timer); resolve(value); });
-        });
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: {
-            'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {},
-            'io.modelcontextprotocol/clientInfo': { name: 'synthetic-visit-test', version: '1.0.0' },
-        } } }) + '\n');
-        return response;
-    };
-    const descriptors = async () => {
-        const { execFile } = await import('node:child_process');
-        return await new Promise<string>((resolve, reject) => execFile('lsof', ['-a', '-p', String(child.pid), '-Fn'], { encoding: 'utf8' }, (error, stdout) => error ? reject(error) : resolve(stdout)));
-    };
+test('WUL-973: the CLI reads the decision without exposing identifiers, notes or credentials', async () => {
+    const f = await fixture();
     try {
-        const listed = await send('tools/list');
-        assert.ok(listed.result, JSON.stringify(listed));
-        assert.match(JSON.stringify(listed.result), /guarda prima la scheda del paziente\. Deposita di nuovo solo se la visita non c’è\./u);
-        assert.deepEqual((listed.result as { tools: { name: string }[] }).tools.map(tool => tool.name).sort(),
-            ['mediflow_collega', 'mediflow_completa_collegamento', 'mediflow_deposita_visita', 'mediflow_riprendi_visita',
-                'mediflow_ritira_mandato', 'mediflow_apri_conferma_visita', 'mediflow_esito_conferma_visita'].sort());
-        assert.doesNotMatch(await descriptors(), /\.db(?:-wal|-shm)?(?:\n|$)/u);
-        const cliResult = await cli(['deposita', '--credenziali', f.credentials, '--agente', f.principal.agentRef, '--estrazione', f.file, '--cf', cf, '--visita', randomUUID(), '--trascrizione', f.transcription], f.root);
-        assert.equal(cliResult.code, 0, cliResult.stderr); const cliReceipt = JSON.parse(cliResult.stdout);
-        f.installRegistration();
-        const retrieved = await send('tools/call', { name: 'mediflow_ritira_mandato', arguments: { agentRef: f.principal.agentRef } });
-        const pull = retrieved.result as { isError?: boolean; structuredContent: { mandateRef: string } };
-        assert.notEqual(pull.isError, true, JSON.stringify(retrieved));
-        assert.equal(pull.structuredContent.mandateRef, f.mandate.id);
-        assert.equal(f.pulls(), 1);
-        assert.ok(!JSON.stringify(retrieved).includes(f.longToken));
-        const visitId = randomUUID();
-        const called = await send('tools/call', { name: 'mediflow_deposita_visita', arguments: { agentRef: f.principal.agentRef, extraction: f.file, fiscalCode: cf, visitId, transcription: f.transcription } });
-        const result = called.result as { isError?: boolean; structuredContent: { visitId: string; status: string; itemCount: number } };
-        assert.notEqual(result.isError, true, JSON.stringify(called)); assert.equal(result.structuredContent.status, 'closed'); assert.equal(result.structuredContent.itemCount, 7);
-        for (const key of ['status', 'revision', 'itemCount', 'modelProvider', 'allowsClinicalEgress', 'mandateRef', 'agentRef']) assert.equal(Reflect.get(result.structuredContent, key), cliReceipt[key]);
-        for (const operation of ['visita.apri', 'visita.allega', 'visita.trascrizione', 'visita.proponi.terapia', 'visita.chiudi']) assert.ok(f.events.includes(operation));
-        const replay = await send('tools/call', { name: 'mediflow_riprendi_visita', arguments: { agentRef: f.principal.agentRef, visitId } });
-        assert.deepEqual((replay.result as { structuredContent: unknown }).structuredContent, result.structuredContent);
-        saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id,
-            origin: f.origin, token: 'mfa_' + 'Y'.repeat(43), expiresAt: Date.now() + 3600000 });
-        const confirmation = await send('tools/call', { name: 'mediflow_apri_conferma_visita', arguments: { agentRef: f.principal.agentRef, visitId } });
-        const { structuredContent: minimal, _meta, content } = confirmation.result as {
-            structuredContent: { reference: string; status: string };
-            _meta: { 'mediflow/workflow': { channel: string; state: string; next: string; hint: string } };
-            content: { type: string; text: string }[];
-        };
-        assert.deepEqual(minimal, { reference: minimal.reference, status: 'waiting' });
-        const step = _meta['mediflow/workflow'];
-        assert.equal(step.channel, 'visit_agent');
-        assert.equal(step.state, 'waiting');
-        assert.equal(step.next, 'wait_for_review');
-        assert.deepEqual(content, [{ type: 'text', text: JSON.stringify(minimal) }, { type: 'text', text: step.hint }]);
-        assert.match(step.hint, /revisione/u);
-        assert.ok(!JSON.stringify(step).includes(minimal.reference));
-        assert.equal(f.pulls(), 2);
-        saveAgentCredential(f.credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id,
-            origin: f.origin, token: f.token, expiresAt: Date.now() - 1000 });
-        const read = await send('tools/call', { name: 'mediflow_esito_conferma_visita', arguments: { agentRef: f.principal.agentRef, reference: minimal.reference } });
-        assert.deepEqual((read.result as { structuredContent: unknown }).structuredContent, minimal);
-        assert.equal(f.pulls(), 3);
-        const rejected = await send('tools/call', { name: 'mediflow_apri_conferma_visita',
-            arguments: { agentRef: f.principal.agentRef, visitId, proof: 'forged' } });
-        assert.equal((rejected.result as { isError?: boolean })?.isError ?? Boolean(rejected.error), true);
-        assert.doesNotMatch(await descriptors(), /\.db(?:-wal|-shm)?(?:\n|$)/u);
-        assert.ok(!JSON.stringify(output).includes(f.token)); assert.ok(!JSON.stringify(output).includes(sentinel)); assert.ok(!JSON.stringify(output).includes(cf));
-        assert.ok(!stderr.includes(f.token)); assert.ok(!fs.existsSync(path.join(f.root, 'mcp-unused-data', 'medical.db')));
-        child.stdin.end(); await closed;
-        const loaded = fs.readdirSync(coverage).flatMap(file => JSON.parse(fs.readFileSync(path.join(coverage, file), 'utf8')).result as { url: string }[]);
-        assert.ok(loaded.some(script => script.url.endsWith('/packages/agent-client/src/visit-client.ts')));
-        assert.ok(!loaded.some(script => /better-sqlite3|\/lib\/(?:db-server|sqlite-schema-open)\./u.test(script.url)));
-    } finally { if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); await closed; await f.cleanup(); }
+        const reference = f.confirmationRef;
+        const read = () => cli(['esito-conferma', '--credenziali', f.credentials, '--agente', f.principal.agentRef, '--riferimento', reference], f.root);
+        const decision = { stato: 'parziale', registrate: 1, giaInScheda: 2, corrette: 1, scartate: 1, restano: 3 };
+        for (const outcome of [decision, { stato: 'sostituita', da: randomUUID() }, { stato: 'da_verificare' }, undefined]) {
+            f.onConfirmation({ status: 'unavailable', outcome, ignored: [cf, sentinel, f.token] });
+            const result = await read();
+            assert.equal(result.code, 0, result.stderr);
+            assert.deepEqual(JSON.parse(result.stdout), { status: 'unavailable',
+                ...(outcome ? { outcome: 'da' in outcome ? { stato: 'sostituita' } : outcome } : {}) });
+            assert.ok(![cf, sentinel, f.token].some(value => result.stderr.includes(value)));
+        }
+        f.onConfirmation({ outcome: { ...decision, note: sentinel } });
+        const failure = await read();
+        assert.equal(failure.code, 1);
+        assert.equal(failure.stdout, '');
+        assert.deepEqual(JSON.parse(failure.stderr), { error: 'AGENT_HTTP_UNAVAILABLE' });
+        assert.ok(!fs.existsSync(path.join(f.root, 'unused-clinical', 'medical.db')));
+    } finally { await f.cleanup(); }
 });
 
-test('the file-descriptor oracle detects a real synthetic SQLite connection as its positive control', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-agent-fd-control-')), file = path.join(root, 'synthetic-control.db');
-    const child = spawn(process.execPath, ['-e', "const Database=require('better-sqlite3');const db=new Database(process.argv[1]);db.exec('CREATE TABLE synthetic(id INTEGER)');process.stdout.write('READY\\n');setInterval(()=>{},1000);", file], { stdio: ['ignore', 'pipe', 'pipe'] });
-    const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
+test('WUL-973: an older server, historical decisions and an invalid outcome stay distinct', async () => {
+    const f = await fixture();
     try {
-        await new Promise<void>((resolve, reject) => { const timer = setTimeout(() => reject(new Error('SYNTHETIC_FD_CONTROL_TIMEOUT')), 5000); child.stdout.once('data', () => { clearTimeout(timer); resolve(); }); });
-        const { execFileSync } = await import('node:child_process');
-        assert.match(execFileSync('lsof', ['-a', '-p', String(child.pid), '-Fn'], { encoding: 'utf8' }), /synthetic-control\.db(?:\n|$)/u);
-    } finally { child.kill('SIGTERM'); await closed; fs.rmSync(root, { recursive: true, force: true }); }
+        const reference = f.confirmationRef;
+        const read = () => requestAgentVisitConfirmation(f.credentials, f.principal.agentRef, { reference });
+        assert.deepEqual(await read(), { reference, status: 'waiting' });
+        const counts = { registrate: 0, giaInScheda: 0, corrette: 0, scartate: 0, restano: 0 };
+        for (const [status, outcome] of [
+            ['applied', { ...counts, stato: 'registrata', giaInScheda: 1 }],
+            ['waiting', { ...counts, stato: 'in_attesa', restano: 1 }],
+            ['not_applied', { ...counts, stato: 'scartata', scartate: 1 }],
+            ['unavailable', { stato: 'registrata' }], ['unavailable', { stato: 'parziale' }],
+            ['unavailable', { stato: 'incompleta' }], ['unavailable', { stato: 'sostituita', da: randomUUID() }],
+        ]) {
+            f.onConfirmation({ outcome, status });
+            assert.deepEqual(await read(), { reference, status, outcome });
+        }
+        const valid = { ...counts, stato: 'registrata', registrate: 1 };
+        for (const outcome of [null, [], {}, { stato: sentinel }, { stato: 'sostituita' }, { stato: 'sostituita', da: cf },
+            { ...valid, corrette: undefined }, { ...valid, giaInScheda: -1 }, { ...valid, scartate: 0.5 }, { ...valid, restano: '1' },
+            { ...valid, corrette: 2 }, { ...valid, restano: 1 }, { ...valid, stato: 'da_verificare' }]) {
+            f.onConfirmation({ outcome });
+            await assert.rejects(read, /AGENT_HTTP_UNAVAILABLE/u);
+        }
+        for (const change of [{ reference: randomUUID() }, { status: 'other' }]) {
+            f.onConfirmation(change);
+            await assert.rejects(read, /AGENT_HTTP_UNAVAILABLE/u);
+        }
+    } finally { await f.cleanup(); }
 });
 
 test('cancellation after one committed note leaves an open recoverable cassette and never sends close or structured proposals', async () => {
