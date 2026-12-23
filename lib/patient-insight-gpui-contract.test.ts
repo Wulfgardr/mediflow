@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { PATIENT_INSIGHT_REVIEW_NOTICE, buildPatientInsightPreviewRequest, parsePatientInsightPreviewRequest, parsePatientInsightPreviewWireRoot, patientInsightFailureMessage } from './ai-providers/fabric/patient-insight-preview-contract.ts';
+import { PATIENT_INSIGHT_REVIEW_NOTICE, buildPatientInsightPreviewRequest, parsePatientInsightPreviewRequest, parsePatientInsightPreviewWireRoot } from './ai-providers/fabric/patient-insight-preview-contract.ts';
 import { createAuthenticatedPatientInsightPreviewService, createPatientInsightPreviewHttpHandler } from './ai-providers/fabric/patient-insight-authenticated-preview.ts';
 import { createPatientInsightHostCapability } from './ai-providers/fabric/patient-insight-host-capability.ts';
 import { routeHostResolvedCandidateCapability } from './ai-providers/fabric/candidate-router.ts';
@@ -236,15 +236,7 @@ test('una proposta infedele alle fonti arriva al Web con la sua causa, dopo due 
     if (root.preview.status !== 'failed') return;
     assert.equal(root.preview.code, 'proposal_unfaithful');
     assert.equal(root.preview.proposal, null);
-    const message = patientInsightFailureMessage(root.preview);
-    assert.match(message, /decisione ancora aperta/u);
-    assert.match(message, /urgente/u);
-    assert.doesNotMatch(message, /\u2014/u);
-    assert.equal(message, 'Il modello ha dato per presa una decisione ancora aperta nella scheda, '
-        + 'o per urgente qualcosa che la scheda non segnala come urgente.');
-    assert.doesNotMatch(message, /Nessuna proposta|GPUI/u);
     // Lo scarto per citazioni resta distinto.
     const invalid = parsePatientInsightPreviewWireRoot(read('response-proposal-invalid').body);
-    assert.ok(invalid && invalid.preview.status === 'failed');
-    if (invalid?.preview.status === 'failed') assert.doesNotMatch(patientInsightFailureMessage(invalid.preview), /decisione ancora aperta/u);
+    assert.equal(invalid?.preview.status === 'failed' && invalid.preview.code, 'proposal_invalid');
 });

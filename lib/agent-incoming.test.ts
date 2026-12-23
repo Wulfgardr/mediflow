@@ -1190,6 +1190,92 @@ test('a therapy without a stated status keeps the native confirmation out; «App
     } finally { therapies.mock.restore(); }
 });
 
+test('un’allergia della moglie citata senza il soggetto resta fuori da impronta, visita intera e voce singola fino al gesto del medico', async t => {
+    const { decideAgentVisitItem } = await import('./agent-incoming.ts');
+    await withNativeConfirmation(async (_agreement, shownPlans, actions) => {
+        posts.length = 0;
+        const line = 'allergica alla penicillina';
+        const notePdf = syntheticPdf('Codice fiscale paziente: ' + cf + '\nData visita: 2026-11-19\n\n' + soap + '\n\nPassi del dettato per i fatti strutturati:\n' + line);
+        const f = await depositCassette('local', false, [
+            { kind: 'transcription', value: { text: dictation + ' La moglie è ' + line + '.' } },
+            { kind: 'pdf', value: { name: 'nota-visita.pdf' }, pdf: notePdf },
+            { kind: 'allergy', value: { values: { substance: 'penicillina' }, quote: line,
+                source: { sha256: pdfHash(notePdf), fileName: 'nota-visita.pdf' } } },
+        ]);
+        const [transcriptionId, pdfId, allergyId] = f.ids;
+        assert.ok(transcriptionId && pdfId && allergyId);
+        const written = () => Number(agentAppliedItemIds(f.visitId).includes(allergyId));
+        await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+        assert.equal(startVisitConfirmation(f.principal, f.visitId).status, 'waiting');
+        await attemptNativeConfirmation(db.getSessionReadSignal(), contentReadPdf);
+        assert.deepEqual([shownPlans, actions, posts], [[], [], []]);
+        const shown = shownVisit(f.visitId);
+        assert.ok(shown);
+        assert.equal(agentVisitAwaitsReview(shown), false);
+        assert.equal(await decideAgentVisitItem(shown, allergyId, 'keep'), false);
+        assert.equal(written(), 0);
+        await applyReviewedAgentVisits([f.visitId]);
+        assert.deepEqual(posts.map(body => body.deferredItemIds), [[allergyId]]);
+        assert.deepEqual(agentAppliedItemIds(f.visitId).sort(), [transcriptionId, pdfId].sort());
+        await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+        await applyReviewedAgentVisits([f.visitId]);
+        assert.equal(posts.length, 1);
+        assert.equal(written(), 0);
+        await refreshAgentIncoming(db.getSessionReadSignal(), contentReadPdf);
+        const left = shownVisit(f.visitId);
+        assert.ok(left);
+        assert.deepEqual(pending(left), [allergyId]);
+        assert.deepEqual(left.itemBlockers.get(allergyId), ['Nel dettato: «' + dictation + ' La moglie è allergica alla penicillina.» Controlla a chi si riferisce.', 'Nella nota: «allergica alla penicillina / %%EOF»',
+            'Nella nota: «… A: Ipertensione in buon compenso. Allergia grave a penicillina sintetica. P: Ricontrollo pressorio tra tre mesi con diario domiciliare sintetico. Ricontrollo pressorio tra tre mesi con diario domiciliare sintetico. …»']);
+        const before = itemEvents(f.visitId);
+        const { registerHooks } = await import('node:module');
+        const { Children, isValidElement } = await import('react');
+        const css = registerHooks({ load: (url, context, next) => url.endsWith('.module.css')
+            ? { format: 'commonjs', shortCircuit: true, source: '' } : next(url, context) });
+        const { ItemGestures } = await import('../app/da-decidere/visit-queue').finally(() => css.deregister());
+        const { decideAgentVisitItem: write } = await import('./agent-visit-application');
+        const original = globalThis.fetch;
+        t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (input !== inbox + '/items') return original(input, init);
+            const request = new Request('http://127.0.0.1' + input, { method: 'POST', headers: new Headers(init?.headers) });
+            const body = JSON.parse(String(init?.body));
+            assert.equal(body.decision, 'correct');
+            assert.doesNotMatch(String(init?.body), /moglie/iu);
+            assert.throws(() => write(request, { ...fixture.session, authChannel: 'system' }, body), AgentApplicationDenied);
+            assert.throws(() => write(request, fixture.session, { ...body, attribution: 'patient' }), AgentApplicationDenied);
+            assert.equal(written(), 0);
+            const receipt = write(request, fixture.session, body);
+            assert.equal(write(request, fixture.session, body).eventId, receipt.eventId);
+            return Response.json(receipt);
+        });
+        let saving: Promise<boolean> | undefined;
+        const props: Parameters<typeof ItemGestures>[0] = { review: left, item: left.visit.items.find(entry => entry.id === allergyId)!, label: line,
+            busy: false, missing: false, therapy: undefined, onUndo: assert.fail, onCorrect: assert.fail,
+            onDecide: (decision, change) => {
+                assert.deepEqual(change, { attribution: 'patient' });
+                saving = decideAgentVisitItem(left, allergyId, decision, change);
+            } };
+        for (const options of [{ missing: true }, { review: { ...left, blockers: ['Visita bloccata'] } },
+            { review: { ...left, candidates: new Map([[allergyId, []]]) } }]) {
+            const actions = ItemGestures({ ...props, ...options });
+            const confirm = Children.toArray(actions?.props.children).find(child => isValidElement<{ children: string }>(child) && child.props.children === 'È del paziente');
+            assert.ok(isValidElement<{ disabled: boolean }>(confirm) && confirm.props.disabled);
+        }
+        assert.match(JSON.stringify(ItemGestures({ ...props, draft: { decision: 'correct', correction: { attribution: 'patient' } } })), /Da tenere/u);
+        const denied = ItemGestures({ ...props, review: { ...left, attributable: new Map([[allergyId, 'È confermata']]) } });
+        assert.ok(Children.toArray(denied?.props.children).some(child => isValidElement<{ children: string }>(child) && child.props.children === 'È confermata'));
+        const group = ItemGestures(props);
+        const button = Children.toArray(group?.props.children).find(child => isValidElement<{ children: string }>(child) && child.props.children === 'È del paziente');
+        assert.ok(isValidElement<{ onClick(): void; disabled: boolean }>(button) && !button.props.disabled);
+        button.props.onClick();
+        assert.equal(await saving, true, agentIncomingSnapshot().applicationErrors.get(f.visitId)?.message);
+        assert.equal(written(), 1);
+        assert.equal(itemEvents(f.visitId), Number(before) + 1);
+        assert.deepEqual(agentCorrectedItemIds(f.visitId), [allergyId]);
+        assert.deepEqual(itemFlags(f.visitId)[allergyId], ['item', 'corrected', 'written']);
+    });
+});
+
 test('a visit queued during a reread requires renewed review after a concurrent chart revision', async () => {
     const queuedVisit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Prima visita sintetica' } }]);
     const otherVisit = await depositCassette('local', false, [{ kind: 'note', value: { text: 'Seconda visita sintetica' } }]);

@@ -42,6 +42,10 @@ Le liste cifrate di allergie e diagnosi seguono lo stesso destinatario di writeA
 
 Un'allergia già in scheda con reazione o gravità diverse, o una terapia con una dose diversa nel nome, ferma la voce prima di Show. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi.
 
+## Raccordo WUL-918: citazione riletta nella trascrizione
+
+Prima di Show, `inspectAgentVisit` rilegge la voce citata anche nelle trascrizioni della stessa visita. Se il dettato riguarda un’altra persona, nega il fatto o non contiene il passaggio della nota, la voce resta da decidere. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi. Il motivo riporta la frase del dettato e compare solo nella revisione sul Mac, fuori dal piano e dalla presentazione. Le prove sono in `lib/agent-visit-transcript.test.ts`, in `lib/agent-visit-transcript.property.test.ts` e in `lib/agent-incoming.test.ts`.
+
 ## Raccordo WUL-973: esito letto dalla chat
 
 La conferma nativa si apre solo se nessuna voce è decisa, come il client già richiedeva. Una visita decisa nel frattempo, o con il mandato revocato, viene ritirata prima di offrire il posto a un'altra. Due diagnosi distinte con lo stesso codice entrano nella stessa lista, mentre una voce già in scheda non porta alcuna lista. Se una voce diventa «già in scheda» dopo la lettura del medico, o due proposte della visita indicano dosi diverse dello stesso farmaco, il piano si ferma senza scrivere. Il piano porta `planVersion`: senza quel segno, o con un altro numero, è rifiutato prima di Show e di Commit. Le voci di uno stesso piano si scrivono dalla dose più completa, nella stessa transazione. Destinatario, versione, sessione e generazione del piano non cambiano.
@@ -51,3 +55,13 @@ La conferma nativa si apre solo se nessuna voce è decisa, come il client già r
 `inspectAgentVisit` aggiunge alla nuova scheda i testi in cui cercare il nome. `lib/agent-incoming.ts` pubblica l’elenco dei pazienti già riletto e, quando il server rifiuta per un omonimo, aggiunge le schede ricevute e rilegge l’elenco dopo il rifiuto. `commitAgentVisit` confronta gli omonimi solo quando crea la scheda, prima di inserirla. La dichiarazione «È un’altra persona» indica scheda e versione mostrata: se la scheda cambia, la creazione è rifiutata di nuovo. Codice, nome e dichiarazioni scritti dal medico restano nella coda, legati a visita e revisione, servono solo a preparare la nuova scheda e si cancellano con la fine della sessione. La conferma nativa resta riservata alle visite già associate a una scheda: destinatario presentato, versione, sessione e generazione non cambiano, e il modello continua a escludere la creazione della scheda.
 
 Le letture della coda, del profilo e dell’ambulatorio in `lib/agent-incoming.ts` segnalano la sessione negata con la sessione catturata all’inizio. È l’`EndSession` del modello riconosciuta prima dal browser: non aggiunge scritture, e la preparazione e la consegna della conferma restano verificate dal server.
+
+## WUL-918 · Conferma della singola voce
+
+Un dubbio sul soggetto, una negazione o una terapia ritirata fermano la conferma nativa prima di `Show`. In «Da decidere» il medico può attribuire una singola voce al paziente. Il gesto segue la correzione web e lascia la traccia `corrected`. Restano i controlli su fonte, valori e stato della terapia. Prima della scrittura si rileggono deposito, destinatario e versione della scheda. Il server verifica sessione, generazione dell’archivio e destinatario delle voci già applicate. Il gesto non modifica le transizioni del modello. La nuova scheda resta fuori dal modello.
+
+La prova in `lib/agent-incoming.test.ts` parte dalla proposta sulla terapia di un familiare, verifica che il riquadro nativo non presenti il piano e applica le altre voci. Dopo il tocco, due consegne della stessa richiesta producono una sola terapia e un solo evento per la voce. La prova rifiuta anche la richiesta senza sessione web.
+
+Il medico può confermare la coppia codice e sistema scritta nella diagnosi del documento. La scelta riguarda il contenuto della voce e precede `Show`. Restano invariati il destinatario, la sessione e la generazione dell’archivio controllati da `Commit`. La prova sul pulsante verifica anche che la visita bloccata o una scelta incompleta impediscano il gesto.
+
+La visita conserva i fermi calcolati sulla fonte originale prima di leggere la trascrizione. Il controllo delle citazioni precede ancora `Show`. La prova generativa confronta ogni esito chiaro con l’esito sulla fonte, comprese le voci per cui il medico deve scegliere lo stato. Le condizioni su destinatario, sessione, versione e generazione in `Commit` restano invariate.
