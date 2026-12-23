@@ -253,15 +253,14 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             visit.items.some(item => item.kind === 'observation') ? db.observations.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
             visit.items.some(item => item.kind === 'checkup') ? db.checkups.query({ patientId: patient.id }).toArray({ signal, rejectAuthUnavailable: true }) : [],
         ]);
-        for (const { id, drugName, activePrinciple, dosage, status, version, deletedAt } of therapies) {
-            if (!deletedAt) therapyRows.push({ id, drugName, activePrinciple, dosage, status, version });
-        }
+        const current = therapies.filter(stored => !stored.deletedAt);
+        therapyRows.push(...current.map(({ id, drugName, activePrinciple, dosage, status, version }) => ({ id, drugName, activePrinciple, dosage, status, version })));
         const status = (value: string) => ({ active: 'in corso', suspended: 'sospesa', completed: 'conclusa', prescribed: 'prescritta', booked: 'prenotata', performed: 'eseguita', report_received: 'referto ricevuto', cancelled: 'annullata' }[value] ?? value);
         for (const item of visit.items.filter(item => agentStructuredKind(item.kind))) {
             const value = values(item);
             let before: string[] = [];
             if (item.kind === 'therapy') {
-                const { matches, equivalent } = compareTherapies(therapies, value, visitTherapies({ visit, appliedItemIds: row.appliedItemIds, discardedItemIds, excluded, therapyRows }, item.id));
+                const { matches, equivalent } = compareTherapies(current, value, visitTherapies({ visit, appliedItemIds: row.appliedItemIds, discardedItemIds, excluded }, therapyRows, item.id));
                 before = matches.map(stored => stored.drugName + ': ' + stored.dosage + ' (' + status(stored.status) + ')');
                 if (equivalent) inRecordItemIds.push(item.id);
             }
@@ -303,19 +302,15 @@ export type DraftAgentVisitDecisions = Partial<Record<string, DraftAgentItemDeci
 
 export type AgentPhysicianChoices = Partial<Record<string, Record<string, string>>>;
 
-export function agentVisitItemsBlock(review: AgentVisitReview, drafts: DraftAgentVisitDecisions, choices: AgentPhysicianChoices): string | undefined {
-    return clearVisitItems(review, drafts, choices).block;
-}
-
-function visitTherapies(review: Pick<AgentVisitReview, 'visit' | 'appliedItemIds' | 'discardedItemIds' | 'excluded' | 'therapyRows'>, itemId: string, drafts: DraftAgentVisitDecisions = {}) {
-    return [...(review.therapyRows ?? []).filter(row => review.appliedItemIds.includes(row.id)),
+function visitTherapies(review: Pick<AgentVisitReview, 'visit' | 'appliedItemIds' | 'discardedItemIds' | 'excluded'>, rows: TherapyRow[], itemId: string, drafts: DraftAgentVisitDecisions = {}) {
+    return [...rows.filter(row => review.appliedItemIds.includes(row.id)),
         ...review.visit.items.filter(other => other.kind === 'therapy' && other.id !== itemId && !agentItemDecided(review, other.id)
             && !review.excluded?.has(other.id) && drafts[other.id]?.decision !== 'discard').map(other => ({ ...values(other), ...drafts[other.id]?.correction }))];
 }
 export function visitTherapy(review: AgentVisitReview, item: ReviewItem, choice?: string, drafts?: DraftAgentVisitDecisions) {
     if (item.kind !== 'therapy') return;
-    const drug = values(item);
-    return compareTherapies(review.therapyRows ?? [], choice ? { ...drug, status: choice } : drug, visitTherapies(review, item.id, drafts));
+    const drug = values(item), rows = review.therapyRows ?? [];
+    return compareTherapies(rows, choice ? { ...drug, status: choice } : drug, visitTherapies(review, rows, item.id, drafts));
 }
 
 export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisitDecisions = {}, choices: AgentPhysicianChoices = {}) {
@@ -346,7 +341,7 @@ export function agentVisitAwaitsReview(review: AgentVisitReview, identity?: Agen
     choices: AgentPhysicianChoices = {}): boolean {
     const patientReady = review.newPatient ? identity && !newAgentPatientBlock(review.newPatient, identity) : !identity && review.patient?.version;
     return review.visit.cassette.status === 'closed' && Boolean(patientReady) && !review.blockers.length
-        && !agentVisitItemsBlock(review, drafts, choices) && review.visit.items.some(item => !agentItemDecided(review, item.id));
+        && !clearVisitItems(review, drafts, choices).block && review.visit.items.some(item => !agentItemDecided(review, item.id));
 }
 
 export function agentItemAwaitsDecision(review: AgentVisitReview, itemId: string): boolean {
@@ -412,13 +407,13 @@ function sourcesAvailable(review: AgentVisitReview, items: ReviewItem[]) {
 }
 
 type StoredDiagnosis = NonNullable<Patient['diagnoses']>[number];
-type ProposedProfile = { allergies: PatientAllergy[] | null; diagnoses: StoredDiagnosis[] | null; exemptions: string[] | null; repeated: Set<string> };
+type ProposedProfile = { allergies: PatientAllergy[] | undefined; diagnoses: StoredDiagnosis[] | undefined; exemptions: string[] | undefined; repeated: Set<string> };
 function withProposedProfile(patient: Pick<Patient, 'diagnoses' | 'exemptions' | 'allergies'> | null | undefined, items: ReviewItem[], visitItemIds: string[]): ProposedProfile {
-    const allergies = readEncryptedList<PatientAllergy>(patient?.allergies)?.slice() ?? null;
-    const diagnoses = readEncryptedList<StoredDiagnosis>(patient?.diagnoses)?.slice() ?? null;
-    const exemptions = readEncryptedList<string>(patient?.exemptions)?.slice() ?? null;
+    const allergies = readEncryptedList<PatientAllergy>(patient?.allergies)?.slice();
+    const diagnoses = readEncryptedList<StoredDiagnosis>(patient?.diagnoses)?.slice();
+    const exemptions = readEncryptedList<string>(patient?.exemptions)?.slice();
     const repeated = new Set<string>(), charted = new Set(diagnoses?.filter(({ id = '' }) => !visitItemIds.includes(id)));
-    const enter = <T>(id: string, list: T[] | null, present: (row: T) => boolean, row: () => T) => { if (list?.some(present)) repeated.add(id); else list?.push(row()); };
+    const enter = <T>(id: string, list: T[] | undefined, present: (row: T) => boolean, row: () => T) => { if (list?.some(present)) repeated.add(id); else list?.push(row()); };
     for (const item of items) {
         if (!isProfileKind(item.kind)) continue;
         const { id, attestation } = item, value = values(item);
@@ -532,8 +527,7 @@ export const AGENT_CORRECTABLE_FIELDS = {
     diagnosis: ['description', 'code', 'system', 'date'],
     checkup: ['title', 'date'],
 } as const satisfies Partial<Record<ReviewItem['kind'], readonly string[]>>;
-export type AgentCorrectableKind = keyof typeof AGENT_CORRECTABLE_FIELDS;
-export const agentItemCorrectable = (kind: string): kind is AgentCorrectableKind => kind in AGENT_CORRECTABLE_FIELDS;
+export const agentItemCorrectable = (kind: string): kind is keyof typeof AGENT_CORRECTABLE_FIELDS => kind in AGENT_CORRECTABLE_FIELDS;
 
 const DRUG_IDENTITY_FIELDS = ['drugName', 'activePrinciple'] as const;
 const DRUG_CODE_FIELDS = ['aic', 'atc'] as const;

@@ -49,7 +49,7 @@ function applicationErrorsWithout(visitIds: readonly string[]) {
 }
 
 function publishApplicationError(visitId: string, error: ApplicationError) {
-    for (const review of snapshot.visits) if (review.visit.cassette.id === visitId) inspected.delete(review);
+    snapshot.visits.filter(review => review.visit.cassette.id === visitId).forEach(review => inspected.delete(review));
     publish({ ...snapshot, applicationErrors: new Map(snapshot.applicationErrors).set(visitId, error) });
 }
 
@@ -77,6 +77,7 @@ export async function readIncomingAgentPdf(visitId: string, revision: number, it
 
 const notApplied = 'La visita non è stata applicata. Rileggi la cassetta.';
 const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
+const refused = (response: Response, message: string) => new Error(response.status === 412 ? AGENT_CHART_CHANGED : message);
 
 function sameItemIds(before: readonly string[], after: readonly string[]) {
     return before.length === after.length && before.every(id => after.includes(id));
@@ -113,7 +114,7 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     signal.throwIfAborted();
     const response = await fetch(inbox, { method: 'POST', headers: { 'Content-Type': 'application/json', [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(input.patientId)) },
         body: JSON.stringify(input), signal }).catch(() => Response.error());
-    if (!response.ok) throw new Error(response.status === 412 ? AGENT_CHART_CHANGED : notApplied);
+    if (!response.ok) throw refused(response, notApplied);
     const receipt: AgentApplicationReceipt = await response.json();
     signal.throwIfAborted();
     const discarded = input.decisions?.filter(item => item.decision === 'discard') ?? [];
@@ -411,7 +412,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             if (!input) throw new Error(notDecided);
             const response = await fetch(inbox + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json',
                 [READ_PROOF_HEADER]: readProofsFor(encodeURIComponent(reopened.patient?.id ?? '')) }, body: JSON.stringify(input), signal }).catch(() => Response.error());
-            if (!response.ok) throw new Error(response.status === 412 ? AGENT_CHART_CHANGED : notDecided);
+            if (!response.ok) throw refused(response, notDecided);
             const receipt: AgentItemDecisionReceipt = await response.json();
             signal.throwIfAborted();
             if (receipt.status !== 'decided' || receipt.visitId !== visitId || receipt.itemId !== itemId || receipt.decision !== decision

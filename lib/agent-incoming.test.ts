@@ -75,7 +75,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     if (init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
         posts.push(body);
-        try { return Response.json(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST', headers: init.headers }), fixture.session, body)); }
+        try { return Response.json(applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST', headers: new Headers(init.headers) }), fixture.session, body)); }
         catch (error) { return Response.json({ status: 'not_applied' }, { status: error instanceof AgentApplicationDenied ? error.status : 409 }); }
     }
     const visit = url.searchParams.get('visit');
@@ -214,7 +214,7 @@ test('WUL-976: Tieni non aspetta la rilettura automatica, non rilegge la coda e 
         if (input === inbox) indexReads++;
         if (input !== inbox + '/items') return original(input, init);
         if (offline) throw new TypeError('Failed to fetch');
-        return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST', headers: init?.headers }), fixture.session, JSON.parse(String(init?.body))));
+        return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST', headers: new Headers(init?.headers) }), fixture.session, JSON.parse(String(init?.body))));
     });
     const held = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
     beforeIndexRead = readSignal => {
@@ -558,7 +558,7 @@ async function decideThroughQueue(t: TestContext) {
     const original = globalThis.fetch;
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         if (input !== inbox + '/items') return original(input, init);
-        try { return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST', headers: init?.headers }), fixture.session, JSON.parse(String(init?.body)))); }
+        try { return Response.json(write(new Request('http://127.0.0.1' + input, { method: 'POST', headers: new Headers(init?.headers) }), fixture.session, JSON.parse(String(init?.body)))); }
         catch (error) { return Response.json({}, { status: error instanceof AgentApplicationDenied ? error.status : 500 }); }
     });
     return (visitId: string, itemId: string, decision: 'keep' | 'correct' | 'discard', correction?: Record<string, string>) =>
