@@ -383,7 +383,7 @@ function verifyItemDecision(jar, outputDir, dataDir) {
     checkRuntimePair(outputDir, dataDir, {
         name, file: 'lib/agent-visit-item-decision.test.ts', title: 'the proposals of one visit never reach a second chart',
         source: 'lib/agent-visit-application.ts',
-        anchor: "        } else {\n            if (visitRecipients(cassette.id).some(recipient => recipient !== input.patientId)) throw new AgentApplicationDenied(409);",
+        anchor: "        } else {\n            requireRegisteredRecipient(cassette.id, input.patientId);",
         replacement: '        } else {',
         assertion: 'a kept proposal must never reach a second chart',
     });
