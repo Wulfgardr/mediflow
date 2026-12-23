@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { matchClinicalEntry, mentionsLexiconDiagnosis } from '@/lib/clinical-entry-matcher';
 import { loadClinicalEntryDiagnoses, useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
 import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
-import { formatItalianCalendarDate, type DerivedVaccinationCheckup } from '@/lib/vaccination-line';
+import { formatItalianCalendarDate, type DraftVaccination } from '@/lib/vaccination-line';
 import { InlineFinder, type FinderRequest } from './inline-finder';
 import { ADD_KINDS, FINDER_TITLE, FINDER_TOOLTIP, type FinderKind } from './finder-kinds';
 import { RecognizedChips } from './recognized-chips';
@@ -39,10 +39,15 @@ export function useSurfaceChips(text: string, state: DraftItemsState, existing: 
     return { status: catalogState.status, catalog, chips, diagnoses };
 }
 
-export function DraftElements({ recognition, state, derivedCheckups = [], dispatch, onAddVaccination, patientId, initialFinder }: {
+function VaccinationOutcome({ vaccine, followUpDate }: Pick<DraftVaccination, 'vaccine' | 'followUpDate'>) {
+    return <><b>{followUpDate ? 'Richiamo' : 'Vaccinazione'}</b> · {vaccine}
+        <small>{followUpDate ? `→ Oggi · dal ${formatItalianCalendarDate(followUpDate)}` : 'Nessun richiamo'}</small></>;
+}
+
+export function DraftElements({ recognition, state, vaccinations = [], dispatch, onAddVaccination, patientId, initialFinder }: {
     recognition: ReturnType<typeof useSurfaceChips>;
     state: DraftItemsState;
-    derivedCheckups?: readonly DerivedVaccinationCheckup[];
+    vaccinations?: readonly DraftVaccination[];
     dispatch: Dispatch<DraftItemsAction>;
     onAddVaccination?: (line: string) => void;
     patientId: string;
@@ -118,22 +123,22 @@ export function DraftElements({ recognition, state, derivedCheckups = [], dispat
                     <button {...tooltipProps('Toglie questo elemento dalla bozza')} type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
                         onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
                 </li>)}
-                {derivedCheckups.map(checkup => <li key={checkup.key} className={styles.itemRow} data-testid="entry-draft-checkup">
+                {vaccinations.map(item => <li key={item.key} className={styles.itemRow} data-testid="entry-draft-vaccination">
                     <span className={styles.freshDot} aria-hidden="true" />
-                    <span><b>Richiamo</b> · {checkup.vaccine}<small>→ Oggi · dal {formatItalianCalendarDate(checkup.followUpDate)}</small></span>
+                    <span><VaccinationOutcome vaccine={item.vaccine} followUpDate={item.followUpDate} /></span>
                 </li>)}
             </ul>
         </section>
     </div>;
 }
 
-export function ReviewElements({ items, derivedCheckups = [], dispatch, assessment }: {
+export function ReviewElements({ items, vaccinations = [], dispatch, assessment }: {
     assessment: boolean;
     items: SurfaceItem[];
-    derivedCheckups?: readonly DerivedVaccinationCheckup[];
+    vaccinations?: readonly DraftVaccination[];
     dispatch: Dispatch<DraftItemsAction>;
 }) {
-    if (!items.length && !derivedCheckups.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
+    if (!items.length && !vaccinations.length) return <p className={styles.hint}>Nessun elemento strutturato: si registra solo la voce di diario.</p>;
     return <ul className={styles.reviewItems} aria-label="Elementi della visita">
         {items.map(item => {
             const { portal } = item;
@@ -157,11 +162,8 @@ export function ReviewElements({ items, derivedCheckups = [], dispatch, assessme
                 </div>}
             </li>;
         })}
-        {derivedCheckups.map(checkup => <li key={checkup.key} data-testid="entry-review-checkup">
-            <div className={styles.readonlyReviewItem}>
-                <b>Richiamo</b> · {checkup.vaccine}
-                <small>→ Oggi · dal {formatItalianCalendarDate(checkup.followUpDate)}</small>
-            </div>
+        {vaccinations.map(item => <li key={item.key} data-testid="entry-review-vaccination">
+            <div className={styles.readonlyReviewItem}><VaccinationOutcome vaccine={item.vaccine} followUpDate={item.followUpDate} /></div>
         </li>)}
     </ul>;
 }

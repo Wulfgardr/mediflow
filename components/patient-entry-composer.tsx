@@ -37,7 +37,7 @@ import surfaceStyles from '@/components/entry-surface/entry-surface.module.css';
 import { loadClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
 import { buildLocalVoiceVocabulary } from '@/lib/local-voice/clinical-vocabulary';
 import { ITEM_DESTINATION, ITEM_TAG, draftItemsEditState, draftItemsReducer, includedItems, itemCode, toVisitDraft, existingRecordsOf, type DraftItemsAction, type DraftItemsState } from '@/lib/entry-surface/draft-items';
-import { derivedCheckupId, deriveVaccinationCheckups, formatItalianCalendarDate, scanVaccinationLines, unreadableVaccinationMessage, vaccinationCheckupDateIso, vaccinationCheckupNote } from '@/lib/vaccination-line';
+import { derivedCheckupId, deriveVaccinationCheckups, draftVaccinations, formatItalianCalendarDate, scanVaccinationLines, unreadableVaccinationMessage, vaccinationCheckupDateIso, vaccinationCheckupNote } from '@/lib/vaccination-line';
 import { runVisitCommit, type PreparedVisitCommit } from '@/lib/entry-surface/visit-commit-flow';
 import { sendVisitCommit } from '@/lib/visit-commit-client';
 import { patientDocumentScope } from '@/lib/patient-document-create-client';
@@ -263,6 +263,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
     const existingRecords = useMemo(() => existingRecordsOf(patient, activeTherapies.data ?? []), [patient, activeTherapies.data]);
     const plainText = useMemo(() => clinicalRichTextToPlainText(content), [content]);
     const vaccinationScan = useMemo(() => scanVaccinationLines(content), [content]);
+    const vaccinations = useMemo(() => draftVaccinations(content), [content]);
     const derivedCheckups = useMemo(() => deriveVaccinationCheckups(content), [content]);
     const vaccinationWarningText = unreadableVaccinationMessage(vaccinationScan);
     const vaccinationWarning = vaccinationWarningText
@@ -842,7 +843,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         </section>
     );
 
-    const draftElements = <DraftElements key="elements" recognition={recognition} state={elements} derivedCheckups={derivedCheckups} dispatch={editElements}
+    const draftElements = <DraftElements key="elements" recognition={recognition} state={elements} vaccinations={vaccinations} dispatch={editElements}
         onAddVaccination={appendVaccination} patientId={id} initialFinder={initialFinder} />;
     const fields = <>
         {metadataFields}
@@ -903,7 +904,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     {vaccinationWarning}
                     <div className={surfaceStyles.reviewGroup}>
                         <h3 className={surfaceStyles.sub}>Elementi della visita</h3>
-                        <ReviewElements assessment={type !== 'note'} items={elements.items} derivedCheckups={derivedCheckups} dispatch={editElements} />
+                        <ReviewElements assessment={type !== 'note'} items={elements.items} vaccinations={vaccinations} dispatch={editElements} />
                         {pendingProposals ? <p>Una proposta a matita resta fuori finché non la accetti.</p> : null}
                         {totalElements ? <p>La scrittura è unica: o tutto o niente.</p> : null}
                     </div>

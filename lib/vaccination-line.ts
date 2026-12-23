@@ -17,13 +17,9 @@ export type VaccinationRecord = {
     followUpDate?: string | undefined;
 };
 
-export type DerivedVaccinationCheckup = {
-    key: string;
-    vaccine: string;
-    dose?: string | undefined;
-    followUpDate: string;
-    title: string;
-};
+export type DraftVaccination = Pick<VaccinationRecord, 'vaccine' | 'dose' | 'followUpDate'> & { key: string };
+
+export type DerivedVaccinationCheckup = DraftVaccination & { followUpDate: string; title: string };
 
 export type VaccinationLineFailureReason =
     | 'prefix'
@@ -45,9 +41,9 @@ export type VaccinationLineScan = {
 const FORBIDDEN_VALUE_CHAR = /[;\r\n]/u;
 const NEWLINE_CHAR = /[\r\n]/u;
 const LINE_START_PATTERN = /^[^\p{L}]*(?=vaccinazione:)/iu;
-const MARKDOWN_MARK_PATTERN = /\*+|__|`/gu;
+const MARKDOWN_MARK_PATTERN = /([*_`~])[^]*\1|\\/u;
 const PREFIX_PATTERN = /^vaccinazione:/iu;
-const WRITTEN_FOLLOW_UP_PATTERN = /richiamo\s+(?:dal\s+(?:\d{1,2}(?!\d)|\d{4}-)|(?:\p{L}{1,12}\s+){0,2}\d{1,2}\/\d{1,2}\/\d{2})/iu;
+const MISPLACED_FOLLOW_UP_PATTERN = /richiamo\s+dal/iu;
 const RICH_TEXT_TOKEN_PATTERN = /<(\/?)([a-z0-9]+)>|[^<]+/giu;
 const INLINE_TAGS = new Set(['strong', 'em', 'u']);
 const FIELD_PATTERN = /^(dose|lotto|sede|richiamo\s+dal)\s+(.+)$/iu;
@@ -132,14 +128,14 @@ export function parseVaccinationLine(raw: string): VaccinationLineParseResult {
     const segments = trimmed.slice('vaccinazione:'.length).split(';');
     const vaccine = segments[0]?.trim();
     if (!vaccine) return { ok: false, reason: 'empty_vaccine' };
-    if (WRITTEN_FOLLOW_UP_PATTERN.test(vaccine)) return { ok: false, reason: 'invalid_field' };
+    if (MISPLACED_FOLLOW_UP_PATTERN.test(vaccine)) return { ok: false, reason: 'invalid_field' };
     const value: VaccinationRecord = { vaccine };
     for (const segment of segments.slice(1)) {
         const match = FIELD_PATTERN.exec(segment.trim());
         const key = match?.[1]?.toLowerCase().replace(/\s+/gu, ' ');
         const fieldValue = match?.[2]?.trim();
         const field = key ? FIELD_KEYS[key] : undefined;
-        if (!field || !fieldValue || WRITTEN_FOLLOW_UP_PATTERN.test(fieldValue)) return { ok: false, reason: 'invalid_field' };
+        if (!field || !fieldValue || MISPLACED_FOLLOW_UP_PATTERN.test(fieldValue)) return { ok: false, reason: 'invalid_field' };
         if (value[field] !== undefined) return { ok: false, reason: 'duplicate_field' };
         const resolved = field === 'followUpDate' ? parseItalianCalendarDate(fieldValue) : fieldValue;
         if (!resolved) return { ok: false, reason: 'invalid_date' };
@@ -148,9 +144,7 @@ export function parseVaccinationLine(raw: string): VaccinationLineParseResult {
     return { ok: true, value };
 }
 
-function visibleLines(content: string): string[] {
-    const stored = sanitizeClinicalRichTextHtml(content);
-    const source = isClinicalRichTextHtml(stored) ? stored.replace(/\r?\n/gu, ' ') : stored;
+function visibleLines(source: string): string[] {
     let text = '';
     let struck = 0;
     for (const [token, closing, rawTag] of source.matchAll(RICH_TEXT_TOKEN_PATTERN)) {
@@ -159,20 +153,22 @@ function visibleLines(content: string): string[] {
         else if (!tag) text += struck ? '' : token;
         else if (!INLINE_TAGS.has(tag)) text += '\n';
     }
-    return decodeClinicalRichTextEntities(text).split(/\r?\n/u).map(line => line.replace(MARKDOWN_MARK_PATTERN, '').trim());
+    return decodeClinicalRichTextEntities(text).split(/\r?\n/u);
 }
 
 export function scanVaccinationLines(content: string): VaccinationLineScan {
-    const valid: VaccinationLineScan['valid'] = [];
-    const invalid: VaccinationLineScan['invalid'] = [];
-    for (const visible of visibleLines(content)) {
-        const line = visible.replace(LINE_START_PATTERN, '');
-        if (!PREFIX_PATTERN.test(line) && !WRITTEN_FOLLOW_UP_PATTERN.test(line)) continue;
-        const parsed = parseVaccinationLine(line);
-        if (parsed.ok) valid.push({ line, record: parsed.value });
-        else invalid.push({ line, reason: parsed.reason });
+    const scan: VaccinationLineScan = { valid: [], invalid: [] };
+    const stored = sanitizeClinicalRichTextHtml(content);
+    const rich = isClinicalRichTextHtml(stored);
+    const formatted = !rich && MARKDOWN_MARK_PATTERN.test(stored);
+    for (const visible of visibleLines(rich ? stored.replace(/\r?\n/gu, ' ') : stored)) {
+        const line = visible.replace(LINE_START_PATTERN, '').trim();
+        if (!PREFIX_PATTERN.test(line)) continue;
+        const parsed = formatted ? { ok: false, reason: 'forbidden_char' } as const : parseVaccinationLine(line);
+        if (parsed.ok) scan.valid.push({ line, record: parsed.value });
+        else scan.invalid.push({ line, reason: parsed.reason });
     }
-    return { valid, invalid };
+    return scan;
 }
 
 export function unreadableVaccinationMessage(scan: VaccinationLineScan): string | null {
@@ -181,23 +177,18 @@ export function unreadableVaccinationMessage(scan: VaccinationLineScan): string 
     return `Riga della vaccinazione non riconosciuta (${listed}): il richiamo non verrà creato.`;
 }
 
-export function deriveVaccinationCheckups(content: string): DerivedVaccinationCheckup[] {
-    const derived: DerivedVaccinationCheckup[] = [];
-    const seen = new Set<string>();
-    for (const { record } of scanVaccinationLines(content).valid) {
-        if (!record.followUpDate) continue;
-        const key = `${record.vaccine.toLocaleLowerCase('it-IT')}\0${(record.dose ?? '').toLocaleLowerCase('it-IT')}\0${record.followUpDate}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        derived.push({
-            key,
-            vaccine: record.vaccine,
-            ...(record.dose ? { dose: record.dose } : {}),
-            followUpDate: record.followUpDate,
-            title: vaccinationCheckupTitle(record.vaccine),
-        });
+export function draftVaccinations(content: string): DraftVaccination[] {
+    const byKey = new Map<string, DraftVaccination>();
+    for (const { record: { vaccine, dose, followUpDate } } of scanVaccinationLines(content).valid) {
+        const key = `${vaccine.toLocaleLowerCase('it-IT')}\0${(dose ?? '').toLocaleLowerCase('it-IT')}\0${followUpDate ?? ''}`;
+        byKey.set(key, { key, vaccine, ...(dose ? { dose } : {}), ...(followUpDate ? { followUpDate } : {}) });
     }
-    return derived;
+    return [...byKey.values()];
+}
+
+export function deriveVaccinationCheckups(content: string): DerivedVaccinationCheckup[] {
+    return draftVaccinations(content).flatMap(item => item.followUpDate
+        ? [{ ...item, followUpDate: item.followUpDate, title: vaccinationCheckupTitle(item.vaccine) }] : []);
 }
 
 export function derivedCheckupId(entryAttempt: string, index: number): string {
