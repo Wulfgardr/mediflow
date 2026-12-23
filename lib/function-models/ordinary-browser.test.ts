@@ -31,8 +31,8 @@ test('le preferenze delle funzioni escludono oggetti ereditati, valori non testu
     assert.deepEqual(parseOrdinaryBrowserSettings({ ...valid, lanes: { smart_import: 'enabled' } }).lanes, { smart_import: 'enabled' });
 });
 
-test('una risposta privata inattesa non passa nel messaggio né nei metadati dell’errore', () => {
-    assert.throws(() => parseOrdinaryBrowserSettings({ ...settings(), code: 'PRIVATE_ERROR_SENTINEL' }), error => {
+for (const field of ['code', 'revision']) test('il testo privato non passa nel messaggio né nei metadati per ' + field, () => {
+    assert.throws(() => parseOrdinaryBrowserSettings({ ...settings(), [field]: 'PRIVATE_ERROR_SENTINEL' }), error => {
         assert.ok(error instanceof Error);
         assert.doesNotMatch(error.message + JSON.stringify(error), /PRIVATE_ERROR_SENTINEL/);
         return true;
