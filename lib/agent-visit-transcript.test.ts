@@ -1095,7 +1095,7 @@ test('un segno, una maiuscola o una cifra diversi dalla citazione si leggono', a
 });
 
 test('una riga strutturata scritta diversamente dal dettato si legge, una identica no', async () => {
-    for (const [row, shown] of [['Dose di prova 5 MUI.', true], ['Dose di prova 5 mUI.', false], ['prova 5 mUI.', false], ['prova 5 mUI?', true]] as const) {
+    for (const [row, shown] of [['Dose di prova 5 MUI.', true], ['Dose di prova 5 mUI.', false], ['prova 5 mUI.', false], ['prova 5 mUI?', true], ['La figlia parla di allergia alla penicillina..', true]] as const) {
         const { messages } = await inspect(allergyNoun, [`${claim}. Dose di prova 5 mUI.`], { pdf: notePdf(`${claim}.\nAltro.\nAncora.\n${row}`) });
         assert.equal(messages.some(message => message.startsWith('Nella nota') && message.includes(row)), shown, JSON.stringify(messages));
     }
