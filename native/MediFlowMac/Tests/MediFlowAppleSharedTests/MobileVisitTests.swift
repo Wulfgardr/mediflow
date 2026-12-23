@@ -71,6 +71,31 @@ final class MobileVisitTests: XCTestCase {
         }
     }
 
+    func testEncryptedV1WithoutVisitDateAllergiesOrTherapyStatusOpensWithoutRewriting() throws {
+        let oldContext: [String: Any] = ["serverURL": "https://localhost:3443/api/v1", "tlsPin": "pin-a",
+            "pairedClientID": "device-a", "pairedTokenDigest": Data(repeating: 1, count: 32).base64EncodedString(),
+            "archiveGeneration": "archive-a", "operatorID": "operator-a", "scopeID": "scope-a", "patientID": "synthetic-patient"]
+        let section: [String: Any] = ["id": "therapies", "source": "legacy", "limitation": "Massimo 100 terapie",
+            "rows": [["id": "a", "version": 1, "text": "Farmaco sintetico · Sospesa"]]]
+        let copy: [String: Any] = ["id": UUID().uuidString, "context": oldContext, "patientName": "Paziente Sintetico",
+            "acquiredAt": 1, "expiresAt": 86401, "sections": [section], "omissions": []]
+        let note: [String: Any] = ["id": UUID().uuidString, "context": oldContext, "text": "Appunto precedente",
+            "revision": 1, "updatedAt": 10]
+        let record: [String: Any] = ["dossier": copy, "note": note, "lastOpenedAt": 10,
+            "preparationLoginDigest": Data(repeating: 2, count: 32).base64EncodedString()]
+        let bytes = try JSONSerialization.data(withJSONObject: [record])
+        let sealed = try XCTUnwrap(AES.GCM.seal(bytes, using: key, authenticating: Data("MediFlow.mobile-visit.v1".utf8)).combined)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("visit-vault.v1")
+        try sealed.write(to: file)
+        let restored = try XCTUnwrap(store.read(key: key).first)
+        XCTAssertEqual(restored.note.text, "Appunto precedente")
+        XCTAssertNil(restored.note.visitDate)
+        XCTAssertNil(restored.dossier.allergies)
+        XCTAssertTrue(restored.dossier.sections[0].rows[0].isPastTherapy)
+        XCTAssertEqual(try Data(contentsOf: file), sealed)
+    }
+
     func testLegacyNoteRequiresExplicitDateAndFutureCannotBeImported() async throws {
         let (mobile, id) = try await prepared()
         mobile.saveNote("Appunto precedente", for: try XCTUnwrap(mobile.selectedNote?.id))
