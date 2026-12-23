@@ -391,6 +391,22 @@ test('WUL-973: an older server, historical decisions and an invalid outcome stay
     } finally { await f.cleanup(); }
 });
 
+test('WUL-973: reading the outcome neither creates credentials nor writes a renewed mandate', async () => {
+    const f = await fixture();
+    try {
+        const read = (directory: string) => requestAgentVisitConfirmation(directory, f.principal.agentRef, { reference: f.confirmationRef });
+        const missing = path.join(f.root, 'missing');
+        await assert.rejects(read(missing), /AGENT_ACCESS_DENIED/u);
+        assert.equal(fs.existsSync(missing), false);
+        f.installRegistration();
+        const cached = path.join(f.credentials, f.principal.agentRef + '.json');
+        fs.unlinkSync(cached);
+        assert.deepEqual(await read(f.credentials), { reference: f.confirmationRef, status: 'waiting' });
+        assert.equal(f.pulls(), 1);
+        assert.equal(fs.existsSync(cached), false);
+    } finally { await f.cleanup(); }
+});
+
 test('the file-descriptor oracle detects a real synthetic SQLite connection as its positive control', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-agent-fd-control-')), file = path.join(root, 'synthetic-control.db');
     const child = spawn(process.execPath, ['-e', "const Database=require('better-sqlite3');const db=new Database(process.argv[1]);db.exec('CREATE TABLE synthetic(id INTEGER)');process.stdout.write('READY\\n');setInterval(()=>{},1000);", file], { stdio: ['ignore', 'pipe', 'pipe'] });
