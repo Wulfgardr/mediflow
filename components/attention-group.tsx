@@ -1,24 +1,23 @@
 
 import Link from 'next/link';
 import type { ServicePrescriptionItem } from '@/lib/db';
-import { ReportAction } from './service-prescription-manager';
+import { ReportAction, type ReportFeedback } from './service-prescription-manager';
 
 import type { OpenLoopGroup, ResultsPendingOpenLoop } from '@/lib/patient-open-loops';
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
 
 const ATTENTION_GROUP_CAP = 6;
 
-type AttentionGroupProps = {
+type AttentionGroupProps = ReportFeedback & {
     group: OpenLoopGroup;
     items: ReadonlyMap<string, ServicePrescriptionItem>;
-    onReceived: (id: string) => void;
     onInsertResult: (loop: ResultsPendingOpenLoop) => void;
 };
 
-export function AttentionGroup({ group, items, onReceived, onInsertResult }: AttentionGroupProps) {
+export function AttentionGroup({ group, items, onInsertResult, ...feedback }: AttentionGroupProps) {
     const visibleLoops = group.loops.slice(0, ATTENTION_GROUP_CAP);
     const remaining = group.loops.length - visibleLoops.length;
-    const prescribedAt = group.prescribedAt.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+    const prescribedAt = group.prescribedAt.toLocaleDateString('it-IT');
     const examCount = `${group.loops.length} ${group.loops.length === 1 ? 'esame' : 'esami'} senza risultato`;
 
     return (
@@ -34,11 +33,11 @@ export function AttentionGroup({ group, items, onReceived, onInsertResult }: Att
                         <div>
                             <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
                             {item && <button type="button" className={workspaceStyles.attentionAction}
-                                aria-label={`Inserisci risultato per ${loop.label}, voce ${index + 1}`}
+                                aria-label={`Inserisci risultato per ${loop.label}, voce ${index + 1}, ricetta del ${prescribedAt}`}
                                 onClick={() => onInsertResult(loop)}>Inserisci risultato</button>}
                             <span className={workspaceStyles.attentionNote}>atteso da {loop.status.elapsedDays} giorni</span>
                         </div>
-                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} position={index + 1} onReceived={onReceived} /></div>}
+                        {item && <div className={workspaceStyles.attentionStatus} style={{ whiteSpace: 'normal' }}><ReportAction item={item} position={index + 1} prescribedAt={group.prescribedAt} {...feedback} /></div>}
                     </div>;
                 })}
             </div>
