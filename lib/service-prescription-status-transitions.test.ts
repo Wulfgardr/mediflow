@@ -682,6 +682,7 @@ for (const kind of ['active', 'deleted', 'other', 'none']) test('cancellation co
     assert.equal(result.status, 200);
     assert.deepEqual(itemRows(ids).map(row => row.status), [kind === 'active' ? 'booked' : 'cancelled', 'cancelled', 'cancelled', 'performed']);
     assert.equal(result.value.retained, kind === 'active' ? 2 : 1);
+    assert.deepEqual(result.value.retainedIds?.sort(), (kind === 'active' ? [itemIdAt(ids, 0), itemIdAt(ids, 3)] : [itemIdAt(ids, 3)]).sort());
     assert.equal(parentRow(ids).status, 'performed');
 });
 
