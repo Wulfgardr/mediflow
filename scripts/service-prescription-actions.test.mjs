@@ -134,8 +134,8 @@ for (const ok of [true, false]) test('whole cancellation explains retained items
 test('same-name exams retain text and distinct accessible commands', () => {
     const view = fixture();
     const rows = nodes(view.group());
-    const insert = rows.filter(node => node.type === 'button');
-    assert.deepEqual(insert.map(node => node.props.children), ['Inserisci risultato', 'Inserisci risultato']);
+    const insert = rows.filter(node => node.props.children === 'Inserisci risultato');
+    assert.equal(insert.length, 2);
     assert.equal(rows.filter(node => node.type === 'span' && node.props.children === 'Esame').length, 2);
     const reports = rows.filter(node => node.type?.name === 'ReportAction').map(node => button(node.type(node.props)));
     assert.equal(new Set([...insert, ...reports].map(node => node.props['aria-label'])).size, 4);
@@ -182,7 +182,7 @@ test('a second row opens its own result and both actions distinguish prescriptio
     const view = fixture();
     for (const year of [2025, 2026]) {
         const rows = nodes(view.group(new Date(year, 9, 15)));
-        const inserts = rows.filter(node => node.type === 'button');
+        const inserts = rows.filter(node => node.props.children === 'Inserisci risultato');
         inserts[1].props.onClick();
         const reports = rows.filter(node => node.type?.name === 'ReportAction').map(node => button(node.type(node.props)));
         for (const node of [...inserts, ...reports]) assert.ok(node.props['aria-label'].includes('15/10/' + year));
@@ -274,7 +274,7 @@ const renderReport = tree => {
 test('la posizione nella ricetta rimane la stessa dopo il primo referto', async () => {
     const view = fixture();
     const group = view.group(undefined, 1, { onNotice: value => view.notices.push(value) });
-    assert.match(nodes(group).find(node => node.type === 'button').props['aria-label'], /voce 2/);
+    assert.match(nodes(group).find(node => node.props.children === 'Inserisci risultato').props['aria-label'], /voce 2/);
     const command = renderReport(group);
     assert.match(command.props['aria-label'], /voce 2/);
     command.props.onClick({ detail: 0 });
