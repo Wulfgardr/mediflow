@@ -154,10 +154,8 @@
 .attentionMarker { width: 8px; height: 8px; margin-top: 5px; border-radius: 999px; background: var(--lume-signal-warning); }
 .attentionTitle { margin: 0; color: var(--lume-ink); font-size: 0.8125rem; font-weight: 600; }
 .attentionNote { display: block; margin: 2px 0 0; color: var(--lume-ink-muted); font-size: 0.75rem; line-height: 1.45; }
-.attentionStatus { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--lume-ink-muted); font-size: 0.75rem; white-space: nowrap; }
+.attentionStatus { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; color: var(--lume-ink-muted); font-size: 0.75rem; white-space: nowrap; }
 .attentionMore { display: inline-block; margin-top: 8px; color: var(--lume-ink-muted); font-size: 0.75rem; font-weight: 600; text-decoration: none; }
-.attentionAction { min-height: var(--lume-control-height); display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--lume-ink-muted); border-radius: 10px; background: var(--lume-surface-focal); color: var(--lume-ink); font: inherit; font-size: 0.75rem; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color var(--lume-dur-riga) var(--lume-ease), transform var(--lume-dur-riga) var(--lume-ease); }
-.attentionAction:active { transform: scale(0.97); }
 .clinicalSection,
 .synoptic { padding: 18px 20px; border-top: 1px solid var(--k8-line-strong); }
 .clinicalSection > button { padding: 0 !important; }
@@ -703,8 +701,7 @@
 /* WUL-UIUX: focus visibile sui restanti controlli della shell e
    target tattili 44pt su pointer coarse. */
 .backButton:focus-visible,
-.sectionLink:focus-visible,
-.attentionAction:focus-visible {
+.sectionLink:focus-visible {
   outline: 2px solid var(--k8-focus);
   outline-offset: 2px;
 }
@@ -713,8 +710,7 @@
   .headerActionButton,
   .backButton,
   .sectionLink,
-  .sectionGroupButton,
-  .attentionAction {
+  .sectionGroupButton {
     min-height: 44px;
   }
 }

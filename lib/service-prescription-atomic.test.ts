@@ -217,20 +217,20 @@ test('patient, parent, paired scope, stale version and retry', async () => {
 });
 
 /* two independent SQLite connections contend after an explicit startup barrier. */
-function launchChild(mode: 'update' | 'tombstone', ids: ReturnType<typeof seed>) {
-    const child = spawn(process.execPath, ['scripts/run-strip-types.mjs', 'scripts/fixtures/service-atomic-process.ts', mode, ids.patientId, ids.prescriptionId],
+function launchChild(mode: 'update' | 'receive' | 'tombstone', ids: ReturnType<typeof seed>) {
+    const child = spawn(process.execPath, ['scripts/run-strip-types.mjs', 'scripts/fixtures/service-atomic-process.ts', mode, ids.patientId, ids.prescriptionId, ids.itemId],
         { cwd: process.cwd(), env: { ...process.env, MEDIFLOW_DATA_DIR: dir } });
     let output = ''; let errors = '';
     let resolveReady: () => void = () => {}; let rejectReady: (error: Error) => void = () => {};
     const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
     if (mode === 'tombstone') resolveReady();
     const result = new Promise<Record<string, unknown>>((resolve, reject) => {
-        child.stdout.setEncoding('utf8').on('data', (part: string) => { output += part; if (mode === 'update' && output.startsWith('READY\n')) resolveReady(); });
+        child.stdout.setEncoding('utf8').on('data', (part: string) => { output += part; if (mode !== 'tombstone' && output.startsWith('READY\n')) resolveReady(); });
         child.stderr.setEncoding('utf8').on('data', (part: string) => { errors += part; });
         child.on('error', (error: Error) => { rejectReady(error); reject(error); });
         child.on('close', (code) => {
             if (code !== 0) { const error = new Error(errors || output); rejectReady(error); reject(error); return; }
-            try { resolve(JSON.parse(mode === 'update' ? output.slice('READY\n'.length) : output)); } catch (error) { reject(error); }
+            try { resolve(JSON.parse(mode !== 'tombstone' ? output.slice('READY\n'.length) : output)); } catch (error) { reject(error); }
         });
     });
     return { ready, release: () => child.stdin.end('GO\n'), result };
@@ -313,4 +313,19 @@ test('paired manual matching preserves the item, increments its version and audi
     assert.equal(JSON.parse(String(event.redacted_metadata)).resourceVersion, 4);
     assert.equal((await writer.updateNetworkScopedServicePrescriptionItem(context, { ...body, serviceCode: 'SYN-2' })).status, 409);
     assert.deepEqual(snapshot(ids), after);
+});
+
+test('two separate processes receiving the same report create one closure and one parent audit', async () => {
+    const ids = seed(); insertParent(ids); insertItem(ids);
+    const contenders = [launchChild('receive', ids), launchChild('receive', ids)];
+    await Promise.all(contenders.map(child => child.ready));
+    contenders.forEach(child => child.release());
+    const results = await Promise.all(contenders.map(child => child.result));
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+    const after = snapshot(ids);
+    assert.equal(after.audit.length, 2);
+    for (const table of ['service_prescriptions', 'service_prescription_items']) {
+        assert.deepEqual(sql.prepare(`SELECT version, status FROM ${table} WHERE patient_id=?`).all(ids.patientId),
+            [{ version: 4, status: 'report_received' }]);
+    }
 });

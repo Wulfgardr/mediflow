@@ -366,3 +366,364 @@ test('a stale date is accepted only as the exact echo of the previous implicit c
     }
     assert.equal(auditCount(ids), afterCascade);
 });
+
+function itemIdAt(ids: Seeded, index: number) {
+    const id = ids.itemIds[index];
+    assert.ok(id);
+    return id;
+}
+const receivedAt = '2026-08-12T10:00:00Z';
+const stamp = Date.parse(receivedAt) / 1000;
+function report(ids: Seeded, index: number, version: number, reportAction: 'receive' | 'reopen') {
+    return writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, index) }, { version, patientId: ids.patientId, reportAction });
+}
+function dates(ids: Seeded) {
+    return [sql.prepare('SELECT report_received_at FROM service_prescriptions WHERE id=?').pluck().get(ids.prescriptionId),
+        ...ids.itemIds.map(id => sql.prepare('SELECT report_received_at FROM service_prescription_items WHERE id=?').pluck().get(id))];
+}
+
+test('one report at a time closes the prescription only on the last item and restores the exact previous state', async () => {
+    const ids = seed('prescribed', ['prescribed', 'performed', 'booked']);
+    for (const index of [0, 1, 2]) {
+        assert.equal((await report(ids, index, 2, 'receive')).status, 200);
+        assert.deepEqual(itemRows(ids).map(row => row.status), ['prescribed', 'performed', 'booked'].map((state, i) => i <= index ? 'report_received' : state));
+        assert.equal(parentRow(ids).status, index < 2 ? 'prescribed' : 'report_received');
+        assert.equal(parentRow(ids).version, index < 2 ? 3 : 4);
+        assert.equal(typeof dates(ids)[index + 1], 'number');
+    }
+    assert.equal(dates(ids)[0], dates(ids)[3]);
+    assert.equal(auditCount(ids), 4);
+    assert.equal((await report(ids, 2, 3, 'reopen')).status, 200);
+    assert.equal(parentRow(ids).status, 'booked');
+    assert.equal(parentRow(ids).version, 5);
+    assert.deepEqual(itemRows(ids).map(row => row.status), ['report_received', 'report_received', 'booked']);
+    assert.deepEqual([dates(ids)[0], dates(ids)[3]], [null, null]);
+    assert.equal(auditCount(ids), 6);
+    for (const index of [0, 1]) assert.equal((await report(ids, index, 3, 'reopen')).status, 200);
+    assert.deepEqual(itemRows(ids).map(row => row.status), ['prescribed', 'performed', 'booked']);
+    assert.deepEqual(dates(ids), [null, null, null, null]);
+});
+
+test('cancelled items do not block receipt, cancelling the last pending item also recalculates the parent', async () => {
+    const ids = seed('prescribed', ['prescribed', 'cancelled', 'prescribed']);
+    const first = await writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: itemIdAt(ids, 0) },
+        { version: 2, status: 'report_received', reportReceivedAt: receivedAt });
+    assert.equal(first.status, 200);
+    assert.equal(parentRow(ids).status, 'prescribed');
+    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 2) }, { version: 2, status: 'cancelled' })).status, 200);
+    assert.equal(parentRow(ids).status, 'report_received');
+    assert.equal(dates(ids)[0], Date.parse(receivedAt) / 1000);
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
+    assert.equal(parentRow(ids).status, 'prescribed');
+    assert.equal((await report(ids, 0, 4, 'receive')).status, 200);
+    assert.equal(parentRow(ids).status, 'report_received');
+    const cancelled = seed('prescribed', ['prescribed']);
+    await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(cancelled, 0) }, { version: 2, status: 'cancelled' });
+    assert.equal(parentRow(cancelled).status, 'cancelled');
+});
+
+test('two attempts on one version commit once and a fresh read after an edit still finds the latest closure', async () => {
+    const ids = seed('booked', ['booked']);
+    const results = await Promise.all([report(ids, 0, 2, 'receive'), report(ids, 0, 2, 'receive')]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    assert.equal(auditCount(ids), 2);
+    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 0) }, { version: 3, ordinal: 5 })).status, 200);
+    const before = [parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)];
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 409);
+    assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)], before);
+    assert.equal((await report(ids, 0, 4, 'reopen')).status, 200);
+    assert.equal(itemRows(ids)[0]?.status, 'booked');
+});
+
+test('undo cannot take a replacement status or cross patients', async () => {
+    const ids = seed('report_received', ['report_received']);
+    const context = { ...host, id: itemIdAt(ids, 0) };
+    const input = { version: 2, reportAction: 'reopen', patientId: ids.patientId };
+    assert.equal((await writer.updateHostServicePrescriptionItem(context, { ...input, status: 'prescribed' })).status, 400);
+    assert.equal((await writer.updateHostServicePrescriptionItem(context, { ...input, patientId: next('other') })).status, 404);
+    assert.equal(auditCount(ids), 0);
+});
+
+test('if parent audit fails the item, parent and both audit entries roll back together', async () => {
+    const ids = seed('prescribed', ['prescribed']);
+    const before = [parentRow(ids), itemRows(ids), dates(ids)];
+    sql.exec(`CREATE TRIGGER synthetic_parent_audit_fault BEFORE INSERT ON audit_events
+        WHEN NEW.subject_ref = '${ids.prescriptionId}' BEGIN SELECT RAISE(FAIL, 'parent audit failure'); END`);
+    try {
+        await assert.rejects(report(ids, 0, 2, 'receive'), /parent audit failure/);
+    } finally { sql.exec('DROP TRIGGER synthetic_parent_audit_fault'); }
+    assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids)], before);
+    assert.equal(auditCount(ids), 0);
+});
+
+test('a whole-prescription action closes each eligible item and restores each previous state', async () => {
+    const ids = seed('booked', ['prescribed', 'performed', 'cancelled']);
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'report_received', reportReceivedAt: receivedAt, items: listed(ids) });
+    assert.equal(result.status, 200);
+    assert.equal(parentRow(ids).status, 'report_received');
+    assert.deepEqual(itemRows(ids).map(row => row.status), ['report_received', 'report_received', 'cancelled']);
+    assert.deepEqual(dates(ids), [stamp, stamp, stamp, null]);
+    for (const index of [1, 0]) assert.equal((await report(ids, index, 3, 'reopen')).status, 200);
+    assert.deepEqual(itemRows(ids).map(row => row.status), ['prescribed', 'performed', 'cancelled']);
+    assert.equal(parentRow(ids).status, 'prescribed');
+});
+
+test('a delayed undo cannot reopen a subsequent receipt on the same item', async () => {
+    const ids = seed('prescribed', ['prescribed']);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
+    assert.equal((await report(ids, 0, 4, 'receive')).status, 200);
+    const before = [parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)];
+    const stale = await report(ids, 0, 3, 'reopen');
+    assert.equal(stale.status, 409);
+    assert.equal(stale.value.code, 'VERSION_CONFLICT');
+    assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)], before);
+});
+
+test('the receipt is identified by item version even when portable restore changes audit row order', async () => {
+    const ids = seed('booked', ['booked']);
+    const id = itemIdAt(ids, 0);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
+        VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
+        .run(next('older'), session.userId, id, JSON.stringify({ resourceVersion: 2, changedFields: ['status'] }));
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
+    assert.equal(itemRows(ids)[0]?.status, 'booked');
+});
+
+test('a permitted correction to performed clears stale report dates on the paired writer', async () => {
+    const ids = seed('performed', ['performed']);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    const result = await writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: itemIdAt(ids, 0) },
+        { version: 3, status: 'performed' });
+    assert.equal(result.status, 200);
+    assert.deepEqual(dates(ids), [null, null]);
+    assert.equal(parentRow(ids).status, 'performed');
+});
+
+for (const status of ['report_received', 'cancelled']) test('mixed Apple 0.9.0 cascade and echoes ' + status, async () => {
+    const ids = seed('booked', ['booked', 'prescribed']);
+    const result = await legacyAppleSequence(ids, status, '2026-06-01T10:00:00.000Z');
+    assert.deepEqual([result.parent.status, ...result.items.map(row => row.status)], [200, 200, 200]);
+    assert.deepEqual(itemRows(ids).map(row => [row.status, row.version]), [[status, 3], [status, 3]]);
+    assert.equal(parentRow(ids).status, status);
+    assert.deepEqual(dates(ids), [null, null, null]);
+});
+
+for (const previous of ['performed', 'booked', 'prescribed']) test('legacy undo by dates ' + previous, async () => {
+    const ids = seed('report_received', ['report_received']);
+    sql.prepare('UPDATE service_prescription_items SET performed_at=?, scheduled_at=?, report_received_at=? WHERE id=?')
+        .run(previous === 'performed' ? stamp : null, previous === 'prescribed' ? null : stamp, stamp, itemIdAt(ids, 0));
+    const reopened = await report(ids, 0, 2, 'reopen');
+    assert.equal(reopened.status, 200);
+    assert.equal(reopened.value.reopenedAs, previous);
+    assert.deepEqual([parentRow(ids).status, itemRows(ids)[0]?.status, ...dates(ids)], [previous, previous, null, null]);
+});
+
+test('fresh read uses the newest closure with provenance up to this revision', async () => {
+    const ids = seed('prescribed', ['prescribed']);
+    const context = { ...host, id: itemIdAt(ids, 0) };
+    await report(ids, 0, 2, 'receive');
+    await report(ids, 0, 3, 'reopen');
+    await writer.updateHostServicePrescriptionItem(context, { version: 4, status: 'booked' });
+    await report(ids, 0, 5, 'receive');
+    await writer.updateHostServicePrescriptionItem(context, { version: 6, ordinal: 4 });
+    sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
+        VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
+        .run(next('future'), session.userId, context.id, JSON.stringify({ resourceVersion: 8, flags: ['report-from:performed'] }));
+    assert.equal((await report(ids, 0, 7, 'reopen')).status, 200);
+    assert.equal(parentRow(ids).status, 'booked');
+});
+
+for (const survivor of ['performed', 'report_received']) test('cancelling preserves ' + survivor, async () => {
+    const ids = seed('booked', ['prescribed', 'booked', survivor]);
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'cancelled', items: listed(ids) });
+    assert.equal(result.status, 200);
+    assert.deepEqual(itemRows(ids).map(row => row.status), ['cancelled', 'cancelled', survivor]);
+    assert.equal(parentRow(ids).status, survivor);
+});
+
+test('a prescription with only cancelled items cannot receive a report', async () => {
+    const ids = seed('booked', ['cancelled']);
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'report_received', items: listed(ids) });
+    assert.equal(result.status, 409);
+    assert.match(String(result.value.error), /annullate/u);
+    assert.deepEqual([parentRow(ids).version, auditCount(ids)], [3, 0]);
+});
+
+for (const source of ['request', 'existing', 'none']) test('receipt date fallback ' + source, async () => {
+    const ids = seed('booked', ['report_received']);
+    if (source === 'existing') sql.prepare('UPDATE service_prescriptions SET report_received_at=? WHERE id=?').run(stamp, ids.prescriptionId);
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'report_received', ...(source === 'request' && { reportReceivedAt: receivedAt }) });
+    assert.equal(result.status, 200);
+    assert.deepEqual(dates(ids), [source === 'none' ? null : stamp, null]);
+});
+
+test('a dated pending item retains its date and date-only edits advance and retreat the maximum', async () => {
+    const ids = seed('booked', ['report_received', 'prescribed']);
+    sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE prescription_id=?').run(stamp, ids.prescriptionId);
+    assert.equal((await report(ids, 1, 2, 'receive')).status, 200);
+    assert.deepEqual(dates(ids), [stamp, stamp, stamp]);
+    for (const [version, offset] of [[3, 100], [4, -100]] as const) {
+        const result = await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 1) },
+            { version, reportReceivedAt: new Date((stamp + offset) * 1000).toISOString() });
+        assert.equal(result.status, 200);
+        assert.deepEqual(dates(ids), [stamp + Math.max(offset, 0), stamp, stamp + offset]);
+    }
+    const corrected = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: parentRow(ids).version, status: 'performed', items: listed(ids) });
+    assert.equal(corrected.status, 200);
+    assert.deepEqual(dates(ids), [null, null, null]);
+});
+
+test('linked results count only while active on the same patient and never rewrite the linked item', async () => {
+    for (const kind of ['active', 'deleted', 'other']) {
+        const ids = seed('prescribed', ['prescribed', 'prescribed']);
+        sql.prepare(`INSERT INTO observations(id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id, deleted_at)
+            VALUES (?, ?, 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', ?, 'manual', ?, ?)`)
+            .run(next('obs'), kind === 'other' ? seed('booked').patientId : ids.patientId, stamp, itemIdAt(ids, 0), kind === 'deleted' ? stamp : null);
+        assert.equal((await report(ids, 1, 2, 'receive')).status, 200);
+        assert.equal(parentRow(ids).status, kind === 'active' ? 'report_received' : 'prescribed');
+        assert.deepEqual([itemRows(ids)[0]?.status, itemRows(ids)[0]?.version, dates(ids)[1]], ['prescribed', 2, null]);
+    }
+});
+
+test('report commands are refused on the paired writer', async () => {
+    const ids = seed('booked', ['booked']);
+    const result = await writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: itemIdAt(ids, 0) },
+        { version: 2, reportAction: 'receive' });
+    assert.equal(result.status, 400);
+    assert.equal(auditCount(ids), 0);
+});
+
+for (const [states, expected] of [
+    [['performed', 'booked', 'report_received'], 'booked'],
+    [['booked', 'prescribed', 'report_received'], 'prescribed'],
+] as const) test('reopening among mixed states selects ' + expected, async () => {
+    const ids = seed('report_received', [...states], [null, null, new Date(receivedAt)]);
+    assert.equal((await report(ids, 2, 2, 'reopen')).status, 200);
+    assert.deepEqual([parentRow(ids).status, itemRows(ids)[2]?.status], [expected, 'performed']);
+});
+
+test('bulk receipt fills missing dates without changing an older dated item', async () => {
+    const ids = seed('booked', ['prescribed', 'booked']);
+    sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE id=?').run(stamp - 1, itemIdAt(ids, 0));
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'report_received', reportReceivedAt: receivedAt, items: listed(ids) });
+    assert.equal(result.status, 200);
+    assert.deepEqual(dates(ids), [stamp, stamp - 1, stamp]);
+});
+
+for (const scenario of ['single', 'two', 'dated']) test('receipt on a dated prescription: ' + scenario, async () => {
+    const ids = seed('report_received', scenario === 'single' ? ['booked'] : [scenario === 'dated' ? 'report_received' : 'booked', 'booked']);
+    const original = Date.parse('2025-10-15T10:00:00Z') / 1000;
+    sql.prepare('UPDATE service_prescriptions SET report_received_at=? WHERE id=?').run(original, ids.prescriptionId);
+    const start = Math.floor(Date.now() / 1000);
+    if (scenario === 'dated') sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE id=?').run(original, itemIdAt(ids, 0));
+    else {
+        assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+        assert.equal(dates(ids)[1], original);
+    }
+    if (scenario === 'single') return assert.deepEqual(dates(ids), [original, original]);
+    assert.equal((await report(ids, 1, 2, 'receive')).status, 200);
+    const latest = Number(dates(ids)[2]);
+    assert.ok(latest >= start && latest <= Date.now() / 1000);
+    assert.deepEqual(dates(ids), [latest, original, latest]);
+});
+
+for (const status of ['report_received', 'cancelled']) for (const child of ['prescribed', 'cancelled']) {
+    test('repeating ' + status + ' with a note preserves ' + child, async () => {
+        const ids = seed(status, [child]);
+        const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+            { version: 3, status, notes: 'ENC:c3ludGhldGlj:c3ludGhldGlj', items: listed(ids) });
+        assert.equal(result.status, 200);
+        assert.deepEqual([parentRow(ids).status, itemRows(ids)[0]?.status, itemRows(ids)[0]?.version], [status, child, 2]);
+    });
+}
+
+for (const patch of [{ status: 'booked' }, { reportReceivedAt: receivedAt }, { reportReceivedAt: receivedAt.replace('Z', '.123Z') }]) test('unchanged item with note ' + JSON.stringify(patch), async () => {
+    const ids = seed('report_received', ['booked']);
+    sql.prepare('UPDATE service_prescriptions SET report_received_at=? WHERE id=?').run(stamp, ids.prescriptionId);
+    sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE prescription_id=?').run(stamp, ids.prescriptionId);
+    const result = await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 0) },
+        { version: 2, notes: 'ENC:c3ludGhldGlj:c3ludGhldGlj', ...patch });
+    assert.equal(result.status, 200);
+    assert.deepEqual([parentRow(ids).status, parentRow(ids).version, dates(ids)], ['report_received', 3, [stamp, stamp]]);
+});
+
+for (const [status, action] of [['cancelled', 'receive'], ['cancelled', 'reopen'], ['report_received', 'receive'], ['booked', 'reopen']] as const)
+    test('refuse ' + action + ' on ' + status, async () => {
+        const ids = seed('booked', [status]);
+        assert.equal((await report(ids, 0, 2, action)).status, 409);
+        assert.deepEqual([itemRows(ids)[0]?.version, auditCount(ids)], [2, 0]);
+    });
+
+test('an already dated result takes precedence over a requested date', async () => {
+    const ids = seed('booked', ['report_received']);
+    sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE prescription_id=?').run(stamp - 100, ids.prescriptionId);
+    assert.equal((await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'report_received', reportReceivedAt: receivedAt })).status, 200);
+    assert.deepEqual(dates(ids), [stamp - 100, stamp - 100]);
+});
+
+for (const kind of ['active', 'deleted', 'other', 'none']) test('cancellation counts surviving items once: ' + kind, async () => {
+    const ids = seed('booked', ['booked', 'prescribed', 'cancelled', 'performed']);
+    if (kind !== 'none') for (let n = 0; n < 2; n++) {
+        sql.prepare(`INSERT INTO observations(id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id, deleted_at)
+            VALUES (?, ?, 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', ?, 'manual', ?, ?)`)
+            .run(next('obs'), kind === 'other' ? seed('booked').patientId : ids.patientId, stamp, itemIdAt(ids, 0), kind === 'deleted' ? stamp : null);
+    }
+    const result = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
+        { version: 3, status: 'cancelled', items: listed(ids) });
+    assert.equal(result.status, 200);
+    assert.deepEqual(itemRows(ids).map(row => row.status), [kind === 'active' ? 'booked' : 'cancelled', 'cancelled', 'cancelled', 'performed']);
+    assert.equal(result.value.retained, kind === 'active' ? 2 : 1);
+    assert.deepEqual(result.value.retainedIds?.sort(), (kind === 'active' ? [itemIdAt(ids, 0), itemIdAt(ids, 3)] : [itemIdAt(ids, 3)]).sort());
+    assert.equal(parentRow(ids).status, 'performed');
+});
+
+function addLinkedResult(ids: Seeded, index: number) {
+    sql.prepare(`INSERT INTO observations(id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id)
+        VALUES (?, ?, 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', ?, 'manual', ?)`)
+        .run(next('obs'), ids.patientId, stamp, itemIdAt(ids, index));
+}
+
+for (const second of [false, true]) test('riapri non lascia una data da ereditare, altra voce ' + second, async t => {
+    const ids = seed('booked', second ? ['booked', 'booked'] : ['booked']);
+    ids.itemIds.forEach((_, i) => addLinkedResult(ids, i));
+    t.mock.timers.enable({ apis: ['Date'], now: stamp * 1000 });
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    assert.equal(dates(ids)[0], stamp);
+    assert.equal((await report(ids, 0, 3, 'reopen')).status, 200);
+    const undone = dates(ids);
+    t.mock.timers.tick(86400000);
+    const index = second ? 1 : 0;
+    assert.equal((await report(ids, index, second ? 2 : 4, 'receive')).status, 200);
+    assert.deepEqual([undone[0], undone[1], dates(ids)[0], dates(ids)[index + 1]], [null, null, stamp + 86400, stamp + 86400]);
+});
+
+for (const sibling of [false, true]) test('riapri conserva la data ereditata anche dopo una modifica, altra voce refertata ' + sibling, async () => {
+    const ids = seed('report_received', sibling ? ['booked', 'report_received'] : ['booked']);
+    const historical = Date.parse('2025-10-15T12:00:00Z') / 1000;
+    sql.prepare('UPDATE service_prescriptions SET report_received_at=? WHERE id=?').run(historical, ids.prescriptionId);
+    addLinkedResult(ids, 0);
+    assert.equal((await report(ids, 0, 2, 'receive')).status, 200);
+    assert.equal(dates(ids)[1], historical);
+    assert.equal((await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 0) }, { version: 3, ordinal: 5 })).status, 200);
+    assert.equal((await report(ids, 0, 4, 'reopen')).status, 200);
+    assert.deepEqual(dates(ids).slice(0, 2), [historical, null]);
+});
+
+test('una chiusura ordinaria conta i risultati e una correzione Web non è il secondo annullo da rete', async () => {
+    const ids = seed('booked', ['booked', 'booked']);
+    addLinkedResult(ids, 0);
+    const update = (index: number, status: string) => writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, index) }, { version: 2, status });
+    assert.equal((await update(1, 'report_received')).status, 200);
+    assert.equal(parentRow(ids).status, 'report_received');
+    assert.equal((await update(0, 'cancelled')).status, 200);
+    assert.equal(itemRows(ids)[0]?.status, 'cancelled');
+});
