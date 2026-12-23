@@ -221,7 +221,7 @@ test('un dettato pulito non toglie il blocco trovato nella nota', async () => {
     ] as const) {
         const pdf = notePdf(line), alone = await inspect(proposal, [], { pdf }), heard = await inspect(proposal, [clean], { pdf });
         assert.ok(alone.messages.length);
-        assert.deepEqual(heard.messages, alone.messages);
+        assert.deepEqual(heard.messages, excluded ? [...alone.messages, `Nel dettato: «${clean}»`] : alone.messages);
         assert.equal(alone.review.excluded?.has(alone.itemId), excluded);
         assert.equal(heard.review.excluded?.has(heard.itemId), false);
         assert.equal(heard.review.attributable?.get(heard.itemId), excluded ? 'È del paziente' : undefined);
@@ -264,7 +264,7 @@ const repeated: Proposal = { ...allergy, quote: 'allergia alla penicillina' };
 const own = 'La paziente riferisce allergia alla penicillina.', wife = 'La moglie ha allergia alla penicillina.';
 for (const transcripts of [[own + '\n' + wife], [own, wife], [wife, own]]) test('citazione ripetuta in ' + transcripts.length + ' trascrizioni: ' + transcripts[0], async () => {
     const { review, itemId, messages } = await inspect(repeated, transcripts);
-    assert.deepEqual(messages, [subject(wife)]);
+    assert.deepEqual(messages, transcripts[0] === wife ? [subject(wife + ' ' + own)] : [subject(wife), `Nel dettato: «${own} ${wife}»`]);
     assert.equal(review.excluded?.has(itemId), false);
 });
 
@@ -817,4 +817,32 @@ for (const tail of ['Non è stata rinnovata.', 'Da dicembre non è più valida.'
     const { review, itemId, deferred } = await inspect(exemption, [line + ' ' + tail], { pdf: notePdf(line) });
     assert.equal(deferred, true);
     await assertNoGesture(review, itemId);
+});
+
+const asthma: Proposal = { kind: 'diagnosis', values: { description: 'asma bronchiale' }, quote: 'asma bronchiale' };
+for (const [proposal, line] of [
+    [allergyNoun, 'La figlia parla di allergia alla penicillina. La paziente nega di averla mai avuta prima.'],
+    [asthma, 'La moglie parla di asma bronchiale. Il paziente precisa che lo pneumologo ha poi escluso la diagnosi.'],
+    [allergyNoun, 'La figlia parla di allergia alla penicillina, segnalata molti anni fa durante un ricovero per polmonite e riportata da allora nelle lettere di dimissione e nella scheda del medico di famiglia, ma la paziente porta il referto della visita allergologica che esclude questa allergia.'],
+    [asthma, 'La moglie parla di asma bronchiale. Il paziente porta il referto della visita di marzo, eseguita dopo il ricovero in pneumologia con spirometria, test di broncodilatazione e controllo a distanza di sei mesi, nel quale lo specialista conclude che la diagnosi non è confermata.'],
+] as const) test('accanto al gesto si legge per intero anche la smentita: ' + line, async () => {
+    for (const pdf of [notePdf(line), notePdf(line.split('. ')[0]!), notePdf(proposal.quote)]) {
+        const { review, itemId, messages, deferred } = await inspect(proposal, [line], { pdf });
+        assert.equal(deferred, true);
+        assert.ok(messages.some(message => message.includes(line)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('un passaggio troppo lungo da mostrare per intero non ha un gesto', async () => {
+    const line = 'La figlia parla di allergia alla penicillina, ' + 'riportata nelle lettere di dimissione e nella scheda, '.repeat(18) + 'ma la paziente porta un referto che la esclude.';
+    const { review, itemId, deferred } = await inspect(allergyNoun, [line]);
+    assert.equal(deferred, true);
+    await assertNoGesture(review, itemId);
+});
+
+test('il dettato si legge accanto al dubbio nato nella nota', async () => {
+    const { review, itemId, messages } = await inspect(allergyNoun, ['Allergia alla penicillina. La paziente precisa che i test eseguiti in ospedale erano tutti a posto.'], { pdf: notePdf('La figlia riferisce la sua allergia alla penicillina.') });
+    assert.ok(messages.some(message => message.includes('i test eseguiti in ospedale erano tutti a posto')), JSON.stringify(messages));
+    assert.ok(review.attributable?.has(itemId));
 });
