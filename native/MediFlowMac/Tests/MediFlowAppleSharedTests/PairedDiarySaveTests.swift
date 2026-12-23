@@ -149,10 +149,11 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor func testLeavingAnImportedVisitAsksWithoutUnlocking() async throws {
-        let (model, _, _) = try await mobileScenario()
-        let vault = try XCTUnwrap(model.mobileVisit?.vault)
+        let unlocker = DiaryMobileUnlock()
+        let (model, _, _) = try await mobileScenario(unlocker: unlocker)
+        unlocker.duringUnlock = { XCTFail("Sblocco richiesto senza bisogno") }
         let steps = await leave(model)
-        XCTAssertEqual(steps, []); XCTAssertNotNil(model.chartExit); XCTAssertFalse(vault.isUnlocked)
+        XCTAssertEqual(steps, []); XCTAssertNotNil(model.chartExit)
         XCTAssertNotNil(model.mobileVisitDraft)
     }
 
@@ -1167,8 +1168,9 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
-    private func mobileScenario(visitDate: Date? = nil, persistenceFailure: DiaryMobilePersistenceFailure? = nil) async throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport, UUID) {
-        let (model, transport) = try harness(mobile: true, persistenceFailure: persistenceFailure)
+    private func mobileScenario(visitDate: Date? = nil, persistenceFailure: DiaryMobilePersistenceFailure? = nil,
+                                unlocker: DiaryMobileUnlock? = nil) async throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport, UUID) {
+        let (model, transport) = try harness(mobile: true, persistenceFailure: persistenceFailure, unlocker: unlocker)
         let coordinator = try XCTUnwrap(model.mobileVisit)
         await coordinator.prepare()
         let id = try XCTUnwrap(coordinator.vault.selected?.id)
