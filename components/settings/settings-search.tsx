@@ -169,7 +169,7 @@ export function SettingsSearchOverlay({
                         Nessuna impostazione trovata per &ldquo;{query}&rdquo;.
                     </p>
                 ) : (
-                    <ul id={LISTBOX_ID} className="max-h-[320px] overflow-y-auto p-2" role="listbox" aria-label="Risultati impostazioni">
+                    <ul id={LISTBOX_ID} className="max-h-[320px] overflow-y-auto px-3.5 pb-3.5 pt-2" role="listbox" aria-label="Risultati impostazioni">
                         {matches.map((match, index) => (
                             // Options are intentionally non-focusable (no inner button):
                             // focus stays on the combobox input and the active option is

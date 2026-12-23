@@ -148,7 +148,6 @@ async function attachVisualProof(
         background: style.backgroundColor,
         alpha,
         backdropFilter: style.backdropFilter,
-        boxShadow: style.boxShadow,
         clientWidth: node.clientWidth,
         scrollWidth: node.scrollWidth,
       };
@@ -162,7 +161,7 @@ async function attachVisualProof(
     expect(surface.backdropFilter, `${surface.surface} non deve usare blur`).toBe('none');
     expect(surface.scrollWidth, `${surface.surface} non deve scorrere orizzontalmente`).toBeLessThanOrEqual(surface.clientWidth + 1);
   }
-  expect(editorSurfaces.find((surface) => surface.surface === 'canvas')?.boxShadow).not.toBe('none');
+  await expect(page.getByTestId('lume-clinical-editor')).not.toHaveCSS('box-shadow', 'none');
 
   await testInfo.attach(name, {
     body: await page.screenshot({ fullPage: true, animations: 'disabled' }),
