@@ -11,10 +11,6 @@ export function isClinicalCode(value: string): boolean {
   return CLINICAL_CODE.test(value.trim());
 }
 
-export function cleanDiagnosisDescription(value: string): string {
-  return cleanClinicalStatement(value);
-}
-
 export function splitDiagnosisLabel(value: string): { code: string; description: string } {
   const [head = '', ...rest] = value.split(' · ');
   return rest.length > 0 && isClinicalCode(head) ? { code: head.trim(), description: rest.join(' · ') } : { code: '', description: value };

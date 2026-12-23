@@ -3,9 +3,6 @@ import { PROVIDER_LIFECYCLE_STATES, snapshotProviderLifecycle } from './provider
 
 export const PROVIDER_DISCLOSURE_SCHEMA_VERSION = 'mediflow.ai.provider-disclosure.v1' as const;
 
-export const PROVIDER_DISCLOSURE_IDS = Object.freeze(['ollama', 'openai', 'anthropic'] as const);
-
-export type ProviderDisclosureId = typeof PROVIDER_DISCLOSURE_IDS[number];
 export type ProviderDisclosureSources = Readonly<{ ollama: () => unknown }>;
 
 const unavailableReasons = ['missing', 'corrupt', 'unavailable'] as const;
