@@ -1016,7 +1016,7 @@ test('se la citazione non si ritrova si legge tutto il testo, altrimenti non c�
         const text = report + ' Pressione regolare.'.repeat(length), row = notePdf(claim);
         const { review, itemId, messages, deferred } = await inspect(allergyNoun, spoken ? [text] : [], { pdf: spoken ? row : row.replace('Visita sintetica di controllo.', text) });
         assert.equal(deferred, true);
-        assert.equal(messages.some(message => message.includes(report)), length === 1);
+        assert.ok(messages.some(message => message.includes(report)), JSON.stringify(messages));
         if (length === 1) assert.ok(review.attributable?.has(itemId)); else await assertNoGesture(review, itemId);
     }
 });
@@ -1118,4 +1118,34 @@ test('l’intestazione si legge una volta sola e com’è stata scritta', async 
         assert.ok(messages.every(message => !/beta-|dell'assistita/u.test(message)), JSON.stringify(messages));
         assert.ok(review.attributable?.has(itemId));
     }
+});
+
+test('accanto al gesto si legge ogni punto di dettato e nota che nomina la voce', async () => {
+    const quote = 'allergia alla penicillina dopo 5 mg', mother = `La madre ha ${quote}.`, far = ' Pressione regolare.'.repeat(60);
+    for (const denial of ['Il paziente nega allergia alla penicillina dopo 0,5 mg.', 'Il paziente nega allergia alla penicillina dopo 5 mg!', 'Penicilline tollerate dal paziente.', 'PENICILLINA: mai avuto reazioni.']) {
+        const body = notePdf(quote).replace('Visita sintetica di controllo.', denial);
+        for (const [transcripts, pdf] of [
+            [[mother], body], [[mother + far + ' ' + denial + far], notePdf(quote)],
+            [[], notePdf(quote).replace('Visita sintetica di controllo.', mother + far + ' ' + denial)],
+        ] as const) {
+            const { review, itemId, messages, deferred } = await inspect({ ...allergy, quote }, [...transcripts], { pdf });
+            assert.equal(deferred, true);
+            assert.ok(messages.some(message => message.includes(denial)), JSON.stringify(messages));
+            assert.ok(review.attributable?.has(itemId));
+        }
+    }
+});
+
+test('un passo strutturato diverso dal testo si legge anche se non contiene la citazione', async () => {
+    const quote = 'allergia alla penicillina dopo 5 mg', mother = `La madre ha ${quote}.`, denial = 'Il paziente nega allergia alla penicillina dopo 0,5 mg.';
+    for (const transcripts of [[], [mother]]) {
+        const { review, itemId, messages } = await inspect({ ...allergy, quote }, transcripts, { pdf: notePdf(denial).replace('Visita sintetica di controllo.', mother) });
+        assert.ok(messages.some(message => message.includes(denial)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('una citazione che la nota contiene solo con altri segni non lascia un gesto', async () => {
+    const quote = 'allergia alla penicillina dose n. 2', { review, itemId } = await inspect({ ...allergy, quote }, [`La madre ha ${quote}.`], { pdf: notePdf('La madre ha allergia alla penicillina dose n.\n2.') });
+    await assertNoGesture(review, itemId);
 });
