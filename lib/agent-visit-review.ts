@@ -25,20 +25,15 @@ import { desktopProposalItem, desktopProposalOriginSchema, type DesktopProposalO
 export type AgentVisitDocument = AgentVisitPdf & { id: string; name: string; hash: string };
 export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedAgentVisit, 'cassette'> & { cassette: AgentCassetteIndexEntry }; patient: Patient | null; newPatient: NewAgentPatientReview | null;
     attestations?: Map<string, Attestation>;
-    excluded?: Set<string>; attributable?: Set<string>; statusMessages?: Map<string, string>;
-    candidates?: Map<string, CodeCandidate[]>;
-    therapyRows?: TherapyRow[];
+    excluded?: Set<string>; attributable?: Map<string, string>; statusMessages?: Map<string, string>;
+    candidates?: Map<string, CodeCandidate[]>; therapyRows?: TherapyRow[];
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
     itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
 export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName' | 'namesakes'>;
 export type NewAgentPatientReview = {
-    proposed: AgentPatientIdentity;
-    ambulatoryId: string;
-    birthDate: string | null;
-    physicianTaxCode: string | undefined;
-    pdfIdentities: PdfIdentity[];
-    sources: IdentitySource[];
+    proposed: AgentPatientIdentity; ambulatoryId: string; birthDate: string | null;
+    physicianTaxCode: string | undefined; pdfIdentities: PdfIdentity[]; sources: IdentitySource[];
 };
 
 function pdfIdentityBlock({ name, codes }: PdfIdentity, taxCode: string): string | undefined {
@@ -177,7 +172,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
             ambulatoryId, birthDate: dates[0] ?? null, physicianTaxCode: physician, pdfIdentities, sources: identitySources(visit.items, documents.values()),
         };
     }
-    const attestations = new Map<string, Attestation>(), excluded = new Set<string>(), attributable = new Set<string>();
+    const attestations = new Map<string, Attestation>(), excluded = new Set<string>(), attributable = new Map<string, string>();
     const candidates = new Map<string, CodeCandidate[]>();
     const itemBlockers = new Map<string, string[]>(), itemNeeds = new Map<string, AgentPhysicianField[]>();
     const transcripts = prepareTranscript(visit.items.filter(item => item.kind === 'transcription').map(item => text(item.value.text)));
@@ -209,7 +204,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         const kind = item.kind === 'service' ? 'service_prescription' : item.kind;
         const fact = source && reviewAgentFact(kind, values(item), source.text, text(item.value.quote), source.name, transcripts);
         if (fact?.excluded) excluded.add(item.id);
-        if (fact?.attribution) attributable.add(item.id);
+        if (fact?.attribution) attributable.set(item.id, fact.attribution);
         if (!fact || !source) {
             const label = proposalLabels[item.kind];
             itemBlockers.set(item.id, ['Il passaggio citato non si trova nel PDF: ' + (agentItemCorrectable(item.kind) ? 'correggi ' + label + ' o scartala.' : 'scarta ' + label + '.')]);
@@ -574,7 +569,9 @@ function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, de
         const codes = review.candidates?.get(id);
         if (codes) {
             const { code, system } = correction;
-            if (!(code === '' && system === '' || system === 'ICD-11' && codes.some(row => row.code === code))) return null;
+            const document = values(original);
+            if (![code === '' && system === '', system === 'ICD-11' && codes.some(row => row.code === code),
+                code && code === document.code && system === document.system].some(Boolean)) return null;
             Object.assign(supplied, { code, system });
         }
         const therapy = visitTherapy(review, original, supplied.status);
