@@ -44,4 +44,4 @@ Un'allergia già in scheda con reazione o gravità diverse, o una terapia con un
 
 ## Raccordo WUL-918: citazione riletta nella trascrizione
 
-Prima di Show, `inspectAgentVisit` rilegge la voce citata anche nelle trascrizioni della stessa visita. Se il dettato riguarda un’altra persona, nega il fatto o non contiene il passaggio della nota, la voce resta da decidere. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi. Le prove sono in `lib/agent-visit-transcript.test.ts` e in `lib/agent-incoming.test.ts`.
+Prima di Show, `inspectAgentVisit` rilegge la voce citata anche nelle trascrizioni della stessa visita. Se il dettato riguarda un’altra persona, nega il fatto o non contiene il passaggio della nota, la voce resta da decidere. È un rifiuto in più prima della conferma: destinatario, versione, sessione e generazione restano gli stessi. Il motivo riporta la frase del dettato e compare solo nella revisione sul Mac, fuori dal piano e dalla presentazione. Le prove sono in `lib/agent-visit-transcript.test.ts`, in `lib/agent-visit-transcript.property.test.ts` e in `lib/agent-incoming.test.ts`.

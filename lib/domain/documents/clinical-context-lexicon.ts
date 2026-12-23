@@ -105,22 +105,22 @@ export function* clinicalHeadings(text: string) {
 
 const abbreviations = new Set(lexicon.abbreviations);
 
+function endsSentence(text: string, at: number): boolean {
+    if (text[at] !== '.') return '\n\r!?'.includes(text[at]!);
+    const next = text[at + 1] ?? '';
+    if (/[\p{L}\p{N}]/u.test(next)) return false;
+    const word = normalize(/[\p{L}\p{M}]+$/u.exec(text.slice(Math.max(0, at - 32), at))?.[0] ?? '');
+    return !next || !(abbreviations.has(word) || expandedAbbreviation(word, text, at));
+}
+
 function* sentenceSpans(text: string, start: number, end: number) {
-    let from = start > 0 ? text.lastIndexOf('\n', start - 1) + 1 : 0;
-    const lineStart = from;
-    for (const match of text.slice(lineStart).matchAll(/[\n\r.!?]/gu)) {
-        const at = lineStart + match.index;
-        if (match[0] === '.') {
-            const next = text[at + 1] ?? '';
-            if (/[\p{L}\p{N}]/u.test(next)) continue;
-            const word = normalize(/[\p{L}\p{M}]+$/u.exec(text.slice(Math.max(0, at - 32), at))?.[0] ?? '');
-            if (next && (abbreviations.has(word) || expandedAbbreviation(word, text, at))) continue;
-        }
-        const to = at + 1;
-        const span = { start: from, end: to };
-        if (to > start) yield span;
-        if (to >= end) return;
-        from = to;
+    let from = start;
+    while (from > 0 && !endsSentence(text, from - 1)) from -= 1;
+    for (let at = start; at < text.length; at += 1) {
+        if (!endsSentence(text, at)) continue;
+        yield { start: from, end: at + 1 };
+        if (at + 1 >= end) return;
+        from = at + 1;
     }
     yield { start: from, end: text.length };
 }
@@ -233,8 +233,12 @@ function clinicalContext(kind: string, text: string, start: number, end: number,
     return context;
 }
 
+export function sentencesAround(text: string, start: number, end: number): Span {
+    return [...sentenceSpans(text, start, end)].reduce((range, span) => ({ start: Math.min(range.start, span.start), end: Math.max(range.end, span.end) }), { start, end });
+}
+
 export function clinicalSentencesAround(text: string, start: number, end: number): string {
-    const around = [...sentenceSpans(text, start, end)].reduce((range, span) => ({ start: Math.min(range.start, span.start), end: Math.max(range.end, span.end) }), { start, end });
+    const around = sentencesAround(text, start, end);
     return text.slice(around.start, around.end);
 }
 
@@ -259,26 +263,63 @@ export function contextReview(context: ClinicalContext, allowsSuspension = false
 export const legacyIcdPattern = new RegExp(String.raw`\bICD[-\s]?(9|10)(?:[-\s]?CM)?\s*[:.]?\s*([A-Z]?\d{2,3}(?:\.\d{1,2})?)\b`
     + String.raw`\s*[-–:]?\s*((?:(?!\bICD\b|\bICD[-\s]?\d|\b(?:${lexicon.legacyIcdDescriptionStop})\w*\b)[^\n.;]){0,160})`, 'giu');
 
-const accompanied = new RegExp(String.raw`(?:(?:accompagnat|assistit)[oa]\s+da(?:l|lla|llo)?|(?:vive|abita)\s+con(?:\s+(?:il|la|i|le))?)\s+(?:${ANY_RELATIVE.source})\s*,(?!\s*(?:affett|portat|con\b|che\b|anche\b|a sua volta\b|(?:il|la) quale\b))`, 'iu');
+const nearby = String.raw`(?:(?:accompagnat|assistit)[oa]\s+da(?:l|lla|llo)?|(?:vive|abita)\s+con(?:\s+(?:il|la|i|le))?)\s+`;
+const accompanied = new RegExp(String.raw`${nearby}(?:${ANY_RELATIVE.source})\s*,(?!\s*(?:affett|portat|con\b|che\b|anche\b|a sua volta\b|(?:il|la) quale\b))`, 'iu');
 const visitInformant = new RegExp(String.raw`${therapyInformant.source}|\b(?:secondo\s+(?:il|la|lo)|riferit[oaie]\s+da(?:l|lla|llo)?)\s+(?:${ANY_RELATIVE.source})`, 'iu');
 const otherPerson = new RegExp(String.raw`${ANY_RELATIVE.source}|\b(?:un terzo|il vicino(?!\s+al)|la vicina(?!\s+al)|vicin[oa] di casa|collega|coinquilin[oa]|familiarità|in famiglia)\b`, 'iu');
+const person = String.raw`(?:${otherPerson.source}|(?<!\p{L})(?:${lexicon.family.join('|').replaceAll('*', String.raw`\p{L}*`)}|partner|fidanzat[oa]|nuora|genero)(?!\p{L}))`;
+const ownReport = /^\W*(?:(?:il|la|i|le|una?|un'|l'|del|della|di)\s*)?(?:su[oae]|suoi|propri\p{L}*)(?!\p{L})/iu;
+
+function passageSubject(passage: string, escort = accompanied, others = otherPerson) {
+    const speaker = visitInformant.exec(passage);
+    const told = speaker ? passage.slice(speaker.index + speaker[0].length) : '';
+    const rest = passage.replace(escort, '').replace(visitInformant, '');
+    return { speaker, told, rest, other: others.test(rest) || headingQualifiers(rest).family || ownReport.test(told) };
+}
 
 export function visitSubject(source: string, start: number, end: number) {
     const passage = clinicalSentencesAround(source, start, end);
-    const speaker = visitInformant.exec(passage);
-    const rest = passage.replace(accompanied, '').replace(visitInformant, '');
-    const excluded = otherPerson.test(rest) || headingQualifiers(rest).family || headingQualifiers(contextHeading(source, start)).family
-        || Boolean(speaker && /^(?:\s+di\b|\s+che\s+(?!(?:il|la) paziente\b)|\s+(?:sua|suo|propri[oa])\b)/iu.test(passage.slice(speaker.index + speaker[0].length)));
+    const { speaker, told, rest, other } = passageSubject(passage);
+    const excluded = other || headingQualifiers(contextHeading(source, start)).family || /^\s+(?:di\b|che\s+(?!(?:il|la) paziente\b))/iu.test(told);
     const by = speaker ? 'caregiver' : /\b(?:riferisce|riferit[oa]|segnala|racconta|dice)\b/iu.test(rest) ? 'patient' : undefined;
     return { excluded, by, passage } as const;
 }
 
-const finding = String.raw`\s+(?!(?:di|che|il|la|lo|tutto|alcun\w*|conferm\w*|eviden\w*|riscontr\w*|document\w*|prov[ae]|certezz\w*)\b)\p{L}`;
-const separateFinding = new RegExp('^(?:nega|senza)' + finding, 'iu');
-const denial = String.raw`(?:nega|senza|nessun[oa]?|non\s+(?:riferisce|lamenta|accusa|presenta|ha(?!\s+\p{L}*(?:[aeiu]t|[lnrst]t|[es]s)[oa](?!\p{L}))))(?!\s+(?:mai|più|ancora|reazion))`;
-const statement = String.raw`(?:(?:(?:il|la)\s+)?paziente|è|ha|prende|assume|usa|continua|prosegue|presenta|soffre|riferisce|risulta|sta|porta|prescrivo|richiedo|programmo|confermo)(?!\p{L})`;
-export const separateDenial = new RegExp(String.raw`(?<=(?:^|[,;:.!?\n])\s*(?:(?:il|la)\s+paziente\s+)?|\se\s+)${denial}`
-    + String.raw`(?=(${finding}[^,;:.!?…\n]*?)(?:$|\n|[.!?](?![\p{L}\p{N}])|(?:[,;:]\s*(?:(?:e|ma)\s+)?|\s(?:e|ma)\s+)(?:${denial}|${statement})))`, 'giu');
+const verb = String.raw`(?:è|era|sono|ha|ho|aveva|sta|prende|assume|usa|continua|prosegue|presenta|soffre|riferisce|risulta|porta|dice|vive|abita|lavora|dorme|cammina|mangia|viene|segue|aiuta|assiste|prescrivo|richiedo|programmo|confermo)(?!\p{L})`;
+const unfinished = String.raw`(?<!\p{L})(?:${person}|non|nega|senza|nessun|(?<!: ?)nessun[oa]|mai|più|mica|né|neanche|nemmeno|neppure|rifiut\p{L}*|smentisce|ancora|anche|ed?|o|ma|che|se|il|lo|la|i|gli|le|una?|di|ad?|in|con|per|tra|fra|su|(?:d[ae]|a|ne|su|co)(?:l|llo|lla|i|gli|lle)|da|esclus[oaie]|esclud[eo]|negat[oaie]|assenza|(?<![^\n])(?:no|sospes[oaie])|avuto|stat[oa]|affett[oa]|propri[aeio]|su[oae]|suoi|h[ao] (?:preso|assunto|usato|sospeso|smesso|interrotto|iniziato)|${verb})`;
+const title = String.raw`[\p{L} '(),/.-]+`;
+const patient = String.raw`(?:il|la) paziente(?!\p{L})`;
+const lowercaseLine = /(?<=[^.!?:\n])\n+(?=\p{Ll})/gu;
+const unfinishedLine = new RegExp(String.raw`(?<=${unfinished}…?|'|(?<!^${title}):)\n+|(?<=[,;…(-])\n+(?!${patient})`, 'gimu');
+const titledRow = new RegExp(String.raw`(?<=^(?!(?:(?:il|la) )?${person})${title}:.+)\n+(?=${title}:)`, 'gimu');
+const anyPerson = new RegExp(person, 'iu');
+const escortThenVerb = new RegExp(String.raw`${nearby}${person}\s*,(?=\s*(?:${patient} )?${verb})`, 'iu');
+const unfinishedSubject = new RegExp(String.raw`(?<!anamnesi |${nearby})(?!familiarità)${person}(?:(?!(?<!\p{L}|\bche (?:\p{L}{2,3} )?)${verb}|\n+${patient})(?:[^.!?\r]|\.(?=[\p{L}\p{N}])))*`, 'giu');
+const patientSentence = new RegExp(String.raw`(?<=[.!?]|(?<!${unfinished})…) (?=${patient})`, 'giu');
+const minorFindings = ['febbre', 'dolor[ei]', 'tosse', 'dispnea', 'nausea', 'vomito', 'cefalea', 'vertigin[ei]', 'edem[ai]', 'mialgi[ae]', 'prurito', 'palpitazion[ei]', 'diarrea', 'stipsi', 'ipoglicemi[ae]',
+    'effett[oi] collateral[ei]', 'disturb[oi]', 'sintom[oi]', 'cadut[ae]', 'sanguinament[oi]', 'segni di infezione', 'fuma', 'beve', 'mai fumato'];
+
+export function spokenLines(text: string): string {
+    return text.replace(/\? ?\n*(?=(?:non?|mai)(?!\p{L}))|[.!] ?\n*(?=(?:(?:anzi,? )?no|(?:non è vero|è falso)[^.!?\n]*)(?:[.,!?…\n]|$))/giu, '… ').replace(titledRow, '\r').replace(lowercaseLine, ' ').replace(unfinishedLine, ' ')
+        .replace(unfinishedSubject, subject => subject.replace(/\n+/gu, ' ')).replace(/\r|(?<=:)\n+/gu, '\n').replace(patientSentence, '\n');
+}
+
+export function minorDenials(voice: string): RegExp {
+    const finding = `(?:${minorFindings.filter(name => !voice.includes(name.split(/[[ ]/u)[0]!)).join('|')})(?: (?:toracic|addominal)[aeio])?`;
+    const denial = String.raw`(?:nega|senza|nessun[oa]?|non(?: (?:ha|riferisce|lamenta|accusa|presenta))?) ${finding}(?: (?:né|e|o) ${finding})*(?!\p{L})`;
+    const next = '(?:[,;:] (?:(?:e|ma) )?| (?:e|ma) )';
+    return new RegExp(String.raw`(?<!\p{L})${denial}(?=(?:${next}${denial})*(?:$|\n|[.!](?![\p{L}\p{N}])|${next}(?:${patient} )?${verb}))`, 'giu');
+}
+
+const spokenDenial = /(?<!\p{L})(?:mai|mica|né|neanche|nemmeno|neppure|rifiut\p{L}*|smenti\p{L}*|fals[oa]|priv[oa] di|indenne|per (?:niente|nulla)|niente affatto)(?!\p{L})/iu;
+const speakerToo = /^\W*(?:sono|ho|prendo|assumo)(?!\p{L})|(?<!\p{L})(?:propri[ae]|mi[ao]|sé|l[eu]i stess[oa]|(?:anche|pure) l[eu]i|a sua volta)(?!\p{L})/iu;
+export function spokenDoubt(passage: string, quote: string): 'subject' | 'negation' | undefined {
+    const { told, other } = passageSubject(passage, escortThenVerb, anyPerson);
+    if (other || speakerToo.test(told)) return 'subject';
+    return hasNegation(passage.replace(quote, () => ' ')) || spokenDenial.test(passage) ? 'negation' : undefined;
+}
+
+const separateFinding = /^(?:nega|senza)\s+(?!(?:di|che|il|la|lo|tutto|alcun\w*|conferm\w*|eviden\w*|riscontr\w*|document\w*|prov[ae]|certezz\w*)\b)\p{L}/iu;
 const deniesBefore = /^(?:esclus|escluder|negat|negativ|assent|no$)/iu;
 
 export function visitNegation(source: string, start: number, end: number, name: string): 'denied' | 'unclear' | undefined {

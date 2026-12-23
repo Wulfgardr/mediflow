@@ -673,7 +673,7 @@ test('una terapia della moglie citata senza il soggetto resta fuori da impronta,
             const left = shownVisit(f.visitId);
             assert.ok(left);
             assert.deepEqual(pending(left), [therapyId]);
-            assert.deepEqual(left.itemBlockers.get(therapyId), ['Rileggi il passaggio e aggiungi il dato a mano se pertinente.']);
+            assert.deepEqual(left.itemBlockers.get(therapyId), ['Nel dettato: «La moglie prende ramipril 5 mg al mattino.» Controlla a chi si riferisce.']);
             await applyReviewedAgentVisits([f.visitId]);
             assert.equal(posts.length, 1);
             assert.equal(written(), 0);
