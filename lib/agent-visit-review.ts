@@ -110,7 +110,8 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
     const validCode = (code: string) => code === code.toUpperCase() && code !== physician && isValidItalianTaxCode(code);
     let patient: Patient | null = null, registered: Patient | undefined, newAmbulatoryId: string | undefined;
     if (row.reviewBlock === 'deposit_unverified') blockers.push('Non è stato possibile verificare l’autorizzazione al deposito.');
-    if (appliedItemIds.length) {
+    const unidentified = row.recipientIds?.length === 0 && !appliedItemIds.length;
+    if (appliedItemIds.length || recipientIds.length) {
         registered = recipientIds.length === 1 ? patients.find(chart => chart.id === recipientIds[0]) : undefined;
         if (!recipientIds.length) blockers.push('Per completare una visita già decisa in parte, serve la scheda del paziente.');
         else if (recipientIds.length > 1) blockers.push('Le voci della visita risultano registrate in più schede.');
@@ -119,7 +120,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         else if (registered.isArchived) blockers.push('La scheda della visita è archiviata.');
         else if (!validCode(chartCode(registered))) blockers.push('Controlla il codice fiscale nella scheda della visita.');
         else patient = registered;
-    } else if (!row.reviewBlock) {
+    } else if (!unidentified && !row.reviewBlock) {
         const matches = validCode(cf) ? patients.filter(chart => !chart.deletedAt && chartCode(chart) === cf) : [];
         if (matches.length > 1) blockers.push('Più schede hanno questo codice fiscale.');
         else if (matches[0]?.isArchived) blockers.push('La scheda con questo codice fiscale è archiviata.');
@@ -128,7 +129,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         else blockers.push(validCode(cf) ? 'Nessuna scheda attiva con questo codice fiscale nell’ambulatorio selezionato.' : 'Controlla il codice fiscale della visita.');
     }
     if (patient && !patient.version) blockers.push('Aggiorna la scheda prima di applicare la visita.');
-    if (visit.anchor.desktopPatientId !== undefined && visit.anchor.desktopPatientId !== patient?.id) blockers.push('La scheda selezionata al deposito è cambiata.');
+    if (!unidentified && visit.anchor.desktopPatientId !== undefined && visit.anchor.desktopPatientId !== patient?.id) blockers.push('La scheda selezionata al deposito è cambiata.');
     if (!closed) blockers.push('Il deposito della visita non è concluso.');
     const documents = new Map<string, AgentVisitDocument>(), pdfIdentities: PdfIdentity[] = [], deposited = cassetteItems(row);
     for (const item of visit.items.filter(item => item.kind === 'pdf')) {
@@ -143,7 +144,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
                 && (code.value !== physician || code.role === 'patient_cf')).map(code => code.value))];
             const identity = { name, codes };
             pdfIdentities.push(identity);
-            const block = patient && pdfIdentityBlock(identity, chartCode(patient));
+            const block = (patient || unidentified) && pdfIdentityBlock(identity, patient ? chartCode(patient) : cf);
             if (block) blockers.push(block);
         } catch (error) {
             if (signal.aborted) throw error;

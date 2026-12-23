@@ -15,6 +15,7 @@ import type { PatientAllergy } from './patient-allergies';
 import { MEDIFLOW_API_AUTH_UNAVAILABLE_EVENT } from './api-table-response';
 import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
+import type { BackupAuditRow } from './backup-audit';
 import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
 import { visitConfirmationActionSchema, visitConfirmationDurationMs, visitConfirmationPurpose } from './agent-visit-confirmation-contract';
 
@@ -85,7 +86,8 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
     }
     const visit = url.searchParams.get('visit');
     if (visit) {
-        const body = JSON.stringify({ ...readAgentCassette(database, visit, actor)!, ...incomingVisitDecisions(visit) });
+        const row = readAgentCassette(database, visit, actor)!;
+        const body = JSON.stringify({ ...row, ...agentCassetteReviewStatus(database, row), ...incomingVisitDecisions(visit) });
         const ETag = `"${createHash('sha256').update(body).digest('base64url')}"`;
         const revalidated = new Headers(init?.headers).get('If-None-Match') === ETag;
         visitReads.push(revalidated ? 304 : 200);
@@ -1525,10 +1527,10 @@ test('una scrittura rifiutata chiude la coda solo se la sessione è davvero fini
     const { decideAgentVisitItem: write } = await import('./agent-visit-application');
     const { visit, denials, sessionSignal, refuse } = await openSessionWithVisit(t);
     const posted: unknown[] = [];
-    visit.setEgress(1);
     await refreshAgentIncoming(sessionSignal, readPdf);
     const [itemId = ''] = visit.ids, review = shownVisit(visit.visitId);
     assert.ok(review);
+    visit.setEgress(1);
     const refuseWrite = (path: string, body: string) => {
         if (path !== inbox + '/items') return null;
         assert.throws(() => write(new Request('http://127.0.0.1' + path, { method: 'POST' }), fixture.session, JSON.parse(body)),
@@ -1566,16 +1568,18 @@ async function drawnVisit(visitId: string) {
     const html = renderToStaticMarkup(createElement(ConfirmProvider, null, queue));
     return { html, title: /<h2[^>]*>(.*?)<\/h2>/u.exec(html)?.[1], code: /<span class="lume-code">(.*?)<\/span>/u.exec(html)?.[1] };
 }
-function fromPreviousArchive(visitId: string) {
+function fromPreviousArchive(visitId: string, status = {}) {
     const previous = randomUUID(), { mandateRef } = readAgentCassette(database, visitId, actor)!;
     database.prepare('UPDATE agent_mandates SET archive_generation=? WHERE id=?').run(previous, mandateRef);
     database.prepare('UPDATE agent_cassettes SET archive_generation=? WHERE id=?').run(previous, visitId);
-    assert.deepEqual(agentCassetteReviewStatus(database, readAgentCassette(database, visitId, actor)!), {});
+    assert.deepEqual(agentCassetteReviewStatus(database, readAgentCassette(database, visitId, actor)!), status);
 }
 const previousArchive = 'Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.';
+const unknownPerson = 'Visita da un archivio precedente. Cerca la persona e controlla che cosa è già in cartella.';
+const unverifiedDeposit = 'Non è stato possibile verificare l’autorizzazione al deposito.';
 
 const correctedCode = 'RSSMRA85T10A562S';
-async function partialVisit(t: TestContext) {
+async function partialVisit(t: TestContext, beforeFirst = () => {}) {
     const ambulatoryId = randomUUID(), signal = db.getSessionReadSignal();
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Sede ' + ambulatoryId);
     selectedAmbulatory = ambulatoryId;
@@ -1599,6 +1603,7 @@ async function partialVisit(t: TestContext) {
     const shown = () => shownVisit(visitId) ?? assert.fail('Visita assente');
     assert.equal(shown().newPatient?.proposed.taxCode, cf);
     const identity = { taxCode: correctedCode, firstName: 'Ada', lastName: 'Prova' };
+    beforeFirst();
     assert.equal(await applyReviewedAgentVisitAndCreatePatient({ visitId, revision: original.revision, identity }), 1);
     assert.deepEqual(agentAppliedItemIds(visitId), [pdfId]);
     assert.deepEqual(readAgentCassette(database, visitId, actor), original);
@@ -1659,7 +1664,7 @@ test('la scheda registrata non disponibile o ambigua ferma la visita anche con u
         assert.match(f.shown().blockers.join(' '), reason);
         const drawn = await drawnVisit(f.visitId);
         assert.deepEqual([drawn.title, drawn.code], [title, code]);
-        assert.doesNotMatch(drawn.html, /Apri scheda/u);
+        assert.doesNotMatch(drawn.html, /Apri scheda|Nel deposito/u);
         assert.equal(await f.write(), 0);
         assert.deepEqual(snapshot(), before);
     }
@@ -1746,31 +1751,33 @@ test('senza un destinatario verificabile la visita non si abbina al vecchio codi
     assert.equal(await prepareAgentApplication(review, f.signal), null);
 });
 
-test('una visita di un archivio precedente mostra scheda e dubbi del PDF, con il fermo in aggiunta', async () => {
+test('una visita di un archivio precedente senza destinatario mostra i dati del deposito e i dubbi del PDF, senza scegliere una scheda', async () => {
     const f = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } },
-        { kind: 'pdf', value: { name: 'referto.pdf' }, pdf: syntheticPdf('Paziente CF BNCLGU78C15H501Y') }]);
+        { kind: 'pdf', value: { name: 'referto.pdf' }, pdf: syntheticPdf('Paziente CF BNCLGU78C15H501Y') },
+        { kind: 'pdf', value: { name: 'lettera.pdf' }, pdf: syntheticPdf('Paziente CF ' + cf) }],
+        { fiscalCode: cf, firstName: 'Lia', lastName: 'Diversa', desktopPatientId: fixture.patientId });
+    await reread();
+    assert.equal(shownVisit(f.visitId)?.patient?.id, fixture.patientId);
     fromPreviousArchive(f.visitId);
     await reread();
-    const { patient: matched, blockers } = shownVisit(f.visitId) ?? assert.fail('Visita assente');
-    assert.equal(matched?.id, fixture.patientId);
-    assert.equal(blockers.length, 2);
-    assert.match(blockers[0]!, /referto\.pdf: BNCLGU78C15H501Y/u);
-    assert.equal(blockers[1], previousArchive);
+    const { patient: matched, newPatient, blockers } = shownVisit(f.visitId) ?? assert.fail('Visita assente');
+    assert.deepEqual([matched, newPatient], [null, null]);
+    assert.deepEqual(blockers, ['Identità da verificare nel PDF referto.pdf: BNCLGU78C15H501Y', unknownPerson]);
     const { html, title, code } = await drawnVisit(f.visitId);
-    assert.deepEqual([title, code], ['Sintetico Paziente', cf]);
-    for (const shown of [...blockers, `href="/patients/${fixture.patientId}/modules"`]) assert.ok(html.includes(shown), shown);
+    assert.deepEqual([title, code], ['Identità da confermare', undefined]);
+    for (const shown of [...blockers, 'Nel deposito: Diversa Lia ' + cf]) assert.ok(html.includes(shown), shown);
+    assert.doesNotMatch(html, /Apri scheda|Crea scheda/u);
+    assert.match(html, /<button[^>]* disabled=""[^>]*>Scarta la visita</u);
     const before = snapshot(), sent = posts.length;
     assert.equal(await applyReviewedAgentVisits([f.visitId]), 0);
     assert.equal(posts.length, sent);
     assert.deepEqual(snapshot(), before);
 });
 
-test('in un archivio precedente la visita parziale resta sulla scheda registrata e quella senza scheda conserva il nome depositato', async t => {
+test('in un archivio precedente la visita parziale resta sulla scheda registrata, anche se il deposito non è verificabile', async t => {
     const f = await partialVisit(t);
     f.directory.unshift(patient());
-    const first = await depositCassette('local', false, [{ kind: 'note', value: { text: soap } }], { fiscalCode: 'BNCLGU78C15H501Y', firstName: 'Lia', lastName: 'Diversa' });
     fromPreviousArchive(f.visitId);
-    fromPreviousArchive(first.visitId);
     await reread();
     assert.equal(f.shown().patient?.id, f.visitId);
     assert.deepEqual(f.shown().blockers, [previousArchive]);
@@ -1779,12 +1786,62 @@ test('in un archivio precedente la visita parziale resta sulla scheda registrata
     assert.ok(partial.html.includes(`href="/patients/${f.visitId}/modules"`));
     assert.equal(await f.write(), 0);
     assert.deepEqual(f.written(), []);
-    const unmatched = shownVisit(first.visitId);
-    assert.deepEqual([unmatched?.newPatient?.proposed.firstName, unmatched?.newPatient?.proposed.lastName], ['Lia', 'Diversa']);
-    assert.deepEqual(unmatched?.blockers, [previousArchive]);
     const unverified = await inspectAgentVisit({ ...f.original, ...incomingVisitDecisions(f.visitId), reviewBlock: 'deposit_unverified' }, f.directory, null, f.signal, contentReadPdf);
     assert.equal(unverified.patient?.id, f.visitId);
-    assert.deepEqual(unverified.blockers, ['Non è stato possibile verificare l’autorizzazione al deposito.']);
+    assert.deepEqual(unverified.blockers, [unverifiedDeposit]);
+});
+
+const missing = (...types: string[]) => (rows: BackupAuditRow[]) => rows.filter(({ eventType }) => !types.includes(eventType));
+const onBothCharts = (rows: BackupAuditRow[]) => missing('agent.item.applied')(rows).flatMap(row => row.eventType === 'patient.updated'
+    ? [row, { ...row, eventId: randomUUID(), subjectRef: fixture.patientId }] : [row]);
+type RestoredVisit = { registry?: (rows: BackupAuditRow[]) => BackupAuditRow[]; untouched?: true; decidedLater?: true; elsewhere?: true; linked?: true; doubts?: string[]; heading?: string };
+const otherCode = 'Identità da verificare nel PDF ricetta.pdf: ' + correctedCode;
+for (const [name, { registry, untouched, decidedLater, elsewhere, linked, doubts = linked ? [] : [otherCode], heading = 'Identità da confermare' }] of Object.entries<RestoredVisit>({
+    'senza registro': {},
+    'senza registro né mandato': { elsewhere: true, doubts: [unverifiedDeposit, otherCode] },
+    'con il registro completo': { registry: rows => rows, linked: true },
+    'con il registro privo della sola voce registrata': { registry: missing('agent.item.applied'), linked: true },
+    'con la sola creazione della scheda nel registro': { registry: missing('agent.item.applied', 'patient.updated'), linked: true },
+    'con il registro privo della voce e della scheda': { registry: missing('agent.item.applied', 'patient.updated', 'patient.created') },
+    'con la voce registrata ma senza la scheda nel registro': { registry: missing('patient.updated', 'patient.created'), heading: 'Visita già decisa in parte',
+        doubts: ['Per completare una visita già decisa in parte, serve la scheda del paziente.'] },
+    'con un registro che indica due schede': { registry: onBothCharts, doubts: ['Le voci della visita risultano registrate in più schede.'] },
+    'mai decisa, sullo stesso Mac': { registry: rows => rows, untouched: true },
+    'da una copia precedente alla decisione, sullo stesso Mac': { registry: rows => rows, untouched: true, decidedLater: true,
+        heading: 'Visita già decisa in parte', doubts: ['La scheda della visita non è nell’elenco dei pazienti.'] },
+})) test('visita ripristinata ' + name + (linked ? ': resta sulla scheda registrata' : ': nessuna persona scelta dal codice del deposito'), async t => {
+    const { restoreBackupArtifact } = await import('./backup-restore-executor.ts');
+    const { createEmptyDataset, parseBackupArtifact, serializeBackupArtifact } = await import('./backup-artifact.ts');
+    const { readBackupAuditRows } = await import('./backup-audit.ts');
+    const { ambulatories, attachments, patients } = await import('./schema.ts');
+    database.exec('SAVEPOINT archive');
+    t.after(() => { database.exec('ROLLBACK TO archive; RELEASE archive'); });
+    const copy = (scope = { ambulatoryId: selectedAmbulatory, assignedAmbulatoryIds: [selectedAmbulatory] }) => ({ ...createEmptyDataset(),
+        ambulatories: dbServer.select().from(ambulatories).all(), patients: dbServer.select().from(patients).all().map(row => ({ ...row, ...scope })),
+        attachments: dbServer.select().from(attachments).all(), auditEvents: registry?.(readBackupAuditRows(database)) });
+    let taken: ReturnType<typeof copy> | undefined;
+    const f = await partialVisit(t, () => { database.exec('SAVEPOINT deposited'); if (untouched) taken = copy(); });
+    const { auditEvents, ...rows } = taken ?? copy(), payload = { ...rows, agentCassettes: [f.original], ...(auditEvents && { auditEvents }) };
+    const artifact = await parseBackupArtifact(JSON.parse(await serializeBackupArtifact(payload)));
+    if (!decidedLater) database.exec('ROLLBACK TO ' + (elsewhere ? 'archive' : 'deposited'));
+    assert.equal(restoreBackupArtifact(artifact, () => true).audit.coverage, registry ? 'included' : 'omitted');
+    assert.deepEqual(readAgentCassette(database, f.visitId, actor), f.original);
+    assert.deepEqual(database.prepare('SELECT patient_id FROM attachments WHERE id=?').pluck().all(f.pdfId), untouched ? [] : [f.visitId]);
+    assert.ok(incomingVisitDecisions(f.visitId).recipientIds, 'dopo il ripristino la scheda si ricava solo dal registro');
+    fromPreviousArchive(f.visitId, elsewhere && { reviewBlock: 'deposit_unverified' });
+    f.directory.splice(0, 1, patient(), ...(untouched ? [] : [f.recipient]));
+    await reread();
+    const { patient: matched, newPatient, blockers } = f.shown(), { html, title, code } = await drawnVisit(f.visitId);
+    assert.ok(!html.includes(`/patients/${fixture.patientId}/`), 'la scheda con il codice del deposito non va aperta');
+    assert.equal(newPatient, null);
+    assert.deepEqual([matched?.id, title, code], linked ? [f.visitId, 'Prova Ada', correctedCode] : [undefined, heading, undefined]);
+    assert.equal(html.includes(`href="/patients/${f.visitId}/modules"`), Boolean(linked));
+    assert.equal(html.includes('Nel deposito: ' + cf), !linked);
+    assert.deepEqual(blockers, [...doubts, linked ? previousArchive : unknownPerson]);
+    const before = snapshot(), sent = posts.length;
+    assert.equal(await f.write(), 0);
+    assert.equal(posts.length, sent);
+    assert.deepEqual(snapshot(), before);
 });
 
 for (const outcome of ['success', 'denied'] as const) test('una vecchia ricevuta con esito ' + outcome + (outcome === 'success' ? ' identifica' : ' non identifica') + ' la scheda, anche per il server', async () => {
