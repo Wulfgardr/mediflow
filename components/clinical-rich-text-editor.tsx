@@ -179,32 +179,14 @@ export function ClinicalRichTextEditor({
     };
 
     return (
-        <div
-            data-lume-editor-work-in-progress="true"
-            data-testid="lume-clinical-editor"
-            className={cn(
-                styles.root, 'min-w-0 max-w-full overflow-hidden rounded-[var(--lume-radius-card)] border bg-[color:var(--lume-surface-focal)] transition-[border-color] duration-[var(--lume-dur-riga)] ease-[var(--lume-ease)]',
-                isFocused
-                    ? 'border-[color:var(--lume-accent)] shadow-[var(--lume-focus-ring)]'
-                    : 'border-[color:var(--lume-field-rule)]',
-                className,
-            )}
-        >
+        <div data-lume-editor-work-in-progress="true" data-testid="lume-clinical-editor" className={cn(
+            styles.root, 'min-w-0 max-w-full overflow-hidden rounded-[var(--lume-radius-card)] border bg-[color:var(--lume-surface-focal)] transition-[border-color] duration-[var(--lume-dur-riga)] ease-[var(--lume-ease)]',
+            isFocused ? 'border-[color:var(--lume-accent)] shadow-[var(--lume-focus-ring)]' : 'border-[color:var(--lume-field-rule)]', className,
+        )}>
             {/* #75 */}
-            <div
-                role="group"
-                aria-controls={editorId}
-                aria-label="Strumenti del resoconto clinico"
-                data-lume-editor-surface="toolbar"
-                data-expanded={expandedTools}
-                onKeyDown={event => {
-                    if (event.key === 'Escape' && expandedTools) {
-                        setExpandedTools(false);
-                        moreToolsRef.current?.focus();
-                    }
-                }}
-                className={cn(styles.toolbar, "flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] p-2")}
-            >
+            <div role="group" aria-controls={editorId} aria-label="Strumenti del resoconto clinico" data-lume-editor-surface="toolbar" data-expanded={expandedTools}
+                onKeyDown={event => { if (event.key === 'Escape' && expandedTools) { setExpandedTools(false); moreToolsRef.current?.focus(); } }}
+                className={cn(styles.toolbar, "flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] bg-[color:var(--lume-surface-field)] p-2")}>
                 {BLOCK_ACTIONS.map(({ command, icon: Icon, label, value: actionValue }) => (
                     <button
                         key={`${command}-${label}`}

@@ -114,7 +114,7 @@ export function PatientEntryRevisions({ entry, children }: { entry: ClinicalEntr
     if (!version) return children;
     const readable = [entry.title, entry.content].every(value => !isLockedDataPlaceholder(value) && !isEncryptedFieldValue(value));
 
-    return <div className="grid gap-1">
+    return <div className="grid gap-0.5">
         {history ? <History key={version} entry={entry} version={version} current={children} /> : children}
         {!editing ? <div className="flex flex-wrap gap-3">
             {readable ? <Button type="button" variant="text" onClick={() => { setHistory(false); setEditing(true); }}>Rettifica</Button> : null}

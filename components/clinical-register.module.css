@@ -1,7 +1,7 @@
 .register { min-width: 0; container-type: inline-size; color: var(--lume-ink); font: 0.875rem/1.5 var(--lume-font-sans); }
 .toolbar { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
 .toolbar h2, .sectionHead h3 { margin: 0; font: var(--type-strong); }
-.sectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 28px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--lume-rule-strong); }
+.sectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 16px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--lume-rule-strong); }
 .sectionHead span, .muted { color: var(--lume-ink-muted); font-size: 0.8125rem; }
 .table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .table th { padding: 8px; border-bottom: 1px solid var(--lume-rule-strong); color: var(--lume-ink-muted); font: 600 0.75rem/1.5 var(--lume-font-sans); text-align: left; }
@@ -125,10 +125,11 @@ form.patientForm {
 .patientActionRow > button { flex: none; }
 .documentLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
 .documentRail { min-width: 0; container-type: inline-size; }
+:global(html[data-runtime-twin-design='proposal']) .documentRail > p > a[data-lume-action],
 .documentRail > p > a { padding-inline: 0; min-height: 32px; justify-content: flex-start; }
 .documentOriginal { min-width: 0; position: sticky; top: 64px; }
 .documentOriginal > h3 { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--lume-rule-strong); font: 600 0.75rem/1.5 var(--lume-font-sans); }
-.upload { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 44px; padding-block: 12px; border-bottom: 1px solid var(--lume-rule); cursor: pointer; }
+.upload { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 44px; margin-bottom: 12px; padding-block: 12px; border-bottom: 1px solid var(--lume-rule); cursor: pointer; }
 .upload > p:first-of-type { font-weight: 600; }
 .uploadHint { flex-basis: 100%; color: var(--lume-ink-muted); font-size: 0.8125rem; }
 .documentRow { padding-block: 12px; border-bottom: 1px solid var(--lume-rule); }
