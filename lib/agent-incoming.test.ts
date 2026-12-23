@@ -645,7 +645,7 @@ test('a therapy without a stated status keeps the native confirmation out; «App
     } finally { therapies.mock.restore(); }
 });
 
-test('una terapia della moglie citata senza il soggetto resta fuori da impronta, visita intera e voce singola', async () => {
+test('una terapia della moglie citata senza il soggetto resta fuori da impronta, visita intera e voce singola fino al gesto del medico', async t => {
     const { decideAgentVisitItem } = await import('./agent-incoming.ts');
     const therapies = mock.method(db.therapies, 'query', () => ({ toArray: async () => [] }));
     try {
@@ -682,6 +682,39 @@ test('una terapia della moglie citata senza il soggetto resta fuori da impronta,
             await applyReviewedAgentVisits([f.visitId]);
             assert.equal(posts.length, 1);
             assert.equal(written(), 0);
+            const before = itemEvents(f.visitId);
+            const { registerHooks } = await import('node:module');
+            const { Children, isValidElement } = await import('react');
+            const css = registerHooks({ load: (url, context, next) => url.endsWith('.module.css')
+                ? { format: 'commonjs', shortCircuit: true, source: '' } : next(url, context) });
+            const { ItemGestures } = await import('../app/da-decidere/visit-queue').finally(() => css.deregister());
+            const { decideAgentVisitItem: write } = await import('./agent-visit-application');
+            const original = globalThis.fetch;
+            t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+                if (input !== inbox + '/items') return original(input, init);
+                const request = new Request('http://127.0.0.1' + input, { method: 'POST' });
+                const body = JSON.parse(String(init?.body));
+                assert.equal(body.decision, 'correct');
+                assert.doesNotMatch(String(init?.body), /moglie/iu);
+                assert.throws(() => write(request, { ...fixture.session, authChannel: 'system' }, body), AgentApplicationDenied);
+                assert.throws(() => write(request, fixture.session, { ...body, attribution: 'patient' }), AgentApplicationDenied);
+                assert.equal(written(), 0);
+                const receipt = write(request, fixture.session, body);
+                assert.equal(write(request, fixture.session, body).eventId, receipt.eventId);
+                return Response.json(receipt);
+            });
+            let saving: Promise<boolean> | undefined;
+            const group = ItemGestures({ review: left, item: left.visit.items.find(entry => entry.id === therapyId)!, label: line,
+                busy: false, missing: false, therapy: undefined, onUndo: assert.fail, onCorrect: assert.fail,
+                onDecide: (decision, change) => { saving = decideAgentVisitItem(left, therapyId, decision, change); } });
+            const button = Children.toArray(group?.props.children).find(child => isValidElement<{ children: string }>(child) && child.props.children === 'È del paziente');
+            assert.ok(isValidElement<{ onClick(): void; disabled: boolean }>(button) && !button.props.disabled);
+            button.props.onClick();
+            assert.equal(await saving, true, agentIncomingSnapshot().applicationErrors.get(f.visitId)?.message);
+            assert.equal(written(), 1);
+            assert.equal(itemEvents(f.visitId), Number(before) + 1);
+            assert.deepEqual(agentCorrectedItemIds(f.visitId), [therapyId]);
+            assert.deepEqual(itemFlags(f.visitId)[therapyId], ['item', 'corrected']);
         });
     } finally { therapies.mock.restore(); }
 });
