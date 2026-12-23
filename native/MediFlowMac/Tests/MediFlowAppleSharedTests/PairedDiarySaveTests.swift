@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import Security
@@ -217,6 +218,109 @@ final class PairedDiarySaveTests: XCTestCase {
         let opened = await model.resumeDiaryDraft()
         XCTAssertTrue(opened)
         XCTAssertEqual(try Data(contentsOf: vault.store.fileURL), visits)
+    }
+
+    @MainActor func testFailedDiscardKeepsOpenDiaryAndStoredText() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let resumed = await model.resumeDiaryDraft()
+        XCTAssertTrue(resumed)
+        model.isDiaryComposerOpen = true
+        model.newEntryTitle = "Modifica da conservare"
+        let original = try Data(contentsOf: url)
+        let directory = url.deletingLastPathComponent().path
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory) }
+        model.discardResumedDiaryDraft()
+        XCTAssertEqual(model.errorMessage, "Non ho potuto rimuovere la bozza dal dispositivo.")
+        XCTAssertTrue(model.isDiaryComposerOpen)
+        XCTAssertNotNil(model.resumedDiaryDate)
+        XCTAssertEqual(model.newEntryTitle, "Modifica da conservare")
+        XCTAssertEqual(model.newEntryEditorDocument.renderedHTML, "<p>Testo inventato</p>")
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
+    @MainActor func testDiscardOfferExpiresWhenReturningFromAnotherPatient() async throws {
+        let (transport, url) = try await storedDraft()
+        let (model, _) = try harness(mobile: true, using: transport)
+        let damaged = Data("bozza incompleta".utf8)
+        try damaged.write(to: url)
+        let opened = await model.resumeDiaryDraft()
+        XCTAssertFalse(opened)
+        XCTAssertTrue(model.canDiscardUnreadableDraft)
+        let other = HomeBasePatientDetail(id: "patient-b", firstName: "Altra", lastName: "Persona", birthDate: nil,
+            taxCode: "SYNTHETIC", address: nil, phone: nil, caregiver: nil, exemptions: nil, diagnoses: nil,
+            monitoringProfile: nil, statusReason: nil, notes: nil, aiSummary: nil, documentInsights: nil,
+            isAdi: false, isArchived: false, version: 1, ambulatoryId: "scope-a", createdAt: nil, updatedAt: nil)
+        for patient in [other, DiaryFixture.patient] {
+            model.configurePairedOnlineForTests(credentials: .init(clientId: "diary-synthetic", clientToken: "diary-synthetic-token"),
+                sessionCookie: "mediflow_session=diary-synthetic", operatorId: "operator-synthetic",
+                masterKey: DiaryFixture.key, selectedPatient: patient)
+            XCTAssertFalse(model.canDiscardUnreadableDraft)
+            model.discardResumedDiaryDraft()
+        }
+        XCTAssertTrue(model.hasStoredDiaryDraft)
+        XCTAssertEqual(try Data(contentsOf: url), damaged)
+    }
+
+    @MainActor func testLateResumeFailureCannotOfferDiscardAfterNewLogin() async throws {
+        let (transport, url) = try await storedDraft()
+        let unlocker = DiaryMobileUnlock()
+        let (model, _) = try harness(mobile: true, using: transport, unlocker: unlocker)
+        let original = try Data(contentsOf: url)
+        unlocker.failure = MobileVisitError.missingKey
+        unlocker.duringUnlock = { [weak model] in
+            guard let model else { return }
+            await model.lockForOfflineVisits().value
+            model.password = transport.legacyPasscode
+            await model.login()
+            if let patient = model.patients.first { await model.loadPatient(patient) }
+        }
+        let opened = await model.resumeDiaryDraft()
+        XCTAssertFalse(opened)
+        XCTAssertEqual(model.selectedPatientID, DiaryFixture.patient.id)
+        XCTAssertTrue(model.hasStoredDiaryDraft)
+        XCTAssertFalse(model.canDiscardUnreadableDraft)
+        XCTAssertFalse(model.canRetryDiaryDraft)
+        XCTAssertNil(model.errorMessage)
+        model.discardResumedDiaryDraft()
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
+    @MainActor func testSessionEndNotifiesOpenSheetsOncePerLock() async throws {
+        for offline in [true, false] {
+            let (model, _) = try harness(mobile: true)
+            var notices = 0
+            let subscription = model.sessionEnded.sink { notices += 1 }
+            defer { subscription.cancel() }
+            if offline {
+                let logout = model.lockForOfflineVisits()
+                XCTAssertEqual(notices, 1)
+                await logout.value
+            } else {
+                await model.lockSessionNow()
+            }
+            await model.lockSessionNow()
+            XCTAssertEqual(notices, 1)
+        }
+    }
+
+    @MainActor func testOfflineExitConfirmsDateOnlyChangesInEachForm() async throws {
+        let (model, _) = try harness(mobile: true)
+        let dates: [ReferenceWritableKeyPath<PairedPatientsWorkspaceModel, Date>] = [
+            \.newTherapyStartDate, \.newCheckupDate, \.newObservationObservedAt,
+            \.newServicePrescribedAt, \.newProstheticPrescribedAt
+        ]
+        for date in dates {
+            let original = model[keyPath: date]
+            model[keyPath: date] = original.addingTimeInterval(86400)
+            let changed = await model.prepareOfflineExit()
+            XCTAssertEqual(changed, .confirmProfile, "\(date)")
+            model[keyPath: date] = original
+            let restored = await model.prepareOfflineExit()
+            XCTAssertEqual(restored, .ready, "\(date)")
+        }
     }
 
     @MainActor func testAutomaticProposalMustBeReviewedAgainOnResume() async throws {
