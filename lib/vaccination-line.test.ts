@@ -194,7 +194,8 @@ test('ogni riga «Vaccinazione:» visibile mostra il richiamo, «Nessun richiamo
         '[Vaccinazione][1]: Alfa; richiamo dal 1/3/2027',
         'Vaccinazione: Alfa; dose [0,5 ml](https://example.org); richiamo dal 1/3/2027',
         'Vaccinazione: [Alfa][1]; richiamo dal 1/3/2027',
-        'Vaccinazione: Alfa; dose &#49;; richiamo dal 1/3/2027',
+        '<p>**Vaccinazione**: Alfa; richiamo dal 1/3/2027</p>',
+        'Vaccinazione: richiamo dal 1/3/2027',
     ]) assert.deepEqual(read(content), { shown: [], refused: 1, created: 0 }, content);
 });
 
