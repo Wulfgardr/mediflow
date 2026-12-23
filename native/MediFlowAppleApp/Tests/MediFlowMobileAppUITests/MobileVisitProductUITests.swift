@@ -256,34 +256,71 @@ final class MobileVisitProductUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Bozza sintetica")
     }
 
+    private func writeDraft(in app: XCUIApplication) -> (row: XCUIElement, write: XCUIElement, field: XCUIElement) {
+        let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
+        waitForUIReady(row, in: app)
+        row.tap()
+        let write = app.buttons["homebase-open-new-entry-button"].firstMatch
+        XCTAssertTrue(write.waitForExistence(timeout: 10))
+        scrollTo(write, in: app)
+        write.tap()
+        let field = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-")).firstMatch
+        waitForUIReady(field, in: app)
+        field.tap()
+        field.typeText("Bozza sintetica")
+        app.buttons["diary-writing-minimize"].firstMatch.tap()
+        return (row, write, field)
+    }
+
+    func testAScaleForTheOpenPatientKeepsTheDraft() {
+        let app = onlineApp()
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT"] = nil
+        app.launch()
+        let (_, write, field) = writeDraft(in: app)
+        for area in ["Strumenti", "clinical-workspace-section-scales-button"] {
+            let button = app.buttons[area].firstMatch
+            waitForUIReady(button, in: app)
+            button.tap()
+        }
+        let scale = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "ADL")).firstMatch
+        waitForUIReady(scale, in: app)
+        scale.tap()
+        let patient = app.navigationBars["Seleziona paziente"].firstMatch
+        XCTAssertTrue(patient.waitForExistence(timeout: 10))
+        let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Paziente Sintetico")).firstMatch
+        waitForUIReady(choice, in: app)
+        choice.tap()
+        let cancel = app.buttons["cancel-scale-button"].firstMatch
+        waitForUIReady(cancel, in: app)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        cancel.tap()
+        let patients = app.buttons["Pazienti"].firstMatch
+        waitForUIReady(patients, in: app)
+        patients.tap()
+        XCTAssertTrue(write.waitForExistence(timeout: 10))
+        XCTAssertEqual(write.label, "Riprendi la bozza")
+        write.tap()
+        waitForUIReady(field, in: app)
+        XCTAssertEqual(field.value as? String, "Bozza sintetica")
+    }
+
     func testLeavingAChartNeverDropsItsDraftInSilence() {
         for stored in [false, true] {
             let app = onlineApp()
             if !stored { app.launchEnvironment["MEDIFLOW_APPLE_UITEST_SAVED_RECEIPT"] = nil }
             app.launch()
-            let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
-            waitForUIReady(row, in: app)
-            row.tap()
-            let write = app.buttons["homebase-open-new-entry-button"].firstMatch
-            XCTAssertTrue(write.waitForExistence(timeout: 10))
-            scrollTo(write, in: app)
-            write.tap()
-            let field = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-")).firstMatch
-            waitForUIReady(field, in: app)
-            field.tap()
-            field.typeText("Bozza sintetica")
-            app.buttons["diary-writing-minimize"].firstMatch.tap()
+            let (row, write, field) = writeDraft(in: app)
             app.buttons["BackButton"].firstMatch.tap()
             let trash = app.buttons["Cestino"].firstMatch
             waitForUIReady(trash, in: app)
             trash.tap()
-            let alert = app.alerts["Lasciare la bozza?"].firstMatch
+            let alert = app.alerts["Lasciare la scheda?"].firstMatch
             if !stored {
                 XCTAssertTrue(alert.waitForExistence(timeout: 5))
                 let shot = XCTAttachment(screenshot: app.screenshot())
                 shot.name = "bozza-lasciata"; shot.lifetime = .keepAlways
                 add(shot)
-                alert.buttons["Annulla"].firstMatch.tap()
+                alert.buttons["Resta qui"].firstMatch.tap()
                 XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
             } else {
                 XCTAssertFalse(alert.waitForExistence(timeout: 2))

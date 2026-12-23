@@ -111,6 +111,12 @@ public struct AppleFoundationMobileRootView: View {
             }
             #endif
         }
+        .alert("Lasciare la scheda?", isPresented: Binding(get: { workspaceModel.chartExit != nil },
+                                                           set: { if !$0 { workspaceModel.chartExit = nil } }),
+               presenting: workspaceModel.chartExit) { exit in
+            Button("Perdi le modifiche", role: .destructive, action: exit.proceed)
+            Button("Resta qui", role: .cancel, action: exit.stay)
+        } message: { Text($0.message) }
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             if foregroundGate == .open { profileWasOpen = workspaceModel.hasOpenProfile }

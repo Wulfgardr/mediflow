@@ -72,11 +72,6 @@ struct PairedPatientsWorkspaceView: View {
     @Binding private var showsAdjacentDiary: Bool
     @State private var isCompactPatientHeaderExpanded = false
     #if os(iOS)
-    private struct DraftExit {
-        let proceed: () -> Void
-        let stay: () -> Void
-    }
-    @State private var draftExit: DraftExit?
     @State private var writingHeight: CGFloat?
     @State private var preferredPatientColumn: NavigationSplitViewColumn = .sidebar
     @State private var localPatientDestinationID: String?
@@ -404,11 +399,7 @@ struct PairedPatientsWorkspaceView: View {
         }
         .onChange(of: patientViewMode) { [oldValue = patientViewMode] newValue in
             guard newValue == .trash else { return }
-            #if os(iOS)
-            keepDraft(or: { patientViewMode = oldValue }) { Task { await model.loadPatientTrash() } }
-            #else
-            Task { await model.loadPatientTrash() }
-            #endif
+            model.leaveChart(or: { patientViewMode = oldValue }) { Task { await model.loadPatientTrash() } }
         }
         .onChange(of: scenePhase) { newValue in
             guard newValue == .active else { return }
@@ -465,23 +456,8 @@ struct PairedPatientsWorkspaceView: View {
         }
     }
 
-    private var draftDialogWorkspace: some View {
-        #if os(iOS)
-        exportDialogWorkspace
-            .alert("Lasciare la bozza?", isPresented: Binding(get: { draftExit != nil }, set: { if !$0 { draftExit = nil } }),
-                   presenting: draftExit) { exit in
-                Button("Perdi la bozza", role: .destructive, action: exit.proceed)
-                Button("Annulla", role: .cancel, action: exit.stay)
-            } message: { _ in
-                Text("La bozza di \(writingPatientName) non è nel diario. Se continui, la perdi.")
-            }
-        #else
-        exportDialogWorkspace
-        #endif
-    }
-
     private var entryDialogWorkspace: some View {
-        draftDialogWorkspace
+        exportDialogWorkspace
         .confirmationDialog(
             "Sostituire il contenuto?",
             isPresented: $confirmsReplacingEntryTemplate,
@@ -901,23 +877,10 @@ struct PairedPatientsWorkspaceView: View {
         #endif
     }
 
-    private func keepDraft(or stay: @escaping () -> Void = {}, then proceed: @escaping () -> Void) {
-        guard model.holdsUnregisteredDiaryDraft else { return proceed() }
-        Task {
-            if await model.storeDiaryDraft() {
-                proceed()
-            } else if model.hasNewEntryDraft {
-                draftExit = DraftExit(proceed: proceed, stay: stay)
-            } else {
-                stay()
-            }
-        }
-    }
-
     private func openPatient(_ patient: HomeBasePatientSummary) {
         guard model.canChangePatientSelection else { return }
         guard model.selectedPatient?.id != patient.id else { return showPatient(patient) }
-        keepDraft { showPatient(patient) }
+        model.leaveChart { showPatient(patient) }
     }
 
     private func showPatient(_ patient: HomeBasePatientSummary) {

@@ -1759,6 +1759,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
             model.newEntryEditorDocument.appendNewBlock(kind: .paragraph)
             let shown = await model.checkNetworkRevisionOnForeground()
             XCTAssertTrue(shown); XCTAssertEqual(model.selectedPatient?.version, 1); XCTAssertTrue(model.isDiaryComposerOpen)
+            XCTAssertThrowsError(try model.requireMobileVisitReviewAvailability())
             model.isDiaryComposerOpen = open
             await model.updatePatients()
             XCTAssertEqual(model.selectedPatient?.version, 2); XCTAssertFalse(model.isDiaryComposerOpen)
