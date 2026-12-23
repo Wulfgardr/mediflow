@@ -4,7 +4,7 @@
     "docs/formal/manual-web-lock/MC.cfg": "b84073e0ef30527d0f056bc9a16bcda363f3cf9bc975525ede913a9d1d2b40e6",
     "docs/formal/manual-web-lock/ManualWebLock.tla": "fb43cd99a354e745d907914f0270502d212977db0c50355302a3a6ab916e89e5",
     "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
-    "lib/agent-registration-store.ts": "7e1d266a0cfeea873372786e48005aa4379e1285083989875585ea70d3f0a2e1",
+    "lib/agent-registration-store.ts": "66c66db99d05338a9ec24ffdd65a0a39b733ec963e7e2d535bff236d65d8b837",
     "lib/security/agent-channel.ts": "d69eb604605c12051fd891a8008862a4648463c74bcb403919e16cc3b5308dca",
     "lib/security/agent-mandate-lock.test.ts": "5736a8088177a759e9dbb1241fdd3e070a28f5822ade6ce6a2a3324a0c3da844",
     "lib/security/web-auth-application-lock-server.ts": "477f3f1469355cb596f6d6fdfff017e51164ee1f18d6715454f9b4332e8e8829",
@@ -14,5 +14,5 @@
     "lib/therapy-status-command-http.ts": "7b0a7a7780d5c98973a14f17fba32b722a3cb962cc2787c7e5edcf9789b43423",
     "lib/therapy-status-command-service.ts": "fc071d94218a55de55afa1df1f564534e8142f2a72f12b7c9f3283a7b5eaecea"
   },
-  "filesSha256": "69d4542117b3bb682e2e1b0c39fbb20718e977e2f7139c01025e6df610b7445c"
+  "filesSha256": "5f7dfc8e6164903adfc1b2bb85a6570e73559a4f789c93a4eec05ee7a89f4fa9"
 }

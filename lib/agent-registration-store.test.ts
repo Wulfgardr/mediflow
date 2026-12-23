@@ -358,6 +358,61 @@ test('un permesso sconosciuto o mai richiesto nel mandato corrente viene ignorat
     } finally { f.database.close(); }
 });
 
+test('un permesso comparso nel mandato senza il gesto del medico su quell’agente non vale e non passa al rinnovo', () => {
+    const f = fixture();
+    try {
+        const long = f.register();
+        const requested = ['visita.apri', 'visita.chiudi'], all = [...requested, 'visita.proponi.controllo', 'visita.proponi.allergia'];
+        f.renew('sblocco');
+        const before = f.retrieve(long).mandateRef;
+        const inert = (ref: string, granted: string[]) => {
+            f.rewrite(f.retrieve(long).mandateRef, all);
+            assert.deepEqual(f.principal(f.retrieve(long).token)?.operations, granted);
+            f.advance(1);
+            f.renew(ref);
+            assert.deepEqual(f.mandates.read(f.retrieve(long).mandateRef)?.operations, granted);
+        };
+        inert('dopo-la-manomissione', requested);
+        assert.deepEqual(f.addable(), ['visita.proponi.controllo', 'visita.proponi.allergia']);
+        const event = f.database.prepare(`INSERT INTO audit_events(event_id,schema_version,event_type,occurred_at,outcome,actor_type,actor_ref,
+            subject_type,subject_ref,source_surface,proposer_ref,redacted_metadata,created_at)
+            VALUES (?,1,?,?,?,'user',?,'agent_operation',?,?,?,'{"flags":["operation:visita.proponi.allergia"]}',1)`);
+        const renewed = 'agent.mandate.renewed';
+        for (const [type, outcome, actor, agent, surface, proposer] of [
+            [renewed, 'success', f.actor, 'altro-agente', 'web', f.id], [renewed, 'success', f.actor, f.id, 'web', 'altro-agente'],
+            [renewed, 'success', 'altro-medico', f.id, 'web', f.id], [renewed, 'failure', f.actor, f.id, 'web', f.id],
+            [renewed, 'success', f.actor, f.id, 'agent', f.id], ['agent.client.registered', 'success', f.actor, f.id, 'web', f.id],
+        ] as const) event.run(randomUUID(), type, f.now(), outcome, actor, agent, surface, proposer);
+        inert('dopo-gli-eventi-estranei', requested);
+        f.advance(1);
+        f.extend('gesto', ['visita.proponi.allergia']);
+        inert('dopo-il-gesto', [...requested, 'visita.proponi.allergia']);
+        f.rewrite(before, all);
+        const old = f.mandates.read(before)!;
+        assert.deepEqual(f.registrations.operationsUnder(f.id, ['visita.apri', 'visita.chiudi'], old), requested);
+        const current = f.retrieve(long).mandateRef;
+        f.rewrite(current, requested);
+        assert.deepEqual(f.registrations.operationsUnder(f.id, ['visita.apri', 'visita.chiudi'], f.mandates.read(current)!), requested);
+    } finally { f.database.close(); }
+});
+
+test('la richiesta accetta solo permessi nati dopo il collegamento, anche insieme a uno già aggiunto', () => {
+    const f = fixture(['visita.apri', 'visita.nota', 'visita.chiudi']);
+    try {
+        f.register();
+        f.extend('gesto', ['visita.proponi.allergia']);
+        const before = f.written();
+        for (const added of [['visita.nota'], ['visita.nota', 'visita.proponi.controllo'], ['visita.proponi.allergia', 'visita.nota']] satisfies AgentOperation[][]) {
+            assert.throws(() => f.extend('altro-gesto', added), /AGENT_MANDATE_DENIED/u);
+            assert.deepEqual(f.written(), before);
+        }
+        f.extend('gesto-ripetuto', ['visita.proponi.allergia']);
+        assert.deepEqual(f.written(), before);
+        f.extend('gesto-nuovo', ['visita.proponi.allergia', 'visita.proponi.controllo']);
+        assert.deepEqual(f.addable(), []);
+    } finally { f.database.close(); }
+});
+
 test('un mandato modello con permessi mai richiesti non li concede: restano da autorizzare', () => {
     const f = fixture(['visita.apri', 'visita.chiudi'], ['visita.apri', 'visita.nota', 'visita.chiudi', 'visita.proponi.allergia']);
     try {
