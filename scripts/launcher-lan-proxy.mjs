@@ -178,7 +178,7 @@ export function createLanProxyController({
   const halt = async () => { const current = proxy; proxy = null; await current?.stop(); };
   const sync = async () => {
     const overview = target && await readOverview(target).catch(() => null);
-    if (target && !overview && proxy) return;
+    if (!overview && proxy) return;
     const contact = overview ? { pairedClientCount: overview.pairedClientCount, lastContactAt: overview.lastContactAt } : empty;
     const wanted = overview?.operatingMode === 'network-home-base';
     if (!wanted) {
