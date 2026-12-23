@@ -177,18 +177,17 @@ export function createLanProxyController({
   let status = { state: 'unknown', ...empty, port: null, reason: null };
   const halt = async () => { const current = proxy; proxy = null; await current?.stop(); };
   const sync = async () => {
-    let overview = null;
-    try { overview = target ? await readOverview(target) : null; } catch { overview = null; }
-    const contact = overview ? { pairedClientCount: overview.pairedClientCount, lastContactAt: overview.lastContactAt } : empty;
-    const wanted = !!target && overview?.operatingMode === 'network-home-base';
+    const overview = target && await readOverview(target).catch(() => null);
+    const { pairedClientCount, lastContactAt } = overview || status;
+    const contact = { pairedClientCount, lastContactAt };
+    const wanted = overview ? overview.operatingMode === 'network-home-base' : !!proxy;
     if (!wanted) {
       await halt();
       await stopOrphanLanProxy(dataDir, null);
       status = { state: overview ? 'off' : 'unknown', ...contact, port: null, reason: null };
       return;
     }
-    let nextBindHost = null;
-    try { nextBindHost = await resolveBindHost(); } catch { nextBindHost = null; }
+    const nextBindHost = await resolveBindHost().catch(() => null);
     if (!nextBindHost || WILDCARD_HOSTS.has(nextBindHost)) {
       const hadProxy = !!proxy;
       await halt();
