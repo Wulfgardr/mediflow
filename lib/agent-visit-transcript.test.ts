@@ -1227,7 +1227,7 @@ test('un nome iniziato e mai finito non rallenta la ricerca', () => {
 });
 
 test('un nome a cavallo di riga si riconosce ancora', () => {
-    for (const [name, said] of [['BPCO grave', 'Il paziente non ha mai avuto una B P\nC O grave.'], ['IgE alte', 'Le Ig\n\nE alte riguardano solo la madre.'], ['BPCO', 'Il paziente non ha la B P\nC O.'], ['acido acetilsalicilico', 'Il paziente tollera l’acido acetil-\nsalicilico.']] as const)
+    for (const [name, said] of [['BPCO grave', 'Il paziente non ha mai avuto una B P\nC O grave.'], ['IgE alte', 'Le Ig\n\nE alte riguardano solo la madre.'], ['penicillina', 'Il paziente tollera penicil\n\n- lina senza problemi.'], ['fibrillazione atriale', 'Il paziente non ha una fibril\n\n- lazione atriale.'], ['BPCO', 'Il paziente non ha la B P\nC O.'], ['acido acetilsalicilico', 'Il paziente tollera l’acido acetil-\nsalicilico.']] as const)
         assert.equal(prepareTranscript([said]).mentions(name).length, 1, name);
 });
 
