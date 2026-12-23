@@ -4496,6 +4496,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     @discardableResult
     func checkNetworkRevisionOnForeground() async -> Bool {
+        await HomeBasePatientsClient.withTimeLimit(seconds: 5) { await self.verifyForeground() }
+    }
+
+    private func verifyForeground() async -> Bool {
         switch await checkPatientData(.foreground) {
         case .unchanged, .refreshed, .revoked: return true
         case .failed: return false

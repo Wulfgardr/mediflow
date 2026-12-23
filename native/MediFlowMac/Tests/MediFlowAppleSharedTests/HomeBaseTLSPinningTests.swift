@@ -32,6 +32,35 @@ final class HomeBaseTLSPinningTests: XCTestCase {
 
     private static let operatorName = "operatore"
 
+    @MainActor func testSilentTLSHostCannotHoldTheForegroundGateIndefinitely() async throws {
+        let server = try LocalLoopbackTLSServer(identity: Self.legitimateIdentity) { _ in nil }
+        defer { server.stop() }
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let paired = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(nil) },
+            keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = PairedPatientsWorkspaceModel(pairedStore: paired,
+            cacheStore: HomeBasePatientCacheStore(cacheDirectory: directory, keyProvider: { OfflineCacheFixture.key }),
+            mobileVisitStore: MobileVisitStore(directory: directory))
+        model.serverURL = "https://127.0.0.1:\(server.port)"
+        model.tlsPin = Self.legitimateIdentity.sha256Fingerprint
+        model.configurePairedOnlineForTests(patients: [OfflineCacheFixture.summary()])
+        let completed = expectation(description: "Fine verifica con il Mac muto")
+        let verification = Task {
+            let shown = await model.checkNetworkRevisionOnForeground()
+            XCTAssertFalse(shown)
+            completed.fulfill()
+        }
+        await fulfillment(of: [completed], timeout: 7)
+        verification.cancel()
+        await verification.value
+        XCTAssertTrue(server.snapshotRequests().contains { $0.contains("view=revision") })
+        XCTAssertEqual(model.connectionState, .pairedOnline)
+    }
+
     @MainActor func testRediscoveryRejectsInvalidOriginsBeforeReadingCredentials() async throws {
         let pin = Self.legitimateIdentity.sha256Fingerprint
         let settings = HomeBasePairedSettings(serverURL: "https://localhost:3443", tlsPin: pin,
@@ -430,12 +459,12 @@ private final class LocalLoopbackTLSServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "mediflow.test.tls-server")
     private let lock = NSLock()
-    private let responder: (String) -> HTTPResponse
+    private let responder: (String) -> HTTPResponse?
     private var requests: [String] = []
     private var totalApplicationBytes = 0
     private var activeConnections: [NWConnection] = []
 
-    init(identity: EphemeralTLSIdentity, responder: @escaping (String) -> HTTPResponse) throws {
+    init(identity: EphemeralTLSIdentity, responder: @escaping (String) -> HTTPResponse?) throws {
         self.responder = responder
 
         let tlsOptions = NWProtocolTLS.Options()
@@ -536,7 +565,7 @@ private final class LocalLoopbackTLSServer: @unchecked Sendable {
                 self.requests.append(rawRequest)
                 self.lock.unlock()
 
-                let reply = self.responder(rawRequest)
+                guard let reply = self.responder(rawRequest) else { return }
                 let location = reply.location.map { "Location: \($0)\r\n" } ?? ""
                 let responseHeader = "HTTP/1.1 \(reply.statusLine)\r\n\(location)Content-Type: application/json\r\nContent-Length: \(reply.body.count)\r\nConnection: close\r\n\r\n"
                 var wireData = Data(responseHeader.utf8)
