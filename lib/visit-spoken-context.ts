@@ -125,7 +125,7 @@ export function prepareTranscript(transcripts: string[], quotes = '') {
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
                 const opening = source[start - 1] === '\n' ? start : ends.findLast(at => at <= start), stop = ends[ends.findIndex(at => at >= end) + 1]!;
                 const tail = end < listed ? 'non' : source.slice(end, stop).replace(/^[^\n]*/u, ''), unrelated = ![anyPerson.test(tail), hasNegation(tail), hasSuspension(tail), spokenDenial.test(tail), interrupted.test(tail)].some(Boolean);
-                const legible = source.slice(opening, stop - Number(unrelated) * tail.length).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
+                const legible = source.slice(opening, stop - Number(unrelated) * tail.length).slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, '…'.repeat(801)).replace(/(?<=[.!?])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
                 passages.add([title, shown, quotes && shown.endsWith('\n') ? '' : following(source, reach), legible].join('\r'));
             }
             cache.set(key, [...passages]);
