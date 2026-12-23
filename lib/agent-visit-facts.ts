@@ -2,7 +2,7 @@ import { isDictation, type Attestation } from './clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
 import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
 import { therapyEvidence } from './domain/documents/therapy-evidence';
-import { clinicalFactContext, clinicalSentence, visitNegation, visitSubject, contextReview, isHistoricalTherapy, separateDenial } from './domain/documents/clinical-context-lexicon';
+import { clinicalFactContext, clinicalSentence, contextHeading, contextReview, isHistoricalTherapy, minorDenials, sentencesAround, spokenDoubt, spokenLines, visitNegation, visitSubject } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { declaresDoubt, dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
 import { catalogObservationCode } from './domain/documents/dossier-sections';
@@ -10,7 +10,8 @@ import { SERVICE_PRESCRIPTION_CATEGORIES } from './prescription-domain';
 import { agentReviewFieldLabels } from './agent-visit-review-labels';
 
 type Kind = 'allergy' | 'therapy' | 'diagnosis' | 'observation' | 'exemption' | 'service_prescription';
-const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.';
+const STATUS_UNCLEAR = 'Verifica lo stato della terapia nella fonte.', UNHEARD = 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.';
+const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const factDateFields = { service_prescription: 'prescribedAt', diagnosis: 'date', observation: 'observedAt' } as const;
 
 function literalQuote(source: string, quote: string): RegExpExecArray[] {
@@ -24,14 +25,27 @@ function literalQuote(source: string, quote: string): RegExpExecArray[] {
 const comparable = (value: string) => value.normalize('NFC').replace(/[’‘]/gu, "'").replace(/[‐‑]/gu, '-').replace(/\u00ad/gu, '');
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
     'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
-const dictated = (value: string) => value.normalize('NFKC').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign).replace(/\.{2,}/gu, '…');
+const dictated = (value: string) => comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign)).replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n').replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
 
-function spokenText(transcripts: string[], quote: string) {
-    const cited = [...quote.matchAll(/\p{L}{4,}|\p{Lu}{2,}/gu)].map(([word]) => word.slice(0, 5).toLowerCase());
-    return dictated(transcripts.join('\n\n'))
-        .replace(/(?<![.!?]\s*)(?<=(^[\p{L} '’(),/.-]*:)?)\s*[\r\n]\s*(?=\p{Ll})/gmu, (_, heading?: string) => heading ? '\n' : ' ')
-        .replace(/(?<=[.!?…])\s+(?=(?:il|la) paziente\b)/giu, '\n')
-        .replace(separateDenial, (cue: string, object: string) => cited.some(word => object.toLowerCase().includes(word)) ? cue : '');
+function heardPassages(transcripts: string[], quote: string, voice: string) {
+    const said = '\n' + spokenLines(dictated(transcripts.join('\n\n')));
+    const text = said.replace(minorDenials(voice.toLowerCase()), denial => ' '.repeat(denial.length));
+    let reach = 0, line = 0, title = '';
+    return literalQuote(said, quote).flatMap(({ index, 0: hit }) => {
+        const end = index + hit.length, lineStart = said.lastIndexOf('\n', index) + 1;
+        if (end <= reach) return [];
+        const sentence = sentencesAround(said, index, end);
+        reach = sentence.end;
+        if (lineStart !== line) {
+            const above = title + ':\n' + said.slice(line, lineStart);
+            title = contextHeading(above + said.slice(lineStart, reach), above.length, true).replace(/[^\p{L} ]/gu, ' ');
+            line = lineStart;
+        }
+        const passage = title + ':\n' + text.slice(sentence.start, index) + hit + text.slice(end, reach).replaceAll(hit, ' ');
+        const words = said.slice(sentence.start, reach).trim().replace(/\s+/gu, ' ');
+        const shown = (words.startsWith(title) ? words : title + ': ' + words).replace(/(?<=^.{200,240}) .{40,}$/u, '…');
+        return [{ passage, shown, doubt: spokenDoubt(passage, hit) }];
+    });
 }
 
 const normalized = (value: string) => comparable(value).replace(/\s+/gu, ' ').trim().toLocaleLowerCase('it-IT');
@@ -39,7 +53,8 @@ const normalized = (value: string) => comparable(value).replace(/\s+/gu, ' ').tr
 const labelledDate = /\bdata(?:\s+(?:(?:del|della|di)\s+)?(?:prescrizione|visita|prelievo|referto|esame|emissione|dimissione|documento|accettazione|refertazione))?\s*[:.]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/giu;
 
 function documentDate(text: string): string | undefined {
-    const dates = new Set([...text.matchAll(labelledDate)].flatMap(([, raw]) => [...writtenIsoDates(raw)]).filter(date => date !== null));
+    const dates = new Set([...text.replace(/\s+/gu, ' ').matchAll(labelledDate)].map(([, raw = '']) => raw.replace(/^(\d+)[./-](\d+)[./-](\d{4})$/u,
+        (_, day: string, month: string, year: string) => [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-'))).filter(date => new Date(date).toJSON()?.startsWith(date)));
     return dates.size === 1 ? dates.values().next().value : undefined;
 }
 
@@ -47,14 +62,17 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const date = documentDate(comparable(pdfText));
     const written = readAgentFact(kind, input, pdfText, literal, fileName, date);
     if (!written || !transcripts.length) return written;
-    const spoken = Object.fromEntries(Object.entries(input).map(([field, value]) => [field, dictated(value)]));
-    const heard = readAgentFact(kind, spoken, spokenText(transcripts, literal), dictated(literal), 'trascrizione-visita.pdf', date);
-    if (!heard) return !isDictation(fileName) ? written
-        : { ...written, reviewBlockers: [...written.reviewBlockers, 'Il passaggio citato non si trova nella trascrizione: controlla a chi si riferisce.'] };
-    const rows = [written, heard], { status } = written.values;
-    const doubts = status && (heard.conditional || heard.values.status && heard.values.status !== status) ? [STATUS_UNCLEAR] : [];
-    return { ...written, reviewBlockers: [...new Set([...rows.flatMap(row => row.reviewBlockers), ...doubts])], excluded: rows.some(row => row.excluded),
-        attestation: rows.find(row => row.attestation?.status === 'to_verify')?.attestation ?? written.attestation };
+    const quote = dictated(literal), values = Object.fromEntries(Object.entries(input).map(([field, value]) => [field, dictated(value)]));
+    const heard = heardPassages(transcripts, quote, [quote, ...Object.values(values)].join(' ')).map(({ passage, doubt, shown }) => {
+        const fact = readAgentFact(kind, values, passage, quote, 'trascrizione-visita.pdf', date);
+        const { status } = written.values, spoken = fact?.values.status;
+        const doubts = status && (fact?.conditional || spoken && spoken !== status) ? [STATUS_UNCLEAR] : [];
+        const rules = [...fact?.reviewBlockers ?? [UNHEARD], ...doubts].filter(rule => !written.reviewBlockers.includes(rule));
+        return { ...fact, reviewBlockers: (doubt ? [heardDoubts[doubt]] : rules.map(rule => ['Nel dettato', rule])).map(([intro, rule]) => `${intro}: «${shown}» ${rule}`) };
+    });
+    if (!heard.length) return !isDictation(fileName) ? written : { ...written, reviewBlockers: [...written.reviewBlockers, UNHEARD] };
+    return { ...written, reviewBlockers: [...new Set([written, ...heard].flatMap(row => row.reviewBlockers))], excluded: written.excluded || heard.every(row => row.excluded),
+        attestation: heard.find(row => row.attestation?.status === 'to_verify')?.attestation ?? written.attestation };
 }
 
 function readAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string, fileName: string, date: string | undefined) {
