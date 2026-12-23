@@ -62,7 +62,7 @@ async function inspect(proposal: Proposal, transcripts: string[], options: { fil
     return { review, itemId, messages: [...review.itemBlockers.get(itemId) ?? [], review.statusMessages?.get(itemId)].filter((value): value is string => Boolean(value)), deferred: clearVisitItems(review).deferredItemIds.includes(itemId) };
 }
 
-for (const [transcript, proposal, message, shown = transcript.replace('...', '…').replace(/[\r\n]+/gu, ' / ')] of [
+for (const [transcript, proposal, message, shown = transcript.replace('...', '…').replace(/(?<=…)[\r\n]+/gu, ' ').replace(/[\r\n]+/gu, ' / ')] of [
     ['La moglie allergica alla penicillina.', allergy, subject],
     ['La moglie è… allergica alla penicillina.', allergy, subject],
     ['La moglie è...\nallergica alla penicillina.', allergy, subject],
@@ -313,7 +313,9 @@ const rewritten = [['→', '->'], ['←', '<-'], ['↔', '<->'], ['≥', '>='], 
 for (const [spoken, written] of rewritten) test('il segno ' + spoken + ' riscritto nella nota si ritrova nel dettato', async () => {
     const quote = (sign: string) => `Riferisce allergia alla penicillina ${sign} grave`;
     const read = async (sign: string, transcripts: string[]) => (await inspect({ ...allergy, quote: quote(sign) }, transcripts)).messages.filter(message => message !== noteBody);
-    assert.deepEqual(await read(written, [quote(spoken) + '.']), await read(written, []));
+    const original = `«${quote(spoken)}.»`, messages = await read(written, [quote(spoken) + '.']);
+    assert.deepEqual(messages.filter(message => !message.includes(original)), await read(written, []));
+    if ('✗✘'.includes(spoken)) assert.ok(messages.some(message => message.includes(original)));
     assert.equal((await read(spoken, [quote(spoken) + '.'])).includes(unheard), false);
 });
 
@@ -989,7 +991,7 @@ test('due citazioni vicine si leggono con tutto il testo intorno, anche divise d
 });
 
 test('un testo breve non passa per già letto dentro un’altra parola o con un altro segno', async () => {
-    for (const [speech, row] of [['no.', allergyNoun.quote], ['No.', allergyNoun.quote], [claim + '?', claim + '.'], ['no', 'La nonna parla di allergia alla penicillina.'], ['no', claim + ' al nono giorno.'],
+    for (const [speech, row] of [['no.', allergyNoun.quote], ['No.', allergyNoun.quote], [claim + '?', claim + '.'], ['no', 'La nonna parla di allergia alla penicillina.'], ['no', claim + ' al nono giorno.'], ['no', claim + ' nono nonno.'], ['no', 'Nono: ' + claim + '.'],
         [allergyNoun.quote + '?', claim + '.'], [allergyNoun.quote + '!', claim + '.']] as const) {
         const { review, itemId, messages } = await inspect(allergyNoun, [speech], { pdf: notePdf(row) });
         assert.ok(messages.some(message => message.includes('«' + speech + '»')), JSON.stringify(messages));
@@ -1042,4 +1044,34 @@ test('una citazione con apici, µ o abbreviazioni si ritrova anche scritta senza
 test('10⁵ non passa per già letto dentro 105', async () => {
     const { messages } = await inspect(allergyNoun, ['10⁵'], { pdf: notePdf(`${claim}, valore 105.`) });
     assert.ok(messages.some(message => message.includes('«10⁵»')), JSON.stringify(messages));
+});
+
+test('la stessa frazione scritta in due modi non separa la smentita dalla voce', async () => {
+    for (const [first, second] of [['½', '1⁄2'], ['1⁄2', '½'], ['½', '½'], ['¾', '3⁄4']]) {
+        const quote = `allergia alla penicillina dopo ${first} compressa`;
+        const { review, itemId, messages, deferred } = await inspect({ ...allergy, quote }, [`Allergia alla penicillina dopo ${first} compressa. Verifico il referto. La madre ha allergia alla penicillina dopo ${second} compressa, non il paziente.`]);
+        assert.equal(deferred, true);
+        assert.ok(review.attributable?.has(itemId));
+        assert.ok(messages.some(message => message.includes(`dopo ${second} compressa, non il paziente.`)), JSON.stringify(messages));
+    }
+});
+
+test('un valore scritto in modo diverso fra nota e dettato si legge in entrambi', async () => {
+    for (const [cited, said] of [['piastrine 10⁵', 'piastrine 105'], ['prick 5 µg', 'prick 5 ug'], ['con SpO₂ 95', 'con SpO2 95']]) {
+        const quote = `allergia alla penicillina, ${cited}`, { review, itemId, messages } = await inspect({ ...allergy, quote }, [`allergia alla penicillina, ${said}`], { pdf: notePdf(`La figlia parla di ${quote}`) });
+        for (const shown of [`allergia alla penicillina, ${said}`, `La figlia parla di ${quote}`]) assert.ok(messages.some(message => message.includes(`«${shown}»`)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+    const { messages } = await inspect(allergyNoun, [`${claim}. Urine 105 UFC/mL.`], { pdf: notePdf(`${claim}.\nAltro.\nAncora.\nUrine 10⁵ UFC/mL.`) });
+    assert.ok(messages.some(message => message.includes('Urine 10⁵ UFC/mL.')), JSON.stringify(messages));
+});
+
+test('accanto al gesto si legge il testo com’è stato scritto, segno per segno', async () => {
+    const written = 'Diluizione 10⁻⁵, Ca²⁺ e HCO₃⁻ nella norma. Sospesa la 2ᵃ dose, l’INR ≥ 2 → controllo, β-bloccante, 1⁄2 cp, ﬁne; n.\u00a02, l´esito ✗.';
+    for (const said of [claim, 'La figlia parla di allergia a penicillina']) for (const spoken of [true, false]) {
+        const text = `${said}. ${written}`, row = notePdf(claim);
+        const { review, itemId, messages } = await inspect(allergyNoun, spoken ? [text] : [], { pdf: spoken ? row : row.replace('Visita sintetica di controllo.', text) });
+        assert.ok(messages.some(message => message.includes(written.replace('\u00a0', ' '))), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
 });
