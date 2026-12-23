@@ -54,12 +54,15 @@ const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').re
 
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
-const signs: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ', d: 'δ', di: 'δ', 'Α': '(?:alfa|Α)', 'Β': '(?:beta|Β)', 'Γ': '(?:gamma|Γ)', 'δ': 'di?' }, unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
-const gap = String.raw`[^\p{L}\p{N}]*`, dot = String.raw`(?:[.-]\s?|(?<= n)\s)?`, endings = ['', `${dot}h?[aeiou]`, String.raw`(?:${dot}[aeiou])?\p{L}*`];
-const spelled = (word: string, root = word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1').replace(/^(\p{L}{3,}?)[hi]?[aeiou]$/u, '$1')) => `(?:${[...root].map((letter, at, { length }) =>
-    ['', dot, gap][Number(at > 0) + Number([[at > 1, length - at > 2].every(Boolean), /[ΑΒΓ]/u.test(root.slice(Math.max(0, at - 1), at + 1))].some(Boolean))]!
-    + [letter, letter.replace(/[aeiou]/u, '[hi]?[aeiou]').replace(/^h$/u, 'h?')][Number([at > 1, length - at > 3].every(Boolean))]!).join('')}${endings[Number(word.length > 2) + Number(root.length > 2)]!}|${[...word].join(' ')})`.replace(/[ΑΒΓδ]/gu, sign => signs[sign]!);
-const naming = (name: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])${[...unaccented(dictated(name.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ').toLowerCase())).replace(/alfa|beta|gamma|(?<!\p{L})di?(?!\p{L})/gu, sign => signs[sign]!).matchAll(/\p{L}+|\p{N}+/gu)].map(([word]) => spelled(word)).join(gap)}(?![\p{L}\p{N}])`, 'giu');
+const signs: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ', 'Α': 'lf', 'Β': 'bt', 'Γ': 'gm' }, unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
+const skipped = String.raw`(?:[aeiouh]|[^\p{L}\p{N}]){0,12}`, dot = String.raw`(?:[.-]\s?|(?<=[ .]n)\s)?`, endings = ['', `${dot}h?[aeiou]`, String.raw`(?:${dot}[aeiou])?\p{L}*`];
+const spelled = (word: string, root = word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1').replace(/^(\p{L}{3,}?)[hi]?[aeiou]$/u, '$1')) => `(?:${[...root].join(dot)}${endings[Number(word.length > 2) + Number(root.length > 2)]!}|${[...word].join(String.raw`\s`)})`;
+function naming(name: string) {
+    const plain = unaccented(dictated(name.toLowerCase())), sounds = plain.replace(/alfa|beta|gamma/gu, sign => signs[sign]!).replace(/[^\p{L}\p{N}]/gu, '').replace(/(\p{L})\1+/gu, '$1').replace(/[aeiouh]/gu, '');
+    const sound = (sign: string) => String.raw`(?:${sign}[^\p{L}\p{N}]{0,3}){1,3}`, loose = [...sounds].map(sign => `(?:${[...signs[sign] ?? sign].map(sound).join(skipped)}|${sign})`).join(skipped);
+    const strict = [...plain.matchAll(/\p{L}+|\p{N}+/gu)].map(([word]) => spelled(word)).join(String.raw`[^\p{L}\p{N}]*`) + String.raw`(?![\p{L}\p{N}])`;
+    return new RegExp(String.raw`(?<![\p{L}\p{N}])` + [strict, '[aeiouh]*' + loose][Number(sounds.length > 3)]!, 'giu');
+}
 const reportsDose = (source: string, value: string) => new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${dose(value).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}(?!\p{L}|\p{N})`, 'u').test(dose(source));
 
 function spokenLines(text: string): string {
