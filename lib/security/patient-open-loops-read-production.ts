@@ -170,8 +170,9 @@ function readProjection(selected: Scope, capturedAt: number, limit: number): Pro
         seriesVersions.set(key, Math.max(seriesVersions.get(key) ?? 1, observation.version));
     }
     const projected = deriveOpenLoops({ prescriptions: rows.prescriptions, items: inputItems, observations: inputObservations, now: new Date(capturedAt) })
+        .sort((a, b) => Number('readOnly' in a) - Number('readOnly' in b))
         .map((loop) => {
-            const openedAt = loop.status.sinceDate.getTime();
+            const openedAt = Math.max(0, loop.status.sinceDate.getTime());
             if (loop.kind === 'results_pending') {
                 const source = loop.readOnly ? 'service_prescription' : 'service_item';
                 const versions = loop.readOnly ? prescriptionVersions : itemVersions;
