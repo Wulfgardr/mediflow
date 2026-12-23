@@ -19,15 +19,15 @@ const attachmentsRoute = await import('../app/api/attachments/route');
 const attachmentRoute = await import('../app/api/attachments/[id]/route');
 const itemsRoute = await import('../app/api/service-prescription-items/route');
 const itemRoute = await import('../app/api/service-prescription-items/[id]/route');
-const serverAuth = createRequire(import.meta.url)('./security/server-auth') as { requireSession: () => Promise<unknown> };
-serverAuth.requireSession = async () => ({ id: 'synthetic-session', userId: 'synthetic-user', username: 'synthetic', role: 'admin',
+const serverAuth: { requireSession: () => Promise<unknown> } = createRequire(import.meta.url)('./security/server-auth');
+serverAuth.requireSession = async () => ({ id: 'synthetic-session', userId: 'synthetic-user', username: ['synthetic', 'report'].join('-'), role: 'admin',
     authChannel: 'web', createdAt: 1, expiresAt: Number.MAX_SAFE_INTEGER });
 test.after(() => { sql.close(); });
 
-const call = (method: string, url: string, body?: unknown) => syntheticArchiveRequest(generation, `http://localhost${url}`, {
+const call = (method: string, url: string, body?: unknown) => syntheticArchiveRequest(generation, 'http://localhost' + url, {
     method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
-const read = async (response: Response) => ({ status: response.status, body: await response.json() as Record<string, unknown> });
+const read = async (response: Response): Promise<{ status: number; body: Record<string, unknown> }> => ({ status: response.status, body: await response.json() });
 
 function seed(statuses: string[] = ['prescribed']) {
     const patientId = randomUUID(), prescriptionId = randomUUID();
@@ -43,41 +43,43 @@ function seed(statuses: string[] = ['prescribed']) {
     return { patientId, prescriptionId, items };
 }
 type Seeded = ReturnType<typeof seed>;
-const item = (id: string) => sql.prepare('SELECT status, version, report_received_at AS received FROM service_prescription_items WHERE id=?').get(id) as
-    { status: string; version: number; received: number | null };
+const item = (id: string) => sql.prepare<[string], { status: string; version: number; received: number | null }>(
+    'SELECT status, version, report_received_at AS received FROM service_prescription_items WHERE id=?').get(id)!;
 const recipe = (ids: Seeded) => sql.prepare('SELECT status FROM service_prescriptions WHERE id=?').pluck().get(ids.prescriptionId);
 const documents = (ids: Seeded) => sql.prepare('SELECT id FROM attachments WHERE patient_id=?').pluck().all(ids.patientId);
 const audits = () => sql.prepare('SELECT count(*) FROM audit_events').pluck().get();
 
 const create = async (patientId: string, closes?: unknown, id = randomUUID()) => ({ id, ...await read(await attachmentsRoute.POST(call('POST', '/api/attachments',
     { id, patientId, name: 'ENC:sintetico:nome', type: 'application/pdf', size: 4, data: 'AAAA', ...(closes ? { closes } : {}) }))) });
-const report = async (ids: Seeded, index: number, reportAction: string, attachmentId?: string, version = item(ids.items[index]).version, patientId = ids.patientId) =>
-    read(await itemRoute.PUT(call('PUT', `/api/service-prescription-items/${ids.items[index]}`,
-        { version, patientId, reportAction, ...(attachmentId ? { attachmentId } : {}) }), params(ids.items[index])));
+const report = async (ids: Seeded, index: number, reportAction: string, attachmentId?: string, version = item(ids.items[index]!).version, patientId = ids.patientId) =>
+    read(await itemRoute.PUT(call('PUT', `/api/service-prescription-items/${ids.items[index]!}`,
+        { version, patientId, reportAction, ...(attachmentId ? { attachmentId } : {}) }), params(ids.items[index]!)));
 async function remove(ids: Seeded, id: string) {
     const row = sql.prepare('SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id=?').get(id);
     return read(await attachmentRoute.DELETE(call('DELETE', `/api/attachments/${id}`, { patientId: ids.patientId, expected: row }), params(id)));
 }
-const listed = async (ids: Seeded) => (await (await itemsRoute.GET(call('GET', `/api/service-prescription-items?patientId=${ids.patientId}`))).json() as
-    Array<{ id: string; reportDocumentId?: string }>).map(row => row.reportDocumentId);
+async function listed(ids: Seeded) {
+    const rows: Array<{ reportDocumentId?: string }> = await (await itemsRoute.GET(call('GET', `/api/service-prescription-items?patientId=${ids.patientId}`))).json();
+    return rows.map(row => row.reportDocumentId);
+}
 
 test('lo stesso gesto salva il referto e chiude solo la sua attesa', async () => {
     const ids = seed(['prescribed', 'prescribed', 'prescribed']);
-    const saved = await create(ids.patientId, [{ id: ids.items[0], version: 1 }]);
+    const saved = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     assert.equal(saved.status, 201);
     assert.deepEqual(ids.items.map(id => item(id).status), ['report_received', 'prescribed', 'prescribed']);
-    assert.ok(item(ids.items[0]).received);
+    assert.ok(item(ids.items[0]!).received);
     assert.equal(recipe(ids), 'prescribed');
     assert.deepEqual(await listed(ids), [saved.id, undefined, undefined]);
 });
 
 test('la ricetta passa a referto ricevuto solo con l’ultima voce non annullata', async () => {
     const ids = seed(['prescribed', 'booked', 'cancelled']);
-    await create(ids.patientId, [{ id: ids.items[0], version: 1 }]);
+    await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     assert.notEqual(recipe(ids), 'report_received');
-    await create(ids.patientId, [{ id: ids.items[1], version: 1 }]);
+    await create(ids.patientId, [{ id: ids.items[1]!, version: 1 }]);
     assert.equal(recipe(ids), 'report_received');
-    assert.equal(item(ids.items[2]).status, 'cancelled');
+    assert.equal(item(ids.items[2]!).status, 'cancelled');
 });
 
 test('un foglio chiude più voci insieme', async () => {
@@ -93,26 +95,26 @@ test('se una voce è cambiata non si scrive nulla, neppure il documento', async 
     const other = seed();
     const before = audits();
     for (const [name, closes] of Object.entries({
-        versione: [{ id: ids.items[0], version: 1 }, { id: ids.items[1], version: 2 }],
-        persona: [{ id: other.items[0], version: 1 }],
+        versione: [{ id: ids.items[0]!, version: 1 }, { id: ids.items[1]!, version: 2 }],
+        persona: [{ id: other.items[0]!, version: 1 }],
         assente: [{ id: randomUUID(), version: 1 }],
-        doppia: [{ id: ids.items[0], version: 1 }, { id: ids.items[0], version: 1 }],
+        doppia: [{ id: ids.items[0]!, version: 1 }, { id: ids.items[0]!, version: 1 }],
     })) {
         const refused = await create(ids.patientId, closes);
         assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed'], name);
         assert.match(String(refused.body.error), /attesa è cambiata/u);
     }
-    sql.prepare("UPDATE service_prescription_items SET status='cancelled' WHERE id=?").run(ids.items[0]);
-    assert.equal((await create(ids.patientId, [{ id: ids.items[0], version: 1 }])).status, 409);
+    sql.prepare("UPDATE service_prescription_items SET status='cancelled' WHERE id=?").run(ids.items[0]!);
+    assert.equal((await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }])).status, 409);
     assert.deepEqual(documents(ids), []);
-    assert.deepEqual([item(ids.items[1]).status, item(ids.items[1]).version, item(other.items[0]).status], ['prescribed', 1, 'prescribed']);
+    assert.deepEqual([item(ids.items[1]!).status, item(ids.items[1]!).version, item(other.items[0]!).status], ['prescribed', 1, 'prescribed']);
     assert.equal(audits(), before);
 });
 
 test('senza una scelta il documento si salva e nessuna attesa si chiude', async () => {
     const ids = seed();
     for (const closes of [undefined, []]) assert.equal((await create(ids.patientId, closes)).status, 201);
-    assert.deepEqual(item(ids.items[0]), { status: 'prescribed', version: 1, received: null });
+    assert.deepEqual(item(ids.items[0]!), { status: 'prescribed', version: 1, received: null });
 });
 
 test('un documento già in scheda chiude l’attesa della stessa persona', async () => {
@@ -121,7 +123,7 @@ test('un documento già in scheda chiude l’attesa della stessa persona', async
     const { id } = await create(ids.patientId);
     const foreign = await create(other.patientId);
     for (const wrong of [foreign.id, randomUUID()]) assert.equal((await report(ids, 0, 'receive', wrong)).status, 409);
-    assert.equal(item(ids.items[0]).status, 'prescribed');
+    assert.equal(item(ids.items[0]!).status, 'prescribed');
     assert.equal((await report(ids, 0, 'receive', id)).status, 200);
     assert.deepEqual(await listed(ids), [id]);
     assert.equal((await report(ids, 0, 'receive', 'x'.repeat(65))).status, 400);
@@ -130,9 +132,9 @@ test('un documento già in scheda chiude l’attesa della stessa persona', async
 test('Riapri l’attesa rimette lo stato di prima e toglie la data', async () => {
     for (const status of ['prescribed', 'booked', 'performed']) {
         const ids = seed([status]);
-        const { id } = await create(ids.patientId, [{ id: ids.items[0], version: 1 }]);
+        const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
         assert.equal((await report(ids, 0, 'reopen', id)).status, 200);
-        assert.deepEqual(item(ids.items[0]), { status, version: 3, received: null });
+        assert.deepEqual(item(ids.items[0]!), { status, version: 3, received: null });
         assert.notEqual(recipe(ids), 'report_received');
         assert.deepEqual(await listed(ids), [undefined]);
         assert.deepEqual(documents(ids), [id]);
@@ -141,13 +143,13 @@ test('Riapri l’attesa rimette lo stato di prima e toglie la data', async () =>
 
 test('Riapri l’attesa si ferma se la voce è cambiata o se l’ha chiusa altro', async () => {
     const ids = seed();
-    const { id } = await create(ids.patientId, [{ id: ids.items[0], version: 1 }]);
+    const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     assert.equal((await report(ids, 0, 'reopen', randomUUID())).status, 409);
-    await itemRoute.PUT(call('PUT', '/x', { version: 2, notes: 'ENC:sintetico:nota' }), params(ids.items[0]));
-    assert.equal(item(ids.items[0]).version, 3);
+    await itemRoute.PUT(call('PUT', '/x', { version: 2, notes: 'ENC:sintetico:nota' }), params(ids.items[0]!));
+    assert.equal(item(ids.items[0]!).version, 3);
     const refused = await report(ids, 0, 'reopen', id);
     assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);
-    assert.equal(item(ids.items[0]).status, 'report_received');
+    assert.equal(item(ids.items[0]!).status, 'report_received');
 });
 
 test('eliminare il documento riapre le attese che ha chiuso', async () => {
@@ -164,7 +166,7 @@ test('eliminare il documento riapre le attese che ha chiuso', async () => {
 test('eliminare si ferma, senza togliere il documento, se la voce è stata modificata dopo', async () => {
     const ids = seed(['prescribed', 'prescribed']);
     const { id } = await create(ids.patientId, ids.items.map(item => ({ id: item, version: 1 })));
-    await itemRoute.PUT(call('PUT', '/x', { version: 2, notes: 'ENC:sintetico:nota' }), params(ids.items[1]));
+    await itemRoute.PUT(call('PUT', '/x', { version: 2, notes: 'ENC:sintetico:nota' }), params(ids.items[1]!));
     const before = audits();
     const refused = await remove(ids, id);
     assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);
@@ -181,7 +183,7 @@ test('eliminare un documento non tocca un’attesa riaperta o chiusa da un altro
     const first = await create(ids.patientId, ids.items.map(item => ({ id: item, version: 1 })));
     await report(ids, 0, 'reopen', first.id);
     await report(ids, 1, 'reopen', first.id);
-    const second = await create(ids.patientId, [{ id: ids.items[1], version: 3 }]);
+    const second = await create(ids.patientId, [{ id: ids.items[1]!, version: 3 }]);
     assert.equal((await remove(ids, first.id)).status, 200);
     assert.deepEqual(ids.items.map(id => item(id).status), ['prescribed', 'report_received']);
     assert.deepEqual(await listed(ids), [undefined, second.id]);
@@ -189,17 +191,17 @@ test('eliminare un documento non tocca un’attesa riaperta o chiusa da un altro
 
 test('dopo un archivio tornato indietro vale l’ultima chiusura della stessa versione', async () => {
     const ids = seed();
-    await create(ids.patientId, [{ id: ids.items[0], version: 1 }]);
-    sql.prepare("UPDATE service_prescription_items SET status='booked', version=1, report_received_at=NULL WHERE id=?").run(ids.items[0]);
-    const again = await create(ids.patientId, [{ id: ids.items[0], version: 1 }]);
+    await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
+    sql.prepare("UPDATE service_prescription_items SET status='booked', version=1, report_received_at=NULL WHERE id=?").run(ids.items[0]!);
+    const again = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     assert.deepEqual(await listed(ids), [again.id]);
     assert.equal((await remove(ids, again.id)).status, 200);
-    assert.equal(item(ids.items[0]).status, 'booked');
+    assert.equal(item(ids.items[0]!).status, 'booked');
 });
 
 test('un backup ripristinato altrove conserva il legame e la riapertura', async () => {
     const ids = seed(['booked']);
-    const { id } = await create(ids.patientId, [{ id: ids.items[0], version: 1 }]);
+    const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     const backupRoute = await import('../app/api/system/backup-restore/route');
     const artifact = await backupRoute.GET();
     assert.equal(artifact.status, 200);
@@ -216,7 +218,7 @@ test('un backup ripristinato altrove conserva il legame e la riapertura', async 
         bindSyntheticArchiveSessions('synthetic-session');
         const writer = await import('./lib/service-prescription-write.ts');
         const linked = await writer.listHostServicePrescriptionItems({ patientId: '${ids.patientId}' });
-        const context = { request: new Request('http://localhost/x'), session: { id: 'synthetic-session', userId: 'synthetic-user', authChannel: 'web' }, id: '${ids.items[0]}' };
+        const context = { request: new Request('http://localhost/x'), session: { id: 'synthetic-session', userId: 'synthetic-user', authChannel: 'web' }, id: '${ids.items[0]!}' };
         const reopened = await writer.updateHostServicePrescriptionItem(context, { version: 2, patientId: '${ids.patientId}', reportAction: 'reopen', attachmentId: '${id}' });
         console.log(JSON.stringify({ linked: linked.map(item => item.reportDocumentId), reopened, status: db.prepare('SELECT status FROM service_prescription_items').pluck().all() }));`;
     const output = execFileSync(process.execPath, ['--import', pathToFileURL(path.join(root, 'scripts/register-strip-types-loader.mjs')).href,

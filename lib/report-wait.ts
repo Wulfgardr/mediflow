@@ -1,7 +1,7 @@
 import type { DocumentDecisionClassification } from './domain/documents/document-decision';
 import type { DossierFact } from './domain/documents/dossier-import';
 
-export type ReportWait = { id: string; version: number; name: string; requestedAt: string; reference?: string; loinc?: string; document?: string };
+export type ReportWait = { id: string; version: number; name: string; requestedAt: string; reference?: string | undefined; loinc?: string | undefined; document?: string | undefined };
 export type ReportDocument = {
     key: string; classification: DocumentDecisionClassification; date: string | null; text: string | null;
     facts: readonly DossierFact[]; request: boolean;
@@ -36,11 +36,11 @@ function possibleWaits(document: ReportDocument, waits: readonly ReportWait[]): 
 }
 
 export function matchReportWaits(documents: readonly ReportDocument[], waits: readonly ReportWait[]): ReportWaitProposal[] {
-    const found = documents.map(document => possibleWaits(document, waits));
-    return found.map((rows, index) => ({
-        key: documents[index].key, possible: rows.map(row => row.wait),
-        preselected: rows.length === 1 && rows[0].strong
-            && found.filter(other => other.some(row => row.wait.id === rows[0].wait.id)).length === 1,
+    const found = documents.map(document => ({ key: document.key, rows: possibleWaits(document, waits) }));
+    return found.map(({ key, rows }) => ({
+        key, possible: rows.map(row => row.wait),
+        preselected: rows.length === 1 && rows.every(({ wait, strong }) => strong
+            && found.filter(other => other.rows.some(row => row.wait.id === wait.id)).length === 1),
     }));
 }
 

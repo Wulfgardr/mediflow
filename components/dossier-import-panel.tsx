@@ -611,7 +611,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                 : fresh ? formatCountLabel(acquirable, 'Importa solo 1 nuovo documento', 'Importa solo i {count} nuovi documenti', { template: true }) : 'Nulla da importare'}</button>
                                     </div>
                             </>;
-                            const reports = transcript ? [] : acquirableSources.filter(({ key }) => !['stored', 'reused'].includes(outcomes[key]?.status));
+                            const reports = transcript ? [] : acquirableSources.filter(({ key }) => !['stored', 'reused'].includes(String(outcomes[key]?.status)));
                             return (
                                 <article key={group.key} className={styles.section} data-testid="dossier-group" data-group={group.key} data-identity={identity.status}>
                                     {transcript ? <p data-testid="dossier-source"><PrivacyBlur>{transcript.fileName} · Codice fiscale letto {identity.documentPatientCodes.join(', ')}</PrivacyBlur></p>

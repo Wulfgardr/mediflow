@@ -3,6 +3,8 @@
  * reread while a write is being dispatched. A batch extends it only with the
  * rows its own confirmed writes created or removed. */
 
+import { isRecord } from './is-record';
+
 export const ATTACHMENT_COLLECTION_CHANGED_CODE = 'ATTACHMENT_COLLECTION_CHANGED';
 
 type Currentness = Readonly<{ sourceRef: string; revision: number; freshnessEpoch: number }>;
@@ -32,7 +34,7 @@ export class ReportWaitChangedError extends Error {
 }
 
 export function isReportWaitChangedPayload(payload: unknown): boolean {
-    return Boolean(payload && typeof payload === 'object' && (payload as { code?: unknown }).code === 'report_changed');
+    return isRecord(payload) && payload.code === 'report_changed';
 }
 
 export function isLegalHoldPayload(payload: unknown): boolean {

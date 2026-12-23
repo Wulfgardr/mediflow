@@ -29,10 +29,11 @@ export function ReportWaitChoice({ waits, proposals, names, choices, onChoose, d
         <span>{label}</span></label>;
     return <>
         {shown.map(({ key, possible, preselected }) => {
-            const picked = closes[key].map(reportWaitRevision);
+            const chosen = closes[key] ?? [];
+            const picked = chosen.map(reportWaitRevision);
             const none = `none:${key}`;
-            const rows = possible.map(wait => option(key, `${preselected ? 'Chiude l’attesa: ' : ''}${reportWaitLabel(wait)}`, closes[key].includes(wait),
-                closes[key].includes(wait) ? picked.filter(value => value !== reportWaitRevision(wait)) : [...picked, reportWaitRevision(wait)]));
+            const rows = possible.map(wait => option(key, `${preselected ? 'Chiude l’attesa: ' : ''}${reportWaitLabel(wait)}`, chosen.includes(wait),
+                chosen.includes(wait) ? picked.filter(value => value !== reportWaitRevision(wait)) : [...picked, reportWaitRevision(wait)]));
             return <div key={key} data-testid="report-wait">
                 {names && shown.length > 1 ? <strong><PrivacyBlur>{names[key]}</PrivacyBlur></strong> : null}
                 {preselected ? rows : <fieldset className={styles.codeChoice}><legend>Quale attesa chiude questo referto?</legend>

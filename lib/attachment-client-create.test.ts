@@ -44,7 +44,7 @@ test('il salvataggio porta le attese scelte e dice se sono cambiate', async t =>
     const sent: unknown[] = [];
     let changed = false;
     t.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
-        const body = JSON.parse(options.body as string);
+        const body = JSON.parse(String(options.body));
         assert.equal(attachmentCreateSchema.safeParse(body).success, true);
         sent.push(body.closes);
         return changed ? Response.json({ code: 'report_changed', error: 'x' }, { status: 409 }) : Response.json({ id: input.id, currentness }, { status: 201 });
@@ -57,7 +57,7 @@ test('il salvataggio porta le attese scelte e dice se sono cambiate', async t =>
     await ports.createAttachment(input, [], closes);
     changed = true;
     await assert.rejects(ports.createAttachment(input, [], closes), ReportWaitChangedError);
-    assert.deepEqual(sent, [undefined, closes, closes]);
+    assert.deepEqual(sent, [[], closes, closes]);
     assert.equal(refreshed, 2);
 });
 
