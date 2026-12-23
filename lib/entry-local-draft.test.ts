@@ -103,3 +103,21 @@ test('an item added before any text marks the draft and survives a reload', asyn
     assert.deepEqual((await f.create().read())?.items, [item]);
     assert.equal(draftItemsEditState('pristine', { type: 'restore', state: elements }), 'pristine');
 });
+
+test('a draft with a vaccination line recovers its follow-up from text without adding custom draft items', async () => {
+    const { clinicalRichTextToPlainText } = await import('./clinical-rich-text');
+    const { deriveVaccinationCheckups } = await import('./vaccination-line');
+    const f = await fixture(), owner = f.create(); await owner.read();
+    const value: EntryLocalDraft = {
+        ...draft,
+        content: '<p>Visita ambulatoriale.</p><p>Vaccinazione: herpes zoster; dose 1; richiamo dal 1/3/2027</p>',
+    };
+    await owner.save(value);
+    const recovered = await f.create().read();
+    assert.ok(recovered);
+    assert.equal(recovered.items, undefined);
+    const checkups = deriveVaccinationCheckups(clinicalRichTextToPlainText(recovered.content));
+    assert.equal(checkups.length, 1);
+    assert.equal(checkups[0]?.vaccine, 'herpes zoster');
+    assert.equal(checkups[0]?.followUpDate, '2027-03-01');
+});
