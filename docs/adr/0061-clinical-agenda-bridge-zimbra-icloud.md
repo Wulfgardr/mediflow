@@ -1,7 +1,9 @@
 # ADR 0061: Clinical agenda bridge da Zimbra/iCloud
 
 Date: 2026-05-16
-Status: Accepted
+Status: Superseded (2026-12-23, WUL-1018)
+
+Superato il 23/12/2026 (WUL-1018): il ponte calendario verso cache locali Zimbra/iCloud non era in uso né configurato tramite `MEDIFLOW_ZIMBRA_ASSISTANT_DIR` (cartella predefinita assente); rotta, libreria, pannello e variabile ambiente del launcher sono stati rimossi.
 
 Related: [ADR 0060](./0060-kree8-cockpit-live-root-entry.md),
 [ADR 0057](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/adr/0057-local-evidence-absorption-layer.md)

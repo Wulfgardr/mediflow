@@ -1,21 +1,12 @@
 import { sourceVariableDeclaration } from '../scripts/test-support/source-structure.mjs';
-/* source-contract tests, not rendered UI or route execution evidence. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
 const upload = () => readFile('components/document-upload.tsx', 'utf8');
 
-test('one synthesis composer follows the list rather than being repeated inside source disclosure', async () => {
+test('document upload excludes generative synthesis UI and routes', async () => {
     const source = await upload();
-    assert.equal((source.match(/<DocumentSynthesisFabricReviewCard\b/g) ?? []).length, 1);
-    assert.match(source, /Documento da sintetizzare/u);
-    assert.match(source, /Scegli un documento/u);
-    assert.match(source, /selectedAttachment && documentSynthesisEnabled && <DocumentSynthesisFabricReviewCard/u);
-    assert.match(source, /key=\{selectedAttachment.id\}/u);
-    assert.ok(source.indexOf('<DocumentSynthesisFabricReviewCard') > source.indexOf('data-document-area="summary"'));
-    assert.match(source, /Cambiare documento chiude la proposta corrente/u);
+    assert.doesNotMatch(source, /DocumentSynthesisFabricReviewCard|AI_DOCUMENT_SYNTHESIS_KILL_SWITCH_KEY|document-synthesis/u);
 });
 
 test('initial list errors, refresh errors and empty state are distinct; retry is a real scoped read', async () => {
@@ -72,7 +63,6 @@ test('delete confirmation is fenced and failures remain visible; only successful
         'if (activeDelete.current !== operation) return;',
         'setLocalExtraction((value)',
         'setViewingId((value)',
-        'setSelectedId((value)',
         '} catch (error) {',
         'error instanceof AttachmentCollectionChangedError',
         'setDeleteChangedId(file.id); refreshAttachments();',
@@ -89,27 +79,8 @@ test('delete confirmation is fenced and failures remain visible; only successful
     assert.equal((body.match(/db\.attachments\.delete\(/gu) ?? []).length, 1);
     assert.doesNotMatch(body, /db\.attachments\.(get|query)|fetch\(/u);
     const failureAndCleanup = body.slice(body.indexOf('} catch (error) {'));
-    assert.doesNotMatch(failureAndCleanup, /setLocalExtraction|setViewingId|setSelectedId/u);
+    assert.doesNotMatch(failureAndCleanup, /setLocalExtraction|setViewingId/u);
     assert.match(failureAndCleanup, /if \(activeDelete.current === operation\) \{ activeDelete.current = null; setDeletingId\(null\); \}/u);
     assert.match(source, /Eliminazione non confermata/u);
     assert.doesNotMatch(source, /console\.(log|error)|showToast/u);
-});
-
-test('the actual synthesis picker condition keeps remote terminal recovery reachable and hides the local terminal selector', async () => {
-    const source = await readFile('components/document-synthesis-fabric-review-card.tsx', 'utf8');
-    const ast = ts.createSourceFile('document-synthesis.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const conditions: string[] = [];
-    function visit(node: ts.Node) {
-        if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
-            && ts.isJsxSelfClosingElement(node.right) && node.right.tagName.getText(ast) === 'FunctionModelPicker') conditions.push(node.left.getText(ast));
-        ts.forEachChild(node, visit);
-    }
-    visit(ast); assert.equal(conditions.length, 1);
-    for (const [phase, remote, visible] of [
-        ['idle', undefined, true], ['confirm', undefined, true], ['terminal', undefined, false],
-        ['terminal', { completed: true }, true], ['terminal', { error: 'expired' }, true],
-    ] as const) {
-        const condition = runInNewContext(conditions[0]!, { phase, picker: { view: { remote } } });
-        assert.equal(Boolean(condition), visible, `${phase}/${remote ? 'remote' : 'local'} picker visibility`);
-    }
 });

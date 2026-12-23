@@ -235,8 +235,11 @@ test('paired prescriptions and prosthetics write smoke covers capability, scope,
             assert.equal(reread.response.status, 200);
             assert.equal(reread.json.find(item => item.id === itemId).version, 3);
             const events = itemDb.prepare('SELECT event_type, redacted_metadata FROM audit_events WHERE subject_ref=? ORDER BY rowid').all(servicePrescriptionId);
-            assert.deepEqual(events.map(event => event.event_type), ['service.prescription.created', 'service.prescription.updated']);
-            assert.deepEqual(events.map(event => JSON.parse(event.redacted_metadata).resourceVersion), [1, 2]);
+            assert.deepEqual(events.map(event => event.event_type), ['service.prescription.created', 'service.prescription.updated', 'service.prescription.updated']);
+            assert.deepEqual(events.map(event => JSON.parse(event.redacted_metadata).resourceVersion), [1, 2, 3]);
+            assert.equal(JSON.parse(events.at(-1).redacted_metadata).reasonCode, 'item_status');
+            assert.deepEqual(itemDb.prepare('SELECT status, version, report_received_at FROM service_prescriptions WHERE id=?').get(servicePrescriptionId),
+                { status: 'performed', version: 3, report_received_at: null });
         } finally { itemDb.exec('DROP TRIGGER IF EXISTS synthetic_paired_item_audit'); itemDb.close(); }
 
         const serviceCatalog = await request('GET', '/api/v1/network/service-catalog?q=emocromo&limit=10', {

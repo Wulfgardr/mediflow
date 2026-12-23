@@ -39,6 +39,12 @@ function inputInsideLabel(tree: unknown, labelPrefix: string): TestNode {
     return find(label, node => node.type === 'input');
 }
 
+function press(button: TestNode): void {
+    const handler = button.props.onClick;
+    assert.ok(typeof handler === 'function');
+    handler();
+}
+
 function change(input: TestNode, value: string): void {
     (input.props.onChange as (event: { target: { value: string } }) => void)({ target: { value } });
 }
@@ -171,7 +177,7 @@ test('Agenti renewal approval PIN blocks a pasted passphrase with the passphrase
     assert.equal(text(tree).includes(EXPECTED_PASSPHRASE_MESSAGE), false);
     const approveButton = find(tree, node => node.type === 'button' && normalizedText(node).includes('Approva ABCD1234'));
     assert.equal(approveButton.props.disabled, false);
-    (approveButton.props.onClick as () => void)();
+    press(approveButton);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(sent.length, 1);
     assert.equal(sent[0].url, '/api/agent-mandates/pairings');
@@ -348,7 +354,7 @@ test('PatientProfileNotesReview confirmation PIN blocks a pasted passphrase and 
     let tree = mounted.render();
     const prepareButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Prepara la revisione'));
     assert.ok(prepareButton);
-    (prepareButton.props.onClick as () => void)();
+    press(prepareButton);
     await new Promise(resolve => setImmediate(resolve));
     tree = mounted.render();
     const pinField = inputInsideLabel(tree, 'PIN di conferma');
@@ -361,7 +367,7 @@ test('PatientProfileNotesReview confirmation PIN blocks a pasted passphrase and 
     const confirmButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Conferma e salva le note'));
     assert.ok(confirmButton);
     assert.equal(confirmButton.props.disabled, true);
-    (confirmButton.props.onClick as () => void)();
+    press(confirmButton);
     assert.equal(sent.filter(item => item.kind === 'confirm').length, 0);
 
     change(inputInsideLabel(tree, 'PIN di conferma'), ALPHANUMERIC_PIN);
@@ -371,11 +377,90 @@ test('PatientProfileNotesReview confirmation PIN blocks a pasted passphrase and 
     const enabledButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Conferma e salva le note'));
     assert.ok(enabledButton);
     assert.equal(enabledButton.props.disabled, false);
-    (enabledButton.props.onClick as () => void)();
+    press(enabledButton);
     await new Promise(resolve => setImmediate(resolve));
     const confirms = sent.filter(item => item.kind === 'confirm');
     assert.equal(confirms.length, 1);
     assert.equal(confirms[0].candidatePin, ALPHANUMERIC_PIN);
+});
+
+test('PatientProfileNotesReview keeps the notes draft intact after a 403 review_denied PIN rejection', async () => {
+    const pinInput = await import('../lib/security/pin-input.ts').catch(() => null);
+    const signal = new AbortController().signal;
+    const draftText = 'Nota sintetica da conservare dopo PIN rifiutato';
+    const preparedView = {
+        kind: 'prepared',
+        reference: 'ref-denied',
+        digest: 'dig-denied',
+        expiresAt: Date.now() + 60_000,
+        expectedRevision: 1,
+        selectionEpoch: 1,
+        notes: 'ENC:notes-denied',
+        recipient: { id: 'p1', firstName: 'Lucia', lastName: 'Sintetica' },
+    };
+    const mounted = mountContract('components/patient-profile-review-pilot.tsx', 'PatientProfileNotesReview', {
+        props: { patientId: 'p1', mode: 'commit' },
+        states: {
+            1: {
+                patientId: 'p1',
+                userId: 'u1',
+                signal,
+                mode: 'commit',
+                value: {
+                    kind: 'editing',
+                    draft: { notes: draftText, revision: 1, epoch: 1 },
+                },
+            },
+            2: { value: '', confirmed: false },
+        },
+        imports: {
+            ...sharedPinImports(pinInput ?? undefined),
+            './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'u1' } }) },
+            './ui/button': { Button: (props: Record<string, unknown>) => element('button', props) },
+            '@/lib/db': {
+                db: {
+                    getSessionReadSignal: () => signal,
+                    patients: { prepareWritePayload: async () => ({ notes: 'ENC:notes-denied' }) },
+                    decryptPatientProfileReviewNotes: async () => draftText,
+                    decryptPatientProfileReviewRecipient: async () => 'Sintetica Lucia',
+                },
+            },
+            '@/lib/patient-profile-scoped-browser-adapter': { createPatientProfileScopedBrowserAdapter: () => ({ open: async () => ({}), reset: () => {} }) },
+            '@/packages/patient-profile-contracts/src/review': { isProfileReviewView: () => true, PROFILE_REVIEW_POLICY: 'review' },
+            '@/packages/patient-profile-contracts/src/notes-commit': {
+                isProfileNotesCommitReceipt: () => true,
+                isProfileNotesCommitReference: () => true,
+                isProfileNotesCommitView: () => true,
+                PROFILE_NOTES_COMMIT_POLICY: 'commit',
+            },
+        },
+        globals: {
+            URL,
+            window: { location: { href: 'http://127.0.0.1/patients/p1/notes-review' }, history: { state: null, replaceState: () => {} } },
+            fetch: async (_url: string, init?: { body?: string }) => {
+                const payload: { kind?: string } = init?.body ? JSON.parse(init.body) : {};
+                if (payload.kind === 'prepare') return new Response(JSON.stringify(preparedView), { status: 200 });
+                return new Response(JSON.stringify({ code: 'review_denied', error: 'PIN non valido.' }), { status: 403 });
+            },
+        },
+    });
+    let tree = mounted.render();
+    const prepareButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Prepara la revisione'));
+    assert.ok(prepareButton);
+    press(prepareButton);
+    await new Promise(resolve => setImmediate(resolve));
+    tree = mounted.render();
+    change(inputInsideLabel(tree, 'PIN di conferma'), '9999');
+    tree = mounted.render();
+    const confirmButton = flatten(tree).find(node => node.type === 'button' && text(node).includes('Conferma e salva le note'));
+    assert.ok(confirmButton);
+    press(confirmButton);
+    await new Promise(resolve => setImmediate(resolve));
+    tree = mounted.render();
+    const alert = find(tree, node => node.props.role === 'alert');
+    assert.ok(text(alert).includes('La bozza è intatta.'), text(alert));
+    const textarea = find(tree, node => node.type === 'textarea');
+    assert.equal(textarea.props.value, draftText);
 });
 
 test('IntelligentHostCheckupAction confirmation PIN blocks a pasted passphrase and sends short alphanumeric PINs', async () => {

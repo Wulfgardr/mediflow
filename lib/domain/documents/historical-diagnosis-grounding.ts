@@ -18,7 +18,6 @@
  * numero qualsiasi del referto.
  */
 
-import type { DocumentInsight } from '../../db';
 import { preparedTokens } from './dossier-prepared';
 
 export type DiagnosisGroundingClass = 'explicit' | 'partial' | 'none' | 'no_text';
@@ -165,80 +164,4 @@ export function groundDiagnosisInText(text: string | undefined | null, diagnosis
     if (code === 'category') return { class: 'partial', basis: 'code_category' };
     if (words === 'partial') return { class: 'partial', basis: 'description_words' };
     return { class: 'none', basis: null };
-}
-
-export interface HistoricalDiagnosisAuditPatient {
-    patientId: string;
-    insights: readonly DocumentInsight[];
-}
-
-export interface HistoricalDiagnosisAuditRow {
-    patientId: string;
-    insightId: string;
-    fileName: string;
-    system: string;
-    code: string;
-    description: string;
-    grounding: DiagnosisGrounding;
-}
-
-export interface HistoricalDiagnosisAuditTotals {
-    diagnoses: number;
-    explicit: number;
-    partial: number;
-    none: number;
-    noText: number;
-    emptySkipped: number;
-    insights: number;
-    insightsWithDiagnoses: number;
-    patientsWithDiagnoses: number;
-    patientsWithNone: number;
-    explicitByBasis: Record<'code' | 'description' | 'code_and_description', number>;
-}
-
-/** Applica il controllo a tutte le diagnosi estratte salvate di un insieme di pazienti. */
-export function auditHistoricalDiagnoses(patients: Iterable<HistoricalDiagnosisAuditPatient>): { totals: HistoricalDiagnosisAuditTotals; rows: HistoricalDiagnosisAuditRow[] } {
-    const totals: HistoricalDiagnosisAuditTotals = {
-        diagnoses: 0, explicit: 0, partial: 0, none: 0, noText: 0, emptySkipped: 0,
-        insights: 0, insightsWithDiagnoses: 0, patientsWithDiagnoses: 0, patientsWithNone: 0,
-        explicitByBasis: { code: 0, description: 0, code_and_description: 0 },
-    };
-    const rows: HistoricalDiagnosisAuditRow[] = [];
-    for (const patient of patients) {
-        let patientDiagnoses = 0;
-        let patientNone = 0;
-        for (const insight of patient.insights) {
-            totals.insights += 1;
-            const diagnoses = Array.isArray(insight.extractedData?.diagnoses) ? insight.extractedData.diagnoses : [];
-            let counted = 0;
-            for (const diagnosis of diagnoses) {
-                const code = typeof diagnosis?.code === 'string' ? diagnosis.code.trim() : '';
-                const description = typeof diagnosis?.description === 'string' ? diagnosis.description.trim() : '';
-                if (!code && !description) { totals.emptySkipped += 1; continue; }
-                const grounding = groundDiagnosisInText(insight.rawMarkdown, { code, description });
-                counted += 1;
-                totals.diagnoses += 1;
-                if (grounding.class === 'explicit') {
-                    totals.explicit += 1;
-                    totals.explicitByBasis[grounding.basis as 'code' | 'description' | 'code_and_description'] += 1;
-                } else if (grounding.class === 'partial') totals.partial += 1;
-                else if (grounding.class === 'none') { totals.none += 1; patientNone += 1; }
-                else totals.noText += 1;
-                rows.push({
-                    patientId: patient.patientId,
-                    insightId: String(insight.id ?? ''),
-                    fileName: String(insight.fileName ?? ''),
-                    system: String(diagnosis.system ?? ''),
-                    code,
-                    description,
-                    grounding,
-                });
-            }
-            if (counted > 0) totals.insightsWithDiagnoses += 1;
-            patientDiagnoses += counted;
-        }
-        if (patientDiagnoses > 0) totals.patientsWithDiagnoses += 1;
-        if (patientNone > 0) totals.patientsWithNone += 1;
-    }
-    return { totals, rows };
 }

@@ -41,16 +41,6 @@ async function completeDraft(page) {
     await reachNumeric(page); await page.getByRole('spinbutton').fill('0');
     await page.getByRole('button', { name: 'Avanti', exact: true }).click();
 }
-async function confirmSynthesis(page) {
-    const action = page.getByRole('button', { name: 'Conferma e genera proposta', exact: true });
-    await page.getByRole('button', { name: 'Genera proposta', exact: true }).click();
-    await harness.expect(action).toBeDisabled();
-    await page.getByRole('combobox').selectOption('ui06-ambulatory');
-    await harness.expect(action).toBeDisabled();
-    await page.getByRole('checkbox').check();
-    await harness.expect(action).toBeEnabled();
-    await action.click();
-}
 async function noHorizontalOverflow(page) {
     const size = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
     assert.ok(size.scroll <= size.viewport + 1, `Horizontal overflow: ${JSON.stringify(size)}`);
@@ -226,96 +216,6 @@ for (const [domain, present, absent] of [
         for (const text of absent) await harness.expect(page.getByText(text, { exact: true })).toHaveCount(0);
     });
 }
-
-test('disabled synthesis is truthful and does not read context or execute', async t => {
-    const page = await pageFor(t, '/synthesis?disabled');
-    await harness.expect(page.getByRole('button', { name: 'Genera proposta', exact: true })).toBeDisabled();
-    await harness.expect(page.getByRole('status')).toHaveText('La funzione di sintesi è disabilitata localmente.');
-    assert.deepEqual(await page.evaluate(() => [window.ui06.document.reads, window.ui06.document.runs]), [0, 0]);
-});
-
-test('synthesis requires explicit context, leaves summary readable and disclosures keyboard-accessible', async t => {
-    const page = await pageFor(t, '/synthesis'); const expect = harness.expect;
-    await confirmSynthesis(page);
-    const result = page.getByTestId('document-synthesis-fabric-result');
-    await expect(result).toBeVisible();
-    assert.deepEqual(await page.evaluate(() => [window.ui06.document.runs, window.ui06.document.runConfirmed, window.ui06.document.selectedAmbulatory]), [1, true, 'ui06-ambulatory']);
-    await expect(page.getByText('Riepilogo interamente inventato UI06.', { exact: true })).toBeVisible();
-    const notice = result.getByText('Questa proposta non aggiunge né modifica informazioni nella cartella.', { exact: true });
-    await expect(notice).toBeVisible();
-    const citations = page.getByRole('button', { name: /^Citazioni dal documento/ });
-    const source = page.getByText('Passaggio interamente inventato UI06.', { exact: true });
-    await expect(citations).toHaveAttribute('aria-expanded', 'false');
-    await expect(source).toBeHidden(); await citations.focus(); await citations.press('Enter');
-    await expect(citations).toHaveAttribute('aria-expanded', 'true');
-    await expect(source).toBeVisible();
-    const verification = result.getByRole('button', { name: 'Dettagli di verifica', exact: true });
-    const unchanged = result.getByText('La proposta non è stata inserita in scheda.', { exact: true });
-    const limit = result.getByText('Le citazioni da sole non dimostrano come il modello sia arrivato alla sintesi.', { exact: true });
-    await expect(unchanged).toBeHidden();
-    await expect(limit).toBeHidden();
-    await expect(verification).toHaveAttribute('aria-expanded', 'false');
-    await verification.focus(); await verification.press('Space');
-    await expect(verification).toHaveAttribute('aria-expanded', 'true');
-    await expect(unchanged).toBeVisible();
-    await expect(limit).toBeVisible();
-    await expect(result).not.toContainText('not_established');
-    await verification.press('Enter');
-    await expect(unchanged).toBeHidden();
-    await expect(notice).toBeVisible();
-});
-
-test('choosing the ambulatory keeps the model chosen for this proposal', async t => {
-    const page = await pageFor(t, '/synthesis');
-    const picker = page.getByText(/^Selettore sostituito solo nel test/);
-    await harness.expect(picker).toContainText('Modello: synthetic-model-choice');
-    await page.getByRole('button', { name: 'Genera proposta', exact: true }).click();
-    await page.getByRole('combobox').selectOption('ui06-ambulatory');
-    await harness.expect(page.getByRole('checkbox')).toBeEnabled();
-    await harness.expect(picker).toContainText('Modello: synthetic-model-choice');
-});
-
-test('unavailable context exposes a readable status and retains the full technical outcome in disclosure', async t => {
-    const page = await pageFor(t, '/synthesis?mode=unavailable');
-    await page.getByRole('button', { name: 'Genera proposta', exact: true }).click();
-    await harness.expect(page.getByRole('status')).toHaveText('Sintesi non disponibile. La cartella rimane invariata.');
-    const technical = page.getByText('unavailable · context_unavailable — la proposta non è utilizzabile.', { exact: true });
-    await harness.expect(technical).toBeHidden();
-    const outcome = page.getByRole('button', { name: 'Dettagli dell’esito', exact: true });
-    await harness.expect(outcome).toHaveAttribute('aria-expanded', 'false');
-    await outcome.focus(); await outcome.press('Enter');
-    await harness.expect(outcome).toHaveAttribute('aria-expanded', 'true');
-    await harness.expect(technical).toBeVisible();
-    assert.equal(await page.evaluate(() => window.ui06.document.runs), 0);
-});
-
-test('unsupported extraction keeps manual review visible, not hidden with diagnostic detail', async t => {
-    const page = await pageFor(t, '/synthesis?mode=unsupported');
-    await confirmSynthesis(page);
-    await harness.expect(page.getByRole('status')).toHaveText('Testo locale non disponibile. È necessaria la revisione manuale del documento.');
-    await harness.expect(page.getByTestId('document-synthesis-fabric-result')).toHaveCount(0);
-});
-
-test('closing a running synthesis discards its later presentation result', async t => {
-    const page = await pageFor(t, '/synthesis?mode=deferred');
-    await confirmSynthesis(page);
-    await harness.expect.poll(() => page.evaluate(() => window.ui06.document.runs)).toBe(1);
-    await page.getByRole('button', { name: 'Annulla', exact: true }).click();
-    await page.evaluate(() => window.ui06.document.publish());
-    await harness.expect(page.getByRole('button', { name: 'Genera proposta', exact: true })).toBeVisible();
-    await harness.expect(page.getByTestId('document-synthesis-fabric-result')).toHaveCount(0);
-});
-
-test('security lock unmounts the presentation and does not resurrect a late preview after unlock', async t => {
-    const page = await pageFor(t, '/synthesis?mode=deferred');
-    await confirmSynthesis(page);
-    await harness.expect.poll(() => page.evaluate(() => window.ui06.document.runs)).toBe(1);
-    await page.evaluate(() => window.ui06.document.lock(true));
-    await harness.expect(page.getByTestId('document-synthesis-fabric-review-ui06-attachment')).toHaveCount(0);
-    await page.evaluate(() => { window.ui06.document.publish(); window.ui06.document.lock(false); });
-    await harness.expect(page.getByRole('button', { name: 'Genera proposta', exact: true })).toBeVisible();
-    await harness.expect(page.getByTestId('document-synthesis-fabric-result')).toHaveCount(0);
-});
 
 
 test('shared destructive confirmation keeps the reason guard and cancels through every return', async t => {

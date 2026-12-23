@@ -25,6 +25,9 @@ const scale = z.object({
     id, kind: z.literal('scale'), scaleId: code, answers: z.record(z.string().max(100), z.union([z.number(), z.string().max(4096)])),
     title: sealed, content: sealed, metadata: sealed,
 }).strict();
+const checkup = z.object({
+    id, kind: z.literal('checkup'), date, title: label, notes: sealed.optional(),
+}).strict();
 
 export const selection = diagnosis.omit({ id: true, kind: true }).extend({ code: z.string().regex(/^[A-Z0-9][A-Z0-9.-]{0,31}$/u) });
 const decision = z.strictObject({ confirmed: z.literal(true), diagnosisId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u), previous: z.string().max(160).nullable(), selection: selection.nullable() });
@@ -41,7 +44,7 @@ export const visitCommitSchema = z.object({
         date, setting: z.enum(['home', 'hospital', 'ambulatory']).optional(), title: sealed, content: sealed, metadata: sealed,
         attachments: sealed.optional() }).strict(),
     attachmentIds: z.array(id).min(1).max(50).optional(),
-    items: z.array(z.discriminatedUnion('kind', [diagnosis, therapy, prosthetic, exemption, scale])).max(100),
+    items: z.array(z.discriminatedUnion('kind', [diagnosis, therapy, prosthetic, exemption, scale, checkup])).max(100),
     profile: z.object({ diagnoses: sealed.optional(), exemptions: sealed.optional(), exemptionDetails: sealed.optional() }).strict(),
 }).strict().refine(value => {
     if (value.decision) return value.entry.type === 'note' && !value.items.length && !value.attachmentIds && !value.entry.attachments

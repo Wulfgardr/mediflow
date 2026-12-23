@@ -9,7 +9,7 @@ import { AGENT_OPERATIONS } from '../agent-mandate-contract';
 import { agentBase64 } from '../agent-cassette-crypto';
 import { sealAgentItemNode } from '../../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security';
-import type { AgentApplicationInput } from '../agent-visit-application-contract';
+import { AGENT_PLAN_VERSION, type AgentApplicationInput } from '../agent-visit-application-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-local-kit-pending-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
@@ -53,7 +53,7 @@ async function depositClosedNote(bearerToken: string, publicKey: string): Promis
         { id: noteId, kind: 'note', envelope: seal(noteId, 'note'), byteLength: bytes.length, documentHash: null })).immediate();
     receipt = database.transaction(() => store.close(principal, id, receipt.revision)).immediate();
     const values = { title: await field('Nota sintetica'), content: await field('SYNTHETIC_PENDING'), metadata: await field({ synthetic: true }), date: '2026-11-27' };
-    return { visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: receipt.revision,
+    return { planVersion: AGENT_PLAN_VERSION, visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: receipt.revision,
         items: [{ id: noteId, kind: 'note', values }] };
 }
 

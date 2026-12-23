@@ -16,13 +16,7 @@
     {
       "reason": "Estrazione, proiezione, proposta o trasporto. Non assegna valori del corpo ai campi classificati.",
       "methods": [
-        "POST ai/document-synthesis/capture",
-        "POST ai/document-synthesis/ingest",
-        "POST ai/document-synthesis/preview",
         "POST ai/local-provider/onboarding",
-        "POST ai/patient-insight/preview",
-        "POST ai/smart-import/ingest",
-        "POST ai/smart-import/preview",
         "POST ai/smart-import/selection",
         "POST attachments/[id]/local-extraction",
         "DELETE attachments/[id]/local-extraction",
@@ -358,7 +352,7 @@
     },
     "lib/service-prescription-write.ts": {
       "service_prescription_items": 3,
-      "service_prescriptions": 4
+      "service_prescriptions": 5
     },
     "lib/sqlite-schema-open.ts": {
       "therapies": 1
@@ -375,6 +369,7 @@
       "therapies": 1,
       "prosthetic_prescriptions": 1,
       "entries": 2,
+      "checkups": 1,
       "patients": 1
     },
     "lib/therapy-write-operation.ts": {

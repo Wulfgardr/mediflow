@@ -15,9 +15,9 @@ test('registra il catalogo generativo congelato', () => {
         ]],
     ));
     assert.deepEqual(compact, {
-        patient_insight: ['synthesis', 'proposal_only', 'aiPatientInsightKillSwitch', 'app/api/ai/patient-insight/preview/route.ts'],
-        smart_import: ['extraction', 'proposal_only', 'aiSmartImportKillSwitch', 'app/api/ai/smart-import/preview/route.ts'],
-        document_synthesis: ['synthesis', 'proposal_only', 'aiDocumentSynthesisKillSwitch', 'app/api/ai/document-synthesis/preview/route.ts'],
+        patient_insight: ['synthesis', 'proposal_only', 'aiPatientInsightKillSwitch', 'lib/ai-providers/fabric/patient-insight-authenticated-preview-production.ts'],
+        smart_import: ['extraction', 'proposal_only', 'aiSmartImportKillSwitch', 'lib/security/server-session-authenticated-smart-import-preview-production.ts'],
+        document_synthesis: ['synthesis', 'proposal_only', 'aiDocumentSynthesisKillSwitch', 'lib/ai-providers/fabric/document-synthesis-production-operation.ts'],
         ocr: ['ocr', 'unavailable', null, null],
         treatment_reasoning: ['reasoning', 'unavailable', 'aiTreatmentReasoningKillSwitch', null],
         dossier_step_entries: ['extraction', 'proposal_only', null, 'lib/ai-providers/fabric/dossier-step-entries-operation.ts'],

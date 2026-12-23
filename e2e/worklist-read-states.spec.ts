@@ -31,8 +31,6 @@ async function installWorklistFixture(page: Page, baseURL: string) {
     }
     if (path === '/api/plugin-local-ui/pairing' && method === 'GET') return route.fulfill({ json: { available: false, pending: [], active: [] } });
     if (path === '/api/siss/session-status' && method === 'GET') return route.fulfill({ json: { status: 'unavailable', source: 'fixture', checkpoints: [] } });
-    if (path === '/api/clinical-agenda/candidates' && method === 'GET') return route.fulfill({ json: { enabled: false,
-      stats: { candidates: 0, parsed: 0, ignored: 0, invalid: 0 }, candidates: [], sources: [] } });
     if (path === '/api/patients' && method === 'GET') {
       const status = state.status, rows = structuredClone(state.patients), hold = state.hold;
       const cookie = await request.headerValue('cookie');

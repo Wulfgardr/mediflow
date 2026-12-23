@@ -1,18 +1,14 @@
 ---
 name: local-ui
-description: Apri ricerca, anagrafica, storia, guida prescrittiva, Quadro paziente, Sintesi dei documenti, Smart Import o Nuova scheda dai documenti nella UI locale di MediFlow.
+description: Apri ricerca, anagrafica, storia, guida prescrittiva o Nuova scheda dai documenti nella UI locale di MediFlow.
 ---
 
 Il server MCP pubblica `mediflow.local_ui.navigate.v1`. Invocalo attraverso
 il nome esposto dal client, con un solo intento: `search`, `identity`,
-`history`, `prescribing`, `patient_insight` (Quadro paziente),
-`document_synthesis` (Sintesi dei documenti), `smart_import` (Import assistito),
-`new_patient_from_documents` (Nuova scheda dai documenti). Per aprire MediFlow usa `search`, anche prima del
+`history`, `prescribing`, `new_patient_from_documents` (Nuova scheda dai documenti). Per aprire MediFlow usa `search`, anche prima del
 login. Non chiedere né inserire nomi, codice fiscale, identificativi, storia,
 URL o prove negli argomenti. Il medico effettua accesso, ricerca e selezione
-in MediFlow e conferma la vista sulla cartella locale aperta. Per Quadro, Sintesi e
-Smart Import, il medico sceglie le fonti ove richiesto e avvia la generazione
-con un gesto separato nella funzione aperta.
+in MediFlow e conferma la vista sulla cartella locale aperta.
 
 ## Nuova scheda dai documenti
 

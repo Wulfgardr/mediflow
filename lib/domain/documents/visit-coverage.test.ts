@@ -57,6 +57,8 @@ test('stato, posologia, informatore, lettura e riferimenti', () => {
     assert.equal(scan('Assume ramipril 5 mg', { therapies: [ram] }).length, 0);
     assert.equal(scan('Assume ramipril 10 mg', { therapies: [ram] })[0]?.reason, 'different');
     assert.equal(scan('Ramipril sospeso', { therapies: [ram] })[0]?.reason, 'different');
+    for (const dosage of ['5+5 mg', '10+5 mg', '2,5-5 mg', '5 mgx2', '2 cp da 5 mg']) assert.equal(scan('Assume ramipril 5 mg', { therapies: [{ ...ram, dosage }] })[0]?.reason, 'different', dosage);
+    for (const dosage of ['5 mg 1/2 cp', '5 mg 1-0-1', '1 cp 5 mg']) assert.deepEqual(scan('Assume ramipril 5 mg', { therapies: [{ ...ram, dosage }] }), [], dosage);
     assert.equal(scan('Asma', { diagnoses: null })[0]?.reason, 'unreadable');
     assert.equal(scan(examples[9]![0])[0]?.reportedBy, 'caregiver');
     assert.equal(scan('Assume Fantasina 5 mg')[0]?.reason, 'uncertain');

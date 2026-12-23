@@ -146,7 +146,58 @@ Togliere a turno ciascuna delle quattro guardie del server viola la regola
 corrispondente. Le prove sul codice stanno in
 `lib/agent-visit-item-decision.test.ts`.
 
+## Identità della nuova scheda
+
+- Il browser cerca nella trascrizione e nei PDF già aperti i nomi compatibili
+  con le prime sei lettere del codice fiscale scritto nel campo
+  (`findTaxCodeNames` in `lib/domain/documents/dossier-identity.ts`). Il codice
+  conferma un nome letto, non lo produce: il codice scritto nel testo, anche a
+  gruppi, compitato o con le cifre a parole, è escluso dalla ricerca. Le sei
+  lettere, nell’ordine del codice, contano come codice quando il testo nomina
+  un codice («codice», «CF», «C.F.»), oppure quando le seguono anno, mese e
+  giorno.
+  I PDF generati dal deposito a partire dalla nota e dalla trascrizione non
+  contano come fonte.
+- Nessun nome letto riempie i campi da solo: ognuno è un pulsante con la sua
+  frase, e la frase che nomina un familiare o un accompagnatore lo segnala. Il
+  nome scritto nel deposito resta nei campi.
+- La ricerca si rifà quando cambia il codice. Se non trova nomi, la schermata
+  lo dice. Se non riconosce la frase del codice, per esempio con «ottanta» a
+  parole, non mostra nulla: non può affermare che il codice manchi.
+- Codice, nome e dichiarazioni sugli omonimi stanno in `lib/agent-incoming.ts`,
+  legati a visita e revisione. Il medico può aprire una scheda simile e tornare
+  senza riscriverli; il blocco e la chiusura della sessione li cancellano,
+  anche quando la rilettura periodica della coda non è attiva.
+- Un 401 o un 403 alla rilettura della coda, del profilo o dell’ambulatorio
+  attivo significa sessione finita: la chiusura è immediata e riguarda solo la
+  sessione che aveva avviato la lettura. Un 403 su una scrittura può dipendere
+  anche dalla cassetta o dal trasporto: il browser rilegge l’elenco e chiude solo
+  se anche quello è negato.
+- Un nome simile (`isPatientNamesake` in `lib/patient-identity.ts`) o la stessa
+  sigla ferma la creazione finché il medico non dichiara che è un’altra persona.
+  A parità di cognome basta che un nome sia contenuto nell’altro: Anna e
+  Annamaria chiedono la scelta del medico, Mario e Maria no.
+- La dichiarazione vale per la scheda nella versione mostrata (`seenChart`):
+  se la scheda cambia dopo, il medico la rivede e dichiara di nuovo.
+- Il server ripete il confronto nella transazione che crea la scheda e risponde
+  409 con le schede non ancora dichiarate. Il browser le mostra e rilegge
+  l’elenco dei pazienti senza riusare una lettura avviata prima del rifiuto.
+- Browser e server guardano le stesse schede: quelle assegnate all’ambulatorio
+  in `patients_to_ambulatories`, archiviate comprese, eliminate escluse. Un nome
+  simile in un altro ambulatorio non viene chiesto né mostrato.
+- La visita si abbina con il codice del deposito, non con quello corretto nel
+  campo. La schermata invita a completare una scheda esistente solo quando
+  l’abbinamento poi avviene: codice del deposito valido e scheda senza codice.
+
 ## Limiti
+
+- Una visita depositata con un codice sbagliato non si collega alla scheda che
+  ha quello giusto. La schermata lo dice; l’abbinamento manca ancora.
+- I nomi dettati senza maiuscole, con particelle minuscole («de Luca») o con
+  un’iniziale puntata non si trovano: il medico li scrive.
+- Un nome uguale alle sei lettere del codice (cognome e nome di tre lettere,
+  anche seguiti da parole di sole vocali), scritto con il cognome per primo in un
+  testo che nomina un codice, non si trova: il medico lo scrive.
 
 - I due controlli del punto 6 stanno nel browser che prepara la scrittura, come
   la verifica dell'identità: il server riceve valori cifrati. Le prove sono in
