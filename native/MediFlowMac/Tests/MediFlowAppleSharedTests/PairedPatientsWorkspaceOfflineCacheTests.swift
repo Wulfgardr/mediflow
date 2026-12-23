@@ -173,6 +173,20 @@ final class PairedPatientsWorkspaceOfflineCacheTests: XCTestCase {
         XCTAssertTrue(model.statusMessage?.contains("non disponibile nella cache") == true)
     }
 
+    @MainActor func testForegroundBoundsOnlyVerificationEvenWhenMacNeverReplies() async throws {
+        let (model, _, transport, _, _) = try harness()
+        let accepted = expectation(description: "Verifica ricevuta dal Mac")
+        transport.holdNextList(accepted)
+        let verification = Task { await model.checkNetworkRevisionOnForeground() }
+        await fulfillment(of: [accepted], timeout: 2)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(transport.timeouts.first), 6)
+        verification.cancel()
+        let shown = await verification.value
+        XCTAssertFalse(shown)
+        await model.loadPatients()
+        XCTAssertGreaterThan(try XCTUnwrap(transport.timeouts.last), 6)
+    }
+
     @MainActor func testLockedFieldIsDistinctFromAbsentField() async throws {
         let (model, store, transport, context, _) = try harness()
         let otherKey = SymmetricKey(data: Data(repeating: 3, count: 32))
@@ -267,10 +281,11 @@ private final class OfflineCacheTransport: @unchecked Sendable {
     enum Mode { case online, unreachable, status(Int), scopeDenied(Int) }
     private let lock = NSLock()
     private var mode: Mode = .online
-    private var count = 0
+    private var intervals: [TimeInterval] = []
+    var timeouts: [TimeInterval] { lock.withLock { intervals } }
     private var held: OfflineCacheURLProtocol?
     private var started: XCTestExpectation?
-    var requestCount: Int { lock.withLock { count } }
+    var requestCount: Int { lock.withLock { intervals.count } }
     func setMode(_ value: Mode) { lock.withLock { mode = value } }
     func holdNextList(_ expectation: XCTestExpectation) { lock.withLock { started = expectation } }
     func releaseList() {
@@ -279,7 +294,7 @@ private final class OfflineCacheTransport: @unchecked Sendable {
     }
     func start(_ request: OfflineCacheURLProtocol) {
         let shouldHold = lock.withLock {
-            count += 1
+            intervals.append(request.request.timeoutInterval)
             if request.request.url?.path.hasSuffix("/patients") == true, let started {
                 held = request
                 self.started = nil

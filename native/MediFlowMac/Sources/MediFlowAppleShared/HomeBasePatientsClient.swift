@@ -7,6 +7,19 @@ import Foundation
 public actor HomeBasePatientsClient {
     private let configuration: HomeBaseConnectionConfiguration
     private let session: URLSession
+    @TaskLocal private static var requestTimeout: TimeInterval?
+
+    static func withTimeLimit(seconds: TimeInterval, operation: @escaping @Sendable () async -> Bool) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await $requestTimeout.withValue(seconds) { await operation() } }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return false
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? false
+        }
+    }
 
     init(configuration: HomeBaseConnectionConfiguration, session: URLSession) {
         self.configuration = configuration
@@ -1625,6 +1638,7 @@ public actor HomeBasePatientsClient {
         includesSourceSurface: Bool = true
     ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url)
+        if let timeout = Self.requestTimeout { request.timeoutInterval = timeout }
         request.httpMethod = method
         request.httpBody = body
         if includesSourceSurface {
