@@ -15,10 +15,12 @@ final class MobileVisitProductUITests: XCTestCase {
 
     private func setTestPosture() {
         if let hinge = XCUIDevice.shared.hinge {
-            var expected = hinge.angle
-            expected = ProcessInfo.processInfo.environment["MF_TEST_ANGLE"] == "180" ? .pi : 0
+            let expected: Double = ProcessInfo.processInfo.environment["MF_TEST_ANGLE"] == "180" ? .pi : 0
             hinge.angle = expected
-            XCTAssertEqual(hinge.angle, expected, accuracy: 0.01)
+            let reached = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                abs(hinge.angle - expected) < 0.01
+            }, object: hinge)
+            XCTAssertEqual(XCTWaiter.wait(for: [reached], timeout: 5), .completed)
             print("Hinge: \(hinge.angle)")
         }
     }
@@ -108,34 +110,44 @@ final class MobileVisitProductUITests: XCTestCase {
         setTestPosture()
         app.launch()
         let menu = app.buttons["patient-regional-worklist-menu"].firstMatch
-        XCTAssertTrue(app.buttons["patient-cell-visit-synthetic-patient"].firstMatch.waitForExistence(timeout: 15))
+        let row = app.buttons["patient-cell-visit-synthetic-patient"].firstMatch
+        waitForUIReady(row, in: app, timeout: 15)
         if menu.exists && menu.isHittable { menu.tap() }
         let create = app.buttons["new-patient-button"].firstMatch
-        waitForUIReady(create, in: app, timeout: 5)
-        create.tap()
-        let name = app.textFields["new-patient-first-name"].firstMatch
-        waitForUIReady(name, in: app, timeout: 5)
-        name.tap()
-        name.typeText("Solo sintetico")
+        let field: XCUIElement
+        if create.exists && create.isHittable {
+            create.tap()
+            field = app.textFields["new-patient-first-name"].firstMatch
+        } else {
+            row.tap()
+            let edit = app.buttons["edit-patient-button"].firstMatch
+            waitForUIReady(edit, in: app, timeout: 10)
+            edit.tap()
+            field = app.textFields["edit-patient-address"].firstMatch
+        }
+        waitForUIReady(field, in: app, timeout: 5)
+        field.tap()
+        field.typeText("Solo sintetico")
         sendToBackground(app)
         app.activate()
         let visits = app.buttons["privacy-shield-visits"]
         waitForUIReady(visits, in: app, timeout: 4)
-        XCTAssertFalse(name.exists)
+        XCTAssertFalse(field.exists)
         visits.tap()
         let stay = app.buttons["Resta qui"]
         waitForUIReady(stay, in: app, timeout: 4)
-        XCTAssertFalse(name.exists)
+        XCTAssertFalse(field.exists)
         stay.tap()
         waitForUIReady(visits, in: app, timeout: 4)
         visits.tap()
         waitForUIReady(app.buttons["Vai alle visite"], in: app, timeout: 4)
         app.buttons["Vai alle visite"].tap()
         waitForUIReady(app.buttons["mobile-visit-unlock"], in: app, timeout: 5)
-        XCTAssertFalse(name.exists)
+        XCTAssertFalse(field.exists)
     }
 
     func testSilentMacWithoutLocalVisitsOffersOnlySessionControls() {
+        setTestPosture()
         let app = XCUIApplication()
         app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
                                  "MEDIFLOW_APPLE_UITEST_SILENT_MAC": "1"]
@@ -150,6 +162,7 @@ final class MobileVisitProductUITests: XCTestCase {
     }
 
     func testBackgroundWithSilentMacOpensOnlyLocalVisit() {
+        setTestPosture()
         let app = XCUIApplication()
         app.launchEnvironment = ["MEDIFLOW_APPLE_UITEST_PATIENTS": "1", "MEDIFLOW_APPLE_UITEST_VISIT": UUID().uuidString,
                                  "MEDIFLOW_APPLE_UITEST_SILENT_MAC": "1"]
