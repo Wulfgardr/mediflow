@@ -883,6 +883,7 @@ test('la smentita si legge oltre una riga vuota, un mese abbreviato e la riga di
         [[line + ' Il referto pneumo. Bianchi la esclude.'], line, 'Bianchi la esclude'],
         [[], line + '\nIpotesi scartata dallo specialista.', 'Ipotesi scartata'],
         [[], 'La paziente nega\nl’allergia alla penicillina riferita dalla figlia.', 'La paziente nega'],
+        [[line + ' Dorme bene. Cammina ogni giorno. Il paziente porta esami. Lo specialista la esclude.'], line + '\nLo specialista la esclude.', '«' + line + ' Lo specialista la esclude.»'],
     ] as [string[], string, string][]) {
         const { review, itemId, messages } = await inspect(allergyNoun, transcripts, { pdf: notePdf(pdf) });
         assert.ok(messages.some(message => message.includes(wanted)), JSON.stringify(messages));
@@ -892,7 +893,7 @@ test('la smentita si legge oltre una riga vuota, un mese abbreviato e la riga di
 
 test('le citazioni della nota già lette nel dettato non si ripetono accanto alla conferma', async () => {
     const spoken = 'La figlia parla di allergia alla penicillina. Prende ramipril 5 mg al mattino.';
-    const { messages } = await inspect(allergyNoun, [spoken], { pdf: notePdf('allergia alla penicillina\nramipril 5 mg al mattino\nHa smentito lo specialista') });
+    const { messages } = await inspect(allergyNoun, [spoken], { pdf: notePdf('allergia alla penicillina\nLa figlia parla di allergia\nramipril 5 mg al mattino\nHa smentito lo specialista') });
     assert.ok(messages.some(message => message.includes(spoken)), JSON.stringify(messages));
     assert.ok(messages.some(message => message.includes('Ha smentito lo specialista')));
     assert.equal(messages.some(message => message.startsWith('Nella nota') && message.includes('ramipril')), false);
