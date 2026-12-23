@@ -56,7 +56,7 @@ const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
 const unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!), capitals = [['lf', 'Α'], ['bt', 'Β'], ['gm', 'Γ']] as const, once = (value: string) => value.replace(/(\p{L})\1+/gu, '$1');
 const skipped = String.raw`[^b-df-gj-np-tv-z\d]{0,12}`, sound = (sign: string) => String.raw`${sign}(?:[^a-z\d]{0,3}${sign}){0,2}`, sequence = (sounds: string) => [...sounds].map(sound).join(skipped);
-const spelled = (word: string, root = word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1').replace(/^(\p{L}{3,}?)[hi]?[aeiou]$/u, '$1')) => `(?:${once(root).replace(/\p{L}/gu, '$&+')}${['[hi]?[aeiou]', ''][Number(root === word)]!}|${[...word].join(String.raw`(?:\s?[.-])?\s{0,2}`)}${['', String.raw`|${root}\p{L}*`][Number(root.length > 2)]!})`;
+const spelled = (word: string, root = word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1').replace(/^(\p{L}{3,}?)[hi]?[aeiou]$/u, '$1')) => `(?:${once(root).replace(/\p{L}/gu, '$&+')}${['[hi]?[aeiou]', ''][Number(root === word)]!}|${[...word].join(String.raw`(?:\s{0,2}[.-])?\s{0,2}`)}${['', String.raw`|${root}\p{L}*`][Number(root.length > 2)]!})`;
 const naming = (name: string, plain = unaccented(dictated(name.toLowerCase())), sounds = once(plain.replace(/[^\p{L}\p{N}]/gu, '')).replace(/[aeiouh]/gu, '')) => new RegExp(String.raw`(?<![\p{L}\p{N}])` + [
     [...plain.matchAll(/\p{L}+|\p{N}+/gu)].map(([word]) => spelled(word)).join(String.raw`[^\p{L}\p{N}]*`) + String.raw`(?![\p{L}\p{N}])`,
     '[aeiouh]*' + capitals.reduce((pattern, [pair, sign]) => pattern.replaceAll(sequence(pair), all => `(?:${all}|${sign})`), sequence(sounds))][Number([sounds.length > 3, /alfa|beta|gamma/u.test(plain)].some(Boolean))]!, 'giu');
