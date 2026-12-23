@@ -11,7 +11,7 @@ const following = (source: string, end: number) => source.slice(end, end + 160).
 const sentenceEnd = /[.!?](?=\s)/gu;
 const heardDoubts = { subject: ['Nel dettato', 'Controlla a chi si riferisce.'], negation: ['Nel dettato c’è una negazione', 'Controlla se riguarda questa voce.'] } as const;
 const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '\u2014': '-', '–': '-', '−': '-', '“': '"', '”': '"',
-    'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
+    'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'Α': 'alfa', 'Β': 'beta', 'Γ': 'gamma', 'Δ': 'delta', 'μ': 'u', '✓': 'OK', '✔': 'OK', '✗': 'NO', '✘': 'NO' };
 const spaced = (value: string) => value.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n');
 const dictated = (value: string) => spaced(comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign))).replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
 const printed = (value: string) => spaced(value.normalize('NFC').replace(/\p{Cf}/gu, ''));
@@ -54,12 +54,12 @@ const dose = (value: string) => normalized(value).replace(/[µμ]g/gu, 'mcg').re
 
 const overdue = /(?<!\p{L})(?:scadut|revocat|decadut)[oa](?!\p{L})/iu;
 
-const signs: Record<string, string> = { alfa: 'Α', beta: 'Β', gamma: 'Γ', 'Α': 'lf', 'Β': 'bt', 'Γ': 'gm' }, unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
-const skipped = String.raw`(?:[aeiouh]|[^\p{L}\p{N}]){0,12}`, sound = (sign: string) => String.raw`(?:${sign}[^\p{L}\p{N}]{0,3}){1,3}`, dot = String.raw`(?:[.-]\s?|(?<=[ .]n)\s)?`, endings = ['', `${dot}h?[aeiou]`, String.raw`\p{L}*`];
+const unaccented = (value: string) => value.replace(/[À-ɏ]/gu, letter => letter.normalize('NFD')[0]!);
+const skipped = String.raw`(?:[aeiouh]|[^\p{L}\p{N}]){0,12}`, sound = (sign: string) => String.raw`${sign}(?:[^\p{L}\p{N}]{0,3}${sign}){0,2}`, dot = String.raw`(?:[.-]\s?|(?<=[ .]n)\s)?`, endings = ['', `${dot}h?[aeiou]`, String.raw`\p{L}*`];
 const spelled = (word: string, root = word.replace(/^(\p{L}{2})h?[aeiou]$/u, '$1').replace(/^(\p{L}{3,}?)[hi]?[aeiou]$/u, '$1')) => `(?:${[...root].join(dot)}${endings[Number(word.length > 2) + Number(root.length > 2)]!}|${[...word].join(String.raw`\s`)})`;
-const naming = (name: string, plain = unaccented(dictated(name.toLowerCase())), sounds = plain.replace(/alfa|beta|gamma/gu, sign => signs[sign]!).replace(/[^\p{L}\p{N}]/gu, '').replace(/(\p{L})\1+/gu, '$1').replace(/[aeiouh]/gu, '')) => new RegExp(String.raw`(?<![\p{L}\p{N}])` + [
+const naming = (name: string, plain = unaccented(dictated(name.toLowerCase())), sounds = plain.replace(/[^\p{L}\p{N}]/gu, '').replace(/(\p{L})\1+/gu, '$1').replace(/[aeiouh]/gu, '')) => new RegExp(String.raw`(?<![\p{L}\p{N}])` + [
     [...plain.matchAll(/\p{L}+|\p{N}+/gu)].map(([word]) => spelled(word)).join(String.raw`[^\p{L}\p{N}]*`) + String.raw`(?![\p{L}\p{N}])`,
-    '[aeiouh]*' + [...sounds].map(sign => `(?:${[...sign.replace(/[ΑΒΓ]/u, letter => signs[letter]!)].map(sound).join(skipped)}|${sign})`).join(skipped)][Number(sounds.length > 3)]!, 'giu');
+    '[aeiouh]*' + [...sounds].map(sound).join(skipped)][Number(sounds.length > 3)]!, 'giu');
 const reportsDose = (source: string, value: string) => new RegExp(String.raw`(?<!\p{L}|\p{N}|\p{N}[.,])${dose(value).replace(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}(?!\p{L}|\p{N})`, 'u').test(dose(source));
 
 function spokenLines(text: string): string {
