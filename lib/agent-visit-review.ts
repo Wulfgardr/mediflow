@@ -560,8 +560,6 @@ function agentItemForDecision(review: AgentVisitReview, original: ReviewItem, de
                 code && code === document.code && system === document.system].some(Boolean)) return null;
             Object.assign(supplied, { code, system });
         }
-        const therapy = visitTherapy(review, original, { ...choices, [id]: supplied }, drafts);
-        if (therapy?.matches.length || therapy?.reason) return null;
         return { item: { ...original, value: { ...original.value, values: { ...values(original), ...supplied } }, attestation: { status } as const }, corrected, needs };
     }
     if (review.excluded?.has(id) || !corrected && review.itemBlockers.has(id)) return null;
