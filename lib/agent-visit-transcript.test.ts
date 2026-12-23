@@ -557,3 +557,12 @@ test('esenzione non ancora scaduta anche con la citazione intera', async () => {
     const quote = 'Esenzione 013 non ancora scaduta';
     assert.deepEqual((await inspect({ ...exemption, quote }, [quote + '.'])).messages, []);
 });
+
+for (const heading of ['ANAMNESI FAMILIARE', 'Anamnesi familiare', 'Niente:', 'Nulla:']) test('il titolo governa il seguito della lista: ' + heading, async () => {
+    const line = heading + '\nInfarto\nPsoriasi volgare';
+    for (const fileName of ['nota-visita.pdf', 'trascrizione-visita.pdf']) {
+        const result = await inspect(psoriasis, [line], { fileName, pdf: fileName === 'nota-visita.pdf' ? notePdf(psoriasis.quote) : 'Codice fiscale paziente: ' + cf + '\nData visita: 2026-12-12\n\n' + line });
+        assert.equal(result.deferred, true, fileName);
+        assert.ok(result.messages.some(message => message.includes(heading) && message.includes('Psoriasi volgare')));
+    }
+});

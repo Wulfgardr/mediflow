@@ -2,7 +2,7 @@ import { isDictation, type Attestation } from './clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
 import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
 import { therapyEvidence } from './domain/documents/therapy-evidence';
-import { anyPerson, expired, clinicalFactContext, clinicalSentence, contextHeading, contextReview, hasNegation, isHistoricalTherapy, negationCues, minorDenials, sentencesAround, spokenContext, spokenLines, visitNegation, visitSubject } from './domain/documents/clinical-context-lexicon';
+import { anyPerson, expired, clinicalFactContext, clinicalSentence, contextHeading, contextReview, hasNegation, isHistoricalTherapy, negationCues, minorDenials, sentencesAround, spokenContext, spokenDenial, spokenLines, visitNegation, visitSubject } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { declaresDoubt, dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
 import { catalogObservationCode } from './domain/documents/dossier-sections';
@@ -119,7 +119,7 @@ function readAgentFact(kind: Kind, input: Record<string, string>, source: string
     const readings = matches.map(({ index: start, 0: hit }) => {
         const end = start + hit.length, span = sentencesAround(source, start, end);
         const sentence = source.slice(span.start, span.end).trim(), title = contextHeading(source, span.start, kind === 'exemption');
-        const prefix = !sentence.startsWith(title) && (anyPerson.test(title) || hasNegation(title)) ? title + ': ' : '';
+        const prefix = !sentence.startsWith(title) && [anyPerson.test(title), spokenDenial.test(title), hasNegation(title)].some(Boolean) ? title + ': ' : '';
         const next = following(source, span.end), after = fileName === 'nota-visita.pdf' && next.includes('\n') ? '' : next.trimStart();
         const key = kind + span.start + ':' + span.end + ':' + source;
         const analysis = contexts?.get(key) ?? { subject: visitSubject(source, start, end), context: clinicalFactContext(kind, values, source, start, end) };
