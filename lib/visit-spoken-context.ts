@@ -106,9 +106,9 @@ function excerpt(text: string, hit: string, family: boolean) {
     return (from ? '… ' : '') + passage + (to < 0 ? '' : ' …');
 }
 
-export function prepareTranscript(transcripts: string[], list = '', known = (row: string) => !row) {
+export function prepareTranscript(transcripts: string[], list = '', known?: (row: string) => boolean) {
     const searched = dictated(list), text = printed(transcripts.join('\n\n')).trimEnd(), rows = printed(list).split('\n'), original = text + '\n\n' + rows.join('\n'), source = [spokenLines(dictated(transcripts.join('\n\n'))), searched].filter(Boolean).join('\n\n'), listed = source.length - searched.length;
-    const cache = new Map<string, { passages: string[][]; missing: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length];
+    const cache = new Map<string, { passages: string[][]; missing: string; rest: string }>(), ends = [0, ...[...source.matchAll(sentenceEnd)].map(({ index }) => index + 1), source.length];
     const contexts = new Map<string, ReturnType<typeof headingQualifiers>>();
     const legible = (read: string) => read.slice(0, 4000).trim().replace(/^[^]{2400}[^]*$/u, unreadable).replace(/(?<=[.!?…])\s+/gu, ' ').replace(/[\t\n]+/gu, ' / ').slice(0, 801);
     let places: { opens: Uint32Array; closes: Uint32Array; fits: boolean } | undefined;
@@ -124,17 +124,28 @@ export function prepareTranscript(transcripts: string[], list = '', known = (row
         closes.fill(last, after);
         return { opens, closes, fits };
     }, aligned = () => places ??= align();
-    const around = (index: number, end: number, before: number, after: number) => {
+    const around = (index: number, end: number, [before, after]: number[], first = Math.min, last = Math.max) => {
         const { opens, closes, fits } = aligned();
-        const from = Math.max(0, Math.min(opens[index]! - 200, opens[before]!)), to = Math.max(closes[end]! + 400, closes[Math.min(after, listed)]!);
+        const from = Math.max(0, first(opens[index]! - 200, opens[before!]!)), to = last(closes[end]! + 400, closes[Math.min(after!, listed)]!);
         const left = from - text.slice(Math.max(0, from - 60), from).match(/\S*$/u)![0].length, right = to + text.slice(to, to + 60).match(/^\S*/u)![0].length;
         return [unreadable, '… '.repeat(Number(left > 0)) + legible(text.slice(left, right)) + ' …'.repeat(Number(right < text.length))][Number(fits)]!;
     };
+    const sentences = (start: number, end: number) => [ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!, ends[Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1)]!];
     const heading = (from: number, to: number) => {
         const { opens, closes, fits } = aligned();
         return [unreadable, legible(original.slice(opens[from], closes[to]))][Number(fits)]!;
     };
     const says = (row: string) => contains(text.replace(/\n+/gu, ' '), row);
+    const mentions = (name: string) => {
+        const stem = literally(dictated(name)).replace(/(?<=\p{L}{6})[aeio]$/u, String.raw`\p{L}*`).replace(/\s+/gu, String.raw`\s+`);
+        return [...source.slice(0, listed).matchAll(new RegExp(String.raw`(?<![\p{L}\p{N}])${stem}(?![\p{L}\p{N}])`, 'giu'))]
+            .map(({ index, 0: { length } }) => around(index, index + length, sentences(index, index + length), Math.max, Math.min));
+    };
+    const rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1;
+    const steps = (hits: RegExpExecArray[]) => {
+        const spans = hits.map(({ index, 0: { length } }) => [index + length, rowOf(index) - 1, rowOf(index + length) + 1]);
+        return rows.filter((row, at) => spans.some(([end, from, to]) => end! > listed && at >= from! && at <= to!) || !(known ?? says)(row)).join('\n');
+    };
     return Object.assign((quote: string, voice: string) => {
         if (!source) return;
         const key = JSON.stringify([quote, voice]);
@@ -155,19 +166,16 @@ export function prepareTranscript(transcripts: string[], list = '', known = (row
                 while (reach < source.length && !boundary(reach - 1)) reach++;
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
-                const stop = Math.min(ends.findIndex(at => at >= end) + 2, ends.length - 1), rowOf = (at: number) => source.slice(listed, at).split('\n').length - 1, first = rowOf(index), last = rowOf(end);
-                const near = (row: string, at: number) => Math.abs(at - (first + last) / 2) <= (last - first) / 2 + 1 || !known(row);
-                const [read, unfound] = end > listed ? [legible(rows.filter(near).join('\n')), missing]
-                    : [around(index, Math.max(...hits.filter(other => other.index < reach).map(other => other.index + other[0].length)), ends[Math.max(0, ends.findLastIndex(at => at <= start) - 1)]!, ends[stop]!), ''];
+                const [read, unfound] = end > listed ? [legible(steps(hits)), missing]
+                    : [around(index, Math.max(...hits.filter(other => other.index < reach).map(other => other.index + other[0].length)), sentences(start, end)), ''];
                 missing = unfound;
                 const part = [title, shown, list && shown.endsWith('\n') ? '' : following(source, reach), read, title && heading(named[0]!, named[1]!)];
                 passages.set(part.join('\r'), part);
             }
-            cache.set(key, { passages: [...passages.values()], missing });
+            cache.set(key, { passages: [...passages.values()], missing, rest: legible(steps(hits)) });
         }
-        const { passages, missing } = cache.get(key)!;
-        return { passages, missing, contexts };
-    }, { says });
+        return { ...cache.get(key)!, contexts };
+    }, { says, mentions });
 }
 
 export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], input: Record<string, string>, pdfText: string, literal: string, fileName = '', transcripts: string[] | ReturnType<typeof prepareTranscript> = []) {
@@ -176,7 +184,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const note = isDictation(fileName), quote = dictated(literal), voice = [quote, ...Object.values(input)].join(' ').toLowerCase();
     const reader = Array.isArray(transcripts) ? prepareTranscript(transcripts) : transcripts, spoken = reader(quote, voice);
     const [paper = '', quotes = ''] = pdfText.replace(/^(?:Codice fiscale paziente: [^\n]*\n)?Data visita: [^\n]*\n+/iu, '').split(/Passi del dettato per i fatti strutturati:\s*/u);
-    const written = note ? prepareTranscript([paper], quotes, reader.says)(quote, voice) : undefined;
+    const noted = prepareTranscript([paper], quotes, spoken && reader.says), written = note ? noted(quote, voice) : undefined;
     const hard = base.reviewBlockers.filter(rule => !note || base.suspension || !['Controlla a chi si riferisce il passaggio.', 'Il testo nega questa informazione: correggi il fatto o rifiutalo.',
         'Rileggi il passaggio e aggiungi il dato a mano se pertinente.', base.subjectConflict && rule.startsWith('Valori o persona diversi dal passaggio citato:') && rule].includes(rule));
     const confirmable = note && ['diagnosis', 'allergy'].includes(kind), heard = new Map<string, string>();
@@ -199,8 +207,8 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const { index, 0: hit } = match, end = index + hit.length;
         const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, reading!.contexts);
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
-        const whole = [legible, heading + ' / ' + legible][Number([prefix, !legible.includes(heading)].every(Boolean))]!, noted = reading === written && fileName === 'nota-visita.pdf';
-        heard.set(whole, noted ? 'Nella nota' : 'Nel dettato');
+        const whole = [legible, heading + ' / ' + legible][Number([prefix, !legible.includes(heading)].every(Boolean))]!, inNote = reading === written && fileName === 'nota-visita.pdf';
+        heard.set(whole, inNote ? 'Nella nota' : 'Nel dettato');
         const shown = () => confirmable && whole.length <= 800 ? whole : excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
         if (kind === 'exemption') {
@@ -222,13 +230,14 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
             const negative = [denial, withdrawn].some(Boolean) && [hasNegation, hasSuspension, (text: string) => spokenDenial.test(text), (text: string) => !anyPerson.test(text)].some(cue => cue(plain));
             denied ||= negative;
             const [intro] = heardDoubts[negative ? 'negation' : 'subject'], [, rule] = heardDoubts[family || !negative ? 'subject' : 'negation'];
-            doubts.set(passage.replace(/ \/ |\s+/gu, ' ').replace(/[.!?]$/u, ''), `${noted ? 'Nella nota' : intro}: «${passage}» ${rule}`);
+            doubts.set(passage.replace(/ \/ |\s+/gu, ' ').replace(/[.!?]$/u, ''), `${inNote ? 'Nella nota' : intro}: «${passage}» ${rule}`);
         }
     }
     if (contextual && ![...doubts.values()].some(message => message.startsWith('Nella nota') || fileName !== 'nota-visita.pdf')) doubts.set(literal, `${fileName === 'nota-visita.pdf' ? 'Nella nota' : 'Nel dettato'}: «${context}» ${heardDoubts[denied ? 'negation' : 'subject'][1]}`);
+    if ([confirmable, doubts.size, name].every(Boolean)) for (const [read, intro] of [...[written?.rest ?? '', ...noted.mentions(name)].map(read => [read, 'Nella nota']), ...reader.mentions(name).map(read => [read, 'Nel dettato'])]) heard.set(read!, intro!);
     const unread = () => {
         const read = ['', ...[...doubts.values()].map(message => message.slice(message.indexOf('«') + 1, message.lastIndexOf('»')))];
-        return [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole)));
+        return [...heard].filter(([whole]) => whole.length > 800 || ![...read, cited, cited.replace(/(?<=[\p{L}\p{N}])$/u, '.')].includes(whole) && !read.some(text => contains(text, whole.replace(/^… | …$/gu, ''))));
     };
     if (confirmable && doubts.size) for (const [whole, intro] of unread()) if (whole.length <= 800) doubts.set(whole, `${intro}: «${whole}»`);
     const messages = [...new Set([...doubts.values(), ...hard])];
