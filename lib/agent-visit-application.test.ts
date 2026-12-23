@@ -14,7 +14,7 @@ import { agentBase64 } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
 import { sealPatientDocumentFile } from './security/attachment-file-envelope';
-import { agentApplicationSchema, type AgentApplicationInput } from './agent-visit-application-contract';
+import { AGENT_PLAN_VERSION, agentApplicationSchema, type AgentApplicationInput } from './agent-visit-application-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-application-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
@@ -119,7 +119,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
         return { replacement, close: () => database.transaction(() => store.close(author, replacement, staged.revision)).immediate() };
     }
     return { id, mandate, mandates, principal, operations, prepareCorrection, renew, close, token, connection, kit, registrations, generation,
-        whole(): AgentApplicationInput { return { visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: receipt.revision, items }; } };
+        whole(): AgentApplicationInput { return { planVersion: AGENT_PLAN_VERSION, visitId: id, phase: 'review', patientId: fixture.patientId, expectedVersion: version(), cassetteRevision: receipt.revision, items }; } };
 }
 
 const counts = (stato: string, registrate: number, corrette: number, scartate: number, restano: number) => ({ stato, registrate, giaInScheda: 0, corrette, scartate, restano });

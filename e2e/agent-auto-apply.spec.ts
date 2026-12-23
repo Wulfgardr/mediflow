@@ -8,7 +8,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import Database from 'better-sqlite3';
 import { agentVisitPassphrase, agentVisitPin, createSyntheticAgentMandate } from './agent-visit-utils';
 import { completeAgentPairing, prepareAndDepositAgentVisit, requestAgentPairing } from '../packages/agent-client/src/visit-client';
-import { agentApplicationSchema } from '../lib/agent-visit-application-contract';
+import { AGENT_PLAN_VERSION, agentApplicationSchema } from '../lib/agent-visit-application-contract';
 import { documentRequests } from './fixtures/trusted-web-request';
 
 const execute = promisify(execFile);
@@ -137,7 +137,7 @@ for (const reviewed of process.env.MEDIFLOW_VISIT_MAC_TRIAL ? [false] : [false, 
     expect(JSON.stringify(patientAfter.diagnoses ?? [])).not.toContain('E11.9');
     expect(JSON.stringify(patientAfter.exemptions ?? [])).not.toContain('013');
     const sealed = 'ENC:AAAA:AAAA';
-    const syntheticPlan = agentApplicationSchema.parse({ visitId, phase: 'review', patientId: patient.id, expectedVersion: 1, cassetteRevision: 1,
+    const syntheticPlan = agentApplicationSchema.parse({ planVersion: AGENT_PLAN_VERSION, visitId, phase: 'review', patientId: patient.id, expectedVersion: 1, cassetteRevision: 1,
         items: [{ id: randomUUID(), kind: 'note', values: { title: sealed, content: sealed, date: '2026-11-17', metadata: sealed } }] });
     const tokenDenied = await page.request.post('/api/agent-mandates/incoming', { headers: { Authorization: 'Bearer synthetic-token-denied' }, data: syntheticPlan });
     expect(tokenDenied.status()).toBe(403);

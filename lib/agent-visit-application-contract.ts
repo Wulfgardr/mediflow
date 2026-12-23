@@ -44,7 +44,8 @@ export const agentApplicationItemSchema = z.discriminatedUnion('kind', [
         refLow: z.string().max(4096).nullable().optional(), refHigh: z.string().max(4096).nullable().optional(), refText: z.string().max(4096).nullable().optional(), notes: sealed }).strict() }).strict(),
     z.object({ id, kind: z.literal('checkup'), values: z.object({ title: z.string().trim().min(1).max(256), date: dateInputSchema, notes: sealed }).strict() }).strict(),
 ]);
-const applicationFields = z.object({ visitId: id, phase: z.literal('review'), patientId: z.string().min(1).max(256),
+export const AGENT_PLAN_VERSION = 2;
+const applicationFields = z.object({ planVersion: z.literal(AGENT_PLAN_VERSION), visitId: id, phase: z.literal('review'), patientId: z.string().min(1).max(256),
     expectedVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 129), cassetteRevision: z.number().int().positive(),
     items: z.array(agentApplicationItemSchema).min(1).max(128),
 }).strict();

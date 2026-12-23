@@ -16,7 +16,7 @@ import { MEDIFLOW_API_AUTH_UNAVAILABLE_EVENT } from './api-table-response';
 import { checkAuthHealthRequest } from './security/client-auth-api';
 import type { AgentPrincipal } from './agent-pairing-store';
 import { agentApplicationSchema, type AgentApplication, type AgentApplicationInput } from './agent-visit-application-contract';
-import { visitConfirmationDurationMs, visitConfirmationPurpose } from './agent-visit-confirmation-contract';
+import { visitConfirmationActionSchema, visitConfirmationDurationMs, visitConfirmationPurpose } from './agent-visit-confirmation-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-incoming-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
@@ -809,6 +809,26 @@ for (const [name, dosage, startDate, written] of [
     assert.equal(await applyReviewedAgentVisits([f.visitId], f.choices), 1);
     assert.deepEqual((await therapyRows()).map(row => row.id).sort(), [stored, ...f.therapyIds.slice(0, written)].sort());
     assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(1 + written, 1 - written));
+});
+
+for (const native of [false, true]) test(`un piano preparato dalla pagina di prima dell’aggiornamento non scrive niente ${native ? 'dal riquadro nativo' : 'dalla pagina'} e la visita si applica dopo aver ricaricato`, async t => {
+    const f = await depositProposals(t, [diagnosis(), diagnosis({ description: 'Asma allergica', date: '2026-10-02' })]), before = snapshot();
+    const row = { ...(readAgentCassette(database, f.visitId, actor) ?? assert.fail('missing visit')), appliedItemIds: [] }, signal = db.getSessionReadSignal();
+    const prepared = await prepareAgentApplication(await inspectAgentVisit(row, [await chart()], null, signal, contentReadPdf), signal) ?? assert.fail('missing plan');
+    const diagnoses = await db.sealLocalDraft([{ ...asthma, id: f.ids[1] }]);
+    const old = JSON.parse(JSON.stringify({ ...prepared, planVersion: undefined, items: prepared.items.map(item => item.kind === 'diagnosis' ? { ...item, values: { diagnoses } } : item) }));
+    if (native) {
+        const reference = randomUUID(), presentation = 'AAAA', { grant } = approveShownPlan(f.principal, old, reference, presentation);
+        assert.deepEqual([prepared, old, { ...old, planVersion: 1 }].map(plan => visitConfirmationActionSchema.safeParse({ action: 'show', reference, plan, presentation }).success), [true, false, false]);
+        assert.throws(() => applyConfirmedAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, old, grant),
+            (error: unknown) => error instanceof AgentApplicationDenied && error.status === 409);
+    } else for (const planVersion of [undefined, 1, 3]) assert.equal((await fetch(inbox, { method: 'POST', body: JSON.stringify({ ...old, planVersion }) })).status, 409);
+    assert.deepEqual(snapshot(), before);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId), { reference: f.visitId, status: 'waiting', outcome: { ...recorded(0), stato: 'in_attesa', restano: 3 } });
+    await reread();
+    assert.equal(await applyReviewedAgentVisits([f.visitId]), 1);
+    assert.deepEqual((await chart()).diagnoses.map(row => row.description), ['Asma bronchiale', 'Asma allergica']);
+    assert.deepEqual(readVisitConfirmationReceipt(f.principal, f.visitId).outcome, recorded(3));
 });
 
 test('il posto del riquadro resta libero per una visita già decisa, anche in parte, e il riferimento sopravvive al riavvio', async () => {
