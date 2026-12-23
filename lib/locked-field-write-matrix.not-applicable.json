@@ -370,6 +370,7 @@
       "therapies": 1,
       "prosthetic_prescriptions": 1,
       "entries": 2,
+      "checkups": 1,
       "patients": 1
     },
     "lib/therapy-write-operation.ts": {
