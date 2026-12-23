@@ -389,6 +389,56 @@ test('i richiami vaccinali restano fuori da visitItems così la provenienza di e
     assert.deepEqual(provenance.sources('exemption', exemptionId)[0], { kind: 'valutazione', entryId: visit.entryAttempt });
 });
 
+test('richiami derivati dal testo sul confine reale: riga riscritta, cancellata, a mano, due dosi stessa data ed elenco puntato', async () => {
+    const { clinicalRichTextToPlainText } = await import('./clinical-rich-text.ts');
+    const { derivedCheckupId, deriveVaccinationCheckups, formatVaccinationLine, vaccinationCheckupDateIso, vaccinationCheckupNote } = await import('./vaccination-line.ts');
+
+    const commitFromHtml = async (html: string) => {
+        const visit = await draft();
+        visit.entry.content = html;
+        const derived = deriveVaccinationCheckups(clinicalRichTextToPlainText(html));
+        visit.items = derived.map((item, index) => ({
+            id: derivedCheckupId(visit.entryAttempt, index),
+            kind: 'checkup',
+            title: item.title,
+            date: vaccinationCheckupDateIso(item.followUpDate),
+            notes: vaccinationCheckupNote(visit.entry.date, item.dose),
+        }));
+        const command = await prepare(visit);
+        const first = await send(visit.patientId, command);
+        assert.equal(first.status, 200);
+        const retry = await send(visit.patientId, command);
+        assert.equal(retry.status, 200);
+        return db.select().from(checkups).where(eq(checkups.patientId, visit.patientId)).all();
+    };
+
+    const initialLine = formatVaccinationLine({ vaccine: 'herpes zoster', dose: '1', followUpDate: '2027-02-28' });
+    const rewrittenHtml = `<p>${initialLine.replace('28/02/2027', '15/03/2027')}</p>`;
+    const rewrittenRows = await commitFromHtml(rewrittenHtml);
+    assert.equal(rewrittenRows.length, 1);
+    assert.equal(rewrittenRows[0]!.date.toISOString(), vaccinationCheckupDateIso('2027-03-15'));
+
+    const deletedRows = await commitFromHtml('<p>Visita di controllo senza vaccinazioni.</p>');
+    assert.equal(deletedRows.length, 0);
+
+    const manualRows = await commitFromHtml('<p>Vaccinazione: antinfluenzale; richiamo dal 1/3/2027</p>');
+    assert.equal(manualRows.length, 1);
+    assert.equal(manualRows[0]!.title, 'Richiamo vaccino: antinfluenzale');
+    assert.equal(manualRows[0]!.date.toISOString(), vaccinationCheckupDateIso('2027-03-01'));
+
+    const twoDosesRows = await commitFromHtml(
+        '<p>Vaccinazione: herpes zoster; dose 1; richiamo dal 28/02/2027</p><p>Vaccinazione: herpes zoster; dose 2; richiamo dal 28/02/2027</p>',
+    );
+    assert.equal(twoDosesRows.length, 2);
+    const decodedNotes = (await Promise.all(twoDosesRows.map(row => open(row.notes!)))).sort();
+    assert.deepEqual(decodedNotes, ['Dopo la dose 1 del 01/02/2026', 'Dopo la dose 2 del 01/02/2026']);
+
+    const bulletRows = await commitFromHtml('<ul><li><strong>Vaccinazione: anti-RSV; dose 1; richiamo dal 5/4/2027</strong></li></ul>');
+    assert.equal(bulletRows.length, 1);
+    assert.equal(bulletRows[0]!.title, 'Richiamo vaccino: anti-RSV');
+    assert.equal(bulletRows[0]!.date.toISOString(), vaccinationCheckupDateIso('2027-04-05'));
+});
+
 test('richiamo vaccinale nel salvataggio unico: atomico su guasto, idempotente su ripetizione e protetto su data, cestino e permessi', async () => {
     const visit = await draft();
     const checkupId = randomUUID();
