@@ -15,7 +15,7 @@ const rewritten: Record<string, string> = { '→': '->', '←': '<-', '↔': '<-
 const spaced = (value: string) => value.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n');
 const dictated = (value: string) => spaced(comparable(value.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\P{ASCII}/gu, sign => rewritten[sign] ?? sign))).replace(/\.{2,}/gu, '…').replace(/(?<!\p{L})(prof|ing|avv|dott|dr|sigg?|n)\. /giu, '$1 ');
 const printed = (value: string) => spaced(value.normalize('NFC').replace(/\p{Cf}/gu, ''));
-const contains = (text: string, whole: string) => text.includes(whole) && / \r(?:[\p{L}\p{N}][.,;:!?…)»"]*|[^\p{L}\p{N}]) /u.test(` ${text} `.split(whole).join('\r' + whole.slice(-1)));
+const closing = [/^ /u, /^[.,;:!?…)»"]* /u], contains = (text: string, whole: string, parts = ` ${text} `.split([text, whole][Math.sign(whole.length)]!)) => parts.slice(1).some((part, at) => parts[at]!.endsWith(' ') && closing[Number(/[\p{L}\p{N}]$/u.test(whole))]!.test(part));
 const saying = (texts: string[], text = printed(texts.join('\n\n')).replace(/\n+/gu, ' ')) => (row: string) => contains(text, row);
 
 const headingStart = /^[ \t]*(?:#{1,6}[ \t]*)?([\p{L}][\p{L}\p{M} \t'’()/.-]*):/u;
