@@ -146,7 +146,7 @@ test('la visita confermata si rilegge nei cinque registri con la provenienza e u
     assert.deepEqual(metadata.assessment, visit.assessment);
     const { documentProvenance } = await import('./patient-summary-provenance.ts');
     const provenance = documentProvenance(patientId, [], [{ type: 'visit', title: visit.entry.title, content: visit.entry.content, date: new Date(date), id: sourceEntryId, patientId, metadata, createdAt: new Date(date), updatedAt: new Date(date) }]);
-    for (const item of visit.items) assert.deepEqual(provenance.sources(item.kind, item.id)[0], { kind: 'valutazione', entryId: sourceEntryId });
+    for (const item of visit.items) if (item.kind !== 'checkup') assert.deepEqual(provenance.sources(item.kind, item.id)[0], { kind: 'valutazione', entryId: sourceEntryId });
     assert.equal(provenance.sources('diagnosis', diagnosisItem.id).length, 2);
     assert.equal(provenance.sources('therapy', therapyItem.id).length, 1);
     assert.doesNotMatch(JSON.stringify(snapshot(patientId).audits), /fonte-sintetica|per_atti|SGDT/);
@@ -360,6 +360,33 @@ test('Decisioni diagnostiche confermate, originali immutati, successione e revoc
     const audit = JSON.stringify(snapshot(patientId).audits);
     for (const action of ['adozione', 'sostituzione', 'revoca']) assert.ok(audit.includes('diagnosis:' + action));
     assert.doesNotMatch(audit, /Formulazione originale|Nuova lettura|CA22|Interpretazione sintetica/);
+});
+
+test('i richiami vaccinali restano fuori da visitItems così la provenienza di esenzioni e altri elementi rimane intatta', async () => {
+    const visit = await draft();
+    const exemptionId = randomUUID();
+    const checkupId = randomUUID();
+    db.insert(exemptions).values({ code: 'SYN-VAX', description: 'Esenzione sintetica vaccino', updatedAt: new Date(date) }).onConflictDoNothing().run();
+    visit.entry.content = 'Vaccinazione: herpes zoster; dose 1; richiamo dal 28/02/2027';
+    visit.items = [
+        { id: exemptionId, kind: 'exemption', code: 'SYN-VAX', description: 'Esenzione sintetica vaccino', startDate: '2026-02-01', catalogUpdatedAt: date },
+        { id: checkupId, kind: 'checkup', date: '2027-02-28T08:00:00.000Z', title: 'Richiamo vaccino: herpes zoster', notes: 'Dopo la dose 1 del 01/02/2026' },
+    ];
+    const command = await prepare(visit);
+    const res = await send(visit.patientId, command);
+    assert.equal(res.status, 200);
+    const note = db.select().from(entries).where(eq(entries.id, visit.entryAttempt)).get()!;
+    const metadata = await open(note.metadata!);
+    assert.ok(isRecord(metadata));
+    assert.ok(Array.isArray(metadata.visitItems));
+    assert.equal(metadata.visitItems.some(item => isRecord(item) && item.kind === 'checkup'), false);
+    assert.equal(metadata.visitItems.length, 1);
+    const { documentProvenance } = await import('./patient-summary-provenance.ts');
+    const provenance = documentProvenance(visit.patientId, [], [{
+        type: 'visit', title: visit.entry.title, content: visit.entry.content, date: new Date(date),
+        id: visit.entryAttempt, patientId: visit.patientId, metadata, createdAt: new Date(date), updatedAt: new Date(date),
+    }]);
+    assert.deepEqual(provenance.sources('exemption', exemptionId)[0], { kind: 'valutazione', entryId: visit.entryAttempt });
 });
 
 test('richiamo vaccinale nel salvataggio unico: atomico su guasto, idempotente su ripetizione e protetto su data, cestino e permessi', async () => {
