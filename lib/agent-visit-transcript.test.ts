@@ -596,7 +596,7 @@ for (const [proposal, line] of [
     const { review, itemId, deferred } = await inspect(proposal, [], { pdf: notePdf(line) });
     assert.equal(deferred, true);
     assert.equal(await prepareAgentItemDecision(review, itemId, 'keep', signal), null);
-    if (line.startsWith('Terapie sospese')) assert.equal(review.attributable?.has(itemId), false);
+    if (line.startsWith('Terapie sospese') || line.endsWith('Non attiva')) assert.equal(review.attributable?.has(itemId), false);
     else if (proposal.kind !== 'observation') assert.ok(review.attributable?.has(itemId));
 });
 
@@ -692,4 +692,61 @@ test('il dettato non riapre una voce di un familiare esclusa da un referto o dal
     const report = await inspect(relative, heard, { fileName: 'referto.pdf', pdf: notePdf('Madre: ' + quote + '.') });
     const marked = await inspect({ ...relative, values: { ...relative.values, subject: 'familiare' } }, heard);
     for (const { review, itemId } of [report, marked]) assert.equal(review.excluded?.has(itemId), true);
+});
+
+const medicine = (drugName: string, dosage: string, quote: string): Proposal => ({ kind: 'therapy', values: { drugName, dosage, status: 'active' }, quote });
+for (const [drugName, dosage, quote, admitted] of [
+    ['lorazepam', '5 g', 'prende lorazepam 5 gocce', false], ['lorazepam', '5 g', 'prende lorazepam 5gocce', false],
+    ['prednisone', '5 mg', 'prende prednisone 5mg/ml', false], ['ramipril', '5 mg', 'prende ramipril 5 mg/2,5 mg', false],
+    ['ramipril', '2,5 mg', 'prende ramipril 5 mg/2,5 mg', false], ['ramipril', '5 mg', 'prende ramipril 2,5 mg', false],
+    ['ramipril', '5 mg', 'prende ramipril 10 + 5 mg', false], ['ramipril', '5 mg', 'prende ramipril 5 mg x 2', false], ['ramipril', '5 mg', 'prende ramipril 15 mg', false],
+    ['lorazepam', '5 gocce', 'prende lorazepam 5 gocce', true], ['ramipril', '5 mg/2,5 mg', 'prende ramipril 5 mg/2,5 mg', true],
+    ['ramipril', '5 mg', 'prende ramipril - 5 mg, 1/2 compressa', true], ['ramipril', '5 mg', 'prende ramipril 5mg al mattino', true],
+] as const) test('la conferma del soggetto accetta solo la dose intera della fonte: ' + dosage + ' in ' + quote, async () => {
+    const { review, itemId, messages } = await inspect(medicine(drugName, dosage, quote), ['La moglie ' + quote + '.']);
+    assert.equal(review.attributable?.has(itemId) ?? false, admitted);
+    assert.equal(messages.includes('Controlla la dose nella fonte.'), !admitted);
+    assert.equal(Boolean(await prepareAgentItemDecision(review, itemId, 'correct', signal, attribution)), admitted);
+});
+
+for (const [proposal, line] of [
+    [therapy, 'Il paziente prende ramipril 5 mg al mattino, anzi, 10 mg.'], [therapy, 'La madre prende ramipril 5 mg al mattino, anzi, 10 mg.'],
+    [therapy, 'Prende ramipril 5 mg al mattino. No, 10 mg.'], [therapy, 'Prende ramipril 5 mg al mattino. Mi correggo, dieci.'],
+    [therapy, 'Prende ramipril 5 mg al mattino, aumento a 10 mg.'], [exemption, 'Esenzione 013, anzi 048.'], [exemption, 'Esenzione 013. Anzi 048.'],
+] as const) test('un valore corretto a voce si riporta con Correggi: ' + line, async () => {
+    const { review, itemId, messages, deferred } = await inspect(proposal, [line]);
+    assert.equal(deferred, true);
+    assert.ok(messages.includes('Nel dettato il valore viene corretto. Premi Correggi e riporta quello giusto.'));
+    assert.equal(review.attributable?.has(itemId) ?? false, false);
+    for (const change of [attribution, { ...attribution, status: 'active' }]) assert.equal(await prepareAgentItemDecision(review, itemId, 'correct', signal, change), null);
+    assert.equal(await prepareAgentItemDecision(review, itemId, 'keep', signal, { status: 'active' }), null);
+});
+
+for (const line of ['Esenzione 013 scaduta il 31/12/2025.', 'Esenzione 013, scaduta nel 2025.', 'Esenzione 013. Scaduta nel 2025.', 'Esenzione 013, ormai revocata.', 'Esenzione 013 revocata.', "Ha perso l'esenzione 013."])
+    test('un’esenzione finita non si conferma con un gesto: ' + line, async () => {
+        const { review, itemId, messages, deferred } = await inspect(exemption, [line]);
+        assert.equal(deferred, true);
+        assert.ok(messages.some(message => message.startsWith('Verifica la scadenza: «')));
+        assert.equal(review.attributable?.has(itemId) ?? false, false);
+        for (const decision of ['keep', 'correct'] as const) assert.equal(await prepareAgentItemDecision(review, itemId, decision, signal, attribution), null);
+    });
+
+for (const line of ['Esenzione 013 scade a gennaio 2028.', 'Esenzione 013, scade a gennaio 2028.', 'Esenzione 013 scaduta e rinnovata.', 'Esenzione 013 valida fino al 31/12/2028.'])
+    test('una scadenza da leggere si conferma con un gesto: ' + line, async () => {
+        const { review, itemId, messages, deferred } = await inspect(exemption, [line]);
+        assert.equal(deferred, true);
+        assert.deepEqual(messages, [`Verifica la scadenza: «${line}»`]);
+        assert.equal(review.attributable?.get(itemId), 'È confermata');
+    });
+
+test('la persona nominata dopo la terapia resta un dubbio anche quando manca lo stato', async () => {
+    const { messages, review, itemId } = await inspect(therapy, ['Prende ramipril 5 mg al mattino. La moglie, non lui.']);
+    assert.ok(messages.some(message => message.includes('La moglie, non lui.')));
+    assert.equal(await prepareAgentItemDecision(review, itemId, 'keep', signal, { status: 'active' }), null);
+});
+
+test('l’estratto lungo conserva la negazione lontana dalla voce', async () => {
+    const line = 'Non risulta, secondo quanto emerso ' + 'dal colloquio odierno con il curante e dalla lettura dei documenti portati in visita '.repeat(4) + ', psoriasi volgare sintetica.';
+    const { messages } = await inspect(diagnosis, [line]);
+    assert.ok(messages.some(message => message.includes('Non risulta') && message.includes('psoriasi volgare sintetica')));
 });

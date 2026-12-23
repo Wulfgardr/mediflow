@@ -145,7 +145,7 @@ export function ItemGestures({ choices, review, item, label, busy, missing, chos
         <Button {...tooltipProps('Esclude questa proposta: non sarà scritta in cartella')} variant="text" disabled={busy || !canDiscard} onClick={() => onDecide('discard')}>Scarta</Button>
         {agentItemCorrectable(item.kind) ? <Button {...tooltipProps('Apre la proposta per correggerla prima di tenerla')} variant="text" disabled={cannotWrite || Boolean(unreadable)} aria-describedby={unreadable ? reasonId : undefined}
             onClick={onCorrect}>Correggi</Button> : null}
-        {confirm && Boolean(therapy?.matches.length) && <span className={css.correctionNote}>Farmaco già in scheda. Premi Correggi per aggiornarlo.</span>}
+        {confirm && Boolean(therapy?.matches.length) && <span className={css.correctionNote}>{therapy?.target ? 'Farmaco già in scheda. Premi Correggi per aggiornarlo.' : 'Farmaco già in scheda. Aggiornalo dalla scheda.'}</span>}
         {confirm ? <Button {...tooltipProps('Registra questa voce come riferita')} variant="secondary"
             disabled={[busy, !agentItemCanWrite(review), missing, therapy?.reason, therapy?.matches.length, review.candidates?.has(item.id) && choices?.code === undefined].some(Boolean)}
             onClick={() => onDecide('correct', { ...choices, attribution: 'patient' })}>{confirm}</Button> :
