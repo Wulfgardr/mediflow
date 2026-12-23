@@ -42,7 +42,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>MediFlow usa Face ID per aprire sul dispositivo i dossier visita e gli appunti cifrati.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>MediFlow cerca il tuo home-base sulla rete locale per collegarsi in modo paired e cifrato.</string>
+	<string>MediFlow cerca il Mac sulla rete locale per aprire la cartella e registrare gli appunti della visita.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>
