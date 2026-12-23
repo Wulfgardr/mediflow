@@ -236,6 +236,15 @@ segmenti portano ai registri, dove si modifica.
 | Cambiato e diario | Fascia «Dall'ultima visita», oppure la riga di stato · «Ultime modifiche di terapia» quando serve (D18) · Diario | Sul piano, senza blocchi. La fascia è l'unico contenitore tinto: fondo «riga selezionata», bordo filetto forte, raggio dei controlli |
 | Contesto | Fonte aperta · Bozza aperta · Quadro paziente · Parametri recenti · Controlli aperti · Documenti recenti | Ciò che è aperto sale in cima. Nulla sparisce quando si scrive: il resto scorre sotto |
 
+Il Contesto si apre con cinque righe fisse: Da chiarire · Da sapere subito ·
+Cambiato dall'ultima visita · Ultimi risultati · In sospeso e dati mancanti.
+Ogni riga mostra al massimo due voci, ciascuna con la sua fonte, e conta le
+altre con «+N», che si apre sul posto. Il conto nomina le allergie rimaste
+fuori. Una riga vuota lo dice, una sezione non letta resta dichiarata sulla
+riga. Le cinque righe sostituiscono i registri Da chiarire, Dati mancanti,
+Allergie e In sospeso; le tabelle restano il dettaglio. In Urgenza le Allergie
+restano per esteso in primo piano.
+
 A bozza aperta «Documenti recenti» sale subito sotto la bozza, perché il
 referto si apra senza scorrere.
 
@@ -254,6 +263,10 @@ Sono le stesse su Web e su GPUI, dove si misurano in punti sulla finestra.
 | Estesa | da 1000 a 1279 | Due zone: Cambiato e diario · colonna laterale 340 con, in ordine, fonte, bozza, Stabile, Contesto | Il centro e la laterale. Testata e segmenti restano |
 | Media | da 700 a 999 | Una colonna. Problemi e Terapie attive affiancate | La pagina |
 | Compatta | sotto 700 | Una colonna. Tutto impilato | La pagina |
+
+Con due zone e almeno 700 px di altezza le cinque righe stanno in cima alla
+colonna laterale, sopra Stabile. Su uno schermo più basso restano nel Contesto,
+così il primo problema si legge senza scorrere.
 
 Ordine in una colonna: riga del Quadro paziente, fonte aperta, bozza aperta,
 fascia o riga di stato, Stabile, ultime 5 voci del diario con «Tutto il

@@ -72,7 +72,7 @@ test('Nuova voce: Quadro, bozza unica, uscita protetta e registrazione con fonte
         await capture('bozza', editor);
         if (!baseline) {
             await page.setViewportSize({ width: 390, height: 1000 });
-            await quadro.getByText('Problema inventato W16').scrollIntoViewIfNeeded(); await expect(quadro).toContainText('Problema inventato W16');
+            await quadro.getByRole('table', { name: 'Problemi', exact: true }).getByText('Problema inventato W16').scrollIntoViewIfNeeded(); await expect(quadro).toContainText('Problema inventato W16');
             await editor.click(); await expect(editor).toBeFocused();
             await expect(editor).toContainText('Resoconto originale sintetico W16.'); await expect(transcript).toHaveValue('Testo dettato manualmente W16.'); await expect(reviewed).toBeChecked();
             await expect(form).toContainText('fonte-inventata-W16.txt');

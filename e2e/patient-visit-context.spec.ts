@@ -51,7 +51,8 @@ test('il selettore Territorio / Urgenza riordina subito il riepilogo senza ricar
     await expect(emergency).toHaveAttribute('aria-pressed', 'false');
     await expect(foreground).toHaveCount(0);
     expect(await precedes(problems, therapies)).toBe(true);
-    await expect(sheet.getByRole('region', { name: 'Dati mancanti', exact: true })).toContainText('Allergie non registrate');
+    const known = sheet.getByRole('group', { name: 'Da sapere subito', exact: true });
+    await expect(known.getByRole('listitem').first()).toContainText('Allergie non registrate');
     if (shots) await sheet.screenshot({ path: `${shots}/territorio.png`, animations: 'disabled' });
 
     const navigations: string[] = [];
@@ -66,7 +67,7 @@ test('il selettore Territorio / Urgenza riordina subito il riepilogo senza ricar
     expect(await precedes(allergies, problems)).toBe(true);
     expect(await precedes(therapies, problems)).toBe(true);
     expect(await precedes(measures, problems)).toBe(true);
-    await expect(sheet.getByRole('region', { name: 'Dati mancanti', exact: true })).not.toContainText('Allergie non registrate');
+    await expect(known.getByRole('listitem').first()).toContainText('Allergie non registrate');
     if (shots) await sheet.screenshot({ path: `${shots}/urgenza.png`, animations: 'disabled' });
     await page.setViewportSize({ width: 390, height: 844 });
     await assertNoHorizontalOverflow(page, [{ label: 'Scheda', selector: '#quadro' }]);

@@ -78,7 +78,7 @@
     white-space: nowrap;
 }
 .overviewIndex a:hover, .islandAction:hover { text-decoration: underline; }
-.overview :is(.stable > section, .urgent > section, .notes, .contextRows > section, .activity > section, .noComparison, .support),
+.overview :is(.stable > section, .urgent > section, .notes, .contextRows > section, .activity > section, .noComparison, .support, .lines),
 :global([data-folder-section='quadro']) .overview .middle > :global(#diario) {
     min-width: 0;
     padding: 14px 16px;
@@ -88,6 +88,7 @@
     scroll-margin-block-start: 20px;
 }
 .overview .activity > .comparison { background: var(--lume-record-change); border-color: var(--lume-record-change-rule); }
+.linesFirst { display: none; }
 .overview .support:empty, .overview .support:has(> :only-child:empty) { display: none; }
 .overview .islandHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 6px; }
 .islandHeader > h2 { flex: 1 1 auto; justify-content: start; }
@@ -279,7 +280,7 @@
             inset 0 1px 0 var(--lume-record-tray-light),
             inset 0 -12px 18px -18px var(--lume-record-tray-shadow);
     }
-    .overview :is(.stable > section, .urgent > section, .notes, .contextRows > section, .activity > section, .noComparison, .support),
+    .overview :is(.stable > section, .urgent > section, .notes, .contextRows > section, .activity > section, .noComparison, .support, .lines),
     :global([data-folder-section='quadro']) .overview .middle > :global(#diario) { background: var(--lume-record-island); }
     .overview .activity > .comparison { background: var(--lume-record-change); }
     .overview .context > .contextRows, .overview .middle > .activity { gap: var(--record-tray-inset); }
@@ -295,6 +296,12 @@
         padding-inline: 6px;
         background: var(--lume-record-tray);
         border-radius: 8px;
+    }
+}
+@media (min-height: 700px) {
+    @container record-sheet (44rem <= width < 62rem) {
+        .linesFirst { display: grid; }
+        .linesInContext { display: none; }
     }
 }
 @container record-sheet (width >= 62rem) {
@@ -313,6 +320,7 @@
 @container record-sheet (width < 44rem) {
     :global([data-folder-section='quadro']) .overview :is(.middle, .side, .context) { display: contents; }
     .overviewIndex { order: -5; }
+    .linesInContext { order: -4; }
     .contextRows > [data-source-open='true'] { order: -3; }
     .middle > .zoneTitle, .activity { order: -2; }
     .stable { order: -1; }
@@ -348,7 +356,6 @@ a.summaryRow:hover .summaryText strong, button.summaryRow:hover .summaryText str
     font: var(--type-section);
     white-space: nowrap;
 }
-.overview .stable > section.summaryMissing { border-style: dashed; border-color: var(--lume-rule-strong); background: transparent; }
 .summaryMissing .summaryText > strong { color: var(--lume-ink-muted); font-weight: 400; }
 .derivedList { display: grid; gap: 2px; margin: 2px 0 4px; padding-inline-start: 12px; border-inline-start: 2px solid var(--lume-rule); }
 .derivedList .sourceLink { font: var(--type-meta); }

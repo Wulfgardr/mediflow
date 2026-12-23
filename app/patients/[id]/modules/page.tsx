@@ -41,6 +41,7 @@ import type { ObservationPrefill } from '@/lib/observation-prefill';
 import { PatientProfileNotes } from '@/components/patient-profile-notes';
 import { PatientIdentityLens } from '@/components/patient-identity-lens';
 import { patientAllergiesForHeader } from '@/lib/patient-allergies';
+import { readEncryptedList, UNREADABLE_LIST } from '@/lib/encrypted-list';
 import { PatientHeaderActions } from '@/components/patient-header-actions';
 import { EntrySurface, type EntrySurfaceOpening } from '@/components/entry-surface/entry-surface';
 import PatientReviewQueueSummaryPanel from '@/components/patient-review-queue-summary';
@@ -124,11 +125,11 @@ function FolderTray({ children, kind }: { children: ReactNode; kind: 'diario' | 
 
 export default function PatientDetailPage() {
     const { id } = useParams<{ id: string }>();
-    const entryParam = useSearchParams().get('voce');
-    return <PatientDetail key={id} id={id} entryParam={entryParam} />;
+    const query = useSearchParams();
+    return <PatientDetail key={id} id={id} entryParam={query.get('voce')} documentId={query.get('documento')} />;
 }
 
-function PatientDetail({ id, entryParam }: { id: string; entryParam: string | null }) {
+function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam: string | null; documentId: string | null }) {
     const requested = entryParam === 'nuova';
     const entryId = requested ? null : entryParam;
     const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id);
@@ -150,7 +151,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
         requestAnimationFrame(() => composerFocus.current?.resume());
     };
     const [previousEntryId, setPreviousEntryId] = useState(entryId);
-    const [openSource, setOpenSource] = useState<SheetSource | null>(() => entryId ? { kind: 'entry', id: entryId } : null);
+    const [openSource, setOpenSource] = useState<SheetSource | null>(() => entryId ? { kind: 'entry', id: entryId } : documentId ? { kind: 'document', id: documentId } : null);
     if (previousEntryId !== entryId) {
         setPreviousEntryId(entryId);
         setOpenSource(entryId ? { kind: 'entry', id: entryId } : null);
@@ -246,7 +247,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
         attachmentSnapshot?.readAt.getTime() ?? 0, observationSnapshot?.readAt.getTime() ?? 0);
     const comparisonReadAt = useMemo(() => new Date(comparisonTime), [comparisonTime]);
     const serviceRegister = useServiceRegister(id);
-    const { data: servicePrescriptions, items: servicePrescriptionItems } = serviceRegister;
+    const { data: servicePrescriptions, items: servicePrescriptionItems, error: serviceError } = serviceRegister;
     const prostheticRegister = useProstheticRegister(id);
     const { data: prostheticPrescriptions, error: prostheticPrescriptionsError } = prostheticRegister;
     const serviceCatalogItemIds = (servicePrescriptionItems ?? [])
@@ -278,7 +279,9 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
     );
 
     const patientSummary = useMemo(() => {
-        if (!patient || !visitReference || !servicePrescriptions || !servicePrescriptionItems) return;
+        const reference = visitReference ?? (entriesError ? { latest: null, undated: false } : undefined);
+        const services = serviceError ? null : servicePrescriptions, serviceItems = serviceError ? null : servicePrescriptionItems;
+        if (!patient || !reference || services === undefined || serviceItems === undefined) return;
         const summaryEntries = entriesError ? null : entries;
         const summaryTherapies = therapiesError ? null : therapies;
         const summaryObservations = observationsError ? null : observations;
@@ -288,12 +291,12 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
         if (summaryEntries === undefined || summaryTherapies === undefined || summaryObservations === undefined
             || summaryCheckups === undefined || summaryAttachments === undefined || devices === undefined) return;
         return projectPatientSummary({
-            patient, reference: visitReference, readAt: comparisonReadAt, entries: summaryEntries,
+            patient, reference, readAt: comparisonReadAt, entries: summaryEntries,
             therapies: summaryTherapies, observations: summaryObservations, checkups: summaryCheckups,
-            attachments: summaryAttachments, servicePrescriptions, servicePrescriptionItems, prostheticPrescriptions: devices,
+            attachments: summaryAttachments, servicePrescriptions: services, servicePrescriptionItems: serviceItems, prostheticPrescriptions: devices,
         });
     }, [patient, visitReference, comparisonReadAt, entries, entriesError, therapies, therapiesError, observations, observationsError,
-        checkups, checkupsError, attachments, attachmentsError, servicePrescriptions, servicePrescriptionItems, prostheticPrescriptions, prostheticPrescriptionsError]);
+        checkups, checkupsError, attachments, attachmentsError, servicePrescriptions, servicePrescriptionItems, serviceError, prostheticPrescriptions, prostheticPrescriptionsError]);
     const openSummarySource = (source: SummarySource) => {
         if (source.kind === 'document') sourceSelection.select({ kind: 'document', id: source.attachmentId });
         else if (source.kind === 'record' && source.table === 'entries') sourceSelection.select({ kind: 'entry', id: source.id });
@@ -742,7 +745,7 @@ function PatientDetail({ id, entryParam }: { id: string; entryParam: string | nu
                     clinicalSupport={<div ref={setCoverageSlot} />}
                     therapyChanges={therapyChangesSinceVisit(id, therapiesError ? undefined : therapies, visitReference, comparisonReadAt)}
                     notesContent={<PatientProfileNotes patientId={id} patientVersion={patient.version} />}
-                    problems={{ data: diagnosisItems, loading: patientLoading, error: patientError }}
+                    problems={{ data: diagnosisItems, loading: patientLoading, error: patientError ?? (readEncryptedList(patient.diagnoses) ? null : UNREADABLE_LIST.diagnoses) }}
                     therapies={{ data: activeTherapies, loading: therapiesLoading, error: therapiesError }}
                     diary={<Timeline documents={timelineDocuments} entries={timelineEntries} readFailed={Boolean(entriesError)} onRetry={refreshEntries} patientDiary section={{
                         id: 'diario',

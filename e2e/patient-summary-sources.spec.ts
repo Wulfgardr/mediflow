@@ -105,21 +105,24 @@ async function shot(page: Page, name: string) {
 test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova che azzera i cambiamenti', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const { patient, person } = await seed(page);
+    const { patient, person, documentId } = await seed(page);
     await page.reload();
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await openSheet(page, person.lastName, person.firstName, patient.id);
     const sheet = page.getByRole('region', { name: 'Riepilogo clinico', exact: true });
     await expect(sheet).toContainText('Problema sintetico noto');
-    await expect(sheet.getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
+    await expect(sheet.getByRole('table', { name: 'Problemi', exact: true }).getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await shot(page, `${process.env.MEDIFLOW_SUMMARY_PHASE ?? 'dopo'}-apertura-1440`);
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(page, `${process.env.MEDIFLOW_SUMMARY_PHASE ?? 'dopo'}-apertura-390`);
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    const missing = sheet.getByRole('region', { name: 'Dati mancanti', exact: true });
-    await expect(missing).toContainText('Allergie non registrate');
+    const line = (name: string) => sheet.getByRole('group', { name, exact: true });
+    for (const name of ['Da chiarire', 'Da sapere subito', 'Cambiato dall’ultima visita', 'Ultimi risultati', 'In sospeso e dati mancanti']) await expect(line(name)).toHaveCount(1);
+    const unclear = line('Da chiarire'), known = line('Da sapere subito'), latest = line('Ultimi risultati'), pending = line('In sospeso e dati mancanti');
+    await expect(known.getByRole('listitem').first()).toContainText('Allergie non registrate');
+    await expect(known.locator('summary')).toHaveText('+4');
     await expect(sheet).not.toContainText('Nessuna allergia');
 
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
@@ -130,12 +133,10 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(changes.locator('[data-change-item]').filter({ hasText: 'Valore sintetico alto' })).toContainText('Fuori intervallo');
     await expect(changes.locator('[data-change-item]').filter({ hasText: derivedValue })).toHaveCount(1);
 
-    const pending = sheet.getByRole('region', { name: 'In sospeso', exact: true });
     await expect(pending).toContainText('Esame sintetico in attesa');
     await expect(pending).toContainText('2 voci');
     await expect(pending).toContainText('prescritta il 18/02/2026');
 
-    const unclear = sheet.getByRole('region', { name: 'Da chiarire', exact: true });
     await expect(unclear).toContainText('Terapia sintetica di lungo corso');
     await expect(unclear).toContainText('in scheda: 1 al mattino, in corso');
     await expect(unclear).toContainText(`nel documento «${sourceName}»: 2 al mattino`);
@@ -146,10 +147,13 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(aids).toContainText('collaudo non registrato');
     const top = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!.y;
     const problems = await top(page.getByRole('table', { name: 'Problemi', exact: true }));
-    const therapies = await top(page.getByRole('table', { name: 'Terapie attive', exact: true }));
-    expect(problems).toBeLessThan(therapies);
-    expect(therapies).toBeLessThan(await top(unclear));
-    await unclear.scrollIntoViewIfNeeded();
+    expect(problems).toBeLessThan(await top(page.getByRole('table', { name: 'Terapie attive', exact: true })));
+    for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(unclear).toBeInViewport();
+        await expect(known).toBeInViewport();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await shot(page, 'dopo-registri-1440');
     await aids.scrollIntoViewIfNeeded();
     await shot(page, 'dopo-esenzioni-ausili-1440');
@@ -176,4 +180,11 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true })).toHaveCount(0);
     await expect(page.getByRole('table', { name: 'Terapie attive', exact: true })).toContainText(derivedDrug);
     await shot(page, 'dopo-visita-nuova-1440');
+
+    await page.route(url => url.pathname === '/api/service-prescriptions', route => route.fulfill({ status: 500, json: {} }));
+    await page.goto(`/patients/${patient.id}/modules?documento=${documentId}`);
+    await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+    await expect(page.getByTestId('document-preview-text')).toHaveText(original);
+    for (const unread of [latest, pending]) await expect(unread).toContainText('Prestazioni non lette');
+    await expect(unclear).toContainText('Terapia sintetica di lungo corso');
 });
