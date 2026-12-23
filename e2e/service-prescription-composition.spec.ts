@@ -155,8 +155,11 @@ test('Dalla scheda chiudo un solo esame, poi riapro anche dopo aver riletto la s
     await expect(waits.getByRole('button', { name: 'Referto ricevuto per Esame beta' })).toBeVisible();
     await receive('beta');
     await expect(waits).toContainText('2 esami senza risultato');
-    await waits.getByRole('button', { name: 'Riapri Esame beta' }).click();
+    const undoBeta = waits.getByRole('button', { name: /Riapri Esame beta.*ricetta del .*\d{4}/ });
+    await expect(undoBeta).toBeFocused();
+    await undoBeta.click();
     await expect(waits).toContainText('3 esami senza risultato');
+    await expect(waits.getByRole('status').filter({ hasText: 'Riaperta come Prescritta.' })).toContainText('Tolta la data del referto');
     await receive('beta');
     await expect(waits).toContainText('2 esami senza risultato');
     await receive('alfa');
