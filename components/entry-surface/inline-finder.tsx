@@ -8,7 +8,8 @@ import { clinicalWords } from '@/lib/clinical-entry-index';
 import { ICD11_ITALIAN_LEXICON } from '@/lib/reference-data/icd11-italian-lexicon';
 import type { DiagnosesIndexStatus } from '@/lib/entry-surface/catalog-index-store';
 import type { ClinicalEntryCatalog } from '@/lib/entry-surface/catalog-payload';
-import type { SurfaceItem } from '@/lib/entry-surface/draft-items';
+import type { CheckupItem, SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { formatVaccinationLine, parseIsoCalendarDate, vaccinationCheckupTitle, VACCINE_CHOICES } from '@/lib/vaccination-line';
 import { FINDER_TITLE, type FinderKind } from './finder-kinds';
 import styles from './entry-surface.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -66,11 +67,12 @@ function DrugSearch({ query, onPick }: { query: string; onPick: (drug: AifaDrug)
             detail: [drug.packaging, drug.atc ? `ATC ${drug.atc}` : undefined, `AIC ${drug.aic}`].filter(Boolean).join(' · ') }))} />;
 }
 
-export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }: {
+export function InlineFinder({ request, catalog, diagnoses, onAccept, onAddVaccination, onClose }: {
     request: FinderRequest;
     catalog: ClinicalEntryCatalog | undefined;
     diagnoses: DiagnosesIndexStatus;
     onAccept: (item: SurfaceItem) => void;
+    onAddVaccination?: (line: string, checkup?: CheckupItem) => void;
     onClose: () => void;
 }) {
     const [query, setQuery] = useState(request.query);
@@ -81,6 +83,12 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
     const [startDate, setStartDate] = useState(today);
     const [device, setDevice] = useState<{ id: string; code: string; description: string } | null>(null);
     const [reason, setReason] = useState('');
+    const [vaccineChoice, setVaccineChoice] = useState('');
+    const [customVaccine, setCustomVaccine] = useState('');
+    const [dose, setDose] = useState('');
+    const [lot, setLot] = useState('');
+    const [site, setSite] = useState('');
+    const [followUpDate, setFollowUpDate] = useState('');
     const [error, setError] = useState('');
     const titleId = useId();
     const needle = normalized(query);
@@ -90,7 +98,56 @@ export function InlineFinder({ request, catalog, diagnoses, onAccept, onClose }:
     };
 
     let body: ReactNode;
-    if (!catalog || (request.kind === 'diagnosis' && (diagnoses === 'idle' || diagnoses === 'loading'))) {
+    if (request.kind === 'vaccination') {
+        const submitVaccination = () => {
+            const vaccine = (vaccineChoice === '__altro__' ? customVaccine : vaccineChoice).trim();
+            if (!vaccine) { setError('Scegli o scrivi il vaccino.'); return; }
+            if (followUpDate && !parseIsoCalendarDate(followUpDate)) { setError('Data del richiamo non valida.'); return; }
+            const trimmedDose = dose.trim();
+            const trimmedLot = lot.trim();
+            const trimmedSite = site.trim();
+            try {
+                const line = formatVaccinationLine({
+                    vaccine,
+                    ...(trimmedDose ? { dose: trimmedDose } : {}),
+                    ...(trimmedLot ? { lot: trimmedLot } : {}),
+                    ...(trimmedSite ? { site: trimmedSite } : {}),
+                    ...(followUpDate ? { followUpDate } : {}),
+                });
+                const checkup: CheckupItem | undefined = followUpDate
+                    ? { ...base, kind: 'checkup', label: vaccinationCheckupTitle(vaccine), title: vaccinationCheckupTitle(vaccine),
+                        followUpDate, ...(trimmedDose ? { dose: trimmedDose } : {}) }
+                    : undefined;
+                onAddVaccination?.(line, checkup);
+            } catch (cause) {
+                setError(cause instanceof Error ? 'Non usare il punto e virgola nei campi della vaccinazione.' : 'Controlla i campi della vaccinazione.');
+            }
+        };
+        body = <>
+            <label className={styles.field}><span>Vaccino</span>
+                <select value={vaccineChoice} autoFocus onChange={event => { setVaccineChoice(event.target.value); setError(''); }}>
+                    <option value="">Scegli il vaccino</option>
+                    {VACCINE_CHOICES.map(name => <option key={name} value={name}>{name}</option>)}
+                    <option value="__altro__">Altro</option>
+                </select>
+            </label>
+            {vaccineChoice === '__altro__' ? <label className={styles.field}><span>Nome del vaccino</span>
+                <input type="text" value={customVaccine} required aria-required="true" onChange={event => { setCustomVaccine(event.target.value); setError(''); }} /></label> : null}
+            <div className={styles.fieldGrid}>
+                <label className={styles.field}><span>Dose</span>
+                    <input type="text" value={dose} onChange={event => { setDose(event.target.value); setError(''); }} /></label>
+                <label className={styles.field}><span>Lotto</span>
+                    <input type="text" value={lot} onChange={event => { setLot(event.target.value); setError(''); }} /></label>
+                <label className={styles.field}><span>Sede</span>
+                    <input type="text" value={site} onChange={event => { setSite(event.target.value); setError(''); }} /></label>
+                <label className={styles.field}><span>Richiamo dal</span>
+                    <input type="date" value={followUpDate} onChange={event => { setFollowUpDate(event.target.value); setError(''); }} /></label>
+            </div>
+            <div className={styles.finderActions}>
+                <button {...tooltipProps('Scrive la riga nel diario e aggiunge il richiamo se scelto')} type="button" className="mf-button-secondary" onClick={submitVaccination}>Aggiungi alla bozza</button>
+            </div>
+        </>;
+    } else if (!catalog || (request.kind === 'diagnosis' && (diagnoses === 'idle' || diagnoses === 'loading'))) {
         body = <p className={styles.hint} role="status">Lettura dei cataloghi locali…</p>;
     } else if (request.kind === 'diagnosis') {
         const snapshot = catalog.diagnosisSnapshot;

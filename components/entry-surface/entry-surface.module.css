@@ -169,6 +169,7 @@
 .field { display: grid; gap: 4px; color: var(--lume-ink-muted); font: var(--type-meta); }
 
 .field input,
+.field select,
 .field textarea {
     box-sizing: border-box;
     width: 100%;
@@ -179,6 +180,22 @@
     background: var(--lume-surface-field);
     color: var(--lume-ink);
     font: var(--type-body);
+}
+
+.fieldGrid {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.vaccinationWarning {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border: 1px solid var(--lume-warning, var(--lume-rule-strong));
+    border-radius: var(--lume-radius-control);
+    background: var(--lume-surface-field);
+    color: var(--lume-ink);
+    font: var(--type-meta);
 }
 
 .results { display: grid; max-height: 260px; gap: 2px; margin: 0; padding: 0; overflow: auto; list-style: none; }

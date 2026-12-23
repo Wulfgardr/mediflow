@@ -4,7 +4,7 @@ import { useDeferredValue, useMemo, useRef, useState, type Dispatch } from 'reac
 import Link from 'next/link';
 import { matchClinicalEntry, mentionsLexiconDiagnosis } from '@/lib/clinical-entry-matcher';
 import { loadClinicalEntryDiagnoses, useClinicalEntryCatalog } from '@/lib/entry-surface/catalog-index-store';
-import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
+import { ITEM_DESTINATION, ITEM_TAG, itemCode, projectChips, type CheckupItem, type DraftItemsAction, type DraftItemsState, type ExistingRecords, type SurfaceChip, type SurfaceItem } from '@/lib/entry-surface/draft-items';
 import { InlineFinder, type FinderRequest } from './inline-finder';
 import { ADD_KINDS, FINDER_TITLE, type FinderKind } from './finder-kinds';
 import { RecognizedChips } from './recognized-chips';
@@ -23,6 +23,7 @@ export function itemDetail(item: SurfaceItem): string {
         case 'exemption': return `dal ${new Date(item.startDate + 'T00:00:00').toLocaleDateString('it-IT')}`;
         case 'prosthetic': return 'bozza di prescrizione';
         case 'diagnosis': return item.description;
+        case 'checkup': return `dal ${new Date(item.followUpDate + 'T00:00:00').toLocaleDateString('it-IT')}`;
     }
 }
 
@@ -38,10 +39,11 @@ export function useSurfaceChips(text: string, state: DraftItemsState, existing: 
     return { status: catalogState.status, catalog, chips, diagnoses };
 }
 
-export function DraftElements({ recognition, state, dispatch, patientId, initialFinder }: {
+export function DraftElements({ recognition, state, dispatch, onAddVaccination, patientId, initialFinder }: {
     recognition: ReturnType<typeof useSurfaceChips>;
     state: DraftItemsState;
     dispatch: Dispatch<DraftItemsAction>;
+    onAddVaccination?: (line: string, checkup?: CheckupItem) => void;
     patientId: string;
     initialFinder?: FinderKind;
 }) {
@@ -90,7 +92,7 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
         </p> : null}
         <RecordToolbar className={styles.addRow} label="Aggiungi">
             <h3 className={styles.sub}>Aggiungi</h3>
-            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(`Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton}
+            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(kind === 'vaccination' ? 'Aggiunge una vaccinazione alla voce' : `Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton}
                 aria-expanded={finder?.kind === kind} aria-label={FINDER_TITLE[kind]} onClick={event => {
                     if (finder?.kind === kind) { close(); return; }
                     trigger.current = event.currentTarget;
@@ -99,7 +101,8 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
                 }}>{label}</button>)}
         </RecordToolbar>
         {finder ? <InlineFinder key={`${finder.kind}:${finder.chip ?? ''}`} request={finder} catalog={catalog} diagnoses={diagnoses}
-            onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }} /> : null}
+            onClose={close} onAccept={item => { dispatch({ type: 'accept', item }); close(); }}
+            onAddVaccination={(line, checkup) => { onAddVaccination?.(line, checkup); close(); }} /> : null}
         <section className={styles.items} aria-labelledby="nella-bozza-titolo">
             <h3 id="nella-bozza-titolo" className={styles.sub}>Nella bozza</h3>
             <ul>
@@ -107,13 +110,16 @@ export function DraftElements({ recognition, state, dispatch, patientId, initial
                     <span className={styles.freshDot} aria-hidden="true" />
                     <span><b>Diario</b> · la voce scritta qui sopra<small>→ Diario</small></span>
                 </li>
-                {state.items.map(item => <li key={item.id} className={styles.itemRow} data-testid="entry-draft-item">
-                    <span className={styles.freshDot} aria-hidden="true" />
-                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
-                        <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
-                    <button {...tooltipProps('Toglie questo elemento dalla bozza')} type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
-                        onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
-                </li>)}
+                {state.items.map(item => {
+                    const code = itemCode(item);
+                    return <li key={item.id} className={styles.itemRow} data-testid="entry-draft-item">
+                        <span className={styles.freshDot} aria-hidden="true" />
+                        <span><b>{ITEM_TAG[item.kind]}</b> · {item.label}{code ? <> <span className="lume-code">{code}</span></> : null}
+                            <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
+                        <button {...tooltipProps('Toglie questo elemento dalla bozza')} type="button" className="mf-button-text" aria-label={`Togli dalla bozza ${item.label}`}
+                            onClick={() => dispatch({ type: 'remove', id: item.id })}>Togli</button>
+                    </li>;
+                })}
             </ul>
         </section>
     </div>;
@@ -124,10 +130,11 @@ export function ReviewElements({ items, dispatch, assessment }: { assessment: bo
     return <ul className={styles.reviewItems} aria-label="Elementi della visita">
         {items.map(item => {
             const { portal } = item;
+            const code = itemCode(item);
             return <li key={item.id} data-included={item.included}>
                 <label>
                     <input type="checkbox" checked={item.included} onChange={() => dispatch({ type: 'toggle', id: item.id })} />
-                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
+                    <span><b>{ITEM_TAG[item.kind]}</b> · {item.label}{code ? <> <span className="lume-code">{code}</span></> : null}
                         <small>→ {ITEM_DESTINATION[item.kind]} · {itemDetail(item)}</small></span>
                 </label>
                 {assessment && item.included && <div className={styles.consultation}>

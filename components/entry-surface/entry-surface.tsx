@@ -30,6 +30,7 @@ export type EntrySurfaceOpening = { finder?: FinderKind };
 
 function activate(opening: EntrySurfaceOpening) {
     loadComposer();
+    if (opening.finder === 'vaccination') return;
     if (opening.finder === 'diagnosis') loadClinicalEntryDiagnoses();
     else loadClinicalEntryCatalog();
 }
@@ -46,7 +47,7 @@ function RestSurface({ seed, onSeed, onOpen, opening, hasDraft }: { seed: string
             onChange={event => onSeed(event.target.value)} />
         <RecordToolbar className={styles.addRow} label="Aggiungi">
             <span className={styles.sub}>Aggiungi</span>
-            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(`Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
+            {ADD_KINDS.map(({ kind, label }) => <button {...tooltipProps(kind === 'vaccination' ? 'Aggiunge una vaccinazione alla voce' : `Cerca e ${FINDER_TITLE[kind].charAt(0).toLowerCase()}${FINDER_TITLE[kind].slice(1)} alla voce`)} key={kind} type="button" className={styles.addButton} aria-label={FINDER_TITLE[kind]}
                 onFocus={loadComposer} onClick={() => { activate({ finder: kind }); onOpen({ finder: kind }); }}>{label}</button>)}
         </RecordToolbar>
     </section>;
