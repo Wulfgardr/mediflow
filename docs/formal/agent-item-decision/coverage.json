@@ -2,8 +2,8 @@
   "files": {
     "docs/formal/agent-item-decision/ItemDecision.tla": "67281e0c6ac3b1e0863679e366dfd35e338001b29254383105608d6599b10911",
     "docs/formal/agent-item-decision/MC.cfg": "247edfb4d317cffc7963fc4fddac2728599ce4c65c3c3b7f988f5fa73b30bedb",
-    "lib/agent-visit-application.ts": "44ba66f03cc01fb74f1b349c713ed948b41b9e76cf66638315662d004fa6c188",
-    "lib/agent-visit-item-decision.test.ts": "b405369349efdb8d9576d5091f325b593ff1e6d39f20c74a830d1c3d665321ff"
+    "lib/agent-visit-application.ts": "be65ba56cf5f2d17a20842565e3e7c0015318428fc194fc885093b8d6902b042",
+    "lib/agent-visit-item-decision.test.ts": "0cc4b38395fc4c034fc7fa8081eb05d52af9b7d0270f56ea71043f8ddecc8e74"
   },
-  "filesSha256": "5a05d2fa696db922f2e975cf223c5eb90d49b86a34c1eec694ef09e49ab64ad2"
+  "filesSha256": "b7810317f3bf63bc78e4725819a2a76686fdb4f2aeebc131f3f4c31fedecdfec"
 }

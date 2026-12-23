@@ -5,7 +5,7 @@ import { parseMedicationItem, segmentDossierSections, SOURCE_DOUBT, splitSection
 import { ANY_RELATIVE, PATIENT_MARKER } from './dossier-step-entries-verifier';
 import { groundDiagnosisInText } from './historical-diagnosis-grounding';
 import { identityName, sameClinicalText, sameDrug, normalizeDosage } from './dossier-clinical-equality';
-import { doseIncluded } from './therapy-evidence';
+import { doseIncluded, doseRecorded } from './therapy-evidence';
 import { currentPresence, unreadableClinicalRow } from './dossier-import';
 
 export type VisitSource = { sourceId: string; visitId: string; text: string; date?: string; title?: string; decisions?: Decision[] };
@@ -248,8 +248,8 @@ export function visitCoverage(sources: VisitSource[], chart: VisitChart, index: 
                 const drug = kind === 'therapy';
                 const name = drug ? principle(label) : label;
                 const status = suspended ? 'suspended' : 'active';
-                const equivalent = (other: { drugName?: string; dosage?: string; status?: string }) =>
-                    (other.status ?? 'active') === status && doseIncluded(other, dosage);
+                const equivalent = (other: { drugName?: string; dosage?: string; status?: string }, included = doseIncluded) =>
+                    (other.status ?? 'active') === status && included(other, dosage);
                 const key = JSON.stringify([source.visitId, kind, identityName(name), normalizeDosage(dosage), suspended]);
                 if (proposals.some(d => {
                     if (d.sourceId !== source.sourceId || d.kind !== kind) return false;
@@ -261,7 +261,7 @@ export function visitCoverage(sources: VisitSource[], chart: VisitChart, index: 
                 let reason: VisitMention['reason'] = doubt || uncertain ? 'uncertain' : 'missing';
                 const matches = drug ? therapies.filter(t => sameDrug(t, { drugName: label, activePrinciple: name })) : [];
                 if (unreadable.has(kind)) reason = 'unreadable';
-                else if (matches.some(equivalent) || alreadyRecorded(chart, kind, label, code)) return;
+                else if (matches.some(stored => equivalent(stored, doseRecorded)) || alreadyRecorded(chart, kind, label, code)) return;
                 else if (matches.length && !doubt) reason = 'different';
                 const therapyId = matches[0]?.id;
                 result.set(key, { ...ref, references: [ref], kind, label, dosage, suspended, reason, subject: fragment.ambiguous ? 'unknown' : 'patient',
