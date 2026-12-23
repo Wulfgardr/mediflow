@@ -1669,9 +1669,6 @@
     "empty-catch": 1,
     "type-assertion": 1
   },
-  "lib/agent-visit-facts.ts": {
-    "no-unchecked-indexed-access": 4
-  },
   "lib/agent-visit-item-decision.test.ts": {
     "type-assertion": 9
   },
@@ -1687,8 +1684,8 @@
   },
   "lib/agent-visit-review.ts": {
     "exact-optional-property-types": 3,
-    "no-unchecked-indexed-access": 6,
-    "type-assertion": 3
+    "no-unchecked-indexed-access": 3,
+    "type-assertion": 1
   },
   "lib/ai-context.test.ts": {
     "type-assertion": 53
@@ -1833,7 +1830,7 @@
     "type-assertion": 2
   },
   "lib/ai-providers/fabric/document-synthesis-production-http.ts": {
-    "catch-discards-error": 6
+    "catch-discards-error": 4
   },
   "lib/ai-providers/fabric/document-synthesis-production-operation.test.ts": {
     "type-assertion": 1
@@ -3868,12 +3865,6 @@
   "lib/network-pairing-endpoint.ts": {
     "catch-discards-error": 1,
     "type-assertion": 1
-  },
-  "lib/network-pairing-lifecycle.test.ts": {
-    "type-assertion": 6
-  },
-  "lib/network-pairing-lifecycle.ts": {
-    "type-assertion": 2
   },
   "lib/network-pairing-model.test.ts": {
     "no-unchecked-indexed-access": 4

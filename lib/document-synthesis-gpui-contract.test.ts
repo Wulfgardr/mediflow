@@ -49,7 +49,7 @@ const { serverSessionProjectionOwnerRegistry } = await import('./security/server
 const { createAuthenticatedWebSessionSelectionService } = await import('./security/server-session-authenticated-selection.ts');
 const { createSmartImportSelectionHttpHandler, createSmartImportSelectionEpochHttpHandler } = await import('./security/server-session-smart-import-selection-http.ts');
 const { createDocumentSynthesisProductionOperationForTest } = await import('./ai-providers/fabric/document-synthesis-production-operation.ts');
-const { createDocumentSynthesisCaptureHttpHandler, createDocumentSynthesisIngestHttpHandler, createDocumentSynthesisPreviewHttpHandler, DOCUMENT_SYNTHESIS_CAPTURE_HEADER } = await import('./ai-providers/fabric/document-synthesis-production-http.ts');
+const { createDocumentSynthesisPreviewHttpHandler } = await import('./ai-providers/fabric/document-synthesis-production-http.ts');
 const { createDocumentSynthesisFabricProductionComposition } = await import('./ai-providers/fabric/document-synthesis-fabric-production-composition.ts');
 const { parseDocumentSynthesisPreviewWire } = await import('./ai-providers/fabric/document-synthesis-preview-wire.ts');
 const { createFunctionModelDispatch } = await import('./ai-providers/fabric/function-model-dispatch.ts');
@@ -160,8 +160,6 @@ function host(t: TestContext, mode: Mode) {
     const handlers = {
         selectionEpoch: createSmartImportSelectionEpochHttpHandler({ readEpoch: async () => serverSessionProjectionOwnerRegistry.snapshotSelectionEpoch(current()) }),
         select: createSmartImportSelectionHttpHandler({ acquireSelection: selection.acquire }),
-        capture: createDocumentSynthesisCaptureHttpHandler({ acquireOperation }),
-        ingest: createDocumentSynthesisIngestHttpHandler({ acquireOperation }),
         preview: dispatch('document_synthesis', createDocumentSynthesisPreviewHttpHandler({ acquireOperation })),
     };
     // Le intestazioni che il client Rust di GPUI mette su ogni richiesta all'host.
@@ -171,9 +169,9 @@ function host(t: TestContext, mode: Mode) {
         prompts,
         epoch: () => handlers.selectionEpoch(),
         select: (body: unknown) => handlers.select(json('/api/ai/smart-import/selection', body)),
-        capture: (body: unknown) => handlers.capture(json('/api/ai/document-synthesis/capture', body)),
-        ingest: (handle: string, base64: string) => handlers.ingest(new Request(`${ORIGIN}/api/ai/document-synthesis/ingest`, { method: 'POST',
-            headers: { host: HOST, origin: ORIGIN, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream', [DOCUMENT_SYNTHESIS_CAPTURE_HEADER]: handle },
+        capture: async (body: unknown) => (await acquireOperation())!.capture(body),
+        ingest: async (captureHandle: string, base64: string) => (await acquireOperation())!.ingest({ captureHandle }, new Request(`${ORIGIN}/api/ai/document-synthesis/ingest`, { method: 'POST',
+            headers: { host: HOST, origin: ORIGIN, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream' },
             body: Buffer.from(base64, 'base64') })),
         preview: (body: unknown) => handlers.preview(json('/api/ai/document-synthesis/preview', body)),
     };
@@ -209,12 +207,12 @@ async function untilPreview(fixture: ReturnType<typeof host>, recordSteps: boole
     assert.equal(selected.status, 200);
     if (recordSteps) await record('response-selection', selected); else await selected.json();
     const captured = await fixture.capture(read('request-capture'));
-    assert.equal(captured.status, 200);
-    if (recordSteps) await record('response-capture', captured); else await captured.json();
+    assert.equal(captured.status, 'available');
     const ingest = read('request-ingest');
-    const ingested = await fixture.ingest(ingest.captureHandle, ingest.base64);
-    assert.equal(ingested.status, 200, 'ingest con i byte e l\'intestazione di GPUI');
-    if (recordSteps) await record('response-ingest', ingested); else await ingested.json();
+    assert.equal(captured.captureHandle, ingest.captureHandle);
+    const ingested = await fixture.ingest(captured.captureHandle, ingest.base64);
+    assert.equal(ingested.status, 'available', 'ingest con i byte e l\'intestazione di GPUI');
+    assert.equal(ingested.previewHandle, read('request-preview').previewHandle);
     return fixture.preview(read('request-preview'));
 }
 
@@ -271,19 +269,19 @@ test('dinieghi e fallimenti reali arrivano a GPUI come codici senza proposta', a
         }
     }
     const lane = await host(t, 'lane_disabled').capture(read('request-capture'));
-    assert.equal(lane.status, 409);
-    await record('response-capture-lane-disabled', lane);
+    assert.equal(lane.status, 'denied');
+    assert.equal(lane.code, 'lane_disabled');
     // La cattura chiede la selezione: senza, l'host non cattura nulla.
     const unselected = await host(t, 'valid').capture(read('request-capture'));
-    assert.equal(unselected.status, 503);
-    await record('response-capture-unselected', unselected);
+    assert.equal(unselected.status, 'denied');
     const unsupported = host(t, 'unsupported');
     await (await unsupported.select(read('request-selection'))).json();
-    assert.equal((await unsupported.capture(read('request-capture'))).status, 200);
+    const captured = await unsupported.capture(read('request-capture'));
+    assert.equal(captured.status, 'available');
     const ingest = read('request-ingest');
-    const refused = await unsupported.ingest(ingest.captureHandle, ingest.base64);
-    assert.equal(refused.status, 409);
-    await record('response-ingest-unsupported', refused);
+    const refused = await unsupported.ingest(captured.captureHandle, ingest.base64);
+    assert.equal(refused.status, 'denied');
+    assert.equal(refused.code, 'unsupported_local_extraction');
 });
 
 test('riassunto in inglese: secondo tentativo, poi la risposta non valida e nessuna proposta', async (t) => {
@@ -308,13 +306,15 @@ test('citazione che differisce solo negli spazi: proposta accettata con il testo
 test('documento cambiato dopo la cattura: l\'host nega l\'anteprima e il modello non parte', async (t) => {
     const fixture = host(t, 'valid');
     await (await fixture.select(read('request-selection'))).json();
-    assert.equal((await fixture.capture(read('request-capture'))).status, 200);
+    const captured = await fixture.capture(read('request-capture'));
+    assert.equal(captured.status, 'available');
     const ingest = read('request-ingest');
-    assert.equal((await fixture.ingest(ingest.captureHandle, ingest.base64)).status, 200);
+    const ingested = await fixture.ingest(captured.captureHandle, ingest.base64);
+    assert.equal(ingested.status, 'available');
     const revise = (revision: number) => dbServer.run(sql`UPDATE attachments SET document_revision = ${revision} WHERE id = ${DOCUMENT.attachmentId}`);
     revise(DOCUMENT.currentness.revision + 1);
     try {
-        const preview = await fixture.preview(read('request-preview'));
+        const preview = await fixture.preview({ previewHandle: ingested.previewHandle });
         assert.equal(preview.status, 409);
         await record('response-preview-stale', preview);
     } finally { revise(DOCUMENT.currentness.revision); }
@@ -330,9 +330,9 @@ test('controprova: corpi alterati sono rifiutati dagli handler', async (t) => {
     assert.equal((await fixture.select({ ...selection, expectedEpoch: 5 })).status, 409, 'epoca attesa diversa');
     await (await fixture.select(selection)).json();
     for (const altered of [{ attachmentId: '' }, { attachmentId: DOCUMENT.attachmentId, extra: 1 }]) {
-        assert.equal((await fixture.capture(altered)).status, 400);
+        assert.equal((await fixture.capture(altered)).status, 'denied');
     }
-    assert.equal((await fixture.capture({ attachmentId: 'altro-documento' })).status, 503, 'documento non del paziente selezionato');
+    assert.equal((await fixture.capture({ attachmentId: 'altro-documento' })).status, 'denied', 'documento non del paziente selezionato');
     assert.equal((await fixture.preview({ previewHandle: 'dsp_x' })).status, 400);
     assert.equal((await fixture.preview({ previewHandle: `dsp_${'0'.repeat(32)}` })).status, 409, 'maniglia mai emessa');
     assert.equal(fixture.prompts.length, 0);

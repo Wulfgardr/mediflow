@@ -7,7 +7,6 @@ import {
     buildInputCompleteness,
     createClinicalProposal,
     declareUncertainty,
-    uncertaintyFromNumeric,
     type ClinicalInteractionErrorCode,
     type ClinicalProposal,
     type ClinicalReviewEvent,
@@ -47,11 +46,6 @@ test('dichiara o degrada l incertezza con origine esplicita', () => {
     assert.deepEqual(declareUncertainty(' High '), { level: 'high', source: 'declared' });
     assert.deepEqual(declareUncertainty(''), { level: 'low', source: 'degraded_default' });
     assert.deepEqual(declareUncertainty(undefined), { level: 'low', source: 'degraded_default' });
-    assert.deepEqual(uncertaintyFromNumeric(0.8), { level: 'high', source: 'declared' });
-    assert.deepEqual(uncertaintyFromNumeric(0.45), { level: 'medium', source: 'declared' });
-    assert.deepEqual(uncertaintyFromNumeric(0.44), { level: 'low', source: 'declared' });
-    assert.deepEqual(uncertaintyFromNumeric(Number.NaN), { level: 'low', source: 'degraded_default' });
-    assert.deepEqual(uncertaintyFromNumeric(1.1), { level: 'low', source: 'degraded_default' });
 });
 
 test('separa illeggibili e assenti e respinge overlap, duplicati e valori vuoti', () => {

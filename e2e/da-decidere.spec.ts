@@ -826,6 +826,46 @@ test('WUL-849 tre voci chiare, due da decidere e scelta del codice', async ({ pa
     } finally { database.close(); }
 });
 
+test('WUL-918 il medico conferma l’allergia attribuita a un familiare, mai la terapia', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(150000);
+    const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
+    const visitId = randomUUID(), directory = info.outputPath(visitId);
+    mkdirSync(directory, { mode: 0o700 });
+    const allergy = { kind: 'allergy', quote: 'allergica alla penicillina', values: { substance: 'Penicillina' } };
+    const bisoprolol = { kind: 'therapy', quote: 'prende Bisoprololo 2,5 mg al mattino', values: { drugName: 'Bisoprololo', dosage: '2,5 mg al mattino', status: 'active' } };
+    const exemption = { kind: 'exemption', quote: 'esenzione 013 per diabete mellito', values: { code: '013' } };
+    const source = await syntheticSources(directory)(['Codice fiscale paziente: ' + fiscalCode, 'Data visita: 2026-11-23',
+        `La moglie è ${allergy.quote}.`, `La sorella ${bisoprolol.quote}.`, `Il paziente ha ${exemption.quote}.`], '2026-11-23', [allergy, bisoprolol, exemption], true);
+    const extraction = path.join(directory, 'visita.json');
+    writeFileSync(extraction, JSON.stringify({ schema: 'mediflow.dossier_prepared_extraction.v1', sources: [source] }));
+    await prepareAndDepositAgentVisit(credentials, agentRef, extraction, fiscalCode, undefined, visitId);
+    await openDaDecidere(page, isolatedRuntime.url);
+    const visit = page.getByRole('region', { name: 'Visita ' + visitId });
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        const drugs = () => database.prepare('SELECT drug_name FROM therapies WHERE patient_id=?').pluck().all(patient.id);
+        const applied = () => database.prepare("SELECT count(*) FROM audit_events WHERE event_type='agent.item.applied' AND request_id=?").pluck().get(visitId);
+        const item = (name: string) => visit.locator('article').filter({ has: page.getByRole('group', { name: 'Decidi ' + name }) });
+        await expect(visit.getByRole('button', { name: 'È del paziente', exact: true })).toHaveCount(1, { timeout: 30000 });
+        await expect(item('Penicillina').getByText(/La moglie è allergica alla penicillina.*Controlla a chi si riferisce/u)).toBeVisible();
+        await expect(item('Penicillina').getByRole('button', { name: 'Tieni', exact: true })).toHaveCount(0);
+        await expect(item('Bisoprololo').getByRole('button', { name: 'Tieni', exact: true })).toBeDisabled();
+        await expect(item('Esenzione 013').getByRole('button', { name: 'Tieni', exact: true })).toBeEnabled();
+        await visit.screenshot({ path: info.outputPath('familiare-da-confermare.png'), animations: 'disabled' });
+        await visit.getByRole('button', { name: 'Applica le voci chiare' }).click();
+        await expect(item('Esenzione 013')).toHaveCount(0);
+        const clear = Number(applied());
+        await item('Penicillina').getByRole('button', { name: 'È del paziente', exact: true }).click();
+        await expect.poll(applied).toBe(clear + 1);
+        await expect(visit.getByText('Confermata in scheda', { exact: true })).toBeVisible();
+        await visit.screenshot({ path: info.outputPath('familiare-confermato.png'), animations: 'disabled' });
+        await item('Bisoprololo').getByRole('button', { name: 'Scarta', exact: true }).click();
+        await expect(visit).toHaveCount(0);
+        expect(drugs()).toEqual([]);
+        expect(applied()).toBe(clear + 1);
+    } finally { database.close(); }
+});
+
 test('diagnosi e allergia conservano la provenienza dopo il cambio del telefono', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(150000);
     const { credentials, agentRef, patient } = await pairKitAndCreatePatient(page, isolatedRuntime, info);
