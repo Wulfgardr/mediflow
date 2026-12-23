@@ -252,10 +252,10 @@ test('another therapy replaces confirmation; leaving the record retires the prom
     await expect(threshold(page).getByText('Registrata', { exact: true })).toBeVisible();
     expect(writes.map(write => write.id)).toEqual([data.secondId]);
     await (await action(page, 'Sospendi')).click();
-    await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Analisi', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
     const discard = page.getByRole('dialog', { name: 'Lasciare la compilazione?', exact: true });
     await discard.getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
-    await expect(page).toHaveURL(/\/analytics$/);
+    await expect(page).toHaveURL(/\/settings$/);
     await open(page, other);
     await expect(threshold(page)).toHaveCount(0);
     await (await action(page, 'Sospendi')).click();
@@ -331,10 +331,10 @@ test('an ambiguous command survives reload and unrelated advancement until expli
     await threshold(page).getByRole('button', { name: 'Rileggi e verifica', exact: true }).click();
     await expectUncertainOutcome(page);
     expect(await stored(page, data)).toMatchObject({ version: 1, status: 'active' });
-    await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Analisi', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Impostazioni', exact: true }).click();
     await page.getByRole('dialog', { name: 'Lasciare la compilazione?', exact: true })
         .getByRole('button', { name: 'Esci senza salvare', exact: true }).click();
-    await expect(page).toHaveURL(/\/analytics$/);
+    await expect(page).toHaveURL(/\/settings$/);
     await open(page, other);
     await expect(threshold(page)).toHaveCount(0);
     await open(page, data);

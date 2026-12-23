@@ -53,8 +53,7 @@
 {"op":"expect","target":[{"role":"navigation","name":"Navigazione principale"},{"text":"Altro"}],"state":"hidden"}
 {"op":"resize","width":390,"height":880}
 {"op":"expectText","target":{"role":"textbox","name":"Resoconto clinico"},"value":"Bozza sintetica della prova CLI."}
-{"op":"expect","target":[{"role":"navigation","name":"Navigazione principale"},{"role":"link","name":"Da decidere"}],"state":"hidden"}
-{"op":"click","target":[{"role":"navigation","name":"Navigazione principale"},{"text":"Altro"}]}
+{"op":"expect","target":[{"role":"navigation","name":"Navigazione principale"},{"role":"link","name":"Da decidere"}],"state":"visible"}
 {"op":"discover","target":{"role":"navigation","name":"Navigazione principale"}}
 {"op":"click","target":[{"role":"navigation","name":"Navigazione principale"},{"role":"link","name":"Da decidere"}]}
 {"op":"expect","target":{"role":"heading","name":"Da decidere"},"state":"visible"}

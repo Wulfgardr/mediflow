@@ -556,8 +556,7 @@
     "type-assertion": 1
   },
   "components/kree8/areas/diario-area.tsx": {
-    "exact-optional-property-types": 4,
-    "no-unchecked-indexed-access": 6
+    "exact-optional-property-types": 4
   },
   "components/kree8/areas/incarico-area.tsx": {
     "no-unchecked-indexed-access": 6,
@@ -568,7 +567,7 @@
     "type-assertion": 2
   },
   "components/kree8/areas/turno-area.tsx": {
-    "exact-optional-property-types": 2,
+    "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 5
   },
   "components/kree8/clinical-scent.browser.test.ts": {
@@ -1292,7 +1291,7 @@
     "type-assertion": 142
   },
   "e2e/navigation-semantics.spec.ts": {
-    "no-unchecked-indexed-access": 3,
+    "no-unchecked-indexed-access": 2,
     "type-assertion": 1
   },
   "e2e/new-entry-composition.spec.ts": {
@@ -1475,10 +1474,6 @@
   },
   "e2e/service-prescription-write-integrity.spec.ts": {
     "no-unchecked-indexed-access": 4
-  },
-  "e2e/session-kill-switch-retirement.spec.ts": {
-    "exact-optional-property-types": 2,
-    "type-assertion": 1
   },
   "e2e/settings-account-composition.spec.ts": {
     "no-unchecked-indexed-access": 93
@@ -5746,9 +5741,6 @@
   "lib/worklist-todo.test.ts": {
     "no-unchecked-indexed-access": 1,
     "type-assertion": 2
-  },
-  "lib/workspace-destination.test.ts": {
-    "type-assertion": 1
   },
   "lib/workspace-destination.ts": {
     "no-unchecked-indexed-access": 1
