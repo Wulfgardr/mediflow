@@ -18,7 +18,7 @@ import {
     type OpenLoopObservation,
     type OpenLoopServicePrescriptionItem,
 } from '../patient-open-loops';
-import { observations, patientsToAmbulatories, servicePrescriptionItems } from '../schema';
+import { observations, patientsToAmbulatories, servicePrescriptionItems, servicePrescriptions } from '../schema';
 
 const SOURCE_KEYS = ['now', 'current', 'beginPermit', 'bindPermit', 'finalizeBoundPermit', 'denyPermit',
     'resolveHostScope', 'writeAudit'] as const;
@@ -121,6 +121,12 @@ function readProjection(selected: Scope, capturedAt: number, limit: number): Pro
             .where(and(eq(patientsToAmbulatories.patientId, selected.patientId),
                 eq(patientsToAmbulatories.ambulatoryId, selected.ambulatoryId))).get();
         if (!membership) throw new PatientOpenLoopsReadV1Error('snapshot_unavailable');
+        const prescriptions = tx.select({
+            id: servicePrescriptions.id, patientId: servicePrescriptions.patientId, prescribedAt: servicePrescriptions.prescribedAt,
+            scheduledAt: servicePrescriptions.scheduledAt, reportReceivedAt: servicePrescriptions.reportReceivedAt,
+            status: servicePrescriptions.status, serviceName: servicePrescriptions.serviceName, version: servicePrescriptions.version,
+        }).from(servicePrescriptions).where(eq(servicePrescriptions.patientId, selected.patientId))
+            .orderBy(asc(servicePrescriptions.id)).limit(DB_SOURCE_ROW_LIMIT + 1).all();
         const itemRows = tx.select({
             id: servicePrescriptionItems.id, patientId: servicePrescriptionItems.patientId,
             prescriptionId: servicePrescriptionItems.prescriptionId, status: servicePrescriptionItems.status,
@@ -130,7 +136,7 @@ function readProjection(selected: Scope, capturedAt: number, limit: number): Pro
             version: servicePrescriptionItems.version,
         }).from(servicePrescriptionItems).where(eq(servicePrescriptionItems.patientId, selected.patientId))
             .orderBy(asc(servicePrescriptionItems.id)).limit(DB_SOURCE_ROW_LIMIT + 1).all();
-        if (itemRows.length > DB_SOURCE_ROW_LIMIT) {
+        if (Math.max(prescriptions.length, itemRows.length) > DB_SOURCE_ROW_LIMIT) {
             throw new PatientOpenLoopsReadV1Error('snapshot_unavailable');
         }
         const observationRows = tx.select({
@@ -143,7 +149,7 @@ function readProjection(selected: Scope, capturedAt: number, limit: number): Pro
         if (observationRows.length > DB_SOURCE_ROW_LIMIT) {
             throw new PatientOpenLoopsReadV1Error('snapshot_unavailable');
         }
-        return { itemRows, observationRows };
+        return { prescriptions, itemRows, observationRows };
     });
     const inputItems: OpenLoopServicePrescriptionItem[] = rows.itemRows.map((item) => ({
         id: item.id, patientId: item.patientId, prescriptionId: item.prescriptionId, status: item.status,
@@ -156,24 +162,28 @@ function readProjection(selected: Scope, capturedAt: number, limit: number): Pro
         display: observation.display, observedAt: observation.observedAt, deletedAt: observation.deletedAt,
         servicePrescriptionItemId: observation.servicePrescriptionItemId,
     }));
+    const prescriptionVersions = new Map(rows.prescriptions.map(row => [row.id, row.version]));
     const itemVersions = new Map(rows.itemRows.map((item) => [item.id, item.version]));
     const seriesVersions = new Map<string, number>();
     for (const observation of rows.observationRows) {
         const key = `${observation.codeSystem}\0${observation.code}`;
         seriesVersions.set(key, Math.max(seriesVersions.get(key) ?? 1, observation.version));
     }
-    const projected = deriveOpenLoops({ items: inputItems, observations: inputObservations, now: new Date(capturedAt) })
+    const projected = deriveOpenLoops({ prescriptions: rows.prescriptions, items: inputItems, observations: inputObservations, now: new Date(capturedAt) })
+        .sort((a, b) => Number('readOnly' in a) - Number('readOnly' in b))
         .map((loop) => {
-            const openedAt = loop.status.sinceDate.getTime();
+            const openedAt = Math.max(0, loop.status.sinceDate.getTime());
             if (loop.kind === 'results_pending') {
+                const source = loop.readOnly ? 'service_prescription' : 'service_item';
+                const versions = loop.readOnly ? prescriptionVersions : itemVersions;
                 return record({
                     loopRef: `aipl_${digest('mediflow.patient.open-loops.loop-ref.v1',
-                        `${selected.scopeDigest}\0service_item\0${loop.sourceRef.id}`).slice(7)}`,
+                        `${selected.scopeDigest}\0${source}\0${loop.sourceRef.id}`).slice(7)}`,
                     kind: loop.kind,
                     temporalState: 'overdue' as const,
                     openedAt,
                     dueAt: openedAt + RESULTS_PENDING_AFTER_DAYS * DAY_MS,
-                    revision: itemVersions.get(loop.sourceRef.id) ?? 1,
+                    revision: versions.get(loop.sourceRef.id) ?? 1,
                 });
             }
             const key = `${loop.sourceRef.codeSystem}\0${loop.sourceRef.code}`;
@@ -189,6 +199,7 @@ function readProjection(selected: Scope, capturedAt: number, limit: number): Pro
         });
     const limited = Object.freeze(projected.slice(0, limit));
     const fingerprintInput = JSON.stringify({
+        prescriptions: rows.prescriptions,
         items: rows.itemRows.map((item) => ({ ...item, scheduledAt: time(item.scheduledAt),
             reportReceivedAt: time(item.reportReceivedAt), createdAt: time(item.createdAt) })),
         observations: rows.observationRows.map((observation) => ({ ...observation,
