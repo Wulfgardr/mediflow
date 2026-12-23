@@ -1,3 +1,5 @@
+import { clinicalRichTextToPlainText, sanitizeClinicalRichTextHtml } from './clinical-rich-text';
+
 export const VACCINE_CHOICES = [
     'antinfluenzale',
     'anti-COVID-19',
@@ -47,6 +49,9 @@ const FORBIDDEN_VALUE_CHAR = /[;\r\n]/u;
 const NEWLINE_CHAR = /[\r\n]/u;
 const LIST_MARKER_PATTERN = /^(?:[-*•]|\d+[.)])\s+/u;
 const PREFIX_PATTERN = /^vaccinazione:/iu;
+const MISPLACED_FOLLOW_UP_PATTERN = /\brichiamo\s+dal\b|\brichiamo\b.*\d\/\d/iu;
+const STRUCK_TEXT_PATTERN = /<s>[\s\S]*?<\/s>/giu;
+const BLOCK_START_PATTERN = /<(?:p|h[1-3]|blockquote)>/giu;
 const FIELD_PATTERN = /^(dose|lotto|sede|richiamo\s+dal)\s+(.+)$/iu;
 const ISO_DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const IT_DAY_PATTERN = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/u;
@@ -70,7 +75,6 @@ function isValidCalendarDay(year: number, month: number, day: number): boolean {
     const candidate = new Date(Date.UTC(year, month - 1, day));
     return year >= 1900 && year <= 2100
         && candidate.getUTCFullYear() === year
-        && candidate.getUTCMonth() === month - 1
         && candidate.getUTCDate() === day;
 }
 
@@ -130,13 +134,14 @@ export function parseVaccinationLine(raw: string): VaccinationLineParseResult {
     const segments = trimmed.slice('vaccinazione:'.length).split(';');
     const vaccine = segments[0]?.trim();
     if (!vaccine) return { ok: false, reason: 'empty_vaccine' };
+    if (MISPLACED_FOLLOW_UP_PATTERN.test(vaccine)) return { ok: false, reason: 'invalid_field' };
     const value: VaccinationRecord = { vaccine };
     for (const segment of segments.slice(1)) {
         const match = FIELD_PATTERN.exec(segment.trim());
         const key = match?.[1]?.toLowerCase().replace(/\s+/gu, ' ');
         const fieldValue = match?.[2]?.trim();
         const field = key ? FIELD_KEYS[key] : undefined;
-        if (!field || !fieldValue) return { ok: false, reason: 'invalid_field' };
+        if (!field || !fieldValue || MISPLACED_FOLLOW_UP_PATTERN.test(fieldValue)) return { ok: false, reason: 'invalid_field' };
         if (value[field] !== undefined) return { ok: false, reason: 'duplicate_field' };
         const resolved = field === 'followUpDate' ? parseItalianCalendarDate(fieldValue) : fieldValue;
         if (!resolved) return { ok: false, reason: 'invalid_date' };
@@ -145,10 +150,15 @@ export function parseVaccinationLine(raw: string): VaccinationLineParseResult {
     return { ok: true, value };
 }
 
-export function scanVaccinationLines(text: string): VaccinationLineScan {
+function storedLines(content: string): string[] {
+    const stored = sanitizeClinicalRichTextHtml(content).replace(STRUCK_TEXT_PATTERN, '').replace(BLOCK_START_PATTERN, '<br>');
+    return clinicalRichTextToPlainText(stored).split(/\r?\n/u);
+}
+
+export function scanVaccinationLines(content: string): VaccinationLineScan {
     const valid: VaccinationLineScan['valid'] = [];
     const invalid: VaccinationLineScan['invalid'] = [];
-    for (const line of text.split(/\r?\n/u)) {
+    for (const line of storedLines(content)) {
         const cleaned = line.trim().replace(LIST_MARKER_PATTERN, '');
         if (!PREFIX_PATTERN.test(cleaned)) continue;
         const parsed = parseVaccinationLine(cleaned);
@@ -165,10 +175,10 @@ export function unreadableVaccinationMessage(scan: VaccinationLineScan): string 
     return `Riga della vaccinazione non riconosciuta (${listed}): il richiamo non verrà creato.`;
 }
 
-export function deriveVaccinationCheckups(text: string): DerivedVaccinationCheckup[] {
+export function deriveVaccinationCheckups(content: string): DerivedVaccinationCheckup[] {
     const derived: DerivedVaccinationCheckup[] = [];
     const seen = new Set<string>();
-    for (const { record } of scanVaccinationLines(text).valid) {
+    for (const { record } of scanVaccinationLines(content).valid) {
         if (!record.followUpDate) continue;
         const key = `${record.vaccine.toLocaleLowerCase('it-IT')}\0${(record.dose ?? '').toLocaleLowerCase('it-IT')}\0${record.followUpDate}`;
         if (seen.has(key)) continue;
@@ -200,14 +210,9 @@ export function derivedCheckupId(entryAttempt: string, index: number): string {
     return `${next.slice(0, 8)}-${next.slice(8, 12)}-${next.slice(12, 16)}-${next.slice(16, 20)}-${next.slice(20)}`;
 }
 
-export function changedVaccinationFollowUps(previousText: string, nextText: string): string | null {
-    const previous = deriveVaccinationCheckups(previousText);
-    if (!previous.length) return null;
-    const nextKeys = new Set(deriveVaccinationCheckups(nextText).map(item => item.key));
-    const affected = previous.filter(item => !nextKeys.has(item.key));
-    if (!affected.length) return null;
-    const summary = affected.map(item => `${item.vaccine} dal ${formatItalianCalendarDate(item.followUpDate)}`).join(', ');
-    return `Il richiamo in Oggi non cambia: ${summary}. Correggilo dai controlli della scheda.`;
+export function changedVaccinationFollowUps(previousContent: string, nextContent: string): string | null {
+    const [previous, next] = [previousContent, nextContent].map(content => deriveVaccinationCheckups(content).map(item => item.key).sort().join('\n'));
+    return previous === next ? null : 'La rettifica non cambia i richiami in Oggi. Aggiornali in Follow-up.';
 }
 
 export function vaccinationCheckupTitle(vaccine: string): string {

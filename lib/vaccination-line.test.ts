@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { z } from 'zod';
-import { clinicalRichTextToPlainText } from './clinical-rich-text';
+import { sanitizeClinicalRichTextHtml } from './clinical-rich-text';
 import {
     changedVaccinationFollowUps,
     derivedCheckupId,
@@ -56,7 +56,7 @@ test('gli esempi condivisi non validi falliscono con il motivo atteso', () => {
 
 test('la scansione riconosce righe in elenco puntato e grassetto e cita la riga illeggibile se sono piu di una', () => {
     const html = '<p>Visita in Casa di Comunità.</p><ul><li><strong>Vaccinazione: herpes zoster; dose 1; richiamo dal 1/3/2027</strong></li><li>Vaccinazione: antinfluenzale; campo ignoto</li></ul>';
-    const scanned = scanVaccinationLines(clinicalRichTextToPlainText(html));
+    const scanned = scanVaccinationLines(html);
     assert.equal(scanned.valid.length, 1);
     assert.equal(scanned.valid[0]?.record.vaccine, 'herpes zoster');
     assert.equal(scanned.valid[0]?.record.followUpDate, '2027-03-01');
@@ -106,22 +106,55 @@ test('gli identificativi dei richiami derivati sono UUID stabili, distinti dalla
     assert.equal(uuidSchema.safeParse(second).success, true);
 });
 
-test('la rettifica segnala solo quando cambia o toglie un richiamo preesistente', () => {
-    const before = 'Visita.\nVaccinazione: herpes zoster; dose 1; lotto A1; richiamo dal 28/02/2027';
-    const sameFollowUp = 'Visita aggiornata.\nVaccinazione: herpes zoster; dose 1; lotto B2; richiamo dal 28/02/2027';
-    assert.equal(changedVaccinationFollowUps(before, sameFollowUp), null);
+test('la rettifica avvisa quando il testo aggiunge, cambia o toglie un richiamo, senza dichiarare la data in Oggi', () => {
+    const warning = 'La rettifica non cambia i richiami in Oggi. Aggiornali in Follow-up.';
+    const none = '<p>Visita senza vaccinazione.</p>';
+    const first = '<p>Visita.</p><p>Vaccinazione: herpes zoster; dose 1; lotto A1; richiamo dal 28/02/2027</p>';
+    const otherLot = first.replace('lotto A1', 'lotto A2');
+    const moved = first.replace('28/02/2027', '15/03/2027');
+    assert.equal(changedVaccinationFollowUps(first, otherLot), null);
+    assert.equal(changedVaccinationFollowUps(none, 'Visita corretta.'), null);
+    for (const [before, after] of [[first, moved], [moved, none], [none, first], [first, `${first}<p>Vaccinazione: dTpa; richiamo dal 01/04/2027</p>`]] as const) {
+        assert.equal(changedVaccinationFollowUps(before, after), warning);
+    }
+});
 
-    const changedDate = 'Visita.\nVaccinazione: herpes zoster; dose 1; lotto A1; richiamo dal 15/03/2027';
-    assert.equal(
-        changedVaccinationFollowUps(before, changedDate),
-        'Il richiamo in Oggi non cambia: herpes zoster dal 28/02/2027. Correggilo dai controlli della scheda.',
-    );
+test('la riga aggiunta dopo testo senza paragrafo resta una riga, nella pagina come nel contenuto registrato', () => {
+    const line = '<p>Vaccinazione: Prova; dose 1; richiamo dal 01/03/2027</p>';
+    for (const before of ['Visita.', 'Vaccinazione: Alfa', '<p>Visita.</p>', '<ul><li>Visita.</li></ul>', 'Visita.<br>', '<strong>Visita.</strong>']) {
+        for (const content of [`${before}${line}`, sanitizeClinicalRichTextHtml(`${before}${line}`)]) {
+            assert.deepEqual(deriveVaccinationCheckups(content).map(item => item.vaccine), ['Prova'], content);
+        }
+    }
+    for (const tag of ['div', 'h1', 'h2', 'h3', 'blockquote']) {
+        assert.deepEqual(deriveVaccinationCheckups(`Visita.<${tag}>Vaccinazione: Prova; richiamo dal 01/03/2027</${tag}>`).map(item => item.vaccine), ['Prova'], tag);
+    }
+});
 
-    const removedLine = 'Visita senza vaccinazione.';
-    assert.equal(
-        changedVaccinationFollowUps(before, removedLine),
-        'Il richiamo in Oggi non cambia: herpes zoster dal 28/02/2027. Correggilo dai controlli della scheda.',
-    );
+test('la pagina e la registrazione leggono la stessa riga anche con parentesi angolari e testo barrato', () => {
+    for (const content of [
+        'Vaccinazione: Prova; dose 1; richiamo dal 01/03/2027 < 5 >',
+        'Vaccinazione: Prova < 5 >; richiamo dal 01/03/2027',
+        '<p>Vaccinazione: Prova &lt; 5 &gt;; richiamo dal 01/03/2027</p>',
+        '<p>Vaccinazione: Prova<script>; richiamo dal 01/03/2027</script></p>',
+    ]) {
+        const stored = sanitizeClinicalRichTextHtml(content);
+        assert.deepEqual(scanVaccinationLines(content), scanVaccinationLines(stored), content);
+        assert.deepEqual(deriveVaccinationCheckups(content), deriveVaccinationCheckups(stored), content);
+    }
+    assert.equal(deriveVaccinationCheckups('Vaccinazione: Prova < 5 >; richiamo dal 01/03/2027')[0]?.vaccine, 'Prova < 5 >');
+    for (const date of ['01/03/2027 < 5 >', '5/13/2027', '31/02/2027', '0/3/2027']) {
+        assert.equal(scanVaccinationLines(`Vaccinazione: Prova; dose 1; richiamo dal ${date}`).invalid[0]?.reason, 'invalid_date', date);
+    }
+    assert.deepEqual(deriveVaccinationCheckups('<p><s>Vaccinazione: Prova; richiamo dal 01/03/2027</s></p>'), []);
+    assert.deepEqual(deriveVaccinationCheckups('<p>Vaccinazione: Prova; richiamo dal <s>01/03/2027</s>02/03/2027</p>').map(item => item.followUpDate), ['2027-03-02']);
+});
+
+test('un richiamo scritto senza punto e virgola non diventa parte di un altro campo', () => {
+    for (const line of ['Vaccinazione: Prova richiamo dal 1/3/2027', 'Vaccinazione: Prova; dose 1, richiamo dal 1/3/2027', 'Vaccinazione: Prova; sede deltoide Richiamo dal 1/3/2027', 'Vaccinazione: Prova, richiamo il 1/3/2027']) {
+        assert.deepEqual(scanVaccinationLines(line), { valid: [], invalid: [{ line, reason: 'invalid_field' }] });
+    }
+    for (const line of ['Vaccinazione: antinfluenzale, lotto A1', 'Vaccinazione: richiamo dTpa; dose richiamo']) assert.equal(scanVaccinationLines(line).valid.length, 1, line);
 });
 
 test('titolo, nota cifrata, data e controllo caratteri vietati seguono il formato stabilito', () => {
