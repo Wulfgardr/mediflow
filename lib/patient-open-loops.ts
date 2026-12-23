@@ -152,7 +152,7 @@ export function deriveOpenLoops(input: {
         if (!REPORT_AWAITED_STATUSES.has(item.status)) continue;
         const parent = parents.get(item.prescriptionId);
         const readOnly = !withItems.has(item.prescriptionId);
-        if (validDate(item.reportReceivedAt) || (!readOnly && linkedItemIds.has(item.id))) continue;
+        if (readOnly ? validDate(item.reportReceivedAt) : linkedItemIds.has(item.id)) continue;
         const referenceDate = validDate(item.scheduledAt) ?? validDate(parent?.scheduledAt) ?? validDate(parent?.prescribedAt) ?? validDate(item.createdAt);
         if (!referenceDate) continue;
         const elapsedDays = Math.floor((input.now.getTime() - referenceDate.getTime()) / DAY_MS);
