@@ -1709,6 +1709,74 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdatingFromTheListNeverDropsAReducedDraft() async {
+        for failure in [nil, HomeBaseClientError.transport(.timeout)] {
+            let source = LifecycleMockDataSource(
+                summaries: [summary(id: "a", archived: false, version: 2)], dataRevisions: ["a": ["r1"], "list": ["l1"]])
+            await source.failNextLists([failure].compactMap { $0 })
+            let model = makeModel(source: source)
+            model.configurePairedOnlineForTests(
+                patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: detail(id: "a", archived: false, version: 1))
+            model.newEntryTitle = "Titolo sintetico"
+            await model.updatePatients()
+            XCTAssertEqual(model.newEntryTitle, "Titolo sintetico"); XCTAssertEqual(model.selectedPatient?.id, "a")
+            XCTAssertEqual(model.statusMessage, "Salva o chiudi la modifica in corso, poi aggiorna.")
+        }
+    }
+
+    @MainActor
+    func testAChartToReloadDoesNotKeepTheListWaiting() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2)], dataRevisions: ["a": ["r1"], "list": ["l1"]])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(
+            patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: detail(id: "a", archived: false, version: 1))
+        await model.loadPatients()
+        XCTAssertNil(model.selectedPatient); XCTAssertEqual(model.selectedPatientID, "a")
+        for update in [model.refreshPatientData, model.updatePatients] {
+            let shown = await model.checkNetworkRevisionOnForeground()
+            XCTAssertTrue(shown); XCTAssertTrue(model.patientDataRefreshPending)
+            await update()
+            XCTAssertFalse(model.patientDataRefreshPending); XCTAssertEqual(model.connectionState, .pairedOnline)
+        }
+    }
+
+    @MainActor
+    func testAChartJustReadIsNotCalledOutdated() async {
+        let source = LifecycleMockDataSource(
+            summaries: [summary(id: "a", archived: false, version: 2), summary(id: "b", archived: false, version: 1)],
+            details: ["b": detail(id: "b", archived: false, version: 1)], dataRevisions: ["a": ["r1"], "list": ["l1"]])
+        await source.failNextLists([.transport(.timeout)])
+        let model = makeModel(source: source)
+        model.configurePairedOnlineForTests(
+            patients: [summary(id: "a", archived: false, version: 1), summary(id: "b", archived: false, version: 1)],
+            selectedPatient: detail(id: "a", archived: false, version: 1))
+        _ = await model.checkNetworkRevisionOnForeground()
+        XCTAssertTrue(model.chartAwaitsPatientData)
+        await model.loadPatient(summary(id: "b", archived: false, version: 1))
+        XCTAssertEqual(model.selectedPatient?.id, "b")
+        XCTAssertFalse(model.chartAwaitsPatientData); XCTAssertTrue(model.patientDataRefreshPending)
+    }
+
+    @MainActor
+    func testClosingTheReviewDuringAccessRestoresTheEndOfSession() async {
+        let gate = LifecycleLoadGate(["login:1"])
+        let source = LifecycleMockDataSource(loadGate: gate)
+        let model = makeModel(source: source)
+        model.password = String(repeating: "2", count: 4); model.pairedClientId = "synthetic-client"; model.pairedClientToken = "synthetic-token"
+        model.configurePairedOnlineForTests(masterKey: SymmetricKey(data: Data(repeating: 9, count: 32)))
+        var closed = 0
+        let watcher = model.sessionEnded.sink { closed += 1 }
+        let access = Task { try? await model.authenticateMobileVisit() }
+        await gate.wait(for: "login:1")
+        model.retireMobileVisitAuthentication()
+        await model.lockSessionNow()
+        XCTAssertEqual(closed, 1)
+        await gate.release("login:1"); await access.value
+        watcher.cancel()
+    }
+
+    @MainActor
     func testRefusedAccessKeepsItsReasonAndClosesOnlyOtherSheets() async {
         for visit in [false, true] {
             let source = LifecycleMockDataSource(loginErrors: [.httpStatus(401, "Tentativi rimasti: 2.")])
@@ -1827,7 +1895,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
 
     func testForegroundRevocationClosesAnOpenDiaryDraftWithoutKeepingItsText() async {
         let a = detail(id: "a", archived: false, version: 1)
-        let source = LifecycleMockDataSource(details: ["a": a], dataRevisionError: .httpStatus(401, "Synthetic expired"))
+        let source = LifecycleMockDataSource(details: ["a": a], dataRevisionError: .httpStatus(401, "Unauthorized"))
         let model = await makeModel(source: source)
         await model.configurePairedOnlineForTests(patients: [summary(id: "a", archived: false, version: 1)], selectedPatient: a)
         await MainActor.run { model.isDiaryComposerOpen = true; model.newEntryTitle = "Titolo sintetico" }
@@ -1836,7 +1904,7 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
             (model.connectionState, model.selectedPatient, model.patients.isEmpty, model.newEntryTitle, model.isDiaryComposerOpen, model.errorMessage)
         }
         XCTAssertTrue(shown); XCTAssertEqual(state.0, .sessionExpired); XCTAssertNil(state.1); XCTAssertTrue(state.2)
-        XCTAssertEqual(state.3, ""); XCTAssertFalse(state.4); XCTAssertNil(state.5)
+        XCTAssertEqual(state.3, ""); XCTAssertFalse(state.4); XCTAssertEqual(state.5, HomeBaseClientError.sessionExpiredMessage)
     }
 
     func testForegroundReportsUncertaintyOnlyForAnOnlinePairedSession() async {

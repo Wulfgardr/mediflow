@@ -542,12 +542,6 @@ struct PairedPatientsWorkspaceView: View {
     private func patientAllergyStatus(_ detail: HomeBasePatientDetail, horizontal: Bool = false) -> some View {
         let result = PatientAllergiesCodec.decodeResult(detail.allergies)
         #if os(iOS)
-        if awaitsPatientData {
-            Label("Dati non ancora aggiornati", systemImage: "clock.badge.exclamationmark")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(LumePalette.warning)
-                .accessibilityIdentifier("patient-data-pending")
-        }
         MobileChartV2PatientFlags(allergies: result.values?.map(\.displayText) ?? [],
             allergiesUnavailable: model.isPatientFieldLocked(.allergies) || result.isUnreadable,
             isADI: detail.isAdi == true, horizontal: horizontal)
@@ -967,6 +961,7 @@ struct PairedPatientsWorkspaceView: View {
                                 compactPatientHeader(detail, matchesContainerWidth: false)
                             }
                             VStack(alignment: .leading, spacing: 0) {
+                                pendingPatientDataNotice
                                 if isRegional {
                                     patientAllergyStatus(detail, horizontal: true)
                                         .padding(.horizontal, 16)
@@ -1030,11 +1025,14 @@ struct PairedPatientsWorkspaceView: View {
                 .clipped()
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if isWriting, let detail = model.selectedPatient, detail.id == presentedPatientID {
-                        MobilePatientAllergyStrip(model: model, detail: detail)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PlatformColors.groupedBackground)
+                        VStack(alignment: .leading, spacing: 0) {
+                            pendingPatientDataNotice
+                            MobilePatientAllergyStrip(model: model, detail: detail)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 6)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PlatformColors.groupedBackground)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { writingHeight = $0 }
@@ -1234,15 +1232,27 @@ struct PairedPatientsWorkspaceView: View {
 
     private var showsWorklistFeedback: Bool {
         let phase = mobilePairedStatusPresentation.phase
-        if model.errorMessage != nil { return phase != .error }
-        return phase != .sessionExpired && model.statusMessage.map { isVisibleWorkspaceStatus($0, hidesDemo: true) } ?? false
+        if let error = model.errorMessage { return phase != .error && error != HomeBaseClientError.sessionExpiredMessage }
+        return model.statusMessage.map {
+            isVisibleWorkspaceStatus($0, hidesDemo: true) && !(phase == .sessionExpired && $0.hasSuffix("Accedi di nuovo per continuare."))
+        } ?? false
     }
 
-    private var awaitsPatientData: Bool {
+    @ViewBuilder
+    private var pendingPatientDataNotice: some View {
         #if DEBUG
-        if MobilePairedStatusUITestOverride.load()?.state == .outdated { return true }
+        let awaitsData = model.chartAwaitsPatientData || MobilePairedStatusUITestOverride.load()?.state == .outdated
+        #else
+        let awaitsData = model.chartAwaitsPatientData
         #endif
-        return model.patientDataRefreshPending
+        if awaitsData {
+            Label("Dati non ancora aggiornati", systemImage: "clock.badge.exclamationmark")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LumePalette.warning)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 4)
+                .accessibilityIdentifier("patient-data-pending")
+        }
     }
 
     private var mobilePairedStatusPresentation: MobilePairedStatusPresentation {
@@ -1258,7 +1268,7 @@ struct PairedPatientsWorkspaceView: View {
             reconciliationLine: model.reconciliationLine,
             cacheIsStale: model.cacheIsStale,
             hasPairing: model.hasPairing,
-            awaitsPatientData: awaitsPatientData
+            awaitsPatientData: model.patientDataRefreshPending
         )
     }
 
@@ -1274,10 +1284,8 @@ struct PairedPatientsWorkspaceView: View {
             switch model.connectionState {
             case .notLoaded, .sessionExpired:
                 showsConnectionSetup = true
-            case .pairedOnline where model.patientDataRefreshPending:
-                Task { await model.refreshPatientData() }
             case .cached, .pairedOnline, .pairedOfflineDegraded:
-                Task { await model.loadPatients() }
+                Task { await model.updatePatients() }
             }
         }
     }

@@ -2090,6 +2090,8 @@ public enum HomeBaseClientError: LocalizedError, Equatable {
     /// The home-base refused a document write because the list changed after it was read. Nothing was written.
     case attachmentCollectionChanged
 
+    public static let sessionExpiredMessage = "Sessione scaduta. Accedi di nuovo."
+
     public var errorDescription: String? {
         switch self {
         case .invalidServerURL:
@@ -2100,6 +2102,8 @@ public enum HomeBaseClientError: LocalizedError, Equatable {
             return "La login non ha restituito una sessione operatore valida."
         case .transport(let issue):
             return issue.localizedDescription
+        case .httpStatus(401, let message) where message == nil || message == "Unauthorized":
+            return Self.sessionExpiredMessage
         case .httpStatus(403, let message) where message == nil || message == "Forbidden":
             return "Operazione non autorizzata. Verifica i permessi del dispositivo."
         case .httpStatus(_, let message):
