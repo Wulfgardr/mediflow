@@ -31,6 +31,8 @@ test.after(() => { mock.restoreAll(); db.setKey(null); });
 
 const notePdf = (quote: string) => `Codice fiscale paziente: ${cf}\nData visita: 2026-12-12\n\nS: Visita sintetica di controllo.\nO: Condizioni stabili.\nA: Quadro invariato.\nP: Ricontrollo.\n\nPassi del dettato per i fatti strutturati:\n${quote}`;
 
+const noteBody = 'Nella nota: «S: Visita sintetica di controllo. O: Condizioni stabili. A: Quadro invariato. P: Ricontrollo.»';
+
 async function inspect(proposal: Proposal, transcripts: string[], options: { fileName?: string; pdf?: string; decided?: boolean; patients?: Patient[] } = {}) {
     const { fileName = 'nota-visita.pdf', pdf = notePdf(proposal.quote), decided = false, patients = [patient] } = options;
     const f = await agentCassetteFixture([...AGENT_OPERATIONS, 'visita.proponi.allergia']);
@@ -221,7 +223,7 @@ test('un dettato pulito non toglie il blocco trovato nella nota', async () => {
     ] as const) {
         const pdf = notePdf(line), alone = await inspect(proposal, [], { pdf }), heard = await inspect(proposal, [clean], { pdf });
         assert.ok(alone.messages.length);
-        assert.deepEqual(heard.messages, excluded ? [...alone.messages, `Nel dettato: «${clean}»`] : alone.messages);
+        assert.deepEqual(heard.messages, excluded ? [...alone.messages.filter(message => message !== noteBody), `Nel dettato: «${clean}»`] : alone.messages);
         assert.equal(alone.review.excluded?.has(alone.itemId), excluded);
         assert.equal(heard.review.excluded?.has(heard.itemId), false);
         assert.equal(heard.review.attributable?.get(heard.itemId), excluded ? 'È del paziente' : undefined);
@@ -275,7 +277,7 @@ test('la trascrizione già registrata continua a valere per le voci in attesa', 
 
 for (const fileName of ['nota-visita.pdf', 'trascrizione-visita.pdf']) test('una citazione assente dal dettato non è verificabile: ' + fileName, async () => {
     const { messages, deferred } = await inspect(allergy, ['Visita sintetica senza altri riferimenti.'], { fileName });
-    assert.deepEqual(messages, [unheard]);
+    assert.deepEqual(messages, [unheard, 'Nel dettato: «Visita sintetica senza altri riferimenti.»']);
     assert.equal(deferred, true);
 });
 
@@ -310,7 +312,7 @@ const rewritten = [['→', '->'], ['←', '<-'], ['↔', '<->'], ['≥', '>='], 
     ['α', 'alfa'], ['β', 'beta'], ['γ', 'gamma'], ['δ', 'delta'], ['Δ', 'delta'], ['μ', 'u'], ['✓', 'OK'], ['✔', 'OK'], ['✗', 'NO'], ['✘', 'NO'], ['\u00a0', ' ']] as const;
 for (const [spoken, written] of rewritten) test('il segno ' + spoken + ' riscritto nella nota si ritrova nel dettato', async () => {
     const quote = (sign: string) => `Riferisce allergia alla penicillina ${sign} grave`;
-    const read = async (sign: string, transcripts: string[]) => (await inspect({ ...allergy, quote: quote(sign) }, transcripts)).messages;
+    const read = async (sign: string, transcripts: string[]) => (await inspect({ ...allergy, quote: quote(sign) }, transcripts)).messages.filter(message => message !== noteBody);
     assert.deepEqual(await read(written, [quote(spoken) + '.']), await read(written, []));
     assert.equal((await read(spoken, [quote(spoken) + '.'])).includes(unheard), false);
 });
@@ -911,4 +913,66 @@ test('le citazioni della nota già lette nel dettato non si ripetono accanto all
     assert.ok(messages.some(message => message.includes(spoken)), JSON.stringify(messages));
     assert.ok(messages.some(message => message.includes('Ha smentito lo specialista')));
     assert.equal(messages.some(message => message.startsWith('Nella nota') && message.includes('ramipril')), false);
+});
+
+const claim = 'La figlia parla di allergia alla penicillina';
+for (const [proposal, line] of [
+    [allergyNoun, claim + ', ma la paziente la nega.'],
+    [allergyNoun, 'Secondo la figlia allergia alla penicillina, esclusa dai test.'],
+    [asthma, 'La moglie parla di asma bronchiale, esclusa dallo pneumologo.'],
+] as const) test('il punto finale della citazione non nasconde il resto della frase: ' + line, async () => {
+    for (const mark of ['.', '!', '...', ' .', '”', '.»']) {
+        const quoted = { ...proposal, quote: proposal.quote + mark }, row = line.split(proposal.quote)[0] + quoted.quote;
+        const body = notePdf(row).replace('A: Quadro invariato.', 'A: ' + line);
+        for (const [transcripts, pdf] of [[[line], notePdf(row)], [[], body]] as const) {
+            const { review, itemId, messages } = await inspect(quoted, [...transcripts], { pdf });
+            assert.ok(messages.some(message => message.includes(line)), JSON.stringify(messages));
+            assert.equal(messages.includes(unheard), false);
+            assert.ok(review.attributable?.has(itemId));
+        }
+    }
+});
+
+for (const [proposal, line] of [
+    [allergyNoun, claim + '. Alla domanda “Orticaria? Dispnea? Gonfiore?” la paziente risponde di non aver mai avuto alcuna reazione.'],
+    [asthma, 'La moglie parla di asma bronchiale. Nel referto, alla voce “Asma? BPCO? Enfisema?”, lo pneumologo esclude tutte e tre le ipotesi.'],
+    [allergyNoun, claim + '. Dorme bene. Cammina ogni giorno. Il referto la esclude.'],
+    [allergyNoun, claim + '\nprick test nella norma\nprovocazione orale tollerata\nallergia esclusa'],
+    [allergyNoun, 'La paziente smentisce tutto. Dorme bene. Cammina ogni giorno. ' + claim + '.'],
+    [allergyNoun, 'La paziente smentisce ' + 'quanto scritto nelle lettere di dimissione portate oggi '.repeat(5) + 'in visita. ' + claim + '.'],
+] as const) test('la punteggiatura non accorcia il testo che si legge: ' + line.replaceAll('\n', ' / '), async () => {
+    const plain = (text: string) => text.replace(/[^\p{L}]+/gu, ' ').trim();
+    for (const [transcripts, pdf] of [[[line], notePdf(proposal.quote + '.')], [[], notePdf('').replace('S: Visita', 'S: ' + line + '\nVisita').replace(/$/u, proposal.quote)]] as const) {
+        const { review, itemId, messages } = await inspect(proposal, [...transcripts], { pdf });
+        assert.ok(messages.some(message => plain(message).includes(plain(line))), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('il punto tolto dopo una cifra non trova un altro numero', () => {
+    const read = (speech: string) => reviewVisitFact('allergy', { substance: 'lattice' }, notePdf('Allergia al lattice, IgE 5.'), 'Allergia al lattice, IgE 5.', 'nota-visita.pdf', [speech])?.reviewBlockers;
+    assert.deepEqual(read('Allergia al lattice, IgE 5.'), []);
+    assert.ok(read('Allergia al lattice, IgE 5,5.')?.includes(unheard));
+});
+
+test('si leggono parole intere per 200 caratteri prima e 400 dopo, con i puntini dove il testo continua', async () => {
+    const words = (from: number) => Array.from({ length: 200 }, (_, at) => `voce${from + at}.`).join(' ');
+    const speech = words(100) + ' ' + claim + '. ' + words(400), at = speech.indexOf(allergyNoun.quote), end = at + allergyNoun.quote.length;
+    const read = speech.slice(speech.lastIndexOf(' ', at - 201) + 1, speech.indexOf(' ', end + 400));
+    for (const [transcripts, pdf] of [[[speech], notePdf(allergyNoun.quote)], [[], notePdf(allergyNoun.quote).replace(/S: [^]+Ricontrollo\./u, speech)]] as const) {
+        const { review, itemId, messages } = await inspect(allergyNoun, [...transcripts], { pdf });
+        assert.ok(messages.some(message => message.includes(`«… ${read} …»`)), JSON.stringify(messages));
+        assert.ok(review.attributable?.has(itemId));
+    }
+});
+
+test('se la citazione non si ritrova si legge tutto il testo, altrimenti non c’è un gesto', async () => {
+    const report = 'La figlia parla di allergia a penicillina, ma i test la escludono.';
+    for (const spoken of [true, false]) for (const length of [1, 60]) {
+        const text = report + ' Pressione regolare.'.repeat(length), row = notePdf(claim);
+        const { review, itemId, messages, deferred } = await inspect(allergyNoun, spoken ? [text] : [], { pdf: spoken ? row : row.replace('Visita sintetica di controllo.', text) });
+        assert.equal(deferred, true);
+        assert.equal(messages.some(message => message.includes(report)), length === 1);
+        if (length === 1) assert.ok(review.attributable?.has(itemId)); else await assertNoGesture(review, itemId);
+    }
 });
