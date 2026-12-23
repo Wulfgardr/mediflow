@@ -229,6 +229,10 @@ function buildServicePrescriptionDraft(patientId: string, form: FormState): Serv
     };
 }
 
+function singleClick(action: () => void) {
+    return (event: { detail: number }) => { if (event.detail < 2) action(); };
+}
+
 export type ReportNotice = { id: string; prescribedAt?: Date | undefined; message?: string | undefined };
 export type ReportFeedback = { onNotice?: (notice: ReportNotice) => void; onIssue?: (id: string, error: string) => void };
 
@@ -282,7 +286,7 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
     return <span>
         {item.status !== 'cancelled' && <Button key={item.version} variant="text" disabled={saving}
             autoFocus={reopen && (focus || (current?.version !== undefined && !saving))}
-            onClick={event => { if (event.detail < 2) void submit(); }}
+            onClick={singleClick(() => void submit())}
             aria-label={`${label}${!saving && !reopen ? ' per' : ''} ${name}`}>{label}</Button>}
         {!onIssue && current?.error && <span role="alert">{current.error}</span>}
         {!onNotice && <span role="status">{current?.message}</span>}
@@ -378,22 +382,10 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
         setIsFormOpen(false);
     };
 
-    /*
-     * Prescrizione e voci cambiano stato in una sola richiesta e una sola
-     * transazione sul server (WUL-800). Il server sposta le voci che erano nello
-     * stato della prescrizione e lascia com'è una voce portata altrove a parte.
-     */
-    const updatePrescriptionAndItems = async (
-        item: ServicePrescription,
-        update: Pick<ServicePrescription, 'status' | 'scheduledAt' | 'performedAt' | 'reportReceivedAt'>,
-    ) => {
+    const updatePrescriptionAndItems = async (item: ServicePrescription,
+        update: Pick<ServicePrescription, 'status' | 'scheduledAt' | 'performedAt' | 'reportReceivedAt'>) => {
         const children = itemsByPrescription.get(item.id) ?? [];
-        const changes = {
-            ...update,
-            version: item.version,
-            updatedAt: new Date(),
-            items: children.map((child) => ({ id: child.id, version: child.version })),
-        };
+        const changes = { ...update, version: item.version, items: children.map(({ id, version }) => ({ id, version })) };
         setError(null);
         setConfirmation('');
         try {
@@ -764,12 +756,12 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                             </td>
                             <td>
                                 <div className={styles.therapyActions}>
-                                    {primaryAction ? <Button {...tooltipProps('Aggiorna lo stato della prestazione al passo successivo')} variant="text" onClick={event => { if (event.detail < 2) primaryAction.run(); }}>{primaryAction.label}</Button> : null}
+                                    {primaryAction ? <Button {...tooltipProps('Aggiorna lo stato della prestazione al passo successivo')} variant="text" onClick={singleClick(primaryAction.run)}>{primaryAction.label}</Button> : null}
                                     <PatientSheetMenu label={`Azioni prestazione ${item.serviceName}`}
                                         trigger={props => <Button {...tooltipProps('Altre azioni sulla prestazione')} {...props} variant="icon" aria-label={`Azioni prestazione ${item.serviceName}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
-                                        {canPerform && canBook ? <button {...tooltipProps('Registra che la prestazione è stata eseguita')} type="button" role="menuitem" onClick={event => { if (event.detail < 2) markStep(item, 'performed'); }}>Segna eseguita</button> : null}
-                                        {canReceiveReport && (canBook || canPerform) ? <button {...tooltipProps('Registra l’arrivo del referto')} type="button" role="menuitem" onClick={event => { if (event.detail < 2) markStep(item, 'report_received'); }}>Referto ricevuto</button> : null}
-                                        {canCancel ? <button {...tooltipProps('Segna la prestazione come annullata; resta nello storico')} type="button" role="menuitem" onClick={event => { if (event.detail < 2) void updatePrescriptionAndItems(item, { status: 'cancelled' }); }}>Annulla prestazione</button> : null}
+                                        {canPerform && canBook ? <button {...tooltipProps('Registra che la prestazione è stata eseguita')} type="button" role="menuitem" onClick={singleClick(() => markStep(item, 'performed'))}>Segna eseguita</button> : null}
+                                        {canReceiveReport && (canBook || canPerform) ? <button {...tooltipProps('Registra l’arrivo del referto')} type="button" role="menuitem" onClick={singleClick(() => markStep(item, 'report_received'))}>Referto ricevuto</button> : null}
+                                        {canCancel ? <button {...tooltipProps('Segna la prestazione come annullata; resta nello storico')} type="button" role="menuitem" onClick={singleClick(() => void updatePrescriptionAndItems(item, { status: 'cancelled' }))}>Annulla prestazione</button> : null}
                                         {isClosed ? <button {...tooltipProps('Sposta nel cestino una prestazione registrata per errore')} type="button" role="menuitem" disabled={prescriptionItems === undefined} onClick={() => void deleteItem(item)}>Elimina prestazione</button> : null}
                                     </PatientSheetMenu>
                                 </div>
