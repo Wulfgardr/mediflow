@@ -23,21 +23,33 @@ const oneUnit = phrase(String.raw`(?:(?:1|una?) ?)?(?:cp[rs]?|compress[ae]|capsu
 const without = (dosage: string, words: RegExp) => dosage.replace(words, ' ').replace(/[\s,;()]+/gu, ' ').trim();
 const writtenDosage = (dosage?: string | null) => dosage === AGENT_DOSAGE_NOT_STATED ? '' : normalizeDosage(dosage);
 const packStrength = (name?: string | null) => normalizeDosage(name).match(/(?<![^\s(])\d[\d./]*(?:mg|mcg|g|ml|ui|u|unità)(?:\/[^\s,;()]+)?(?! ?\+|[\p{L}\d])/u)?.[0];
+const strength = String.raw`\d[\d./]*(?:kg|mg|mcg|g|ml|ui|u|unità)(?:\/(?!die|d[iì]|giorno|sett|mese)[^\s,;()]+)?`;
+const onlyStrength = new RegExp(`^${strength}$`, 'u');
+const strengths = (dosage: string) => [...new Set(dosage.match(new RegExp(String.raw`${strength}(?=x ?\d|[^\p{L}\d]|$)`, 'gu')))];
 const bareName = (name?: string | null) => name?.replace(/\s+\d[\d.,/+\s]*(?:(?:mg|mcg|g|ml|ui|u|[µμ]g)\b.*|%.*)?$/iu, '');
 const nameDose = (name?: string | null) => (normalizeDosage(name).match(/\b\d[\d.]*(?![\d.]|c[aeop]|bust|fial|flac)[^\s,;()/+]*/gu) ?? []).join(' ');
 
 export function doseIncluded(stored: Medicine, dosage?: string | null) {
-    const part = writtenDosage(dosage), full = writtenDosage(stored.dosage), dose = without(full, frequency);
-    return !part || [full, dose, without(dose, oneUnit) || packStrength(stored.drugName)].includes(part);
+    const part = writtenDosage(dosage), full = writtenDosage(stored.dosage), dose = without(full, frequency), rest = without(dose, oneUnit) || packStrength(stored.drugName) || '';
+    return !part || [full, dose, onlyStrength.test(rest) ? rest : dose].includes(part);
+}
+export function doseRecorded(stored: Medicine, dosage?: string | null) {
+    const part = writtenDosage(dosage), written = strengths(writtenDosage(stored.dosage));
+    return doseIncluded(stored, dosage) || onlyStrength.test(part) && (written.length ? written.join() : packStrength(stored.drugName)) === part;
 }
 
 const sameMedicine = (first: Medicine, second: Medicine) => sameDrug(first, second)
     || sameDrug({ ...first, drugName: bareName(first.drugName) }, { ...second, drugName: bareName(second.drugName) });
-function samePack(stored: Medicine, proposed: Medicine) {
+function samePack(stored: Medicine, proposed: Medicine, included = doseIncluded) {
     const pack = nameDose(proposed.drugName), own = nameDose(stored.drugName);
-    return !pack || (own ? (own + ' ').startsWith(pack + ' ') : doseIncluded(stored, pack));
+    return !pack || (own ? (own + ' ').startsWith(pack + ' ') : included(stored, pack));
 }
-const covers = (stored: Medicine, proposed: Medicine) => samePack(stored, proposed) && doseIncluded(stored, proposed.dosage);
+const covers = (stored: Medicine, proposed: Medicine, included = doseIncluded) => samePack(stored, proposed, included) && included(stored, proposed.dosage);
+function doseChange(stored: Medicine, proposed: Medicine) {
+    const newDose = parseTherapyStatus(proposed.status) !== 'suspended' && !doseRecorded(stored, proposed.dosage) ? proposed.dosage ?? '' : '', written = normalizeDosage(newDose), pack = packStrength(stored.drugName);
+    const samePills = pack && !strengths(written).length || written.startsWith(pack ?? (nameDose(stored.drugName) ? '' : nameDose(proposed.drugName)));
+    return { newDose, otherPack: !samePack(stored, proposed, doseRecorded) || Boolean(newDose) && !samePills };
+}
 
 export const completeness = (drug: Medicine, visit: Medicine[]) => visit.filter(other => sameMedicine(other, drug) && covers(drug, other)).length + Number(Boolean(writtenDosage(drug.dosage)));
 
@@ -45,21 +57,21 @@ export function compareTherapies<T extends TherapyRow>(rows: T[], drug: Record<s
     const same = rows.filter(row => sameMedicine(row, drug)), others = sameVisit.filter(other => sameMedicine(other, drug));
     const status = parseTherapyStatus(drug.status), dosage = drug.dosage ?? '';
     const having = (wanted: string) => same.filter(row => parseTherapyStatus(row.status) === wanted);
-    const matches = ['active', 'suspended', 'unverified'].map(having).find(found => found.length) ?? [];
-    const [row] = matches.filter(found => parseTherapyStatus(found.status) !== 'unverified');
+    const current = ['active', 'suspended'].map(having).find(found => found.length), matches = current ?? having('unverified');
+    const unfinished = status === 'completed' ? having(status).filter(found => sameDay(found.startDate, drug.startDate)) : status === 'suspended' ? [] : matches;
+    const targets = current ?? unfinished.filter(found => (doseRecorded(found, dosage) || doseIncluded(drug, found.dosage)) && !doseChange(found, drug).otherPack), [row] = targets;
     const equivalent = (!row || status === 'unverified' || parseTherapyStatus(row.status) === status)
-        && having(status ?? '').some(found => covers(found, drug) && (status !== 'completed' || sameDay(found.startDate, drug.startDate)));
+        && having(status ?? '').some(found => covers(found, drug, doseRecorded) && (status !== 'completed' || sameDay(found.startDate, drug.startDate)));
     const conflict = others.some(other => !covers(other, drug) && !covers(drug, other)) ? 'Due dosi diverse per lo stesso farmaco.'
         : status === 'unverified' && !equivalent && [...same, ...others].some(other => parseTherapyStatus(other.status) === 'active')
             ? 'Questa terapia è già in corso. Scegli «In corso» o scarta la proposta.' : undefined;
     if (conflict) return { matches, equivalent: false, changes: {}, reason: conflict };
-    const newDose = row && status !== 'suspended' && !doseIncluded(row, dosage) ? dosage : '';
-    const otherPack = row && (!samePack(row, drug) || newDose && !normalizeDosage(newDose).startsWith(packStrength(row.drugName) ?? (nameDose(row.drugName) ? '' : nameDose(drug.drugName))));
-    const target = !equivalent && matches.length === 1 && row?.version && status && !otherPack && isTherapyTransitionAllowed(row.status ?? '', status)
+    const { newDose, otherPack } = row ? doseChange(row, drug) : {};
+    const target = !equivalent && targets.length === 1 && row?.version && status && !otherPack && isTherapyTransitionAllowed(row.status ?? '', status)
         ? { therapyId: row.id, expectedVersion: row.version } : undefined;
     const changes = { ...(status && status !== row?.status && { status }), ...(newDose && { dosage: newDose }) };
     const reason = !equivalent && status && !target && (row || drug.documentedSuspension)
-        ? matches.length > 1 ? 'Ci sono più terapie compatibili. Verifica quale modificare nella scheda.'
+        ? targets.length > 1 ? 'Ci sono più terapie compatibili. Verifica quale modificare nella scheda.'
         : otherPack ? 'La dose riferita non corrisponde al nome del farmaco in scheda. Modifica la terapia nella scheda.'
         : 'Non trovo una sola terapia in corso da modificare.'
         : !equivalent && !row && (status === 'suspended' || status === 'completed') && !drug.startDate
