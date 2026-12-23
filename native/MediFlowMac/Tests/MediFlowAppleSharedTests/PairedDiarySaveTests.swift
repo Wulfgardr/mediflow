@@ -306,6 +306,36 @@ final class PairedDiarySaveTests: XCTestCase {
         }
     }
 
+    @MainActor func testSessionRenewalKeepsTheVisitReviewOpen() async throws {
+        let transport = DiarySaveTransport()
+        let (model, _) = try harness(mobile: true, using: transport)
+        var notices = 0
+        let subscription = model.sessionEnded.sink { notices += 1 }
+        defer { subscription.cancel() }
+        model.password = transport.legacyPasscode
+        await model.login()
+        XCTAssertEqual(model.connectionState, .pairedOnline)
+        XCTAssertEqual(notices, 0)
+        await model.lockSessionNow()
+        XCTAssertEqual(notices, 1)
+    }
+
+    @MainActor func testOfflineExitConfirmsAPartlyAnsweredScale() async throws {
+        let (model, _) = try harness(mobile: true)
+        let scale = try XCTUnwrap(ClinicalScales.all.first)
+        let draft = try XCTUnwrap(model.makeScaleDraft(scale))
+        let untouched = await model.prepareOfflineExit()
+        XCTAssertEqual(untouched, .ready)
+        draft.answers = [scale.questions[0].id: scale.questions[0].options[0].value]
+        let answered = await model.prepareOfflineExit()
+        XCTAssertEqual(answered, .confirmProfile)
+        let confirmed = await model.prepareOfflineExit(confirmedProfile: true, profileWasOpen: true)
+        XCTAssertEqual(confirmed, .ready)
+        draft.answers = [:]
+        let closed = await model.prepareOfflineExit()
+        XCTAssertEqual(closed, .ready)
+    }
+
     @MainActor func testOfflineExitConfirmsDateOnlyChangesInEachForm() async throws {
         let (model, _) = try harness(mobile: true)
         let dates: [ReferenceWritableKeyPath<PairedPatientsWorkspaceModel, Date>] = [

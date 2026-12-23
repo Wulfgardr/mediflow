@@ -413,7 +413,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var sessionCookie: String? {
         didSet {
             guard oldValue != sessionCookie else { return }
-            if oldValue != nil { sessionEnded.send() }
+            if sessionCookie == nil { sessionEnded.send() }
             diaryArchiveGeneration = nil
             invalidateMobileVisitAuthority()
             discardCachedPatientPresentation()
@@ -429,6 +429,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     var cacheIsStale: Bool { cacheMetadata?.isStale == true || cachedProfileMetadata?.isStale == true }
     private var loginGeneration: UInt = 0
     let sessionEnded = PassthroughSubject<Void, Never>()
+    private(set) weak var openScale: ClinicalScaleDraft?
     private let clinicalSessionInvalidations = PassthroughSubject<Void, Never>()
     private var mobileVisitBackgroundObserver: AnyCancellable?
     private let mobileVisitStore: MobileVisitStore?
@@ -1616,7 +1617,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     var hasOpenProfile: Bool {
         if isCreatingPatient || isEditingPatient || isEditingPatientArchive || editingEntryId != nil || editingTherapyId != nil
-            || editingCheckupId != nil || editingObservationId != nil || pendingFHIRWarningValidation != nil {
+            || editingCheckupId != nil || editingObservationId != nil || pendingFHIRWarningValidation != nil
+            || openScale?.answers.isEmpty == false {
             return true
         }
         // Patient creation/profile fields remain populated after save/cancel.
@@ -1870,8 +1872,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     func makeScaleDraft(_ definition: ClinicalScaleDefinition) -> ClinicalScaleDraft? {
         guard let patient = selectedPatient, patient.isArchived != true, patient.deletedAt == nil else { return nil }
-        return ClinicalScaleDraft(definition: definition, patient: patient,
+        let draft = ClinicalScaleDraft(definition: definition, patient: patient,
             connectionIdentity: clinicalWorkspaceConnection?.identity)
+        openScale = draft
+        return draft
     }
 
     @discardableResult
