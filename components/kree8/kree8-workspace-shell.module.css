@@ -835,7 +835,7 @@
   scroll-behavior: smooth;
 }
 :global(html[data-runtime-twin-design='proposal']) .clinicalSurface { overflow: visible; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-:global(html[data-runtime-twin-design='proposal']) .clinicalStack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+:global(html[data-runtime-twin-design='proposal']) .clinicalStack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 :global(html[data-runtime-twin-design='proposal']) .clinicalStack > :global([data-folder-pane][data-folder-active='false']) { display: none; }
 :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas:not([data-folder-section='quadro']) .synoptic,
 :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas:not([data-folder-section='quadro']):not([data-folder-section='attenzione']) .attentionBand { display: none; }
@@ -897,7 +897,7 @@
   :global(html[data-runtime-twin-design='proposal']) .clinicalCanvas .sectionRail[data-folder-nav-open='true'] { display: block; }
   :global(html[data-runtime-twin-design='proposal']) .sectionGroupItems .sectionLink { min-height: 44px; }
   :global(html[data-runtime-twin-design='proposal']) .clinicalBody { flex: none; overflow: visible; padding: 26px 20px 48px; border: 0; }
-  :global(html[data-runtime-twin-design='proposal']) .clinicalStack { gap: 28px; }
+  :global(html[data-runtime-twin-design='proposal']) .clinicalStack { gap: 16px; }
   :global(html[data-runtime-twin-design='proposal']) .synopticTherapy { grid-template-columns: minmax(0, 1fr); gap: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {

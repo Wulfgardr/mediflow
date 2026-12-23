@@ -79,7 +79,7 @@
 .patientSearchField input::placeholder { color: var(--lume-ink-muted); }
 
 .inboxScope.inboxScope { flex: none; padding: 2px; }
-.inboxScope.inboxScope > button { min-height: 40px; padding: 8px 16px; }
+.inboxScope.inboxScope > button { min-height: 34px; padding: 6px 14px; }
 
 .scopeSelect {
   min-height: 40px;
