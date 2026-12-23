@@ -383,5 +383,20 @@
     "file": "lib/security/server-session-smart-import-ingest-http.test.ts",
     "sentinel": "/requireSession|createServerSessionProjectionOwnerRegistry|issueSelection|createTypedProjectionBroker|preview|apply/u",
     "reason": "WUL-766: la rotta app/api/ai/smart-import/ingest è stata rimossa con l’importazione assistita della scheda Web; restano le prove sul modulo server."
+  },
+  {
+    "file": "lib/patient-insight-gpui-contract.test.ts",
+    "sentinel": "/\\u2014/u",
+    "reason": "patientInsightFailureMessage componeva i testi del pannello AI della scheda Web, rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il test verifica ancora codice e scarto della proposta."
+  },
+  {
+    "file": "lib/patient-insight-gpui-contract.test.ts",
+    "sentinel": "/Nessuna proposta|GPUI/u",
+    "reason": "patientInsightFailureMessage componeva i testi del pannello AI della scheda Web, rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il test verifica ancora codice e scarto della proposta."
+  },
+  {
+    "file": "lib/patient-insight-gpui-contract.test.ts",
+    "sentinel": "/decisione ancora aperta/u",
+    "reason": "patientInsightFailureMessage componeva i testi del pannello AI della scheda Web, rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il test verifica ancora codice e scarto della proposta."
   }
 ]
