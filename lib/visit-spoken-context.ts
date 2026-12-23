@@ -85,7 +85,7 @@ function spokenContext(prefix: string, hit: string, suffix: string, after: strin
         return anyPerson.test(reply) && !ownPredicate.test(reply) && !headingStart.test(reply) && 'person';
     };
     const withdrawn = retracts(after), revised = retracts(suffix.replace(/^\s*[,;:]\s*/u, '')), cleaned = clean(prefix + hit + suffix, true);
-    const family = anyPerson.test(cleaned) && (possessive.test(cleaned) || anyPerson.test(cleaned.replace(informant, '')));
+    const reply = clean(after), family = anyPerson.test(cleaned) && [possessive.test(cleaned), anyPerson.test(cleaned.replace(informant, '')), hasNegation(reply), hasSuspension(reply)].some(Boolean);
     if (!contexts.has(cleaned)) contexts.set(cleaned, headingQualifiers(cleaned, 'therapy'));
     const cues = contexts.get(cleaned)!;
     const negation = cleaned.length <= 4000 && visitNegation(cleaned, at, at + hit.length, name);
@@ -126,7 +126,7 @@ export function prepareTranscript(transcripts: string[], quotes = '') {
                 while (reach < source.length && !boundary(reach - 1)) reach++;
                 const phrase = source.slice(start, reach), span = phrase.length > 2000 ? remove(phrase) : phrase;
                 const shown = span.length > 4000 && !span.replaceAll(hit, '').match(/[\p{L}\p{N}]/u) ? hit : span;
-                passages.add(title + '\r' + shown + '\r' + (quotes && shown.endsWith('\n') ? '' : following(source, reach)));
+                passages.add(title + '\r' + shown + '\r' + (quotes && shown.endsWith('\n') ? '' : following(source, reach)) + '\r' + remove(source.slice(Math.max(0, start - 160), start) + ' § ' + source.slice(reach, reach + 300)));
             }
             cache.set(key, [...passages]);
         }
@@ -151,7 +151,7 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     }
     if (note && kind === 'therapy' && input.dosage && input.dosage !== 'non indicata nel documento' && !without(literal, input.dosage).includes('§')) hard.push('Controlla la dose nella fonte.');
     for (const passages of fileName === 'nota-visita.pdf' ? [spoken, written] : [written, spoken]) for (const { part, contexts } of passages ?? []) {
-        const [title = '', phrase = '', next = ''] = part.split('\r');
+        const [title = '', phrase = '', next = '', around = ''] = part.split('\r');
         const prefix = [anyPerson.test(title), spokenDenial.test(title), hasNegation(title), hasSuspension(title)].some(Boolean) ? title + ' / ' : '';
         const sentence = prefix + phrase.trim().replaceAll('\t', ' '), [match] = literalQuote(sentence, quote);
         if (!match) continue;
@@ -161,11 +161,12 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const shown = () => excerpt(prefix + (phrase + (withdrawn || closingRemark.test(next) ? next : '')).trim().replace(/[\t\n]+/gu, ' / '), hit, family);
         several ||= Boolean(severalValues(kind, sentence + (relativeDrug.test(next) ? '' : ' ' + next), input));
         if (note && [replaced, (kind === 'therapy' ? adjusted : rectified).test(sentence.slice(index) + ' ' + next)].some(Boolean)) hard.push('Nel dettato il valore viene corretto: quello proposto non è più valido.');
+        barred ||= [hasNegation(around), hasSuspension(around), ...[change, spokenDenial, lapsed, overdue].map(cue => cue.test(around))].some(Boolean);
         if (kind === 'exemption') {
             const current = (text: string) => text.replace(/non ancora scadut[oa]/giu, ''), tail = sentence.slice(end) + ' ' + next;
             const own = current(phrase.split(/[,;\t\n]/u).find(part => part.includes(hit)) ?? sentence);
             const over = [lapsed.test(own), closingRemark.test(tail), !severalValues(kind, sentence, input) && overdue.test(current(sentence))].some(Boolean);
-            barred = [barred, over, overdue.test(next)].some(Boolean);
+            barred ||= over;
             if ([over, lapsing.test(own), /^[\s,;:.]*scade(?!\p{L})/iu.test(tail)].some(Boolean)) {
                 doubts.set('scadenza', `Verifica la scadenza: «${shown()}»`); continue;
             }
@@ -190,5 +191,5 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
     const messages = [...new Set([...doubts.values(), ...hard])];
     return { ...base, attestation, excluded, messages, statusMessage, askPhysician: statusMessage ? ['status'] : base.askPhysician,
         reviewBlockers: [...new Set([...base.reviewBlockers, ...messages])],
-        attribution: note && doubts.size && !hard.length && !barred && (denied ? ['diagnosis', 'allergy'] : ['therapy', 'diagnosis', 'allergy', 'exemption']).includes(kind) && (denied || doubts.has('scadenza') ? 'È confermata' : 'È del paziente') };
+        attribution: note && doubts.size && !hard.length && (denied || barred ? ['diagnosis', 'allergy'] : ['therapy', 'diagnosis', 'allergy', 'exemption']).includes(kind) && (denied || doubts.has('scadenza') ? 'È confermata' : 'È del paziente') };
 }
