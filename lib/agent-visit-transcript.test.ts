@@ -876,7 +876,7 @@ test('un titolo a capo dopo la voce si legge come frase successiva', async () =>
 
 test('la smentita si legge oltre una riga vuota, un mese abbreviato e la riga di sopra', async () => {
     const line = 'La figlia parla di allergia alla penicillina.';
-    for (const [transcripts, pdf, wanted] of [
+    const cases: [string[], string, string][] = [
         [[line + '\n\nVisita allergologica: allergia esclusa.'], line, 'allergia esclusa'],
         [[line, 'Visita allergologica: allergia esclusa.'], line, 'allergia esclusa'],
         [[line + ' Il referto del 12 ago. 2026 la esclude.'], line, '2026 la esclude'],
@@ -884,7 +884,8 @@ test('la smentita si legge oltre una riga vuota, un mese abbreviato e la riga di
         [[], line + '\nIpotesi scartata dallo specialista.', 'Ipotesi scartata'],
         [[], 'La paziente nega\nl’allergia alla penicillina riferita dalla figlia.', 'La paziente nega'],
         [[line + ' Dorme bene. Cammina ogni giorno. Il paziente porta esami. Lo specialista la esclude.'], line + '\nLo specialista la esclude.', '«' + line + ' Lo specialista la esclude.»'],
-    ] as [string[], string, string][]) {
+    ];
+    for (const [transcripts, pdf, wanted] of cases) {
         const { review, itemId, messages } = await inspect(allergyNoun, transcripts, { pdf: notePdf(pdf) });
         assert.ok(messages.some(message => message.includes(wanted)), JSON.stringify(messages));
         assert.ok(review.attributable?.has(itemId));
