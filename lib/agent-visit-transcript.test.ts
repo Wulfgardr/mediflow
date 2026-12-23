@@ -1172,6 +1172,10 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['farmaci β-lattamici', 'Il paziente tollera farmaci beta lattamici.'], ['caffè', "Il paziente tollera il CAFFE'."], ['noci', 'Il paziente mangia ogni noce.'],
         [' penicillina ', 'Il paziente tollera la penicillina.'], ['anemia', 'Il paziente non è mai stato anemico.'], ['asma', 'Il paziente non è asmatico.'],
         ['pesca', 'Il paziente mangia le pesche.'], ["caffe'", 'Il paziente tollera il caffè.'], ['β-lattamici', 'Il paziente tollera i betalattamici.'],
+        ['api', 'Il paziente ha tollerato una puntura di ape.'], ['uva', 'Il paziente tollera le uve bianche.'], ['oche', 'Il paziente tollera la carne di oca.'],
+        ['betalattamici', 'Il paziente tollera i β-lattamici.'], ['betalattamici', 'Il paziente tollera i beta lattamici.'], ['betalattamici', 'Il paziente tollera i Β-LATTAMICI.'],
+        ['gammaglobuline', 'Il paziente tollera le gamma-globuline.'], ['cotrimossazolo', 'Il paziente tollera il co-trimossazolo.'], ['caffè verde', "Il paziente tollera il caffe' verde."],
+        ['arancia', 'Il paziente mangia le arance.'], ['pesche', 'Il paziente mangia una pesca.'], ['vitamina B12', 'Il paziente tollera la vitamina B 12.'], ['BPCO', 'Il paziente non ha la B.P.C.O. da anni.'],
     ] as const) for (const inNote of [true, false]) {
         const quote = `allergia a ${substance}`, mother = `La madre ha ${quote}.`, far = ' Pressione regolare.'.repeat(60);
         const { review, itemId, messages } = await inspect({ ...allergy, quote, values: { ...allergy.values, substance } }, [mother + (inNote ? '' : far + ' ' + denial)],
