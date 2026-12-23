@@ -792,7 +792,9 @@ test('una dose cambiata per un altro farmaco non ferma la voce chiara', async ()
 
 for (const [proposal, line] of [[exemption, 'Non ha più l’esenzione 013. Ha la 048.'], [exemption, 'Non ha più l’esenzione 013. Da dicembre è scaduta.'], [exemption, 'Esenzione 013 non rinnovata alla scadenza.'], [exemption, 'Esenzione 013 non più in vigore.'],
     [exemption, 'La moglie ha esenzione 013. Ha la 048.'], [exemption, 'La moglie ha esenzione 013. Da dicembre è scaduta.'], [therapy, 'Non prende ramipril 5 mg al mattino. La figlia riferisce che ne prende 10 mg.'], [therapy, 'La moglie prende ramipril 5 mg al mattino. La figlia riferisce che ne prende 10 mg.'],
-    [therapy, 'La moglie prende ramipril 5 mg al mattino. Ne prende un quarto di compressa.']] as const) test('una voce negata o corretta dalla frase dopo non si conferma con un gesto: ' + line, async () => {
+    [therapy, 'La moglie prende ramipril 5 mg al mattino. Ne prende un quarto di compressa.'],
+    [therapy, 'Secondo la moglie prende ramipril 5 mg al mattino. Il paziente però riferisce che non lo prende più.'], [therapy, 'Secondo la moglie prende ramipril 5 mg al mattino. Il paziente precisa di averlo sospeso per la tosse.'],
+    [exemption, 'La figlia riferisce che il paziente aveva esenzione 013. Non è stata rinnovata.'], [exemption, 'La figlia riferisce che il paziente aveva esenzione 013. Da dicembre non è più valida.']] as const) test('una voce negata o corretta dalla frase dopo non si conferma con un gesto: ' + line, async () => {
     const quote = line.includes('l’esenzione') ? 'l’esenzione 013' : proposal.quote;
     const { review, itemId, deferred } = await inspect({ ...proposal, quote }, [line]);
     assert.equal(deferred, true);
@@ -805,4 +807,15 @@ test('il controllo programmato nella frase dopo lascia chiara la voce', async ()
         const { messages, deferred } = await inspect(proposal, [line]);
         assert.deepEqual([messages, deferred], [[], false], line);
     }
+});
+
+test('una sospensione detta due frasi dopo toglie il gesto a una terapia già dubbia', async () => {
+    const line = 'Secondo la moglie prende ramipril 5 mg al mattino.';
+    const pdf = notePdf(line);
+    const { review, itemId, deferred } = await inspect(therapy, [line + ' Pressione regolare. Il paziente precisa di averlo sospeso per la tosse.'], { pdf });
+    assert.equal(deferred, true);
+    assert.equal(review.attributable?.has(itemId) ?? false, false);
+    assert.equal(await prepareAgentItemDecision(review, itemId, 'correct', signal, { ...attribution, status: 'active' }), null);
+    const plain = await inspect(therapy, [line + ' Pressione regolare.'], { pdf });
+    assert.equal(plain.review.attributable?.get(plain.itemId), 'È del paziente');
 });
