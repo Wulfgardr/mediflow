@@ -1176,6 +1176,8 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['betalattamici', 'Il paziente tollera i β-lattamici.'], ['betalattamici', 'Il paziente tollera i beta lattamici.'], ['betalattamici', 'Il paziente tollera i Β-LATTAMICI.'],
         ['gammaglobuline', 'Il paziente tollera le gamma-globuline.'], ['cotrimossazolo', 'Il paziente tollera il co-trimossazolo.'], ['caffè verde', "Il paziente tollera il caffe' verde."],
         ['arancia', 'Il paziente mangia le arance.'], ['pesche', 'Il paziente mangia una pesca.'], ['vitamina B12', 'Il paziente tollera la vitamina B 12.'], ['BPCO', 'Il paziente non ha la B.P.C.O. da anni.'],
+        ['ASA', 'Il paziente tollera l’A.S.A. da anni.'], ['ASA', 'Il paziente tollera A-S-A a basse dosi.'], ['ACE inibitori', 'Il paziente tollera gli A.C.E. inibitori.'], ['TIA', 'Il paziente non ha mai avuto un T.I.A.'],
+        ['caffè/orzo', "Il paziente tollera caffe' - orzo senza reazioni."], ['PPI', 'Il paziente tollera i P. P. I. da anni.'],
         ['cotrimossazolo', 'Il paziente tollera il co trimossazolo.'], ['oca', 'Il paziente mangia le oche.'], ['morbo di Sjogren', 'Il paziente non ha il morbo di Sjögren.'],
     ] as const) for (const inNote of [true, false]) {
         const quote = `allergia a ${substance}`, mother = `La madre ha ${quote}.`, far = ' Pressione regolare.'.repeat(60);
