@@ -1177,6 +1177,7 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
         ['gammaglobuline', 'Il paziente tollera le gamma-globuline.'], ['cotrimossazolo', 'Il paziente tollera il co-trimossazolo.'], ['caffè verde', "Il paziente tollera il caffe' verde."],
         ['arancia', 'Il paziente mangia le arance.'], ['pesche', 'Il paziente mangia una pesca.'], ['vitamina B12', 'Il paziente tollera la vitamina B 12.'], ['BPCO', 'Il paziente non ha la B.P.C.O. da anni.'],
         ['ASA', 'Il paziente tollera l’A.S.A. da anni.'], ['ASA', 'Il paziente tollera A-S-A a basse dosi.'], ['ACE inibitori', 'Il paziente tollera gli A.C.E. inibitori.'], ['TIA', 'Il paziente non ha mai avuto un T.I.A.'],
+        ['BPCO grave', 'Il paziente non ha mai avuto una B.P.C.O. grave.'], ['pescanoce', 'Il paziente mangia le pesche noci.'], ["olio d'oliva", 'Il paziente tollera l’olio di oliva.'], ['antiTNFα', 'Il paziente tollera gli anti-TNF alfa.'], ['FANS', 'Il paziente tollera i F. A. N. S. da anni.'],
         ['caffè/orzo', "Il paziente tollera caffe' - orzo senza reazioni."], ['PPI', 'Il paziente tollera i P. P. I. da anni.'],
         ['cotrimossazolo', 'Il paziente tollera il co trimossazolo.'], ['oca', 'Il paziente mangia le oche.'], ['morbo di Sjogren', 'Il paziente non ha il morbo di Sjögren.'],
     ] as const) for (const inNote of [true, false]) {
@@ -1189,7 +1190,7 @@ test('una voce si riconosce anche scritta in maiuscolo, al plurale o senza accen
 });
 
 test('una parola che contiene il nome della voce non si legge come una sua menzione', () => {
-    for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.']] as const)
+    for (const [name, said] of [['sale', 'Il paziente vive in un casale.'], ['api', 'Il paziente apre e va a piedi.'], ['latte', 'Dopo l’attesa il paziente sta bene.'], ['mais', 'Il paziente non è mai stato male.'], ['miele', 'Mi elenca i farmaci.']] as const)
         assert.deepEqual(prepareTranscript([said]).mentions(name), []);
 });
 
