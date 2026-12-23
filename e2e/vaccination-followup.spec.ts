@@ -122,7 +122,7 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
 
     const receipt = page.getByRole('region', { name: 'Esito della registrazione' });
     await expect(receipt).toContainText('Registrata alle');
-    await expect(receipt.getByTestId('entry-receipt-item')).toContainText('Richiamo vaccino: pneumococco');
+    await expect(receipt.getByTestId('entry-receipt-item')).toContainText('Richiamo · pneumococco');
     await expect(receipt.getByTestId('entry-receipt-item')).toContainText('In Oggi');
 
     await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
@@ -161,7 +161,7 @@ test('vaccinazione derivata dal testo: riga corretta guida Oggi, rettifica avvis
     await page.keyboard.insertText('Vaccinazione: pneumococco; dose 1; lotto PROVA2; sede deltoide destro');
 
     const revisionWarning = revisionForm.getByTestId('entry-revision-checkup-warning');
-    await expect(revisionWarning).toHaveText(`Il richiamo in Oggi non cambia: pneumococco dal ${todayIt}. Correggilo dai controlli della scheda.`);
+    await expect(revisionWarning).toHaveText('La rettifica non cambia i richiami in Oggi. Aggiornali in Follow-up.');
     await revisionForm.getByRole('button', { name: 'Salva rettifica', exact: true }).click();
     await expect(revisionForm).toHaveCount(0);
 

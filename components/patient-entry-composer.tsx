@@ -262,8 +262,8 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
 
     const existingRecords = useMemo(() => existingRecordsOf(patient, activeTherapies.data ?? []), [patient, activeTherapies.data]);
     const plainText = useMemo(() => clinicalRichTextToPlainText(content), [content]);
-    const vaccinationScan = useMemo(() => scanVaccinationLines(plainText), [plainText]);
-    const derivedCheckups = useMemo(() => deriveVaccinationCheckups(plainText), [plainText]);
+    const vaccinationScan = useMemo(() => scanVaccinationLines(content), [content]);
+    const derivedCheckups = useMemo(() => deriveVaccinationCheckups(content), [content]);
     const vaccinationWarningText = unreadableVaccinationMessage(vaccinationScan);
     const vaccinationWarning = vaccinationWarningText
         ? <p role="alert" data-testid="vaccination-line-warning" className={surfaceStyles.vaccinationWarning}>{vaccinationWarningText}</p>
@@ -415,7 +415,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         setUploadProgress('Registrazione della visita…');
         const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
         const entryIsoDate = new Date(entryDate).toISOString();
-        const checkupsForCommit = deriveVaccinationCheckups(clinicalRichTextToPlainText(html)).map((item, index) => ({
+        const checkupsForCommit = deriveVaccinationCheckups(html).map((item, index) => ({
             id: derivedCheckupId(entryId, index),
             vaccine: item.vaccine,
             followUpDate: item.followUpDate,

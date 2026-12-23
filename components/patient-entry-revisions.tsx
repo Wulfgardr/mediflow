@@ -61,7 +61,6 @@ function History({ entry, version, current }: { entry: ClinicalEntry; version: n
 
 function CorrectionEditor({ entry, version, close }: { entry: ClinicalEntry; version: number; close: () => void }) {
     const initial = useRef({ title: entry.title, content: entry.content, version }).current;
-    const initialPlain = useRef(clinicalRichTextToPlainText(initial.content)).current;
     const [title, setTitle] = useState(initial.title);
     const [content, setContent] = useState(initial.content);
     const [pending, setPending] = useState(false);
@@ -70,7 +69,7 @@ function CorrectionEditor({ entry, version, close }: { entry: ClinicalEntry; ver
     const changed = title.trim() !== initial.title || content !== initial.content;
     const valid = title.trim().length > 0 && clinicalRichTextToPlainText(content).trim().length > 0;
     const stale = initial.version !== version;
-    const followUpWarning = changedVaccinationFollowUps(initialPlain, clinicalRichTextToPlainText(content));
+    const followUpWarning = changedVaccinationFollowUps(initial.content, content);
 
     async function save(event: FormEvent) {
         event.preventDefault();

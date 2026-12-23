@@ -105,7 +105,6 @@ test('an item added before any text marks the draft and survives a reload', asyn
 });
 
 test('a draft with a vaccination line recovers its follow-up from text without adding custom draft items', async () => {
-    const { clinicalRichTextToPlainText } = await import('./clinical-rich-text');
     const { deriveVaccinationCheckups } = await import('./vaccination-line');
     const f = await fixture(), owner = f.create(); await owner.read();
     const value: EntryLocalDraft = {
@@ -116,7 +115,7 @@ test('a draft with a vaccination line recovers its follow-up from text without a
     const recovered = await f.create().read();
     assert.ok(recovered);
     assert.equal(recovered.items, undefined);
-    const checkups = deriveVaccinationCheckups(clinicalRichTextToPlainText(recovered.content));
+    const checkups = deriveVaccinationCheckups(recovered.content);
     assert.equal(checkups.length, 1);
     assert.equal(checkups[0]?.vaccine, 'herpes zoster');
     assert.equal(checkups[0]?.followUpDate, '2027-03-01');

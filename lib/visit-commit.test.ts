@@ -390,13 +390,12 @@ test('i richiami vaccinali restano fuori da visitItems così la provenienza di e
 });
 
 test('richiami derivati dal testo sul confine reale: riga riscritta, cancellata, a mano, due dosi stessa data ed elenco puntato', async () => {
-    const { clinicalRichTextToPlainText } = await import('./clinical-rich-text.ts');
     const { derivedCheckupId, deriveVaccinationCheckups, formatVaccinationLine, vaccinationCheckupDateIso, vaccinationCheckupNote } = await import('./vaccination-line.ts');
 
     const commitFromHtml = async (html: string) => {
         const visit = await draft();
         visit.entry.content = html;
-        const derived = deriveVaccinationCheckups(clinicalRichTextToPlainText(html));
+        const derived = deriveVaccinationCheckups(html);
         visit.items = derived.map((item, index) => ({
             id: derivedCheckupId(visit.entryAttempt, index),
             kind: 'checkup',
