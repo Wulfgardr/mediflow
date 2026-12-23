@@ -21,6 +21,7 @@ import { coerceInsightToReadable } from '@/lib/patient-insight-view-model';
 import { stripMarkdownMarks } from '@/lib/clinical-rich-text';
 import { selectPrincipalProblem, splitDiagnosisLabel } from '@/lib/principal-problem';
 import { PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryWorkflowState, patientDiaryRegistration, type PatientDiaryWorkflowState } from '@/lib/patient-diary-metadata';
+import surface from '@/components/record-surface.module.css';
 import styles from './kree8-clinical-cockpit-foundation.module.css';
 
 export type AreaId =
@@ -59,6 +60,15 @@ type Kree8AgendaClientState = {
 };
 
 type DiaryEntryState = PatientDiaryWorkflowState | 'deleted';
+
+const ENTRY_STATE_PILL: Record<DiaryEntryState, string | undefined> = {
+  draft: surface.pillWarning,
+  signed: surface.pillSuccess,
+  recorded: surface.pillNeutral,
+  unrecognized: surface.pillNeutral,
+  unreadable: surface.pillCritical,
+  deleted: surface.pillCritical,
+};
 
 type DiaryEntryPresentation = {
   registration?: string;
@@ -494,6 +504,7 @@ function DiagnosisPill({ diagnosis }: { diagnosis: string }) {
 }
 
 export {
+  ENTRY_STATE_PILL,
   normalizeClinicalSearch,
   patientSearchText,
   mapPatientsForKree8,
