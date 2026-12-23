@@ -253,6 +253,10 @@ equivalenza delle condizioni di accesso alla creazione del paziente e pulizia
 dei marcatori dei moduli restano lavoro post-0.8. Non autorizzano una
 riprogettazione senza limiti del candidato 0.8.
 
+Su Web la navigazione principale raccoglie il lavoro in quattro destinazioni
+(Oggi, Pazienti, Da decidere, Impostazioni); l'app Apple conserva per ora le
+proprie destinazioni.
+
 <a id="evidence-order"></a>
 
 ## Ordine delle evidenze

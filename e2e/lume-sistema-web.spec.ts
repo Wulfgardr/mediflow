@@ -280,10 +280,10 @@ function secondaryPages(patientId: string) {
     { route: '/patients/import', back: '/?area=incarico' },
     { route: '/patients/import/dossier', back: '/?area=incarico' },
     { route: `/patients/${patientId}/edit`, back: `/patients/${patientId}/modules` },
-    { route: '/scales', back: null },
+    { route: '/scales', back: '/?area=incarico' },
     { route: `/patients/${patientId}/scales`, back: `/patients/${patientId}/modules` },
     { route: `/patients/${patientId}/scales/mmse`, back: `/patients/${patientId}/scales` },
-    { route: '/analytics', back: null },
+    { route: '/analytics', back: '/settings' },
   ];
 }
 

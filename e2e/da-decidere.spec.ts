@@ -292,13 +292,9 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
         await page.getByRole('button', { name: 'Riduci navigazione', exact: true }).click();
         await page.setViewportSize({ width: 440, height: 850 });
         const nav = page.getByRole('navigation', { name: 'Navigazione principale', exact: true });
-        const more = nav.locator('summary').filter({ hasText: 'Altro' });
-        await expect.soft(more.locator('small')).toBeVisible({ timeout: 5000 });
-        await expect.soft(more.locator('small')).toHaveText('3', { timeout: 10000 });
-        await more.click();
         const incoming = nav.getByRole('link', { name: /^Da decidere/u });
-        await expect.soft(incoming.locator('small')).toHaveText('3', { timeout: 3000 });
-        await expect.soft(incoming.locator('small')).toBeVisible({ timeout: 3000 });
+        await expect.soft(incoming.locator('small')).toBeVisible({ timeout: 5000 });
+        await expect.soft(incoming.locator('small')).toHaveText('3', { timeout: 10000 });
         await incoming.click();
         const region = (id: string) => page.getByRole('region', { name: 'Visita ' + id });
         const apply = (id: string) => region(id).getByRole('button', { name: /applica la visita/iu });
@@ -344,7 +340,7 @@ test('WUL-973: Da decidere keeps closed deposits after lock and renewal, includi
         expect.soft(entries.get(preparedId)).toBe(1);
         const applied = database.prepare("SELECT mandate_ref AS mandate, proposer_ref AS proposer FROM audit_events WHERE event_type='agent.visit.applied' AND subject_ref=?");
         for (const id of [legacyId, preparedId]) expect.soft(applied.all(id)).toEqual([{ mandate: mandateA.mandateRef, proposer: access.agentRef }]);
-        await expect.soft(more.locator('small')).toHaveText('1');
+        await expect.soft(incoming.locator('small')).toHaveText('1');
         await page.screenshot({ path: info.outputPath('dopo-la-conferma.png'), fullPage: true });
     } finally { database.close(); }
 });

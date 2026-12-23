@@ -16,18 +16,10 @@ import { ViewState } from '@/components/ui/view-state';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import PrivacyBlur from '@/components/privacy-blur';
 import { tooltipProps } from '@/lib/ui/tooltip';
+import { ENTRY_STATE_PILL } from '../cockpit-shared';
 import type { AreaId, Kree8DiaryClientState, Kree8DiaryEntry } from '../cockpit-shared';
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 import diaryStyles from './diario-area.module.css';
-
-const ENTRY_STATE_PILL: Record<NonNullable<Kree8DiaryEntry['presentation']>['state'], string> = {
-  draft: surface.pillWarning,
-  signed: surface.pillSuccess,
-  recorded: surface.pillNeutral,
-  unrecognized: surface.pillNeutral,
-  unreadable: surface.pillCritical,
-  deleted: surface.pillCritical,
-};
 
 function DiarioArea({
   diaryState,
