@@ -16,7 +16,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-import { ClinicalAgendaBridgePanel } from '../cockpit-shared';
+import { ClinicalAgendaBridgePanel, ENTRY_STATE_PILL } from '../cockpit-shared';
 import type {
   ClinicalAgendaBridgeClientState,
   Kree8AgendaClientState,
@@ -190,10 +190,7 @@ function OggiDiarioRecente({
 
   return (
     <section className={surface.tray} data-record-tray="diario-recente" aria-labelledby="oggi-diario-heading" aria-busy={pending}>
-      <div className={agendaStyles.zoneHeader}>
-        <h2 id="oggi-diario-heading" className={surface.zoneTitle}>Ultime voci del diario</h2>
-        <Link prefetch={false} className={agendaStyles.actionLink} href="/?area=diario">Tutto il diario<ChevronRight size={14} aria-hidden /></Link>
-      </div>
+      <h2 id="oggi-diario-heading" className={surface.zoneTitle}>Ultime voci del diario</h2>
       {pending && <ViewState state="loading" title="Caricamento diario…"
         {...(hasSnapshot ? { detail: 'Aggiornamento in corso. Sono mostrate le ultime voci lette.' } : {})} />}
       {diaryState.status === 'error' && <ViewState state="error" title="Diario non disponibile."
@@ -209,9 +206,9 @@ function OggiDiarioRecente({
                   {...(isPrivacyMode ? { 'aria-label': 'Apri voce del diario' } : {})}>
                   <span className={agendaStyles.subject}>
                     <strong><PrivacyBlur>{entry.title}</PrivacyBlur></strong>
-                    <PrivacyBlur>{entry.patientName}</PrivacyBlur>
+                    <span><PrivacyBlur>{entry.patientName}</PrivacyBlur> · {entry.typeLabel}</span>
                   </span>
-                  <span className={surface.pillNeutral}>{entry.typeLabel}</span>
+                  {entry.presentation ? <span className={ENTRY_STATE_PILL[entry.presentation.state]}>{entry.presentation.stateLabel}</span> : null}
                 </Link>
               </li>
             ))}
@@ -219,6 +216,7 @@ function OggiDiarioRecente({
         </div>
       )}
       {diaryState.status === 'ready' && recent.length === 0 && <ViewState state="empty" title="Nessuna voce recente nel diario." />}
+      <Link prefetch={false} className={`${agendaStyles.actionLink} ${agendaStyles.zoneLink}`} href="/?area=diario">Tutto il diario<ChevronRight size={14} aria-hidden /></Link>
     </section>
   );
 }

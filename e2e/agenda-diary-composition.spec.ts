@@ -190,6 +190,8 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
       await shot('upcoming-seventh', readTray);
       const diaryTray = surface.locator('[data-record-tray="diario-recente"]');
       await expect(diaryTray.locator('li')).toHaveCount(5);
+      await expect(diaryTray.locator('li').nth(0).getByText('Bozza', { exact: true })).toBeVisible();
+      await expect(diaryTray.locator('li').nth(1).getByText('Bozza', { exact: true })).toHaveCount(0);
       f.state.entries = 503;
       await surface.getByRole('button', { name: 'Aggiorna', exact: true }).click();
       await expect(diaryTray.getByRole('alert')).toContainText('Diario non disponibile.');
