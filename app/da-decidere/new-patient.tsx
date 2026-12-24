@@ -61,8 +61,8 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
 
 const birthDay = ({ birthDate }: ListedPatient) => birthDate && new Date(birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' });
 
-const looksLike = (patient: ListedPatient) => (other: ListedPatient) => other.id !== patient.id && (other.taxCode || '') === (patient.taxCode || '') && other.birthYear === patient.birthYear
-    && Boolean(other.isArchived) === Boolean(patient.isArchived) && patientDisplayName(other) === patientDisplayName(patient) && birthDay(other) === birthDay(patient);
+const visibleData = (patient: ListedPatient) => JSON.stringify([patientDisplayName(patient), birthDay(patient), patient.birthYear, Boolean(patient.isArchived)]);
+const looksLike = (patient: ListedPatient) => (other: ListedPatient) => other.id !== patient.id && other.taxCode === patient.taxCode && visibleData(other) === visibleData(patient);
 
 export function ChartDetails({ id, patient, patients }: { id: string; patient: ListedPatient; patients: readonly ListedPatient[] }) {
     return <div id={id} className={css.identityPassage}>
