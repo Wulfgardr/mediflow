@@ -64,6 +64,7 @@ jobs:
       # are not npm dependencies; provision them explicitly before tracing the
       # standalone bundle. The runtime never downloads an engine or language.
       - name: Provision pinned local OCR artifacts
+        timeout-minutes: 10
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -79,12 +80,27 @@ jobs:
             'ita.traineddata': data + 'ita.traineddata',
             'tessdata-LICENSE': data + 'LICENSE',
           };
+          const download = async name => {
+            for (let attempt = 1; ; attempt++) {
+              let response, reason;
+              try {
+                response = await fetch(sources[name], { signal: AbortSignal.timeout(60000) });
+                if (response.ok) return Buffer.from(await response.arrayBuffer());
+                reason = `HTTP ${response.status}`;
+              } catch (error) { reason = error.cause?.code ?? error.name; }
+              const temporary = !response || response.ok || response.status === 429 || response.status >= 500;
+              if (!temporary || attempt === 5) throw new Error(`OCR artifact ${name}: ${reason}`);
+              const retryAfter = response?.headers.get('retry-after') ?? '';
+              const asked = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+              const wait = Math.min(60000, Math.max(2500 * 2 ** attempt, asked || 0));
+              console.log(`::warning::OCR artifact ${name}: ${reason}. Attempt ${attempt} of 5, retrying in ${Math.ceil(wait / 1000)} seconds.`);
+              await new Promise(resolve => setTimeout(resolve, wait));
+            }
+          };
           const verified = [];
           for (const file of manifest.files) {
             if (!Object.hasOwn(sources, file.name)) throw new Error('Unknown OCR artifact');
-            const response = await fetch(sources[file.name], { signal: AbortSignal.timeout(60000) });
-            if (!response.ok) throw new Error(`OCR artifact ${file.name}: HTTP ${response.status}`);
-            const bytes = Buffer.from(await response.arrayBuffer());
+            const bytes = await download(file.name);
             if (bytes.length !== file.byteLength || createHash('sha256').update(bytes).digest('hex') !== file.sha256)
               throw new Error(`OCR artifact ${file.name}: size or SHA-256 mismatch`);
             verified.push([file.name, bytes]);

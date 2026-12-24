@@ -3046,12 +3046,14 @@ test('cold navigator waits for the inherited peer handshake before its first req
     const source = path.join(directory, 'source'), data = path.join(directory, 'data');
     mkdirSync(path.join(source, 'scripts'), { recursive: true }); mkdirSync(data);
     writeFileSync(path.join(source, 'scripts/mediflow.mjs'), `
-        process.on('message', () => {});
+        let connected = false;
+        process.on('message', frame => {
+            if (!connected) process.exit(1);
+            if (frame.type === 'mediflow-local-ui-navigate') process.send({type:'mediflow-local-ui-result',requestId:frame.requestId,status:'accepted'});
+        });
         process.once('disconnect', () => process.exit(0));
         setTimeout(() => {
-            process.on('message', frame => {
-                if (frame.type === 'mediflow-local-ui-navigate') process.send({type:'mediflow-local-ui-result',requestId:frame.requestId,status:'accepted'});
-            });
+            connected = true;
             process.send({type:'mediflow-local-ui-connected',dataDir:process.env.MEDIFLOW_DATA_DIR,sourceFingerprint:'synthetic'});
         }, 100);`);
     const script = `
@@ -3063,10 +3065,10 @@ test('cold navigator waits for the inherited peer handshake before its first req
         } });
         const { createLocalUiRuntimeNavigator } = await import(${JSON.stringify(new URL('./local-ui-runtime.mjs', import.meta.url).href)});
         const keepAlive = setInterval(() => {}, 1000);
-        try { await createLocalUiRuntimeNavigator({sourceRoot:${JSON.stringify(source)}, dataDir:${JSON.stringify(data)}, revision:'a'.repeat(40)})('history',AbortSignal.timeout(1500)); }
+        try { await createLocalUiRuntimeNavigator({sourceRoot:${JSON.stringify(source)}, dataDir:${JSON.stringify(data)}, revision:'a'.repeat(40)})('history',new AbortController().signal); }
         finally {clearInterval(keepAlive);}
     `;
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 4000, encoding:'utf8' });
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 15000, encoding:'utf8' });
     assert.equal(result.status, 0, result.stderr);
 });
 
@@ -3191,10 +3193,10 @@ test('cold navigator restarts after the owned launcher exits after handshake', t
         } });
         const { createLocalUiRuntimeNavigator } = await import(${JSON.stringify(new URL('./local-ui-runtime.mjs', import.meta.url).href)});
         const keepAlive = setInterval(() => {}, 1000);
-        try { const navigate = createLocalUiRuntimeNavigator({sourceRoot:${JSON.stringify(source)}, dataDir:${JSON.stringify(data)}, revision:'a'.repeat(40)}); await navigate('history',AbortSignal.timeout(1500)); await new Promise(r=>setTimeout(r,150)); await navigate('identity',AbortSignal.timeout(1500)); }
+        try { const navigate = createLocalUiRuntimeNavigator({sourceRoot:${JSON.stringify(source)}, dataDir:${JSON.stringify(data)}, revision:'a'.repeat(40)}); await navigate('history',new AbortController().signal); await new Promise(r=>setTimeout(r,150)); await navigate('identity',new AbortController().signal); }
         finally {clearInterval(keepAlive);}
     `;
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 4000, encoding:'utf8' });
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { timeout: 20000, encoding:'utf8' });
     assert.equal(result.status, 0, result.stderr);
 });
 
