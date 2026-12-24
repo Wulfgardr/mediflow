@@ -14,6 +14,7 @@ import {
     type DossierEvidence, type DossierFact, type DossierFactAssessment, type DossierFactKind, type DossierRecord, type DossierUnit,
 } from './dossier-import';
 import { isRecord } from '../../is-record';
+import { dictatedTherapy } from './therapy-evidence';
 
 export const DOSSIER_PREPARED_SCHEMA = 'mediflow.dossier_prepared_extraction.v1' as const;
 /** Limite del file letto dal browser. */
@@ -351,8 +352,8 @@ function parsedFields({ kind, origin, negated, evidence, values, cdaEvidence }: 
 
 export function dossierFieldRecheck(exemptionCodes: ReadonlySet<string>) {
     let parsed: { source: string; layout: string; facts: Map<string, DossierFact> } | undefined;
-    return (fact: DossierFact, text: string | null, units: readonly DossierUnit[], date: string | null = null): DossierFact => {
-        if (!PARSER_ELIGIBLE.has(fact.origin)) return recheckPrepared(fact, text, units, date, exemptionCodes);
+    return (fact: DossierFact, text: string | null, units: readonly DossierUnit[], date: string | null = null, fileName = ''): DossierFact => {
+        if (!PARSER_ELIGIBLE.has(fact.origin)) return recheckPrepared(fact, text, units, date, exemptionCodes, fileName);
         const missing = { ...fact, values: { ...fact.values, preparedCheck: 'value_missing' } };
         if (text === null || !fact.evidence) return missing;
         const layout = JSON.stringify([date, units]);
@@ -372,7 +373,7 @@ export function dossierFieldRecheck(exemptionCodes: ReadonlySet<string>) {
 }
 
 function recheckPrepared(fact: DossierFact, text: string | null, units: readonly DossierUnit[], date: string | null,
-    exemptionCodes: ReadonlySet<string>): DossierFact {
+    exemptionCodes: ReadonlySet<string>, fileName: string): DossierFact {
     const { values, evidence, kind, origin } = fact;
     if (origin !== 'prepared') return fact;
     if (fact.decidedBy === 'accept_verified' && !preparedFactEligible(fact, exemptionCodes, true))
@@ -380,11 +381,11 @@ function recheckPrepared(fact: DossierFact, text: string | null, units: readonly
     if (!VERIFIED_CHECKS.has(values.preparedCheck)) return fact;
     const unit = units.find(candidate => candidate.index === evidence?.unit);
     if (text !== null && unit && evidence) {
-        const body = unitText(text, unit);
         const { start, end } = evidence;
+        const heard = dictatedTherapy(kind, fileName, values, text, unit.start + start, unit.start + end), body = unitText(heard, unit);
         if (kind === 'diagnosis' && (![start, end].every(Number.isSafeInteger) || start < 0 || start >= end || end > body.length))
             return { ...fact, values: { ...values, preparedCheck: 'value_missing' } };
-        const context = contextAcrossPage(kind, values, text, units, unit, start, end);
+        const context = contextAcrossPage(kind, values, heard, units, unit, start, end);
         const tokens = preparedTokens(body.slice(start, end));
         const temporality = values.temporality?.replace(/;? ?indicata in corso dal documento, non recente$/u, '') ?? '';
         const fields = verifyPreparedFields(kind, { ...values, temporality }, tokens.map(token => token.text), { body, start, end, date, context });
@@ -766,9 +767,11 @@ export function preparedDossierFacts(input: PreparedFactsInput): PreparedFactsRe
                 evidence = anchor.evidence;
                 const { start, end } = evidence;
                 const unit = units.find(candidate => candidate.index === anchor.evidence.unit)!;
-                const body = unitText(text, unit);
-                const context = structuredContextApplies(item.kind) ? contextAcrossPage(item.kind, values, text, units, unit, start, end) : undefined;
-                const fields = verifyPreparedFields(item.kind, values, anchor.words, { body, start, end, context, date });
+                const heard = dictatedTherapy(item.kind, source.fileName, values, text, unit.start + start, unit.start + end);
+                const body = unitText(heard, unit);
+                const context = structuredContextApplies(item.kind) ? contextAcrossPage(item.kind, values, heard, units, unit, start, end) : undefined;
+                const spoken = heard === text ? anchor.words : words(body.slice(start, end));
+                const fields = verifyPreparedFields(item.kind, values, spoken, { body, start, end, context, date });
                 negated = !narrative && (context?.negated ?? sentenceBefore(body, start).some((word) => legacyPreparedNegation.has(word)));
                 if (context) {
                     const declaredSuspension = item.kind === 'therapy' && isHistoricalTherapy(item.values.status);
