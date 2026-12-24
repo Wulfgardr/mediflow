@@ -40,7 +40,7 @@ const withoutCode = { identifierType: 'none' };
 db.setKey(masterKey);
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: '' } });
 const chart = (id: string) => charts().find(row => row.id === id);
-const charts = () => dbServer.select().from(patients).all() as unknown as Patient[];
+const charts = (): Patient[] => JSON.parse(JSON.stringify(dbServer.select().from(patients).all()));
 mock.method(db.patients, 'toArray', async () => charts());
 mock.method(db.patients, 'query', () => ({ toArray: async () => charts() }));
 mock.method(db.patients, 'get', async (id: string) => chart(id));
@@ -66,7 +66,7 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
         posts.push(pathname);
         const request = new Request('http://127.0.0.1' + pathname, { method: 'POST', headers: new Headers(init.headers) }), body = JSON.parse(String(init.body));
         try { return Response.json(pathname === inbox ? applyAgentVisit(request, fixture.session, body, clinic) : decideOnServer(request, fixture.session, body)); }
-        catch { return Response.json({ status: 'not_applied' }, { status: 409 }); }
+        catch (error) { return Response.json({ status: 'not_applied', reason: String(error) }, { status: 409 }); }
     }
     const visitId = searchParams.get('visit');
     if (!visitId) return Response.json(readAgentCassetteIndex(database, actor, searchParams.get('after')));
@@ -155,7 +155,8 @@ test('un’àncora vuota o malformata resta come oggi', async () => {
 
 test('la scheda scelta diventa il destinatario, qualunque sia il suo identificativo', async () => {
     const visit = await deposit([['transcription', 'Paziente Mario Rossi.']]);
-    for (const fields of [{}, { taxCode: 'STP0300010000123', identifierType: 'stp' }, { taxCode: 'P123', identifierType: 'passport' }, { taxCode: taxCode('RSSMRA52A01F205'), identifierType: 'cf' }] as ChartFields[]) {
+    const identified: ChartFields[] = [{}, { taxCode: 'STP0300010000123', identifierType: 'stp' }, { taxCode: 'P123', identifierType: 'passport' }, { taxCode: taxCode('RSSMRA52A01F205'), identifierType: 'cf' }];
+    for (const fields of identified) {
         const chartId = addChart(fields), review = await read(visit, chosen(chartId));
         assert.deepEqual([review.patient?.id, review.newPatient, review.blockers], [chartId, null, []]);
         assert.equal(agentVisitAwaitsReview(review), true);
@@ -200,8 +201,7 @@ test('un codice nel testo chiede di chi è prima di scegliere o creare', async (
 });
 
 const shown = (visit: Deposited) => incoming.agentIncomingSnapshot().visits.find(review => review.visit.cassette.id === visit.visitId);
-const entries = (chartId?: string) => (chartId ? database.prepare('SELECT id, date FROM entries WHERE patient_id=? ORDER BY rowid').all(chartId)
-    : database.prepare('SELECT id, date FROM entries').all()) as { id: string; date: number }[];
+const entries = (chartId = '%') => database.prepare<[string], { id: string; date: number }>('SELECT id, date FROM entries WHERE patient_id LIKE ? ORDER BY rowid').all(chartId);
 async function queued(items: Written[], date?: string) {
     database.prepare('DELETE FROM agent_cassettes').run();
     const visit = await deposit(items, withoutCode, date);
@@ -318,7 +318,7 @@ test('dopo uno scarto e una nuova sessione la scheda si può ancora scegliere, n
 
 test('una voce già segnata da scartare non entra nella scheda scelta dopo', async () => {
     const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Mario Rossi.'], ['diagnosis', '']]);
-    const { revision } = shown(visit)!.visit.cassette, [noteId, ...discarded] = visit.ids as [string, string, string];
+    const { revision } = shown(visit)!.visit.cassette, [noteId, ...discarded] = visit.ids;
     for (const id of discarded) assert.equal(incoming.stageNewAgentVisitItem(visit.visitId, revision, id, { decision: 'discard' }), true);
     await choose(visit, chartId);
     assert.deepEqual(incoming.agentIncomingSnapshot().drafts[visit.visitId]?.decisions, Object.fromEntries(discarded.map(id => [id, { decision: 'discard' }])));

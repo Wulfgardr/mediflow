@@ -116,7 +116,7 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
 
     const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
     try {
-        const entries = () => database.prepare('SELECT patient_id AS chart, date FROM entries').all() as { chart: string; date: number }[];
+        const entries = () => database.prepare<[], { chart: string; date: number }>('SELECT patient_id AS chart, date FROM entries').all();
         const posts: string[] = [];
         page.on('request', request => { if (request.method() === 'POST' && request.url().includes('/api/agent-mandates/incoming')) posts.push(request.url()); });
         let release!: () => void;
