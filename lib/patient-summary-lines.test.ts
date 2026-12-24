@@ -89,6 +89,7 @@ test('una sezione non letta si dichiara su ogni riga che ne dipende e toglie il 
         [{ checkups: null }, 'Controlli non letti', ['in_sospeso']],
         [{ servicePrescriptions: null, servicePrescriptionItems: null }, 'Prestazioni non lette', ['cambiato', 'risultati', 'in_sospeso']],
         [{ servicePrescriptionItems: null }, 'Prestazioni non lette', ['cambiato', 'risultati', 'in_sospeso']],
+        [{ servicePrescriptions: null }, 'Prestazioni non lette', ['cambiato', 'risultati', 'in_sospeso']],
         [{ prostheticPrescriptions: null }, 'Ausili non letti', ['da_sapere']],
         [{ patient: sealed('diagnoses') }, 'Problemi non letti', ['da_chiarire', 'da_sapere']],
         [{ patient: sealed('exemptions') }, 'Esenzioni non lette', ['da_sapere']],
@@ -114,7 +115,8 @@ test('tutto non letto: nessuna riga dice «nessuna» e nessun problema illeggibi
 test('una riga letta e vuota lo dice, senza visita lo dichiara la riga dei cambiamenti', () => {
     assert.deepEqual(lines(bare()).map(item => item.empty), ['Nessuna differenza fra la scheda e i documenti letti.', null, 'Nessun cambiamento registrato in terapie, parametri e documenti dopo il 10/11/2026. Nessun referto con data successiva.', 'Nessun risultato registrato.', null]);
     assert.deepEqual(titles(line(bare(), 'in_sospeso').shown), ['Nessun problema registrato', 'Nessuna terapia in corso registrata']);
-    assert.equal(line(bare({ patient: { id: P, allergies: [], diagnoses: [problem('uno')] }, therapies: [therapy('una')] }), 'in_sospeso').empty, 'Niente in sospeso.');
+    const closed = (['cancelled', 'completed'] as const).map(status => ({ id: status, patientId: P, date: day(30), title: 'Controllo chiuso', status, createdAt: day(12) }));
+    assert.equal(line(bare({ patient: { id: P, allergies: [], diagnoses: [problem('uno')] }, therapies: [therapy('una')], checkups: closed }), 'in_sospeso').empty, 'Niente in sospeso.');
     const unseen = line(bare({ reference: { latest: null, undated: false }, entries: [] }), 'cambiato');
     assert.deepEqual([titles(unseen.shown), unseen.empty], [['Nessuna visita registrata'], null]);
 });
@@ -157,6 +159,13 @@ test('un referto arrivato per una sola voce della ricetta compare con la sua dat
         assert.equal(partial.find(item => item.id === id)!.empty, null);
     }
     assert.deepEqual(shown('in_sospeso').map(row => [row.label, row.title, row.detail]), [['Eseguita', 'Esame esami', '1 referto su 2']]);
+    const most = lines(bare({ servicePrescriptions: [ordered], servicePrescriptionItems: [...pieces, part('creatinina', { status: 'report_received', reportReceivedAt: day(25) })] }));
+    for (const id of ['cambiato', 'risultati']) {
+        const { shown, rest } = most.find(item => item.id === id)!;
+        assert.deepEqual([...shown, ...rest].map(row => row.title), ['Voce creatinina', 'Voce tc'], id);
+        assert.equal(new Set([...shown, ...rest].map(row => row.key)).size, 2, id);
+    }
+    assert.equal(most.find(item => item.id === 'in_sospeso')!.shown[0]!.detail, '2 referti su 3');
     const waiting = line(bare({ servicePrescriptions: [ordered], servicePrescriptionItems: [part('tc'), part('emocromo')] }), 'in_sospeso');
     assert.equal(waiting.shown[0]!.detail, 'senza referto');
     const complete = line(bare({ servicePrescriptions: [{ ...ordered, status: 'report_received', reportReceivedAt: day(26) }], servicePrescriptionItems: pieces.map(item => ({ ...item, status: 'report_received' })) }), 'cambiato');
@@ -194,6 +203,14 @@ test('i referti si confrontano con il giorno più recente fra le visite registra
     assert.deepEqual(changes(day(20), day(23)), ['Farmaco nuova', 'Esame dopo']);
     assert.deepEqual(changes(new Date(day(22).getTime() - 3_600_000), new Date(day(22).getTime() + 3_600_000)), ['Farmaco nuova']);
     for (const date of [day(26), new Date(Number.NaN)]) assert.deepEqual(changes(date, day(20)), ['Farmaco nuova', 'Farmaco nota', 'Esame dopo']);
+    const other = (id: string, at: number, fields: Partial<ClinicalEntry> = {}): ClinicalEntry => ({ ...visit, id, date: day(at), createdAt: day(at), ...fields });
+    assert.deepEqual(changes(day(5), day(23), [other('vista', 20)]), ['Farmaco nuova', 'Esame dopo']);
+    assert.deepEqual(changes(day(5), day(23), [other('data-sbagliata', 26, { createdAt: day(20) })]), ['Farmaco nuova', 'Esame dopo']);
+    for (const excluded of [other('eliminata', 22, { deletedAt: day(23) }), other('altrui', 22, { patientId: 'altra' }), other('nota', 22, { type: 'note' })]) {
+        assert.deepEqual(changes(day(5), day(23), [excluded]), ['Farmaco nuova', 'Esame dopo', 'Esame prima'], excluded.id);
+    }
+    assert.ok(changes(day(5), day(23), [other('futura', 22, { createdAt: day(29) })]).includes('Esame prima'));
+    assert.deepEqual(changes(day(20), day(23), [other('storica', 5)]), ['Farmaco nuova', 'Esame dopo']);
 });
 
 test('la data del valore precedente è scritta in italiano', () => {
@@ -203,14 +220,6 @@ test('la data del valore precedente è scritta in italiano', () => {
 
 test('una visita con la data di registrazione futura o assente non diventa «nessuna visita»', () => {
     for (const createdAt of [new Date(readAt.getTime() + 3_600_000), new Date(Number.NaN)]) {
-    const other = (id: string, at: number, fields: Partial<ClinicalEntry> = {}): ClinicalEntry => ({ ...visit, id, date: day(at), createdAt: day(at), ...fields });
-    assert.deepEqual(changes(day(5), day(23), [other('vista', 20)]), ['Farmaco nuova', 'Esame dopo']);
-    assert.deepEqual(changes(day(5), day(23), [other('data-sbagliata', 26, { createdAt: day(20) })]), ['Farmaco nuova', 'Esame dopo']);
-    for (const excluded of [other('eliminata', 22, { deletedAt: day(23) }), other('altrui', 22, { patientId: 'altra' }), other('nota', 22, { type: 'note' })]) {
-        assert.deepEqual(changes(day(5), day(23), [excluded]), ['Farmaco nuova', 'Esame dopo', 'Esame prima'], excluded.id);
-    }
-    assert.ok(changes(day(5), day(23), [other('futura', 22, { createdAt: day(29) })]).includes('Esame prima'));
-    assert.deepEqual(changes(day(20), day(23), [other('storica', 5)]), ['Farmaco nuova', 'Esame dopo']);
         const entries = [{ ...visit, createdAt }];
         const changed = line(bare({ entries, reference: projectVisitReference(P, entries, readAt) }), 'cambiato');
         assert.deepEqual(titles(changed.shown), ['Visite senza una data di registrazione valida']);
