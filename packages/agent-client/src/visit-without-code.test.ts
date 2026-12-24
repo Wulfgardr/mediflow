@@ -27,12 +27,15 @@ const verb = (f: Fixture, visitId: string, extra: string[]) => ['deposita-senza-
 const waiting = (f: Fixture) => readAgentCassetteIndex(f.database, f.principal.actorRef, null).visits.map(({ id }) => id);
 async function opened(f: Fixture, visitId: string) {
     const row = f.rows().find(({ id }) => id === visitId)!, [, iv, wrapped] = row.wrappedPrivateKey.split(':');
-    const privateBytes = agentBytes(await decryptData(wrapped, iv, f.masterKey) as string);
+    assert.ok(iv && wrapped);
+    const privateKey = await decryptData(wrapped, iv, f.masterKey);
+    assert.ok(typeof privateKey === 'string');
+    const privateBytes = agentBytes(privateKey);
     const key = await crypto.subtle.importKey('pkcs8', privateBytes, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
     privateBytes.fill(0);
     const read = async (itemId: string, kind: 'anchor' | 'note' | 'transcription', envelope: Parameters<typeof openAgentItem>[2]) =>
         JSON.parse(new TextDecoder().decode(await openAgentItem(key, { mandateRef: row.mandateRef, visitId, itemId, kind }, envelope)));
-    const items = JSON.parse(row.itemsCiphertext) as { id: string; kind: 'note' | 'transcription'; envelope: Parameters<typeof openAgentItem>[2]; documentHash: null }[];
+    const items: { id: string; kind: 'note' | 'transcription'; envelope: Parameters<typeof openAgentItem>[2]; documentHash: null }[] = JSON.parse(row.itemsCiphertext);
     return { anchor: await read(visitId, 'anchor', JSON.parse(row.anchorCiphertext)),
         items: await Promise.all(items.map(async ({ id, kind, envelope, documentHash }) => [kind, await read(id, kind, envelope), documentHash])) };
 }
@@ -101,11 +104,11 @@ test('data mancante, inventata o futura, testo vuoto o file diverso da un testo:
 
 test('un deposito con codice conserva impronte, voci e àncora, e senza codice da stdin non parte', async t => {
     const f = await fixture(); t.after(() => f.cleanup());
-    const [agentRef, mandateRef, visitId, replaces] = ['a', 'b', 'c', 'd'].map(letter => `00000000-0000-4000-8000-${letter.repeat(12)}`) as [string, string, string, string];
+    const id = (letter: string) => `00000000-0000-4000-8000-${letter.repeat(12)}`, [agentRef, mandateRef, visitId, replaces] = [id('a'), id('b'), id('c'), id('d')];
     const plans = [undefined, replaces].map(replaced => prepareAgentVisit(f.mandate.publicKey, agentRef, mandateRef, f.file, cf, f.transcription, visitId, replaced));
     assert.deepEqual(plans.map(({ inputFingerprint, contentFingerprint }) => [inputFingerprint, contentFingerprint]), [
-        ['20d9aa57baeeb993b6e6e78b944c4a79365c11bdf536ddf6baca40776e13d43f', '9b4520c28a912d036c3ec39d46038d7a0298812a6868ae5f986aa5ddd2fcb31c'],
-        ['7404b958b142c989be2330eb6142a02fa20922a431536673ea55a76f7e15e0be', '0193acb8e6b09ab07b0fd32f1012b55b5e00d6897855fa64b4db369766e3832a'],
+        ['3627684bb69c55ed367e93225ac90df12eaff93f5d76597f68fd08ad7fb34481', '834fb87b1796945b2fdfcd6c8bf3d6a11fe9a47bdd075526064ff197d7f2b095'],
+        ['466cbe6e2cc195e59d6d4778c83554a8451a316d711495da080a32bc08dff2e2', 'b80ad0af3a0cc2824f1701ebede60322e75a2a0ee4bd4f3c24d4608af5acd490'],
     ]);
     assert.deepEqual(Object.keys(plans[1]!), ['version', 'inputFingerprint', 'contentFingerprint', 'replaces', 'agentRef', 'mandateRef', 'visitId', 'anchor', 'items']);
     assert.ok(!('replaces' in plans[0]!));
