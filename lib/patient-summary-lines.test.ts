@@ -88,6 +88,7 @@ test('una sezione non letta si dichiara su ogni riga che ne dipende e toglie il 
         [{ observations: null }, 'Parametri non letti', ['cambiato', 'risultati', 'in_sospeso']],
         [{ checkups: null }, 'Controlli non letti', ['in_sospeso']],
         [{ servicePrescriptions: null, servicePrescriptionItems: null }, 'Prestazioni non lette', ['cambiato', 'risultati', 'in_sospeso']],
+        [{ servicePrescriptionItems: null }, 'Prestazioni non lette', ['cambiato', 'risultati', 'in_sospeso']],
         [{ prostheticPrescriptions: null }, 'Ausili non letti', ['da_sapere']],
         [{ patient: sealed('diagnoses') }, 'Problemi non letti', ['da_chiarire', 'da_sapere']],
         [{ patient: sealed('exemptions') }, 'Esenzioni non lette', ['da_sapere']],

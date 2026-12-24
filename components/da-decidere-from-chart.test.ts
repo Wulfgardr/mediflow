@@ -13,10 +13,12 @@ registerHooks({
 const patientId = 'persona', visitId = 'visita-in-coda';
 const visit = (id: string, createdAt: string, provenance: Record<string, unknown>) => ({ id, patientId, type: 'visit', title: 'Visita', content: 'Testo', date: createdAt, createdAt, updatedAt: createdAt, metadata: { provenance } });
 
+const empty: Record<string, unknown> = Object.fromEntries(['entries', 'therapies', 'observations', 'checkups', 'attachments', 'service-prescriptions', 'service-prescription-items', 'prosthetic-prescriptions'].map(name => [name, []]));
+
 async function read(context: TestContext, answers: Record<string, unknown>) {
     context.mock.method(globalThis, 'fetch', async (input: string) => {
         const path = input.split('?')[0]!.replace('/api/', '');
-        return path in answers ? Response.json(answers[path]) : new Response('{}', { status: 500 });
+        return answers[path] ? Response.json(answers[path]) : new Response('{}', { status: 500 });
     });
     const { readSummary } = await import('@/app/da-decidere/from-chart');
     return summaryInFiveLines(await readSummary(patientId, visitId));
@@ -38,8 +40,12 @@ test('se falliscono tutte le sezioni la scheda resta leggibile e ogni riga dice 
     ]);
 });
 
+test('se non si leggono le sole voci delle prestazioni la riga lo dice e non nega i referti', async context => {
+    const lines = await read(context, { ...empty, ['patients/' + patientId]: { id: patientId, diagnoses: [] }, 'service-prescription-items': undefined });
+    assert.deepEqual(lines.filter(line => line.unread.some(row => row.title === 'Prestazioni non lette')).map(line => [line.id, line.empty]), [['cambiato', null], ['risultati', null], ['in_sospeso', null]]);
+});
+
 test('la voce scritta da questa visita non diventa l’ultima visita di confronto', async context => {
-    const empty = Object.fromEntries(['therapies', 'observations', 'checkups', 'attachments', 'service-prescriptions', 'service-prescription-items', 'prosthetic-prescriptions'].map(name => [name, []]));
     const lines = await read(context, { ...empty, ['patients/' + patientId]: { id: patientId, diagnoses: [] },
         therapies: [{ id: 'nuova', patientId, drugName: 'Farmaco', dosage: '1', status: 'active', version: 1, createdAt: '2026-11-15T12:00:00Z', startDate: '2026-11-15T12:00:00Z' }],
         entries: [visit('precedente', '2026-11-10T12:00:00Z', {}), visit('questa', '2026-11-20T12:00:00Z', { visitId })] });
