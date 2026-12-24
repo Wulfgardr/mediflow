@@ -24,6 +24,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
 import { decisionBusy } from './decision-busy';
+import { FromChart } from './from-chart';
 import { namesakeBlock, NewPatient } from './new-patient';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 import { tooltipProps } from '@/lib/ui/tooltip';
@@ -179,6 +180,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const localLabels = useVisitLabels();
     const [labels, setLabels] = labelState ?? localLabels;
     const [chosenStatus, setChosenStatus] = useState<Record<string, string>>({});
+    const [openVisit, setOpenVisit] = useState<string | null>();
     const showPdf = async (visitId: string, revision: number, itemId: string) => {
         setPdfState({ openingPdf: true });
         try { setPdf(await readIncomingAgentPdf(visitId, revision, itemId)); setPdfState({}); }
@@ -235,6 +237,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
     const listedIds = new Set([...visits.map(({ visit }) => visit.cassette.id), ...unreadableVisits.map(visit => visit.id)]);
     const displayed = [...visits];
     if (feedback?.complete && feedback.current() && !listedIds.has(feedback.review.visit.cassette.id)) displayed.splice(feedback.index, 0, feedback.review);
+    const chartVisit = openVisit === undefined ? displayed.find(review => review.patient)?.visit.cassette.id : openVisit;
 
     return <>
         <span hidden ref={liveStatus} />
@@ -333,6 +336,8 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 </div>
                 {batchError && <p id={batchErrorId} role="alert" className={css.alert}>{batchError}</p>}
                 {alerts(visitBlockersId, review.blockers)}
+                {review.patient && <FromChart patientId={review.patient.id} visitId={visit.cassette.id} open={chartVisit === visit.cassette.id}
+                    onOpenChange={open => setOpenVisit(open ? visit.cassette.id : null)} />}
                 {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={patients} identity={identity} disabled={busy}
                     documentLabel={pdfLabel} onChange={value => keepNewPatientIdentity(identityKey, value)} />}
 

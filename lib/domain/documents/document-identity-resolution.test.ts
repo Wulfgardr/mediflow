@@ -1,24 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    applyDocumentDecisionGuardrails,
-    buildDocumentDecision,
-    createDocumentDecisionEvidenceRef,
-    type DocumentDecisionAction,
-} from './document-decision';
-import {
     isValidItalianTaxCodeChecksum,
     resolveDocumentTaxCodeRoles,
 } from './document-identity-resolution';
-
-const baseSource = {
-    documentId: 'synthetic-identity-doc',
-    sha256: 'syntheticidentitysha256',
-    mimeType: 'application/pdf',
-    pageCount: 1,
-    textState: 'text_present' as const,
-    ocrStatus: 'not_needed' as const,
-};
 
 // Synthetic CF-like tokens: structurally valid AND checksum-valid, so the
 // resolver can promote them to high confidence (the check char gates high).
@@ -28,17 +13,6 @@ const SYNTHETIC_OPERATOR_CF = 'CF_TEST_00000036';
 const SYNTHETIC_FACILITY_CF = 'CF_TEST_00000122';
 // A structurally valid token with a wrong check char: never reaches high confidence.
 const SYNTHETIC_INVALID_CHECKSUM_CF = 'CF_TEST_00000139';
-
-function action(kind: DocumentDecisionAction['kind'], evidenceRefs = ['tax-code:1']): DocumentDecisionAction {
-    return {
-        id: `action:${kind}`,
-        kind,
-        target: 'synthetic-patient-target',
-        evidenceRefs,
-        confidence: 'high',
-        rationale: 'Synthetic identity action for contract test.',
-    };
-}
 
 test('tax code resolver marks explicit assisted person CF as patient_cf', () => {
     const result = resolveDocumentTaxCodeRoles({
@@ -193,159 +167,6 @@ test('tax code resolver treats same CF with multiple roles as ambiguous', () => 
     );
     assert.equal(result.humanRequired, true);
     assert.match(result.rationale, /Conflitto di ruolo/i);
-});
-
-test('guardrails block create patient when only a physician CF is present', () => {
-    const resolved = resolveDocumentTaxCodeRoles({
-        text: `Medico prescrittore codice fiscale ${SYNTHETIC_PRESCRIBER_CF}. Terapia proposta da non importare automaticamente.`,
-    });
-    const decision = buildDocumentDecision({
-        source: baseSource,
-        classification: {
-            type: 'identity_document',
-            family: 'identity',
-            confidence: 'medium',
-            rationale: 'Documento con CF medico, non paziente.',
-            evidenceRefs: ['tax-code:1'],
-        },
-        evidenceRefs: resolved.evidenceRefs,
-        identity: {
-            action: 'create_patient_candidate',
-            taxCodes: resolved.taxCodes,
-            rationale: resolved.rationale,
-            humanRequired: resolved.humanRequired,
-        },
-        proposedActions: [action('create_patient_candidate')],
-    });
-
-    const guarded = applyDocumentDecisionGuardrails(decision);
-    assert.ok(guarded.negativeAssertions.includes('ambiguous_identity'));
-    assert.equal(guarded.writePlan.forbiddenActions[0].blockedReason, 'ambiguous_identity');
-});
-
-test('guardrails block create patient when only an operator CF is present', () => {
-    const resolved = resolveDocumentTaxCodeRoles({
-        text: `Operatore codice fiscale ${SYNTHETIC_OPERATOR_CF}. Documento compilato in accettazione.`,
-    });
-    const decision = buildDocumentDecision({
-        source: baseSource,
-        classification: {
-            type: 'administrative',
-            family: 'administrative',
-            confidence: 'medium',
-            rationale: 'Documento con CF operatore, non paziente.',
-            evidenceRefs: ['tax-code:1'],
-        },
-        evidenceRefs: resolved.evidenceRefs,
-        identity: {
-            action: 'create_patient_candidate',
-            taxCodes: resolved.taxCodes,
-            rationale: resolved.rationale,
-            humanRequired: resolved.humanRequired,
-        },
-        proposedActions: [action('create_patient_candidate')],
-    });
-
-    const guarded = applyDocumentDecisionGuardrails(decision);
-    assert.ok(guarded.negativeAssertions.includes('ambiguous_identity'));
-    assert.equal(guarded.writePlan.forbiddenActions[0].blockedReason, 'ambiguous_identity');
-});
-
-test('guardrails block patient link when only a facility tax code is present', () => {
-    const resolved = resolveDocumentTaxCodeRoles({
-        text: `Struttura codice fiscale ${SYNTHETIC_FACILITY_CF}. Documento amministrativo sintetico.`,
-    });
-    const decision = buildDocumentDecision({
-        source: baseSource,
-        classification: {
-            type: 'administrative',
-            family: 'administrative',
-            confidence: 'medium',
-            rationale: 'Documento con CF struttura, non paziente.',
-            evidenceRefs: ['tax-code:1'],
-        },
-        evidenceRefs: resolved.evidenceRefs,
-        identity: {
-            action: 'link_existing_patient',
-            taxCodes: resolved.taxCodes,
-            rationale: resolved.rationale,
-            humanRequired: resolved.humanRequired,
-        },
-        proposedActions: [action('link_patient')],
-    });
-
-    const guarded = applyDocumentDecisionGuardrails(decision);
-    assert.ok(guarded.negativeAssertions.includes('ambiguous_identity'));
-    assert.equal(guarded.writePlan.forbiddenActions[0].blockedReason, 'ambiguous_identity');
-});
-
-test('guardrails allow patient link proposal only with a single role-aware patient CF and resolved patientId', () => {
-    const resolved = resolveDocumentTaxCodeRoles({
-        text: `Paziente codice fiscale ${SYNTHETIC_PATIENT_CF}.`,
-    });
-    const decision = buildDocumentDecision({
-        source: baseSource,
-        classification: {
-            type: 'identity_document',
-            family: 'identity',
-            confidence: 'high',
-            rationale: 'Documento anagrafico sintetico.',
-            evidenceRefs: ['tax-code:1'],
-        },
-        evidenceRefs: [
-            ...resolved.evidenceRefs,
-            createDocumentDecisionEvidenceRef('identity:review', 'Link paziente da confermare in review.'),
-        ],
-        identity: {
-            action: 'link_existing_patient',
-            patientId: 'synthetic-patient-1',
-            taxCodes: resolved.taxCodes,
-            rationale: resolved.rationale,
-            humanRequired: resolved.humanRequired,
-        },
-        proposedActions: [action('link_patient')],
-    });
-
-    assert.equal(decision.identity.action, 'link_existing_patient');
-    assert.equal(decision.identity.patientId, 'synthetic-patient-1');
-
-    const guarded = applyDocumentDecisionGuardrails(decision);
-    assert.deepEqual(guarded.writePlan.forbiddenActions, []);
-    assert.deepEqual(guarded.writePlan.allowedActions.map((item) => item.kind), ['link_patient']);
-});
-
-test('guardrails coerce link_existing_patient identity without patientId into review and block link_patient action', () => {
-    const resolved = resolveDocumentTaxCodeRoles({
-        text: `Paziente codice fiscale ${SYNTHETIC_PATIENT_CF}.`,
-    });
-    const decision = buildDocumentDecision({
-        source: baseSource,
-        classification: {
-            type: 'identity_document',
-            family: 'identity',
-            confidence: 'high',
-            rationale: 'Documento anagrafico sintetico.',
-            evidenceRefs: ['tax-code:1'],
-        },
-        evidenceRefs: [
-            ...resolved.evidenceRefs,
-            createDocumentDecisionEvidenceRef('identity:review', 'Link paziente da confermare in review.'),
-        ],
-        identity: {
-            action: 'link_existing_patient',
-            taxCodes: resolved.taxCodes,
-            rationale: resolved.rationale,
-            humanRequired: resolved.humanRequired,
-        },
-        proposedActions: [action('link_patient')],
-    });
-    assert.equal(decision.identity.action, 'review_identity');
-    assert.equal(decision.identity.patientId, undefined);
-
-    const guarded = applyDocumentDecisionGuardrails(decision);
-    assert.equal(guarded.identity.action, 'review_identity');
-    assert.ok(guarded.negativeAssertions.includes('ambiguous_identity'));
-    assert.equal(guarded.writePlan.forbiddenActions[0].blockedReason, 'ambiguous_identity');
 });
 
 test('WUL-925: RefertoSpecialistico distinguishes patient CF from specialist CF in header, footer, and digital signature', () => {

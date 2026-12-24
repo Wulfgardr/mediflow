@@ -1,9 +1,3 @@
-/* WUL-UIUX (STREAM E): pillola di stato condivisa. Consolida le decine di
-   varianti className scritte a mano (rounded-full border px-.. text-xs
-   font-semibold + tinte semantiche) in un'unica API a toni. Le ricette dei toni
-   derivano da status-glyph.tsx, che era la resa canonica del vocabolario
-   Lume (accento minerale, plum, success, critical, warning e inchiostro). */
-
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';

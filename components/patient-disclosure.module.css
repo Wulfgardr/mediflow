@@ -49,7 +49,7 @@
 .records li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; overflow-wrap: anywhere; }
 .records li + li { border-top: 1px solid var(--lume-rule); }
 .records strong { font-size: 0.9375rem; font-weight: 600; }
-.records span { font-size: 0.875rem; color: var(--lume-ink-muted); }
+.records li > span { font-size: 0.875rem; color: var(--lume-ink-muted); }
 @media (max-width: 600px) { .facts { grid-template-columns: minmax(0, 1fr); } .documentActions { flex-basis: 100%; } }
 
 /* WUL-678: spacing belongs to composition; AI card internals retain their owner. */

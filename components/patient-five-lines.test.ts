@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Attachment, ClinicalEntry, Patient } from '@/lib/db';
+import { projectPatientSummary, type PatientSummary, type PatientSummaryInput } from '@/lib/patient-summary';
+import { projectVisitReference } from '@/lib/patient-therapy-changes';
+
+const reserved = Object.assign(globalThis, { isPrivacyMode: false });
+registerHooks({
+    load: (url, context, next) => url.endsWith('.module.css') ? { format: 'commonjs', shortCircuit: true, source: 'module.exports = {};' }
+        : url.endsWith('/components/privacy-provider.tsx') ? { format: 'module', shortCircuit: true, source: 'export const PrivacyProvider = ({ children }) => children; export const usePrivacy = () => globalThis;' }
+            : next(url, context),
+});
+
+const patientId = 'persona inventata', readAt = new Date('2026-11-28T12:00:00Z'), before = new Date('2026-11-10T12:00:00Z'), after = new Date('2026-11-20T12:00:00Z');
+const visit: ClinicalEntry = { id: 'visita', patientId, type: 'visit', title: 'Visita', content: 'Testo', date: before, createdAt: before, updatedAt: before };
+const input = (overrides: Partial<PatientSummaryInput> = {}): PatientSummaryInput => ({
+    patient: { id: patientId, allergies: ['Iodio', 'Lattice', 'Nichel'].map(substance => ({ substance })), diagnoses: [{ id: 'uno', sourceEntryId: 'visita', code: 'X01', description: 'Problema', system: 'ICD-10', date: before }] },
+    reference: projectVisitReference(patientId, [visit], readAt), readAt, entries: [visit], therapies: [], observations: [], checkups: [], servicePrescriptions: [], servicePrescriptionItems: [], prostheticPrescriptions: [],
+    attachments: [{ id: 'lettera/1', patientId, name: 'Lettera.pdf', type: 'application/pdf', size: 1, path: 'uploads/lettera.pdf', createdAt: after }], ...overrides,
+});
+const summary = (overrides: Partial<PatientSummaryInput> = {}) => projectPatientSummary(input(overrides));
+const draw = async (shown: PatientSummary | undefined, open: (() => void) | { sheet: string }) => {
+    const [{ PrivacyProvider }, { PatientFiveLines }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-five-lines')]);
+    return renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientFiveLines, { summary: shown, open })));
+};
+const text = (html: string) => html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ');
+const line = (html: string, name: string) => html.split('<div role="group" ').find(part => part.startsWith(`aria-label="${name}"`)) ?? '';
+
+test('nella coda ogni voce porta alla sua fonte nella scheda: sezione, documento o voce del diario', async () => {
+    const html = await draw(summary(), { sheet: '/patients/p/modules' });
+    assert.equal(html.match(/role="group"/gu)?.length, 5);
+    assert.match(line(html, 'Da sapere subito'), /href="\/patients\/p\/modules#clinica"/u);
+    assert.match(line(html, 'Da sapere subito'), /href="\/patients\/p\/modules\?voce=visita"/u);
+    assert.match(line(html, 'Cambiato dall’ultima visita'), /href="\/patients\/p\/modules\?documento=lettera%2F1"/u);
+    assert.doesNotMatch(html, /<button/u);
+});
+
+test('la riga conta le voci nascoste, nomina le allergie e le tiene apribili sul posto', async () => {
+    const known = line(await draw(summary(), () => {}), 'Da sapere subito');
+    assert.match(text(known), /\+2, di cui 1 allergia: Nichel/u);
+    assert.match(known.slice(known.indexOf('</summary>')), /Nichel/u);
+    assert.doesNotMatch(known.slice(0, known.indexOf('<details')), /Nichel/u);
+});
+
+test('la fascia «Dall’ultima visita» nomina lo stesso referto delle cinque righe e porta alla sua sezione', async () => {
+    const [{ PrivacyProvider }, { PatientSheetActivity }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-sheet-activity')]);
+    const shown = summary({ attachments: [], servicePrescriptions: [{ id: 'tc', patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received', category: 'imaging', serviceName: 'TC inventata', outcomeNote: 'Nodulo da ricontrollare', source: 'manual', version: 1, createdAt: before }] });
+    assert.match(line(await draw(shown, () => {}), 'Cambiato dall’ultima visita'), /href="#prestazioni".*TC inventata/u);
+    const band = renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientSheetActivity, {
+        patientId, reference: projectVisitReference(patientId, [visit], readAt), now: readAt, entries: [visit], therapies: [], measures: [], summary: shown, unavailable: false, loading: false, openDiary: () => {}, openSource: () => {},
+    })));
+    assert.match(band, /href="#prestazioni".*TC inventata.*Nodulo da ricontrollare/u);
+    assert.match(text(band), /20 novembre .*refertata il 20\/11\/2026.*Refertata/u);
+    assert.doesNotMatch(text(band), /nessuna variazione/u);
+});
+
+test('in lettura e con una sezione non letta non compare mai un «nessuna»', async () => {
+    assert.equal(text(await draw(undefined, () => {})).trim(), 'Lettura della scheda…');
+    const html = await draw(summary({ attachments: null, observations: null, therapies: null }), () => {});
+    assert.match(line(html, 'Da chiarire'), /Terapie non lette.*Documenti non letti/u);
+    assert.match(line(html, 'Cambiato dall’ultima visita'), /Parametri non letti/u);
+    for (const name of ['Da chiarire', 'Cambiato dall’ultima visita']) assert.doesNotMatch(text(line(html, name)), /nessun/iu);
+    assert.match(line(await draw(summary({ attachments: [] }), () => {}), 'Cambiato dall’ultima visita'), /Nessun cambiamento registrato in terapie, parametri e documenti dopo il \d{2}\/11\/2026\./u);
+});
+
+test('allergie, problemi ed esenzioni aprono la sezione che li mostra per intero, anche quando non si leggono', async () => {
+    const [{ PrivacyProvider }, { PatientIdentityLens }, { summarySourceAnchor }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-identity-lens'), import('@/components/patient-summary-rows')]);
+    const person: Patient = { id: patientId, firstName: 'Persona', lastName: 'Inventata', taxCode: '', address: '', phone: '', createdAt: before, updatedAt: before };
+    const sealed = (...fields: string[]): Partial<Patient> => Object.fromEntries(fields.map(field => [field, 'ENC:illeggibile']));
+    const arrival = (patient: Partial<Patient>, anchor: string | null) => text(renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientIdentityLens, {
+        domain: anchor === '#clinica' ? 'clinica' : anchor === '#amministrazione' ? 'amministrazione' : 'anagrafica', patient: { ...person, ...patient }, ageLabel: '', birthDateLabel: '',
+        diagnoses: Array.isArray(patient.diagnoses) ? patient.diagnoses : [], exemptions: Array.isArray(patient.exemptions) ? patient.exemptions : [],
+    }))));
+    const rows = (patient: Partial<Patient>) => projectPatientSummary({ ...input(), patient: { id: patientId, diagnoses: [], ...patient } }).sections
+        .flatMap(section => section.rows).filter(row => row.sources[0].kind === 'record' && row.sources[0].table === 'patients');
+    const patient: Partial<Patient> = { diagnoses: [{ id: 'uno', code: 'X01', description: 'Problema', system: 'ICD-10', date: before }], exemptions: ['048'],
+        allergies: [{ substance: 'Iodio' }, { substance: 'Penicillina', reaction: 'Shock', severity: 'severe' }] };
+    const known = rows(patient);
+    assert.deepEqual(known.map(row => row.title), ['Iodio', 'Penicillina', 'Problema', '048']);
+    for (const row of known) for (const part of [row.title, ...(row.detail ?? '').split(' · ')]) assert.ok(arrival(patient, summarySourceAnchor(row.sources[0])).includes(part), `${row.title}: ${part}`);
+    const unreadable = sealed('allergies', 'diagnoses', 'exemptions');
+    for (const [state, count, expected] of [[unreadable, 3, /non leggibil/iu], [{}, 2, /Allergie.*non registrate.*Nessuna diagnosi/iu]] as const) {
+        const absent = rows(state);
+        assert.equal(absent.length, count);
+        for (const row of absent) {
+            const shown = arrival(state, summarySourceAnchor(row.sources[0]));
+            assert.match(shown, expected, row.title);
+            if (state === unreadable) assert.doesNotMatch(shown, /nessun|non registrat|\b0\b/iu, row.title);
+        }
+    }
+    assert.match(arrival(sealed('exemptionDetails'), '#amministrazione'), /non leggibil/iu);
+    assert.match(arrival({ ...sealed('exemptionDetails'), exemptions: ['048'] }, '#amministrazione'), /048/u);
+});
+
+test('in modalità riservata nessun nome clinico resta leggibile nelle righe e in Clinica', async context => {
+    context.after(() => { reserved.isPrivacyMode = false; });
+    const [{ PrivacyProvider }, { PatientIdentityLens }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-identity-lens')]);
+    const known = { ...input().patient, allergies: [{ substance: 'Iodio', reaction: 'Orticaria' }, { substance: 'Lattice' }, { substance: 'Nichel' }] };
+    const names = ['Iodio', 'Orticaria', 'Lattice', 'Nichel', 'Problema inventato', 'X01', 'Lettera.pdf', 'TC inventata', 'Nodulo da ricontrollare'];
+    const shown = summary({ patient: { ...known, diagnoses: [{ ...known.diagnoses![0]!, description: 'Problema inventato' }] },
+        servicePrescriptions: [{ id: 'tc', patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received', category: 'imaging', serviceName: 'TC inventata', outcomeNote: 'Nodulo da ricontrollare', source: 'manual', version: 1, createdAt: before }] });
+    const person: Patient = { ...known, firstName: 'Persona', lastName: 'Inventata', taxCode: '', address: '', phone: '', createdAt: before, updatedAt: before };
+    const both = async () => await draw(shown, () => {}) + renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientIdentityLens, {
+        domain: 'clinica', patient: person, ageLabel: '', birthDateLabel: '', diagnoses: [{ ...known.diagnoses![0]!, description: 'Problema inventato' }], exemptions: [] })));
+    const readable = (html: string) => names.filter(name => html.replace(/<span[^>]*data-privacy-masked="true"[^>]*>[^<]*<\/span>/gu, '').includes(name));
+    assert.deepEqual(readable(await both()), names);
+    reserved.isPrivacyMode = true;
+    assert.deepEqual(readable(await both()), []);
+});
+
+test('un documento ancora in lettura non si dice mancante', async () => {
+    const [{ PrivacyProvider }, { PatientSheetSources }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-sheet-sources')]);
+    const pane = (loading: boolean, data: Attachment[] | undefined, kind: 'document' | 'entry' = 'document') => text(renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientSheetSources, {
+        patientId, selection: { source: { kind, id: 'lettera' }, select: () => {}, close: () => {} }, entries: [], data, loading, error: null, onRefresh: () => {},
+    }))));
+    assert.match(pane(true, undefined), /Caricamento del documento…/u);
+    assert.doesNotMatch(pane(true, undefined), /Fonte non disponibile/u);
+    assert.match(pane(false, []), /Fonte non disponibile\./u);
+    assert.match(pane(true, undefined, 'entry'), /Fonte non disponibile\./u);
+});
