@@ -146,10 +146,10 @@ function host(t: TestContext, sha = 'letto', refuse: (id: string) => number = ()
         return Response.json({ success: true });
     });
     const ports = { sessionSignal: () => new AbortController().signal, readAttachmentBytes: async () => new Uint8Array([1]), sha256: async () => sha };
-    const copy: DossierAcquireOutcome = { key: 'doppio', status: 'skipped', reason: 'duplicate_in_selection' };
+    const others: DossierAcquireOutcome[] = [{ key: 'doppio', status: 'skipped', reason: 'duplicate_in_selection' }, { key: 'altro', status: 'stored', attachmentId: 'altro', verified: true }];
     const settle = (action: 'receive' | 'reopen', chosen: ReportWait[]) => settleReportWaits(ports, 'p', stored, action, chosen, new AbortController().signal);
     const acquired = (outcome: DossierAcquireOutcome, documents = [stored]) =>
-        settleAcquiredWaits(ports, 'p', documents, [{ key: 'k', sha256: 'letto' }, { key: 'doppio', sha256: 'letto' }], [copy, outcome], { letto: [abdomen, blood], vuoto: [] }, new AbortController().signal);
+        settleAcquiredWaits(ports, 'p', documents, [{ key: 'k', sha256: 'letto' }, { key: 'doppio', sha256: 'letto' }, { key: 'altro', sha256: 'altro' }], [...others, outcome], { letto: [abdomen, blood], vuoto: [] }, new AbortController().signal);
     return { sent, closed, read, settle, acquired };
 }
 const request = (id: string, changes: object) => [id, { version: 1, patientId: 'p', attachmentId: 'doc', ...changes }];
