@@ -9,7 +9,7 @@ export type SummaryLine = Readonly<{
 const LINES: readonly Readonly<{ id: SummaryLineId; title?: string; reads: readonly string[]; empty: string }>[] = [
     { id: 'da_chiarire', reads: ['therapies', 'attachments', 'diagnoses'], empty: 'Nessuna differenza fra la scheda e i documenti letti.' },
     { id: 'da_sapere', reads: ['therapies', 'prosthetic_prescriptions', 'diagnoses', 'exemptions'], empty: 'Niente di registrato.' },
-    { id: 'cambiato', reads: ['entries', 'therapies', 'observations', 'attachments', 'service_prescriptions'], empty: 'Nessun cambiamento in terapie, parametri e documenti. Nessun referto con data successiva.' },
+    { id: 'cambiato', reads: ['entries', 'therapies', 'observations', 'attachments', 'service_prescriptions'], empty: 'Nessun cambiamento registrato in terapie, parametri e documenti dopo il VISITA. Nessun referto con data successiva.' },
     { id: 'risultati', reads: ['observations', 'service_prescriptions'], empty: 'Nessun risultato registrato.' },
     { id: 'in_sospeso', title: 'In sospeso e dati mancanti', reads: ['therapies', 'checkups', 'service_prescriptions', 'attachments', 'observations'], empty: 'Niente in sospeso.' },
 ];
@@ -25,7 +25,7 @@ export function summaryInFiveLines(summary: PatientSummary): readonly SummaryLin
         const rest = rows.slice(2), allergies = rest.filter(row => row.kind === 'allergy');
         const unread = missing.filter(row => reads.some(read => row.key === UNREAD + read));
         return {
-            id, title, shown: rows.slice(0, 2), rest, unread, empty: rows.length || unread.length ? null : empty,
+            id, title, shown: rows.slice(0, 2), rest, unread, empty: rows.length || unread.length ? null : empty.replace('VISITA', `${summary.lastVisit?.date.toLocaleDateString('it-IT')}`),
             more: rest.length ? `+${rest.length}${allergies.length ? `, di cui ${formatCountLabel(allergies.length, 'allergia', 'allergie')}` : ''}` : null,
             hiddenAllergies: allergies.map(row => row.title).join(', '),
         };

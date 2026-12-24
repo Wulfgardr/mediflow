@@ -63,7 +63,7 @@ test('in lettura e con una sezione non letta non compare mai un «nessuna»', as
     assert.match(line(html, 'Da chiarire'), /Terapie non lette.*Documenti non letti/u);
     assert.match(line(html, 'Cambiato dall’ultima visita'), /Parametri non letti/u);
     for (const name of ['Da chiarire', 'Cambiato dall’ultima visita']) assert.doesNotMatch(text(line(html, name)), /nessun/iu);
-    assert.match(line(await draw(summary({ attachments: [] }), () => {}), 'Cambiato dall’ultima visita'), /Nessun cambiamento in terapie, parametri e documenti\./u);
+    assert.match(line(await draw(summary({ attachments: [] }), () => {}), 'Cambiato dall’ultima visita'), /Nessun cambiamento registrato in terapie, parametri e documenti dopo il \d{2}\/11\/2026\./u);
 });
 
 test('allergie, problemi ed esenzioni aprono la sezione che li mostra per intero, anche quando non si leggono', async () => {
