@@ -3,11 +3,11 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { localVoiceContinueProof, localVoiceResponseProof, signLocalVoiceRequest } from './client.mjs';
 
-type Line = { speaker: 'doctor' | 'patient'; text: string };
+type Line = { speaker: 'doctor' | 'patient'; text: string; startMs?: number; endMs?: number };
 type Suggestion = { original: string; replacement: string };
 type FakeSession = { id: string; subject: string; mode: 'visit' | 'dictation'; vocabulary: string[]; state: string; fault: string | null; pending: string | null };
 export type FakeLocalVoiceState = { model: string; lines: Line[]; drugSuggestions: Suggestion[]; session: FakeSession | null; blocks: Uint8Array[];
-    requests: Array<{ method: string | undefined; path: string; bytes: number }>; subjectOverride: string | null; stopFailures: number };
+    requests: Array<{ method: string | undefined; path: string; bytes: number }>; subjectOverride: string | null; stopFailures: number; finalizes: boolean };
 
 const ALLOWED: Record<string, string[]> = { ready: ['start'], preparing: ['stop'], recording: ['pause', 'stop'], paused: ['resume', 'stop'] };
 const VISIBLE: Record<string, string> = { ready: 'ready', preparing: 'ready', recording: 'recording', paused: 'paused', finalizing: 'stopped', review: 'stopped', cancelled: 'stopped', error: 'error' };
@@ -16,7 +16,7 @@ const VISIBLE: Record<string, string> = { ready: 'ready', preparing: 'ready', re
 export async function startFakeLocalVoice({ secret, port = 0, model = 'ready', lines = [], drugSuggestions = [] }: {
     secret: string; port?: number; model?: string; lines?: Line[]; drugSuggestions?: Suggestion[];
 }) {
-    const state: FakeLocalVoiceState = { model, lines, drugSuggestions, session: null, blocks: [], requests: [], subjectOverride: null, stopFailures: 0 };
+    const state: FakeLocalVoiceState = { model, lines, drugSuggestions, session: null, blocks: [], requests: [], subjectOverride: null, stopFailures: 0, finalizes: false };
     const snapshot = () => {
         const session = state.session!;
         const samples = state.blocks.reduce((total, block) => total + block.length / 2, 0);
@@ -29,9 +29,9 @@ export async function startFakeLocalVoice({ secret, port = 0, model = 'ready', l
             visible: VISIBLE[session.state], elapsedMs: Math.round(samples / 16), limitReached: false, allowed: ALLOWED[session.state] ?? [],
             acceptedSamples: samples, pendingSamples: 0,
             live: ['recording', 'paused', 'preparing'].includes(session.state) ? { confirmed: shown, provisional: '' } : null,
-            review: session.state === 'review' ? {
+            review: session.state === 'review' && text ? {
                 text,
-                lines: state.lines.map((line, index) => ({ ...line, startMs: index * 1000, endMs: index * 1000 + 900 })),
+                lines: session.mode === 'visit' ? state.lines.map((line, index) => ({ startMs: index * 1000, endMs: index * 1000 + 900, ...line })) : [],
                 drugSuggestions: state.drugSuggestions.flatMap((item) => {
                     const start = text.indexOf(item.original);
                     return start < 0 ? [] : [{ start, end: start + item.original.length, original: item.original, replacement: item.replacement }];
@@ -76,8 +76,8 @@ export async function startFakeLocalVoice({ secret, port = 0, model = 'ready', l
                 return result;
             };
             if (request.method === 'GET' && !match[2]) {
-                if (session.pending) { session.state = session.pending; session.pending = null; }
-                return reply(200, snapshot());
+                if (session.pending && session.state !== 'finalizing') { session.state = session.pending; session.pending = null; }
+                return answered(200, snapshot());
             }
             if (request.method === 'DELETE' && !match[2]) { state.session = null; state.blocks = []; return reply(204); }
             if (request.method === 'POST' && match[2] === '/audio') {
@@ -93,8 +93,8 @@ export async function startFakeLocalVoice({ secret, port = 0, model = 'ready', l
                 if ((command === 'stop' || command === 'pause') && state.stopFailures > 0) { state.stopFailures -= 1; return reply(503, { error: 'draining' }); }
                 const next = command === 'start' ? 'preparing' : command === 'pause' ? 'paused' : command === 'resume' ? 'preparing' : 'review';
                 if (command === 'start' || command === 'resume') { session.pending = next; return reply(202, snapshot()); }
-                session.state = next;
-                session.pending = null;
+                session.pending = next === 'review' && state.finalizes ? next : null;
+                session.state = session.pending ? 'finalizing' : next;
                 return reply(202, snapshot());
             }
             return reply(404, { error: 'not-found' });

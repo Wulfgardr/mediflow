@@ -159,7 +159,7 @@ export async function startDevicePairingFixture({ source = root, launcher = fals
             const webHeaders = { ...web.webHeaders, 'Content-Type': 'application/json', Origin: httpOrigin, 'Sec-Fetch-Site': 'same-origin' };
             return { web, webHeaders };
         }
-        return { httpOrigin, peer, tlsPort, directory, ...signedIn, localApiToken, lan, close,
+        return { httpOrigin, peer, tlsPort, directory, server, ...signedIn, localApiToken, lan, close,
             signIn, verifier: (await deriveUnlockMaterial(passphrase, Buffer.from(unlock.salt, 'base64'))).verifier };
     } catch (error) {
         for (const name of ['next.log', 'proxy.log']) {

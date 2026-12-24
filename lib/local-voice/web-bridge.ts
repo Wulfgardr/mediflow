@@ -16,7 +16,7 @@ export type LocalVoiceReply = { status: number; body: unknown };
 type Client = ReturnType<typeof localVoiceClient>;
 type Owner = { deleting: boolean; caller: VoiceVisit; lease: NodeJS.Timeout; blocks: Set<Uint8Array>; subject: string; next: number; lastBlock?: string; queue: Promise<unknown>; retire?: () => void };
 
-const SUBJECT = /^(paziente|prima-visita):[A-Za-z0-9-]{8,64}$/u;
+const SUBJECT = /^(paziente|prima-visita|dettato):[A-Za-z0-9-]{8,64}$/u;
 const SESSION = /^[a-f0-9]{32}$/u;
 const MAX_VOCABULARY = 200;
 const MAX_TERM = 80;
