@@ -250,4 +250,9 @@ test('un file già allegato chiude la voce scelta, non l’altra, e dice dove ri
 
     const copy = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [['2026-12-20__visita_specialistica__copia.pdf', [...lines, 'Copia firmata.']]]);
     await expect(copy.group.getByLabel('Emocromo, chiesta il 30/11')).not.toBeChecked();
+    await copy.group.getByLabel('Emocromo, chiesta il 30/11').check();
+    await copy.group.getByLabel(CONFIRM).check();
+    await page.route('**/api/attachments?*', route => route.abort());
+    await copy.save.click();
+    await expect(copy.panel.getByText('Acquisizione interrotta.')).toContainText('Chiusura non confermata: Emocromo, chiesta il 30/11. Controlla in Prestazioni prima di riprovare.');
 });
