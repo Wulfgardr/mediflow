@@ -7,6 +7,8 @@ import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
 const PIN = '314159';
 const NRE = '0300A4123456789';
+const PAIR = '0300A4987654321';
+const subject = (taxCode: string) => ['Cognome: Prova', 'Nome: Carla', `Codice fiscale paziente: ${taxCode}`];
 const CONFIRM = 'Ho controllato le fonti e confermo che appartengono alla scheda scelta.';
 
 async function pdf(lines: string[]): Promise<Buffer> {
@@ -18,7 +20,7 @@ async function pdf(lines: string[]): Promise<Buffer> {
 }
 
 async function seed(page: Page, taxCode: string) {
-    return page.evaluate(async ({ taxCode, reference }) => {
+    return page.evaluate(async ({ taxCode, reference, pair }) => {
         const post = async (route: string, body: unknown): Promise<{ id: string }> => {
             const response = await fetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
             if (!response.ok) throw new Error(`${route}: HTTP ${response.status}`);
@@ -26,7 +28,7 @@ async function seed(page: Page, taxCode: string) {
         };
         const patientId = (await post('/api/patients', { firstName: 'Carla', lastName: 'Prova', birthDate: '1980-01-01', taxCode })).id;
         for (const [name, requestReference, services] of [
-            ['A', reference, ['Ecografia addome']], ['B', '0300A4987654321', ['Emocromo', 'Visita cardiologica']],
+            ['A', reference, ['Ecografia addome']], ['B', pair, ['Emocromo', 'Visita cardiologica']],
         ] as const) {
             const recipe = (await post('/api/service-prescriptions', { patientId, prescribedAt: '2026-11-30T09:00:00.000Z', status: 'prescribed',
                 category: 'other', serviceName: name, requestReference, source: 'manual' })).id;
@@ -35,7 +37,7 @@ async function seed(page: Page, taxCode: string) {
             }
         }
         return patientId;
-    }, { taxCode, reference: NRE });
+    }, { taxCode, reference: NRE, pair: PAIR });
 }
 
 const state = (page: Page, patientId: string) => page.evaluate(async id => {
@@ -47,15 +49,21 @@ const state = (page: Page, patientId: string) => page.evaluate(async id => {
     return { items: items.sort(byName), statuses: items.map(({ status }) => status), recipes: recipes.sort(byName).map(({ status }) => status), documents: documents.length };
 }, patientId);
 
-async function deliver(page: Page, route: string, patientId: string, name: string, lines: string[]) {
+const touch = (page: Page, item: { id: string; version: number }) => page.evaluate(async ({ id, version }) => {
+    const response = await fetch(`/api/service-prescription-items/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version, ordinal: 1 }) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+}, item);
+
+async function deliver(page: Page, route: string, patientId: string, files: Array<[string, string[] | Buffer]>) {
     await openUnlockedDocument(page, route, PIN);
     const panel = page.getByTestId('dossier-import');
-    await panel.getByTestId('dossier-files').setInputFiles([{ name, mimeType: 'application/pdf', buffer: await pdf(lines) }]);
+    await panel.getByTestId('dossier-files').setInputFiles(await Promise.all(files.map(async ([name, lines]) =>
+        ({ name, mimeType: 'application/pdf', buffer: Array.isArray(lines) ? await pdf(lines) : lines }))));
     const group = panel.getByTestId('dossier-group');
     await expect(group.getByLabel('Scheda di destinazione')).toHaveValue(patientId, { timeout: 60_000 });
     const skipBackup = panel.getByRole('button', { name: 'Continua senza backup' });
     if (await skipBackup.isVisible()) await skipBackup.click();
-    return { panel, group, save: group.getByRole('button', { name: 'Salva 1 originale nella scheda', exact: true }) };
+    return { panel, group, save: group.getByRole('button', { name: files.length === 1 ? 'Salva 1 originale nella scheda' : `Salva ${files.length} originali nella scheda`, exact: true }) };
 }
 
 async function shots(page: Page, info: TestInfo, target: Locator, name: string) {
@@ -77,9 +85,9 @@ test('il referto arrivato chiude la sua attesa, si riapre e si riapre anche elim
     const taxCode = syntheticTaxCode(741);
     const patientId = await seed(page, taxCode);
     const name = '2026-12-20__imaging__ecografia.pdf';
-    const { panel, group, save } = await deliver(page, `/da-decidere?vista=documenti&patientId=${patientId}`, patientId, name,
-        ['REFERTO ECOGRAFICO', 'Cognome: Prova', 'Nome: Carla', `Codice fiscale paziente: ${taxCode}`, `Numero ricetta: ${NRE}`,
-            'Data referto: 20/12/2026', 'Ecografia addome completo.', 'Conclusioni: esame inventato, nessuna lesione.']);
+    const { panel, group, save } = await deliver(page, `/da-decidere?vista=documenti&patientId=${patientId}`, patientId, [[name,
+        ['REFERTO ECOGRAFICO', ...subject(taxCode), `Numero ricetta: ${NRE}`,
+            'Data referto: 20/12/2026', 'Ecografia addome completo.', 'Conclusioni: esame inventato, nessuna lesione.']]]);
 
     const wait = group.getByTestId('report-wait');
     const line = wait.getByLabel('Chiude l’attesa: Ecografia addome, chiesta il 30/11');
@@ -112,7 +120,10 @@ test('il referto arrivato chiude la sua attesa, si riapre e si riapre anche elim
     await openUnlockedDocument(page, `/patients/${patientId}/modules`, PIN);
     await openPatientSection(page, 'documenti');
     await (await openDocumentActions(page, name)).getByRole('menuitem', { name: `Elimina ${name}` }).click();
-    await page.getByRole('dialog', { name: `Eliminare il documento «${name}»?`, exact: true }).getByRole('button', { name: 'Elimina', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `Eliminare il documento «${name}»?`, exact: true });
+    await expect(dialog).toContainText('Di nuovo in attesa: Ecografia addome.');
+    await shots(page, info, dialog, 'elimina');
+    await dialog.getByRole('button', { name: 'Elimina', exact: true }).click();
     await expect.poll(async () => (await state(page, patientId)).documents).toBe(0);
     expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'prescribed']);
 });
@@ -122,9 +133,9 @@ test('con più attese possibili nessuna è scelta e una voce cambiata ferma tutt
     await bootstrapUnlockedSession(page, PIN);
     const taxCode = syntheticTaxCode(742);
     const patientId = await seed(page, taxCode);
-    const { panel, group, save } = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, '2026-12-20__laboratorio__esami.pdf',
-        ['REFERTO DI LABORATORIO', 'Cognome: Prova', 'Nome: Carla', `Codice fiscale paziente: ${taxCode}`,
-            'Data referto: 20/12/2026', 'Emocromo nella norma, inventato.', 'Copia per la visita cardiologica.']);
+    const { panel, group, save } = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [['2026-12-20__laboratorio__esami.pdf',
+        ['REFERTO DI LABORATORIO', ...subject(taxCode),
+            'Data referto: 20/12/2026', 'Emocromo nella norma, inventato.', 'Copia per la visita cardiologica.']]]);
 
     const question = group.getByRole('group', { name: 'Quale attesa chiude questo referto?' });
     await expect(question.getByRole('checkbox')).toHaveCount(4);
@@ -138,11 +149,7 @@ test('con più attese possibili nessuna è scelta e una voce cambiata ferma tutt
     await shots(page, info, question, 'scelta');
 
     const blood = (await state(page, patientId)).items[1]!;
-    await page.evaluate(async ({ id, version }) => {
-        const response = await fetch(`/api/service-prescription-items/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ version, ordinal: 1 }) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    }, blood);
+    await touch(page, blood);
     await group.getByLabel(CONFIRM).check();
     await save.click();
     await expect(group).toContainText('Non salvato: l’attesa è cambiata. Controllala e riprova', { timeout: 60_000 });
@@ -154,4 +161,62 @@ test('con più attese possibili nessuna è scelta e una voce cambiata ferma tutt
     await save.click();
     await expect(panel.getByTestId('report-wait-closed')).toContainText('Attesa chiusa: Emocromo, chiesta il 30/11', { timeout: 60_000 });
     expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'report_received', 'prescribed'], recipes: ['prescribed', 'prescribed'], documents: 1 });
+});
+
+test('prenotazione e impegnativa con il numero della ricetta non chiudono nulla', async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const taxCode = syntheticTaxCode(743);
+    const patientId = await seed(page, taxCode);
+    const { group, save } = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [
+        ['2026-12-05 prenotazione visita.pdf', ['FOGLIO DI PRENOTAZIONE', ...subject(taxCode), `Numero ricetta: ${NRE}`, 'Prestazione: Ecografia addome',
+            'Appuntamento: 15/01/2027 ore 9', 'Portare i referti precedenti.', 'Data: 05/12/2026']],
+        ['2026-12-05__imaging__richiesta.pdf', ['Studio medico Prova', ...subject(taxCode), 'Si richiede: Ecografia addome', `NRE ${NRE}`,
+            'Quesito diagnostico: come da referto precedente', 'Data: 05/12/2026']],
+        ['2026-12-20__imaging__ecografia.pdf', ['REFERTO ECOGRAFICO', ...subject(taxCode), `Numero ricetta: ${NRE}`, 'Data referto: 20/12/2026', 'Ecografia addome completo.']],
+    ]);
+    const wait = group.getByTestId('report-wait');
+    await expect(wait).toHaveCount(1);
+    await expect(wait.getByLabel('Chiude l’attesa: Ecografia addome, chiesta il 30/11')).toBeChecked();
+    await wait.getByRole('checkbox').uncheck();
+    await shots(page, info, wait, 'fogli');
+    await group.getByLabel(CONFIRM).check();
+    await save.click();
+    await expect.poll(async () => (await state(page, patientId)).documents, { timeout: 60_000 }).toBe(3);
+    expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'prescribed']);
+});
+
+test('un file già allegato chiude la sua voce, non sceglie l’altra e dice dove riaprire se è cambiata', async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const taxCode = syntheticTaxCode(744);
+    const patientId = await seed(page, taxCode);
+    const name = '2026-12-20__visita_specialistica__cardio.pdf';
+    const lines = ['REFERTO VISITA CARDIOLOGICA', ...subject(taxCode), `Numero ricetta: ${PAIR}`, 'Data referto: 20/12/2026', 'Visita cardiologica eseguita.'];
+    const buffer = await pdf(lines);
+    await openUnlockedDocument(page, `/patients/${patientId}/modules`, PIN);
+    await openPatientSection(page, 'documenti');
+    await page.locator('#documenti input[type="file"]').setInputFiles([{ name, mimeType: 'application/pdf', buffer }]);
+    await expect.poll(async () => (await state(page, patientId)).documents, { timeout: 60_000 }).toBe(1);
+    const { panel, group, save } = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [[name, buffer]]);
+    const question = group.getByRole('group', { name: 'Quale attesa chiude questo referto?' });
+    await expect(question.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    await question.getByLabel('Visita cardiologica, chiesta il 30/11').check();
+    await group.getByLabel(CONFIRM).check();
+    await save.click();
+    const closed = panel.getByTestId('report-wait-closed');
+    await expect(closed).toContainText('Attesa chiusa: Visita cardiologica, chiesta il 30/11', { timeout: 60_000 });
+    expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'report_received'], documents: 1 });
+    const left = panel.getByTestId('dossier-document').getByRole('group', { name: 'Quale attesa chiude questo referto?' });
+    await expect(left.getByLabel('Emocromo, chiesta il 30/11')).not.toBeChecked();
+    await expect(panel.getByRole('button', { name: 'Chiudi questa attesa' })).toHaveCount(0);
+
+    await touch(page, (await state(page, patientId)).items[2]!);
+    await closed.getByRole('button', { name: 'Riapri l’attesa' }).click();
+    await expect(panel.getByText('L’attesa è cambiata dopo la chiusura. Se serve, riaprila in Prestazioni.')).toBeVisible();
+    expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'report_received']);
+    await shots(page, info, closed, 'riapertura');
+
+    const copy = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [['2026-12-20__visita_specialistica__copia.pdf', [...lines, 'Copia firmata.']]]);
+    await expect(copy.group.getByLabel('Emocromo, chiesta il 30/11')).not.toBeChecked();
 });
