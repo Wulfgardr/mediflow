@@ -114,7 +114,6 @@ test('portable script cohort is selected exactly once through the common runner'
     'scripts/patient-reference-lifecycle.test.mjs',
     'scripts/portable-supervisor-child-shutdown.test.mjs',
     'scripts/portable-supervisor-import-urls.test.mjs',
-    'scripts/run-mini-desktop-acceptance.test.mjs',
     'scripts/seed-performance-baseline-currentness.test.mjs',
     'scripts/web-auth-control-test-client.test.mjs',
     'scripts/web-session-resource-reclamation.test.mjs',

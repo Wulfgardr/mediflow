@@ -1049,6 +1049,20 @@ test('rechecks prepared doses saved as verified before the upgrade', async () =>
     }
 });
 
+test('una terapia dettata resta verificata alla riapertura', async () => {
+    for (const [quote, status] of [['Assume ramipril, 5 mg al mattino.', 'active'], ['Non prende più ramipril 5 mg.', 'suspended']] as const) {
+        const text = `%PDF-1.4 sintetico\nCodice fiscale paziente: ${CF_A}\nData visita: 03/11/2026\n\n${quote}`;
+        const { ports, files } = setup([['trascrizione-visita.pdf', text]]);
+        const prepared = preparedFor([{ text, cf: CF_A, facts: [{ kind: 'therapy', quote, values: { drugName: 'ramipril', dosage: '5 mg', status } }] }]);
+        prepared.sources[0]!.fileName = 'trascrizione-visita.pdf';
+        const [group] = await buildDossierInventory(ports, files, { ...live, prepared });
+        await acquireDossierGroup(ports, { group: group!, patientId: 'pa', confirmed: true, ...live });
+        const [document] = (await loadPatientDossier(ports, 'pa', live.signal))!.documents;
+        const therapy = document!.record.facts.find(fact => fact.origin === 'prepared' && fact.kind === 'therapy')!;
+        assert.equal(therapy.values.preparedCheck, 'verified');
+    }
+});
+
 test('applying a selected source leaves other pending documents of the same patient untouched', async () => {
     const first = letterText(CF_A);
     const earlier = `${letterText(CF_A, 'Bisoprololo 2,5 mg')}\nControllo precedente.`;

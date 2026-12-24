@@ -233,8 +233,11 @@ function clinicalContext(kind: string, text: string, start: number, end: number,
     return context;
 }
 
+export const clinicalSentenceRange = (text: string, start: number, end: number) => [...sentenceSpans(text, start, end)]
+    .reduce((range, span) => ({ start: Math.min(range.start, span.start), end: Math.max(range.end, span.end) }), { start, end });
+
 export function clinicalSentencesAround(text: string, start: number, end: number): string {
-    const around = [...sentenceSpans(text, start, end)].reduce((range, span) => ({ start: Math.min(range.start, span.start), end: Math.max(range.end, span.end) }), { start, end });
+    const around = clinicalSentenceRange(text, start, end);
     return text.slice(around.start, around.end);
 }
 

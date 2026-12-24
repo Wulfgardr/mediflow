@@ -19,6 +19,10 @@ export function parseClinicalQuantity(raw: string | undefined | null): ClinicalQ
     return Number.isFinite(value) ? { qualifier, value } : null;
 }
 
+const GRAMS = /(?<![\d.,])([1-9]\d{0,2}(?:[.\s]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:gr?|gramm[oi])(?![\p{L}\d])/giu;
+export const hasUnusualGrams = (dose: string) => [...dose.matchAll(GRAMS)].some(([, amount = '']) =>
+    Number(parseClinicalQuantity(amount.replace(/(?<=^[1-9][\d.\s]*)[.\s](?=\d{3}(?!\d))/gu, ''))?.value) > 100);
+
 const collapse = (value: string | undefined | null) => (value ?? '').normalize('NFC').replace(/\s+/gu, ' ').trim();
 
 /** Testo clinico: spazi e maiuscole non contano, punteggiatura e segni sì. */
