@@ -158,6 +158,26 @@ test('un documento che ha chiuso un’attesa si sostituisce solo dopo averla ria
     assert.equal((await replace(id)).status, 200);
 });
 
+test('senza l’originale nessuna attesa si chiude e non si scrive nulla', async () => {
+    const ids = seed();
+    const closes = [{ id: ids.items[0]!, version: 1 }];
+    const before = audits();
+    for (const file of [{ data: undefined }, { data: '' }, { data: 'data:application/pdf;base64,' }, { size: 0, data: undefined }, { size: 0 }]) {
+        const refused = await create(ids.patientId, closes, file);
+        assert.deepEqual([refused.status, refused.body.code], [409, 'report_document_changed'], JSON.stringify(file));
+    }
+    assert.deepEqual([documents(ids), audits()], [[], before]);
+    const empty = await create(ids.patientId, undefined, { size: 0, data: undefined });
+    assert.equal(empty.status, 201);
+    const refused = await report(ids, 0, 'receive', empty.id);
+    assert.deepEqual([refused.status, refused.body.code], [409, 'report_document_changed']);
+    assert.deepEqual(item(ids.items[0]!), { status: 'prescribed', version: 1, received: null });
+    for (const data of ['AAAA', 'data:application/pdf;base64,AAA=', 'ENC:ag==:bmV3']) {
+        const other = seed();
+        assert.equal((await create(other.patientId, [{ id: other.items[0]!, version: 1 }], { data })).status, 201, data);
+    }
+});
+
 test('un’attesa già chiusa non passa a un altro documento', async () => {
     const ids = seed();
     const first = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);

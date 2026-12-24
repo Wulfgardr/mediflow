@@ -2,7 +2,7 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -790,7 +790,7 @@ const reportCommand = z.strictObject({ version: z.int().positive(), patientId: z
     attachmentId: z.string().regex(/^[\w.:-]{1,64}$/u).optional(), expected: attachmentExpectedSchema.optional(),
 }).refine(({ reportAction, attachmentId, expected }) => (reportAction === 'receive' && attachmentId !== undefined) === (expected !== undefined));
 const reportChanged = { status: 409, value: { error: 'Questa attesa è cambiata. Rileggi la prescrizione.', code: 'report_changed' } } as const;
-const reportDocumentChanged = { status: 409, value: { error: 'Il documento è cambiato. Rileggilo prima di chiudere l’attesa.', code: 'report_document_changed' } } as const;
+const reportDocumentChanged = { status: 409, value: { error: 'Il documento è cambiato o non ha l’originale. Rileggilo prima di chiudere l’attesa.', code: 'report_document_changed' } } as const;
 const REPORT_DOCUMENT = 'report-document:';
 
 export async function updateHostServicePrescriptionItem(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
@@ -908,7 +908,8 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
         if (!waitingStates.some(state => state === existing.status)) return reportChanged;
         if (command.attachmentId && command.expected && !tx.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.id, command.attachmentId),
             eq(attachments.patientId, existing.patientId), eq(attachments.documentSourceRef, command.expected.sourceRef), eq(attachments.documentRevision, command.expected.revision),
-            eq(attachments.documentFreshnessEpoch, command.expected.freshnessEpoch))).get()) return reportDocumentChanged;
+            eq(attachments.documentFreshnessEpoch, command.expected.freshnessEpoch), gt(attachments.size, 0),
+            sql`substr(${attachments.data}, -1) glob '[A-Za-z0-9+/=]'`)).get()) return reportDocumentChanged;
         values.status = 'report_received';
         const dated = parent.reportReceivedAt && tx.select({ id: servicePrescriptionItems.id }).from(servicePrescriptionItems)
             .where(and(eq(servicePrescriptionItems.prescriptionId, parent.id), isNotNull(servicePrescriptionItems.reportReceivedAt))).get();
