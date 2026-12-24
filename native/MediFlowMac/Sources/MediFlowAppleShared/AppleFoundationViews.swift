@@ -27,6 +27,8 @@ public struct AppleFoundationMobileRootView: View {
     @State private var patientPreviewID: String?
     @State private var showsAdjacentDiary = false
     @State private var showsMeasuresFirst = false
+    @State private var showsOfflineVisits = false
+    @State private var profileWasOpen = false
     @State private var foregroundGate = PrivacyShield.ForegroundGate.open
     @StateObject private var navigationRouter = ClinicalNavigationRouter()
     @StateObject private var workspaceModel = PairedPatientsWorkspaceModel()
@@ -73,7 +75,7 @@ public struct AppleFoundationMobileRootView: View {
     }
 
     private var workspaceBody: some View {
-        Group {
+        ZStack {
             #if os(macOS)
             NavigationSplitView {
                 desktopSidebar
@@ -82,7 +84,16 @@ public struct AppleFoundationMobileRootView: View {
                     .inkWorkspaceTitle(section.title)
             }
             #else
-            if usesSplitLayout {
+            if showsOfflineVisits {
+                MobileVisitNavigation(model: workspaceModel, close: { showsOfflineVisits = false }) {
+                    section = .patients
+                    patientDestinationID = workspaceModel.selectedPatientID
+                }
+                .task(id: foregroundGate) {
+                    guard foregroundGate == .openingVisits, !Task.isCancelled else { return }
+                    foregroundGate = .open
+                }
+            } else if usesSplitLayout {
                 HStack(spacing: 0) {
                     mobileClinicalSidebar.frame(width: 192)
                     Divider()
@@ -100,13 +111,23 @@ public struct AppleFoundationMobileRootView: View {
             }
             #endif
         }
+        .alert("Lasciare la scheda?", isPresented: Binding(get: { workspaceModel.chartExit != nil },
+                                                           set: { if !$0 { workspaceModel.chartExit = nil } }),
+               presenting: workspaceModel.chartExit) { exit in
+            Button("Perdi le modifiche", role: .destructive, action: exit.proceed)
+            Button("Resta qui", role: .cancel, action: exit.stay)
+        } message: { Text($0.message) }
         #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            if foregroundGate == .open { profileWasOpen = workspaceModel.hasOpenProfile }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardIsVisible = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardIsVisible = false
         }
+        .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: MobilePatientSpread?.self) { geometry in
             MobilePatientSpread.read(from: geometry)
         } action: {
@@ -140,10 +161,16 @@ public struct AppleFoundationMobileRootView: View {
         .environment(\.dynamicTypeSize, dynamicTypeSizeOverride ?? inheritedDynamicTypeSize)
         .respectsAppleMotionPreference()
         .privacyShield(
+            sessionEnded: workspaceModel.sessionEnded.eraseToAnyPublisher(),
+            hasDiaryDraft: workspaceModel.hasNewEntryDraft,
             appearance: appearance,
             gate: $foregroundGate,
             verify: { await workspaceModel.checkNetworkRevisionOnForeground() },
-            lock: { await workspaceModel.lockSessionNow() }
+            lock: {
+                profileWasOpen = false
+                await workspaceModel.lockSessionNow()
+            },
+            visits: offlineVisitAction
         )
         .task(id: PatientDataObservation(
             enabled: PrivacyShield.observesPatientData(scenePhase: scenePhase, gate: foregroundGate),
@@ -155,6 +182,41 @@ public struct AppleFoundationMobileRootView: View {
         .tint(PlatformColors.freshInk)
         .foregroundStyle(PlatformColors.ink)
         .inkRegister()
+    }
+
+    private var offlineVisitAction: (@MainActor () -> Void)? {
+        guard foregroundGate.allowsOfflineVisits || foregroundGate == .confirmProfile || foregroundGate == .confirmDiaryLoss,
+              workspaceModel.mobileVisit?.vault.hasStoredVisits == true else { return nil }
+        let source = foregroundGate
+        return {
+            guard foregroundGate == source else { return }
+            if source == .confirmDiaryLoss { return openOfflineVisits() }
+            let ticket = PrivacyShield.ForegroundGate.preservingDiary(UUID())
+            foregroundGate = ticket
+            Task { @MainActor in
+                guard foregroundGate == ticket else { return }
+                let result = await workspaceModel.prepareOfflineExit(
+                    confirmedProfile: source == .confirmProfile, profileWasOpen: profileWasOpen)
+                guard foregroundGate == ticket else { return }
+                switch result {
+                case .ready: openOfflineVisits()
+                case .unlockFailed: foregroundGate = .unlockFailed
+                case .confirmProfile: foregroundGate = .confirmProfile
+                case .confirmDiaryLoss: foregroundGate = .confirmDiaryLoss
+                }
+            }
+        }
+    }
+
+    private func openOfflineVisits() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            foregroundGate = .openingVisits
+            workspaceModel.lockForOfflineVisits()
+            section = .patients
+            showsOfflineVisits = true
+        }
     }
 
     private var desktopSidebar: some View {

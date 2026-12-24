@@ -171,29 +171,28 @@ export function createLanProxyController({
   resolveBindHost = () => readPairingAddress('0.0.0.0'),
   attempts = 3,
 }) {
-  let proxy = null, target = null, busy = null, pending = false, failures = 0;
+  let proxy = null, target = null, allowed = false, busy = null, pending = false, failures = 0;
   const empty = { pairedClientCount: 0, lastContactAt: null };
   /** @type {{ state: 'off' | 'on' | 'error' | 'unknown', pairedClientCount: number, lastContactAt: string | null, port: number | null, reason: string | null }} */
   let status = { state: 'unknown', ...empty, port: null, reason: null };
   const halt = async () => { const current = proxy; proxy = null; await current?.stop(); };
   const sync = async () => {
-    let overview = null;
-    try { overview = target ? await readOverview(target) : null; } catch { overview = null; }
-    const contact = overview ? { pairedClientCount: overview.pairedClientCount, lastContactAt: overview.lastContactAt } : empty;
-    const wanted = !!target && overview?.operatingMode === 'network-home-base';
-    if (!wanted) {
+    const overview = target && await readOverview(target).catch(() => null);
+    const { pairedClientCount, lastContactAt } = overview || status;
+    const contact = { pairedClientCount, lastContactAt };
+    allowed = !!target && (overview ? overview.operatingMode === 'network-home-base' : allowed);
+    if (!allowed) {
       await halt();
       await stopOrphanLanProxy(dataDir, null);
       status = { state: overview ? 'off' : 'unknown', ...contact, port: null, reason: null };
       return;
     }
-    let nextBindHost = null;
-    try { nextBindHost = await resolveBindHost(); } catch { nextBindHost = null; }
+    const nextBindHost = await resolveBindHost().catch(() => null);
     if (!nextBindHost || WILDCARD_HOSTS.has(nextBindHost)) {
       const hadProxy = !!proxy;
       await halt();
       await stopOrphanLanProxy(dataDir, null);
-      failures = 0;
+      allowed = false; failures = 0;
       if (hadProxy) log('Rete non disponibile: collegamento per iPhone e iPad spento.');
       status = { state: 'off', ...contact, port: null, reason: 'no-network' };
       return;
@@ -207,7 +206,7 @@ export function createLanProxyController({
       await stopOrphanLanProxy(dataDir, null);
       try {
         const started = await start({ root, dataDir, target, port, bindHost: nextBindHost });
-        const active = { ...started, bindHost: started.bindHost ?? nextBindHost };
+        const active = { bindHost: nextBindHost, ...started };
         proxy = active;
         failures = 0;
         log(`Collegamento per iPhone e iPad acceso su ${active.bindHost}:${active.port}.`);
@@ -239,7 +238,7 @@ export function createLanProxyController({
   return {
     follow: async url => { target = url; failures = 0; await run(); },
     refresh: run,
-    detach: async () => { target = null; pending = false; await busy; await halt(); await stopOrphanLanProxy(dataDir, null); status = { state: 'unknown', ...empty, port: null, reason: null }; },
+    detach: async () => { target = null; allowed = false; pending = false; await busy; await halt(); await stopOrphanLanProxy(dataDir, null); status = { state: 'unknown', ...empty, port: null, reason: null }; },
     status: () => proxy?.discoveryUnavailable?.() ? { ...status, reason: 'discovery-unavailable' } : status,
     pid: () => proxy?.pid ?? null,
   };

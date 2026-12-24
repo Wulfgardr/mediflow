@@ -63,42 +63,53 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         let after = try await authority(patientID: patientID, forImport: forImport)
         try checkCurrent()
         guard before.context == after.context, before.patient.version == after.patient.version,
-              before.patient.updatedAt == after.patient.updatedAt,
+              before.patient.updatedAt == after.patient.updatedAt, before.receivedAllergies == after.receivedAllergies,
+              before.patient.allergies == after.patient.allergies,
               entries.allSatisfy({ $0.patientId == patientID && $0.version > 0 }),
               therapies.allSatisfy({ $0.patientId == patientID && $0.version > 0 }),
               Set(entries.map(\.id)).count == entries.count,
               Set(therapies.map(\.id)).count == therapies.count,
               now() >= started, now().timeIntervalSince(started) < 86_400 else { throw MobileVisitError.changed }
         let patient = after.patient
-        let profileText = ["\(patient.lastName) \(patient.firstName)",
-                           "Diagnosi: \(field(patient.diagnoses))", "Note: \(field(patient.notes))"].joined(separator: "\n")
+        let profileText = [diagnoses(patient.diagnoses), patient.notes?.trimmedOrNil.map { "Note: \(field($0))" }]
+            .compactMap { $0 }.joined(separator: "\n")
         let sections = [
-            MobileVisitSection(id: "profile", source: "GET /api/v1/network/patients/{id}",
-                rows: [.init(id: patientID, version: patient.version, text: profileText)],
-                limitation: "Profilo minimo: anagrafica, diagnosi e note; altri campi non acquisiti."),
+            MobileVisitSection(id: "allergies", source: "patient.allergies",
+                rows: [.init(id: patientID, version: patient.version, text: after.receivedAllergies
+                    ? allergyText(patient.allergies) : "Allergie non ricevute dal Mac")]),
             MobileVisitSection(id: "therapies", source: "GET /api/v1/network/patients/{id}/therapies?limit=100",
                 rows: therapies.filter { $0.deletedAt == nil }.map {
-                    .init(id: $0.id, version: $0.version,
-                          text: "\(field($0.drugName)) — \(field($0.dosage)) · \($0.status)")
-                }, limitation: "Massimo 100 terapie; selezione limitata, non prova di completezza dell’archivio."),
+                    let status = $0.status == "active" ? "In corso" : PairedTherapyStatus(rawValue: $0.status)?.title ?? $0.status
+                    return .init(id: $0.id, version: $0.version,
+                                 text: "\(field($0.drugName)) · \(field($0.dosage)) · \(status)", therapyStatus: $0.status)
+                }, receivedCount: therapies.count),
+            MobileVisitSection(id: "profile", source: "GET /api/v1/network/patients/{id}",
+                rows: [.init(id: patientID, version: patient.version, text: profileText)]),
             MobileVisitSection(id: "diary", source: "GET /api/v1/network/patients/{id}/entries?limit=100",
                 rows: entries.filter { $0.deletedAt == nil }.map {
                     .init(id: $0.id, version: $0.version,
                           text: "\(ClinicalDatePresentation.timestamp.string(from: $0.date)) · \(field($0.title))\n\(field($0.content))")
-                }, limitation: "Massimo 100 voci; allegati esclusi. Le sezioni sono lette in sequenza, non in uno snapshot transazionale.")
+                }, receivedCount: entries.count)
         ]
         return MobileVisitDossier(id: UUID(), context: after.context,
             patientName: "\(patient.lastName) \(patient.firstName)", acquiredAt: started,
             expiresAt: started.addingTimeInterval(86_400), sections: sections,
-            omissions: ["Documenti e allegati", "Checkup e osservazioni", "Prescrizioni", "Funzioni intelligenti: richiedono l’home-base online"])
+            omissions: ["Documenti e allegati", "Checkup e osservazioni", "Prescrizioni"])
     }
 
     private func checkCurrent() throws {
         guard isCurrent(), !Task.isCancelled else { throw MobileVisitError.locked }
     }
 
+    func context(patientID: String, archive: String) throws -> MobileVisitContext {
+        MobileVisitContext(serverURL: try configuration.apiBaseURL().absoluteString,
+            tlsPin: configuration.normalizedTLSPin, pairedClientID: credentials.clientId,
+            pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
+            archiveGeneration: archive, operatorID: operatorID, scopeID: scopeID, patientID: patientID)
+    }
+
     private func authority(patientID: String, forImport: Bool) async throws
-        -> (context: MobileVisitContext, patient: HomeBasePatientDetail) {
+        -> (context: MobileVisitContext, patient: HomeBasePatientDetail, receivedAllergies: Bool) {
         try checkCurrent()
         let client = makeClient()
         let profile = try await client.fetchAccountProfile(credentials: credentials, sessionCookie: sessionCookie)
@@ -115,16 +126,43 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
               !forImport || (available.contains("network.replica.write-clinical-diary")) else {
             throw MobileVisitError.denied
         }
-        let patient = try await client.fetchPatient(id: patientID, credentials: credentials,
+        let response = try await client.fetchPatientResponse(id: patientID, credentials: credentials,
             sessionCookie: sessionCookie, ambulatoryId: scopeID, fresh: true)
         try checkCurrent()
-        let context = MobileVisitContext(serverURL: try configuration.apiBaseURL().absoluteString,
-            tlsPin: configuration.normalizedTLSPin, pairedClientID: credentials.clientId,
-            pairedTokenDigest: Data(SHA256.hash(data: Data(credentials.clientToken.utf8))),
-            archiveGeneration: profile.archiveGeneration, operatorID: operatorID, scopeID: scopeID, patientID: patientID)
+        let patient = response.detail
+        let context = try context(patientID: patientID, archive: profile.archiveGeneration)
         guard context.isValid, patient.id == patientID, patient.ambulatoryId == scopeID,
               patient.deletedAt == nil, patient.version > 0 else { throw MobileVisitError.invalidContext }
-        return (context, patient)
+        return (context, patient, response.receivedAllergies)
+    }
+
+    private func diagnoses(_ value: String?) -> String {
+        let result: StructuredFieldRead<[ClinicalDiagnosis]>
+        switch PatientFieldCrypto.resolveStructuredField(value, masterKey: masterKey) {
+        case .absent: result = .absent
+        case .locked: result = .unreadable
+        case .plaintext(let text): result = DiagnosesCodec.decodeResult(text)
+        }
+        switch result {
+        case .absent: return "Nessuna diagnosi registrata"
+        case .unreadable: return "Diagnosi non leggibili"
+        case .present(let values): return values.map(\.displayText).joined(separator: "\n")
+        }
+    }
+
+    private func allergyText(_ value: String?) -> String {
+        let result: StructuredFieldRead<[PatientAllergy]>
+        switch PatientFieldCrypto.resolveStructuredField(value, masterKey: masterKey) {
+        case .absent: result = .absent
+        case .locked: result = .unreadable
+        case .plaintext(let text): result = PatientAllergiesCodec.decodeResult(text)
+        }
+        switch result {
+        case .absent: return "Nessuna allergia registrata nella scheda"
+        case .unreadable: return "Allergie presenti ma non leggibili"
+        case .present(let allergies):
+            return PatientAllergiesCodec.summary(allergies)
+        }
     }
 
     private func field(_ value: String?) -> String {
@@ -133,5 +171,15 @@ struct MobileVisitOnlineAdapter: MobileVisitOnlineReading {
         case .locked: return "Non disponibile: campo non decifrabile"
         case .plaintext(let text): return text.isEmpty ? "Vuoto nella fonte acquisita" : text
         }
+    }
+}
+
+extension PatientAllergiesCodec {
+    static func summary(_ allergies: [PatientAllergy]) -> String {
+        let severity = ["mild": "Lieve", "moderate": "Moderata", "severe": "Grave"]
+        return allergies.map { allergy in
+            [allergy.displayText, allergy.reaction, allergy.severity.flatMap { severity[$0] }]
+                .compactMap { $0?.trimmedOrNil }.joined(separator: " · ")
+        }.joined(separator: "\n")
     }
 }

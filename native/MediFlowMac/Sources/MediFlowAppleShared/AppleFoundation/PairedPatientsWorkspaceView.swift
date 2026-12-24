@@ -347,6 +347,7 @@ struct PairedPatientsWorkspaceView: View {
             observationDeletionCandidateId = nil
             confirmsReplacingEntryTemplate = false
             confirmsFHIRExport = false
+            patientViewMode = .active
             #if os(iOS)
             resetChartReturn(endingSession: true)
             #endif
@@ -397,9 +398,9 @@ struct PairedPatientsWorkspaceView: View {
             resetChartReturn()
             #endif
         }
-        .onChange(of: patientViewMode) { newValue in
+        .onChange(of: patientViewMode) { [oldValue = patientViewMode] newValue in
             guard newValue == .trash else { return }
-            Task { await model.loadPatientTrash() }
+            model.leaveChart(or: { patientViewMode = oldValue }) { Task { await model.loadPatientTrash() } }
         }
         .onChange(of: scenePhase) { newValue in
             guard newValue == .active else { return }
@@ -716,8 +717,9 @@ struct PairedPatientsWorkspaceView: View {
                 }
             }
         }
-        .task(id: preview?.id) {
-            guard let preview, model.selectedPatientID == nil, spreadPreviewID == nil else { return }
+        .task(id: scenePhase == .active ? preview?.id : nil) {
+            guard scenePhase == .active, !Task.isCancelled, let preview,
+                  model.selectedPatientID == nil, spreadPreviewID == nil else { return }
             await selectSpreadPreview(preview)
         }
         .accessibilityElement(children: .contain)
@@ -876,7 +878,17 @@ struct PairedPatientsWorkspaceView: View {
         #endif
     }
 
-    private func openPatient(_ patient: HomeBasePatientSummary) {
+    private func openPatient(_ patient: HomeBasePatientSummary, previews: Bool = false) {
+        guard model.canChangePatientSelection else { return }
+        let show = {
+            if previews { spreadPreviewID = patient.id }
+            showPatient(patient)
+        }
+        guard model.selectedPatient?.id != patient.id else { return show() }
+        model.leaveChart(then: show)
+    }
+
+    private func showPatient(_ patient: HomeBasePatientSummary) {
         guard model.canChangePatientSelection else { return }
         resetChartReturn()
         model.activePatientSection = .overview
@@ -902,11 +914,8 @@ struct PairedPatientsWorkspaceView: View {
             patientViewMode: $patientViewMode,
             patientSortMode: $patientSortMode,
             onOpenPatient: { patient in
-                if previewsPatient {
-                    guard model.canLoadPatientPreview else { return }
-                    spreadPreviewID = patient.id
-                }
-                openPatient(patient)
+                if previewsPatient, !model.canLoadPatientPreview { return }
+                openPatient(patient, previews: previewsPatient)
             },
             onOpenVisitComposer: {
                 guard let patientID = model.selectedPatient?.id, model.mobileVisitDraft != nil else { return }
@@ -922,7 +931,7 @@ struct PairedPatientsWorkspaceView: View {
     }
 
     private var presentedPatientID: String? {
-        patientDestinationID ?? model.selectedPatientID
+        patientDestinationID ?? (model.selectedPatientID == spreadPreviewID ? nil : model.selectedPatientID)
     }
 
     private func resetChartReturn(endingSession: Bool = false) {
@@ -960,6 +969,7 @@ struct PairedPatientsWorkspaceView: View {
                                 compactPatientHeader(detail, matchesContainerWidth: false)
                             }
                             VStack(alignment: .leading, spacing: 0) {
+                                pendingPatientDataNotice
                                 if isRegional {
                                     patientAllergyStatus(detail, horizontal: true)
                                         .padding(.horizontal, 16)
@@ -1023,11 +1033,14 @@ struct PairedPatientsWorkspaceView: View {
                 .clipped()
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if isWriting, let detail = model.selectedPatient, detail.id == presentedPatientID {
-                        MobilePatientAllergyStrip(model: model, detail: detail)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PlatformColors.groupedBackground)
+                        VStack(alignment: .leading, spacing: 0) {
+                            pendingPatientDataNotice
+                            MobilePatientAllergyStrip(model: model, detail: detail)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 6)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PlatformColors.groupedBackground)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { writingHeight = $0 }
@@ -1226,8 +1239,28 @@ struct PairedPatientsWorkspaceView: View {
     }
 
     private var showsWorklistFeedback: Bool {
-        if model.errorMessage != nil { return mobilePairedStatusPresentation.phase != .error }
-        return model.statusMessage.map { isVisibleWorkspaceStatus($0, hidesDemo: true) } ?? false
+        let phase = mobilePairedStatusPresentation.phase
+        if let error = model.errorMessage { return phase != .error && error != HomeBaseClientError.sessionExpiredMessage }
+        return model.statusMessage.map {
+            isVisibleWorkspaceStatus($0, hidesDemo: true) && !(phase == .sessionExpired && $0.hasSuffix("Accedi di nuovo per continuare."))
+        } ?? false
+    }
+
+    @ViewBuilder
+    private var pendingPatientDataNotice: some View {
+        #if DEBUG
+        let awaitsData = model.chartAwaitsPatientData || MobilePairedStatusUITestOverride.load()?.state == .outdated
+        #else
+        let awaitsData = model.chartAwaitsPatientData
+        #endif
+        if awaitsData {
+            Label("Dati non ancora aggiornati", systemImage: "clock.badge.exclamationmark")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LumePalette.warning)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 4)
+                .accessibilityIdentifier("patient-data-pending")
+        }
     }
 
     private var mobilePairedStatusPresentation: MobilePairedStatusPresentation {
@@ -1238,10 +1271,12 @@ struct PairedPatientsWorkspaceView: View {
         #endif
         return .make(
             connectionState: model.connectionState,
-            isWorking: model.isWorking,
+            isWorking: model.isWorking || model.isRefreshingPatientData,
             errorMessage: model.errorMessage,
             reconciliationLine: model.reconciliationLine,
-            cacheIsStale: model.cacheIsStale
+            cacheIsStale: model.cacheIsStale,
+            hasPairing: model.hasPairing,
+            awaitsPatientData: model.patientDataRefreshPending
         )
     }
 
@@ -1258,7 +1293,7 @@ struct PairedPatientsWorkspaceView: View {
             case .notLoaded, .sessionExpired:
                 showsConnectionSetup = true
             case .cached, .pairedOnline, .pairedOfflineDegraded:
-                Task { await model.loadPatients() }
+                Task { await model.updatePatients() }
             }
         }
     }

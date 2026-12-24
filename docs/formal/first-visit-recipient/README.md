@@ -65,3 +65,13 @@ La prova in `lib/agent-incoming.test.ts` parte dalla proposta sulla terapia di u
 Il medico può confermare la coppia codice e sistema scritta nella diagnosi del documento. La scelta riguarda il contenuto della voce e precede `Show`. Restano invariati il destinatario, la sessione e la generazione dell’archivio controllati da `Commit`. La prova sul pulsante verifica anche che la visita bloccata o una scelta incompleta impediscano il gesto.
 
 La visita conserva i fermi calcolati sulla fonte originale prima di leggere la trascrizione. Il controllo delle citazioni precede ancora `Show`. La prova generativa confronta ogni esito chiaro con l’esito sulla fonte, comprese le voci per cui il medico deve scegliere lo stato. Le condizioni su destinatario, sessione, versione e generazione in `Commit` restano invariate.
+
+## WUL-852 · Le voci rimandate
+
+Il modello termina con la prima scrittura. Da quel momento la coda Web del medico riceve con la visita il campo facoltativo `recipientIds`. L’audit identifica la scheda con `patient.updated`, con `patient.created` quando la scheda ha l’identificativo della visita o, per le vecchie visite automatiche, con la ricevuta `automatic:<id>`. Un semplice scarto lascia invariato l’abbinamento iniziale.
+
+La coda rilegge quella scheda per ID e confronta i PDF con il suo codice fiscale. Prima della scrittura ricontrolla ID, versione e codice. Una scheda assente, archiviata, eliminata o priva di codice valido ferma la visita, così come due destinatari o un ripristino senza audit verificabile. Se la visita ha già voci registrate, il server scrive solo quando l’audit indica una sola scheda, uguale a quella richiesta. Altrimenti risponde 409.
+
+Una visita di un archivio precedente resta ferma e riceve sempre `recipientIds`. L’audit può mancare o essere incompleto e il ripristino non registra se è completo. L’assenza di voci registrate quindi non prova che la visita sia intatta. La coda mostra una scheda solo se l’audit ne indica una, anche quando manca `agent.item.applied`. Negli altri casi, comprese le visite mai decise, non abbina per codice: mostra i dati del deposito come tali e l’invito a cercare la persona e a controllare che cosa è già in cartella. Se non risultano né voci né schede, confronta i PDF con il codice del deposito e segnala quelli diversi.
+
+Le prove in `lib/agent-incoming.test.ts` coprono il riuso della revisione, il rifiuto del server se cambia il destinatario e il ripristino con audit assente, incompleto e completo. La conferma nativa rimane riservata alla prima decisione.

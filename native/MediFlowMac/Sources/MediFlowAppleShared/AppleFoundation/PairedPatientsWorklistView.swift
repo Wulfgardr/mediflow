@@ -60,6 +60,8 @@ struct PairedHomeBaseCredentialsView: View {
                 Divider()
                 credentialField("Passphrase o PIN precedente") {
                     SecureField("Passphrase o PIN precedente", text: $model.password)
+                        .submitLabel(.go)
+                        .onSubmit { if !model.isWorking { Task { await model.login() } } }
                         .accessibilityIdentifier("homebase-password-field")
                 }
                 Divider()
@@ -70,7 +72,7 @@ struct PairedHomeBaseCredentialsView: View {
                 Button("Accedi operatore") { Task { await model.login() } }
                     .accessibilityIdentifier("homebase-login-button")
             }
-            Button("Carica pazienti") { Task { await model.loadPatients() } }
+            Button("Carica pazienti") { Task { await model.updatePatients() } }
                 .accessibilityIdentifier("homebase-load-patients-button")
             if let error = model.errorMessage {
                 Text(error).font(.footnote).foregroundStyle(LumePalette.critical)
@@ -206,24 +208,8 @@ struct PairedPatientsWorklistView: View {
             platformWorklist
         }
             .sheet(isPresented: mobileVisitPresentation) {
-                if let coordinator = model.mobileVisit {
-                    NavigationStack {
-                        MobileVisitWorkspaceView(workspace: model, coordinator: coordinator) {
-                            mobileVisitPresentation.wrappedValue = false
-                            onOpenVisitComposer?()
-                        }
-                        .navigationTitle("Visita senza rete")
-                        #if os(iOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        #endif
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Chiudi") { mobileVisitPresentation.wrappedValue = false }
-                                    .accessibilityIdentifier("mobile-visit-close")
-                            }
-                        }
-                    }
-                } else { Text("Archivio locale non disponibile: Application Support non accessibile.") }
+                MobileVisitNavigation(model: model, close: { mobileVisitPresentation.wrappedValue = false },
+                                      onOpenComposer: onOpenVisitComposer)
             }
             .onReceive(model.clinicalSessionInvalidationEvents) { _ in
                 showingCSVImport = false
@@ -628,7 +614,7 @@ struct PairedPatientsWorklistView: View {
                       patientID != model.selectedPatientID || model.selectedPatient == nil else {
                     return
                 }
-                Task { await model.loadPatient(patient) }
+                model.leaveChart { Task { await model.loadPatient(patient) } }
             }
         )
     }
@@ -1266,5 +1252,32 @@ struct PairedPatientCreateView: View {
 extension PairedPatientsWorkspaceModel {
     var canRequestPatientDataRefresh: Bool {
         navigationAvailability == .ready && !isRefreshingPatientData && !isDiaryComposerOpen
+    }
+}
+
+struct MobileVisitNavigation: View {
+    @ObservedObject var model: PairedPatientsWorkspaceModel
+    let close: () -> Void
+    let onOpenComposer: (() -> Void)?
+
+    var body: some View {
+        if let coordinator = model.mobileVisit {
+            NavigationStack {
+                MobileVisitWorkspaceView(workspace: model, coordinator: coordinator) {
+                    close()
+                    onOpenComposer?()
+                }
+                .navigationTitle("Visita senza rete")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Chiudi") { close() }
+                            .accessibilityIdentifier("mobile-visit-close")
+                    }
+                }
+            }
+        } else { Text("Archivio locale non disponibile: Application Support non accessibile.") }
     }
 }

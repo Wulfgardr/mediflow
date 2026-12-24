@@ -1621,8 +1621,7 @@
   },
   "lib/agent-incoming.ts": {
     "catch-discards-error": 1,
-    "exact-optional-property-types": 3,
-    "type-assertion": 5
+    "exact-optional-property-types": 2
   },
   "lib/agent-local-kit-context-client.ts": {
     "catch-discards-error": 1,

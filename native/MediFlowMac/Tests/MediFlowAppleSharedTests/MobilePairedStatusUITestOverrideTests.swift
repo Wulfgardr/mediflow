@@ -3,10 +3,10 @@ import XCTest
 @testable import MediFlowAppleShared
 
 final class MobilePairedStatusUITestOverrideTests: XCTestCase {
-    func testAcceptsOnlyTheSixDocumentedStates() {
+    func testAcceptsOnlyTheDocumentedStates() {
         XCTAssertEqual(
             Set(MobilePairedStatusUITestOverride.State.allCases.map(\.rawValue)),
-            Set(["online", "cached", "offline", "sessionExpired", "error", "loading"])
+            Set(["online", "outdated", "cached", "offline", "sessionExpired", "error", "loading"])
         )
     }
 
@@ -23,6 +23,7 @@ final class MobilePairedStatusUITestOverrideTests: XCTestCase {
     func testEveryOverrideBuildsTheExpectedPresentation() {
         let expectations: [(MobilePairedStatusUITestOverride.State, MobilePairedStatusPresentation.Phase, String)] = [
             (.online, .online, "Computer collegato"),
+            (.outdated, .outdated, "Dati non ancora aggiornati"),
             (.cached, .cached, "Cache locale"),
             (.offline, .offline, "Offline, sola lettura"),
             (.sessionExpired, .sessionExpired, "Sessione scaduta"),

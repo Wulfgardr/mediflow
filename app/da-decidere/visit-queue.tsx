@@ -265,51 +265,42 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             </section>;
         })}
         {displayed.map(review => {
-            const { visit } = review;
-            const target = feedback?.review.visit.cassette;
-            const active = target?.id === visit.cassette.id && target.revision === visit.cassette.revision ? feedback : null;
+            const { visit, patient, newPatient } = review, chart = patient ?? review.registered, { id, revision } = visit.cassette, target = feedback?.review.visit.cassette;
+            const active = target?.id === id && target.revision === revision ? feedback : null;
             const decidedIds = new Set([...review.appliedItemIds, ...review.discardedItemIds]);
             if (active) decidedIds.delete(active.itemId);
-            const pending = visit.items.filter(item => !decidedIds.has(item.id));
+            const pending = visit.items.filter(item => !decidedIds.has(item.id)), decided = visit.items.filter(item => decidedIds.has(item.id));
             const left = pending.filter(item => item.id !== active?.itemId).length;
-            const decided = visit.items.filter(item => decidedIds.has(item.id));
             const pdfItems = visit.items.filter(item => item.kind === 'pdf');
             const pdfByName = new Map(pdfItems.filter(item => typeof item.value.name === 'string').map(item => [String(item.value.name), item.id]));
             const pdfLabels = documentLabels(visit.items);
             const pdfLabel = (name: string) => pdfLabels.get(name) ?? agentReviewDocumentLabel(name, null);
             const headline = (item: VisitItem) => proposalHeadline(item, pdfLabels);
-            const notes = pending.filter(item => item.kind === 'note');
-            const transcriptions = pending.filter(item => item.kind === 'transcription');
+            const notes = pending.filter(item => item.kind === 'note'), transcriptions = pending.filter(item => item.kind === 'transcription');
             const proposals = pending.filter(item => agentStructuredKind(item.kind));
-            const applicationError = applicationErrors.get(visit.cassette.id);
+            const applicationError = applicationErrors.get(id), draft = drafts[id];
             const batchError = applicationError?.fromBatch ? applicationError.message : null;
             const itemError = applicationError?.itemId ? applicationError : null;
             const visitError = itemError || batchError ? null : applicationError?.message;
-            const draft = drafts[visit.cassette.id];
-            const decisions = draft?.revision === visit.cassette.revision ? draft.decisions : {};
-            const identityKey = visit.cassette.id + ':' + visit.cassette.revision;
-            const identity = review.newPatient && (identities[identityKey] ?? review.newPatient.proposed);
-            const identityBlock = review.newPatient && identity ? newAgentPatientBlock(review.newPatient, identity) ?? namesakeBlock(patients, identity) : undefined;
+            const decisions = draft?.revision === revision ? draft.decisions : {};
+            const identityKey = id + ':' + revision, identity = newPatient && (identities[identityKey] ?? newPatient.proposed);
+            const identityBlock = newPatient && identity ? newAgentPatientBlock(newPatient, identity) ?? namesakeBlock(patients, identity) : undefined;
             const statusKey = (itemId: string) => identityKey + ':' + itemId;
             const physicianChoices = Object.fromEntries(visit.items.map(({ id }) => [id, { status: chosenStatus[statusKey(id)] ?? '', attestation: labels[statusKey(id)] ?? '' }]));
             const { selected, deferredItemIds, block } = clearVisitItems(review, decisions, physicianChoices);
             const itemBlock = clearVisitItems(selected, decisions, physicianChoices).block
                 ?? (block === MODEL_HYPOTHESIS_NEEDS_DECISION || !selected.visit.items.length ? block : undefined);
             const actionMessages = [identityBlock, review.blockers.length ? null : itemBlock, visitError].filter((message): message is string => Boolean(message));
-            const visitBlockersId = `visita-${visit.cassette.id}-dubbi`;
-            const actionMessagesId = `visita-${visit.cassette.id}-esito`;
-            const batchErrorId = `visita-${visit.cassette.id}-rifiutata`;
+            const visitBlockersId = `visita-${id}-dubbi`, actionMessagesId = `visita-${id}-esito`, batchErrorId = `visita-${id}-rifiutata`;
             const actionDescriptions = [batchError && batchErrorId, review.blockers.length && visitBlockersId, actionMessages.length && actionMessagesId].filter(Boolean).join(' ');
             const alerts = (id: string, messages: string[]) => messages.length > 0 && <div id={id} className={`${surface.island} ${css.blockers}`}>
                 {messages.map((message, index) => <p role="alert" key={index}>{message}</p>)}
             </div>;
             const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
-            const fiscalCode = typeof visit.anchor.fiscalCode === 'string' ? visit.anchor.fiscalCode : null;
-            const hasPatientName = [review.patient?.firstName, review.patient?.lastName].some(Boolean);
-            const status = visit.cassette.status !== 'closed'
-                ? { label: 'Deposito in corso', pill: surface.pillNeutral }
-                : isApplicable && !deferredItemIds.length
-                ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
+            const deposited = agentFields(visit.anchor), restored = !canDiscardIncomingAgentVisit(visit.cassette);
+            const fiscalCode = restored || review.appliedItemIds.length ? chart?.taxCode : deposited.fiscalCode;
+            const status = visit.cassette.status !== 'closed' ? { label: 'Deposito in corso', pill: surface.pillNeutral }
+                : isApplicable && !deferredItemIds.length ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
                 : { label: 'Da verificare', pill: surface.pillWarning };
             const contents = [notes.length && 'Nota', transcriptions.length && 'Trascrizione', pdfItems.length && `${pdfItems.length} PDF`,
                 proposals.length && (proposals.length === 1 ? '1 proposta' : `${proposals.length} proposte`)].filter(Boolean).join(' · ');
@@ -320,18 +311,19 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                     {itemError?.itemId === item.id ? <p role="alert" className={css.itemAlert}>{itemError.message}</p> : null}
                     {active?.itemId === item.id ? <DecisionStatus feedback={active} /> : correcting?.key === key ? null : <ItemGestures chosen={labels[key]} therapy={therapy} review={review} item={item} label={headline(item)} busy={busy} missing={review.itemNeeds.has(item.id) && !status || review.attestations?.get(item.id)?.status === 'to_verify' && !labels[key]} draft={decisions[item.id]}
                         onCorrect={() => setCorrecting({ key, values: itemValues(item) })}
-                        onUndo={() => stageNewAgentVisitItem(visit.cassette.id, visit.cassette.revision, item.id, null)}
+                        onUndo={() => stageNewAgentVisitItem(id, revision, item.id, null)}
                         choices={{ ...physicianChoices[item.id], ...(code && { code: code.code, system: code.system }) }}
                         onDecide={(decision, correction) => { void decide(review, item.id, decision, decision === 'keep' ? physicianChoices[item.id] : correction); }} />}
                 </>;
             };
 
-            const title = hasPatientName && review.patient ? patientDisplayName(review.patient) : fiscalCode ?? 'Identità da confermare';
+            const title = patientDisplayName(chart ?? {}) || (review.appliedItemIds.length ? 'Visita già decisa in parte' : fiscalCode || 'Identità da confermare');
             return <section key={visit.cassette.id} className={surface.tray} data-record-tray="in-arrivo" aria-label={'Visita ' + visit.cassette.id}>
                 <h2 className={surface.zoneTitle}>{title}</h2>
                 <div className={css.visitMeta}>
                     <span className={status.pill}>{status.label}</span>
-                    {hasPatientName && fiscalCode ? <span className="lume-code">{fiscalCode}</span> : null}
+                    {fiscalCode && fiscalCode !== title ? <span className="lume-code">{fiscalCode}</span> : null}
+                    {restored && !chart && <span>{['Nel deposito:', patientDisplayName(deposited), deposited.fiscalCode].filter(Boolean).join(' ')}</span>}
                     <span>Depositata {formatDepositTime(visit.cassette.depositedAt)}</span>
                     {review.agentDisconnected && <span>Agente scollegato</span>}
                     {contents ? <span>{contents}</span> : null}
@@ -514,7 +506,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 <footer className={css.visitFooterBlock}>
                     {alerts(actionMessagesId, actionMessages)}
                     <div className={css.visitFooter}>
-                        <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || !canDiscardIncomingAgentVisit(visit.cassette)}
+                        <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || restored}
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
                         {visit.cassette.status === 'closed' && <button {...tooltipProps('Registra le voci confermate e lascia aperte quelle da verificare')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
