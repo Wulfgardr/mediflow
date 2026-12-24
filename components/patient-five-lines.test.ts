@@ -15,7 +15,7 @@ registerHooks({
 });
 
 const patientId = 'persona inventata', readAt = new Date('2026-11-28T12:00:00Z'), before = new Date('2026-11-10T12:00:00Z'), after = new Date('2026-11-20T12:00:00Z');
-const visit: ClinicalEntry = { id: 'visita', patientId, type: 'visit', title: 'Visita', content: 'Testo', date: before, createdAt: before, updatedAt: before };
+const visit: ClinicalEntry = { id: 'visita', patientId, type: 'visit', title: 'Visita', content: 'Testo', recordedBy: 'Medico inventato', date: before, createdAt: before, updatedAt: before };
 const input = (overrides: Partial<PatientSummaryInput> = {}): PatientSummaryInput => ({
     patient: { id: patientId, allergies: ['Iodio', 'Lattice', 'Nichel'].map(substance => ({ substance })), diagnoses: [{ id: 'uno', sourceEntryId: 'visita', code: 'X01', description: 'Problema', system: 'ICD-10', date: before }] },
     reference: projectVisitReference(patientId, [visit], readAt), readAt, entries: [visit], therapies: [], observations: [], checkups: [], servicePrescriptions: [], servicePrescriptionItems: [], prostheticPrescriptions: [],
@@ -117,18 +117,23 @@ test('in modalità riservata nessun nome clinico resta leggibile nelle righe, in
     const known = { ...input().patient, allergies: [{ substance: 'Iodio', reaction: 'Orticaria' }, { substance: 'Lattice' }, { substance: 'Nichel' }] };
     const diagnoses = [{ ...known.diagnoses![0]!, description: 'Problema inventato' }];
     const read: Pick<PatientSummaryInput, 'therapies' | 'observations'> = {
-        therapies: [{ id: 'farmaco', patientId, drugName: 'Farmaco inventato 5 mg', dosage: '1 compressa inventata', motivation: 'Motivo inventato', status: 'active', startDate: after, createdAt: after, version: 1 }],
-        observations: [['alto', 9], ['normale', 4]].map(([id, value]) => ({ id: `${id}`, patientId, codeSystem: 'LOINC', code: `${id}`, display: `Valore ${id} inventato`, unitSystem: 'UCUM', unitCode: 'mg/dL', value: Number(value), refHigh: '6', observedAt: after, createdAt: after })),
+        therapies: [{ id: 'farmaco', patientId, drugName: 'Farmaco inventato 5 mg', dosage: '1 compressa inventata', motivation: 'Motivo inventato', status: 'active', startDate: after, createdAt: after, version: 1 },
+            { id: 'sospeso', patientId, drugName: 'Farmaco sospeso', dosage: '2 gocce inventate', status: 'suspended', startDate: before, createdAt: before, updatedAt: after, version: 2 }],
+        observations: ([['precedente', 'alto', 8, before], ['alto', 'alto', 9, after], ['normale', 'normale', 4, after], ['ricavato', 'ricavato', 3, after]] as const).map(([id, code, value, at]) => ({ id, patientId, codeSystem: 'LOINC', code, display: `Valore ${code} inventato`, unitSystem: 'UCUM', unitCode: 'mg/dL', value, refHigh: '6', observedAt: at, createdAt: at })),
     };
+    const facts = [{ factId: 'ricavato', kind: 'observation', negated: false, values: { display: 'Valore ricavato inventato' }, decision: 'accepted', recordId: 'ricavato' }];
+    const dossier = { schemaVersion: 'mediflow.document_dossier.v1', importId: 'inventato', source: { sha256: 'b'.repeat(64), byteLength: 1 }, preservation: {}, extraction: {}, residualReview: {}, identity: {}, applied: [], facts };
+    const attachments = [{ ...input().attachments![0]!, parseEvidenceArtifactSnapshot: JSON.stringify({ dossier }) }];
     const report = (id: string, serviceName: string, outcomeNote: string) => ({ id, patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received' as const, category: 'imaging' as const, serviceName, outcomeNote, source: 'manual' as const, version: 1, createdAt: before });
-    const shown = summary({ ...read, patient: { ...known, diagnoses }, servicePrescriptions: [report('tc', 'TC inventata', 'Nodulo da ricontrollare')] });
+    const shown = summary({ ...read, attachments, patient: { ...known, diagnoses }, servicePrescriptions: [report('tc', 'TC inventata', 'Nodulo da ricontrollare')] });
     const person: Patient = { ...known, firstName: 'Persona', lastName: 'Inventata', taxCode: '', address: '', phone: '', createdAt: before, updatedAt: before };
-    const changes = ['Lettera.pdf', 'TC inventata', 'Nodulo da ricontrollare', 'Farmaco inventato', 'compressa inventata', 'Valore alto inventato', '9 mg/dL', 'Valore normale inventato', '4 mg/dL'];
+    const changes = ['Lettera.pdf', 'TC inventata', 'Nodulo da ricontrollare', 'Farmaco inventato', 'compressa inventata', 'Valore alto inventato', '9 mg/dL', 'Valore normale inventato', '4 mg/dL', 'Valore ricavato inventato', '3 mg/dL', '8 mg/dL', 'Farmaco sospeso'];
     const surfaces: readonly [() => Promise<string>, readonly string[]][] = [
         [() => draw(shown, () => {}), ['Iodio', 'Orticaria', 'Lattice', 'Nichel', 'Problema inventato', 'X01', ...changes]],
         [async () => renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientIdentityLens, {
             domain: 'clinica', patient: person, ageLabel: '', birthDateLabel: '', diagnoses, exemptions: [] }))), ['Iodio', 'Orticaria', 'Lattice', 'Nichel', 'Problema inventato', 'X01']],
-        [() => drawBand(shown, read), [...changes, 'Motivo inventato']],
+        [() => drawBand(shown, read), [...changes, 'Motivo inventato', '2 gocce inventate']],
+        [() => drawBand(summary({ attachments: [] })), ['Medico inventato']],
     ];
     const readable = (html: string, names: readonly string[]) => {
         const clear = text(html.replace(/<span[^>]*data-privacy-masked="true"[^>]*>(?:[^<]|<span[^>]*>[^<]*<\/span>)*<\/span>/gu, ''));
