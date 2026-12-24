@@ -641,7 +641,6 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
             if (!options?.suppressNotify) {
                 this.emitChange();
                 if (this.tableName === 'service_prescriptions' || this.tableName === 'service_prescription_items') notifyDbChange('observations');
-                if (this.tableName === 'attachments') { notifyDbChange('service_prescriptions'); notifyDbChange('service_prescription_items'); }
             }
         } catch (error) {
             if (fenced && !(error instanceof ApiConflictError || error instanceof LockedFieldWriteRejection)) {
