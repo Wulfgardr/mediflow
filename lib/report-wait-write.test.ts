@@ -178,6 +178,19 @@ test('senza l’originale nessuna attesa si chiude e non si scrive nulla', async
     }
 });
 
+test('una voce che ha già un risultato non si chiude da un documento', async () => {
+    const ids = seed(['prescribed', 'prescribed']);
+    const { id } = await create(ids.patientId);
+    sql.prepare(`INSERT INTO observations (id, patient_id, code_system, code, display, unit_system, unit_code, value, observed_at, source, service_prescription_item_id)
+        VALUES (?, ?, 'LOINC', 'SYN', 'Sintetica', 'UCUM', '1', '1', ?, 'manual', ?)`).run(randomUUID(), ids.patientId, Date.UTC(2026, 11, 20) / 1000, ids.items[0]!);
+    const before = audits();
+    for (const refused of [await create(ids.patientId, ids.items.map(item => ({ id: item, version: 1 }))), await report(ids, 0, 'receive', id)]) {
+        assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);
+    }
+    assert.deepEqual([documents(ids), ids.items.map(id => item(id).version), audits()], [[id], [1, 1], before]);
+    assert.equal((await report(ids, 0, 'receive')).status, 200);
+});
+
 test('un’attesa già chiusa non passa a un altro documento', async () => {
     const ids = seed();
     const first = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);

@@ -905,7 +905,8 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
         values.status = receipt.previous;
         values.reportReceivedAt = null;
     } else if (command) {
-        if (!waitingStates.some(state => state === existing.status)) return reportChanged;
+        if (!waitingStates.some(state => state === existing.status)
+            || (command.attachmentId && itemsWithResults(tx, existing.patientId, [existing.id]).size)) return reportChanged;
         if (command.attachmentId && command.expected && !tx.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.id, command.attachmentId),
             eq(attachments.patientId, existing.patientId), eq(attachments.documentSourceRef, command.expected.sourceRef), eq(attachments.documentRevision, command.expected.revision),
             eq(attachments.documentFreshnessEpoch, command.expected.freshnessEpoch), gt(attachments.size, 0),
