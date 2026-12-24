@@ -19,7 +19,10 @@ const { revokeNetworkPairedClient } = await import('./network-home-base-server.t
 const { transcribeDictation } = await import('./local-voice/dictation.ts');
 const { GET, POST } = await import('../app/api/v1/network/visit-dictation/route.ts');
 
-dbServer.insert(schema.ambulatories).values({ id: 'studio-prova', name: 'Studio di prova', type: 'test', isDefault: true, version: 1 }).onConflictDoNothing().run();
+dbServer.insert(schema.ambulatories).values([
+    { id: 'studio-prova', name: 'Studio di prova', type: 'test', isDefault: true, version: 1 },
+    { id: 'studio-due', name: 'Secondo studio di prova', type: 'test', isDefault: false, version: 1 },
+]).onConflictDoNothing().run();
 cookies.set('ambulatory_id', 'studio-prova');
 const secret = crypto.randomBytes(32).toString('hex');
 const fake = await startFakeLocalVoice({ secret });
@@ -42,9 +45,10 @@ function authorize(capabilities = [CAPABILITY]) {
 }
 
 beforeEach(() => {
-    Object.assign(fake.state, { model: 'ready', lines: SPOKEN, drugSuggestions: [], session: null, blocks: [], requests: [], subjectOverride: null, stopFailures: 0 });
+    Object.assign(fake.state, { model: 'ready', lines: SPOKEN, drugSuggestions: [], session: null, blocks: [], requests: [], subjectOverride: null, stopFailures: 0, finalizes: true });
     bridge = createLocalVoiceBridge();
     share(bridge);
+    cookies.set('ambulatory_id', 'studio-prova');
     authorize();
 });
 after(async () => {
@@ -112,6 +116,7 @@ test('without pairing, capability, session or the right ambulatory nothing reach
     for (const [status, build] of cases) {
         const denied = build();
         assert.equal((await POST(denied)).status, status);
+        assert.equal(denied.bodyUsed, false);
         assert.equal((await GET(new Request(denied.url, { headers: denied.headers }))).status, status);
     }
     assert.deepEqual(fake.state.requests, []);
@@ -169,6 +174,14 @@ test('audio of another format, empty, odd, truncated or longer than two minutes 
     for (const item of invalid) await refused(await POST(item), 400, 'DICTATION_INVALID');
     await refused(await POST(request({ pcm: new Uint8Array(3_840_002) })), 413, 'DICTATION_TOO_LONG');
     assert.deepEqual(fake.state.requests, []);
+});
+
+test('truncated audio is erased before the refusal', async () => {
+    const received = speech(1);
+    const truncated = request({ pcm: received, headers: { 'content-length': '64000' } });
+    Object.defineProperty(truncated, 'arrayBuffer', { value: async () => received.buffer });
+    await refused(await POST(truncated), 400, 'DICTATION_INVALID');
+    assert.ok(received.every((byte) => byte === 0));
 });
 
 test('availability tells apart a ready voice, a missing model and a stopped service', async () => {
@@ -231,11 +244,12 @@ test('a recording open on the Web is left alone', async () => {
     assert.equal((await send()).status, 200);
 });
 
-test('one dictation at a time: the second waits, the third is refused, then the way is free', async () => {
+test('one dictation at a time: the second waits, the third is refused, then the way is free', async (t) => {
     let open = 0;
     let highest = 0;
     let opened = 0;
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    t.after(release);
     const { promise: started, resolve: start } = Promise.withResolvers<void>();
     wrap({
         create: async (...input) => {
@@ -252,6 +266,9 @@ test('one dictation at a time: the second waits, the third is refused, then the 
     const second = send();
     await started;
     await refused(await send(), 503, 'DICTATION_QUEUE_FULL');
+    const third = speech(1);
+    await assert.rejects(transcribeDictation(third), { code: 'DICTATION_QUEUE_FULL' });
+    assert.ok(third.every((byte) => byte === 0));
     release();
     assert.deepEqual([(await first).status, (await second).status], [200, 200]);
     assert.deepEqual([highest, opened, open], [1, 2, 0]);
@@ -268,6 +285,26 @@ test('a phone revoked while the Mac transcribes gets no text', async () => {
     assert.equal(response.status, 401);
     assert.doesNotMatch(await response.text(), /Ramipli|Pressione/u);
     assert.equal(fake.state.session, null);
+});
+
+test('a phone moved to another ambulatory while the Mac transcribes gets no text', async () => {
+    wrap({ command: async (...input) => { cookies.set('ambulatory_id', 'studio-due'); return bridge.command(...input); } });
+    const response = await POST(request({ pcm: speech(2), headers: { 'x-mediflow-expected-ambulatory-id': 'studio-prova' } }));
+    assert.equal(response.status, 403);
+    assert.doesNotMatch(await response.text(), /Ramipli|Pressione/u);
+    assert.equal(fake.state.session, null);
+});
+
+test('every dictation opens the voice under its own random reference', async () => {
+    const opened: string[] = [];
+    wrap({ create: async (caller, input) => {
+        opened.push(caller.session, String(input.subject).replace('dettato:', ''));
+        assert.equal(caller.session, caller.visit);
+        return bridge.create(caller, input);
+    } });
+    for (let index = 0; index < 2; index += 1) assert.equal((await send(1)).status, 200);
+    assert.equal(new Set(opened).size, 2);
+    for (const reference of opened) assert.match(reference, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
 });
 
 test('a transcription that never ends is stopped, discarded and leaves the way free', async () => {

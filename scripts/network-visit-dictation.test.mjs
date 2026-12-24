@@ -24,7 +24,7 @@ before(async () => {
     fixture = await startDevicePairingFixture();
 });
 beforeEach(async () => {
-    Object.assign(voice.state, { model: 'ready', lines: spoken, session: null, blocks: [], requests: [], stopFailures: 0 });
+    Object.assign(voice.state, { model: 'ready', lines: spoken, session: null, blocks: [], requests: [], stopFailures: 0, finalizes: true });
     phone = await pair();
 });
 after(async () => {
