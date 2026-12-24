@@ -117,6 +117,7 @@ test('sono in attesa solo le voci senza referto, senza risultato e non annullate
         exam('misurata'), exam('annullata', { status: 'cancelled' }), exam('ricevuta', { status: 'report_received', reportDocumentId: 'documento-a' }), exam('orfana', { prescriptionId: 'altra' })];
     const { open, settled } = reportWaitsOf([recipe], items, [measured]);
     assert.deepEqual(open.map(({ id }) => id), ['prescritta', 'prenotata', 'eseguita']);
+    assert.equal(reportWaitsOf([recipe], [exam('nomenclatore', { codeSystem: 'SSN', serviceCode: '58410-2' })], []).open[0]?.loinc, undefined);
     assert.deepEqual(open[2], { id: 'eseguita', version: 1, name: 'eseguita', requestedAt: '2026-11-30', reference: NRE, loinc: '58410-2', document: undefined });
     assert.deepEqual(settled.map(({ id, document }) => [id, document]), [['misurata', undefined], ['annullata', undefined], ['ricevuta', 'documento-a']]);
 });

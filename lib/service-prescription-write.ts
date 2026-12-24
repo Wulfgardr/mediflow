@@ -904,7 +904,6 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
         if (!receipt || (command.attachmentId && (receipt.document !== command.attachmentId || receipt.version !== existing.version))) return reportChanged;
         if (!receipt.inherited && existing.reportReceivedAt?.getTime() === fallback?.getTime()) fallback = null;
         values.status = receipt.previous;
-        values.reportReceivedAt = receipt.date;
     } else if (command) {
         if (!waitingStates.some(state => state === existing.status)
             || (command.attachmentId && itemsWithResults(tx, existing.patientId, [existing.id]).size)) return reportChanged;
@@ -926,7 +925,7 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
         && itemsWithResults(tx, existing.patientId, [existing.id]).has(existing.id)) {
         return { status: 409, value: { code: 'linked_result', error: 'La voce ha già un risultato e resta sulla ricetta.' } };
     }
-    if (receipt && nextStatus === 'performed') values.reportReceivedAt = receipt.date;
+    if (receipt && waitingStates.some(state => state === nextStatus)) values.reportReceivedAt = receipt.date;
     const updated = tx.update(servicePrescriptionItems).set({ ...values, version: expectedVersion + 1 })
         .where(and(eq(servicePrescriptionItems.id, context.id), eq(servicePrescriptionItems.version, expectedVersion))).run();
     if (updated.changes !== 1) throw new Error('Service prescription item update did not write exactly one row');
