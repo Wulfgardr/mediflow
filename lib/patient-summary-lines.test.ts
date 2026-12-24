@@ -63,10 +63,12 @@ test('le allergie vengono prima e quelle rimaste nel conto sono dichiarate', () 
     const known = line(rich(), 'da_sapere');
     assert.deepEqual(titles(known.shown), ['Arachidi', 'Lattice']);
     assert.equal(known.more, '+10, di cui 2 allergie');
+    assert.equal(known.hiddenAllergies, 'Nichel, Penicillina');
     const one = line(rich({ patient: { id: P, diagnoses: [], allergies: ['Iodio', 'Lattice', 'Nichel'].map(substance => ({ substance })) } }), 'da_sapere');
     assert.equal(one.more, '+6, di cui 1 allergia');
     assert.equal(line(rich(), 'da_chiarire').more, '+1');
     assert.equal(line(bare(), 'da_chiarire').more, null);
+    assert.equal(line(rich(), 'cambiato').hiddenAllergies, '');
 });
 
 test('allergie assenti o illeggibili aprono «Da sapere subito» e non sono mai rese come «nessuna»', () => {
@@ -79,7 +81,7 @@ test('allergie assenti o illeggibili aprono «Da sapere subito» e non sono mai 
 
 test('una sezione non letta si dichiara su ogni riga che ne dipende e toglie il testo di riga vuota', () => {
     const cases: [Partial<PatientSummaryInput>, string, SummaryLine['id'][]][] = [
-        [{ therapies: null }, 'Terapie non lette', ['da_chiarire', 'da_sapere', 'cambiato']],
+        [{ therapies: null }, 'Terapie non lette', ['da_chiarire', 'da_sapere', 'cambiato', 'in_sospeso']],
         [{ attachments: null }, 'Documenti non letti', ['da_chiarire', 'cambiato', 'in_sospeso']],
         [{ entries: null, reference: { latest: null, undated: false } }, 'Diario non letto', ['cambiato']],
         [{ observations: null }, 'Parametri non letti', ['cambiato', 'risultati', 'in_sospeso']],
@@ -113,4 +115,36 @@ test('una riga letta e vuota lo dice, senza visita lo dichiara la riga dei cambi
     assert.equal(line(bare({ patient: { id: P, allergies: [], diagnoses: [problem('uno')] }, therapies: [therapy('una')] }), 'in_sospeso').empty, 'Niente in sospeso.');
     const unseen = line(bare({ reference: { latest: null, undated: false }, entries: [] }), 'cambiato');
     assert.deepEqual([titles(unseen.shown), unseen.empty], [['Nessuna visita registrata'], null]);
+});
+
+test('«Ultimi risultati» mette insieme misure e referti, dal più recente', () => {
+    const old = (year: number) => new Date(Date.UTC(year, 0, 10, 12));
+    const results = line(bare({
+        observations: [value('peso', { observedAt: old(2024) }), value('altezza', { observedAt: old(2023) }), value('creatinina')],
+        servicePrescriptions: [service('tc', { status: 'report_received', prescribedAt: day(2), performedAt: day(12), reportReceivedAt: day(27), outcomeNote: 'Nodulo da ricontrollare' }),
+            service('eco', { status: 'performed', performedAt: day(22) }), service('rx', { status: 'report_received', performedAt: day(21) })],
+    }), 'risultati');
+    assert.deepEqual(titles([...results.shown, ...results.rest]), ['Esame tc', 'Esame rx', 'Valore creatinina', 'Valore peso', 'Valore altezza']);
+    assert.equal(results.more, '+3');
+});
+
+test('una visita con la data di registrazione futura o assente non diventa «nessuna visita»', () => {
+    for (const createdAt of [new Date(readAt.getTime() + 3_600_000), new Date(Number.NaN)]) {
+        const entries = [{ ...visit, createdAt }];
+        const changed = line(bare({ entries, reference: projectVisitReference(P, entries, readAt) }), 'cambiato');
+        assert.deepEqual(titles(changed.shown), ['Visite senza una data di registrazione valida']);
+        assert.doesNotMatch(JSON.stringify(changed), /nessun/iu);
+    }
+});
+
+test('le terapie da verificare aprono «In sospeso» con il loro nome, senza passare per terapie in corso', () => {
+    const doubt = (id: string, fields: Partial<Therapy> = {}) => therapy(id, { status: 'unverified', ...fields });
+    const alone = lines(bare({ therapies: [doubt('warfarin')] }));
+    const pending = alone.find(item => item.id === 'in_sospeso')!;
+    assert.deepEqual(pending.shown.map(row => [row.label, row.title, row.detail]), [['Da verificare', '1 terapia', 'Farmaco warfarin'], ['Manca', 'Nessun problema registrato', undefined]]);
+    assert.deepEqual(titles(pending.rest), ['Nessuna terapia in corso registrata']);
+    assert.doesNotMatch(JSON.stringify(alone.find(item => item.id === 'da_sapere')), /warfarin/iu);
+    const busy = line(rich({ therapies: [therapy('una'), doubt('warfarin'), doubt('digossina'), doubt('tolta', { deletedAt: day(3) }), doubt('altrui', { patientId: 'altra' })] }), 'in_sospeso');
+    assert.deepEqual([busy.shown[0]!.title, busy.shown[0]!.detail], ['2 terapie', 'Farmaco digossina, Farmaco warfarin']);
+    assert.deepEqual(busy.shown[0]!.sources.map(source => source.kind === 'record' && [source.table, source.id]), [['therapies', 'digossina'], ['therapies', 'warfarin']]);
 });

@@ -4,7 +4,8 @@ import type {
     Attachment, Checkup, ClinicalEntry, Diagnosis, Observation, Patient, ProstheticPrescription, ServicePrescription, ServicePrescriptionItem, Therapy, VisitExemption,
 } from '@/lib/db';
 import { readEncryptedList } from './encrypted-list';
-import { ALLERGY_SEVERITY_LABELS, patientAllergiesSchema } from './patient-allergies';
+import { formatCountLabel } from './format-count';
+import { allergyDetail, patientAllergiesSchema } from './patient-allergies';
 import { classifyObservationRange } from './observation-range';
 import { deriveOpenLoops } from './patient-open-loops';
 import { observationSeriesKey } from './patient-quadro';
@@ -34,7 +35,7 @@ export type SummaryRowKind =
     | 'conflict'
     | 'therapy_change' | 'new_value' | 'document' | 'derived'
     | 'latest_value' | 'service_report' | 'previous_value'
-    | 'checkup' | 'service_awaiting_report' | 'document_review' | 'series_without_recent_value'
+    | 'therapy_unverified' | 'checkup' | 'service_awaiting_report' | 'document_review' | 'series_without_recent_value'
     | 'missing';
 
 export type SummaryRow = Readonly<{
@@ -78,7 +79,7 @@ export type PatientSummaryInput = Readonly<{
 
 const REPORT_AWAITED = new Set<ServicePrescription['status']>(['prescribed', 'booked', 'performed']);
 const CHANGE_RANK: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, Registrata: 4, 'Valore nuovo': 5, Documento: 6 };
-const PENDING_RANK: Partial<Record<SummaryRowKind, number>> = { checkup: 0, service_awaiting_report: 1, document_review: 2, series_without_recent_value: 3 };
+const PENDING_RANK: Partial<Record<SummaryRowKind, number>> = { therapy_unverified: 0, checkup: 1, service_awaiting_report: 2, document_review: 3, series_without_recent_value: 4 };
 const KNOWN_RANK: Partial<Record<SummaryRowKind, number>> = { allergy: 0, problem: 1, therapy: 2, exemption: 3, prosthetic: 4 };
 const PROSTHETIC_STATUS_LABELS: Readonly<Record<Exclude<ProstheticPrescription['status'], 'cancelled'>, string>> = {
     draft: 'Bozza', prescribed: 'Prescritta', submitted: 'Inviata', authorized: 'Autorizzata', delivered: 'Consegnata', tested: 'Collaudata',
@@ -168,7 +169,7 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
         const sorted = [...allergies.data].sort((left, right) => compareText(left.substance, right.substance));
         rows.push(...sorted.map((allergy, position) => ({
             key: `allergy:${allergy.id ?? position + ":" + allergy.substance}`, kind: 'allergy' as const, label: 'Allergia', title: allergy.substance,
-            detail: [attestationLabel(allergy.attestation), allergy.reaction?.trim(), allergy.severity ? ALLERGY_SEVERITY_LABELS[allergy.severity] : undefined].filter(Boolean).join(' · ') || undefined,
+            detail: allergyDetail(allergy) || undefined,
             ...NO_DATES, sources: sources({ kind: 'record', table: 'patients', id: patient.id, field: 'allergies', ...(allergy.id ? { itemIds: [allergy.id] } : {}) }),
         })));
     }
@@ -340,25 +341,31 @@ function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): Summ
             sources: sources(record('observations', latest.id), [...(previous ? [record('observations', previous.id)] : []), ...sourcesForRecord(index, 'observation', latest.id)]),
         });
     }
-    values.sort((left, right) => time(right.date) - time(left.date) || compareText(left.title, right.title) || compareText(left.key, right.key));
     const reports = (input.servicePrescriptions ?? [])
         .filter(item => item.patientId === input.patient.id && serviceState(item) === 'refertata')
         .map((item): SummaryRow => ({
             key: `service_report:${item.id}`, kind: 'service_report', label: SERVICE_STATE_LABELS.refertata, title: item.serviceName,
             ...(item.outcomeNote?.trim() ? { detail: item.outcomeNote.trim() } : {}), ...serviceDating(item),
             sources: serviceSources(input, index, item),
-        }))
-        .sort((left, right) => time(reportDate(right)) - time(reportDate(left)) || compareText(left.title, right.title) || compareText(left.key, right.key));
-    return [...values, ...reports];
+        }));
+    return [...values, ...reports]
+        .sort((left, right) => time(resultDate(right)) - time(resultDate(left)) || compareText(left.title, right.title) || compareText(left.key, right.key));
 }
 
-function reportDate(row: SummaryRow): Date | null {
-    return row.dates.find(date => date.role === 'refertata' || date.role === 'eseguita')?.at ?? row.date;
+function resultDate(row: SummaryRow): Date | null {
+    return row.dates.findLast(date => date.role === 'refertata' || date.role === 'eseguita')?.at ?? row.date;
 }
 
 function pending(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow[] {
     const { patient, readAt } = input;
     const rows: SummaryRow[] = [];
+    const unverified = (input.therapies ?? []).filter(therapy => therapy.patientId === patient.id && !therapy.deletedAt && therapy.status === 'unverified')
+        .sort((left, right) => compareText(left.drugName, right.drugName) || compareText(left.id, right.id));
+    const [first, ...rest] = unverified.map(therapy => record('therapies', therapy.id));
+    if (first) rows.push({
+        key: 'therapies_unverified', kind: 'therapy_unverified', label: 'Da verificare', title: formatCountLabel(unverified.length, 'terapia', 'terapie'),
+        detail: unverified.map(therapy => therapy.drugName).join(', '), ...NO_DATES, sources: sources(first, rest),
+    });
     for (const checkup of input.checkups ?? []) {
         if (checkup.patientId !== patient.id || checkup.deletedAt || (checkup.status && checkup.status !== 'pending')) continue;
         rows.push({
@@ -448,8 +455,8 @@ export function projectPatientSummary(input: PatientSummaryInput): PatientSummar
     ] as const).flatMap(([table, rows]) => rows === null ? [missing('unread', `unread:${table}`, UNREAD_LABELS[table], collection(table, patient.id))] : []);
     const visit = reference.latest;
     const visitRows = input.entries === null ? []
-        : !visit ? [missing('visit', 'visit', 'Nessuna visita registrata', collection('entries', patient.id))]
-            : reference.undated ? [missing('visit', 'visit_undated', 'Visite senza data di registrazione', collection('entries', patient.id))] : [];
+        : reference.undated ? [missing('visit', 'visit_undated', 'Visite senza una data di registrazione valida', collection('entries', patient.id))]
+            : !visit ? [missing('visit', 'visit', 'Nessuna visita registrata', collection('entries', patient.id))] : [];
     const conflicts = conflictRows(input, index).filter(row => rule.conflicts === 'all'
         || (rule.conflicts === 'therapy' && row.concept === 'therapy')
         || (rule.conflicts === 'document' && moment.kind === 'new_document' && row.attachmentId === moment.attachmentId));
