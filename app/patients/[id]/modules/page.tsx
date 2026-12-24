@@ -208,7 +208,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
        annullati): cosi nextCheckup, la sezione Follow-up e i conteggi condivisi
        raccontano lo stesso insieme, e un appuntamento annullato non compare piu
        come prossimo follow-up. */
-    const { data: checkups, loading: checkupsLoading, error: checkupsError } = useLiveQueryState(
+    const { data: checkups, loading: checkupsLoading, error: checkupsError, refresh: refreshCheckups } = useLiveQueryState(
         async () => {
             const items = await readPatientSection(id, 'checkups');
             return items
@@ -921,7 +921,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                     </Link>}
                 >
                         {followupRead.state !== 'available' ? (
-                            <ViewState state={followupRead.state} title={followupRead.summary} />
+                            <ViewState state={followupRead.state} title={followupRead.summary} {...(checkupsError ? { action: { label: 'Riprova', onClick: refreshCheckups } } : {})} />
                         ) : (
                             <div className={workspaceStyles.followupList}>
                                 {checkups?.map((checkup) => (
