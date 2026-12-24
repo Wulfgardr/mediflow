@@ -141,10 +141,12 @@ test('un referto che nomina una ricetta nuova non sceglie l’esame ancora da fa
     const shown = { possible: ['eco'], preselected: false };
     assert.deepEqual(next('2026-12-20', `Ecografia addome, ricetta ${later}`), shown);
     assert.deepEqual(next('2026-12-19', `Numero ricetta: NRE_TEST_000001`, `Ecografia addome, ricetta ${later}`), shown);
-    for (const line of ['Prescritta ecografia addome', 'Si rilascia ricetta per ecografia addome', 'Si programma ecografia addome']) {
-        assert.deepEqual(next('2026-12-19', `${line}, NRE ${later}`), shown, line);
+    for (const line of ['Prescritta', 'Si rilascia ricetta per', 'Si programma', 'Si consiglia', 'Prossima', 'Controllo con', 'Da eseguire', 'Conclusioni:', 'Indicazioni:']) {
+        assert.deepEqual(next('2026-12-19', `${line} ecografia addome, NRE ${later}`), shown, line);
     }
-    assert.deepEqual(next('2026-12-19', `Numero ricetta: ${later}`, `Ricetta ${later}`, 'Ecografia addome'), { possible: ['eco'], preselected: true });
+    assert.deepEqual(next('2026-12-19', `Numero ricetta: ${later}`, 'Ricetta NRE_TEST_000002', 'Si consiglia ecografia addome'), { possible: ['eco'], preselected: true });
+    assert.deepEqual(proposal(sheet('2026-12-20__visita_specialistica__cardio.pdf', [...HEAD, 'REFERTO VISITA CARDIOLOGICA DI CONTROLLO', `Ricetta ${NRE}`]), [visit]),
+        { possible: ['cardio'], preselected: true });
 });
 
 test('un esame richiesto lo stesso giorno del referto si mostra senza sceglierlo, anche dal risultato', () => {
@@ -157,7 +159,8 @@ test('un referto parziale o un esame non eseguito mostra la voce senza sceglierl
     const lab = (...lines: string[]) => proposal(sheet('2026-12-20__laboratorio__coltura.pdf', [...HEAD, 'REFERTO DI LABORATORIO', `Ricetta ${NRE}`, 'Data referto: 20/12/2026', ...lines]),
         [wait('uro', 'Urinocoltura', { reference: NRE })]);
     for (const line of ['REFERTO PARZIALE', 'Referto provvisorio', 'Urinocoltura: in corso', 'Urinocoltura: segue referto', 'Urinocoltura: seguirà definitivo', 'Urinocoltura non eseguita',
-        'Urinocoltura: non è stato effettuato il prelievo', 'La paziente non si è presentata']) {
+        'Urinocoltura: non è stato effettuato il prelievo', 'La paziente non si è presentata',
+        'Campione non idoneo', 'Campione non pervenuto', 'Risultato non validato', 'Campione contaminato, ripetere il prelievo', 'Urinocoltura annullata', 'Esame rinviato', 'Prelievo interrotto']) {
         assert.deepEqual(lab(line), { possible: ['uro'], preselected: false }, line);
     }
     for (const line of ['Urinocoltura negativa', 'Terapia in corso: nessuna', 'Terapia antibiotica in corso', 'Il campione non presenta crescita']) {
