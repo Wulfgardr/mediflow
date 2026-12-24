@@ -22,7 +22,8 @@ const REPORT_DATED = /\bDATA (?:DEL )?REFERT(?:O|AZIONE) \d/u;
 const REPORT_BODY = new RegExp(`${REPORT_TITLE.source}|${REPORT_DATED.source}|\\b(?:ANAMNESI|ESAME OBIETTIVO|CONCLUSIONI)\\b`, 'u');
 const OTHER_SHEET = /\b(?:PRENOTA|APPUNTAMENT|TICKET|RICEVUTA|FATTURA|RITIR|CONSEGN|SCARIC|PASSWORD|IMPEGNATIVA|PRESCRIV|SI PREGA|RICHIED[EO]\b|(?:DISPONIBILE|PRONTO) (?:DAL?|DOPO|ENTRO|IL)\b|(?:ACCETTAZIONE|RICHIESTA|PRESCRIZIONE)\b(?! (?:N |NR |NUMERO )?\d))/u;
 const UNTITLED_SHEET = new RegExp(`${OTHER_SHEET.source}|\\b(?:ACCETTAZIONE|RICHIESTA|PRESCRIZIONE|QUESITO)\\b`, 'u');
-const TO_CHECK = /\bQUESITO\b|\bPRESCRITT[AEIO]\b|\bRILASCIA(?:T[AEIO])? (?:RICETT|NRE|PRESCRIZION)|\bPROGRAMMA(?:T[AEIO])?\b|\bREFERTO (?:PARZIALE|PROVVISORIO|PRELIMINARE)|\bSEGU(?:E|IRA) (?:REFERTO|DEFINITIV)|(?<!\b(?:TERAPI[AE]|TRATTAMENT[OI]|FARMAC[IO])(?: [A-Z]+)? )\bIN CORSO\b|\bNON (?:SI )?(?:E )?(?:STAT[AEIO] )?(?:ESEGUI|EFFETTUA|REFERTA|PRESENTAT)/u;
+const NEXT_STEPS = /\b(?:CONSIGLI|INDICAZION|CONCLUSION|PROSSIM|PROGRAMMA|PRESCRITT[AEIO]\b|RILASCIA|DA (?:ESEGUIRE|FARE|EFFETTUARE)\b|(?<!\bDI )CONTROLLO).*$/u;
+const TO_CHECK = /\bQUESITO\b|\bREFERTO (?:PARZIALE|PROVVISORIO|PRELIMINARE)|\bSEGU(?:E|IRA) (?:REFERTO|DEFINITIV)|(?<!\b(?:TERAPI[AE]|TRATTAMENT[OI]|FARMAC[IO])(?: [A-Z]+)? )\bIN CORSO\b|\b(?:ANNULLAT|RINVIAT|INTERROTT)[AEIO]\b|\bRIPETERE IL PRELIEVO\b|\bNON (?:SI )?(?:E )?(?:STAT[AEIO] )?(?:ESEGUI|EFFETTUA|REFERTA|VALIDAT|IDONE|PERVENUT|PRESENTAT)/u;
 const RECIPE_NUMBER = /^\d{3}[A-Z0-9]{2}\d{10}$/u;
 const PRINTED_NUMBER = /\b\d{3}[A-Z0-9]{2} ?\d{10}\b/gu;
 const LINKING_WORD = /^(?:CON|PER|DE(?:I|GLI|LL?[AEO]?))$/u;
@@ -69,8 +70,8 @@ function possibleWaits(document: ReportDocument, { open, settled }: ReportWaits)
     const certain = other < 0 && numbers.size < 2 && !TO_CHECK.test(plain(text)) && !(document.attachmentId && settled.some(wait => wait.document === document.attachmentId));
     const words = new Set(content.split(' '));
     const compact = content.replaceAll(' ', '');
-    const title = content.search(REPORT_TITLE);
-    const report = measured || REPORT_DATED.test(content) ? compact : title < 0 ? '' : content.slice(title).replaceAll(' ', '');
+    const start = measured || REPORT_DATED.test(content) ? 0 : content.search(REPORT_TITLE);
+    const report = start < 0 ? '' : content.slice(start).replace(NEXT_STEPS, '').replaceAll(' ', '');
     const named = (wait: ReportWait) => {
         const name = plain(wait.name).split(' ').filter(word => word.length > 2 && !LINKING_WORD.test(word));
         return name.length > 0 && name.every(word => words.has(word));
