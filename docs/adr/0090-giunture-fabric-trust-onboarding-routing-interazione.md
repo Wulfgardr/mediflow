@@ -126,8 +126,9 @@ Modulo `lib/ai-providers/fabric/routing-observability.ts`, schema
 - Fallback negato esplicito: ogni decisione porta
   `fallback: 'denied_by_contract'`. Una venue offline produce una negazione
   osservabile, mai un cambio di venue implicito.
-- Il wrapper osservato e additivo: `resolveFabricCapability` resta invariato;
-  il wrapper produce il record e non inghiotte errori.
+- Il record congelato lo scrive `candidate-router.ts`, che legge la sede con
+  `observeRequestedVenue`. Il primo wrapper, mai usato dal prodotto, e stato
+  tolto nel dicembre 2026.
 - La route di osservabilita usa la stessa autenticazione di
   `/api/ai/models`; le sonde restano loopback-only e best-effort
   (l'irraggiungibilita del daemon e un'osservazione, non un errore della
