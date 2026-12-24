@@ -822,7 +822,7 @@ export function settleReportWaits(tx: ServicePrescriptionWriteTx, context: HostC
 export function reportWaitsClosedBy(tx: ServicePrescriptionWriteTx, document: { id: string; patientId: string }) {
     return tx.select().from(servicePrescriptionItems)
         .where(and(eq(servicePrescriptionItems.patientId, document.patientId), eq(servicePrescriptionItems.status, 'report_received'))).all()
-        .filter(item => previousReceipt(tx, item)?.document === document.id);
+        .filter(item => previousReceipt(tx, item)?.documents.includes(document.id));
 }
 
 const ITEM_ECHO_FIELDS = new Set(['version', 'status', ...CASCADE_DATE_FIELDS]);
@@ -836,23 +836,28 @@ function lastItemEvent(tx: ServicePrescriptionWriteTx, id: string) {
 
 function previousReceipt(tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: ServicePrescriptionItemRow) {
     if (item.status !== 'report_received') return;
-    const closures = tx.select({ metadata: auditEvents.redactedMetadata, at: auditEvents.occurredAt }).from(auditEvents).where(and(
+    const history = tx.select({ metadata: auditEvents.redactedMetadata, at: auditEvents.occurredAt }).from(auditEvents).where(and(
         eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, item.id),
         eq(auditEvents.eventType, 'service.prescription_item.updated'), eq(auditEvents.outcome, 'success'),
-    )).orderBy(sql`rowid`).all();
+    )).orderBy(desc(sql`abs(${auditEvents.occurredAt} - ${seconds(item.updatedAt)})`), sql`rowid`).all().map(({ metadata, at }) => {
+        const { resourceVersion: version = 0, flags = [], changedFields = [], reasonCode } = parseRedactedMetadata(metadata) ?? {};
+        const read = (name: string) => flags.find(flag => flag.startsWith(name))?.slice(name.length);
+        return { version, flags, changedFields, reasonCode, at, read, document: read(REPORT_DOCUMENT) };
+    }).filter(({ version }) => version <= item.version);
+    const nearest = [...new Map(history.map(event => [event.version, event])).values()].sort((a, b) => a.version - b.version);
     let receipt: { previous: string; version: number; inherited: boolean; document?: string | undefined; asked?: string | undefined; date: Date | null } =
         { previous: item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed', version: 0, inherited: false, date: null };
-    for (const { metadata, at } of closures) {
-        const { resourceVersion: version = 0, flags = [], changedFields = [], reasonCode } = parseRedactedMetadata(metadata) ?? {};
+    for (const { version, flags, changedFields, reasonCode, at, read, document } of nearest) {
         const previous = waitingStates.find(value => flags.includes(`report-from:${value}`));
-        if (!previous || version < receipt.version || version > item.version) continue;
-        const read = (name: string) => flags.find(flag => flag.startsWith(name))?.slice(name.length);
+        if (!previous) continue;
         const before = read(REPORT_DATE), inherited = flags.includes('report-date:inherited'), present = item.reportReceivedAt;
         const added = inherited || (changedFields.includes('reportReceivedAt') && (reasonCode || Math.abs(at.getTime() - Number(present)) < 60_000));
-        receipt = { previous, version, inherited, document: read(REPORT_DOCUMENT), asked: before === `${seconds(receipt.date)}` ? read(REPORT_DATE_ASKED) : undefined,
+        receipt = { previous, version, inherited, document, asked: before === `${seconds(receipt.date)}` ? read(REPORT_DATE_ASKED) : undefined,
             date: before === 'null' || (!before && added) ? null : before ? new Date(Number(before) * 1000) : present };
     }
-    return receipt;
+    const since = ({ version }: { version: number }) => version >= receipt.version;
+    const doubtful = history.filter(since).length > nearest.filter(since).length;
+    return { ...receipt, doubtful, documents: doubtful ? history.map(({ document }) => document) : [receipt.document] };
 }
 
 function isAlreadyAppliedItemEcho(
@@ -901,7 +906,7 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
     const receipt = previousReceipt(tx, existing);
     let fallback = parent.reportReceivedAt, inherited = false;
     if (command?.reportAction === 'reopen') {
-        if (!receipt || (command.attachmentId && (receipt.document !== command.attachmentId || receipt.version !== existing.version))) return reportChanged;
+        if (!receipt || (command.attachmentId && (receipt.doubtful || receipt.document !== command.attachmentId || receipt.version !== existing.version))) return reportChanged;
         if (!receipt.inherited && existing.reportReceivedAt?.getTime() === fallback?.getTime()) fallback = null;
         values.status = receipt.previous;
     } else if (command) {
