@@ -115,6 +115,31 @@ test('ogni riga dell’elenco distingue gli omonimi, e un’archiviata si vede m
         `|Rossi Mario|01/01/1980 · ${corrected}|Apri scheda|È questa persona|`, '|Rossi Mario|senza codice fiscale · archiviata|Apri scheda|']);
 });
 
+test('due schede con gli stessi dati lo dicono, in elenco e dopo la scelta', async () => {
+    const twins = [chart('uno', { birthYear: 1960 }), chart('due', { birthYear: 1960, firstName: 'MARIO' })], warning = 'Un’altra scheda ha gli stessi dati. Aprile entrambe per distinguerle.';
+    const count = (html: string) => html.split(warning).length - 1;
+    const html = await drawChoice(recipient(), twins, { ...nobody, ...mario });
+    assert.equal(count(html), 2);
+    for (const id of ['uno', 'due']) assert.match(html, new RegExp(`<div id="scelta-simile-${id}"(?:(?!</div>).)*${warning}`, 'u'));
+    assert.equal(count(await drawChoice(recipient({ choice: { chartId: 'uno', owners: {} } }), twins)), 1);
+    for (const fields of [{ birthYear: 1961 }, { taxCode: corrected }, { isArchived: true }, { firstName: 'Marco' }, { birthDate: new Date('1960-01-01') }]) {
+        assert.equal(count(await drawChoice(recipient({ choice: { chartId: 'uno', owners: {} } }), [twins[0]!, chart('due', { birthYear: 1960, ...fields })])), 0, JSON.stringify(fields));
+    }
+});
+
+test('il conteggio comprende le schede dal nome simile, che si vedono sempre', async () => {
+    const { listCharts } = await import('@/app/da-decidere/new-patient');
+    const crowd = Array.from({ length: 25 }, (_, index) => chart(`folla-${index}`, { firstName: 'Persona', lastName: 'Inventata', birthYear: 1950 + index }));
+    const patients = [...crowd, chart('madre', { firstName: 'Elena', lastName: 'Verdi', taxCode: corrected }), chart('simile')], named = { ...nobody, ...mario };
+    const listed = (query: string, identity = named) => { const { charts, total } = listCharts(patients, query, identity); return [charts.length, charts[0]?.id, total]; };
+    assert.deepEqual(listed(corrected), [2, 'simile', 2]);
+    assert.deepEqual(listed('mario rossi'), [1, 'simile', 1]);
+    assert.deepEqual(listed('nessuno'), [1, 'simile', 1]);
+    assert.deepEqual(listed('inventata'), [21, 'simile', 26]);
+    assert.deepEqual(listed('inventata', nobody), [20, 'folla-0', 25]);
+    assert.deepEqual(listed('', nobody), [0, undefined, 0]);
+});
+
 test('la ricerca trova per nome in qualunque ordine, nascita o codice, senza accenti né apostrofi', async () => {
     const { findCharts } = await import('@/app/da-decidere/new-patient');
     const charts = [chart('uno', { birthYear: 1950 }), chart('due', { birthDate: new Date('1985-12-10'), taxCode: corrected }),

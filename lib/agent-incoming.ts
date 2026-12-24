@@ -324,7 +324,8 @@ async function applyReviews(ids: string[], { confirmation, batch = false, choice
                 const decisions = draft?.revision === revision ? draft.decisions : undefined;
                 const choices = labels ? Object.fromEntries(review.visit.items.map(item =>
                     [item.id, { attestation: labels[id + ':' + revision + ':' + item.id] ?? '' }])) : individual;
-                if (!agentVisitAwaitsReview(batch ? review : clearVisitItems(review, decisions, choices).selected, identity, decisions, choices)) throw new Error(notApplied);
+                const group = batch ? review : clearVisitItems(review, decisions, choices).selected;
+                if (!agentVisitAwaitsReview(group, identity, decisions, choices)) throw new Error(clearVisitItems(group, decisions, choices).block ?? notApplied);
                 const reopened = await reopenForApplication(review, signal);
                 const known = patient && versions.get(patient.id);
                 if (known && known.reviewed === patient.version) reopened.patient = { ...patient, version: known.committed };
@@ -369,7 +370,7 @@ export function keepNewPatientIdentity(visitRevision: string, identity: AgentPat
 
 export async function chooseAgentRecipient(visitRevision: string, choice: AgentRecipientChoice): Promise<void> {
     recipients.set(visitRevision, choice);
-    publish({ ...snapshot, identities: { ...snapshot.identities, [visitRevision]: undefined }, visits: snapshot.visits.map(review => review.recipient && revisionKey(review.visit.cassette) === visitRevision
+    publish({ ...snapshot, applicationErrors: applicationErrorsWithout([visitRevision.split(':')[0]!]), identities: { ...snapshot.identities, [visitRevision]: undefined }, visits: snapshot.visits.map(review => review.recipient && revisionKey(review.visit.cassette) === visitRevision
         ? { ...review, patient: null, newPatient: null, recipient: { ...review.recipient, choice } } : review) });
     reading.abort();
     await inFlight;
