@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { after, beforeEach } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { startFakeLocalVoice } from './local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge, type LocalVoiceBridge } from './local-voice/web-bridge.ts';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture.ts';
@@ -16,7 +17,7 @@ const { dbServer, openDbServer } = await import('./db-server.ts');
 openDbServer();
 const schema = await import('./schema.ts');
 const { revokeNetworkPairedClient } = await import('./network-home-base-server.ts');
-const { transcribeDictation } = await import('./local-voice/dictation.ts');
+const { DictationError, transcribeDictation } = await import('./local-voice/dictation.ts');
 const { GET, POST } = await import('../app/api/v1/network/visit-dictation/route.ts');
 
 dbServer.insert(schema.ambulatories).values([
@@ -249,7 +250,7 @@ test('one dictation at a time: the second waits, the third is refused, then the 
     let highest = 0;
     let opened = 0;
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    t.after(release);
+    t.after(() => release());
     const { promise: started, resolve: start } = Promise.withResolvers<void>();
     wrap({
         create: async (...input) => {
@@ -307,11 +308,83 @@ test('every dictation opens the voice under its own random reference', async () 
     for (const reference of opened) assert.match(reference, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
 });
 
+const endless: Partial<LocalVoiceBridge> = { snapshot: async (...input) => {
+    const reply = await bridge.snapshot(...input);
+    const snapshot: Record<string, unknown> = Object(reply.body);
+    return snapshot.state === 'review' ? { ...reply, body: { ...snapshot, state: 'finalizing', review: null } } : reply;
+} };
+
+const answer = (run: Promise<unknown>) => Promise.race([
+    run.then(() => 'text', (error: unknown) => error instanceof DictationError ? error.code : String(error)), delay(1_000, 'no answer', { ref: false }),
+]);
+
+test('a voice service stuck at any step does not delay the answer past the deadline', async (t) => {
+    const stuck: Record<string, (held: Promise<void>) => Partial<LocalVoiceBridge>> = {
+        create: (held) => ({ create: async (...input) => { await held; return bridge.create(...input); } }),
+        audio: (held) => ({ audio: async (...input) => { await held; return bridge.audio(...input); } }),
+        stop: (held) => ({ command: async (...input) => { await held; return bridge.command(...input); } }),
+        discard: (held) => ({ discard: async (...input) => { await held; return bridge.discard(...input); } }),
+    };
+    for (const [step, hold] of Object.entries(stuck)) {
+        const { promise: held, resolve: release } = Promise.withResolvers<void>();
+        t.after(() => release());
+        wrap({ ...endless, ...hold(held) });
+        const pcm = speech(1);
+        assert.equal(await answer(transcribeDictation(pcm, 200, 100)), 'DICTATION_FAILED', step);
+        assert.ok(pcm.every((byte) => byte === 0));
+        release();
+        share(bridge);
+        assert.equal((await send(1)).status, 200, step);
+        assert.equal(fake.state.session, null, step);
+    }
+});
+
+test('a dictation that expires while waiting is told at once and never opens the voice', async (t) => {
+    let opened = 0;
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    t.after(() => release());
+    wrap({
+        create: async (...input) => { opened += 1; return bridge.create(...input); },
+        command: async (...input) => { await held; return bridge.command(...input); },
+    });
+    const first = transcribeDictation(speech(1));
+    assert.equal(await answer(transcribeDictation(speech(1), 200)), 'DICTATION_FAILED');
+    release();
+    assert.equal((await first).lines.length, 2);
+    assert.equal((await send(1)).status, 200);
+    assert.equal(opened, 2);
+});
+
+test('after the deadline the voice is no longer read, so a failed discard is repeated on time', async () => {
+    let reads = 0;
+    bridge = createLocalVoiceBridge({ leaseMs: 400 });
+    wrap({
+        snapshot: async (...input) => { reads += 1; return endless.snapshot!(...input); },
+        discard: async () => ({ status: 503, body: { error: 'off' } }),
+    });
+    assert.equal(await answer(transcribeDictation(speech(1), 250)), 'DICTATION_FAILED');
+    const seen = reads;
+    assert.notEqual(fake.state.session, null);
+    await delay(700);
+    assert.equal(reads, seen);
+    assert.equal(fake.state.session, null);
+});
+
+test('a stop refused by the voice service is told at once', async () => {
+    wrap({ command: async () => ({ status: 409, body: { error: 'not-allowed' } }) });
+    assert.equal(await answer(transcribeDictation(speech(1))), 'DICTATION_FAILED');
+    assert.equal(fake.state.session, null);
+});
+
+test('text already recognized is not lost when the voice service does not forget in time', async (t) => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    t.after(() => release());
+    wrap({ discard: async (...input) => { await held; return bridge.discard(...input); } });
+    assert.equal(await answer(transcribeDictation(speech(1), 5_000, 100)), 'text');
+});
+
 test('a transcription that never ends is stopped, discarded and leaves the way free', async () => {
-    wrap({ snapshot: async (...input) => {
-        const reply = await bridge.snapshot(...input);
-        return { ...reply, body: { ...Object(reply.body), state: 'finalizing', review: null } };
-    } });
+    wrap(endless);
     const pcm = speech(12);
     await assert.rejects(transcribeDictation(pcm, 300), { code: 'DICTATION_FAILED' });
     assert.equal(fake.state.session, null);
@@ -322,10 +395,13 @@ test('a transcription that never ends is stopped, discarded and leaves the way f
 
 test('an unexpected failure is logged without words, audio or identifiers', async (t) => {
     const errors = t.mock.method(console, 'error', () => undefined);
-    ending(() => ({ review: { text: 'Ramipli', lines: [{ text: 'Prosegue Ramipli', startMs: 'zero' }] } }));
-    await refused(await send(), 502, 'DICTATION_FAILED');
-    assert.deepEqual(errors.mock.calls.map(({ arguments: entry }) => entry), [[JSON.stringify({
+    const broken = [{ text: 'Prosegue Ramipli', startMs: 'zero', endMs: 900 }, { text: '', startMs: 0, endMs: 900 }];
+    for (const line of broken) {
+        ending(() => ({ review: { text: 'Ramipli', lines: [line] } }));
+        await refused(await send(), 502, 'DICTATION_FAILED');
+    }
+    assert.deepEqual(errors.mock.calls.map(({ arguments: entry }) => entry), broken.map(() => [JSON.stringify({
         event: 'server.failure', level: 'error', operation: 'API POST /api/v1/network/visit-dictation error', kind: 'error',
-    })]]);
+    })]));
     assert.equal(fake.state.session, null);
 });
