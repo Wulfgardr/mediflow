@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { registerHooks } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { VISIT_OPERATIONS } from './agent-mandate-contract';
 import { agentBase64, type AgentItemKind } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
@@ -335,4 +338,65 @@ test('la conferma con impronta non parte per una visita senza codice, neanche do
     await incoming.attemptNativeConfirmation(db.getSessionReadSignal());
     assert.deepEqual(confirmations, []);
     confirmationTicket = null;
+});
+
+async function drawn(visit: Deposited) {
+    const css = registerHooks({ load: (url, context, next) => url.endsWith('.module.css') ? { format: 'commonjs', shortCircuit: true, source: '' } : next(url, context) });
+    const { VisitQueue } = await import('../app/da-decidere/visit-queue').finally(() => css.deregister());
+    const { ConfirmProvider } = await import('../components/ui/confirm-dialog');
+    const queue = createElement(VisitQueue, { ...incoming.agentIncomingSnapshot(), visits: [shown(visit) ?? assert.fail('Visita assente')] });
+    const html = renderToStaticMarkup(createElement(ConfirmProvider, null, queue)), footer = html.slice(html.indexOf('<footer'));
+    return { html, title: /<h2[^>]*>(.*?)<\/h2>/u.exec(html)?.[1], footer: footer.replace(/<[^>]+>/gu, '|').replace(/\|+/gu, '|'), ready: /<button(?![^>]*disabled="")[^>]*>(?:Applica|Crea)/u.test(footer) };
+}
+
+test('la visita si presenta senza nome nel titolo e senza chiedere un codice fiscale', async () => {
+    addChart();
+    const visit = await queued([['transcription', 'È qui la figlia, la signora Maria Rossi.']], '2026-12-07'), page = await drawn(visit);
+    assert.deepEqual([page.title, page.ready], ['Paziente senza codice fiscale', false]);
+    assert.equal(page.footer, '|Scegli la scheda del paziente.|Scarta la visita|Applica la visita|');
+    assert.match(page.html, />Maria Rossi<.*La frase nomina un familiare o un accompagnatore\./u);
+    assert.match(page.html, />Visita del 07\/12\/2026</u);
+    assert.doesNotMatch(page.html, /Controlla il codice fiscale|È questa persona|Nel deposito/u);
+});
+
+test('accanto ad «Applica» resta la scheda scelta, con la nascita, finché la scelta non cambia', async () => {
+    const elder = addChart({ birthYear: 1941 }), younger = addChart({ birthYear: 1985 }), visit = await queued([['note', 'Tosse.']]);
+    await choose(visit, younger);
+    const page = await drawn(visit);
+    assert.deepEqual([page.title, page.ready, page.footer], ['Rossi Mario', true, '|Scarta la visita|Rossi Mario|anno stimato 1985 · senza codice fiscale|Applica la visita|']);
+    const changed = choose(visit, elder), waiting = await drawn(visit);
+    assert.deepEqual([waiting.title, waiting.ready, waiting.footer], ['Paziente senza codice fiscale', false, '|Scarta la visita|Applica la visita|']);
+    await changed;
+    assert.match((await drawn(visit)).footer, /anno stimato 1941/u);
+});
+
+test('la nuova scheda si apre solo scrivendo un codice valido, e un codice del paziente usa il modulo di oggi', async () => {
+    const visit = await queued([['transcription', `Mario Rossi, codice fiscale ${ownCode}. La mamma ${motherCode}.`]]);
+    assert.doesNotMatch((await drawn(visit)).html, /Nuova scheda|Cerca fra le schede/u);
+    await choose(visit, '', { [ownCode]: 'other', [motherCode]: 'other' });
+    const searching = await drawn(visit);
+    assert.match(searching.html, /Cerca fra le schede.*Nuova scheda/u);
+    assert.match(searching.footer, /Scegli la scheda del paziente\..*Applica la visita/u);
+    await choose(visit, '', { [ownCode]: 'patient', [motherCode]: 'other' });
+    const declared = await drawn(visit);
+    assert.doesNotMatch(declared.html, /Cerca fra le schede/u);
+    assert.match(declared.html, new RegExp(`Nuova scheda.*value="${ownCode}"`, 'u'));
+    assert.match(declared.footer, /Crea scheda e applica la visita/u);
+});
+
+test('una visita ancora aperta, bloccata o di un archivio precedente non propone la scelta', async () => {
+    addChart();
+    for (const change of ["UPDATE agent_cassettes SET status='open' WHERE id=?", 'UPDATE agent_mandates SET expires_at=created_at+1 WHERE id=(SELECT mandate_ref FROM agent_cassettes WHERE id=?)',
+        'UPDATE agent_mandates SET archive_generation=? WHERE id=(SELECT mandate_ref FROM agent_cassettes WHERE id=?)']) {
+        const visit = await queued([['note', 'Tosse.']]), previous = randomUUID();
+        if (change.includes('archive_generation')) {
+            database.prepare(change).run(previous, visit.visitId);
+            database.prepare('UPDATE agent_cassettes SET archive_generation=? WHERE id=?').run(previous, visit.visitId);
+        } else database.prepare(change).run(visit.visitId);
+        await incoming.refreshAgentIncoming();
+        const page = await drawn(visit);
+        assert.deepEqual([shown(visit)?.patient, shown(visit)?.recipient, page.title], [null, undefined, 'Paziente senza codice fiscale'], change);
+        assert.doesNotMatch(page.html, /Cerca fra le schede|Cambia scheda|Nel deposito/u);
+        assert.equal(page.ready, false);
+    }
 });

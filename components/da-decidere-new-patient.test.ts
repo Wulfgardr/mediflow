@@ -4,7 +4,7 @@ import test from 'node:test';
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ListedPatient } from '@/lib/agent-incoming';
-import type { AgentPatientIdentity } from '@/lib/agent-visit-review';
+import type { AgentPatientIdentity, AgentRecipientChoice, AgentVisitRecipient } from '@/lib/agent-visit-review';
 
 registerHooks({
     load: (url, context, next) => url.endsWith('.module.css')
@@ -87,4 +87,74 @@ test('la schermata non nega ciò che non sa riconoscere: tace sul codice e non e
     const dictated = await draw({ ...unnamed, taxCode: deposited }, [], 'Codice fiscale RSS MRA ottanta A zero uno F due zero cinque X, signor mario rossi.');
     assert.match(dictated, /nato il 01\/01\/80<\/p><p role="status"[^>]*>Nessun nome trovato che corrisponda al codice\.<\/p>/u);
     assert.match(await draw({ ...unnamed, taxCode: deposited }, [], `Codice fiscale ${deposited}.`), /nato il 01\/01\/80<\/p><div[^>]*><blockquote[^>]*>Codice fiscale RSSMRA80A01F205X\.<\/blockquote>/u);
+});
+
+const nobody: AgentPatientIdentity = { ...unnamed, taxCode: '' };
+const recipient = (fields: Partial<AgentVisitRecipient> = {}): AgentVisitRecipient =>
+    ({ choice: { chartId: '', owners: {} }, codes: [], names: [], sources: [], own: '', others: [], block: undefined, ...fields });
+const drawChoice = async (given: AgentVisitRecipient, patients: ListedPatient[], identity = nobody) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).ChartChoice, {
+    id: 'scelta', recipient: given, patients, identity, disabled: false, onIdentity: () => {}, onChoose: () => {}, documentLabel: (name: string) => name }));
+const rows = (html: string) => html.split('<li>').slice(1).map(row => row.replace(/<[^>]+>/gu, '|').replace(/\|+/gu, '|'));
+const codeOf = (taxCode: string, text: string, relative = false) => ({ taxCode, passage: { document: null, text, relative } });
+
+test('i nomi letti si vedono con la loro frase, e finché il medico non cerca nessuna scheda è proposta', async () => {
+    const names = [{ name: 'Mario Rossi', passage: { document: null, text: 'Paziente Mario Rossi.', relative: false } },
+        { name: 'Maria Rossi', passage: { document: 'Nota', text: 'È qui la figlia, la signora Maria Rossi.', relative: true } }];
+    const html = await drawChoice(recipient({ names }), [chart('uno', { birthYear: 1950 })]);
+    assert.deepEqual(rows(html), ['|Mario Rossi|Paziente Mario Rossi.|Trascrizione|',
+        '|Maria Rossi|È qui la figlia, la signora Maria Rossi.|Nota|La frase nomina un familiare o un accompagnatore.|Cerca fra le schede|']);
+    assert.match(html, /<input type="search"[^>]*value=""/u);
+    assert.doesNotMatch(html, /È questa persona|anno stimato/u);
+});
+
+test('ogni riga dell’elenco distingue gli omonimi, e un’archiviata si vede ma non si sceglie', async () => {
+    const html = await drawChoice(recipient(), [chart('uno', { birthYear: 1950 }), chart('due', { birthYear: 1985 }),
+        chart('tre', { birthDate: new Date('1980-01-01'), taxCode: corrected }), chart('quattro', { isArchived: true })], { ...nobody, ...mario });
+    assert.deepEqual(rows(html).map(row => row.replace('|È un’altra persona', '')), [
+        '|Rossi Mario|anno stimato 1950 · senza codice fiscale|Apri scheda|È questa persona|', '|Rossi Mario|anno stimato 1985 · senza codice fiscale|Apri scheda|È questa persona|',
+        `|Rossi Mario|01/01/1980 · ${corrected}|Apri scheda|È questa persona|`, '|Rossi Mario|senza codice fiscale · archiviata|Apri scheda|']);
+});
+
+test('la ricerca trova per nome in qualunque ordine, nascita o codice, senza accenti né apostrofi', async () => {
+    const { findCharts } = await import('@/app/da-decidere/new-patient');
+    const charts = [chart('uno', { birthYear: 1950 }), chart('due', { birthDate: new Date('1985-12-10'), taxCode: corrected }),
+        chart('tre', { firstName: 'Niccolò', lastName: 'D’Angelo' }), chart('quattro', { firstName: 'Anna', lastName: 'De Luca' })];
+    for (const [query, found] of [['', []], ['  ', []], ['mario rossi', ['uno', 'due']], ['Rossi Mario 1950', ['uno']], ['rossi 10/12/1985', ['due']], [corrected.toLowerCase(), ['due']],
+        ['Nicolo', []], ['niccolo dangelo', ['tre']], ['D\'Angelo', ['tre']], ['Deluca', ['quattro']], ['bianchi', []]] as const) {
+        assert.deepEqual(findCharts(charts, query).map(({ id }) => id), found, query);
+    }
+});
+
+test('con un codice nel testo si risponde «Di chi è?» prima di cercare', async () => {
+    const codes = [codeOf(corrected, `Codice fiscale della mamma ${corrected}.`, true)], patients = [chart('uno', { taxCode: corrected }), chart('due')];
+    const asked = await drawChoice(recipient({ codes }), patients, { ...nobody, ...mario });
+    assert.match(asked, new RegExp(`<legend>Di chi è ${corrected}\\?</legend>`, 'u'));
+    assert.match(asked, /La frase nomina un familiare o un accompagnatore\./u);
+    assert.doesNotMatch(asked, /checked=""|type="search"|È questa persona/u);
+    const own = await drawChoice(recipient({ codes, own: corrected, choice: { chartId: '', owners: { [corrected]: 'patient' } } }), patients, { ...nobody, ...mario });
+    assert.doesNotMatch(own, /type="search"|È questa persona/u);
+    const other = await drawChoice(recipient({ codes, others: [corrected], choice: { chartId: '', owners: { [corrected]: 'other' } } }), patients, { ...nobody, ...mario });
+    assert.deepEqual(rows(other).map(row => [/È questa persona/u.test(row), /Hai indicato che il codice è di un’altra persona\./u.test(row)]), [[false, true], [true, false]]);
+});
+
+test('cambiare la risposta sul codice toglie la scheda scelta', async () => {
+    const { ChartOwner } = await import('@/app/da-decidere/new-patient');
+    const choices: AgentRecipientChoice[] = [], choice: AgentRecipientChoice = { chartId: 'uno', owners: { [deposited]: 'other' } };
+    const shown = controls(ChartOwner({ id: 'scelta', code: codeOf(corrected, corrected), choice, documentLabel: name => name, onChoose: value => { choices.push(value); } }));
+    for (const { props } of shown) props.onChange?.({ target: { value: '' } });
+    assert.deepEqual(choices, ['patient', 'other'].map(owner => ({ chartId: '', owners: { [deposited]: 'other', [corrected]: owner } })));
+});
+
+test('la scheda scelta resta sola, con la nascita, e si può cambiare', async () => {
+    const html = await drawChoice(recipient({ choice: { chartId: 'due', owners: {} } }), [chart('uno', { birthYear: 1950 }), chart('due', { birthYear: 1985 })], { ...nobody, ...mario });
+    assert.match(html, /Rossi Mario<\/strong><span[^>]*>anno stimato 1985 · senza codice fiscale/u);
+    assert.doesNotMatch(html, /anno stimato 1950|type="search"|È questa persona/u);
+    assert.match(html, />Cambia scheda</u);
+});
+
+test('un altro codice indicato dal medico non passa per un codice del deposito', async () => {
+    const given = form({ ...mario, taxCode: deposited }, [chart('altro', { taxCode: corrected })]);
+    const html = renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).NewPatient, { ...given, review: { ...given.review, otherTaxCodes: [] } }));
+    assert.match(html, /la visita non si collega: hai indicato un altro codice fiscale\./u);
+    assert.ok(!html.includes(otherCode));
 });
