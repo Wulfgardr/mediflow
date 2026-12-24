@@ -12,6 +12,8 @@ export type ReportWaitChoices = Readonly<Record<string, string>>;
 
 const AWAITED = new Set(['prescribed', 'booked', 'performed']);
 const REPORTS = new Set<DocumentDecisionClassification>(['lab_report', 'imaging_report', 'specialist_report']);
+const LINKING = new Set(('A AD AI AGLI AL ALL ALLA ALLE ALLO CON DA DAGLI DAI DAL DALL DALLA DALLE DALLO DEGLI DEI DEL DELL DELLA DELLE DELLO DI E ED GLI IL IN L LA LE LO'
+    + ' NEGLI NEI NEL NELL NELLA NELLE NELLO PER SU SUGLI SUI SUL SULL SULLA SULLE SULLO').split(' '));
 const wordsOf = (text?: string | null): string[] => (text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().match(/[A-Z0-9]+/gu) ?? [];
 
 export function reportWaitsOf(prescriptions: readonly ServicePrescription[], items: readonly ServicePrescriptionItem[], observations: readonly Observation[]): ReportWaits {
@@ -38,7 +40,7 @@ export function matchReportWaits({ key, classification, date, text, facts, reque
     const words = wordsOf(text), printed = words.join('');
     const results = facts.filter(fact => fact.kind === 'observation' && !fact.negated && fact.decision !== 'rejected').map(fact => fact.values.code);
     const evidence = ({ name, reference, loinc }: ReportWait) => {
-        const number = wordsOf(reference).join(''), named = wordsOf(name).filter(word => word.length > 2 && !/^(?:CON|PER|DE(?:I|GLI|LL?[AEO]?))$/u.test(word));
+        const number = wordsOf(reference).join(''), named = wordsOf(name).filter((word, index, all) => index === all.length - 1 || !LINKING.has(word));
         return [/^\d{3}[A-Z0-9]{2}\d{10}$/u.test(number) && printed.includes(number), loinc !== undefined && results.includes(loinc),
             named.length > 0 && named.every(word => words.includes(word))].indexOf(true);
     };
