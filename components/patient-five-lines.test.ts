@@ -7,9 +7,11 @@ import type { Attachment, ClinicalEntry, Patient } from '@/lib/db';
 import { projectPatientSummary, type PatientSummary, type PatientSummaryInput } from '@/lib/patient-summary';
 import { projectVisitReference } from '@/lib/patient-therapy-changes';
 
+const reserved = Object.assign(globalThis, { isPrivacyMode: false });
 registerHooks({
-    load: (url, context, next) => url.endsWith('.module.css')
-        ? { format: 'commonjs', shortCircuit: true, source: 'module.exports = {};' } : next(url, context),
+    load: (url, context, next) => url.endsWith('.module.css') ? { format: 'commonjs', shortCircuit: true, source: 'module.exports = {};' }
+        : url.endsWith('/components/privacy-provider.tsx') ? { format: 'module', shortCircuit: true, source: 'export const PrivacyProvider = ({ children }) => children; export const usePrivacy = () => globalThis;' }
+            : next(url, context),
 });
 
 const patientId = 'persona inventata', readAt = new Date('2026-11-28T12:00:00Z'), before = new Date('2026-11-10T12:00:00Z'), after = new Date('2026-11-20T12:00:00Z');
@@ -91,6 +93,22 @@ test('allergie, problemi ed esenzioni aprono la sezione che li mostra per intero
     }
     assert.match(arrival(sealed('exemptionDetails'), '#amministrazione'), /non leggibil/iu);
     assert.match(arrival({ ...sealed('exemptionDetails'), exemptions: ['048'] }, '#amministrazione'), /048/u);
+});
+
+test('in modalità riservata nessun nome clinico resta leggibile nelle righe e in Clinica', async context => {
+    context.after(() => { reserved.isPrivacyMode = false; });
+    const [{ PrivacyProvider }, { PatientIdentityLens }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-identity-lens')]);
+    const known = { ...input().patient, allergies: [{ substance: 'Iodio', reaction: 'Orticaria' }, { substance: 'Lattice' }, { substance: 'Nichel' }] };
+    const names = ['Iodio', 'Orticaria', 'Lattice', 'Nichel', 'Problema inventato', 'X01', 'Lettera.pdf', 'TC inventata', 'Nodulo da ricontrollare'];
+    const shown = summary({ patient: { ...known, diagnoses: [{ ...known.diagnoses![0]!, description: 'Problema inventato' }] },
+        servicePrescriptions: [{ id: 'tc', patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received', category: 'imaging', serviceName: 'TC inventata', outcomeNote: 'Nodulo da ricontrollare', source: 'manual', version: 1, createdAt: before }] });
+    const person: Patient = { ...known, firstName: 'Persona', lastName: 'Inventata', taxCode: '', address: '', phone: '', createdAt: before, updatedAt: before };
+    const both = async () => await draw(shown, () => {}) + renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientIdentityLens, {
+        domain: 'clinica', patient: person, ageLabel: '', birthDateLabel: '', diagnoses: [{ ...known.diagnoses![0]!, description: 'Problema inventato' }], exemptions: [] })));
+    const readable = (html: string) => names.filter(name => html.replace(/<span[^>]*data-privacy-masked="true"[^>]*>[^<]*<\/span>/gu, '').includes(name));
+    assert.deepEqual(readable(await both()), names);
+    reserved.isPrivacyMode = true;
+    assert.deepEqual(readable(await both()), []);
 });
 
 test('un documento ancora in lettura non si dice mancante', async () => {
