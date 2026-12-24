@@ -418,5 +418,10 @@
     "file": "lib/patient-insight-gpui-contract.test.ts",
     "sentinel": "/decisione ancora aperta/u",
     "reason": "patientInsightFailureMessage componeva i testi del pannello AI della scheda Web, rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il test verifica ancora codice e scarto della proposta."
+  },
+  {
+    "file": "scripts/inventory-first-party-code.test.mjs",
+    "sentinel": "/Worktree/",
+    "reason": "Prova dello strumento di censimento del codice WUL-683, tolto perché nessuno lo richiama. Il testo riguardava il messaggio su un worktree Git, non dati della persona."
   }
 ]
