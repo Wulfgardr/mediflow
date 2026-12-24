@@ -368,7 +368,8 @@ test('il server accetta soli scarti nella scheda che ha già una voce della visi
     const review = await read(visit, chosen(chartId));
     decideOnServer(request(), fixture.session, await prepareAgentItemDecision(review, noteId!, 'keep', db.getSessionReadSignal()));
     const { version } = chart(chartId)!, body = discards(chartId, [spokenId!]);
-    for (const refused of [discards(other, [spokenId!]), { ...body, decisions: undefined }, { ...body, decisions: [{ itemId: spokenId, decision: 'keep' }] }, { ...body, expectedVersion: version! + 1 }])
+    for (const refused of [discards(other, [spokenId!]), { ...body, decisions: undefined }, { ...body, decisions: undefined, deferredItemIds: [spokenId] },
+        { ...body, deferredItemIds: [spokenId], decisions: [{ itemId: spokenId, decision: 'keep' }] }, { ...body, decisions: [{ itemId: spokenId, decision: 'keep' }] }, { ...body, expectedVersion: version! + 1 }])
         assert.throws(() => send(refused), /AGENT_APPLICATION_DENIED/u);
     assert.deepEqual(stored(visit.visitId).discardedItemIds, []);
     const receipt = send(body);
@@ -384,9 +385,16 @@ test('una nuova scelta toglie il messaggio della scheda di prima', async () => {
     changeChart(first, 'is_archived', 1);
     assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
     assert.equal(failed(), true);
+    const other = await deposit([['note', 'Febbre.']]);
+    await incoming.refreshAgentIncoming();
+    assert.equal(await incoming.applyReviewedAgentVisits([other.visitId]), 0);
     await choose(visit, second);
     assert.equal(failed(), false);
+    assert.equal(incoming.agentIncomingSnapshot().applicationErrors.has(other.visitId), true);
     assert.equal((await drawn(visit)).footer, '|Scarta la visita|Zcase Xdemo|anno stimato 1962 · senza codice fiscale|Applica la visita|');
+    addChart({ birthYear: 1962 });
+    await incoming.refreshAgentIncoming();
+    assert.match((await drawn(visit)).footer, /anno stimato 1962 · senza codice fiscale\|Un’altra scheda ha gli stessi dati\. Aprile entrambe per distinguerle\./u);
 });
 
 test('se una voce è già in una scheda, lo schermo spiega perché la visita resta lì', async () => {
@@ -401,6 +409,10 @@ test('se una voce è già in una scheda, lo schermo spiega perché la visita res
     assert.deepEqual([shown(visit)?.patient?.id, page.ready, page.footer], [first, true, `|${reason}|Scarta la visita|Zcase Xdemo|anno stimato 1963 · senza codice fiscale|Applica le voci rimaste|`]);
     assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
     assert.deepEqual([entries(first).length, entries(second).length], [2, 0]);
+    const code = taxCode('CF_TEST_0000157'), owner = addChart({ taxCode: code, identifierType: 'cf' }), coded = await queued([['note', `Codice fiscale ${code}.`]]);
+    await choose(coded, '', { [code]: 'patient' });
+    assert.equal(shown(coded)?.patient?.id, owner);
+    assert.ok(!(await drawn(coded)).footer.includes(reason));
 });
 
 test('con tutte le voci da scartare la visita non si applica finché il medico non ne tiene una', async () => {
