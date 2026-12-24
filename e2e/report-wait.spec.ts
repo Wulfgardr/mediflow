@@ -2,8 +2,8 @@ import path from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect } from './fixtures/isolated-runtime';
-import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
-import { bootstrapUnlockedSession, openDocumentActions, openPatientSection, openUnlockedDocument } from './utils';
+import { documentRequests, fetchInterceptedRequest } from './fixtures/trusted-web-request';
+import { bootstrapUnlockedSession, onboardingPassphrase, openDocumentActions, openPatientSection, openUnlockedDocument, unlockIfNeeded } from './utils';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
 const PIN = '314159';
@@ -51,10 +51,10 @@ const state = (page: Page, patientId: string) => page.evaluate(async id => {
     return { items: items.sort(byName), statuses: items.map(({ status }) => status), recipes: recipes.sort(byName).map(({ status }) => status), documents: documents.length };
 }, patientId);
 
-const touch = (page: Page, item: { id: string; version: number }) => page.evaluate(async ({ id, version }) => {
-    const response = await fetch(`/api/service-prescription-items/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version, ordinal: 1 }) });
+const touch = (page: Page, item: { id: string; version: number }, body: object = { ordinal: 1 }) => page.evaluate(async ({ id, version, body }) => {
+    const response = await fetch(`/api/service-prescription-items/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version, ...body }) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-}, item);
+}, { ...item, body });
 
 async function deliver(page: Page, route: string, patientId: string, files: Array<[string, string[] | Buffer]>) {
     await openUnlockedDocument(page, route, PIN);
@@ -255,4 +255,70 @@ test('un file già allegato chiude la voce scelta, non l’altra, e dice dove ri
     await page.route('**/api/attachments?*', route => route.abort());
     await copy.save.click();
     await expect(copy.panel.getByText('Acquisizione interrotta.')).toContainText('Chiusura non confermata: Emocromo, chiesta il 30/11. Controlla in Prestazioni prima di riprovare.');
+});
+
+test('dopo un ripristino Prestazioni chiede com’era la voce e la riapre solo dopo la scelta', async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await bootstrapUnlockedSession(page, PIN);
+    const patientId = await seed(page, syntheticTaxCode(745));
+    const exam = async () => (await state(page, patientId)).items[0]!;
+    const close = async (before: object) => {
+        await touch(page, await exam(), before);
+        await touch(page, await exam(), { patientId, reportAction: 'receive' });
+    };
+    const archive = '/api/system/backup-restore';
+    const copy = await (await documentRequests(page).get(archive)).body();
+    await close({ status: 'performed', reportReceivedAt: '2026-12-01T09:00:00.000Z' });
+    await openUnlockedDocument(page, '/settings/backup', PIN);
+    const [checked] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === archive + '/verify'),
+        page.getByText('Seleziona file .mediflow v1', { exact: true }).locator('input').setInputFiles({ name: 'prima.mediflow', mimeType: 'application/json', buffer: copy }),
+    ]);
+    expect(checked.status()).toBe(200);
+    await page.getByTestId('restore-confirmation-input').fill('RIPRISTINA');
+    await page.getByLabel('Passphrase amministrativa', { exact: true }).fill(onboardingPassphrase(PIN));
+    const reloaded = page.waitForEvent('framenavigated', { predicate: frame => frame === page.mainFrame() });
+    await page.getByTestId('restore-confirmation-submit').click();
+    await reloaded;
+    await expect(page.getByRole('heading', { name: 'Sblocca MediFlow' })).toBeVisible();
+    await unlockIfNeeded(page, PIN);
+    expect(await exam()).toMatchObject({ status: 'prescribed', version: 1 });
+    await close({ status: 'booked' });
+
+    await openUnlockedDocument(page, `/patients/${patientId}/modules`, PIN);
+    await openPatientSection(page, 'prestazioni');
+    const row = page.locator('#prestazioni').getByRole('row').filter({ has: page.getByText('A', { exact: true }) });
+    await row.getByRole('button', { name: 'Dettagli, referti e documenti' }).click();
+    const reopen = row.getByRole('button', { name: 'Riapri Ecografia addome' });
+    await reopen.press('Enter');
+    const question = row.getByRole('group', { name: 'Dopo un ripristino ci sono più versioni di questa voce. Com’era prima del referto?' });
+    await expect(question.locator('legend')).toBeFocused();
+    const performed = question.getByRole('radio', { name: 'Eseguita, data del referto 01/12/2026' }), booked = question.getByRole('radio', { name: 'Prenotata', exact: true });
+    await expect(question.getByRole('radio')).toHaveCount(2);
+    await expect(question.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(reopen).toBeDisabled();
+    expect(await exam()).toMatchObject({ status: 'report_received', version: 3 });
+    await shots(page, info, question, 'domanda');
+    await page.getByRole('button', { name: 'Attiva modalità riservata' }).click();
+    await expect(performed).toBeVisible();
+    await expect(question.locator('[data-privacy-masked]')).toHaveCount(0);
+    await expect(question).not.toContainText('Prova');
+    await page.screenshot({ path: path.join(process.env.MEDIFLOW_REPORT_WAIT_CAPTURES ?? info.outputPath(), 'domanda-riservata-1024.png') });
+    await page.getByRole('button', { name: 'Disattiva modalità riservata' }).click();
+
+    await question.locator('legend').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    await expect(question.getByRole('radio', { checked: true })).toHaveCount(1);
+    await expect(reopen).toBeEnabled();
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown']) if (!await booked.isChecked()) await page.keyboard.press(key);
+    await expect(booked).toBeChecked();
+    await expect(performed).not.toBeChecked();
+    await shots(page, info, question, 'domanda-scelta');
+    await page.keyboard.press('Tab');
+    await expect(reopen).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(question).toHaveCount(0);
+    await expect(row.getByRole('status').filter({ hasText: 'Riaperta come Prenotata.' })).toContainText('Tolta la data del referto');
+    expect(await exam()).toMatchObject({ status: 'booked', version: 4 });
 });
