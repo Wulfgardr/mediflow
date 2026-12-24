@@ -151,8 +151,10 @@ test('senza codice il nome dettato si legge dalla sua frase e dice se c’è un 
         ['La sig.ra Anna Maria D’Amico riferisce tosse.', 'Anna Maria D’Amico', false],
         ['Buongiorno, mi chiamo GIULIA NERI.', 'Giulia Neri', false],
         ['Nome: Carla, cognome: Bruni.', 'Carla Bruni', false],
+        ['Paziente Anna Dottori.', 'Anna Dottori', false],
     ] as const) assert.deepEqual(read(text), [[name, text, relative]], text);
     assert.deepEqual(read('Paziente: Buongiorno dottore. Ho la tosse. La paziente sta meglio. Visita di controllo.'), []);
+    for (const doctor of ['Dottor', 'Dottore', 'Dottoressa', 'Dott.', 'Dott.ssa']) assert.deepEqual(read(`Buongiorno, sono ${doctor} Bianchi.`), [], doctor);
     assert.deepEqual(read('Il signor Rossi Nato a Milano.'), [['Rossi', 'Il signor Rossi Nato a Milano.', false]]);
     assert.deepEqual(read('Paziente Mario Rossi. Il signor Mario Rossi è con la moglie.').map(([name, , relative]) => [name, relative]), [['Mario Rossi', true]]);
     assert.deepEqual(findSpokenNames([{ document: 'Nota', text: 'Assistita Anna Bianchi.' }]).map(({ passage }) => passage.document), ['Nota']);
@@ -168,4 +170,5 @@ test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, 
     for (const text of ['', 'RSSMRA80A01F205Y', `X${mario}`, `${mario}1`, 'RSS MRA 80A01']) assert.deepEqual(codes(text), [], text);
     assert.deepEqual(findWrittenTaxCodes(dictated('Visita. Codice fiscale della mamma RSS MRA ottanta A zero uno F due zero cinque X.'))[0]?.passage,
         { document: null, text: 'Visita. Codice fiscale della mamma RSS MRA ottanta A zero uno F due zero cinque X.', relative: true });
+    assert.equal(findWrittenTaxCodes(dictated('È qui con la mamma. Pesa ottantacinque chili, pressione novantanove. Il codice è RSS MRA ottanta A zero uno F due zero cinque X.'))[0]?.passage.relative, false);
 });
