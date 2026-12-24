@@ -471,8 +471,10 @@ extension MobileDictationTests {
         let source = TestSource()
         let r = MobileDictationRecorder(store: store, source: source)
         await r.start(stop: stop)
+        let spoken = ContinuousClock.now
         source.receive?(.success(pcm))
         try await settle(3) { r.state != .recording }
+        XCTAssertGreaterThanOrEqual(spoken.duration(to: .now), .seconds(2))
         XCTAssertEqual(r.state, .interrupted(.audioLost))
         XCTAssertFalse(source.running)
     }
