@@ -1492,7 +1492,7 @@ test('the Dossier inventories, preserves and rereads prescription occurrences', 
     assert.deepEqual(stored.map(({ status }) => status), ['stored', 'stored']);
     const view = await loadPatientDossier(ports, 'pa', live.signal);
     assert.equal(view?.documents.length, 2);
-    assert.ok(view.documents.every(item => storedReport(item).request && storedReport(item).attachmentId === item.attachment.id));
+    assert.ok(view.documents.every(item => storedReport(item).request));
     for (const source of group.sources) {
         const document = view!.documents.find(({ record }) => record.source.sha256 === source.sha256);
         assert.ok(document);

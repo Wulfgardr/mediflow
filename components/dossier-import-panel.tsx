@@ -725,7 +725,7 @@ type ReviewProps = {
 
 function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reload, outcomes, visitId, waitChoices, onChooseWaits }: ReviewProps) {
     const waits = useReportWaits(view.patient.id);
-    const proposals = useMemo(() => matchReportWaits(view.documents.map(storedReport), waits), [view.documents, waits]);
+    const proposals = useMemo(() => view.documents.map(document => matchReportWaits(storedReport(document), waits.open)), [view.documents, waits.open]);
     const [results, setResults] = useState<Record<string, DossierApplyResult>>({});
     const [withdrawals, setWithdrawals] = useState<Record<string, DossierAcquisitionReceipt>>({});
     const confirm = useConfirm();
