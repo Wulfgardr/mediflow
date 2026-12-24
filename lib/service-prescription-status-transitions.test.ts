@@ -534,14 +534,27 @@ const corrections: Record<string, (ids: Seeded) => Promise<Array<{ status: numbe
     'voce dal Mac': async ids => [await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 1) }, { version: 3, status: 'performed' })],
     'ricetta dal Mac': async ids => [await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId }, { version: 3, status: 'performed', items: listed(ids) })],
 };
+const twin = (id: string, previous: number | null) => sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
+    VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
+    .run(next('twin'), session.userId, id, JSON.stringify({ resourceVersion: 3, changedFields: ['status', 'reportReceivedAt'], flags: ['report-from:booked', `report-date-from:${previous}`] }));
+
+test('Apple 0.9.0 su una ricetta mista scrive la ricetta e la voce aperta, poi si ferma sulla voce chiusa e incerta', async () => {
+    const ids = seed('prescribed', ['prescribed', 'performed']);
+    assert.equal((await report(ids, 1, 2, 'receive')).status, 200);
+    twin(itemIdAt(ids, 1), stamp - 86400);
+    const closed = [itemRows(ids)[1], dates(ids)[2]], before = auditCount(ids);
+    const { parent, items } = await legacyAppleSequence(ids, 'performed', '2026-06-01T10:00:00.000Z');
+    assert.deepEqual([parent.status, ...items.map(({ status, value }) => value.code ?? status)], [200, 200, 'report_reopen_uncertain']);
+    assert.deepEqual([parentRow(ids).status, itemRows(ids)[0]!.status, auditCount(ids) - before], ['performed', 'performed', 2]);
+    assert.deepEqual([itemRows(ids)[1], dates(ids)[2]], closed);
+});
+
 for (const [name, correct] of Object.entries(corrections)) test('dopo un ripristino la correzione si ferma se la data di prima è incerta: ' + name, async () => {
     for (const other of [null, stamp - 86400]) {
         const ids = seed('booked', ['performed', 'performed']);
         for (const index of [0, 1]) assert.equal((await report(ids, index, 2, 'receive')).status, 200);
         sql.prepare('UPDATE service_prescriptions SET version=3 WHERE id=?').run(ids.prescriptionId);
-        sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
-            VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
-            .run(next('twin'), session.userId, itemIdAt(ids, 1), JSON.stringify({ resourceVersion: 3, changedFields: ['status', 'reportReceivedAt'], flags: ['report-from:booked', `report-date-from:${other}`] }));
+        twin(itemIdAt(ids, 1), other);
         const before = [parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)];
         const answers = await correct(ids);
         if (other) {
