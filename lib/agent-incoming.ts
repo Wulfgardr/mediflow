@@ -369,7 +369,7 @@ export function keepNewPatientIdentity(visitRevision: string, identity: AgentPat
 
 export async function chooseAgentRecipient(visitRevision: string, choice: AgentRecipientChoice): Promise<void> {
     recipients.set(visitRevision, choice);
-    publish({ ...snapshot, visits: snapshot.visits.map(review => review.recipient && revisionKey(review.visit.cassette) === visitRevision
+    publish({ ...snapshot, identities: { ...snapshot.identities, [visitRevision]: undefined }, visits: snapshot.visits.map(review => review.recipient && revisionKey(review.visit.cassette) === visitRevision
         ? { ...review, patient: null, newPatient: null, recipient: { ...review.recipient, choice } } : review) });
     reading.abort();
     await inFlight;

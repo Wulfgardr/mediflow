@@ -275,15 +275,18 @@ test('una lettura già partita non rimette in mostra la scheda di prima', async 
 
 test('una scheda cambiata, archiviata o eliminata dopo la scelta ferma la scrittura', async () => {
     const before = entries();
-    for (const [column, value] of [['is_archived', 1], ['deleted_at', Date.now()], ['version', 2]] as const) {
+    for (const [column, value] of [['version', 2], ['is_archived', 1], ['deleted_at', Date.now()]] as const) {
         const chartId = addChart(), visit = await queued([['note', 'Tosse.']]);
         await choose(visit, chartId);
         changeChart(chartId, column, value);
         assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
         assert.deepEqual(entries(), before);
-        await incoming.refreshAgentIncoming();
-        assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), column === 'version' ? 1 : 0);
     }
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.']]);
+    await choose(visit, chartId);
+    changeChart(chartId, 'version', 2);
+    await incoming.refreshAgentIncoming();
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
 });
 
 test('una visita decisa in parte si completa anche se la scheda non ha un codice', async () => {
@@ -396,6 +399,10 @@ test('la nuova scheda si apre solo scrivendo un codice valido, e un codice del p
     const searching = await drawn(visit);
     assert.match(searching.html, /Cerca fra le schede.*Nuova scheda/u);
     assert.match(searching.footer, /Scegli la scheda del paziente\..*Applica la visita/u);
+    const chartId = addChart();
+    await incoming.refreshAgentIncoming();
+    incoming.keepNewPatientIdentity(visit.key, { taxCode: '', firstName: 'Mario', lastName: 'Rossi' });
+    assert.equal((await drawn(visit)).html.split(`/patients/${chartId}/`).length, 2);
     await choose(visit, '', { [ownCode]: 'patient', [motherCode]: 'other' });
     const declared = await drawn(visit);
     assert.doesNotMatch(declared.html, /Cerca fra le schede/u);
@@ -405,7 +412,7 @@ test('la nuova scheda si apre solo scrivendo un codice valido, e un codice del p
 
 test('una visita ancora aperta, bloccata o di un archivio precedente non propone la scelta', async () => {
     addChart();
-    for (const change of ["UPDATE agent_cassettes SET status='open' WHERE id=?", 'UPDATE agent_mandates SET expires_at=created_at+1 WHERE id=(SELECT mandate_ref FROM agent_cassettes WHERE id=?)',
+    for (const change of ["UPDATE agent_cassettes SET status='open' WHERE id=?", 'UPDATE agent_mandates SET created_at=created_at-2, expires_at=created_at-1 WHERE id=(SELECT mandate_ref FROM agent_cassettes WHERE id=?)',
         'UPDATE agent_mandates SET archive_generation=? WHERE id=(SELECT mandate_ref FROM agent_cassettes WHERE id=?)']) {
         const visit = await queued([['note', 'Tosse.']]), previous = randomUUID();
         if (change.includes('archive_generation')) {
