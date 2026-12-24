@@ -6215,9 +6215,6 @@
   "scripts/intelligent-host-mcp-stdio.test.mjs": {
     "catch-discards-error": 1
   },
-  "scripts/inventory-first-party-code.mjs": {
-    "catch-discards-error": 1
-  },
   "scripts/launch-bundled-headless-supervisor.mjs": {
     "catch-discards-error": 1
   },

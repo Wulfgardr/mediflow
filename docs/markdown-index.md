@@ -36,6 +36,8 @@ la data di questo indice non rinnova le prove cui rimandano.
 | [ADR 0213](./adr/0213-lettura-sintesi-e-contesto-dei-documenti.md) | Proposta: voci dal modello ancorate ai passi, stesso compito in locale o con un provider esterno, riepilogo con la fonte per riga. | Per impostare un lavoro su lettura dei documenti, sintesi, momenti o uscita verso un provider. |
 | [ADR 0216](./adr/0216-provenienza-clinica.md) | Provenienza clinica. | Per distinguere riscontri, segnalazioni e sospetti. |
 | [ADR 0215](./adr/0215-conferma-delle-voci-chiare.md) | Proposta di conferma delle voci chiare in visita. | Per verificare i rinvii e la provenienza delle terapie. |
+| [ADR 0217](./adr/0217-dettato-cifrato-su-iphone.md) | Dettato cifrato su iPhone, senza rete e per 24 ore al massimo. | Per verificare chiavi, scadenza, interruzioni e cancellazione dell’audio. |
+| [ADR 0218](./adr/0218-trascrizione-del-dettato-sul-mac.md) | Trascrizione sul Mac del dettato dell’iPhone, senza conservare audio o testo. | Per verificare permesso, limiti, errori e tratti non riconosciuti. |
 | [Analisi CU](./analysis/2026-10-23-computer-use-procedures.md) | Delta, alternative privacy, dipendenze e unità del filone computer use locale. | Per valutare la proposta aggiunta in coda alla 0.9.1 e le sole decisioni sostanziali. |
 | [Contratti CU](./analysis/2026-10-23-computer-use-procedure-contracts.md) | Specialistica, farmaceutica, protesica, esenzioni e introduttivo INPS. | Per implementare simulatori e adapter senza dedurre atti o campi non autorizzati. |
 | [Fonti CU](./analysis/2026-10-23-computer-use-sources.md) | Fonti privacy, client e procedure, con data/versione/stato e limiti. | Per distinguere normativa, consultazioni, conoscenza procedurale e prove runtime. |

@@ -477,6 +477,9 @@ La voce passa dal servizio locale `mediflow-voice` (`native/local-voice/`,
 solo sul loopback e non usa librerie di rete. Il microfono lo apre la pagina
 Web, che invia i blocchi audio al servizio. La trascrizione avviene sul Mac e
 il medico la rivede prima di portarla nella nota o di prepararla per la chat.
+Una rotta di rete accetta anche il dettato finito di un iPhone abbinato, con la
+sessione dell’operatore: il Mac restituisce il testo e non conserva né audio né
+trascrizione ([ADR 0218](docs/adr/0218-trascrizione-del-dettato-sul-mac.md)).
 
 ChatGPT e Claude ricevono dati da MediFlow solo attraverso il pacchetto della
 chat desktop ([ADR 0209](docs/adr/0209-chat-desktop-e-proiezione-clinica.md)):

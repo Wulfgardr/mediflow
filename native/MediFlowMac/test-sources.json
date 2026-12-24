@@ -73,6 +73,7 @@
     "MacSingleGroundTests.swift",
     "MediFlowQAStorageTests.swift",
     "MobileChartV2PaletteTests.swift",
+    "MobileDictationTests.swift",
     "MobileOfflineSnapshotAdapterTests.swift",
     "MobileOfflineSnapshotStoreTests.swift",
     "MobileOfflineSnapshotSyncCoordinatorTests.swift",

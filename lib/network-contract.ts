@@ -321,7 +321,7 @@ export function buildNetworkCapabilitiesResponse(input: {
             capability('network.replica.write-documents', pairedWhileHomeBase,
                 'Paired attachment create boundary for sealed manual document content; excludes remote update, remote delete, and every document-derived or AI-produced field.'),
             capability('network.compute.visit-draft', pairedWhileHomeBase,
-                'Paired deterministic visit-draft computation with no patient scope, persistence, audit mutation, or AI invocation.'),
+                'Paired visit-draft computation with no patient scope, persistence or audit mutation: a deterministic draft from text, and the transcription of one dictation by the voice model on the Mac, which keeps neither audio nor text.'),
             capability('network.replica.sync', plannedPaired,
                 'Future replica and reconciliation workstream for paired nodes.'),
             capability('network.ai.central-runtime', aiCentralRuntime,

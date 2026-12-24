@@ -192,3 +192,5 @@ prima porzione di lavoro verificabile:
 - [ADR 0206: Operatore locale da riga di comando](0206-operatore-locale-da-riga-di-comando.md): accettato; client Web in Node con le credenziali del medico nel Portachiavi, Dossier e schede nuove senza browser, acceso finché il medico non lo spegne, audit `mfop-`.
 - [ADR 0207: Solo Web avviato dal launcher, con l'app per iPhone e iPad](0207-solo-web-con-app-mobile.md): accettato; esegue l'ADR 0200 e ritira client Rust/GPUI e app per Mac.
 - [ADR 0208: Il modello della voce si installa dal launcher e dal Web](0208-modello-della-voce-da-launcher-e-web.md): accettato; comando confinato `install-model`, proxy degli host del catalogo, tre comandi dal Web al launcher.
+- [ADR 0217: Dettare una nota offline su iPhone](0217-dettato-cifrato-su-iphone.md): accettato; audio cifrato sul telefono per 24 ore al massimo.
+- [ADR 0218: Trascrivere sul Mac il dettato dell’iPhone](0218-trascrizione-del-dettato-sul-mac.md): accettato; rotta di rete con la capacità `network.compute.visit-draft`, nessun audio o testo conservato.
