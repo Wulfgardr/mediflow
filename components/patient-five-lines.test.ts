@@ -73,6 +73,14 @@ test('la fascia «Dall’ultima visita» nomina lo stesso referto delle cinque r
     assert.doesNotMatch(text(band), /nessuna variazione/u);
 });
 
+test('nella fascia due voci della ricetta nello stesso stato e giorno hanno un’etichetta al plurale', async () => {
+    for (const [status, date, label] of [['performed', { performedAt: after }, 'Eseguite'], ['booked', {}, 'Prenotate'], ['prescribed', {}, 'Richieste']] as const) {
+        const prescription = { id: 'esami', patientId, prescribedAt: after, status, category: 'lab' as const, serviceName: 'Esami', source: 'manual' as const, version: 1, createdAt: after };
+        const servicePrescriptionItems = ['uno', 'due'].map((id, ordinal) => ({ id, patientId, prescriptionId: 'esami', ordinal, status, serviceName: `Esame ${id}`, outcomeNote: `Esito ${id}`, matchStatus: 'manual' as const, version: 1, createdAt: after, ...date }));
+        assert.match(text(await drawBand(summary({ attachments: [], servicePrescriptions: [prescription], servicePrescriptionItems }))), new RegExp(`Esame due Esito due.*Esame uno Esito uno.* ${label} `, 'u'));
+    }
+});
+
 test('in lettura e con una sezione non letta non compare mai un «nessuna»', async () => {
     assert.equal(text(await draw(undefined, () => {})).trim(), 'Lettura della scheda…');
     const html = await draw(summary({ attachments: null, observations: null, therapies: null }), () => {});
