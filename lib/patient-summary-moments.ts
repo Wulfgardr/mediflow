@@ -25,7 +25,7 @@ export type SummaryMomentKind = SummaryMoment['kind'];
 export type KnownKind = 'allergy' | 'problem' | 'therapy' | 'exemption' | 'prosthetic';
 export type ConflictScope = 'all' | 'therapy' | 'document';
 export type MissingTopic = 'allergies' | 'problems' | 'therapies' | 'visit' | 'unread' | 'document';
-export type PendingKind = 'checkup' | 'service_awaiting_report' | 'document_review' | 'series_without_recent_value';
+export type PendingKind = 'therapy_unverified' | 'checkup' | 'service_awaiting_report' | 'document_review' | 'series_without_recent_value';
 
 export type SummaryMomentRule = Readonly<{
     name: string;
@@ -37,7 +37,7 @@ export type SummaryMomentRule = Readonly<{
 }>;
 
 const ALL_KNOWN: readonly KnownKind[] = ['allergy', 'problem', 'therapy', 'exemption', 'prosthetic'];
-const ALL_PENDING: readonly PendingKind[] = ['checkup', 'service_awaiting_report', 'document_review', 'series_without_recent_value'];
+const ALL_PENDING: readonly PendingKind[] = ['therapy_unverified', 'checkup', 'service_awaiting_report', 'document_review', 'series_without_recent_value'];
 const OPENING: SummaryMomentRule = {
     name: 'Apertura della scheda',
     sections: ['da_chiarire', 'da_sapere', 'cambiato', 'risultati', 'in_sospeso', 'mancanti'],
@@ -50,7 +50,7 @@ export const SUMMARY_MOMENT_RULES: Readonly<Record<SummaryMomentKind, SummaryMom
     renewal: {
         name: 'Rinnovo di una terapia o di un piano',
         sections: ['da_chiarire', 'da_sapere', 'risultati', 'in_sospeso', 'mancanti'],
-        known: ['allergy', 'therapy', 'exemption'], conflicts: 'therapy', pending: ['service_awaiting_report', 'series_without_recent_value'],
+        known: ['allergy', 'therapy', 'exemption'], conflicts: 'therapy', pending: ['therapy_unverified', 'service_awaiting_report', 'series_without_recent_value'],
         missing: ['allergies', 'therapies', 'unread'],
     },
     practice: {

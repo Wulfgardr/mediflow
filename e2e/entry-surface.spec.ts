@@ -152,9 +152,10 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
 
     await page.getByRole('link', { name: 'Chiudi la voce', exact: true }).click();
     await expect(page.locator('#diario article')).toContainText('BPCO stabile, inizia tiotropio');
-    await expect(page.getByRole('table', { name: 'Problemi' })).toContainText('CA22');
+    const problems = page.getByRole('table', { name: 'Problemi' });
+    await expect(problems).toContainText('CA22');
     await expect(page.getByRole('table', { name: 'Terapie attive' })).toContainText('INALATORE SINTETICO');
-    await expect(page.getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
+    await expect(problems.getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
     await expect(page.getByTestId('lume-scheda-header')).not.toContainText('024');
 });
 

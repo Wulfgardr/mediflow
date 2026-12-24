@@ -8,7 +8,7 @@ export function recordDate(value: Date | null | undefined): Date | null {
 
 export function projectVisitReference(patientId: string, entries: readonly ClinicalEntry[], readAt: Date) {
     let latest: { id: string; date: Date; author?: string } | null = null;
-    let undated = false;
+    let undated = false, seen = new Date(0);
     for (const entry of entries) {
         if (entry.patientId !== patientId || entry.type !== 'visit' || entry.deletedAt) continue;
         const date = recordDate(entry.createdAt);
@@ -16,9 +16,12 @@ export function projectVisitReference(patientId: string, entries: readonly Clini
             undated = true;
             continue;
         }
+        const held = recordDate(entry.date);
+        const day = held && held.toISOString().slice(0, 10) < date.toISOString().slice(0, 10) ? held : date;
+        if (day > seen) seen = day;
         if (!latest || date > latest.date) latest = { id: entry.id, date, author: entry.recordedBy?.trim() || undefined };
     }
-    return { latest, undated };
+    return { latest: latest && { ...latest, seen }, undated };
 }
 
 export function therapyRecordDate(therapy: Pick<Therapy, 'status' | 'version' | 'createdAt' | 'updatedAt'>): Date | null {
