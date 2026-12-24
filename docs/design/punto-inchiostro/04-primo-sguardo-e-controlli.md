@@ -241,7 +241,9 @@ Cambiato dall'ultima visita · Ultimi risultati · In sospeso e dati mancanti.
 Ogni riga mostra al massimo due voci, ciascuna con la sua fonte, e conta le
 altre con «+N», che si apre sul posto. Il conto nomina le allergie rimaste
 fuori. Misure e referti stanno insieme, dal più recente. Un referto con data
-successiva all'ultima visita è anche un cambiamento. Le terapie da verificare
+successiva all'ultima visita è anche un cambiamento. Se è arrivato per una sola
+voce della ricetta compare quella voce, e In sospeso dice quanti referti ci sono:
+«1 referto su 2». Le terapie da verificare
 aprono In sospeso e non contano come terapie in corso. Una riga vuota lo dice,
 una sezione non letta resta dichiarata sulla riga. Le cinque righe sostituiscono
 i registri Da chiarire, Dati mancanti, Allergie e In sospeso; le tabelle restano
