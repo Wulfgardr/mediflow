@@ -240,11 +240,12 @@ Il Contesto si apre con cinque righe fisse: Da chiarire · Da sapere subito ·
 Cambiato dall'ultima visita · Ultimi risultati · In sospeso e dati mancanti.
 Ogni riga mostra al massimo due voci, ciascuna con la sua fonte, e conta le
 altre con «+N», che si apre sul posto. Il conto nomina le allergie rimaste
-fuori. Misure e referti stanno insieme, dal più recente. Le terapie da
-verificare aprono In sospeso e non contano come terapie in corso. Una riga
-vuota lo dice, una sezione non letta resta dichiarata sulla riga. Le cinque righe sostituiscono i registri Da chiarire, Dati mancanti,
-Allergie e In sospeso; le tabelle restano il dettaglio. In Urgenza le Allergie
-restano per esteso in primo piano.
+fuori. Misure e referti stanno insieme, dal più recente. Un referto con data
+successiva all'ultima visita è anche un cambiamento. Le terapie da verificare
+aprono In sospeso e non contano come terapie in corso. Una riga vuota lo dice,
+una sezione non letta resta dichiarata sulla riga. Le cinque righe sostituiscono
+i registri Da chiarire, Dati mancanti, Allergie e In sospeso; le tabelle restano
+il dettaglio. In Urgenza le Allergie restano per esteso in primo piano.
 
 A bozza aperta «Documenti recenti» sale subito sotto la bozza, perché il
 referto si apra senza scorrere.
@@ -304,6 +305,7 @@ il riferimento dalla prossima apertura.
 | Che cosa | Come compare |
 | --- | --- |
 | Variazioni di stato: terapie, parametri fuori intervallo | Una riga ciascuna, dalla più recente, raggruppate per giorno di registrazione. Nessun tetto |
+| Referti con data successiva alla visita | Una riga ciascuno nel giorno del referto, con l'esito registrato e il collegamento a Prestazioni |
 | Voci di diario dopo la visita | Una riga sola in fondo alla fascia, che le conta per tipo e porta al diario: «Nel diario dopo la visita: 6 telefonate, 1 accesso, 3 note» |
 | Documenti aggiunti e proposte generate | Spenti all'apertura. Compaiono come righe con «Mostra anche documenti e proposte» |
 | Problemi | Non compaiono: una diagnosi non porta la data in cui è stata registrata |

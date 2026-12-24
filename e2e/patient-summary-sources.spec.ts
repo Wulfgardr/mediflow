@@ -128,6 +128,9 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(sheet).not.toContainText('Nessuna allergia');
     await expect(latest.getByRole('listitem').first()).toContainText('Esito sintetico da ricontrollare');
     await expect(latest.getByRole('listitem').nth(1)).toContainText('Valore sintetico alto');
+    const changed = line('Cambiato dall’ultima visita').getByRole('listitem').first();
+    await expect(changed).toContainText('Esito sintetico da ricontrollare');
+    await expect(changed.getByRole('link')).toHaveAttribute('href', '#prestazioni');
 
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
     await expect(changes.getByRole('checkbox', { name: 'Mostra anche documenti e proposte' })).toHaveCount(0);
@@ -136,6 +139,7 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(document).toContainText(derivedValue);
     await expect(changes.locator('[data-change-item]').filter({ hasText: 'Valore sintetico alto' })).toContainText('Fuori intervallo');
     await expect(changes.locator('[data-change-item]').filter({ hasText: derivedValue })).toHaveCount(1);
+    await expect(changes.locator('[data-change-item]').filter({ hasText: 'Esame sintetico refertato' })).toContainText('refertata il 22/02/2026');
 
     await expect(pending).toContainText('Esame sintetico in attesa');
     await expect(pending).toContainText('2 voci');
@@ -193,18 +197,21 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(page.getByRole('table', { name: 'Terapie attive', exact: true })).toContainText(derivedDrug);
     await shot(page, 'dopo-visita-nuova-1440');
 
-    await page.route(url => url.pathname === '/api/service-prescriptions', route => route.fulfill({ status: 500, json: {} }));
-    let release = () => {};
-    const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route(url => url.pathname === '/api/attachments', async route => { await held; await route.fallback(); });
+    const attachments = Promise.withResolvers<void>(), services = Promise.withResolvers<void>();
+    await page.route(url => url.pathname === '/api/service-prescriptions', async route => { await services.promise; await route.fulfill({ status: 500, json: {} }); });
+    await page.route(url => url.pathname === '/api/attachments', async route => { await attachments.promise; await route.fallback(); });
     await page.goto(`/patients/${patient.id}/modules?documento=${documentId}`);
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     const documents = sheet.getByRole('region', { name: 'Documenti recenti', exact: true });
     await expect(documents).toContainText('Caricamento del documento…');
     await expect(documents).not.toContainText('Fonte non disponibile');
-    release();
+    attachments.resolve();
     await expect(page.getByTestId('document-preview-text')).toHaveText(original);
-    for (const unread of [latest, pending]) await expect(unread).toContainText('Prestazioni non lette');
+    await expect(sheet).toContainText('Lettura della cartella…');
+    await expect(sheet).not.toContainText('nessuna variazione registrata');
+    services.resolve();
+    await expect(sheet).toContainText('Confronto incompleto. Alcuni dati non sono disponibili.');
+    for (const unread of [line('Cambiato dall’ultima visita'), latest, pending]) await expect(unread).toContainText('Prestazioni non lette');
     await expect(unclear).toContainText('Terapia sintetica di lungo corso');
     await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`, 'u'));

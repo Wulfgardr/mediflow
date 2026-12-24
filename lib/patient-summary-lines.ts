@@ -9,7 +9,7 @@ export type SummaryLine = Readonly<{
 const LINES: readonly Readonly<{ id: SummaryLineId; title?: string; reads: readonly string[]; empty: string }>[] = [
     { id: 'da_chiarire', reads: ['therapies', 'attachments', 'diagnoses'], empty: 'Nessuna differenza fra la scheda e i documenti letti.' },
     { id: 'da_sapere', reads: ['therapies', 'prosthetic_prescriptions', 'diagnoses', 'exemptions'], empty: 'Niente di registrato.' },
-    { id: 'cambiato', reads: ['entries', 'therapies', 'observations', 'attachments'], empty: 'Nessun cambiamento in terapie, parametri e documenti.' },
+    { id: 'cambiato', reads: ['entries', 'therapies', 'observations', 'attachments', 'service_prescriptions'], empty: 'Nessun cambiamento in terapie, parametri e documenti. Nessun referto con data successiva.' },
     { id: 'risultati', reads: ['observations', 'service_prescriptions'], empty: 'Nessun risultato registrato.' },
     { id: 'in_sospeso', title: 'In sospeso e dati mancanti', reads: ['therapies', 'checkups', 'service_prescriptions', 'attachments', 'observations'], empty: 'Niente in sospeso.' },
 ];

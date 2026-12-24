@@ -317,6 +317,10 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
         });
     }
     for (const document of newDocuments) rows.push(documentRow(input, document));
+    for (const row of reportRows(input, index)) {
+        const date = resultDate(row);
+        if (date && date > visitDate) rows.push({ ...row, key: `new_report:${row.key}`, date });
+    }
     return rows.sort((left, right) => time(right.date) - time(left.date)
         || (CHANGE_RANK[left.label] ?? 9) - (CHANGE_RANK[right.label] ?? 9) || compareText(left.title, right.title) || compareText(left.key, right.key));
 }
@@ -341,15 +345,18 @@ function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): Summ
             sources: sources(record('observations', latest.id), [...(previous ? [record('observations', previous.id)] : []), ...sourcesForRecord(index, 'observation', latest.id)]),
         });
     }
-    const reports = (input.servicePrescriptions ?? [])
+    return [...values, ...reportRows(input, index)]
+        .sort((left, right) => time(resultDate(right)) - time(resultDate(left)) || compareText(left.title, right.title) || compareText(left.key, right.key));
+}
+
+function reportRows(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow[] {
+    return (input.servicePrescriptions ?? [])
         .filter(item => item.patientId === input.patient.id && serviceState(item) === 'refertata')
-        .map((item): SummaryRow => ({
+        .map(item => ({
             key: `service_report:${item.id}`, kind: 'service_report', label: SERVICE_STATE_LABELS.refertata, title: item.serviceName,
             ...(item.outcomeNote?.trim() ? { detail: item.outcomeNote.trim() } : {}), ...serviceDating(item),
             sources: serviceSources(input, index, item),
         }));
-    return [...values, ...reports]
-        .sort((left, right) => time(resultDate(right)) - time(resultDate(left)) || compareText(left.title, right.title) || compareText(left.key, right.key));
 }
 
 function resultDate(row: SummaryRow): Date | null {
