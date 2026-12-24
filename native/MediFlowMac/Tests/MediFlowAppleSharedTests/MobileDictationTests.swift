@@ -1318,6 +1318,37 @@ extension MobileDictationTests {
         XCTAssertEqual(r.confirmedSeconds, 120)
     }
 
+    func testKeychainRefusesPartialAnswersAndFailedRemovals() async throws {
+        let a = try saved()
+        let bare = MobileDictationKeychain(context: LAContext(), search: { _, result in
+            result?.pointee = [kSecAttrAccount as String: a.id.uuidString] as CFDictionary
+            return errSecSuccess
+        })
+        XCTAssertThrowsError(try bare.index(a.id)) { XCTAssertEqual($0 as? MobileDictationError, .invalidIndex) }
+        for count in [0, 31, 33] {
+            let odd = MobileDictationKeychain(context: LAContext(), search: { _, result in
+                result?.pointee = Data(count: count) as CFData
+                return errSecSuccess
+            })
+            XCTAssertThrowsError(try odd.key(a.id)) { XCTAssertEqual($0 as? MobileDictationError, .locked) }
+        }
+        var asked = [String?]()
+        func keychain(_ code: OSStatus) -> MobileDictationKeychain {
+            MobileDictationKeychain(context: LAContext(), erase: { query in
+                asked.append((query as? [String: Any])?[kSecAttrAccount as String] as? String)
+                return code
+            })
+        }
+        for code in [errSecSuccess, errSecItemNotFound] {
+            XCTAssertNoThrow(try keychain(code).remove(a.id))
+            XCTAssertNoThrow(try keychain(code).remove(nil))
+        }
+        for code in [errSecInteractionNotAllowed, errSecAuthFailed, errSecNotAvailable, errSecIO] {
+            XCTAssertThrowsError(try keychain(code).remove(a.id)) { XCTAssertEqual($0 as? MobileDictationError, .storage) }
+        }
+        XCTAssertEqual(asked, [a.id.uuidString, nil, a.id.uuidString, nil] + Array(repeating: a.id.uuidString, count: 4))
+    }
+
     func testRandomRecordingsAreExactPrefixesAndSavedMeansComplete() async throws {
         var random = SeededRandom(state: 41)
         var complete = 0

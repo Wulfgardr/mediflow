@@ -52,12 +52,14 @@ final class MobileDictationKeychain: MobileDictationKeys {
     private var context: LAContext?
     private let invalidate: (LAContext) -> Void
     private let search: Search
+    private let erase: (CFDictionary) -> OSStatus
 
     init(context: LAContext? = nil, invalidate: @escaping (LAContext) -> Void = { $0.invalidate() },
-         search: @escaping Search = SecItemCopyMatching) {
+         search: @escaping Search = SecItemCopyMatching, erase: @escaping (CFDictionary) -> OSStatus = SecItemDelete) {
         self.context = context
         self.invalidate = invalidate
         self.search = search
+        self.erase = erase
     }
     private let service = "com.mediflow.mobile-dictation.v1"
 
@@ -163,7 +165,7 @@ final class MobileDictationKeychain: MobileDictationKeys {
     }
 
     func remove(_ id: UUID?) throws {
-        guard MobileDictationKeyStatus(SecItemDelete(query(id) as CFDictionary)) != .inaccessible else {
+        guard MobileDictationKeyStatus(erase(query(id) as CFDictionary)) != .inaccessible else {
             throw MobileDictationError.storage
         }
     }
