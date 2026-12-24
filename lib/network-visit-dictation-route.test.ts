@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { after, beforeEach } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as settled, setTimeout as delay } from 'node:timers/promises';
 import { startFakeLocalVoice } from './local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge, type LocalVoiceBridge } from './local-voice/web-bridge.ts';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture.ts';
@@ -349,6 +349,7 @@ const answer = (run: Promise<unknown>) => Promise.race([
 test('a voice service stuck at any step does not delay the answer past the deadline', async (t) => {
     const stuck: Record<string, (held: Promise<void>) => Partial<LocalVoiceBridge>> = {
         create: (held) => ({ create: async (...input) => { await held; return bridge.create(...input); } }),
+        reading: (held) => ({ snapshot: async (...input) => { await held; return bridge.snapshot(...input); } }),
         audio: (held) => ({ audio: async (...input) => { await held; return bridge.audio(...input); } }),
         stop: (held) => ({ command: async (...input) => { await held; return bridge.command(...input); } }),
         discard: (held) => ({ discard: async (...input) => { await held; return bridge.discard(...input); } }),
@@ -376,11 +377,37 @@ test('a dictation that expires while waiting is told at once and never opens the
         command: async (...input) => { await held; return bridge.command(...input); },
     });
     const first = transcribeDictation(speech(1));
-    assert.equal(await answer(transcribeDictation(speech(1), 200)), 'DICTATION_FAILED');
+    for (let expiry = 0; expiry < 3; expiry += 1) {
+        assert.equal(await answer(transcribeDictation(speech(1), 100)), 'DICTATION_FAILED');
+    }
+    const next = answer(transcribeDictation(speech(1)));
+    await delay(100);
+    assert.equal(opened, 1);
     release();
     assert.equal((await first).lines.length, 2);
+    assert.equal(await next, 'text');
     assert.equal((await send(1)).status, 200);
-    assert.equal(opened, 2);
+    assert.equal(opened, 3);
+});
+
+test('without other limits the answer comes within three minutes', async (t) => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    t.after(() => release());
+    wrap({ create: async (...input) => { await held; return bridge.create(...input); } });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let told = '';
+    const result = answer(transcribeDictation(speech(1))).then((code) => { told = code; });
+    for (const [elapsedMs, expected] of [[169_999, ''], [1, ''], [9_999, ''], [1, 'DICTATION_FAILED']] as const) {
+        await settled();
+        t.mock.timers.tick(elapsedMs);
+        await settled();
+        assert.equal(told, expected);
+    }
+    await result;
+    t.mock.timers.reset();
+    release();
+    share(bridge);
+    assert.equal((await send(1)).status, 200);
 });
 
 test('after the deadline the voice is no longer read, so a failed discard is repeated on time', async () => {
