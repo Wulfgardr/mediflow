@@ -783,7 +783,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                         title={domain === 'anagrafica' ? 'Anagrafica' : domain === 'clinica' ? 'Clinica' : 'Amministrazione'}
                         icon={domain === 'anagrafica' ? UserRound : domain === 'clinica' ? HeartPulse : FolderOpen}
                         surfaceClassName={`${workspaceStyles.clinicalSection} ${disclosure.domainSection}`} defaultOpen={domain === 'anagrafica'}>
-                        <PatientIdentityLens variant="reader" domain={domain} patient={patient}
+                        <PatientIdentityLens domain={domain} patient={patient}
                             ageLabel={ageLabel} birthDateLabel={birthDateLabel} diagnoses={diagnosisItems}
                             exemptions={exemptionCodes} exemptionDetails={exemptionDetails ?? []} />
                     </CollapsibleSection>

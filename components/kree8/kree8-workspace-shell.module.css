@@ -202,14 +202,11 @@
 .clinicalShell .clinicalSurface :global(.patient-detail-section),
 .clinicalShell .clinicalSurface :global(.patient-detail-side-section),
 .clinicalShell .clinicalSurface :global(.patient-actions-dock),
-.clinicalShell .clinicalSurface :global(.patient-identity-lens),
 .clinicalShell .clinicalSurface :global(.patient-ai-insight-panel),
 .clinicalShell .clinicalSurface :global(.lume-card),
 .clinicalShell .clinicalSurface :global(.lume-panel),
 .clinicalShell .clinicalSurface :global(.mf-section),
 .clinicalShell .clinicalSurface :global(.apple-subsection) { background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; backdrop-filter: none !important; }
-.clinicalShell .clinicalSurface :global(.patient-identity-lens) { min-height: 0 !important; padding: 0 !important; }
-.clinicalShell .clinicalSurface :global(.patient-identity-lens::after) { display: none !important; }
 /* LUME-104/68: gli stati vuoto/disabilitato dell'insight contengono un
    ornamento e una CTA con vecchie ombre esplicite, non governate dal token
    neutralizzato sulla Scheda. Nessuno dei due e una superficie elevata. */
@@ -462,7 +459,6 @@
 .shell :global(.patient-detail-section),
 .shell :global(.patient-detail-side-section),
 .shell :global(.patient-actions-dock),
-.shell :global(.patient-identity-lens),
 .shell :global(.mf-section),
 .shell :global(.apple-subsection) {
   border-color: var(--k8-line) !important;
@@ -479,15 +475,6 @@
 .shell :global(.patient-detail-side-section),
 .shell :global(.patient-actions-dock) { border-radius: 18px !important; }
 .shell :global(.lume-panel) { background: var(--k8-surface) !important; }
-
-.shell :global(.patient-identity-lens) {
-  min-height: 0 !important;
-  padding: 28px !important;
-}
-
-.shell :global(.patient-identity-lens::after) {
-  display: none !important;
-}
 
 .shell :global(.patient-quick-context-card),
 .shell :global(.patient-diagnosis-card),

@@ -448,10 +448,6 @@ input::placeholder, textarea::placeholder { color: var(--lume-ink-secondary); op
   background: var(--lume-surface-field);
 }
 
-:root[data-ui-style='redesign'] .patient-identity-lens {
-  border-radius: 18px;
-}
-
 :root[data-ui-style='redesign'] .patient-identity-lens-reader {
   border-radius: 16px;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--lume-ink) 4%, transparent);
@@ -1088,7 +1084,6 @@ input::placeholder, textarea::placeholder { color: var(--lume-ink-secondary); op
 /* Workspace: superfici di penombra opache. */
 :root[data-ui-style='redesign'] .mediflow-vitreous-panel,
 :root[data-ui-style='redesign'] .mediflow-vitreous-side-panel,
-:root[data-ui-style='redesign'] .patient-identity-lens,
 :root[data-ui-style='redesign'] .patient-detail-section,
 :root[data-ui-style='redesign'] .patient-detail-side-section,
 :root[data-ui-style='redesign'] .patient-inbox-pane,
@@ -1100,7 +1095,6 @@ input::placeholder, textarea::placeholder { color: var(--lume-ink-secondary); op
 
 :root.dark[data-ui-style='redesign'] .mediflow-vitreous-panel,
 :root.dark[data-ui-style='redesign'] .mediflow-vitreous-side-panel,
-:root.dark[data-ui-style='redesign'] .patient-identity-lens,
 :root.dark[data-ui-style='redesign'] .patient-detail-section,
 :root.dark[data-ui-style='redesign'] .patient-detail-side-section,
 :root.dark[data-ui-style='redesign'] .patient-inbox-pane,
@@ -1132,7 +1126,6 @@ input::placeholder, textarea::placeholder { color: var(--lume-ink-secondary); op
   :root[data-ui-style='redesign'] .patient-liquid-commandbar,
   :root[data-ui-style='redesign'] .mediflow-vitreous-panel,
   :root[data-ui-style='redesign'] .mediflow-vitreous-side-panel,
-  :root[data-ui-style='redesign'] .patient-identity-lens,
   :root[data-ui-style='redesign'] .patient-detail-section,
   :root[data-ui-style='redesign'] .patient-detail-side-section,
   :root[data-ui-style='redesign'] .patient-inbox-pane,
@@ -1805,7 +1798,6 @@ html:root[data-lume] [data-command-bar='testata'] .mf-button-icon {
 
 :root[data-ui-style='redesign'] .patient-liquid-signals,
 :root[data-ui-style='redesign'] .patient-inbox-pane,
-:root[data-ui-style='redesign'] .patient-identity-lens,
 :root[data-ui-style='redesign'] .patient-detail-section,
 :root[data-ui-style='redesign'] .patient-detail-side-section,
 :root[data-ui-style='redesign'] .patient-actions-dock,
@@ -1831,15 +1823,6 @@ html:root[data-lume] [data-command-bar='testata'] .mf-button-icon {
   padding: 0.15rem;
 }
 
-:root[data-ui-style='redesign'] .patient-identity-lens {
-  min-height: 20rem;
-  padding: clamp(1.5rem, 3.5vw, 2.6rem);
-}
-
-:root[data-ui-style='redesign'] .patient-identity-lens::after {
-  display: none;
-}
-
 :root[data-ui-style='redesign'] .identity-lens-pane,
 :root[data-ui-style='redesign'] .patient-diagnosis-card,
 :root[data-ui-style='redesign'] .patient-quick-context-card,
@@ -1855,7 +1838,6 @@ html:root[data-lume] [data-command-bar='testata'] .mf-button-icon {
 :root.dark[data-ui-style='redesign'] .patient-liquid-lens,
 :root.dark[data-ui-style='redesign'] .patient-liquid-signals,
 :root.dark[data-ui-style='redesign'] .patient-inbox-pane,
-:root.dark[data-ui-style='redesign'] .patient-identity-lens,
 :root.dark[data-ui-style='redesign'] .patient-detail-section,
 :root.dark[data-ui-style='redesign'] .patient-detail-side-section,
 :root.dark[data-ui-style='redesign'] .patient-actions-dock,
