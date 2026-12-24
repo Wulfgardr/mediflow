@@ -347,7 +347,7 @@ final class MobileDictationStore {
             try persist(bytes, at: folder(recording).appendingPathComponent(String(number)))
             index.samples += pcm.count / 2
         }
-        index.reachedLimit = limited || (!final && index.samples == Self.limit)
+        index.reachedLimit = limited || (!final && !interrupted && index.samples == Self.limit)
         index.finished = final || index.reachedLimit
         try keys.update(index)
         if index.finished { end(recording) }

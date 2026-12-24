@@ -13,7 +13,6 @@ private final class TestKeys: MobileDictationKeys {
     var secrets = [UUID: SymmetricKey]()
     var blocked: UUID?
     var cannotDelete = false
-    var lookups = 0
     var damaged: UUID?
     var hidden = false
     var unavailable = false
@@ -31,7 +30,6 @@ private final class TestKeys: MobileDictationKeys {
         return hidden ? [] : Set(indices.keys)
     }
     func index(_ id: UUID) throws -> MobileDictationIndex? {
-        lookups += 1
         try check(.locked)
         if unavailable { throw MobileDictationError.locked }
         if damaged == id { return try MobileDictationKeychain.decode(Data([0]), for: id) }
@@ -323,12 +321,14 @@ final class MobileDictationTests: XCTestCase {
         XCTAssertThrowsError(try store.append(pcm, to: recording, final: true))
     }
 
-    func testPhoneLockAndBacklogLeaveOnlyConfirmedSeconds() async throws {
-        for reason in [MobileDictationInterruption.phoneCall, .backlog, .locked] {
+    func testInterruptionsKeepWhatWasReceivedAndStayIncomplete() async throws {
+        let reasons: [MobileDictationInterruption] = [.phoneCall, .backlog, .audioLost, .locked]
+        for (reason, stopped) in reasons.flatMap({ [($0, false), ($0, true)] }) {
             let source = TestSource()
             let recorder = MobileDictationRecorder(store: store, source: source)
             await recorder.start(stop: UUID())
             source.receive?(.success(pcm + pcm.prefix(32_000)))
+            if stopped { recorder.stop() }
             if reason == .locked { store.lock() } else { source.receive?(.failure(reason)) }
             source.receive?(.success(pcm))
             recorder.stop()
@@ -340,7 +340,9 @@ final class MobileDictationTests: XCTestCase {
             let recovered = MobileDictationRecorder(store: store, source: TestSource())
             try recovered.recover(recording)
             XCTAssertEqual(recovered.state, .interrupted(.incomplete))
-            XCTAssertEqual(recovered.confirmedSeconds, 2)
+            XCTAssertEqual(recorder.confirmedSamples, 48_000)
+            XCTAssertEqual(recovered.confirmedSamples, 48_000)
+            XCTAssertEqual(try store.block(1, of: recording).pcm, pcm.prefix(32_000))
         }
     }
 
@@ -722,10 +724,9 @@ extension MobileDictationTests {
         await r.start(stop: stop)
         source.receive?(.success(pcm))
         r.stop()
-        let before = keys.lookups
         source.receive?(.success(pcm.prefix(20)))
-        XCTAssertEqual(keys.lookups, before + 1)
         XCTAssertEqual(r.state, .interrupted(.backlog))
+        XCTAssertEqual(r.confirmedSamples, 32_010)
         XCTAssertFalse(try store.inspect(XCTUnwrap(r.recording)).finished)
     }
 
@@ -1255,6 +1256,68 @@ extension MobileDictationTests {
         XCTAssertEqual(try store.block(0, of: a).pcm, pcm.prefix(32_000))
     }
 
+    func testZerosAfterStopKeepTheVoiceStillInMemory() async throws {
+        for samples in [60_800, 24_000] {
+            let voice = Data(repeating: 37, count: samples * 2)
+            let source = TestSource()
+            let r = MobileDictationRecorder(store: store, source: source)
+            await r.start(stop: UUID())
+            source.receive?(.success(voice))
+            r.stop()
+            source.receive?(.success(Data(count: 3_200)))
+            try await Task.sleep(for: .milliseconds(680))
+            XCTAssertEqual(r.state, .interrupted(.audioLost))
+            XCTAssertEqual(r.confirmedSamples, samples)
+            let a = try XCTUnwrap(r.recording)
+            let index = try store.inspect(a)
+            XCTAssertFalse(index.finished)
+            let blocks = try (0..<((index.samples + 31_999) / 32_000)).map { try XCTUnwrap(store.block($0, of: a).pcm) }
+            XCTAssertEqual(Data(blocks.joined()), voice)
+        }
+    }
+
+    func testFailureWhileClosingAtTheLimitStaysIncomplete() async throws {
+        let source = TestSource()
+        source.remaining = pcm
+        source.drainFailure = .backlog
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        for _ in 0..<59 { source.receive?(.success(pcm)) }
+        r.stop()
+        source.receive?(.success(pcm.prefix(20)))
+        XCTAssertEqual(r.state, .interrupted(.backlog))
+        XCTAssertEqual(r.confirmedSeconds, 120)
+        let recovered = MobileDictationRecorder(store: store, source: TestSource())
+        try recovered.recover(XCTUnwrap(r.recording))
+        XCTAssertEqual(recovered.state, .interrupted(.incomplete))
+    }
+
+    func testCallOnAnExpiredNoteLeavesItExpired() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm.prefix(8_000)))
+        ticks += 86_400
+        source.receive?(.failure(.phoneCall))
+        XCTAssertEqual(r.state, .expired)
+        XCTAssertEqual(r.confirmedSamples, 0)
+        XCTAssertTrue(keys.secrets.isEmpty)
+    }
+
+    func testVoiceBeyondTheLimitStillClosesTheNote() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        for _ in 0..<59 { source.receive?(.success(pcm)) }
+        source.receive?(.success(pcm.prefix(62_000)))
+        r.stop()
+        source.receive?(.success(Data(count: 3_200)))
+        XCTAssertEqual(r.state, .finishing)
+        source.receive?(.success(pcm.prefix(3_200)))
+        XCTAssertEqual(r.state, .saved)
+        XCTAssertEqual(r.confirmedSeconds, 120)
+    }
+
     func testRandomRecordingsAreExactPrefixesAndSavedMeansComplete() async throws {
         var random = SeededRandom(state: 41)
         var complete = 0
@@ -1300,10 +1363,10 @@ extension MobileDictationTests {
             XCTAssertEqual(r.confirmedSamples, index.samples, "\(round)")
             XCTAssertTrue(kept == delivered.prefix(kept.count), "\(round)")
             XCTAssertEqual(index.finished, ended, "\(round)")
+            XCTAssertEqual(kept.count, min(delivered.count, 2 * MobileDictationStore.limit), "\(round)")
             if r.state == .saved {
                 complete += 1
                 XCTAssertLessThan(end, 2, "\(round)")
-                XCTAssertEqual(kept.count, min(delivered.count, 2 * MobileDictationStore.limit), "\(round)")
             }
         }
         XCTAssertGreaterThan(complete, 50)
