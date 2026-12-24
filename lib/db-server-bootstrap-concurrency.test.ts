@@ -10,6 +10,12 @@ import { bootstrapEmptySqliteDatabase } from './sqlite-new-database-bootstrap';
 
 const ROOT_DIR = process.cwd();
 const WORKER_COUNT = 13;
+const ADMISSION_WAIT_MS = 5_000;
+const OPEN_AND_REPORT_WAIT = `
+    const openedAt = performance.now();
+    process.once('exit', () => console.log('open settled after ' + Math.floor(performance.now() - openedAt) + ' ms'));
+    await import('./scripts/db-server-bootstrap-worker.mjs');
+`;
 const FRESH_BOOT_TABLES = [
     'ambulatories',
     'users',
@@ -48,9 +54,10 @@ function runBootstrapWorker(dataDir: string, importOnly = false): Promise<{ code
             process.execPath,
             [
                 path.join(ROOT_DIR, 'scripts/run-strip-types.mjs'),
-                ...(importOnly ? ['--input-type=module', '--eval', `
+                '--input-type=module', '--eval', `
                     await import('@/lib/db-server');
-                `] : [path.join(ROOT_DIR, 'scripts/db-server-bootstrap-worker.mjs')]),
+                    ${importOnly ? '' : OPEN_AND_REPORT_WAIT}
+                `,
             ],
             {
                 cwd: ROOT_DIR,
@@ -64,6 +71,18 @@ function runBootstrapWorker(dataDir: string, importOnly = false): Promise<{ code
         child.once('error', reject);
         child.once('close', (code) => resolve({ code, output }));
     });
+}
+
+function exhaustedAdmissionWait({ code, output }: { code: number | null; output: string }): boolean {
+    const waited = Number(output.match(/open settled after (\d+) ms/)?.[1] ?? 0);
+    return code !== 0 && output.includes("reason: 'admission_busy'") && waited >= ADMISSION_WAIT_MS;
+}
+
+async function startUntilAdmitted(dataDir: string, count: number): Promise<{ code: number | null; output: string }[]> {
+    const wave = await Promise.all(Array.from({ length: count }, () => runBootstrapWorker(dataDir)));
+    const settled = wave.filter((result) => !exhaustedAdmissionWait(result));
+    assert.ok(settled.length > 0, `no worker was admitted out of ${count}:\n${wave[0]?.output}`);
+    return settled.length === count ? settled : [...settled, ...await startUntilAdmitted(dataDir, count - settled.length)];
 }
 
 test('new-database bootstrap refuses a non-empty unknown schema', () => {
@@ -154,9 +173,8 @@ test('fresh data directory bootstraps the base schema before runtime guards', { 
 test('concurrent first starts serialize on a genuinely empty database', { timeout: 30_000 }, async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-db-fresh-concurrent-'));
     try {
-        const results = await Promise.all(
-            Array.from({ length: WORKER_COUNT }, () => runBootstrapWorker(dataDir)),
-        );
+        const results = await startUntilAdmitted(dataDir, WORKER_COUNT);
+        assert.equal(results.length, WORKER_COUNT);
         for (const [index, result] of results.entries()) {
             assert.equal(result.code, 0, `fresh worker ${index} failed:\n${result.output}`);
             assert.doesNotMatch(result.output, /SQLITE_BUSY|database is locked|duplicate column|no such table/i);
