@@ -129,6 +129,17 @@ test('un documento già in scheda chiude l’attesa della stessa persona', async
     assert.equal((await report(ids, 0, 'receive', 'x'.repeat(65))).status, 400);
 });
 
+test('un’attesa già chiusa non passa a un altro documento', async () => {
+    const ids = seed();
+    const first = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
+    const other = await create(ids.patientId);
+    const refused = await report(ids, 0, 'receive', other.id);
+    assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);
+    assert.equal((await create(ids.patientId, [{ id: ids.items[0]!, version: 2 }])).status, 409);
+    assert.deepEqual(await listed(ids), [first.id]);
+    assert.equal(documents(ids).length, 2);
+});
+
 test('Riapri l’attesa rimette lo stato di prima e toglie la data', async () => {
     for (const status of ['prescribed', 'booked', 'performed']) {
         const ids = seed([status]);
