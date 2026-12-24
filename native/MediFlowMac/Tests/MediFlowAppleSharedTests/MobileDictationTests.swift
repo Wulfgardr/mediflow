@@ -134,6 +134,11 @@ final class MobileDictationTests: XCTestCase {
         try store.revoke()
     }
 
+    private func settle(_ seconds: Double, for condition: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(seconds)
+        while !condition() && .now < end { try await Task.sleep(for: .milliseconds(5)) }
+    }
+
     private func recordingFiles() -> [String] {
         (FileManager.default.enumerator(atPath: directory.path)?.allObjects as? [String] ?? []).filter { $0 != "ledger" }
     }
@@ -467,7 +472,7 @@ extension MobileDictationTests {
         let r = MobileDictationRecorder(store: store, source: source)
         await r.start(stop: stop)
         source.receive?(.success(pcm))
-        try await Task.sleep(for: .milliseconds(2200))
+        try await settle(4) { r.state != .recording }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
         XCTAssertFalse(source.running)
     }
@@ -492,7 +497,7 @@ extension MobileDictationTests {
         let r = MobileDictationRecorder(store: store, source: TestSource())
         await r.start(stop: stop)
         r.stop()
-        try await Task.sleep(for: .milliseconds(680))
+        try await settle(2) { r.state != .finishing }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
         XCTAssertTrue(try store.recordings(stop: stop).isEmpty)
         XCTAssertTrue(keys.secrets.isEmpty)
@@ -552,7 +557,7 @@ extension MobileDictationTests {
         let a = try store.begin(stop: stop)
         try store.append(pcm, to: a, final: true)
         ticks += 86_400
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle(5) { delays.contains(6 * 86_400) }
         XCTAssertEqual(delays.first, 86_400)
         XCTAssertTrue(delays.contains(6 * 86_400))
         XCTAssertNil(keys.secrets[a.id])
@@ -624,7 +629,7 @@ extension MobileDictationTests {
         await r.start(stop: stop)
         XCTAssertTrue(screen.isIdleTimerDisabled)
         source.receive?(.success(pcm.prefix(20)))
-        try await Task.sleep(for: .milliseconds(150))
+        try await settle(1) { r.state != .recording }
         XCTAssertEqual(changes, [.ready, .requestingPermission, .recording, .limitReached])
         XCTAssertFalse(screen.isIdleTimerDisabled)
         let reopened = MobileDictationRecorder(store: store, source: source)
@@ -642,7 +647,7 @@ extension MobileDictationTests {
         await recorder?.start(stop: stop)
         XCTAssertTrue(source.running)
         recorder = nil
-        try await Task.sleep(for: .milliseconds(50))
+        try await settle(5) { !source.running && keys.secrets.isEmpty }
         XCTAssertFalse(source.running)
         XCTAssertFalse(screen.isIdleTimerDisabled)
         XCTAssertTrue(keys.secrets.isEmpty)
@@ -671,7 +676,7 @@ extension MobileDictationTests {
         NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
         NotificationCenter.default.post(name: background, object: nil)
         NotificationCenter.default.post(name: protection, object: nil)
-        try await Task.sleep(for: .milliseconds(50))
+        try await settle(5) { events.count >= 3 }
         XCTAssertEqual(events, [.audioLost, .locked, .locked])
     }
 
@@ -762,7 +767,7 @@ extension MobileDictationTests {
         await r.start(stop: stop)
         source.receive?(.success(pcm))
         r.stop()
-        try await Task.sleep(for: .milliseconds(680))
+        try await settle(2) { r.state != .finishing }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
         let recovered = MobileDictationRecorder(store: store, source: source)
         try recovered.recover(XCTUnwrap(r.recording))
@@ -967,7 +972,7 @@ extension MobileDictationTests {
             source.receive?(.success(pcm.prefix(4000)))
         }
         XCTAssertEqual(r.state, .recording)
-        try await Task.sleep(for: .milliseconds(2200))
+        try await settle(4) { r.state != .recording }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
     }
 
@@ -1017,7 +1022,7 @@ extension MobileDictationTests {
         XCTAssertThrowsError(try store.discard(a))
         store.maintain()
         keys.blocked = nil
-        try await Task.sleep(for: .milliseconds(180))
+        try await settle(5) { keys.secrets[a.id] == nil }
         XCTAssertTrue(delays.contains(30))
         XCTAssertNil(keys.secrets[a.id])
     }
@@ -1089,7 +1094,7 @@ extension MobileDictationTests {
             r.stop()
             source.receive?(.success(Data(count: 3_200)))
             XCTAssertEqual(r.state, .finishing)
-            try await Task.sleep(for: .milliseconds(680))
+            try await settle(2) { r.state != .finishing }
             XCTAssertEqual(r.state, .interrupted(.audioLost))
             XCTAssertEqual(r.confirmedSamples, confirmed)
             XCTAssertFalse(source.running)
@@ -1214,7 +1219,7 @@ extension MobileDictationTests {
         store.maintain()
         XCTAssertNotNil(keys.secrets[a.id])
         keys.fault = { false }
-        for _ in 0..<200 where keys.secrets[a.id] != nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await settle(5) { keys.secrets[a.id] == nil }
         XCTAssertNil(keys.secrets[a.id])
         XCTAssertTrue(recordingFiles().isEmpty)
     }
@@ -1265,7 +1270,7 @@ extension MobileDictationTests {
             source.receive?(.success(voice))
             r.stop()
             source.receive?(.success(Data(count: 3_200)))
-            try await Task.sleep(for: .milliseconds(680))
+            try await settle(2) { r.state != .finishing }
             XCTAssertEqual(r.state, .interrupted(.audioLost))
             XCTAssertEqual(r.confirmedSamples, samples)
             let a = try XCTUnwrap(r.recording)
