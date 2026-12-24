@@ -57,7 +57,7 @@ export const NETWORK_SERVICE_PRESCRIPTION_READ_CAPABILITY = 'network.replica.rea
 export const NETWORK_SERVICE_PRESCRIPTION_WRITE_CAPABILITY = 'network.replica.write-service-prescriptions';
 
 type MutationResponse =
-    | { status: 200; value: { success: true; retained?: number; retainedIds?: string[]; reopenedAs?: string } }
+    | { status: 200; value: { success: true; retained?: number; retainedIds?: string[]; reopenedAs?: string; dateKept?: boolean } }
     | { status: 201; value: { id: string; version: number } }
     | { status: 400 | 401 | 403 | 404 | 409 | 422; value: Record<string, unknown> };
 
@@ -456,8 +456,12 @@ type ServicePrescriptionItemRow = typeof servicePrescriptionItems.$inferSelect;
 
 const waitingStates = ['prescribed', 'booked', 'performed'] as const;
 
-function receiptFlags(previous: string, next: string | undefined) {
-    return next === 'report_received' && waitingStates.some(state => state === previous) ? [`report-from:${previous}`] : [];
+const REPORT_DATE = 'report-date-from:';
+const seconds = (date: Date | null) => date && Math.floor(date.getTime() / 1000);
+
+function receiptFlags({ status, reportReceivedAt }: ServicePrescriptionItemRow, next: string | undefined) {
+    return next === 'report_received' && waitingStates.some(state => state === status)
+        ? [`report-from:${status}`, REPORT_DATE + (seconds(reportReceivedAt) ?? '')] : [];
 }
 
 function itemsWithResults(tx: ServicePrescriptionWriteTx, patientId: string, ids: string[]) {
@@ -535,14 +539,14 @@ function applyServicePrescriptionItemCascade(
             const parentValue = parentValues[field];
             const clearReceipt = field === 'reportReceivedAt' && parentValue === null && child.status === 'report_received';
             if (parentValue === undefined || (child[field] && !clearReceipt)) continue;
-            values[field] = parentValue;
+            values[field] = clearReceipt ? previousReceipt(tx, child)?.date ?? null : parentValue;
             changedFields.push(field);
         }
         const moved = tx.update(servicePrescriptionItems).set({ ...values, version: child.version + 1 })
             .where(and(eq(servicePrescriptionItems.id, child.id), eq(servicePrescriptionItems.version, child.version))).run();
         if (moved.changes !== 1) throw new Error('Service prescription item cascade did not write exactly one row');
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', child.id, {
-            changedFields, flags: receiptFlags(child.status, values.status), resourceVersion: child.version + 1, ...(reasonCode ? { reasonCode } : {}),
+            changedFields, flags: receiptFlags(child, values.status), resourceVersion: child.version + 1, ...(reasonCode ? { reasonCode } : {}),
         }));
     }
 }
@@ -830,25 +834,22 @@ function lastItemEvent(tx: ServicePrescriptionWriteTx, id: string) {
 
 function previousReceipt(tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: ServicePrescriptionItemRow) {
     if (item.status !== 'report_received') return;
-    const matches = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
+    const closures = tx.select({ metadata: auditEvents.redactedMetadata, at: auditEvents.occurredAt }).from(auditEvents).where(and(
         eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, item.id),
         eq(auditEvents.eventType, 'service.prescription_item.updated'), eq(auditEvents.outcome, 'success'),
     )).orderBy(sql`rowid`).all();
-    let version = 0, inherited = false, document: string | undefined;
-    let previous = item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed';
-    for (const row of matches) {
-        const event = parseRedactedMetadata(row.metadata);
-        const revision = event?.resourceVersion ?? 0;
-        if (revision < version || revision > item.version) continue;
-        const state = waitingStates.find(value => event?.flags?.includes(`report-from:${value}`));
-        if (state) {
-            inherited = event?.flags?.includes('report-date:inherited') === true;
-            document = event?.flags?.find(flag => flag.startsWith(REPORT_DOCUMENT))?.slice(REPORT_DOCUMENT.length);
-            previous = state;
-            version = revision;
-        }
+    let receipt: { previous: string; version: number; inherited: boolean; document?: string | undefined; date: Date | null } =
+        { previous: item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed', version: 0, inherited: false, date: null };
+    for (const { metadata, at } of closures) {
+        const { resourceVersion: version = 0, flags = [], changedFields = [], reasonCode } = parseRedactedMetadata(metadata) ?? {};
+        const previous = waitingStates.find(value => flags.includes(`report-from:${value}`));
+        if (!previous || version < receipt.version || version > item.version) continue;
+        const read = (name: string) => flags.find(flag => flag.startsWith(name))?.slice(name.length);
+        const before = read(REPORT_DATE), inherited = flags.includes('report-date:inherited'), present = item.reportReceivedAt;
+        const added = inherited || (changedFields.includes('reportReceivedAt') && (reasonCode || Math.abs(at.getTime() - Number(present)) < 60_000));
+        receipt = { previous, version, inherited, document: read(REPORT_DOCUMENT), date: before ? new Date(Number(before) * 1000) : before === '' || added ? null : present };
     }
-    return { previous, inherited, document, version };
+    return receipt;
 }
 
 function isAlreadyAppliedItemEcho(
@@ -897,13 +898,13 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
         return { status: 409, value: buildPrescriptionVersionConflictPayload('service_prescription_item', expectedVersion, context.id, selectServicePrescriptionItemConflictSnapshot(tx, context.id)) };
     }
     const values = normalized.values;
+    const receipt = previousReceipt(tx, existing);
     let fallback = parent.reportReceivedAt, inherited = false;
     if (command?.reportAction === 'reopen') {
-        const receipt = previousReceipt(tx, existing);
         if (!receipt || (command.attachmentId && (receipt.document !== command.attachmentId || receipt.version !== existing.version))) return reportChanged;
         if (!receipt.inherited && existing.reportReceivedAt?.getTime() === fallback?.getTime()) fallback = null;
         values.status = receipt.previous;
-        values.reportReceivedAt = null;
+        values.reportReceivedAt = receipt.date;
     } else if (command) {
         if (!waitingStates.some(state => state === existing.status)
             || (command.attachmentId && itemsWithResults(tx, existing.patientId, [existing.id]).size)) return reportChanged;
@@ -925,11 +926,10 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
         && itemsWithResults(tx, existing.patientId, [existing.id]).has(existing.id)) {
         return { status: 409, value: { code: 'linked_result', error: 'La voce ha già un risultato e resta sulla ricetta.' } };
     }
-    if (existing.status === 'report_received' && nextStatus === 'performed') values.reportReceivedAt = null;
+    if (receipt && nextStatus === 'performed') values.reportReceivedAt = receipt.date;
     const updated = tx.update(servicePrescriptionItems).set({ ...values, version: expectedVersion + 1 })
         .where(and(eq(servicePrescriptionItems.id, context.id), eq(servicePrescriptionItems.version, expectedVersion))).run();
     if (updated.changes !== 1) throw new Error('Service prescription item update did not write exactly one row');
-    const seconds = (date: Date | null) => date && Math.floor(date.getTime() / 1000);
     const dateChanged = values.reportReceivedAt !== undefined && seconds(values.reportReceivedAt) !== seconds(existing.reportReceivedAt);
     if ((nextStatus !== undefined && nextStatus !== existing.status) || dateChanged) {
         const countLinked = command !== undefined || !waitingStates.some(state => state === nextStatus);
@@ -937,10 +937,10 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
     }
     writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', context.id, {
         changedFields: listChangedFields(values, ['updatedAt']), resourceVersion: expectedVersion + 1,
-        flags: [...receiptFlags(existing.status, nextStatus), ...(inherited ? ['report-date:inherited'] : []),
+        flags: [...receiptFlags(existing, nextStatus), ...(inherited ? ['report-date:inherited'] : []),
             ...(command?.reportAction === 'receive' && command.attachmentId ? [REPORT_DOCUMENT + command.attachmentId] : [])],
     }));
-    return { status: 200, value: { success: true, ...(command?.reportAction === 'reopen' && nextStatus !== undefined && { reopenedAs: nextStatus }) } };
+    return { status: 200, value: { success: true, ...(command?.reportAction === 'reopen' && nextStatus !== undefined && { reopenedAs: nextStatus, ...(values.reportReceivedAt && { dateKept: true }) }) } };
 }
 
 export async function deleteHostServicePrescriptionItem(context: HostContext & { id: string }, expectedVersion: number): Promise<MutationResponse> {
