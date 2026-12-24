@@ -133,7 +133,7 @@ test('J3: the mandate context stays readable without clinical content while clin
     const response = await fetch(origin + '/api/agent/v1/context', { headers: denied.headers });
     assert.equal(response.status, 200);
     const text = await response.text(), body = JSON.parse(text);
-    assert.deepEqual(Object.keys(body).sort(), ['agentRef', 'allowsClinicalEgress', 'expiresAt', 'mandateRef', 'modelProvider', 'operations', 'publicKey']);
+    assert.deepEqual(Object.keys(body).sort(), ['agentRef', 'allowsClinicalEgress', 'expiresAt', 'identityTypes', 'mandateRef', 'modelProvider', 'operations', 'publicKey']);
     assert.equal(body.modelProvider, 'anthropic');
     assert.equal(body.allowsClinicalEgress, false);
     for (const forbidden of [sentinel, prior.visitId, 'CF_TEST_00000001', wrappedPrivateKey, denied.token, actor]) assert.equal(text.includes(forbidden), false);

@@ -60,7 +60,7 @@ test('real loopback pairing route never emits a token before UI approval and its
     assert.ok(!JSON.stringify(credential.receipt).includes(token));
     const authorized = { Authorization: 'Bearer ' + token };
     const info = await fetch(origin + '/api/agent/v1/context', { headers: authorized }); assert.equal(info.status, 200);
-    const body = await info.json(); assert.equal(body.publicKey, mandate.publicKey); assert.equal(body.expiresAt, mandate.expiresAt);
+    const body = await info.json(); assert.equal(body.publicKey, mandate.publicKey); assert.equal(body.expiresAt, mandate.expiresAt); assert.deepEqual(body.identityTypes, ['cf', 'none']);
     for (const forbidden of ['wrappedPrivateKey', 'actorRef', 'pin', 'patients', 'token']) assert.equal(Object.hasOwn(body, forbidden), false);
     const scope = await fetch(origin + '/synthetic-scope-probe', { method: 'POST', headers: authorized }); assert.equal(scope.status, 403);
     assert.equal(database.prepare("SELECT count(*) FROM settings WHERE key='synthetic-agent-scope-write'").pluck().get(), 0);
