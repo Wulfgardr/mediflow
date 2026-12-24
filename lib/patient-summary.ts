@@ -330,6 +330,7 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
 function serviceItems(input: PatientSummaryInput, prescription: ServicePrescription): ServicePrescriptionItem[] {
     return (input.servicePrescriptionItems ?? []).filter(item => item.patientId === input.patient.id && item.prescriptionId === prescription.id);
 }
+const written = (item: ServicePrescription | ServicePrescriptionItem) => item.outcomeNote?.trim();
 
 const reported = (item: ServicePrescription | ServicePrescriptionItem) => serviceState(item) === 'refertata';
 
@@ -358,11 +359,12 @@ function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): Summ
 
 function reportRows(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow[] {
     return (input.servicePrescriptions ?? []).filter(item => item.patientId === input.patient.id).flatMap(prescription => {
-        const items = serviceItems(input, prescription);
-        const reports = reported(prescription) ? [{ report: prescription, parts: items }] : items.filter(reported).map(item => ({ report: item, parts: [item] }));
-        return reports.map(({ report, parts }): SummaryRow => ({
-            key: `service_report:${report.id}`, kind: 'service_report', label: SERVICE_STATE_LABELS.refertata, title: report.serviceName,
-            ...(report.outcomeNote?.trim() ? { detail: report.outcomeNote.trim() } : {}), ...serviceDating({ ...report, prescribedAt: prescription.prescribedAt }),
+        const items = serviceItems(input, prescription), arrived = items.filter(reported), state = serviceState(prescription), shared = written(prescription);
+        const reports = state === 'refertata' || (state && shared && !arrived.length) ? [{ report: prescription, state, note: shared, parts: items }]
+            : arrived.map(item => ({ report: item, state: 'refertata' as const, note: [written(item) !== shared && written(item), shared && `esito della ricetta: ${shared}`].filter(Boolean).join(' · '), parts: [item] }));
+        return reports.map(({ report, state, note, parts }): SummaryRow => ({
+            key: `service_report:${report.id}`, kind: 'service_report', label: SERVICE_STATE_LABELS[state], title: report.serviceName,
+            ...(note ? { detail: note } : {}), ...serviceDating({ ...report, prescribedAt: prescription.prescribedAt }),
             sources: serviceSources(index, prescription, parts),
         }));
     });
@@ -395,7 +397,7 @@ function pending(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow
         const items = serviceItems(input, prescription), reports = items.filter(reported).length;
         rows.push({
             key: `service:${prescription.id}`, kind: 'service_awaiting_report', label: SERVICE_STATE_LABELS[state], title: prescription.serviceName,
-            detail: reports ? `${formatCountLabel(reports, 'referto', 'referti')} su ${items.filter(serviceState).length}` : 'senza referto', ...serviceDating(prescription),
+            detail: reports ? `${formatCountLabel(reports, 'referto', 'referti')} su ${items.filter(serviceState).length}` : written(prescription) ? 'esito scritto, referto non segnato' : 'senza referto', ...serviceDating(prescription),
             sources: serviceSources(index, prescription, items),
         });
     }
