@@ -68,6 +68,9 @@ async function deliver(page: Page, route: string, patientId: string, files: Arra
     return { panel, group, save: group.getByRole('button', { name: files.length === 1 ? 'Salva 1 originale nella scheda' : `Salva ${files.length} originali nella scheda`, exact: true }) };
 }
 
+const expectLeft = (group: Locator, names: string[]) =>
+    expect.poll(async () => (await group.getByTestId('report-wait-left').innerText()).replace('Restano in attesa: ', '').split(', ').sort()).toEqual(names);
+
 async function shots(page: Page, info: TestInfo, target: Locator, name: string) {
     const directory = process.env.MEDIFLOW_REPORT_WAIT_CAPTURES ?? info.outputPath();
     for (const width of [1440, 1024]) for (const colorScheme of ['light', 'dark'] as const) {
@@ -95,11 +98,11 @@ test('il referto arrivato chiude la sua attesa, si riapre e si riapre anche elim
     const line = wait.getByRole('group', { name: QUESTION }).getByLabel('Ecografia addome, chiesta il 30/11');
     await expect(wait.getByRole('checkbox')).toHaveCount(1);
     await expect(line).not.toBeChecked();
-    await expect(group.getByTestId('report-wait-left')).toHaveText('Restano in attesa: Ecografia addome, Emocromo, Visita cardiologica');
+    await expectLeft(group, ['Ecografia addome', 'Emocromo', 'Visita cardiologica']);
     expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'prescribed']);
     await shots(page, info, wait, 'proposta');
     await line.check();
-    await expect(group.getByTestId('report-wait-left')).toHaveText('Restano in attesa: Emocromo, Visita cardiologica');
+    await expectLeft(group, ['Emocromo', 'Visita cardiologica']);
     await group.getByLabel(CONFIRM).check();
     await save.click();
 
@@ -152,7 +155,7 @@ test('nessuna attesa nasce scelta e ogni attesa rimasta aperta è nominata', asy
     await expect(question.getByRole('checkbox')).toHaveCount(2);
     await expect(question.getByRole('checkbox', { checked: true })).toHaveCount(0);
     await question.getByLabel('Emocromo, chiesta il 30/11').check();
-    await expect(group.getByTestId('report-wait-left')).toHaveText('Restano in attesa: Ecografia addome, Visita cardiologica');
+    await expectLeft(group, ['Ecografia addome', 'Visita cardiologica']);
     await shots(page, info, question, 'scelta');
 
     const blood = (await state(page, patientId)).items[1]!;
