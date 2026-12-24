@@ -51,7 +51,7 @@ const recipe = (ids: Seeded) => sql.prepare('SELECT status FROM service_prescrip
 const documents = (ids: Seeded) => sql.prepare('SELECT id FROM attachments WHERE patient_id=?').pluck().all(ids.patientId);
 const audits = () => sql.prepare('SELECT count(*) FROM audit_events').pluck().get();
 
-const current = (id: string) => sql.prepare('SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id=?').get(id);
+const current = (id: string) => sql.prepare<[string], object>('SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id=?').get(id);
 
 const create = async (patientId: string, closes?: unknown, file: object = {}, id = randomUUID()) => ({ id, ...await read(await attachmentsRoute.POST(call('POST', '/api/attachments',
     { id, patientId, name: 'ENC:sintetico:nome', type: 'application/pdf', size: 4, data: 'AAAA', ...(closes ? { closes } : {}), ...file }))) });
@@ -138,6 +138,8 @@ test('un documento sostituito dopo la lettura non chiude l’attesa', async () =
     const ids = seed();
     const { id } = await create(ids.patientId);
     const readByDoctor = current(id);
+    const wrong = [current((await create(ids.patientId)).id), ...[{ sourceRef: 'b'.repeat(64) }, { revision: 2 }, { freshnessEpoch: 2 }].map(field => ({ ...readByDoctor, ...field }))];
+    for (const expected of wrong) assert.equal((await report(ids, 0, 'receive', id, expected)).body.code, 'report_document_changed');
     assert.equal((await replace(id)).status, 200);
     const before = audits();
     const refused = await report(ids, 0, 'receive', id, readByDoctor);
@@ -204,19 +206,20 @@ test('un’attesa già chiusa non passa a un altro documento', async () => {
     assert.equal(documents(ids).length, 2);
 });
 
-test('Riapri l’attesa rimette lo stato di prima e toglie la data', async () => {
-    for (const status of ['prescribed', 'booked', 'performed']) {
+const BEFORE = 1740000000;
+test('Riapri l’attesa rimette lo stato e la data di prima e lo dice', async () => {
+    for (const received of [null, BEFORE]) for (const status of ['prescribed', 'booked', 'performed']) {
         const ids = seed([status]);
+        sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE id=?').run(received, ids.items[0]!);
         const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
-        assert.equal((await report(ids, 0, 'reopen', id)).status, 200);
-        assert.deepEqual(item(ids.items[0]!), { status, version: 3, received: null });
+        assert.deepEqual(await report(ids, 0, 'reopen', id), { status: 200, body: { success: true, reopenedAs: status, ...(received && { dateKept: true }) } });
+        assert.deepEqual(item(ids.items[0]!), { status, version: 3, received });
         assert.notEqual(recipe(ids), 'report_received');
         assert.deepEqual(await listed(ids), [undefined]);
         assert.deepEqual(documents(ids), [id]);
     }
 });
 
-const BEFORE = 1740000000;
 const on = (seconds: number) => ({ reportReceivedAt: new Date(seconds * 1000).toISOString() });
 const today = () => on(Date.now() / 1000);
 const wait = (ids: Seeded, index = 0) => ({ id: ids.items[index]!, version: item(ids.items[index]!).version });
@@ -357,6 +360,17 @@ test('dopo un archivio tornato indietro vale l’ultima chiusura della stessa ve
     const again = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     assert.deepEqual(await listed(ids), [again.id]);
     assert.equal((await remove(ids, again.id)).status, 200);
+    assert.equal(item(ids.items[0]!).status, 'booked');
+});
+
+test('la chiusura si riconosce dalla versione della voce anche se l’audit torna in un altro ordine', async () => {
+    const ids = seed(['booked']);
+    const { id } = await create(ids.patientId, [wait(ids)]);
+    sql.prepare(`INSERT INTO audit_events (event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, subject_ref, source_surface, redacted_metadata)
+        VALUES (?, 'service.prescription_item.updated', 1, 'success', 'user', 'synthetic-user', 'service_prescription_item', ?, 'web', ?)`)
+        .run(randomUUID(), ids.items[0]!, JSON.stringify({ flags: ['report-from:performed'], resourceVersion: 1 }));
+    assert.deepEqual(await listed(ids), [id]);
+    assert.equal((await remove(ids, id)).status, 200);
     assert.equal(item(ids.items[0]!).status, 'booked');
 });
 

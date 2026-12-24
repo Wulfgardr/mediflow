@@ -660,6 +660,8 @@ test('OCR retry from a legacy original keeps manual decisions and records the su
     view = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
     assert.equal(view.record.extraction.state, 'extracted');
     assert.equal(view.textVerified, true);
+    assert.deepEqual([storedReport(view).text, storedReport({ ...view, textVerified: false }).text], [view.text, null]);
+    assert.ok(view.text);
     assert.equal(view.record.extraction.state === 'extracted' && view.record.extraction.engine, 'anydoc_ocr');
     assert.deepEqual(view.record.extractionAttempts!.map((attempt) => attempt.outcome), ['failed', 'extracted']);
     assert.equal(view.record.facts.find((fact) => fact.factId === 'm-note')!.decision, 'accepted');
