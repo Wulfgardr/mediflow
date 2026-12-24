@@ -207,13 +207,16 @@ test('due date documento restano ambigue anche fuori dal secolo', () => {
     for (const year of ['1026', '2206']) assert.equal(read(`Data referto: 12/12/2026\nData prelievo: 12/12/${year}`), '');
 });
 
+function computing(run: () => void) {
+    const start = process.cpuUsage();
+    run();
+    const { user, system } = process.cpuUsage(start);
+    return (user + system) / 1000;
+}
+
 function quickest(limit: number, run: () => void) {
     const times: number[] = [];
-    do {
-        const start = performance.now();
-        run();
-        times.push(performance.now() - start);
-    } while (Math.min(...times) >= limit && times.length < 3);
+    do times.push(computing(run)); while (Math.min(...times) >= limit && times.length < 3);
     return Math.min(...times);
 }
 
@@ -222,9 +225,9 @@ function assertProportional(label: string, whole: () => void, quarter: () => voi
     const proportional = () => wholeTime < Math.min(6 * quarterTime, 16 * singleTime) + 5;
     const start = performance.now();
     for (let round = 0; round < 5 && !proportional() && performance.now() - start < 30000; round++) {
-        wholeTime = Math.min(wholeTime, quickest(Infinity, whole));
-        quarterTime = Math.min(quarterTime, quickest(Infinity, quarter));
-        if (single) singleTime = Math.min(singleTime, quickest(Infinity, single));
+        wholeTime = Math.min(wholeTime, computing(whole));
+        quarterTime = Math.min(quarterTime, computing(quarter));
+        if (single) singleTime = Math.min(singleTime, computing(single));
     }
     assert.ok(proportional(), `${label}: ${wholeTime}, un quarto del testo ${quarterTime}, una citazione ${singleTime}`);
 }
@@ -1284,18 +1287,14 @@ test('oltre quaranta tratti da leggere non c’è un gesto e il tempo cresce con
     assert.ok(few.review.attributable?.has(few.itemId));
     assert.ok(few.messages.some(message => message.includes('Giorno 30: prende ASA')));
     await assertNoGesture(many.review, many.itemId);
-    const again = (rows: number) => Math.min(...Array.from({ length: 6 }, () => {
-        const start = performance.now();
+    const again = (rows: number) => Math.min(...Array.from({ length: 6 }, () => computing(() => {
         reviewVisitFact('allergy', asa.values, notePdf(asa.quote), asa.quote, 'nota-visita.pdf', prepareTranscript(['Nega allergia ad ASA.\n'.repeat(rows)]));
-        return performance.now() - start;
-    }));
+    })));
     again(1000);
     assert.ok(again(4000) < 6 * again(1000) + 5);
-    const spent = (rows: number) => Math.min(...Array.from({ length: 8 }, () => {
-        const start = performance.now();
+    const spent = (rows: number) => Math.min(...Array.from({ length: 8 }, () => computing(() => {
         reviewVisitFact('allergy', asa.values, notePdf(asa.quote), asa.quote, 'nota-visita.pdf', prepareTranscript([told(rows)]));
-        return performance.now() - start;
-    }));
+    })));
     spent(400);
     assert.ok(spent(800) < 6 * spent(200) + 5);
 });
