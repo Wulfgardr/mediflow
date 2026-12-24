@@ -135,6 +135,7 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     const changed = line('Cambiato dall’ultima visita').getByRole('listitem').first();
     await expect(changed).toContainText('Esito sintetico da ricontrollare');
     await expect(changed.getByRole('link')).toHaveAttribute('href', '#prestazioni');
+    await expect(line('Cambiato dall’ultima visita')).not.toContainText('dal 06/02/2026');
 
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
     await expect(changes.getByRole('checkbox', { name: 'Mostra anche documenti e proposte' })).toHaveCount(0);
