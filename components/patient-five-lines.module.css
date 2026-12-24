@@ -13,8 +13,8 @@
 .quiet { margin: 0; color: var(--lume-ink-muted); font: var(--type-body); }
 @media (pointer: fine) { .lines li > :first-child { min-height: 24px; } }
 @container (width >= 16rem) {
-    .lines li > :first-child { grid-template-columns: 6.75rem minmax(0, 1fr); }
-    .lines li > :nth-child(2) { margin-inline-start: calc(6.75rem + 8px); }
+    .lines li > :first-child { grid-template-columns: 7.25rem minmax(0, 1fr); }
+    .lines li > :nth-child(2) { margin-inline-start: calc(7.25rem + 8px); }
 }
 @container (width >= 36rem) { .lines > div { grid-template-columns: 11rem minmax(0, 1fr); } }
 @media (pointer: coarse) { .lines summary { min-height: 44px; align-content: center; } }
