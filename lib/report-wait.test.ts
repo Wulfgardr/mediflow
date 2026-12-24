@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test';
 
 import { extractDossierCandidates, findExplicitDocumentDate, type DossierFact } from './domain/documents/dossier-import';
 import type { Observation, ServicePrescription, ServicePrescriptionItem } from './db';
-import type { DossierAcquireOutcome, DossierDocumentView, DossierPorts } from './document-dossier-session';
+import type { DossierAcquireOutcome } from './document-dossier-session';
 import { settleAcquiredWaits, settleReportWaits, unconfirmedReportWaits } from './hooks/use-report-waits';
 import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { chosenReportWaits, matchReportWaits, reportWaitLabel, reportWaitRevision, reportWaitsOf, type ReportDocument, type ReportWait } from './report-wait';
@@ -131,7 +131,7 @@ test('se una voce non si decifra nessuna attesa è proposta e ciò che è chiuso
 });
 
 const currentness = { sourceRef: 'a'.repeat(64), revision: 4, freshnessEpoch: 4 };
-const stored = { attachment: { id: 'doc', patientId: 'p', currentness }, record: { source: { sha256: 'letto' } } } as unknown as DossierDocumentView;
+const stored = { attachment: { id: 'doc', currentness }, record: { source: { sha256: 'letto' } } };
 function host(t: TestContext, sha = 'letto', refuse: (id: string) => number = () => 200) {
     const sent: unknown[] = [], closed = new Map<string, string>();
     const read = { status: 200 };
@@ -144,10 +144,11 @@ function host(t: TestContext, sha = 'letto', refuse: (id: string) => number = ()
         if (body.reportAction === 'receive') closed.set(id, body.attachmentId); else closed.delete(id);
         return Response.json({ success: true });
     });
-    const ports = { sessionSignal: () => new AbortController().signal, readAttachmentBytes: async () => new Uint8Array([1]), sha256: async () => sha } as unknown as DossierPorts;
+    const ports = { sessionSignal: () => new AbortController().signal, readAttachmentBytes: async () => new Uint8Array([1]), sha256: async () => sha };
+    const copy: DossierAcquireOutcome = { key: 'doppio', status: 'skipped', reason: 'duplicate_in_selection' };
     const settle = (action: 'receive' | 'reopen', chosen: ReportWait[]) => settleReportWaits(ports, 'p', stored, action, chosen, new AbortController().signal);
     const acquired = (outcome: DossierAcquireOutcome, documents = [stored]) =>
-        settleAcquiredWaits(ports, 'p', documents, [{ key: 'k', sha256: 'letto' }, { key: 'doppio', sha256: 'letto' }], [{ key: 'doppio', status: 'skipped', reason: 'duplicate_in_selection' }, outcome], { letto: [abdomen, blood], vuoto: [] }, new AbortController().signal);
+        settleAcquiredWaits(ports, 'p', documents, [{ key: 'k', sha256: 'letto' }, { key: 'doppio', sha256: 'letto' }], [copy, outcome], { letto: [abdomen, blood], vuoto: [] }, new AbortController().signal);
     return { sent, closed, read, settle, acquired };
 }
 const request = (id: string, changes: object) => [id, { version: 1, patientId: 'p', attachmentId: 'doc', ...changes }];

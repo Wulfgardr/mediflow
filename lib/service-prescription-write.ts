@@ -461,7 +461,7 @@ const seconds = (date: Date | null) => date && Math.floor(date.getTime() / 1000)
 
 function receiptFlags({ status, reportReceivedAt }: ServicePrescriptionItemRow, next: string | undefined) {
     return next === 'report_received' && waitingStates.some(state => state === status)
-        ? [`report-from:${status}`, REPORT_DATE + (seconds(reportReceivedAt) ?? '')] : [];
+        ? [`report-from:${status}`, `${REPORT_DATE}${seconds(reportReceivedAt)}`] : [];
 }
 
 function itemsWithResults(tx: ServicePrescriptionWriteTx, patientId: string, ids: string[]) {
@@ -848,7 +848,7 @@ function previousReceipt(tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: S
         const read = (name: string) => flags.find(flag => flag.startsWith(name))?.slice(name.length);
         const before = read(REPORT_DATE), inherited = flags.includes('report-date:inherited'), present = item.reportReceivedAt;
         const added = inherited || (changedFields.includes('reportReceivedAt') && (reasonCode || Math.abs(at.getTime() - Number(present)) < 60_000));
-        receipt = { previous, version, inherited, document: read(REPORT_DOCUMENT), date: before ? new Date(Number(before) * 1000) : before === '' || added ? null : present };
+        receipt = { previous, version, inherited, document: read(REPORT_DOCUMENT), date: before === 'null' || (!before && added) ? null : before ? new Date(Number(before) * 1000) : present };
     }
     return receipt;
 }
