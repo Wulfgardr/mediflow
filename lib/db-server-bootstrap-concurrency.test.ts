@@ -11,6 +11,7 @@ import { bootstrapEmptySqliteDatabase } from './sqlite-new-database-bootstrap';
 const ROOT_DIR = process.cwd();
 const WORKER_COUNT = 13;
 const ADMISSION_WAIT_MS = 5_000;
+const MAX_ADMISSION_WAVES = 3;
 const OPEN_AND_REPORT_WAIT = `
     const openedAt = performance.now();
     process.once('exit', () => console.log('open settled after ' + Math.floor(performance.now() - openedAt) + ' ms'));
@@ -78,13 +79,14 @@ function exhaustedAdmissionWait({ code, output }: { code: number | null; output:
     return code !== 0 && output.includes("reason: 'admission_busy'") && waited >= ADMISSION_WAIT_MS;
 }
 
-async function startUntilAdmitted(t: TestContext, dataDir: string, count = WORKER_COUNT): Promise<{ code: number | null; output: string }[]> {
-    const wave = await Promise.all(Array.from({ length: count }, () => runBootstrapWorker(dataDir)));
-    const settled = wave.filter((result) => !exhaustedAdmissionWait(result)), refused = count - settled.length;
-    assert.ok(settled.length > 0, `no worker was admitted out of ${count}:\n${wave[0]?.output}`);
+async function startUntilAdmitted(t: TestContext, dataDir: string, count = WORKER_COUNT, wave = 1): Promise<{ code: number | null; output: string }[]> {
+    const results = await Promise.all(Array.from({ length: count }, () => runBootstrapWorker(dataDir)));
+    const settled = results.filter((result) => !exhaustedAdmissionWait(result)), refused = count - settled.length;
+    assert.ok(settled.length > 0, `no worker was admitted out of ${count}:\n${results[0]?.output}`);
     if (refused === 0) return settled;
+    assert.ok(wave < MAX_ADMISSION_WAVES, `${refused} workers still refused after ${wave} waves of the whole admission wait`);
     t.diagnostic(`${refused} of ${count} workers refused after the whole admission wait, started again`);
-    return [...settled, ...await startUntilAdmitted(t, dataDir, refused)];
+    return [...settled, ...await startUntilAdmitted(t, dataDir, refused, wave + 1)];
 }
 
 test('new-database bootstrap refuses a non-empty unknown schema', () => {
