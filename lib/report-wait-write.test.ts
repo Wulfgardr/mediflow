@@ -122,6 +122,16 @@ test('se una voce è cambiata non si scrive nulla, neppure il documento', async 
     assert.equal(audits(), before);
 });
 
+test('un identificativo insolito ferma la chiusura e il messaggio parla del documento', async () => {
+    const ids = seed();
+    for (const id of ['x'.repeat(65), 'con spazi', 'però', 'a/b']) {
+        const refused = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }], { id });
+        assert.deepEqual([refused.status, refused.body.code], [409, 'report_document_changed'], id);
+        assert.match(String(refused.body.error), /documento .* identificativo non valido/u);
+    }
+    assert.deepEqual([documents(ids), item(ids.items[0]!).version], [[], 1]);
+});
+
 test('senza una scelta il documento si salva e nessuna attesa si chiude', async () => {
     const ids = seed();
     for (const closes of [undefined, []]) assert.equal((await create(ids.patientId, closes)).status, 201);
