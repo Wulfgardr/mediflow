@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import type { ServicePrescription, ServicePrescriptionItem } from './db';
@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(process.env.MEDIFLOW_DATA_DIR!, 'report-wai
 process.env.MEDIFLOW_DATA_DIR = dir;
 const { openDbServer } = await import('./db-server');
 const sql = openDbServer();
-const generation = bindSyntheticArchiveSessions('synthetic-session');
+let sessionId = 'synthetic-session', generation = bindSyntheticArchiveSessions(sessionId);
 const attachmentsRoute = await import('../app/api/attachments/route');
 const attachmentRoute = await import('../app/api/attachments/[id]/route');
 const contentRoute = await import('../app/api/attachments/[id]/content/route');
@@ -23,9 +23,12 @@ const itemsRoute = await import('../app/api/service-prescription-items/route');
 const recipesRoute = await import('../app/api/service-prescriptions/route');
 const recipeRoute = await import('../app/api/service-prescriptions/[id]/route');
 const itemRoute = await import('../app/api/service-prescription-items/[id]/route');
+const backupRoute = await import('../app/api/system/backup-restore/route');
+const { parseBackupArtifact } = await import('./backup-artifact');
+const { restoreBackupArtifact } = await import('./backup-restore-executor');
 const { matchReportWaits, reportWaitLabel, reportWaitsOf } = await import('./report-wait');
 const serverAuth: { requireSession: () => Promise<unknown> } = createRequire(import.meta.url)('./security/server-auth');
-serverAuth.requireSession = async () => ({ id: 'synthetic-session', userId: 'synthetic-user', username: ['synthetic', 'report'].join('-'), role: 'admin',
+serverAuth.requireSession = async () => ({ id: sessionId, userId: 'synthetic-user', username: ['synthetic', 'report'].join('-'), role: 'admin',
     authChannel: 'web', createdAt: 1, expiresAt: Number.MAX_SAFE_INTEGER });
 test.after(() => { sql.close(); });
 
@@ -362,19 +365,136 @@ test('dopo un archivio tornato indietro vale l’ultima chiusura della stessa ve
     sql.prepare("UPDATE service_prescription_items SET status='booked', version=1, report_received_at=NULL WHERE id=?").run(ids.items[0]!);
     const again = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     assert.deepEqual(await listed(ids), [again.id]);
+    assert.equal((await remove(ids, again.id)).status, 409);
+    assert.equal((await report(ids, 0, 'reopen')).body.reopenedAs, 'booked');
     assert.equal((await remove(ids, again.id)).status, 200);
-    assert.equal(item(ids.items[0]!).status, 'booked');
 });
 
 test('la chiusura si riconosce dalla versione della voce anche se l’audit torna in un altro ordine', async () => {
     const ids = seed(['booked']);
     const { id } = await create(ids.patientId, [wait(ids)]);
     sql.prepare(`INSERT INTO audit_events (event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, subject_ref, source_surface, redacted_metadata)
-        VALUES (?, 'service.prescription_item.updated', 1, 'success', 'user', 'synthetic-user', 'service_prescription_item', ?, 'web', ?)`)
+        VALUES (?, 'service.prescription_item.updated', unixepoch(), 'success', 'user', 'synthetic-user', 'service_prescription_item', ?, 'web', ?)`)
         .run(randomUUID(), ids.items[0]!, JSON.stringify({ flags: ['report-from:performed'], resourceVersion: 1 }));
     assert.deepEqual(await listed(ids), [id]);
     assert.equal((await remove(ids, id)).status, 200);
     assert.equal(item(ids.items[0]!).status, 'booked');
+});
+
+async function restorable(t: TestContext) {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 20, 9) });
+    const next = async <T>(step: Promise<T>) => { const done = await step; t.mock.timers.tick(3_600_000); return done; };
+    const copy = async () => (await backupRoute.GET()).json();
+    const restore = async (artifact: unknown) => {
+        restoreBackupArtifact(await parseBackupArtifact(artifact), () => false);
+        sessionId = randomUUID();
+        generation = bindSyntheticArchiveSessions(sessionId);
+    };
+    return { copy: () => next(copy()), restore: (artifact: unknown) => next(restore(artifact)), next };
+}
+const note = (ids: Seeded) => change(ids.items[0]!, { notes: 'ENC:sintetico:nota' });
+
+for (const edits of [0, 1, 2, 3]) test(`dopo il ripristino e ${edits} modifiche il documento che ha chiuso l’attesa non la lascia chiusa`, async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(['booked']);
+    const first = await next(close(ids)), saved = await copy();
+    assert.equal((await next(report(ids, 0, 'reopen', first))).status, 200);
+    await next(close(ids));
+    await restore(saved);
+    for (let edit = 0; edit < edits; edit += 1) assert.equal((await next(note(ids))).status, 200);
+    assert.deepEqual([documents(ids), await listed(ids)], [[first], [first]]);
+    assert.equal((await replace(first)).body.code, 'REPORT_SOURCE_IN_USE');
+    const removed = await next(remove(ids, first));
+    assert.deepEqual([removed.status, removed.body.code], edits ? [409, 'report_changed'] : [200, undefined]);
+    if (edits) {
+        assert.deepEqual([documents(ids), item(ids.items[0]!).status], [[first], 'report_received']);
+        assert.deepEqual((await next(report(ids, 0, 'reopen'))).body, { success: true, reopenedAs: 'booked' });
+        assert.equal((await remove(ids, first)).status, 200);
+    }
+    assert.deepEqual([documents(ids), item(ids.items[0]!).status], [[], 'booked']);
+});
+
+test('dopo due ripristini il documento della copia resta legato alla sua attesa', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(['performed']);
+    const open = await copy(), first = await next(close(ids)), closed = await copy();
+    await restore(open);
+    const second = await next(close(ids));
+    assert.deepEqual([documents(ids), await listed(ids)], [[second], [second]]);
+    assert.equal((await replace(second)).body.code, 'REPORT_SOURCE_IN_USE');
+    await restore(closed);
+    assert.deepEqual([documents(ids), await listed(ids)], [[first], [first]]);
+    for (const step of [replace(first), remove(ids, first), report(ids, 0, 'reopen', first)]) assert.equal((await step).status, 409);
+    assert.deepEqual([documents(ids), item(ids.items[0]!).status], [[first], 'report_received']);
+    assert.equal((await next(report(ids, 0, 'reopen'))).status, 200);
+    assert.equal((await replace(first)).status, 200);
+    assert.equal((await remove(ids, first)).status, 200);
+});
+
+test('se l’audit non basta a dire chi ha chiuso l’attesa, il documento resta e si riapre da Prestazioni', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed();
+    const open = await copy(), first = await next(close(ids));
+    await next(note(ids));
+    const closed = await copy();
+    await restore(open);
+    const second = await next(close(ids));
+    await next(note(ids));
+    await restore(closed);
+    await next(note(ids));
+    assert.deepEqual([documents(ids), await listed(ids)], [[first], [second]]);
+    for (const step of [replace(first), remove(ids, first), report(ids, 0, 'reopen', first)]) assert.equal((await step).status, 409);
+    assert.deepEqual([documents(ids), item(ids.items[0]!).status], [[first], 'report_received']);
+    assert.equal((await next(report(ids, 0, 'reopen'))).body.reopenedAs, 'prescribed');
+    assert.equal((await remove(ids, first)).status, 200);
+});
+
+test('una chiusura abbandonata prima dell’ultima non trattiene il suo documento', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed();
+    const open = await copy(), first = await next(close(ids));
+    await next(report(ids, 0, 'reopen'));
+    const second = await next(close(ids)), closed = await copy();
+    await restore(open);
+    await next(close(ids));
+    await restore(closed);
+    assert.equal((await replace(first)).status, 200);
+    assert.equal((await remove(ids, first)).status, 200);
+    assert.equal((await remove(ids, second)).status, 200);
+    assert.deepEqual([documents(ids), item(ids.items[0]!).status], [[], 'prescribed']);
+});
+
+test('il documento resta protetto anche se modifiche abbandonate coprono la sua chiusura', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed();
+    await next(close(ids));
+    const before = await copy();
+    await next(report(ids, 0, 'reopen'));
+    const second = await next(close(ids)), closed = await copy();
+    await restore(before);
+    for (const _ of [1, 2]) await next(note(ids));
+    await restore(closed);
+    await next(note(ids));
+    for (const step of [replace(second), remove(ids, second), report(ids, 0, 'reopen', second)]) assert.equal((await step).status, 409);
+    assert.deepEqual([documents(ids).includes(second), item(ids.items[0]!).status], [true, 'report_received']);
+});
+
+test('dopo due ripristini tornano lo stato e la data della copia in uso', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed();
+    const open = await copy();
+    assert.equal((await next(change(ids.items[0]!, { status: 'performed', ...on(BEFORE) }))).status, 200);
+    await next(close(ids));
+    const closed = await copy();
+    await restore(open);
+    assert.equal((await next(note(ids))).status, 200);
+    await next(close(ids));
+    const other = await copy();
+    for (const [artifact, status, received] of [[closed, 'performed', BEFORE], [other, 'prescribed', null], [closed, 'performed', BEFORE]] as const) {
+        await restore(artifact);
+        assert.equal((await next(report(ids, 0, 'reopen'))).status, 200);
+        assert.deepEqual([item(ids.items[0]!).status, item(ids.items[0]!).received], [status, received]);
+    }
 });
 
 test('una ricetta senza numero si riconosce dal nome o dal codice', async () => {
@@ -393,7 +513,6 @@ test('una ricetta senza numero si riconosce dal nome o dal codice', async () => 
 test('un backup ripristinato altrove conserva il legame e la riapertura', async () => {
     const ids = seed(['booked']);
     const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
-    const backupRoute = await import('../app/api/system/backup-restore/route');
     const artifact = await backupRoute.GET();
     assert.equal(artifact.status, 200);
     const target = fs.mkdtempSync(path.join(path.dirname(dir), 'report-wait-restored-'));
