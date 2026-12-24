@@ -10,6 +10,7 @@ import {
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
 import { ReportWaitChangedError } from './attachment-collection-client';
+import { settleAcquiredWaits } from './hooks/use-report-waits';
 import { draftReport, storedReport } from './report-wait';
 import { dossierBatchProposals } from './dossier-batch-patients';
 import { groupIdentityProposals, newPatientDossierStart, sourceConfirmsBatchIdentity } from './dossier-new-patient-entry';
@@ -209,6 +210,30 @@ test('il gesto porta a ogni documento le sue attese; se una è cambiata quel doc
     sent.length = 0;
     await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, ...live });
     assert.deepEqual(sent, [undefined]);
+});
+
+test('se un’altra scheda salva gli stessi byte e la risposta si perde, l’attesa scelta risulta ancora aperta', async t => {
+    const { files, ports, attachments } = setup([['Dossier/Rossi/a.pdf', labText(CF_A)]]);
+    const group = (await buildDossierInventory(ports, files, live))[0]!;
+    const closes = { [group.sources[0]!.sha256]: [{ id: 'voce', version: 1, name: 'Glicemia', requestedAt: '2025-01-02' }] };
+    const create = ports.createAttachment;
+    ports.createAttachment = async (input, seen) => {
+        await create({ ...input, id: 'altra-scheda' }, seen);
+        throw new Error('risposta persa');
+    };
+    const outcomes = await acquireDossierGroup(ports, { group, patientId: 'pa', confirmed: true, closes, ...live });
+    assert.deepEqual(outcomes.map(item => [item.status, 'attachmentId' in item && item.attachmentId]), [['stored', 'altra-scheda']]);
+    const closed: { by?: string } = {};
+    t.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
+        assert.notEqual(options.method, 'PUT');
+        return Response.json([{ id: 'voce', reportDocumentId: closed.by }]);
+    });
+    const { documents } = (await loadPatientDossier(ports, 'pa', live.signal))!;
+    const settle = () => settleAcquiredWaits(ports, 'pa', documents, group.sources, outcomes, closes, live.signal);
+    assert.match(await settle(), /^Il referto non ha chiuso: Glicemia, chiesta il 02\/01/u);
+    closed.by = 'altra-scheda';
+    assert.equal(await settle(), '');
+    assert.equal(attachments.size, 1);
 });
 
 test('mixed group (two patient codes) is blocked as a whole', async () => {

@@ -31,8 +31,7 @@ import { dossierCreationSource } from '@/lib/dossier-backup-gate';
 import { dossierCreationCandidates, groupIdentityProposals, loneDocumentImage, newPatientDossierStart } from '@/lib/dossier-new-patient-entry';
 import { db } from '@/lib/db';
 import { createDossierPorts } from '@/lib/document-dossier-ports';
-import { ReportWaitChangedError } from '@/lib/attachment-collection-client';
-import { settleReportWaits, useReportWaits } from '@/lib/hooks/use-report-waits';
+import { settleAcquiredWaits, settleReportWaits, unconfirmedReportWaits, useReportWaits } from '@/lib/hooks/use-report-waits';
 import { draftReport, matchReportWaits, reportWaitLabel, storedReport, type ReportWait, type ReportWaitChoices } from '@/lib/report-wait';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierStaleError, DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
@@ -141,8 +140,6 @@ function inputFile(file: File): DossierInputFile {
         read: async () => new Uint8Array(await file.arrayBuffer()),
     };
 }
-
-const waitNotice = (error: unknown) => error instanceof ReportWaitChangedError ? error.message : 'Modifica dell’attesa non confermata. Controlla la prescrizione prima di riprovare.';
 
 function inputFiles(list: FileList): DossierInputFile[] {
     return [...list].map(inputFile);
@@ -473,6 +470,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         if (!patientId || backupProposed) return;
         const op = operation();
         setBusy('Salvataggio e rilettura degli originali…');
+        setNotice(null);
         try {
             const acquired = await acquireDossierGroup(ports, { group, patientId, confirmed: confirmations[group.key] === true, closes, ...op,
                 onProgress: (outcome) => { if (op.isCurrent()) setOutcomes((current) => ({ ...current, [outcome.key]: outcome })); } });
@@ -481,13 +479,11 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
             if (!op.isCurrent()) return;
             setDossierPatientId(patientId);
             setView(next);
-            for (const outcome of acquired) {
-                const document = outcome.status === 'reused' && next?.documents.find(({ attachment }) => attachment.id === outcome.attachmentId);
-                const waits = document && closes[document.record.source.sha256];
-                if (waits) await settleReportWaits(ports, patientId, document, 'receive', waits, op.signal).catch((error) => { if (op.isCurrent()) setNotice(waitNotice(error)); });
-            }
+            const unsettled = await settleAcquiredWaits(ports, patientId, next?.documents ?? [], group.sources, acquired, closes, op.signal);
+            if (op.isCurrent() && unsettled) setNotice(unsettled);
         } catch (error) {
-            if (op.isCurrent()) setNotice(error instanceof DossierIdentityBlocked || error instanceof DossierAbortedError ? error.message : 'Acquisizione interrotta. Le fonti già rilette restano salvate; ripeti per completare senza duplicati.');
+            if (op.isCurrent()) setNotice(`${error instanceof DossierIdentityBlocked || error instanceof DossierAbortedError ? error.message
+                : 'Acquisizione interrotta. Le fonti già rilette restano salvate; ripeti per completare senza duplicati.'} ${unconfirmedReportWaits(Object.values(closes).flat())}`.trim());
         } finally { if (op.isCurrent()) setBusy(null); }
     };
 
@@ -790,9 +786,8 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         const op = operation();
         setBusy(action === 'receive' ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
         setNotice(null);
-        try { await settleReportWaits(ports, view.patient.id, document, action, chosen, op.signal); }
-        catch (error) { if (op.isCurrent()) setNotice(waitNotice(error)); }
-        finally { if (op.isCurrent()) setBusy(null); }
+        const unsettled = await settleReportWaits(ports, view.patient.id, document, action, chosen, op.signal);
+        if (op.isCurrent()) { setNotice(unsettled || null); setBusy(null); }
     };
     const withdraw = async (document: DossierDocumentView, itemId?: string) => {
         const op = operation();
