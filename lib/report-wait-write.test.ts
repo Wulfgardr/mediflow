@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import type { ServicePrescription, ServicePrescriptionItem } from './db';
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 
 const root = process.cwd();
@@ -19,8 +20,10 @@ const attachmentsRoute = await import('../app/api/attachments/route');
 const attachmentRoute = await import('../app/api/attachments/[id]/route');
 const contentRoute = await import('../app/api/attachments/[id]/content/route');
 const itemsRoute = await import('../app/api/service-prescription-items/route');
+const recipesRoute = await import('../app/api/service-prescriptions/route');
 const recipeRoute = await import('../app/api/service-prescriptions/[id]/route');
 const itemRoute = await import('../app/api/service-prescription-items/[id]/route');
+const { matchReportWaits, reportWaitLabel, reportWaitsOf } = await import('./report-wait');
 const serverAuth: { requireSession: () => Promise<unknown> } = createRequire(import.meta.url)('./security/server-auth');
 serverAuth.requireSession = async () => ({ id: 'synthetic-session', userId: 'synthetic-user', username: ['synthetic', 'report'].join('-'), role: 'admin',
     authChannel: 'web', createdAt: 1, expiresAt: Number.MAX_SAFE_INTEGER });
@@ -372,6 +375,19 @@ test('la chiusura si riconosce dalla versione della voce anche se l’audit torn
     assert.deepEqual(await listed(ids), [id]);
     assert.equal((await remove(ids, id)).status, 200);
     assert.equal(item(ids.items[0]!).status, 'booked');
+});
+
+test('una ricetta senza numero si riconosce dal nome o dal codice', async () => {
+    const ids = seed(['prescribed', 'prescribed']);
+    sql.prepare("UPDATE service_prescription_items SET service_name='Emocromo', code_system='LOINC' WHERE id=?").run(ids.items[0]!);
+    sql.prepare("UPDATE service_prescription_items SET service_name='Glicemia', code_system='LOINC', service_code='2345-7' WHERE id=?").run(ids.items[1]!);
+    const recipes: ServicePrescription[] = await (await recipesRoute.GET(call('GET', `/api/service-prescriptions?patientId=${ids.patientId}`))).json();
+    const items: ServicePrescriptionItem[] = await (await itemsRoute.GET(call('GET', `/api/service-prescription-items?patientId=${ids.patientId}`))).json();
+    assert.deepEqual([recipes[0]!.requestReference, items[0]!.serviceCode], [null, null]);
+    const { open } = reportWaitsOf(recipes.map(row => ({ ...row, prescribedAt: new Date(row.prescribedAt) })), items, []);
+    const { possible } = matchReportWaits({ key: 'foglio', classification: 'lab_report', date: '2026-12-20', text: 'Emocromo nella norma', request: false,
+        facts: [{ factId: 'f', kind: 'observation', origin: 'parser:lab', evidence: null, negated: false, decision: 'pending', values: { code: '2345-7' } }] }, open);
+    assert.deepEqual(possible.map(wait => reportWaitLabel(wait, open, 2026)), ['Glicemia, chiesta il 30/11', 'Emocromo, chiesta il 30/11']);
 });
 
 test('un backup ripristinato altrove conserva il legame e la riapertura', async () => {

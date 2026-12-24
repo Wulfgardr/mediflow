@@ -21,7 +21,7 @@ async function pdf(lines: string[]): Promise<Buffer> {
     return Buffer.from(await document.save());
 }
 
-async function seed(page: Page, taxCode: string) {
+async function seed(page: Page, taxCode: string, pair?: string) {
     return page.evaluate(async ({ taxCode, reference, pair }) => {
         const post = async (route: string, body: unknown): Promise<{ id: string }> => {
             const response = await fetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -39,7 +39,7 @@ async function seed(page: Page, taxCode: string) {
             }
         }
         return patientId;
-    }, { taxCode, reference: NRE, pair: PAIR });
+    }, { taxCode, reference: NRE, pair });
 }
 
 const state = (page: Page, patientId: string) => page.evaluate(async id => {
@@ -220,7 +220,7 @@ test('un file già allegato chiude la voce scelta, non l’altra, e dice dove ri
     test.setTimeout(180_000);
     await bootstrapUnlockedSession(page, PIN);
     const taxCode = syntheticTaxCode(744);
-    const patientId = await seed(page, taxCode);
+    const patientId = await seed(page, taxCode, PAIR);
     const name = '2026-12-20__visita_specialistica__cardio.pdf';
     const lines = ['REFERTO VISITA CARDIOLOGICA', ...subject(taxCode), `Numero ricetta: ${PAIR}`, 'Data referto: 20/12/2026', 'Visita cardiologica eseguita.'];
     const buffer = await pdf(lines);
