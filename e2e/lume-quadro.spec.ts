@@ -80,7 +80,7 @@ async function openSyntheticQuadro(page: Page, quadroCase: QuadroCase): Promise<
   const quadro = page.getByRole('region', { name: 'Riepilogo clinico', exact: true });
   await expect(quadro).toBeVisible();
   await expect(quadro.getByRole('table', { name: 'Terapie attive', exact: true }).getByText('Ramipril sintetico', { exact: true })).toBeVisible();
-  await expect(quadro.getByText('Controllo sintetico programmato', { exact: true })).toBeVisible();
+  await expect(quadro.getByRole('table', { name: 'Controlli aperti', exact: true }).getByText('Controllo sintetico programmato', { exact: true })).toBeVisible();
   return { quadro, patient };
 }
 
@@ -98,7 +98,7 @@ async function resolveColor(scope: Locator, variable: string): Promise<string> {
 async function assertQuadroContract(page: Page, quadro: Locator, patient: LivePatientFixture): Promise<void> {
   await expect(page.getByRole('heading', { name: patient.name, level: 1 })).toHaveCount(1);
   await expect(quadro.getByRole('heading', { name: /^Problemi/ })).toBeVisible();
-  await expect(quadro.getByText('Controllo sintetico del Quadro', { exact: true })).toBeVisible();
+  await expect(quadro.getByRole('table', { name: 'Problemi', exact: true }).getByText('Controllo sintetico del Quadro', { exact: true })).toBeVisible();
   const activeTherapy = quadro.getByRole('table', { name: 'Terapie attive', exact: true }).getByRole('row')
     .filter({ has: page.getByRole('cell', { name: 'Ramipril sintetico', exact: true }) });
   await expect(activeTherapy.getByRole('cell', { name: '5 mg · 1-0-0', exact: true })).toBeVisible();

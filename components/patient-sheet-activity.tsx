@@ -4,7 +4,7 @@ import type { ClinicalEntry, Observation, Therapy } from '@/lib/db';
 import { diaryContactsAfter, diaryTypeLabel, outOfRangeAfter } from '@/lib/patient-sheet-activity';
 import { projectTherapyRecordUpdates, type projectVisitReference, recordDate, therapyRecordDate } from '@/lib/patient-therapy-changes';
 import { summarySection, therapySummaryKey, type PatientSummary, type SummaryRow } from '@/lib/patient-summary';
-import { DerivedRows, SummaryRowDates, type SummarySourceOpener } from './patient-summary-rows';
+import { DerivedRows, summarySourceAnchor, SummaryRowDates, type SummarySourceOpener } from './patient-summary-rows';
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, History } from 'lucide-react';
 import PrivacyBlur from './privacy-blur';
@@ -99,7 +99,7 @@ function groupActivity(rows: ActivityRow[]) {
 }
 
 const statusWords: Record<string, string> = {
-    Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi',
+    Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi', Refertata: 'Refertate',
 };
 
 const outOfRange = 'Fuori intervallo';
@@ -107,7 +107,7 @@ const outOfRange = 'Fuori intervallo';
 function NewValue({ row, openSource }: { row: SummaryRow; openSource: SummarySourceOpener }) {
     const document = row.sources.find(source => source.kind === 'document');
     return <p className={styles.newValue}>
-        <a href="#parametri" className={styles.sourceLink}><strong><PrivacyBlur>{row.title}</PrivacyBlur></strong> <PrivacyBlur>{row.detail}</PrivacyBlur><SummaryRowDates row={row} omit={['registrata']} inline /></a>
+        <a href={summarySourceAnchor(row.sources[0]) ?? undefined} className={styles.sourceLink}><strong><PrivacyBlur>{row.title}</PrivacyBlur></strong> <PrivacyBlur>{row.detail}</PrivacyBlur><SummaryRowDates row={row} omit={['registrata']} inline /></a>
         {document ? <button type="button" className={styles.sourceLink} onClick={() => openSource(document)}>Documento</button> : null}
     </p>;
 }
@@ -152,7 +152,7 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
                 <Fact label="Ora"><PrivacyBlur>{result.value}</PrivacyBlur> · Misura del <SheetDate date={result.observed} /></Fact>
                 <Fact label="Riferimento">{[result.low !== null ? `da ${result.low.toLocaleString('it-IT')}` : null, result.high !== null ? `fino a ${result.high.toLocaleString('it-IT')}` : null].filter(Boolean).join(' ')}</Fact>
             </ChangeRow> }];
-        if (row.kind === 'new_value' && row.date) return [{ id: row.key, date: row.date, status: row.flag ? outOfRange : row.label, tone: row.flag ? 'critical' : 'neutral',
+        if ((row.kind === 'new_value' || row.kind === 'service_report') && row.date) return [{ id: row.key, date: row.date, status: row.flag ? outOfRange : row.label, tone: row.flag ? 'critical' : 'neutral',
             content: () => <NewValue row={row} openSource={openSource} /> }];
         if (row.kind === 'document' && row.date) return [{ id: row.key, date: row.date, status: 'Documenti', tone: 'neutral',
             content: () => <ArrivedDocument row={row} openSource={openSource} /> }];

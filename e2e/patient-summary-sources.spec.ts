@@ -75,6 +75,12 @@ async function seed(page: Page) {
         await post('attachments', document);
         await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-18T12:00:00Z', status: 'booked', category: 'lab',
             serviceName: 'Esame sintetico in attesa', source: 'document_review', documentRefs: JSON.stringify([{ attachmentId: document.id, factId: 'f-esame', unit: 1 }]) });
+        await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', performedAt: '2026-02-12T12:00:00Z', reportReceivedAt: '2026-02-22T12:00:00Z',
+            status: 'report_received', category: 'imaging', serviceName: 'Esame sintetico refertato', outcomeNote: 'Esito sintetico da ricontrollare', source: 'manual' });
+        const partial = await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', status: 'performed', category: 'imaging', serviceName: 'Esami sintetici in parte', source: 'manual' });
+        for (const [ordinal, item] of [{ serviceName: 'Voce sintetica refertata', status: 'report_received', reportReceivedAt: '2026-02-06T09:00:00Z' }, { serviceName: 'Voce sintetica in attesa', status: 'performed' }].entries()) {
+            await post('service-prescription-items', { patientId: patient.id, prescriptionId: partial.id, ordinal, matchStatus: 'manual', ...item });
+        }
         return { patient, person, visit, older, derived, fromDocument, high, documentId: document.id };
     }, { original, sourceName, derivedDrug, derivedValue, seal: await diaryEntrySealer(page) });
     const at = (day: number) => Date.UTC(2026, 1, day, 12) / 1000;
@@ -105,22 +111,30 @@ async function shot(page: Page, name: string) {
 test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova che azzera i cambiamenti', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const { patient, person } = await seed(page);
+    const { patient, person, documentId } = await seed(page);
     await page.reload();
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
     await openSheet(page, person.lastName, person.firstName, patient.id);
     const sheet = page.getByRole('region', { name: 'Riepilogo clinico', exact: true });
     await expect(sheet).toContainText('Problema sintetico noto');
-    await expect(sheet.getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
+    await expect(sheet.getByRole('table', { name: 'Problemi', exact: true }).getByRole('button', { name: 'Valutazione per atti · FSE' })).toBeVisible();
     await page.waitForLoadState('networkidle');
     await shot(page, `${process.env.MEDIFLOW_SUMMARY_PHASE ?? 'dopo'}-apertura-1440`);
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(page, `${process.env.MEDIFLOW_SUMMARY_PHASE ?? 'dopo'}-apertura-390`);
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    const missing = sheet.getByRole('region', { name: 'Dati mancanti', exact: true });
-    await expect(missing).toContainText('Allergie non registrate');
+    const line = (name: string) => sheet.getByRole('group', { name, exact: true });
+    for (const name of ['Da chiarire', 'Da sapere subito', 'Cambiato dall’ultima visita', 'Ultimi risultati', 'In sospeso e dati mancanti']) await expect(line(name)).toHaveCount(1);
+    const unclear = line('Da chiarire'), known = line('Da sapere subito'), latest = line('Ultimi risultati'), pending = line('In sospeso e dati mancanti');
+    await expect(known.getByRole('listitem').first()).toContainText('Allergie non registrate');
+    await expect(known.locator('summary')).toHaveText('+4');
     await expect(sheet).not.toContainText('Nessuna allergia');
+    await expect(latest.getByRole('listitem').first()).toContainText('Esito sintetico da ricontrollare');
+    await expect(latest.getByRole('listitem').nth(1)).toContainText('Valore sintetico alto');
+    const changed = line('Cambiato dall’ultima visita').getByRole('listitem').first();
+    await expect(changed).toContainText('Esito sintetico da ricontrollare');
+    await expect(changed.getByRole('link')).toHaveAttribute('href', '#prestazioni');
 
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
     await expect(changes.getByRole('checkbox', { name: 'Mostra anche documenti e proposte' })).toHaveCount(0);
@@ -129,13 +143,15 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(document).toContainText(derivedValue);
     await expect(changes.locator('[data-change-item]').filter({ hasText: 'Valore sintetico alto' })).toContainText('Fuori intervallo');
     await expect(changes.locator('[data-change-item]').filter({ hasText: derivedValue })).toHaveCount(1);
+    await expect(changes.locator('[data-change-item]').filter({ hasText: 'Esame sintetico refertato' })).toContainText('refertata il 22/02/2026');
+    await expect(changes.locator('[data-change-item]').filter({ hasText: 'Voce sintetica refertata' })).toContainText('refertata il 06/02/2026');
+    for (const results of [line('Cambiato dall’ultima visita'), latest]) await expect(results).toContainText('Voce sintetica refertata');
+    await expect(pending).toContainText('1 referto su 2');
 
-    const pending = sheet.getByRole('region', { name: 'In sospeso', exact: true });
     await expect(pending).toContainText('Esame sintetico in attesa');
     await expect(pending).toContainText('2 voci');
     await expect(pending).toContainText('prescritta il 18/02/2026');
 
-    const unclear = sheet.getByRole('region', { name: 'Da chiarire', exact: true });
     await expect(unclear).toContainText('Terapia sintetica di lungo corso');
     await expect(unclear).toContainText('in scheda: 1 al mattino, in corso');
     await expect(unclear).toContainText(`nel documento «${sourceName}»: 2 al mattino`);
@@ -146,10 +162,21 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(aids).toContainText('collaudo non registrato');
     const top = async (locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!.y;
     const problems = await top(page.getByRole('table', { name: 'Problemi', exact: true }));
-    const therapies = await top(page.getByRole('table', { name: 'Terapie attive', exact: true }));
-    expect(problems).toBeLessThan(therapies);
-    expect(therapies).toBeLessThan(await top(unclear));
-    await unclear.scrollIntoViewIfNeeded();
+    expect(problems).toBeLessThan(await top(page.getByRole('table', { name: 'Terapie attive', exact: true })));
+    for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(unclear).toBeInViewport();
+        await expect(known).toBeInViewport();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [name, section, content] of [[/Allergie non registrate/u, '#clinica', 'Allergie non registrate.'], [/Problema sintetico noto/u, '#clinica', 'Problema sintetico noto'], [/048/u, '#amministrazione', '048']] as const) {
+        const row = known.getByRole('link', { name });
+        if (!await row.isVisible()) await known.locator('summary').click();
+        await row.click();
+        await expect(page.locator(section)).toContainText(content);
+        await page.goBack();
+        await expect(known).toBeInViewport();
+    }
     await shot(page, 'dopo-registri-1440');
     await aids.scrollIntoViewIfNeeded();
     await shot(page, 'dopo-esenzioni-ausili-1440');
@@ -176,4 +203,27 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true })).toHaveCount(0);
     await expect(page.getByRole('table', { name: 'Terapie attive', exact: true })).toContainText(derivedDrug);
     await shot(page, 'dopo-visita-nuova-1440');
+
+    const attachments = Promise.withResolvers<void>(), services = Promise.withResolvers<void>();
+    await page.route(url => url.pathname === '/api/service-prescriptions', async route => { await services.promise; await route.fulfill({ status: 500, json: {} }); });
+    await page.route(url => url.pathname === '/api/attachments', async route => { await attachments.promise; await route.fallback(); });
+    await page.goto(`/patients/${patient.id}/modules?documento=${documentId}`);
+    await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+    const documents = sheet.getByRole('region', { name: 'Documenti recenti', exact: true });
+    await expect(documents).toContainText('Caricamento del documento…');
+    await expect(documents).not.toContainText('Fonte non disponibile');
+    attachments.resolve();
+    await expect(page.getByTestId('document-preview-text')).toHaveText(original);
+    await expect(sheet).toContainText('Lettura della cartella…');
+    await expect(sheet).not.toContainText('nessuna variazione registrata');
+    services.resolve();
+    await expect(sheet).toContainText('Confronto incompleto. Alcuni dati non sono disponibili.');
+    for (const unread of [line('Cambiato dall’ultima visita'), latest, pending]) await expect(unread).toContainText('Prestazioni non lette');
+    await expect(unclear).toContainText('Terapia sintetica di lungo corso');
+    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`, 'u'));
+    await page.reload();
+    await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+    await expect(unclear).toContainText('Terapia sintetica di lungo corso');
+    await expect(page.getByTestId('document-viewer')).toHaveCount(0);
 });

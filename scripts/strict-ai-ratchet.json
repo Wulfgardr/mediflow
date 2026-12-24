@@ -3166,12 +3166,6 @@
     "exact-optional-property-types": 2,
     "no-unchecked-indexed-access": 8
   },
-  "lib/domain/documents/document-decision.test.ts": {
-    "no-unchecked-indexed-access": 3
-  },
-  "lib/domain/documents/document-decision.ts": {
-    "exact-optional-property-types": 8
-  },
   "lib/domain/documents/document-evidence-backfill.test.ts": {
     "no-unchecked-indexed-access": 15
   },
@@ -3187,7 +3181,7 @@
     "type-assertion": 1
   },
   "lib/domain/documents/document-identity-resolution.test.ts": {
-    "no-unchecked-indexed-access": 21
+    "no-unchecked-indexed-access": 17
   },
   "lib/domain/documents/document-identity-resolution.ts": {
     "no-unchecked-indexed-access": 6

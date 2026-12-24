@@ -1,15 +1,18 @@
 'use client';
 
+import Link from 'next/link';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { InkSectionHeading } from './ui/ink-state';
 import PrivacyBlur from './privacy-blur';
 import { SheetDate } from './patient-sheet-activity';
+import { formatCountLabel } from '@/lib/format-count';
 import type { SummaryDateRole, SummaryRow, SummarySource } from '@/lib/patient-summary';
 import { SUMMARY_DATE_GAP_LABELS, SUMMARY_DATE_ROLE_LABELS } from '@/lib/patient-summary-dates';
 import styles from './twin-synoptic-sheet.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
 export type SummarySourceOpener = (source: SummarySource) => void;
+export type SummarySourceTarget = SummarySourceOpener | Readonly<{ sheet: string }>;
 export type VisitContext = 'territorio' | 'urgenza';
 const visitContextListeners = new Set<() => void>();
 let visitContext: VisitContext = 'territorio';
@@ -29,9 +32,14 @@ const SECTION_ANCHORS: Partial<Record<Extract<SummarySource, { kind: 'record' }>
 
 export function summarySourceAnchor(source: SummarySource): string | null {
     if (source.kind === 'document') return null;
-    if (source.table === 'patients') return source.kind === 'record' && source.field === 'allergies' ? '#identita' : '#clinica';
+    if (source.table === 'patients') return source.kind === 'record' && source.field === 'exemptions' ? '#amministrazione' : '#clinica';
     if (source.table === 'entries') return '#diario';
     return SECTION_ANCHORS[source.table] ?? null;
+}
+
+export function summarySourceHref(sheet: string, source: SummarySource): string {
+    if (source.kind === 'document') return `${sheet}?documento=${encodeURIComponent(source.attachmentId)}`;
+    return sheet + (source.kind === 'record' && source.table === 'entries' ? `?voce=${encodeURIComponent(source.id)}` : summarySourceAnchor(source) ?? '');
 }
 
 export function summarySourceLabel(source: SummarySource): string {
@@ -40,12 +48,15 @@ export function summarySourceLabel(source: SummarySource): string {
     return 'Scheda';
 }
 
-export function SummarySourceButtons({ sources, open }: { sources: readonly SummarySource[]; open: SummarySourceOpener }) {
+export function SummarySourceButtons({ sources, open }: { sources: readonly SummarySource[]; open: SummarySourceTarget }) {
     const linked = sources.filter(source => source.kind === 'document' || (source.kind === 'record' && source.table === 'entries'));
     if (!linked.length) return null;
-    return <span className={styles.summarySources}>{linked.map(source => <button {...tooltipProps('Apre la fonte di questa riga')} type="button" className={styles.sourceLink}
-        key={source.kind === 'document' ? `${source.attachmentId}:${source.page}:${source.step}` : `entry:${source.kind === 'record' ? source.id : ''}`}
-        onClick={() => open(source)}>{summarySourceLabel(source)}</button>)}</span>;
+    return <span className={styles.summarySources}>{linked.map(source => {
+        const key = source.kind === 'document' ? `${source.attachmentId}:${source.page}:${source.step}` : `entry:${source.kind === 'record' ? source.id : ''}`;
+        const shared = { ...tooltipProps('Apre la fonte di questa riga'), className: styles.sourceLink, children: summarySourceLabel(source) };
+        return typeof open === 'function' ? <button key={key} type="button" {...shared} onClick={() => open(source)} />
+            : <Link key={key} {...shared} href={summarySourceHref(open.sheet, source)} />;
+    })}</span>;
 }
 
 export function SummaryRowDates({ row, omit = [], inline = false }: { row: SummaryRow; omit?: readonly SummaryDateRole[]; inline?: boolean }) {
@@ -62,13 +73,15 @@ function RowBody({ row }: { row: SummaryRow }) {
         <span className={styles.summaryText}>
             <strong><PrivacyBlur>{row.title}</PrivacyBlur></strong>
             {row.detail ? <span><PrivacyBlur>{row.detail}</PrivacyBlur></span> : null}
+            {row.children?.length ? <span>{formatCountLabel(row.children.length, 'voce ricavata', 'voci ricavate')}</span> : null}
             <SummaryRowDates row={row} />
         </span>
     </>;
 }
 
-export function SummaryRowAction({ row, open }: { row: SummaryRow; open: SummarySourceOpener }) {
+export function SummaryRowAction({ row, open }: { row: SummaryRow; open: SummarySourceTarget }) {
     const primary = row.sources[0];
+    if (typeof open !== 'function') return <Link {...tooltipProps('Apre la fonte di questa riga')} className={styles.summaryRow} href={summarySourceHref(open.sheet, primary)}><RowBody row={row} /></Link>;
     const anchor = summarySourceAnchor(primary);
     if (primary.kind === 'document' || (primary.kind === 'record' && primary.table === 'entries')) {
         return <button {...tooltipProps('Apre la fonte di questa riga')} type="button" className={styles.summaryRow} onClick={() => open(primary)}><RowBody row={row} /></button>;

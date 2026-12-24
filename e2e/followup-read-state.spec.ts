@@ -70,6 +70,9 @@ for (const state of ['loading', 'error', 'empty', 'available'] as const) test(`F
         } else if (state === 'error') {
             await expect(section.getByRole('alert')).toContainText('Impossibile leggere i follow-up');
             await expect(section).not.toContainText('Nessun follow-up pianificato');
+            await page.unroute('**/api/checkups?**');
+            await section.getByRole('button', { name: 'Riprova', exact: true }).click();
+            await expect(section).toContainText('Nessun follow-up pianificato');
         } else if (state === 'empty') await expect(section.getByRole('status')).toContainText('Nessun follow-up pianificato');
         else await expect(section).toContainText('Nota del controllo sintetico');
         await expect(section.locator('[data-section-header]').getByRole('link', { name: 'Aggiungi follow-up', exact: true })).toHaveCount(1);

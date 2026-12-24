@@ -236,6 +236,21 @@ segmenti portano ai registri, dove si modifica.
 | Cambiato e diario | Fascia «Dall'ultima visita», oppure la riga di stato · «Ultime modifiche di terapia» quando serve (D18) · Diario | Sul piano, senza blocchi. La fascia è l'unico contenitore tinto: fondo «riga selezionata», bordo filetto forte, raggio dei controlli |
 | Contesto | Fonte aperta · Bozza aperta · Quadro paziente · Parametri recenti · Controlli aperti · Documenti recenti | Ciò che è aperto sale in cima. Nulla sparisce quando si scrive: il resto scorre sotto |
 
+Il Contesto si apre con cinque righe fisse: Da chiarire · Da sapere subito ·
+Cambiato dall'ultima visita · Ultimi risultati · In sospeso e dati mancanti.
+Ogni riga mostra al massimo due voci, ciascuna con la sua fonte, e conta le
+altre con «+N», che si apre sul posto. Il conto nomina le allergie rimaste
+fuori. Misure e referti stanno insieme, dal più recente. Un referto con data
+successiva all'ultima visita è anche un cambiamento. Se è arrivato per una sola
+voce della ricetta compare quella voce, e In sospeso dice quanti referti ci sono:
+«1 referto su 2». Un esito scritto sulla ricetta compare in Ultimi risultati anche
+se il referto non è segnato. Accanto a una sola voce la riga dice che l'esito è
+della ricetta. Le terapie da verificare
+aprono In sospeso e non contano come terapie in corso. Una riga vuota lo dice,
+una sezione non letta resta dichiarata sulla riga. Le cinque righe sostituiscono
+i registri Da chiarire, Dati mancanti, Allergie e In sospeso; le tabelle restano
+il dettaglio. In Urgenza le Allergie restano per esteso in primo piano.
+
 A bozza aperta «Documenti recenti» sale subito sotto la bozza, perché il
 referto si apra senza scorrere.
 
@@ -254,6 +269,10 @@ Sono le stesse su Web e su GPUI, dove si misurano in punti sulla finestra.
 | Estesa | da 1000 a 1279 | Due zone: Cambiato e diario · colonna laterale 340 con, in ordine, fonte, bozza, Stabile, Contesto | Il centro e la laterale. Testata e segmenti restano |
 | Media | da 700 a 999 | Una colonna. Problemi e Terapie attive affiancate | La pagina |
 | Compatta | sotto 700 | Una colonna. Tutto impilato | La pagina |
+
+Con due zone e almeno 700 px di altezza le cinque righe stanno in cima alla
+colonna laterale, sopra Stabile. Su uno schermo più basso restano nel Contesto,
+così il primo problema si legge senza scorrere.
 
 Ordine in una colonna: riga del Quadro paziente, fonte aperta, bozza aperta,
 fascia o riga di stato, Stabile, ultime 5 voci del diario con «Tutto il
@@ -283,13 +302,16 @@ voce lo ha: «Dall'ultima visita · 04/11 · Dott.ssa Prova Banco». Non dice
 cosa.
 
 Entra nel confronto ciò che è stato registrato o modificato dopo la
-registrazione di quella voce. Il riferimento si fissa quando la scheda si
+registrazione di quella voce. I referti si confrontano con il giorno più
+recente fra le visite registrate, anche se una è stata registrata dopo.
+Il riferimento si fissa quando la scheda si
 apre e non si sposta se nel frattempo si registra una visita: quella diventa
 il riferimento dalla prossima apertura.
 
 | Che cosa | Come compare |
 | --- | --- |
 | Variazioni di stato: terapie, parametri fuori intervallo | Una riga ciascuna, dalla più recente, raggruppate per giorno di registrazione. Nessun tetto |
+| Referti con data successiva alla visita | Una riga ciascuno nel giorno del referto, con l'esito registrato e il collegamento a Prestazioni |
 | Voci di diario dopo la visita | Una riga sola in fondo alla fascia, che le conta per tipo e porta al diario: «Nel diario dopo la visita: 6 telefonate, 1 accesso, 3 note» |
 | Documenti aggiunti e proposte generate | Spenti all'apertura. Compaiono come righe con «Mostra anche documenti e proposte» |
 | Problemi | Non compaiono: una diagnosi non porta la data in cui è stata registrata |
@@ -594,7 +616,7 @@ come accettazione: quella si fa sul candidato installato.
 | Controlli e follow-up | `#follow-up`, W-10 | Controlli, questioni aperte. Applicazione delle proposte esclusa (X04) | Nome e scadenza. Caricamento, vuoto ed errore distinti | Da provare |
 | Attenzione | `#attenzione` | Questioni aperte | Conteggio di elementi reali, ciascuno con il suo rimando | Da provare |
 | Anagrafica | `#identita`, `/edit` | Modulo anagrafica | Campi con etichetta, identificativo con il suo tipo. Un obbligatorio vuoto è segnalato sul campo | Da provare |
-| Clinica e Amministrazione | `#clinica`, `#amministrazione` | Sola lettura. Modifica esclusa (X09, X10) | Diagnosi con codice e data, esenzioni con codice. Ricerca con risultati arrotondati | Da provare |
+| Clinica e Amministrazione | `#clinica`, `#amministrazione` | Sola lettura. Modifica esclusa (X09, X10) | Allergie con reazione e gravità, diagnosi con codice e data, esenzioni con codice. Ricerca con risultati arrotondati | Da provare |
 | Prestazioni | `#prestazioni`, W-14a | Esclusa (X06) | Riga di D20, stati e azioni di Terapie | Da fare |
 | Protesica | `#protesica`, W-14b | Esclusa (X07) | Riga di D20, stato della prescrizione in parola | Da fare |
 | Scale del paziente | `#scale`, `/scales`, `/scales/[scaleId]` | Scale | Voci compilabili da tastiera, punteggio in bozza accanto, tre passi | Web: tastiera unita (PR 1041). Resto da provare |

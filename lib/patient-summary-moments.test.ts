@@ -117,7 +117,7 @@ test('ogni data della riga dice che cosa data, e nessuna data compare senza il s
     const labels = Object.values(SUMMARY_DATE_ROLE_LABELS).map(label => label.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|');
     for (const moment of MOMENTS) {
         for (const text of serializePatientSummaryContext(at(moment)).lines.map(item => item.text)) {
-            for (const match of text.matchAll(/\d{4}-\d{2}-\d{2}/gu)) {
+            for (const match of text.matchAll(/\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4}/gu)) {
                 assert.match(text.slice(0, match.index + 10), new RegExp(`(?:${labels}) ${match[0]}$`, 'u'), `${moment.kind}: ${text}`);
             }
         }
@@ -174,7 +174,7 @@ test('all’apertura l’ultimo valore di ogni serie compare con la sua data e i
     assert.deepEqual(summarySection(firstVisit, 'cambiato').rows, []);
     const values = summarySection(firstVisit, 'risultati').rows.filter(row => row.kind === 'latest_value');
     assert.deepEqual(values.map(row => line(firstVisit, row.key)), [
-        'Ultimo valore: Creatinina · 1,1 mg/dL · precedente 1,2 mg/dL misurata il 2026-11-09 · misurata il 2026-11-19',
+        'Ultimo valore: Creatinina · 1,1 mg/dL · precedente 1,2 mg/dL misurata il 09/11/2026 · misurata il 2026-11-19',
         'Ultimo valore: Potassio (K) · 4,1 mmol/L · misurata il 2026-11-09',
     ]);
     assert.deepEqual(values[0].sources.map(source => source.kind === 'document' ? source.attachmentId : source.kind === 'record' ? source.id : source.kind),

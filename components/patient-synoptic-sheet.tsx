@@ -12,6 +12,7 @@ import { MeasureTrend, measureSeries } from './measure-trend';
 import { InkSectionHeading } from '@/components/ui/ink-state';
 import { attestationLabel, therapyLabel } from '@/lib/clinical-attestation';
 import { problemSummaryKey, summarySection, therapySummaryKey, type PatientSummary, type SummaryRow, type SummarySectionId } from '@/lib/patient-summary';
+import { PatientFiveLines } from './patient-five-lines';
 import { SummaryRegister, SummarySourceButtons, useVisitContext, VisitContextSwitch, type SummarySourceOpener, type VisitContext } from './patient-summary-rows';
 import register from './clinical-register.module.css';
 import reading from './twin-synoptic-sheet.module.css';
@@ -74,10 +75,10 @@ function DateCell({ date, prefix = '', missing = null }: { date?: Date | null; p
 }
 
 const rangeArrow = { alto: '↑', basso: '↓' } as const;
-type SheetPart = 'problemi' | 'terapie' | 'parametri' | 'controlli' | 'sospeso' | 'chiarire' | 'mancanti' | 'allergie' | 'esenzioni' | 'ausili';
+type SheetPart = 'problemi' | 'terapie' | 'parametri' | 'controlli' | 'allergie' | 'esenzioni' | 'ausili';
 const SHEET_LAYOUT: Record<VisitContext, Record<'primo' | 'stabile' | 'contesto', readonly SheetPart[]>> = {
-    territorio: { primo: [], stabile: ['problemi', 'terapie', 'chiarire', 'mancanti', 'allergie', 'esenzioni', 'ausili'], contesto: ['parametri', 'controlli', 'sospeso'] },
-    urgenza: { primo: ['allergie', 'chiarire', 'terapie', 'parametri'], stabile: ['problemi', 'mancanti', 'esenzioni', 'ausili'], contesto: ['controlli', 'sospeso'] },
+    territorio: { primo: [], stabile: ['problemi', 'terapie', 'esenzioni', 'ausili'], contesto: ['parametri', 'controlli'] },
+    urgenza: { primo: ['allergie', 'terapie', 'parametri'], stabile: ['problemi', 'esenzioni', 'ausili'], contesto: ['controlli'] },
 };
 
 export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, therapies, therapyChanges, measures, checkups, diary, diaryTools, writing = false, sources, activity, summary, openSource }: PatientSynopticSheetProps) {
@@ -91,8 +92,6 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
         return openSource && extra?.length ? <SummarySourceButtons sources={extra} open={openSource} /> : null;
     };
     const summaryRegister = (name: string, rows: readonly SummaryRow[]) => summary && openSource ? <SummaryRegister name={name} rows={rows} open={openSource} /> : null;
-    const missingRows = rowsOf('mancanti');
-    const allergyGap = missingRows.filter(row => urgent && row.key === 'missing:allergies');
     const projected = projectQuadroMeasures(measures.data ?? []);
     const measureRows = urgent ? [...projected].sort((left, right) => Number(Boolean(right.outOfRange)) - Number(Boolean(left.outOfRange))) : projected;
     const overview = Boolean(diary);
@@ -146,10 +145,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <tbody>{checkups.data?.map(checkup => <tr key={checkup.id}><td>{checkup.title}</td><td><DateCell date={checkup.date} /></td></tr>)}</tbody>
             </table>
         </Section>,
-        sospeso: summaryRegister('In sospeso', rowsOf('in_sospeso').filter(row => row.kind !== 'checkup')),
-        chiarire: summaryRegister('Da chiarire', rowsOf('da_chiarire')),
-        mancanti: summaryRegister('Dati mancanti', missingRows.filter(row => !allergyGap.includes(row))),
-        allergie: summaryRegister('Allergie', [...known.filter(row => row.kind === 'allergy'), ...allergyGap]),
+        allergie: summaryRegister('Allergie', [...known.filter(row => row.kind === 'allergy'), ...rowsOf('mancanti').filter(row => row.key === 'missing:allergies')]),
         esenzioni: summaryRegister('Esenzioni', known.filter(row => row.kind === 'exemption')),
         ausili: summaryRegister('Ausili', known.filter(row => row.kind === 'prosthetic')),
     };
@@ -157,6 +153,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
     const place = (zone: keyof typeof layout) => layout[zone].map(part => <Fragment key={part}>{parts[part]}</Fragment>);
     const first = layout.primo.length ? <section aria-labelledby="riepilogo-urgenza" className={reading.urgent}><h2 id="riepilogo-urgenza" className={reading.zoneTitle}>In primo piano</h2>{place('primo')}</section> : null;
     const context = place('contesto');
+    const lines = openSource ? <div className={reading.lines}><PatientFiveLines summary={summary} open={openSource} /></div> : null;
     const contextSwitch = <VisitContextSwitch value={visitContext} />;
     const stableWithNotes = <>{place('stabile')}{notesContent ? <div className={reading.notes}>{notesContent}</div> : null}</>;
     return <section id="quadro" aria-label="Riepilogo clinico" className={`${register.register} ${reading.sheet}`} data-overview={overview ? 'true' : undefined} data-writing={writing ? 'true' : undefined} data-full-diary={diaryTools?.full ? 'true' : undefined}>
@@ -181,6 +178,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <SheetDiaryReadingContext.Provider value={!writing}>{diary}</SheetDiaryReadingContext.Provider>
             </section>
             <div className={reading.side}>
+                <div className={reading.linesFirst}>{lines}</div>
                 <section aria-labelledby="riepilogo-stabile" data-record-tray="stabile" className={reading.stable}>
                     {contextSwitch}
                     <h2 id="riepilogo-stabile" className={reading.zoneTitle}>Stabile</h2>
@@ -189,9 +187,10 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <aside aria-labelledby="riepilogo-contesto" data-record-tray="contesto" className={reading.context}>
                     <h2 id="riepilogo-contesto" className={reading.zoneTitle}>Contesto</h2>
                     {clinicalSupport ? <div className={reading.support}>{clinicalSupport}</div> : null}
+                    <div className={reading.linesInContext}>{lines}</div>
                     <div className={reading.contextRows}>{context}{writing ? null : sources}</div>
                 </aside>
             </div>
-        </div> : <>{contextSwitch}{first}{stableWithNotes}{context}</>}
+        </div> : <>{contextSwitch}{lines}{first}{stableWithNotes}{context}</>}
     </section>;
 }
