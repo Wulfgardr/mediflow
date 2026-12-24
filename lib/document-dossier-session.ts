@@ -817,7 +817,7 @@ function recheckUnwrittenPreparedFacts(record: DossierRecord, text: string | nul
         const lastWrite = latestAppliedOutcome(record, fact.factId);
         if (lastWrite && lastWrite.outcome !== 'failed') return fact;
         if (unconfirmed) fact = clearDraftStart(fact);
-        const checked = check(fact, text, units, record.documentDate?.value);
+        const checked = check(fact, text, units, record.documentDate?.value, record.source.fileName);
         return checked !== fact && automatic ? decideByPhysician(checked, 'pending') : checked;
     });
     return { ...record, facts };
