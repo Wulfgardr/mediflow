@@ -39,6 +39,7 @@ export type AgentRecipientChoice = { chartId: string; owners: Partial<Record<str
 export type AgentVisitRecipient = { choice: AgentRecipientChoice; codes: WrittenTaxCode[]; names: SpokenName[]; sources: IdentitySource[]; own: string; others: string[]; block: string | undefined };
 export const NO_RECIPIENT: AgentRecipientChoice = { chartId: '', owners: {} };
 export const depositedWithoutCode = ({ visit: { anchor } }: { visit: Pick<OpenedAgentVisit, 'anchor'> }) => anchor.identifierType === 'none' && anchor.fiscalCode === undefined;
+export const agentVisitTakesDrafts = (review: AgentVisitReview) => Boolean(review.newPatient) || depositedWithoutCode(review);
 
 function pdfIdentityBlock({ name, codes }: PdfIdentity, taxCode: string): string | undefined {
     if (codes.length === 1 && codes[0] === taxCode) return;
@@ -327,7 +328,7 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
     let block: string | undefined;
     const items = review.visit.items.filter(item => {
         if (agentItemDecided(review, item.id)) return false;
-        const draft = review.newPatient && drafts[item.id];
+        const draft = agentVisitTakesDrafts(review) ? drafts[item.id] : undefined;
         if (draft?.decision === 'discard') return true;
         const hypothesis = !draft && desktopProposalOrigin(review, item)?.basis === 'model';
         const correction = draft?.correction ?? choices[item.id] ?? {};
@@ -341,7 +342,8 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
         }
         return true;
     });
-    if (review.newPatient && !items.some(item => !agentStructuredKind(item.kind) && drafts[item.id]?.decision !== 'discard')) block = 'Tieni una nota, una trascrizione o un PDF per creare la scheda.';
+    if (agentVisitTakesDrafts(review) && !items.some(item => !agentStructuredKind(item.kind) && drafts[item.id]?.decision !== 'discard'))
+        block = review.newPatient ? 'Tieni una nota, una trascrizione o un PDF per creare la scheda.' : 'Tieni la nota o la trascrizione.';
     return { deferredItemIds, block, selected: { ...review, visit: { ...review.visit, items } } };
 }
 
@@ -361,7 +363,7 @@ export const agentItemDiscardAdmitted = (review: AgentVisitReview) => !review.re
 async function currentPatient(review: AgentVisitReview, signal: AbortSignal, instruction: string) {
     if (!review.patient) return null;
     const patient = await db.patients.get(review.patient.id, { signal });
-    const expectedCode = review.appliedItemIds.length ? chartCode(review.patient) : review.visit.anchor.fiscalCode;
+    const expectedCode = review.appliedItemIds.length || depositedWithoutCode(review) ? chartCode(review.patient) : review.visit.anchor.fiscalCode;
     if (!patient?.version || [patient.deletedAt, patient.isArchived, patient.id !== review.patient.id, chartCode(patient) !== expectedCode].some(Boolean)) return null;
     if (patient.version !== review.patient.version) throw new Error('La scheda è cambiata. ' + instruction);
     return patient;
@@ -379,7 +381,7 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
     const selected: Array<{ item: ReviewItem; corrected: boolean; needs: readonly AgentPhysicianField[] }> = [];
     const decisions: Array<{ itemId: string; decision: AgentItemDecision }> = [];
     for (const item of review.visit.items.filter(item => !agentItemDecided(review, item.id))) {
-        const draft = newPatient ? drafts[item.id] : undefined;
+        const draft = agentVisitTakesDrafts(review) ? drafts[item.id] : undefined;
         if (draft) decisions.push({ itemId: item.id, decision: draft.decision });
         if (draft?.decision === 'discard') continue;
         const planned = agentItemForDecision(review, item, draft?.decision ?? 'keep', draft?.correction ?? choices[item.id] ?? {}, drafts, choices);
@@ -397,7 +399,7 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
     signal.throwIfAborted();
     return reviewedAgentApplicationSchema.parse({ planVersion: AGENT_PLAN_VERSION, visitId: review.visit.cassette.id, phase: 'review',
         patientId: patient?.id ?? review.visit.cassette.id, expectedVersion: patient?.version ?? 1,
-        ...(deferredItemIds.length ? { applicationId: crypto.randomUUID(), deferredItemIds } : {}),
+        ...((deferredItemIds.length || decisions.length && !newPatient) && { applicationId: crypto.randomUUID(), deferredItemIds }),
         ...(newPatient && { newPatient }), ...(decisions.length && { decisions }),
         cassetteRevision: review.visit.cassette.revision, items: prepared });
 }
