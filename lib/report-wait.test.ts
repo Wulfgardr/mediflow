@@ -134,6 +134,37 @@ test('il referto di un esame non sceglie l’altro esame della stessa ricetta', 
     assert.deepEqual(read({}, [{ ...closed, reference: '0300A4987654321', document: undefined }]), [['holter'], true]);
 });
 
+test('un referto che nomina una ricetta nuova non sceglie l’esame ancora da fare', () => {
+    const later = '0300A4987654321';
+    const next = (requestedAt: string, ...lines: string[]) => proposal(sheet('2026-12-20__visita_specialistica__cardio.pdf',
+        [...HEAD, 'REFERTO VISITA CARDIOLOGICA', 'Data referto: 20/12/2026', ...lines]), [wait('eco', 'Ecografia addome', { reference: later, requestedAt })]);
+    const shown = { possible: ['eco'], preselected: false };
+    assert.deepEqual(next('2026-12-20', `Ecografia addome, ricetta ${later}`), shown);
+    assert.deepEqual(next('2026-12-19', `Numero ricetta: 0300A 4123456789`, `Ecografia addome, ricetta ${later}`), shown);
+    for (const line of ['Prescritta ecografia addome', 'Si rilascia ricetta per ecografia addome', 'Si programma ecografia addome']) {
+        assert.deepEqual(next('2026-12-19', `${line}, NRE ${later}`), shown, line);
+    }
+    assert.deepEqual(next('2026-12-19', `Numero ricetta: ${later}`, `Ricetta ${later}`, 'Ecografia addome'), { possible: ['eco'], preselected: true });
+});
+
+test('un esame richiesto lo stesso giorno del referto si mostra senza sceglierlo, anche dal risultato', () => {
+    const lab = report({ classification: 'lab_report', text: 'Laboratorio inventato', facts: [result()] });
+    assert.deepEqual(proposal({ ...lab, date: '2026-11-30' }), { possible: ['emo'], preselected: false });
+    assert.deepEqual(proposal({ ...lab, date: '2026-12-01' }), { possible: ['emo'], preselected: true });
+});
+
+test('un referto parziale o un esame non eseguito mostra la voce senza sceglierla', () => {
+    const lab = (...lines: string[]) => proposal(sheet('2026-12-20__laboratorio__coltura.pdf', [...HEAD, 'REFERTO DI LABORATORIO', `Ricetta ${NRE}`, 'Data referto: 20/12/2026', ...lines]),
+        [wait('uro', 'Urinocoltura', { reference: NRE })]);
+    for (const line of ['REFERTO PARZIALE', 'Referto provvisorio', 'Urinocoltura: in corso', 'Urinocoltura: segue referto', 'Urinocoltura: seguirà definitivo', 'Urinocoltura non eseguita',
+        'Urinocoltura: non è stato effettuato il prelievo', 'La paziente non si è presentata']) {
+        assert.deepEqual(lab(line), { possible: ['uro'], preselected: false }, line);
+    }
+    for (const line of ['Urinocoltura negativa', 'Terapia in corso: nessuna', 'Terapia antibiotica in corso', 'Il campione non presenta crescita']) {
+        assert.deepEqual(lab(line), { possible: ['uro'], preselected: true }, line);
+    }
+});
+
 test('senza la parola referto il numero di ricetta mostra soltanto la voce', () => {
     assert.deepEqual(proposal(report({ text: `Esame ${NRE}` })), { possible: ['eco'], preselected: false });
 });
