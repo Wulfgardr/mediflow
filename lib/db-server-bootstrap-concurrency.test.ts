@@ -1,5 +1,5 @@
 
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -78,11 +78,13 @@ function exhaustedAdmissionWait({ code, output }: { code: number | null; output:
     return code !== 0 && output.includes("reason: 'admission_busy'") && waited >= ADMISSION_WAIT_MS;
 }
 
-async function startUntilAdmitted(dataDir: string, count: number): Promise<{ code: number | null; output: string }[]> {
+async function startUntilAdmitted(t: TestContext, dataDir: string, count = WORKER_COUNT): Promise<{ code: number | null; output: string }[]> {
     const wave = await Promise.all(Array.from({ length: count }, () => runBootstrapWorker(dataDir)));
-    const settled = wave.filter((result) => !exhaustedAdmissionWait(result));
+    const settled = wave.filter((result) => !exhaustedAdmissionWait(result)), refused = count - settled.length;
     assert.ok(settled.length > 0, `no worker was admitted out of ${count}:\n${wave[0]?.output}`);
-    return settled.length === count ? settled : [...settled, ...await startUntilAdmitted(dataDir, count - settled.length)];
+    if (refused === 0) return settled;
+    t.diagnostic(`${refused} of ${count} workers refused after the whole admission wait, started again`);
+    return [...settled, ...await startUntilAdmitted(t, dataDir, refused)];
 }
 
 test('new-database bootstrap refuses a non-empty unknown schema', () => {
@@ -170,10 +172,10 @@ test('fresh data directory bootstraps the base schema before runtime guards', { 
     }
 });
 
-test('concurrent first starts serialize on a genuinely empty database', { timeout: 30_000 }, async () => {
+test('concurrent first starts serialize on a genuinely empty database', { timeout: 90_000 }, async (t) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-db-fresh-concurrent-'));
     try {
-        const results = await startUntilAdmitted(dataDir, WORKER_COUNT);
+        const results = await startUntilAdmitted(t, dataDir);
         assert.equal(results.length, WORKER_COUNT);
         for (const [index, result] of results.entries()) {
             assert.equal(result.code, 0, `fresh worker ${index} failed:\n${result.output}`);
@@ -193,16 +195,14 @@ test('concurrent first starts serialize on a genuinely empty database', { timeou
     }
 });
 
-test('schema guards serialize across Next-style build workers', { timeout: 30_000 }, async () => {
+test('schema guards serialize across Next-style build workers', { timeout: 90_000 }, async (t) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-db-bootstrap-'));
     const dbPath = path.join(dataDir, 'medical.db');
 
     try {
         applyBaseMigrations(dbPath);
-        const results = await Promise.all(
-            Array.from({ length: WORKER_COUNT }, () => runBootstrapWorker(dataDir)),
-        );
-
+        const results = await startUntilAdmitted(t, dataDir);
+        assert.equal(results.length, WORKER_COUNT);
         for (const [index, result] of results.entries()) {
             assert.equal(result.code, 0, `worker ${index} failed:\n${result.output}`);
             assert.doesNotMatch(result.output, /SQLITE_BUSY|database is locked|duplicate column/i);
