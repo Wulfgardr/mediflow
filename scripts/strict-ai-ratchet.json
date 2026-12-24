@@ -6225,7 +6225,7 @@
     "empty-catch": 1
   },
   "scripts/launcher-lan-proxy.mjs": {
-    "catch-discards-error": 6,
+    "catch-discards-error": 4,
     "empty-catch": 3
   },
   "scripts/launcher-state.mjs": {
