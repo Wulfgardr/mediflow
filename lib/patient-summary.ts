@@ -339,7 +339,7 @@ function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): Summ
         const before = previous ? observationValue(previous) : null;
         values.push({
             key: `latest_value:${key}`, kind: 'latest_value', label: value.flag ? 'Fuori intervallo' : 'Ultimo valore', title: observationTitle(latest),
-            detail: [value.text, before && previous ? `precedente ${before.text}${before.flag ? ` ${before.flag}` : ''} misurata il ${isoDay(recordDate(previous.observedAt)!)}` : null]
+            detail: [value.text, before && previous ? `precedente ${before.text}${before.flag ? ` ${before.flag}` : ''} misurata il ${recordDate(previous.observedAt)!.toLocaleDateString('it-IT')}` : null]
                 .filter(Boolean).join(' · '),
             ...(value.flag ? { flag: value.flag } : {}), ...dated([['misurata', latest.observedAt]]),
             sources: sources(record('observations', latest.id), [...(previous ? [record('observations', previous.id)] : []), ...sourcesForRecord(index, 'observation', latest.id)]),
