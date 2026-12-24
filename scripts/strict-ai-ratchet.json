@@ -6408,10 +6408,6 @@
   "scripts/restore-recovery-backup.ts": {
     "no-unchecked-indexed-access": 5
   },
-  "scripts/run-mini-desktop-acceptance.mjs": {
-    "catch-discards-error": 2,
-    "empty-catch": 2
-  },
   "scripts/run-scheduled-backup.mjs": {
     "catch-discards-error": 5,
     "empty-catch": 1
