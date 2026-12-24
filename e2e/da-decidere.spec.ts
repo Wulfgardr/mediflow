@@ -8,6 +8,7 @@ import { agentVisitPassphrase, agentVisitPin, createSyntheticAgentMandate } from
 import { completeAgentPairing, loadAgentVisitContext, prepareAndDepositAgentVisit, requestAgentVisitConfirmation, requestAgentPairing, retrieveAgentMandate } from '../packages/agent-client/src/visit-client';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { documentRequests } from './fixtures/trusted-web-request';
+import { assertSummaryLabelColumn } from './utils';
 
 const fiscalCode = 'CF_TEST_00000007';
 const captures = process.env.MEDIFLOW_DA_DECIDERE_CAPTURES;
@@ -755,6 +756,7 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     expect(reads).toHaveLength(2);
     for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 900 });
+        await assertSummaryLabelColumn(page, known.locator('xpath=..'));
         await captureVisitDecision(page, info, 'wul-852-cinque-righe-' + width);
     }
 
