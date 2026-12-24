@@ -17,6 +17,7 @@ const sql = openDbServer();
 const generation = bindSyntheticArchiveSessions('synthetic-session');
 const attachmentsRoute = await import('../app/api/attachments/route');
 const attachmentRoute = await import('../app/api/attachments/[id]/route');
+const contentRoute = await import('../app/api/attachments/[id]/content/route');
 const itemsRoute = await import('../app/api/service-prescription-items/route');
 const itemRoute = await import('../app/api/service-prescription-items/[id]/route');
 const serverAuth: { requireSession: () => Promise<unknown> } = createRequire(import.meta.url)('./security/server-auth');
@@ -49,15 +50,17 @@ const recipe = (ids: Seeded) => sql.prepare('SELECT status FROM service_prescrip
 const documents = (ids: Seeded) => sql.prepare('SELECT id FROM attachments WHERE patient_id=?').pluck().all(ids.patientId);
 const audits = () => sql.prepare('SELECT count(*) FROM audit_events').pluck().get();
 
-const create = async (patientId: string, closes?: unknown, id = randomUUID()) => ({ id, ...await read(await attachmentsRoute.POST(call('POST', '/api/attachments',
-    { id, patientId, name: 'ENC:sintetico:nome', type: 'application/pdf', size: 4, data: 'AAAA', ...(closes ? { closes } : {}) }))) });
-const report = async (ids: Seeded, index: number, reportAction: string, attachmentId?: string, version = item(ids.items[index]!).version, patientId = ids.patientId) =>
-    read(await itemRoute.PUT(call('PUT', `/api/service-prescription-items/${ids.items[index]!}`,
-        { version, patientId, reportAction, ...(attachmentId ? { attachmentId } : {}) }), params(ids.items[index]!)));
-async function remove(ids: Seeded, id: string) {
-    const row = sql.prepare('SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id=?').get(id);
-    return read(await attachmentRoute.DELETE(call('DELETE', `/api/attachments/${id}`, { patientId: ids.patientId, expected: row }), params(id)));
-}
+const current = (id: string) => sql.prepare('SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id=?').get(id);
+
+const create = async (patientId: string, closes?: unknown, file: object = {}, id = randomUUID()) => ({ id, ...await read(await attachmentsRoute.POST(call('POST', '/api/attachments',
+    { id, patientId, name: 'ENC:sintetico:nome', type: 'application/pdf', size: 4, data: 'AAAA', ...(closes ? { closes } : {}), ...file }))) });
+const change = async (id: string, body: object) => read(await itemRoute.PUT(call('PUT', `/api/service-prescription-items/${id}`, { version: item(id).version, ...body }), params(id)));
+const report = (ids: Seeded, index: number, reportAction: string, attachmentId?: string, expected = attachmentId && current(attachmentId)) =>
+    change(ids.items[index]!, { patientId: ids.patientId, reportAction, ...(attachmentId ? { attachmentId, ...(reportAction === 'receive' ? { expected } : {}) } : {}) });
+const replace = async (id: string, expected = current(id)) =>
+    read(await contentRoute.PUT(call('PUT', `/api/attachments/${id}/content`, { expected, replacement: 'ENC:ag==:bmV3' }), params(id)));
+const remove = async (ids: Seeded, id: string) =>
+    read(await attachmentRoute.DELETE(call('DELETE', `/api/attachments/${id}`, { patientId: ids.patientId, expected: current(id) }), params(id)));
 async function listed(ids: Seeded) {
     const rows: Array<{ reportDocumentId?: string }> = await (await itemsRoute.GET(call('GET', `/api/service-prescription-items?patientId=${ids.patientId}`))).json();
     return rows.map(row => row.reportDocumentId);
@@ -122,11 +125,37 @@ test('un documento già in scheda chiude l’attesa della stessa persona', async
     const other = seed();
     const { id } = await create(ids.patientId);
     const foreign = await create(other.patientId);
-    for (const wrong of [foreign.id, randomUUID()]) assert.equal((await report(ids, 0, 'receive', wrong)).status, 409);
+    for (const wrong of [foreign.id, randomUUID()]) assert.equal((await report(ids, 0, 'receive', wrong, current(foreign.id))).status, 409);
+    assert.equal((await report(ids, 0, 'receive', 'x'.repeat(65), current(id))).status, 400);
     assert.equal(item(ids.items[0]!).status, 'prescribed');
     assert.equal((await report(ids, 0, 'receive', id)).status, 200);
     assert.deepEqual(await listed(ids), [id]);
-    assert.equal((await report(ids, 0, 'receive', 'x'.repeat(65))).status, 400);
+});
+
+test('un documento sostituito dopo la lettura non chiude l’attesa', async () => {
+    const ids = seed();
+    const { id } = await create(ids.patientId);
+    const readByDoctor = current(id);
+    assert.equal((await replace(id)).status, 200);
+    const before = audits();
+    const refused = await report(ids, 0, 'receive', id, readByDoctor);
+    assert.deepEqual([refused.status, refused.body.code], [409, 'report_document_changed']);
+    assert.match(String(refused.body.error), /documento è cambiato/u);
+    assert.equal((await change(ids.items[0]!, { patientId: ids.patientId, reportAction: 'receive', attachmentId: id })).status, 400);
+    assert.deepEqual([item(ids.items[0]!), audits()], [{ status: 'prescribed', version: 1, received: null }, before]);
+    assert.equal((await report(ids, 0, 'receive', id)).status, 200);
+});
+
+test('un documento che ha chiuso un’attesa si sostituisce solo dopo averla riaperta', async () => {
+    const ids = seed();
+    const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
+    const before = [current(id), sql.prepare('SELECT data FROM attachments WHERE id=?').pluck().get(id), audits()];
+    const refused = await replace(id);
+    assert.deepEqual([refused.status, refused.body.code], [409, 'REPORT_SOURCE_IN_USE']);
+    assert.match(String(refused.body.error), /Riapri prima l’attesa/u);
+    assert.deepEqual([current(id), sql.prepare('SELECT data FROM attachments WHERE id=?').pluck().get(id), audits()], before);
+    assert.equal((await report(ids, 0, 'reopen', id)).status, 200);
+    assert.equal((await replace(id)).status, 200);
 });
 
 test('un’attesa già chiusa non passa a un altro documento', async () => {
@@ -156,7 +185,7 @@ test('Riapri l’attesa si ferma se la voce è cambiata o se l’ha chiusa altro
     const ids = seed();
     const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     assert.equal((await report(ids, 0, 'reopen', randomUUID())).status, 409);
-    await itemRoute.PUT(call('PUT', '/x', { version: 2, notes: 'ENC:sintetico:nota' }), params(ids.items[0]!));
+    await change(ids.items[0]!, { notes: 'ENC:sintetico:nota' });
     assert.equal(item(ids.items[0]!).version, 3);
     const refused = await report(ids, 0, 'reopen', id);
     assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);
@@ -177,7 +206,7 @@ test('eliminare il documento riapre le attese che ha chiuso', async () => {
 test('eliminare si ferma, senza togliere il documento, se la voce è stata modificata dopo', async () => {
     const ids = seed(['prescribed', 'prescribed']);
     const { id } = await create(ids.patientId, ids.items.map(item => ({ id: item, version: 1 })));
-    await itemRoute.PUT(call('PUT', '/x', { version: 2, notes: 'ENC:sintetico:nota' }), params(ids.items[1]!));
+    await change(ids.items[1]!, { notes: 'ENC:sintetico:nota' });
     const before = audits();
     const refused = await remove(ids, id);
     assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);

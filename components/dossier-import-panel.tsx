@@ -476,19 +476,19 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         try {
             const acquired = await acquireDossierGroup(ports, { group, patientId, confirmed: confirmations[group.key] === true, closes, ...op,
                 onProgress: (outcome) => { if (op.isCurrent()) setOutcomes((current) => ({ ...current, [outcome.key]: outcome })); } });
+            if (!op.isCurrent()) return;
+            const next = await loadDossierView(ports, patientId, op.signal);
+            if (!op.isCurrent()) return;
+            setDossierPatientId(patientId);
+            setView(next);
             for (const outcome of acquired) {
-                const waits = outcome.status === 'reused' && closes[group.sources.find(({ key }) => key === outcome.key)!.sha256];
-                if (waits) await settleReportWaits(patientId, outcome.attachmentId, 'receive', waits).catch((error) => { if (op.isCurrent()) setNotice(waitNotice(error)); });
+                const document = outcome.status === 'reused' && next?.documents.find(({ attachment }) => attachment.id === outcome.attachmentId);
+                const waits = document && closes[document.record.source.sha256];
+                if (waits) await settleReportWaits(ports, patientId, document, 'receive', waits, op.signal).catch((error) => { if (op.isCurrent()) setNotice(waitNotice(error)); });
             }
-            if (op.isCurrent()) { setDossierPatientId(patientId); await loadDossierAfter(patientId, op); }
         } catch (error) {
             if (op.isCurrent()) setNotice(error instanceof DossierIdentityBlocked || error instanceof DossierAbortedError ? error.message : 'Acquisizione interrotta. Le fonti già rilette restano salvate; ripeti per completare senza duplicati.');
         } finally { if (op.isCurrent()) setBusy(null); }
-    };
-
-    const loadDossierAfter = async (patientId: string, op: { signal: AbortSignal; isCurrent: () => boolean }) => {
-        const next = await loadDossierView(ports, patientId, op.signal);
-        if (op.isCurrent()) setView(next);
     };
 
     const deletionAdvice = groups.some((group) => group.declaredTaxCode)
@@ -786,11 +786,11 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                 : 'Accettazione interrotta. Rileggi il dossier prima di riprovare: nulla viene ripetuto.');
         } finally { if (op.isCurrent()) setBusy(null); }
     };
-    const settle = async (attachmentId: string, action: 'receive' | 'reopen', chosen: readonly ReportWait[]) => {
+    const settle = async (document: DossierDocumentView, action: 'receive' | 'reopen', chosen: readonly ReportWait[]) => {
         const op = operation();
         setBusy(action === 'receive' ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
         setNotice(null);
-        try { await settleReportWaits(view.patient.id, attachmentId, action, chosen); }
+        try { await settleReportWaits(ports, view.patient.id, document, action, chosen, op.signal); }
         catch (error) { if (op.isCurrent()) setNotice(waitNotice(error)); }
         finally { if (op.isCurrent()) setBusy(null); }
     };
@@ -865,11 +865,11 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                 choices={waitChoices} onChoose={onChooseWaits} disabled={busy}>{closes => <>
                     {Object.values(closes).filter(chosen => chosen.length).map(chosen => <div key="close" className={styles.actions}>
                         <button {...tooltipProps('Registra che il referto è arrivato')} type="button" className="mf-button-secondary" disabled={busy}
-                            onClick={() => { void settle(document.attachment.id, 'receive', chosen); }}>{chosen.length === 1 ? 'Chiudi questa attesa' : 'Chiudi queste attese'}</button></div>)}
+                            onClick={() => { void settle(document, 'receive', chosen); }}>{chosen.length === 1 ? 'Chiudi questa attesa' : 'Chiudi queste attese'}</button></div>)}
                     {waits.settled.filter(wait => wait.document === document.attachment.id).map(wait => <div key={wait.id} className={styles.actions} data-testid="report-wait-closed">
                         <span>Attesa chiusa: {reportWaitLabel(wait, waits.settled)}</span>
                         <button {...tooltipProps('Rimetti l’attesa com’era prima')} type="button" className="mf-button-secondary" disabled={busy}
-                            onClick={() => { void settle(document.attachment.id, 'reopen', [wait]); }}>Riapri l’attesa</button></div>)}
+                            onClick={() => { void settle(document, 'reopen', [wait]); }}>Riapri l’attesa</button></div>)}
                 </>}</ReportWaitChoice>} />)}
         <details className={styles.disclosure}>
             <summary>Riepilogo numerico del dossier</summary>
