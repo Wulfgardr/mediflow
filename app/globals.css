@@ -323,16 +323,6 @@ input::placeholder, textarea::placeholder { color: var(--lume-ink-secondary); op
   box-shadow: none;
 }
 
-:root[data-ui-style='redesign'] .status-glyph {
-  border-radius: 12px;
-  padding: 0.2rem 0.55rem;
-}
-
-:root[data-ui-style='redesign'] .status-glyph-icon {
-  border-radius: 8px;
-  background: var(--lume-surface-field);
-}
-
 :root[data-ui-style='redesign'] .mediflow-sidebar-shell {
   padding: 1rem;
 }

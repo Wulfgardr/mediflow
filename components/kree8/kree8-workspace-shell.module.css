@@ -518,16 +518,6 @@
 .shell :global(.graphite-chip-tone-warning) { background: var(--k8-pill-warning-bg) !important; color: var(--k8-pill-warning-fg) !important; }
 .shell :global(.graphite-chip-tone-critical) { background: var(--k8-pill-critical-bg) !important; color: var(--k8-pill-critical-fg) !important; }
 
-/* WUL-55 F2c: alias semantici SOLO per lo status-glyph, rimappati sui token Lume misurati (testo stato Giorno 5.477:1-8.414:1,
-   Grafite 6.205:1-11.542:1; archiviato >= 4.872:1). Non allargarli al guscio: regredirebbero gli sfondi distruttivi e altri consumatori. */
-.shell :global(.status-glyph) {
-}
-
-/* Disco icona sulla superficie del guscio; !important perche il selettore globale
-   del redesign (disco bianco) altrimenti vince in Grafite. Tratti icona >= 5.291:1. */
-.shell :global(.status-glyph-icon) {
-  background: var(--k8-surface) !important;
-}
 :global(html.dark) .shell :global([class*="text-slate-900"]),
 :global(html.dark) .shell :global([class*="text-slate-800"]),
 :global(html.dark) .shell :global([class*="text-slate-700"]) {
