@@ -6,7 +6,8 @@ import { localVoiceBridge, type LocalVoiceReply } from './web-bridge';
 
 const BYTES_PER_MS = 32;
 export const DICTATION_MAX_BYTES = 120_000 * BYTES_PER_MS;
-const DICTATION_LIMIT_MS = 180_000;
+const DISCARD_LIMIT_MS = 10_000;
+const WORK_LIMIT_MS = 180_000 - DISCARD_LIMIT_MS;
 const MAX_ADMITTED = 2;
 const POLL_MS = 100;
 const GAP_MS = 3_000;
@@ -74,53 +75,61 @@ function reference() {
     return { caller: { session: id, visit: id }, subject: `dettato:${id}` };
 }
 
-async function transcribe(pcm: Uint8Array, deadline: number): Promise<Dictation> {
+type InTime = <T>(work: Promise<T>) => Promise<T>;
+
+async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, close: (discarded: Promise<unknown>) => void): Promise<Dictation> {
     const bridge = localVoiceBridge();
     const { caller, subject } = reference();
-    const { id } = snapshotOf(await bridge.create(caller, { subject, mode: 'visit' }));
-    const reach = async (...states: string[]) => {
-        for (;;) {
-            const snapshot = snapshotOf(await bridge.snapshot(caller, id, subject));
-            if (states.includes(snapshot.state)) return snapshot;
-            await delay(POLL_MS);
-        }
-    };
-    const listen = async () => {
+    const opening = bridge.create(caller, { subject, mode: 'visit' }).then(snapshotOf);
+    try {
+        const { id } = await inTime(opening);
+        const reach = async (...states: string[]) => {
+            for (;;) {
+                const snapshot = snapshotOf(await inTime(bridge.snapshot(caller, id, subject)));
+                if (states.includes(snapshot.state)) return snapshot;
+                await inTime(delay(POLL_MS));
+            }
+        };
         await reach('preparing', 'recording');
         for (let block = 0; block * LOCAL_VOICE_MAX_REQUEST_BYTES < pcm.byteLength; block += 1) {
             const start = block * LOCAL_VOICE_MAX_REQUEST_BYTES;
-            await bridge.audio(caller, id, subject, String(block), pcm.subarray(start, start + LOCAL_VOICE_MAX_REQUEST_BYTES));
+            await inTime(bridge.audio(caller, id, subject, String(block), pcm.subarray(start, start + LOCAL_VOICE_MAX_REQUEST_BYTES)));
         }
-        snapshotOf(await bridge.command(caller, id, subject, 'stop'));
-        return reach('review');
-    };
-    const expired = async () => {
-        await delay(deadline - performance.now(), undefined, { ref: false });
-        throw new DictationError('DICTATION_FAILED');
-    };
-    try {
-        const { acceptedSamples, limitReached, review } = await Promise.race([listen(), expired()]);
+        snapshotOf(await inTime(bridge.command(caller, id, subject, 'stop')));
+        const { acceptedSamples, limitReached, review } = await reach('review');
         if (limitReached || acceptedSamples * 2 !== pcm.byteLength) throw new DictationError('DICTATION_FAILED');
         if (!review) throw new DictationError('DICTATION_NO_WORDS');
         const durationMs = pcm.byteLength / BYTES_PER_MS;
         return { durationMs, lines: review.lines, unrecognized: gapsOf(review.lines, durationMs) };
     } finally {
-        await bridge.discard(caller, id, subject);
+        const discarded = opening.then(({ id }) => bridge.discard(caller, id, subject)).catch(() => undefined);
+        close(discarded);
+        await Promise.race([discarded, delay(discardMs, undefined, { ref: false })]);
     }
 }
 
 let turn: Promise<unknown> = Promise.resolve();
 let admitted = 0;
 
-export async function transcribeDictation(pcm: Uint8Array, limitMs = DICTATION_LIMIT_MS): Promise<Dictation> {
+export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_MS, discardMs = DISCARD_LIMIT_MS): Promise<Dictation> {
+    const { promise: expired, reject: expire } = Promise.withResolvers<never>();
+    const timer = setTimeout(expire, limitMs, new DictationError('DICTATION_FAILED'));
+    const inTime: InTime = (work) => Promise.race([expired, work]);
     try {
         if (admitted >= MAX_ADMITTED) throw new DictationError('DICTATION_QUEUE_FULL');
         admitted += 1;
-        const deadline = performance.now() + limitMs;
-        const run = turn.then(() => transcribe(pcm, deadline));
-        turn = run.catch(() => undefined);
-        try { return await run; } finally { admitted -= 1; }
+        const previous = turn;
+        const { promise: closed, resolve: close } = Promise.withResolvers<unknown>();
+        turn = closed;
+        try {
+            await inTime(previous);
+            return await transcribe(pcm, inTime, discardMs, close);
+        } finally {
+            close(previous);
+            admitted -= 1;
+        }
     } finally {
+        clearTimeout(timer);
         pcm.fill(0);
     }
 }
