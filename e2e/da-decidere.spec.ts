@@ -729,9 +729,9 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     expect(reads).toHaveLength(1);
 
     await page.evaluate(async patientId => {
-        for (const drugName of ['Farmaco uno', 'Farmaco due', 'Farmaco tre']) {
+        for (const drugName of ['Farmaco uno', 'Farmaco due', 'Farmaco tre', 'Farmaco dubbio']) {
             const response = await fetch('/api/therapies', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ patientId, drugName, dosage: '1 al mattino', status: 'active', startDate: '2026-01-12T12:00:00Z' }) });
+                body: JSON.stringify({ patientId, drugName, dosage: '1 al mattino', status: drugName === 'Farmaco dubbio' ? 'unverified' : 'active', startDate: '2026-01-12T12:00:00Z' }) });
             if (!response.ok) throw new Error('SYNTHETIC_THERAPY_SETUP_FAILED');
         }
     }, patient.id);
@@ -743,6 +743,7 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     await known.getByText('+2', { exact: true }).click();
     await expect(known.getByRole('listitem')).toHaveCount(4);
     await expect(known.getByRole('link', { name: /Farmaco uno/u })).toHaveAttribute('href', `/patients/${patient.id}/modules#terapie`);
+    await expect(line(blocked, 'In sospeso e dati mancanti').getByRole('link', { name: /Da verificare\s*1 terapia\s*Farmaco dubbio/u })).toHaveAttribute('href', `/patients/${patient.id}/modules#terapie`);
     expect(reads).toHaveLength(2);
     for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 900 });
@@ -766,16 +767,34 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     await expect(visit(ready).getByRole('alert')).toContainText('Scheda non letta.');
     await expect(visit(ready).getByRole('button', { name: 'Applica la visita', exact: true })).toBeEnabled();
     await page.unrouteAll();
-    for (const name of ['therapies', 'entries', 'observations', 'attachments', 'prosthetic-prescriptions']) await failing('/api/' + name);
-    await visit(ready).getByRole('button', { name: 'Riprova', exact: true }).click();
+    const failSections = async () => { for (const name of ['therapies', 'entries', 'observations', 'attachments', 'prosthetic-prescriptions']) await failing('/api/' + name); };
+    const retry = visit(ready).getByRole('button', { name: 'Riprova', exact: true });
+    await failSections();
+    await retry.click();
     await expect(line(ready, 'Da chiarire')).toContainText('Terapie non lette');
     await expect(line(ready, 'Da chiarire')).toContainText('Documenti non letti');
     await expect(line(ready, 'Cambiato dall’ultima visita')).toContainText('Diario non letto');
     await expect(line(ready, 'Ultimi risultati')).toContainText('Parametri non letti');
     for (const name of ['Da chiarire', 'Da sapere subito', 'Cambiato dall’ultima visita', 'Ultimi risultati']) await expect(line(ready, name)).not.toContainText(/nessun/iu);
     await captureVisitDecision(page, info, 'wul-852-sezioni-non-lette');
+    await expect(visit(ready).getByRole('alert')).toContainText('Scheda letta solo in parte.');
+    await page.unrouteAll();
+    await retry.click();
+    await expect(line(ready, 'Da sapere subito')).toContainText('Farmaco');
+    await expect(visit(ready)).not.toContainText(/non lett/iu);
+    await expect(retry).toHaveCount(0);
+    await failSections();
+    await toggle(ready).click();
+    await toggle(ready).click();
+    await expect(line(ready, 'Da chiarire')).toContainText('Terapie non lette');
     await visit(ready).getByRole('button', { name: 'Applica la visita', exact: true }).click();
     await expect(visit(ready)).toHaveCount(0);
+
+    await page.unrouteAll();
+    await toggle(blocked).click();
+    await known.getByRole('link', { name: /Allergie non registrate/u }).click();
+    await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules#clinica$`, 'u'));
+    await expect(page.locator('#clinica').getByRole('region', { name: /^Allergie/u })).toContainText('Allergie non registrate.');
 });
 
 test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa ed esito, anche quando la rete cade', async ({ page, isolatedRuntime }, info) => {
