@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { UserPlus, UserRoundSearch } from 'lucide-react';
 import type { ListedPatient } from '@/lib/agent-incoming';
@@ -110,15 +110,14 @@ export function ChartOwner({ id, code: { taxCode, passage }, choice, onChoose, d
     </>;
 }
 
-const SHOWN_CHARTS = 20;
-export function ChartChoice({ id, recipient: { choice, codes, names }, patients, identity, onIdentity, onChoose, disabled, documentLabel }: {
-    id: string; recipient: AgentVisitRecipient; patients: readonly ListedPatient[]; identity: AgentPatientIdentity; disabled: boolean;
+const SHOWN_CHARTS = 20, NOBODY: AgentPatientIdentity = { taxCode: '', firstName: '', lastName: '' };
+export function ChartChoice({ id, recipient: { choice, codes, names }, patients, identity = NOBODY, onIdentity, onChoose, disabled, documentLabel }: {
+    id: string; recipient: AgentVisitRecipient; patients: readonly ListedPatient[]; identity: AgentPatientIdentity | undefined; disabled: boolean;
     onIdentity(identity: AgentPatientIdentity): void; onChoose(choice: AgentRecipientChoice): void; documentLabel(name: string): string;
 }) {
     const [query, setQuery] = useState('');
-    const moved = useRef(false);
-    const follow = (node: HTMLElement | null) => { if (node && moved.current) { moved.current = false; node.focus(); } };
-    const choose = (chartId: string) => { moved.current = true; onChoose({ ...choice, chartId }); };
+    const [moved, setMoved] = useState(false);
+    const choose = (chartId: string) => { setMoved(true); onChoose({ ...choice, chartId }); };
     const chosen = patients.find(patient => patient.id === choice.chartId), found = useMemo(() => findCharts(patients, query), [patients, query]);
     const charts = new Set([...similarCharts(patients, identity), ...found.slice(0, SHOWN_CHARTS)]);
     return <section className={surface.island} aria-labelledby={id}>
@@ -130,23 +129,23 @@ export function ChartChoice({ id, recipient: { choice, codes, names }, patients,
             {codes.map(code => <ChartOwner key={code.taxCode} id={id} code={code} choice={choice} onChoose={onChoose} documentLabel={documentLabel} />)}
             {codes.every(({ taxCode }) => choice.owners[taxCode] === 'other') && (chosen ? <div className={css.chosenChart}>
                 <ChartDetails id={`${id}-scelta`} patient={chosen} />
-                <Button {...tooltipProps('Torna all’elenco delle schede')} ref={follow} variant="secondary" onClick={() => choose('')}>Cambia scheda</Button>
+                <Button {...tooltipProps('Torna all’elenco delle schede')} autoFocus={moved} variant="secondary" onClick={() => choose('')}>Cambia scheda</Button>
             </div> : <>
-                {names.length > 0 && <ul className={css.identityOptions} aria-label="Nomi letti">{names.map(({ name, passage }, index) => <li key={name}>
+                <ul className={css.identityOptions} aria-label="Nomi letti">{names.map(({ name, passage }, index) => <li key={name}>
                     <Button {...tooltipProps('Cerca questo nome fra le schede')} variant="secondary" aria-describedby={`${id}-nome-${index}`} aria-pressed={query === name}
                         onClick={() => setQuery(name)}>{name}</Button>
                     <Passage id={`${id}-nome-${index}`} passage={passage} label={documentLabel} />
-                </li>)}</ul>}
+                </li>)}</ul>
                 <label className={css.correctionField}>Cerca fra le schede
-                    <input ref={follow} type="search" className="mf-input" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
+                    <input autoFocus={moved} type="search" className="mf-input" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
                 </label>
                 <p role="status" className={css.identityStatus}>{query.trim() && (found.length > SHOWN_CHARTS ? `Prime ${SHOWN_CHARTS} schede su ${found.length}: aggiungi un’altra parola.`
                     : found.length ? formatCountLabel(found.length, 'scheda', 'schede') : 'Nessuna scheda in questo ambulatorio')}</p>
-                {charts.size > 0 && <ul className={css.identityOptions} aria-label="Schede">{Array.from(charts, patient => <ChartRow key={patient.id} id={id} patient={patient} identity={identity} onChange={onIdentity}>
+                <ul className={css.identityOptions} aria-label="Schede">{Array.from(charts, patient => <ChartRow key={patient.id} id={id} patient={patient} identity={identity} onChange={onIdentity}>
                     {choice.owners[normalCode(patient.taxCode)] ? <span className={css.itemBlocker}>Hai indicato che il codice è di un’altra persona.</span>
                         : !patient.isArchived && <Button {...tooltipProps('Collega la visita a questa scheda')} variant="secondary" aria-describedby={`${id}-simile-${patient.id}`}
                             onClick={() => choose(patient.id)}>È questa persona</Button>}
-                </ChartRow>)}</ul>}
+                </ChartRow>)}</ul>
             </>)}
         </fieldset>
     </section>;

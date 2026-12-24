@@ -197,7 +197,7 @@ export function findSpokenNames(sources: readonly IdentitySource[]): SpokenName[
         for (const { 0: cue, index } of source.text.matchAll(NAME_CUE)) {
             const start = SPOKEN_NAME.lastIndex = index + cue.length;
             const [written = ''] = SPOKEN_NAME.exec(source.text) ?? [];
-            const words = (written.match(/[^\s:,]+/gu) ?? []).filter(word => !NOT_A_NAME.test(foldPatientName(word)));
+            const words = Array.from(written.matchAll(/[^\s:,]+/gu), ([word]) => word).filter(word => !NOT_A_NAME.test(foldPatientName(word)));
             if (words.length < (cue.includes(':') ? 2 : 1)) continue;
             const name = formatPatientNamePart(words.join(' '));
             preferRelative(found, foldPatientName(name), { name, passage: identityPassage(source, start, start + written.length) });
@@ -208,9 +208,10 @@ export function findSpokenNames(sources: readonly IdentitySource[]): SpokenName[
 
 const NUMBER_WORDS = [...DIGIT_WORDS, 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
     ...['venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'].flatMap(tens =>
-        ['', ...DIGIT_WORDS.slice(1)].map(unit => (/^[uo]/u.test(unit) ? tens.slice(0, -1) : tens) + unit))];
+        ['', ...DIGIT_WORDS.slice(1)].map(unit => (tens + unit).replace(/[ai](?=[uo])/u, '')))];
 const NUMBER_WORD = new RegExp(`(?<!\\p{L})(?:${NUMBER_WORDS.map(word => word.replace(/e$/u, '[eé]')).join('|')})(?!\\p{L})`, 'giu');
-const WRITTEN_CODES = new RegExp(`(?<![\\p{L}\\d])(?=(${spaced(...Array.from('LLLLLLDDLDDLDDDL', part => part === 'D' ? '[\\dLMNP-V]' : '[A-Z]'))})(?![\\p{L}\\d]))`, 'giu');
+const L = '[A-Z]', D = '[\\dLMNP-V]';
+const WRITTEN_CODES = new RegExp(`(?<![\\p{L}\\d])(?=(${spaced(L, L, L, L, L, L, D, D, L, D, D, L, D, D, D, L)})(?![\\p{L}\\d]))`, 'giu');
 
 export function findWrittenTaxCodes(sources: readonly IdentitySource[]): WrittenTaxCode[] {
     const found = new Map<string, WrittenTaxCode>();

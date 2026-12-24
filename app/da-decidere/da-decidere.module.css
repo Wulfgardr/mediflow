@@ -319,6 +319,7 @@
 .namesakes > legend { padding: 0 0 8px; font: var(--type-record-label); }
 .identityStatus { margin: 0; font: var(--type-body); }
 .identityOptions { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.identityOptions:empty { display: none; }
 .identityOptions > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .identityOptions label { display: inline-flex; align-items: center; gap: 8px; min-block-size: var(--lume-control-height); font: var(--type-body); }
 .identityOptions > li > p { flex-basis: 100%; }
