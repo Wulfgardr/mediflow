@@ -528,6 +528,33 @@ test('l’eco Apple 0.9.0 riceve la stessa risposta quando la voce riaperta ha t
     }
 });
 
+const corrections: Record<string, (ids: Seeded) => Promise<Array<{ status: number; value: Record<string, unknown> }>>> = {
+    'voce da rete': async ids => [await writer.updateNetworkScopedServicePrescriptionItem({ ...paired, itemId: itemIdAt(ids, 1) }, { version: 3, status: 'performed' })],
+    'sequenza Apple 0.9.0': async ids => { const { parent, items } = await legacyAppleSequence(ids, 'performed', '2026-06-01T10:00:00.000Z'); return [parent, ...items]; },
+    'voce dal Mac': async ids => [await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 1) }, { version: 3, status: 'performed' })],
+    'ricetta dal Mac': async ids => [await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId }, { version: 3, status: 'performed', items: listed(ids) })],
+};
+for (const [name, correct] of Object.entries(corrections)) test('dopo un ripristino la correzione si ferma se la data di prima è incerta: ' + name, async () => {
+    for (const other of [null, stamp - 86400]) {
+        const ids = seed('booked', ['performed', 'performed']);
+        for (const index of [0, 1]) assert.equal((await report(ids, index, 2, 'receive')).status, 200);
+        sql.prepare('UPDATE service_prescriptions SET version=3 WHERE id=?').run(ids.prescriptionId);
+        sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
+            VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
+            .run(next('twin'), session.userId, itemIdAt(ids, 1), JSON.stringify({ resourceVersion: 3, changedFields: ['status', 'reportReceivedAt'], flags: ['report-from:booked', `report-date-from:${other}`] }));
+        const before = [parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)];
+        const answers = await correct(ids);
+        if (other) {
+            assert.deepEqual(answers.map(({ status, value }) => [status, value.code, value.alternatives]), [[409, 'report_reopen_uncertain', undefined]]);
+            assert.match(String(answers[0]!.value.error), /Dopo un ripristino .* Prestazioni, nella scheda sul Mac/u);
+            assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)], before);
+        } else {
+            assert.ok(answers.every(({ status }) => status === 200));
+            assert.deepEqual([itemRows(ids)[1]!.status, dates(ids)[2]], ['performed', null]);
+        }
+    }
+});
+
 for (const previous of ['performed', 'booked', 'prescribed']) test('legacy undo by dates ' + previous, async () => {
     const ids = seed('report_received', ['report_received']);
     sql.prepare('UPDATE service_prescription_items SET performed_at=?, scheduled_at=?, report_received_at=? WHERE id=?')

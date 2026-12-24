@@ -4,7 +4,7 @@ import type { DocumentDecisionClassification } from './domain/documents/document
 import type { DossierFact } from './domain/documents/dossier-import';
 import { isLockedDataPlaceholder } from './locked-field-guard';
 
-export type ReportWait = { id: string; version: number; name: string; requestedAt: string; reference?: string | undefined; loinc?: string | undefined; document?: string | undefined };
+export type ReportWait = { id: string; version: number; name: string; requestedAt: string; reference?: string | undefined; loinc?: string | undefined; documents?: string[] | undefined };
 export type ReportWaits = { open: ReportWait[]; settled: ReportWait[] };
 export type ReportDocument = { key: string; classification: DocumentDecisionClassification; date: string | null; text: string | null; facts: readonly DossierFact[]; request: boolean };
 export type ReportWaitProposal = { key: string; possible: ReportWait[] };
@@ -22,7 +22,7 @@ export function reportWaitsOf(prescriptions: readonly ServicePrescription[], ite
         const recipe = recipes.get(item.prescriptionId);
         if (recipe) waits[AWAITED.has(item.status) && !resulted.has(item.id) ? 'open' : 'settled'].push({ id: item.id, version: item.version, name: item.serviceName,
             requestedAt: recipe.prescribedAt.toLocaleDateString('sv-SE'), reference: recipe.requestReference,
-            loinc: item.codeSystem === 'LOINC' ? item.serviceCode : undefined, document: item.reportDocumentId });
+            loinc: item.codeSystem === 'LOINC' ? item.serviceCode : undefined, documents: item.reportDocumentIds });
     }
     const unreadable = [...waits.open, ...waits.settled].some(({ name, reference }) => isLockedDataPlaceholder(name) || isLockedDataPlaceholder(reference));
     return unreadable ? { ...waits, open: [] } : waits;

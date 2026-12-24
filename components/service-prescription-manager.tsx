@@ -306,8 +306,8 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
             if (reopen) {
                 const status = STATUS_OPTIONS.find(option => option.value === result.reopenedAs);
                 if (!status) throw new Error('reopen_unconfirmed');
-                const date = formatDate(item.reportReceivedAt);
-                message = `Riaperta come ${status.label}.` + (date && !result.dateKept ? ` Tolta la data del referto ${date}.` : '');
+                const date = formatDate(item.reportReceivedAt), restored = formatDate(result.reportReceivedAt);
+                message = `Riaperta come ${status.label}.` + (restored === date ? '' : restored ? ` Data del referto: ${restored}.` : ` Tolta la data del referto ${date}.`);
             }
             setAttempt({ id: item.id, version: item.version, message: message ?? `Referto ricevuto per ${name}.` });
             onNotice?.({ id: item.id, prescribedAt, position, message });

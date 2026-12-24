@@ -1456,7 +1456,7 @@ export interface ServicePrescriptionItem {
     performedAt?: Date;
     reportReceivedAt?: Date;
     outcomeNote?: string;
-    reportDocumentId?: string;
+    reportDocumentIds?: string[];
     version: number;
     createdAt: Date;
     updatedAt?: Date;
