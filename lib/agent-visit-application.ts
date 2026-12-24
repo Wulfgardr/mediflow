@@ -258,7 +258,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             throw new AgentApplicationDenied(409);
         }
         if (selected.length !== input.items.length || selected.some(item => !input.items.some(prepared => prepared.id === item.id && prepared.kind === item.kind))
-            || discardedItemCount !== requestedDiscards
+            || discardedItemCount !== requestedDiscards || !input.items.length && !appliedIds.length
             || !replay && pending.length !== selected.length + discardedItemCount + deferred.size) throw new AgentApplicationDenied(409);
         if (replay) {
             if (confirmation) throw new AgentApplicationDenied(409);
@@ -302,7 +302,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             recordAgentItem(tx, 'agent.item.applied', audit, item.id, { flags: written.flags });
         }
         for (const item of omitted) recordAgentItem(tx, 'agent.item.discarded', audit, item.id, { flags: [input.phase, 'item', 'discarded'] });
-        if (version === input.expectedVersion) version = touchPatient(tx, input.patientId, version, audit);
+        if (input.items.length && version === input.expectedVersion) version = touchPatient(tx, input.patientId, version, audit);
         const applied = new Set([...appliedIds, ...selected.map(item => item.id)]);
         const flags = [...baseFlags];
         if (deposited.every(item => applied.has(item.id))) flags.push(AGENT_CASSETTE_COMPLETE);

@@ -54,11 +54,12 @@ export const agentApplicationSchema = applicationFields.refine(uniqueItems);
 export const AGENT_CHART_CHANGED = 'La scheda è cambiata. Rileggi la visita.';
 export const AGENT_ITEM_DECISIONS = ['keep', 'correct', 'discard'] as const;
 export const reviewedAgentApplicationSchema = applicationFields.extend({
+    items: z.array(agentApplicationItemSchema).max(128),
     applicationId: id.optional(),
     deferredItemIds: z.array(id).max(128).optional(),
     newPatient: newAgentPatientSchema.optional(),
     decisions: z.array(z.object({ itemId: id, decision: z.enum(AGENT_ITEM_DECISIONS) }).strict()).min(1).max(128).optional(),
-}).refine(uniqueItems).refine(value => Boolean(value.applicationId) === Boolean(value.deferredItemIds))
+}).refine(uniqueItems).refine(value => value.items.length || value.decisions).refine(value => Boolean(value.applicationId) === Boolean(value.deferredItemIds))
     .refine(value => !value.decisions || ((value.newPatient || value.applicationId)
     && new Set(value.decisions.map(decision => decision.itemId)).size === value.decisions.length
     && value.decisions.every(decision => (decision.decision !== 'discard') === value.items.some(item => item.id === decision.itemId))));

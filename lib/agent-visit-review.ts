@@ -341,7 +341,7 @@ export function clearVisitItems(review: AgentVisitReview, drafts: DraftAgentVisi
         }
         return true;
     });
-    if (agentVisitTakesDrafts(review) && !items.some(item => !agentStructuredKind(item.kind) && drafts[item.id]?.decision !== 'discard'))
+    if (agentVisitTakesDrafts(review) && !review.appliedItemIds.length && !items.some(item => !agentStructuredKind(item.kind) && drafts[item.id]?.decision !== 'discard'))
         block = review.newPatient ? 'Tieni una nota, una trascrizione o un PDF per creare la scheda.' : 'Tieni la nota o la trascrizione.';
     return { deferredItemIds, block, selected: { ...review, visit: { ...review.visit, items } } };
 }

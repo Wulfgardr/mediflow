@@ -293,7 +293,8 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             const { selected, deferredItemIds, block } = clearVisitItems(review, decisions, physicianChoices);
             const itemBlock = clearVisitItems(selected, decisions, physicianChoices).block
                 ?? (block === MODEL_HYPOTHESIS_NEEDS_DECISION || !selected.visit.items.length ? block : undefined);
-            const actionMessages = [identityBlock, review.blockers.length ? null : itemBlock, visitError].filter((message): message is string => Boolean(message));
+            const elsewhere = patient && review.choice?.chartId && review.choice.chartId !== patient.id && 'Una voce della visita è già in questa scheda: le altre vanno qui.';
+            const actionMessages = [elsewhere, identityBlock, review.blockers.length ? null : itemBlock, visitError].filter((message): message is string => Boolean(message));
             const visitBlockersId = `visita-${id}-dubbi`, actionMessagesId = `visita-${id}-esito`, batchErrorId = `visita-${id}-rifiutata`, chartId = `visita-${id}-destinatario`;
             const actionDescriptions = [batchError && batchErrorId, review.blockers.length && visitBlockersId, actionMessages.length && actionMessagesId, unnamed && chartId].filter(Boolean).join(' ');
             const alerts = (id: string, messages: string[]) => messages.length > 0 && <div id={id} className={`${surface.island} ${css.blockers}`}>
@@ -517,7 +518,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                     <div className={css.visitFooter}>
                         <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || restored}
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
-                        {unnamed && patient && <ChartDetails id={chartId} patient={patient} />}
+                        {unnamed && patient && <ChartDetails id={chartId} patient={patient} patients={patients} />}
                         {visit.cassette.status === 'closed' && <button {...tooltipProps('Registra le voci confermate e lascia aperte quelle da verificare')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
                             onClick={() => { void applyVisit(review, identity, physicianChoices); }}>
