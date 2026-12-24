@@ -334,7 +334,7 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
         }
     }
     return <div className="inline has-[fieldset]:order-last has-[fieldset]:w-full">
-        {question && <fieldset className="m-0 grid min-w-0 border-0 p-0">
+        {question && <fieldset className="mx-0 mb-0 mt-2 grid min-w-0 border-0 p-0">
             <legend className="mb-1 font-medium" tabIndex={-1} ref={focusText}>Dopo un ripristino ci sono più versioni di questa voce. Com’era prima del referto?</legend>
             {question.pasts.map(past => <label key={`${past.status} ${past.reportReceivedAt}`} className={styles.choice}>
                 <input {...tooltipProps('Scegli com’era la voce prima del referto')} type="radio" name={groupId} checked={question.chosen === past}
