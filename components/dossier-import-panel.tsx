@@ -480,7 +480,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
             setDossierPatientId(patientId);
             setView(next);
             const unsettled = await settleAcquiredWaits(ports, patientId, next?.documents ?? [], group.sources, acquired, closes, op.signal);
-            if (op.isCurrent() && unsettled) setNotice(unsettled);
+            if (op.isCurrent()) setNotice(unsettled);
         } catch (error) {
             if (op.isCurrent()) setNotice(`${error instanceof DossierIdentityBlocked || error instanceof DossierAbortedError ? error.message
                 : 'Acquisizione interrotta. Le fonti già rilette restano salvate; ripeti per completare senza duplicati.'} ${unconfirmedReportWaits(Object.values(closes).flat())}`.trim());
@@ -787,7 +787,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         setBusy(action === 'receive' ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
         setNotice(null);
         const unsettled = await settleReportWaits(ports, view.patient.id, document, action, chosen, op.signal);
-        if (op.isCurrent()) { setNotice(unsettled || null); setBusy(null); }
+        if (op.isCurrent()) { setNotice(unsettled); setBusy(null); }
     };
     const withdraw = async (document: DossierDocumentView, itemId?: string) => {
         const op = operation();
@@ -856,7 +856,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         {documents.map(({ document, acquisition, coverage }) => <DossierDocument key={`${document.attachment.id}:${document.attachment.currentness?.revision ?? 0}:${document.attachment.currentness?.freshnessEpoch ?? 0}`} document={document} view={view} busy={busy}
             result={results[document.attachment.id]} onSave={(change) => save(document, change)} onApply={() => apply(document)} onRetry={() => retry(document)}
             acquisition={acquisition} coverage={coverage} ports={ports} onWithdraw={itemId => { void withdraw(document, itemId); }} onReload={() => { void reload(); }}
-            waits={<ReportWaitChoice waits={waits.open} proposals={proposals.filter(({ key }) => key === document.record.source.sha256)}
+            waits={<ReportWaitChoice waits={waits.open} names={{}} proposals={proposals.filter(({ key }) => key === document.record.source.sha256)}
                 choices={waitChoices} onChoose={onChooseWaits} disabled={busy}>{closes => <>
                     {Object.values(closes).filter(chosen => chosen.length).map(chosen => <div key="close" className={styles.actions}>
                         <button {...tooltipProps('Registra che il referto è arrivato')} type="button" className="mf-button-secondary" disabled={busy}

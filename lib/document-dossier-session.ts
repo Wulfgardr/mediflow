@@ -37,7 +37,7 @@ export async function withdrawDossierAcquisition(ports: DossierPorts, input: Acq
         AbortSignal.any([ports.sessionSignal(), input.signal])) ?? null;
 }
 
-export async function readDossierAcquisitionSource(ports: DossierPorts, input: AcquisitionTarget & { sourceSha256: string }) {
+export async function readDossierAcquisitionSource(ports: DossierSourcePorts, input: AcquisitionTarget & { sourceSha256: string }) {
     const signal = AbortSignal.any([ports.sessionSignal(), input.signal]);
     signal.throwIfAborted();
     const bytes = await ports.readAttachmentBytes(input.attachmentId, input.patientId, signal);
@@ -78,6 +78,7 @@ export class DossierWriteRejected extends Error {
 }
 export class DossierVersionConflict extends Error { constructor() { super('Version conflict'); } }
 export class DossierListUnreadable extends Error { constructor(readonly field: 'diagnoses' | 'exemptions') { super(`Unreadable ${field}`); } }
+export type DossierSourcePorts = Pick<DossierPorts, 'sessionSignal' | 'readAttachmentBytes' | 'sha256'>;
 export type DossierCloses = Readonly<Record<string, readonly { id: string; version: number }[]>>;
 export class DossierCollectionChanged extends Error { constructor() { super('Attachment collection changed'); } }
 
