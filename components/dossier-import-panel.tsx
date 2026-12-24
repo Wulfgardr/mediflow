@@ -33,12 +33,12 @@ import { db } from '@/lib/db';
 import { createDossierPorts } from '@/lib/document-dossier-ports';
 import { ReportWaitChangedError } from '@/lib/attachment-collection-client';
 import { settleReportWaits, useReportWaits } from '@/lib/hooks/use-report-waits';
-import { matchReportWaits, reportWaitLabel, type ReportDocument, type ReportWait, type ReportWaitChoices } from '@/lib/report-wait';
+import { draftReport, matchReportWaits, reportWaitLabel, storedReport, type ReportWait, type ReportWaitChoices } from '@/lib/report-wait';
 import {
     DossierAbortedError, DossierAdmissionBlocked, DossierIdentityBlocked, DossierStaleError, DossierWriteInFlight, acceptVerifiedAndApply, acquireDossierGroup, applyDossierDocument, buildDossierInventory, confirmDossierSeparation,
-    canReopenDossierFact, invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, readDossierRecordPrescription, retryDossierExtraction, saveDossierReview,
+    canReopenDossierFact, invalidateTherapyEdit, dossierGroupDestination, dossierImportedShas, evaluateDraftGroupIdentity, loadDossierAcquisition, markImportedSources, loadPatientDossier, readAdmittedDossierDraft, retryDossierExtraction, saveDossierReview,
     withdrawDossierAcquisition, type DossierAcquisitionReceipt,
-    type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierCloses, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
+    type DossierAcquireOutcome, type DossierApplyResult, type DossierBulkResult, type DossierDocumentView, type DossierDraftGroup, type DossierDraftSource, type DossierInputFile,
     type DossierPatient, type DossierPatientView,
 } from '@/lib/document-dossier-session';
 import {
@@ -140,15 +140,6 @@ function inputFile(file: File): DossierInputFile {
         relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
         read: async () => new Uint8Array(await file.arrayBuffer()),
     };
-}
-
-function draftReport({ sha256, classificationResult, documentDate, text, facts, prescription }: DossierDraftSource): ReportDocument {
-    return { key: sha256, classification: classificationResult, date: documentDate?.value ?? null, text, facts, request: prescription?.status === 'recognized' };
-}
-
-function storedReport({ record, text, textVerified }: DossierDocumentView): ReportDocument {
-    return { key: record.source.sha256, classification: record.classification, date: record.documentDate?.value ?? null, text: textVerified ? text : null,
-        facts: record.facts, request: readDossierRecordPrescription(record)?.status === 'recognized' };
 }
 
 const waitNotice = (error: unknown) => error instanceof ReportWaitChangedError ? error.message : 'Modifica dell’attesa non confermata. Controlla la prescrizione prima di riprovare.';
@@ -478,7 +469,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
         } catch (error) { setNotice(error instanceof DossierAbortedError ? error.message : 'Documenti della scheda non leggibili: i già presenti non sono segnalati.'); }
     };
 
-    const acquire = async (group: DossierDraftGroup, patientId: string, closes: DossierCloses) => {
+    const acquire = async (group: DossierDraftGroup, patientId: string, closes: Record<string, ReportWait[]>) => {
         if (!patientId || backupProposed) return;
         const op = operation();
         setBusy('Salvataggio e rilettura degli originali…');
@@ -595,7 +586,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                             const transcript = first === group && match && !identity.blocking && !baseUncertainByKey.size
                                 && sole && !sole.admission && !sole.unverifiedIdentity ? sole : null;
                             const result = transcript && outcomes[transcript.key];
-                            const save = (closes: DossierCloses) => <>
+                            const save = (closes: Record<string, ReportWait[]>) => <>
                                     <label className={styles.consent}>
                                         <input {...tooltipProps("Conferma che le fonti appartengono alla persona selezionata")} type="checkbox" checked={confirmations[group.key] === true} disabled={!linked || identity.blocking || Boolean(busy)}
                                             onChange={(event) => {
@@ -734,7 +725,7 @@ type ReviewProps = {
 
 function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reload, outcomes, visitId, waitChoices, onChooseWaits }: ReviewProps) {
     const waits = useReportWaits(view.patient.id);
-    const proposals = useMemo(() => matchReportWaits(view.documents.map(storedReport), waits.open), [view.documents, waits.open]);
+    const proposals = useMemo(() => matchReportWaits(view.documents.map(storedReport), waits), [view.documents, waits]);
     const [results, setResults] = useState<Record<string, DossierApplyResult>>({});
     const [withdrawals, setWithdrawals] = useState<Record<string, DossierAcquisitionReceipt>>({});
     const confirm = useConfirm();
@@ -875,8 +866,8 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                     {Object.values(closes).filter(chosen => chosen.length).map(chosen => <div key="close" className={styles.actions}>
                         <button {...tooltipProps('Registra che il referto è arrivato')} type="button" className="mf-button-secondary" disabled={busy}
                             onClick={() => { void settle(document.attachment.id, 'receive', chosen); }}>{chosen.length === 1 ? 'Chiudi questa attesa' : 'Chiudi queste attese'}</button></div>)}
-                    {waits.closed.filter(wait => wait.document === document.attachment.id).map(wait => <div key={wait.id} className={styles.actions} data-testid="report-wait-closed">
-                        <span>Attesa chiusa: {reportWaitLabel(wait)}</span>
+                    {waits.settled.filter(wait => wait.document === document.attachment.id).map(wait => <div key={wait.id} className={styles.actions} data-testid="report-wait-closed">
+                        <span>Attesa chiusa: {reportWaitLabel(wait, waits.settled)}</span>
                         <button {...tooltipProps('Rimetti l’attesa com’era prima')} type="button" className="mf-button-secondary" disabled={busy}
                             onClick={() => { void settle(document.attachment.id, 'reopen', [wait]); }}>Riapri l’attesa</button></div>)}
                 </>}</ReportWaitChoice>} />)}
