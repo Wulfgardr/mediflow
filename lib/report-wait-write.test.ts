@@ -663,6 +663,31 @@ test('una chiusura vecchia che non dice lo stato di prima resta una possibilità
     assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), [option('booked', null), option('performed', null)]);
 });
 
+for (const [status, field, shared] of [['performed', 'performed_at', 0], ['performed', 'performed_at', 1], ['booked', 'scheduled_at', 0]] as const) {
+    test(`una chiusura vecchia nella copia in uso fa la domanda se un’altra copia ha chiuso prima: ${status}, ${shared} note comuni`, async t => {
+        const { copy, restore, next } = await restorable(t);
+        const ids = seed(), id = ids.items[0]!;
+        const oldApp = (to: string, column: string) => {
+            sql.prepare(`UPDATE service_prescription_items SET status=?, ${column}=?, version=version+1 WHERE id=?`).run(to, BEFORE, id);
+            trace(id, { changedFields: ['status'], resourceVersion: item(id).version });
+        };
+        for (let edit = 0; edit < shared; edit += 1) await next(note(ids));
+        const open = await copy();
+        oldApp(status, field);
+        await next(note(ids));
+        oldApp('report_received', 'report_received_at');
+        await next(note(ids));
+        const closed = await copy();
+        await restore(open);
+        const document = await next(close(ids));
+        await restore(closed);
+        assert.equal((await report(ids, 0, 'reopen', document)).status, 409);
+        assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), [option('prescribed', null), option(status, null)]);
+        assert.equal((await reopenAs(ids, option(status, null))).body.reopenedAs, status);
+        assert.equal(item(id).status, status);
+    });
+}
+
 test('due copie con l’audit che non dice la data di prima propongono solo le date possibili', async () => {
     for (const [name, other, alternatives] of [
         ['una sola data', LATER, [option('performed', null)]],
