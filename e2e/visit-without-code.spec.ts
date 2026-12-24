@@ -12,7 +12,7 @@ const motherCode = 'CF_TEST_00000053';
 test.describe.configure({ retries: 0 });
 
 test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nella scheda che il medico sceglie', async ({ page, isolatedRuntime }, info) => {
-    test.setTimeout(240000);
+    test.setTimeout(300000);
     const credentials = info.outputPath('private-agent'), directory = info.outputPath('visita');
     for (const created of [credentials, directory]) mkdirSync(created, { mode: 0o700 });
     const agent = async (...args: string[]) => {
@@ -172,5 +172,53 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
         await expect(second).toHaveCount(0);
         expect(entries().map(({ chart }) => chart)).toEqual([elder, baby]);
         expect(entries().filter(({ chart }) => [mother, younger, archived].includes(chart))).toEqual([]);
+
+        const gone = await addChart(unnumbered('Xone', 'Zrow', 1960)), kept = await addChart(unnumbered('Xone', 'Zrow', 1960));
+        const closing = randomUUID(), later = randomUUID();
+        await deposit(closing, '--nota', written('nota-due.txt', 'Tosse.'), '--trascrizione', written('trascrizione-due.txt', 'Paziente Xone Zrow, tosse.'));
+        await deposit(later, '--nota', written('nota-tre.txt', 'Febbre.'));
+        const third = page.getByRole('region', { name: 'Visita ' + closing }), waiting = page.getByRole('region', { name: 'Visita ' + later }).getByRole('searchbox');
+        const people = third.getByRole('region', { name: 'Scheda del paziente', exact: true }), listed = people.getByRole('list', { name: 'Schede', exact: true }).getByRole('listitem');
+        const same = 'Un’altra scheda ha gli stessi dati. Aprile entrambe per distinguerle.', rest = third.getByRole('button', { name: 'Applica le voci rimaste', exact: true });
+        await expect(waiting).toBeVisible({ timeout: 30000 });
+        await third.getByLabel('Nome', { exact: true }).fill('Xset');
+        await third.getByLabel('Cognome', { exact: true }).fill('Casoy');
+        await people.getByRole('searchbox').fill(motherCode);
+        await expect(people.getByRole('status')).toHaveText('2 schede');
+        await expect(listed).toHaveCount(2);
+        await third.locator('details').filter({ hasText: 'Trascrizione' }).locator('summary').click();
+        await third.locator('details').getByRole('button', { name: 'Scarta', exact: true }).click();
+        await third.getByLabel('Nome', { exact: true }).fill('');
+        await third.getByLabel('Cognome', { exact: true }).fill('');
+        await people.getByRole('searchbox').fill('zrow');
+        await expect(listed).toHaveCount(2);
+        await expect(people.getByText(same, { exact: true })).toHaveCount(2);
+        await layouts('6-schede-con-gli-stessi-dati', third);
+        const take = (id: string) => listed.filter({ has: page.locator(`a[href*="${id}"]`) }).getByRole('button', { name: 'È questa persona', exact: true }).click();
+        await take(gone);
+        await expect(people.getByRole('button', { name: 'Cambia scheda', exact: true })).toBeFocused();
+        await waiting.focus();
+        await page.evaluate(async id => {
+            const response = await fetch('/api/patients/' + id, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: 1 }) });
+            if (!response.ok) throw new Error('SYNTHETIC_PATIENT_DELETE_FAILED');
+        }, gone);
+        await expect(people.getByRole('searchbox')).toBeVisible({ timeout: 30000 });
+        await expect(waiting).toBeFocused();
+        await people.getByRole('searchbox').fill('zrow');
+        await expect(listed).toHaveCount(1);
+        await expect(people.getByText(same, { exact: true })).toHaveCount(0);
+        await take(kept);
+        await third.getByRole('article').filter({ hasText: 'Nota' }).getByRole('button', { name: 'Tieni', exact: true }).click();
+        await expect(rest).toBeEnabled();
+        await page.waitForResponse(response => response.url().endsWith('/incoming?visit=' + closing));
+        await expect(rest).toBeEnabled();
+        await expect(third.getByText('Da scartare', { exact: true })).toHaveCount(1);
+        await expect(third.getByText('Tieni la nota o la trascrizione.', { exact: true })).toHaveCount(0);
+        await layouts('7-voci-rimaste', third);
+        await rest.click();
+        await expect(third).toHaveCount(0);
+        expect(entries().map(({ chart }) => chart)).toEqual([elder, baby, kept]);
+        expect((await agent('esito-conferma', '--agente', agentRef, '--riferimento', closing)).outcome)
+            .toEqual({ stato: 'registrata', registrate: 1, giaInScheda: 0, corrette: 0, scartate: 1, restano: 0 });
     } finally { database.close(); }
 });
