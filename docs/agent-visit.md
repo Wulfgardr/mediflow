@@ -79,7 +79,7 @@ Il client rifiuta file SQLite, link simbolici e PDF con hash diversi.
 La ricevuta `closed` conferma che la visita è stata depositata nella cassetta
 cifrata. Quando la scheda è sbloccata, MediFlow controlla le visite in attesa
 e verifica che il codice fiscale dei PDF coincida con un’unica scheda.
-I CF discordanti, mancanti o ambigui bloccano la visita.
+Nei depositi con codice, CF discordanti, mancanti o ambigui bloccano la visita.
 
 In «In arrivo» puoi leggere nota e trascrizione, aprire i PDF, confrontare i
 dati della scheda con le proposte e applicare una visita o tutte quelle senza
@@ -122,8 +122,12 @@ Limiti da conoscere:
   stesso, la richiesta occupa il posto per 60 secondi e nel frattempo le altre
   visite ricevono `unavailable`.
 - La scelta della scheda resta in memoria: il blocco e la chiusura la cancellano.
-- I nomi dettati senza maiuscole non si trovano. Un codice compitato lettera per
-  lettera, o con numeri come «duecentocinque», non si riconosce: la schermata
+- Un nome si trova solo dopo parole come «signor», «paziente», «visito» o «si
+  chiama», e solo con le maiuscole. Per esempio «Visita a Xdemo Zcase» non dà
+  nomi: il medico lo scrive nella ricerca.
+- Un codice si riconosce intero, minuscolo, con le cifre in parole o diviso da
+  spazi, trattini semplici, punti e virgole. Con altri segni, compitato lettera
+  per lettera o con numeri come «duecentocinque» non si riconosce: la schermata
   non fa la domanda.
 - Una nuova scheda si crea da qui solo con un codice fiscale valido.
 

@@ -202,34 +202,38 @@ entra solo nella scheda che il medico indica.
   testo riempie la ricerca, non sceglie. Le schede archiviate si vedono e non si
   scelgono.
 - La scheda scelta resta scritta accanto ad «Applica la visita», con la nascita.
-- Cambiare scelta toglie subito la scheda precedente, svuota il modulo della
-  nuova scheda, interrompe la lettura in corso e ne avvia un'altra. Prima di ogni scrittura, della visita o di una voce,
-  il browser confronta la scelta usata per la revisione con quella corrente e
-  rifiuta se sono diverse.
+- Cambiare scelta toglie subito la scheda precedente e il messaggio che la
+  riguardava, svuota il modulo della nuova scheda, interrompe la lettura in
+  corso e ne avvia un'altra. Prima di ogni scrittura, della visita o di una
+  voce, il browser confronta la scelta usata per la revisione con quella
+  corrente e rifiuta se sono diverse.
+- Se una voce è già in una scheda, le altre vanno lì. Quando il medico ne aveva
+  scelta un'altra, la schermata lo dice.
+- Due schede con nome, nascita, codice e stato uguali portano un avviso.
 - Un codice fiscale valido nel testo, escluso quello del medico, richiede una
   risposta prima della scelta. «È del paziente» lo usa come codice della visita,
   con l'abbinamento di sempre. «È di un'altra persona» toglie dalla scelta la
   scheda che lo porta. Due codici dichiarati del paziente fermano la visita.
 - Le decisioni già segnate sulle voci restano quando il medico passa dalla nuova
-  scheda a una esistente e partono con l'applicazione.
+  scheda a una esistente e partono con l'applicazione. Se una voce è già in
+  scheda possono restare solo scarti: il server li accetta senza altre voci e
+  non cambia la versione della scheda. Prima della prima voce li rifiuta.
 - «Applica tutte» prende queste visite solo dopo la scelta.
 
 ## Limiti
 
 - Una visita entrata nella scheda sbagliata non si sposta con un comando.
-
 - Una visita depositata con un codice sbagliato non si collega alla scheda che
   ha quello giusto. La schermata lo dice; l’abbinamento manca ancora.
-- I nomi dettati senza maiuscole, con particelle minuscole («de Xset») o con
-  un’iniziale puntata non si trovano: il medico li scrive.
+- Il nome si legge solo dopo parole come «signor» o «paziente». I nomi dettati
+  senza maiuscole, con particelle minuscole («de Xset») o con un’iniziale
+  puntata non si trovano: il medico li scrive.
 - Un nome uguale alle sei lettere del codice (cognome e nome di tre lettere,
   anche seguiti da parole di sole vocali), scritto con il cognome per primo in un
   testo che nomina un codice, non si trova: il medico lo scrive.
-
 - I due controlli del punto 6 stanno nel browser che prepara la scrittura, come
   la verifica dell'identità: il server riceve valori cifrati. Le prove sono in
   `lib/agent-visit-item-review.test.ts` e nella spec `e2e/da-decidere.spec.ts`.
-
 - La prima scrittura di una visita va alla scheda che il medico ha davanti. Il
   server non legge il codice fiscale cifrato della cassetta: l'identità resta
   verificata nel browser sbloccato, come per la visita intera (ADR 0190). Il
