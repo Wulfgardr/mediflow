@@ -588,6 +588,36 @@ test('due copie uguali prima del referto non fanno domande', async t => {
     assert.deepEqual((await report(ids, 0, 'reopen')).body, { success: true, reopenedAs: 'booked' });
 });
 
+for (const [name, steps, expected] of [
+    ['eseguita', [{ status: 'performed' }], 'performed'],
+    ['prenotata dopo una correzione', [{ status: 'performed', performedAt: '2026-12-01T09:00:00.000Z' }, { status: 'booked' }], 'booked'],
+] as const) test(`una nota abbandonata non inventa un altro passato per la voce ${name}`, async t => {
+    const { copy, restore, next } = await restorable(t);
+    for (const undo of ['da Prestazioni', 'eliminando il documento']) {
+        const ids = seed(), id = ids.items[0]!;
+        for (const step of steps) assert.equal((await next(change(id, step))).status, 200);
+        const open = await copy();
+        await next(note(ids));
+        await restore(open);
+        const document = await next(close(ids));
+        const undone = undo === 'da Prestazioni' ? await report(ids, 0, 'reopen') : await remove(ids, document);
+        assert.deepEqual([undone.status, undone.body.alternatives, item(id).status, item(id).received], [200, undefined, expected, null], undo);
+    }
+});
+
+test('la domanda offre i passati delle due copie e non uno ricavato dalle date', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(), id = ids.items[0]!;
+    assert.equal((await next(change(id, { status: 'performed' }))).status, 200);
+    const open = await copy();
+    assert.equal((await next(change(id, { status: 'booked' }))).status, 200);
+    await next(close(ids));
+    await restore(open);
+    await next(close(ids));
+    await next(note(ids));
+    assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), [option('booked', null), option('performed', null)]);
+});
+
 test('una modifica abbandonata alla stessa versione della chiusura non fa domande e non trattiene il documento', async t => {
     const { copy, restore, next } = await restorable(t);
     const ids = seed(['booked']), open = await copy();
@@ -623,6 +653,14 @@ test('se manca un pezzo di storia non si esclude che la voce sia nata con il ref
         if (alternatives === 1) assert.deepEqual(reopened.body, { success: true, reopenedAs: 'performed' }, name);
         else assert.deepEqual(uncertain(reopened), [option('performed', null), option('prescribed', null)], name);
     }
+});
+
+test('una chiusura vecchia che non dice lo stato di prima resta una possibilità', async () => {
+    const ids = seed(['report_received']), id = ids.items[0]!;
+    sql.prepare('UPDATE service_prescription_items SET version=4, performed_at=?, report_received_at=? WHERE id=?').run(BEFORE, LATER, id);
+    for (const [resourceVersion, changedFields, flags] of [[2, ['status', 'scheduledAt'], []], [3, ['status', 'performedAt'], []], [4, ['status', 'reportReceivedAt'], []],
+        [3, ['status', 'reportReceivedAt'], ['report-from:booked', 'report-date-from:null']], [4, ['notes'], []]] as const) trace(id, { resourceVersion, changedFields, flags });
+    assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), [option('booked', null), option('performed', null)]);
 });
 
 test('due copie con l’audit che non dice la data di prima propongono solo le date possibili', async () => {

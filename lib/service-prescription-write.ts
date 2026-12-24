@@ -854,14 +854,15 @@ function possibleReceipts(tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: 
         return { version, moved: changedFields.includes('status'), closing: previous && { previous, date, version, inherited, document: readFlag(flags, REPORT_DOCUMENT) } };
     }), ({ version }) => version);
     const receipts: Receipt[] = [];
-    let bornOpen = false;
+    let openBefore = false, unnamedMoves = 0, unnamedAbove = 0;
     for (let version = upTo; version > 1; version -= 1) {
-        const events = history.get(version) ?? [], closings = events.flatMap(({ closing }) => closing ?? []);
+        const events = history.get(version) ?? [], closings = events.flatMap(({ closing }) => closing ?? []), moves = events.filter(({ moved }) => moved).length;
         receipts.push(...closings);
-        if (closings.length && closings.length === events.length) return receipts;
-        if (!events.length || events.some(({ moved }) => moved)) bornOpen = closings.length > 0;
+        if (closings.length ? closings.length === events.length : openBefore && !unnamedAbove && events.length === 1) return receipts;
+        if (!events.length || moves) { openBefore = closings.length > 0; unnamedAbove = unnamedMoves; }
+        unnamedMoves += moves - closings.length;
     }
-    if (!bornOpen) receipts.push({ previous: item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed', date: null, version: 0, inherited: false });
+    if (!openBefore) receipts.push({ previous: item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed', date: null, version: 0, inherited: false });
     return receipts;
 }
 
