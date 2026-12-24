@@ -1,5 +1,5 @@
 import { isTherapyTransitionAllowed } from '../../clinical-status-transitions';
-import { therapyInformant } from './clinical-context-lexicon';
+import { clinicalSentenceRange, labelSource, therapyInformant, visitSubject } from './clinical-context-lexicon';
 import { normalizeDosage, sameDay, sameDrug } from './dossier-clinical-equality';
 import { AGENT_DOSAGE_NOT_STATED } from '../../agent-visit-review-labels';
 import { parseTherapyStatus } from '../../status-normalization';
@@ -12,6 +12,24 @@ export function therapyEvidence(passage: string, suspended: boolean, note = fals
     const taking = /\b(?:assum[eo]|prend[eo]|sta prendendo|in cura con|continua|in trattamento con|usa|ha iniziato|riferisce di assumere|riferisce assunzione|assunzione in corso|risulta in uso|sta assumendo|prosegue|in terapia|terapia domiciliare)\b/iu.test(passage);
     const status = conditional ? '' : suspended ? 'suspended' : taking ? 'active' : '';
     return { status, reportSource, conditional };
+}
+
+const spokenDose = String.raw`\d+(?:[.,]\d+)?\s*(?:mg|mcg|[µμ]?g|ml|ui|unità|milligramm[oi]|microgrammi|gramm[oi])`;
+const spokenTiming = String.raw`(?:al\s+(?:mattino|giorno|dì)|(?:al)?la\s+(?:mattina|sera)|a\s+(?:colazione|pranzo|cena)|(?:una|due|tre|quattro|\d)\s+volt[ae]\s+al\s+(?:giorno|dì)|ogni\s+(?:giorno|mattina|sera|\d{1,2}\s+ore))`;
+const elapsed = String.raw`(?:da\s+(?:ieri|tempo|(?:un|una|due|tre|quattro|cinque|sei|qualche|\d+)\s+(?:giorn[oi]|settiman[ae]|mes[ei]|ann[oi]))|dal(?:la\s+settimana|\s+mese|l['’]anno)\s+scors[oa])`;
+const noLonger = String.raw`non\s+(?:l[oa]\s+)?(?:prende|assume)\s+più`, sentenceEnd = String.raw`\s*[.!]?\s*$`;
+
+export function dictatedTherapy(kind: string, fileName: string, { drugName = '' }: Readonly<Record<string, string>>, text: string, start: number, end: number): string {
+    const name = drugName.trim();
+    if (kind !== 'therapy' || !/^trascrizione-visita\.pdf$/iu.test(fileName) || !/^\p{L}{4,}(?:[ /-]\p{L}{4,})*$/u.test(name)) return text;
+    const lines = text.replace(/(?<!Data\s+visita:\s+[\d/-]+[^\S\n]*)\r?\n(?![^\S\n]*\r?\n)/giu, line => ' '.repeat(line.length));
+    const span = clinicalSentenceRange(lines, start, end), said = text.slice(span.start, span.end);
+    const drug = String.raw`(?:(?:il|lo|la)\s+|l['’]\s*)?${labelSource(name)}`, ended = String.raw`(?:\s+${elapsed})?${sentenceEnd}`;
+    const read = said
+        .replace(new RegExp(String.raw`(?<=^\s*(?:(?:assume|prende|prosegue|continua|inizia|terapia\s*:)\s+)?${drug}\s*),(?=\s+${spokenDose}(?:\s+${spokenTiming})?${sentenceEnd})`, 'iu'), ' ')
+        .replace(new RegExp(String.raw`(?<=^\s*)${noLonger}(?=\s+${drug}(?:\s+${spokenDose})?${ended})|(?<=^\s*${drug}(?:\s+${spokenDose})?\s+)${noLonger}(?=${ended})`, 'iu'), cue => 'stop'.padEnd(cue.length));
+    const before = Math.max(0, lines.slice(0, span.start).trimEnd().length - 1), after = lines.length - lines.slice(span.end).trimStart().length + 1;
+    return read === said || visitSubject(lines, before, after).excluded ? text : text.slice(0, span.start) + read + text.slice(span.end);
 }
 
 type Medicine = { drugName?: string | null | undefined; activePrinciple?: string | null | undefined; dosage?: string | null | undefined; status?: string | null | undefined };
