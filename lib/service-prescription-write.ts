@@ -589,7 +589,7 @@ async function updateServicePrescription(
             const moves = children.filter(child => closing
                 ? !linked.has(child.id) && child.status !== nextStatus && isServicePrescriptionTransitionAllowed(child.status, nextStatus)
                 : child.status === existing.status);
-            if (moves.some(child => new Set(possibleReceipts(tx, child).map(({ date }) => seconds(date))).size > 1)) return reopenUncertain;
+            if (moves.some(child => pastsOf(possibleReceipts(tx, child)).size > 1)) return reopenUncertain;
             if (nextStatus === 'cancelled' && surface === 'host') retainedIds = children.filter(child => child.status !== 'cancelled' && !moves.includes(child)).map(child => child.id);
             applyServicePrescriptionItemCascade(tx, context, surface, moves, normalized.values, cascade ? undefined : IMPLICIT_CASCADE_REASON);
         }
@@ -843,28 +843,25 @@ type Receipt = { previous: string; date: Date | null; version: number; inherited
 
 function possibleReceipts(tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: ServicePrescriptionItemRow, upTo = item.version): Receipt[] {
     if (item.status !== 'report_received') return [];
-    const history = Map.groupBy(tx.select({ metadata: auditEvents.redactedMetadata, at: auditEvents.occurredAt }).from(auditEvents).where(and(
+    const events = tx.select({ metadata: auditEvents.redactedMetadata, at: auditEvents.occurredAt }).from(auditEvents).where(and(
         eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, item.id),
         eq(auditEvents.eventType, 'service.prescription_item.updated'), eq(auditEvents.outcome, 'success'),
     )).orderBy(sql`rowid`).all().map(({ metadata, at }) => {
         const { resourceVersion: version = 0, flags = [], changedFields = [], reasonCode } = parseRedactedMetadata(metadata) ?? {};
         const previous = waitingStates.find(value => flags.includes(`report-from:${value}`)), inherited = flags.includes('report-date:inherited');
         const added = inherited || (changedFields.includes('reportReceivedAt') && (reasonCode || Math.abs(at.getTime() - Number(item.reportReceivedAt)) < 60_000));
-        const before = readFlag(flags, REPORT_DATE) ?? (added ? 'null' : `${seconds(item.reportReceivedAt)}`), date = before === 'null' ? null : new Date(Number(before) * 1000);
-        return { version, moved: changedFields.includes('status'), closing: previous && { previous, date, version, inherited, document: readFlag(flags, REPORT_DOCUMENT) } };
-    }), ({ version }) => version);
-    const receipts: Receipt[] = [];
-    let openBefore = false, unnamedMoves = 0;
-    for (let version = upTo; version > 1; version -= 1) {
-        const events = history.get(version) ?? [], closings = events.flatMap(({ closing }) => closing ?? []), moves = events.filter(({ moved }) => moved).length;
-        receipts.push(...closings);
-        if (closings.length ? closings.length === events.length : openBefore && events.length === 1) return receipts;
-        if (!events.length || moves) openBefore = closings.length > 0 && !unnamedMoves;
-        unnamedMoves += moves - closings.length;
-    }
-    if (!openBefore) receipts.push({ previous: item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed', date: null, version: 0, inherited: false });
-    return receipts;
+        const recorded = readFlag(flags, REPORT_DATE), before = recorded ?? (added ? 'null' : `${seconds(item.reportReceivedAt)}`), date = before === 'null' ? null : new Date(Number(before) * 1000);
+        return { version, recorded, moved: changedFields.includes('status'), closing: previous && { previous, date, version, inherited, document: readFlag(flags, REPORT_DOCUMENT) } };
+    }).sort((a, b) => b.version - a.version);
+    const past = events.filter(({ version }) => version <= upTo);
+    const guess = { previous: item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed', date: null, version: 0, inherited: false };
+    if (events.every(({ version }, index) => version <= item.version && version !== events[index + 1]?.version)) return [past.find(({ closing }) => closing)?.closing ?? guess];
+    const written = past.flatMap(({ recorded, closing }) => recorded && closing || []);
+    if (written.length && new Set(past.map(({ version }) => version)).size >= upTo - 1 && past.every(({ recorded, moved }) => recorded || !moved)) return written;
+    return [...written, ...waitingStates.flatMap(previous => [null, item.reportReceivedAt].map(date => ({ ...guess, previous, date })))];
 }
+
+const pastsOf = (receipts: readonly Receipt[]) => Map.groupBy(receipts, ({ previous, date }) => `${previous} ${seconds(date)}`);
 
 const reportDocuments = (tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: ServicePrescriptionItemRow) =>
     [...new Set(possibleReceipts(tx, item).flatMap(({ document }) => document ?? []))];
@@ -880,8 +877,8 @@ function isAlreadyAppliedItemEcho(
     const { reasonCode, resourceVersion, flags = [] } = parseRedactedMetadata(last.metadata) ?? {};
     return reasonCode === IMPLICIT_CASCADE_REASON && resourceVersion === existing.version && flags.includes(`paired-client:${context.pairedClient.clientId}`)
         && CASCADE_DATE_FIELDS.every(field => !hasOwn(body, field) || seconds(normalized[field]) === seconds(existing[field])
-            || (field === 'reportReceivedAt' && `${seconds(normalized[field])}` === readFlag(flags, REPORT_DATE_ASKED)
-                && possibleReceipts(tx, existing, existing.version - 1).some(({ date }) => `${seconds(date)}` === readFlag(flags, REPORT_DATE))));
+            || (field === 'reportReceivedAt' && existing.status === 'report_received' && `${seconds(normalized[field])}` === readFlag(flags, REPORT_DATE_ASKED)
+                && possibleReceipts(tx, existing, existing.version - 1).every(({ date }) => `${seconds(date)}` === readFlag(flags, REPORT_DATE))));
 }
 
 function updateServicePrescriptionItem(context: (HostContext | NetworkWriteContext) & { id: string }, body: ServicePrescriptionItemUpdatePayload | z.infer<typeof reportCommand>,
@@ -916,7 +913,7 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
     let fallback = parent.reportReceivedAt, inherited = false;
     if (command?.reportAction === 'reopen' || (receipts.length && waitingStates.some(state => state === values.status))) {
         if (command && (!receipts.length || (command.attachmentId && receipts.some(({ document, version }) => document !== command.attachmentId || version !== existing.version)))) return reportChanged;
-        const pasts = Map.groupBy(receipts, ({ previous, date }) => `${values.status ?? previous} ${seconds(date)}`), asked = command?.reopenAs;
+        const pasts = pastsOf(receipts), asked = command?.reopenAs;
         const chosen = asked ? pasts.get(`${asked.status} ${asked.reportReceivedAt && Date.parse(asked.reportReceivedAt) / 1000}`) : pasts.size === 1 ? receipts : undefined;
         if (!chosen?.[0]) return !command ? reopenUncertain : { ...reopenUncertain, value: { ...reopenUncertain.value,
             alternatives: [...pasts.values()].flatMap(([past]) => past ? { status: past.previous, reportReceivedAt: past.date } : []) } };

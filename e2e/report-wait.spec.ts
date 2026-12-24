@@ -294,7 +294,7 @@ test('dopo un ripristino Prestazioni chiede com’era la voce e la riapre solo d
     const question = row.getByRole('group', { name: 'Dopo un ripristino ci sono più versioni di questa voce. Com’era prima del referto?' });
     await expect(question.locator('legend')).toBeFocused();
     const performed = question.getByRole('radio', { name: 'Eseguita, data del referto 01/12/2026' }), booked = question.getByRole('radio', { name: 'Prenotata', exact: true });
-    await expect(question.getByRole('radio')).toHaveCount(2);
+    await expect(question.getByRole('radio')).toHaveCount(7);
     await expect(question.getByRole('radio', { checked: true })).toHaveCount(0);
     await expect(reopen).toBeDisabled();
     expect(await exam()).toMatchObject({ status: 'report_received', version: 3 });
