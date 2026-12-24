@@ -12,7 +12,7 @@ test('Scheda desktop del concept con identità, tre colonne e ritorno alle sezio
     const { id, taxCode } = await createConceptPatient(fixture);
     await openSyntheticPatient(page, taxCode, 'Sintetica Bianca', id);
     const record = page.getByTestId('lume-scheda-surface');
-    await expect(record.getByText('Scompenso cardiaco').first()).toBeVisible();
+    await expect(record.getByRole('table', { name: 'Problemi', exact: true }).getByText('Scompenso cardiaco')).toBeVisible();
     await startEntry(page);
     const editor = page.getByRole('textbox', { name: 'Resoconto clinico', exact: true });
     const draft = 'Bozza sintetica per il prossimo accesso della squadra ADI.';

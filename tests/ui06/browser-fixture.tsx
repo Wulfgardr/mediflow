@@ -65,7 +65,7 @@ function IdentityFixture() {
     const requested = new URLSearchParams(window.location.search).get('domain');
     const domain = requested === 'clinica' || requested === 'amministrazione' ? requested : 'anagrafica';
     const patient = { id: 'ui06-patient', firstName: 'NomeSintetico', lastName: 'CognomeSintetico', taxCode: 'IDENTIFICATORE-INVENTATO', phone: '', address: '' } as Patient;
-    return <PatientIdentityLens variant="reader" domain={domain} patient={patient} ageLabel="Età sintetica" birthDateLabel="Data sintetica" diagnoses={[{ code: 'SYNTHETIC', description: 'Diagnosi inventata UI06', system: 'TEST', date: new Date(2026, 0, 1, 12) }]} exemptions={['xx-sintetico']} exemptionDetails={[{ code: 'XX-SINTETICO', description: 'Esenzione inventata UI06' }]} />;
+    return <PatientIdentityLens domain={domain} patient={patient} ageLabel="Età sintetica" birthDateLabel="Data sintetica" diagnoses={[{ code: 'SYNTHETIC', description: 'Diagnosi inventata UI06', system: 'TEST', date: new Date(2026, 0, 1, 12) }]} exemptions={['xx-sintetico']} exemptionDetails={[{ code: 'XX-SINTETICO', description: 'Esenzione inventata UI06' }]} />;
 }
 function SettingsFixture() {
     const [draft, setDraft] = useState('');

@@ -14,6 +14,10 @@ export type PatientAllergy = z.infer<typeof patientAllergySchema>;
 
 export const ALLERGY_SEVERITY_LABELS = { mild: 'Lieve', moderate: 'Moderata', severe: 'Grave' } as const;
 
+export function allergyDetail({ attestation, reaction, severity }: PatientAllergy): string {
+    return [attestationLabel(attestation), reaction?.trim(), severity && ALLERGY_SEVERITY_LABELS[severity]].filter(Boolean).join(' · ');
+}
+
 export function patientAllergiesForHeader(value: unknown): { allergies?: string[]; allergiesUnavailable?: boolean } {
     if (value == null) return { allergies: [] };
     const parsed = patientAllergiesSchema.safeParse(value);

@@ -714,6 +714,111 @@ test('WUL-976: a first visit applies the therapy status chosen before creating t
     } finally { database.close(); }
 });
 
+test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda alla volta, e una lettura fallita non ferma la conferma', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(180000);
+    const reads: string[] = [];
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/prosthetic-prescriptions' && request.method() === 'GET') reads.push(request.url()); });
+    const { visit, ready, newChart, blocked, patient, extra: [stepwise = ''] } = await openVisitDecisionFixture(page, isolatedRuntime, info, [
+        [['note', { text: 'Nota sintetica da tenere per prima.' }], ['transcription', { text: 'Trascrizione sintetica rimasta.' }]],
+    ]);
+    const line = (id: string, name: string) => visit(id).getByRole('group', { name, exact: true });
+    const toggle = (id: string) => visit(id).getByRole('button', { name: 'Dalla scheda', exact: true });
+    await expect(line(ready, 'Cambiato dall’ultima visita')).toContainText('Nessuna visita registrata');
+    await expect(toggle(blocked)).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle(newChart)).toHaveCount(0);
+    expect(reads).toHaveLength(1);
+
+    await page.evaluate(async patientId => {
+        for (const drugName of ['Farmaco uno', 'Farmaco due', 'Farmaco tre', 'Farmaco dubbio']) {
+            const response = await fetch('/api/therapies', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ patientId, drugName, dosage: '1 al mattino', status: drugName === 'Farmaco dubbio' ? 'unverified' : 'active', startDate: '2026-01-12T12:00:00Z' }) });
+            if (!response.ok) throw new Error('SYNTHETIC_THERAPY_SETUP_FAILED');
+        }
+        const post = async (name: string, body: Record<string, unknown>) => {
+            const response = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patientId, ...body }) });
+            if (!response.ok) throw new Error('SYNTHETIC_SERVICE_SETUP_FAILED');
+        };
+        const prescriptionId = crypto.randomUUID();
+        await post('service-prescriptions', { id: prescriptionId, prescribedAt: '2026-01-12T12:00:00Z', status: 'performed', category: 'imaging', serviceName: 'Esami sintetici', source: 'manual' });
+        await post('service-prescription-items', { prescriptionId, ordinal: 0, matchStatus: 'manual', serviceName: 'TC sintetica', status: 'report_received', reportReceivedAt: '2026-01-20T12:00:00Z' });
+        await post('service-prescription-items', { prescriptionId, ordinal: 1, matchStatus: 'manual', serviceName: 'Emocromo sintetico', status: 'performed' });
+    }, patient.id);
+    await toggle(blocked).click();
+    await expect(toggle(ready)).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('group', { name: 'Da chiarire', exact: true })).toHaveCount(1);
+    const known = line(blocked, 'Da sapere subito');
+    await expect(known.getByRole('listitem')).toHaveText([/Allergie non registrate/u, /Farmaco/u]);
+    await known.getByText('+2', { exact: true }).click();
+    await expect(known.getByRole('listitem')).toHaveCount(4);
+    await expect(known.getByRole('link', { name: /Farmaco uno/u })).toHaveAttribute('href', `/patients/${patient.id}/modules#terapie`);
+    await expect(line(blocked, 'In sospeso e dati mancanti').getByRole('link', { name: /Da verificare\s*1 terapia\s*Farmaco dubbio/u })).toHaveAttribute('href', `/patients/${patient.id}/modules#terapie`);
+    expect(reads).toHaveLength(2);
+    for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await captureVisitDecision(page, info, 'wul-852-cinque-righe-' + width);
+    }
+
+    await toggle(stepwise).click();
+    await expect(line(stepwise, 'Cambiato dall’ultima visita')).toContainText('Nessuna visita registrata');
+    const beforeKeeping = reads.length;
+    await visit(stepwise).locator('article').filter({ hasText: 'Nota sintetica da tenere per prima.' }).getByRole('button', { name: 'Tieni', exact: true }).click();
+    await expect(visit(stepwise).getByRole('region', { name: 'Voci decise' })).toContainText('ne resta 1');
+    await expect.poll(() => reads.length).toBeGreaterThan(beforeKeeping);
+    await page.waitForLoadState('networkidle');
+    await expect(line(stepwise, 'Cambiato dall’ultima visita')).toContainText('Nessuna visita registrata');
+    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+    await page.waitForLoadState('networkidle');
+
+    const failing = (pathname: string) => page.route(url => url.pathname === pathname, route => route.request().method() === 'GET' ? route.fulfill({ status: 500, json: {} }) : route.fallback());
+    await failing('/api/patients/' + patient.id);
+    await toggle(ready).click();
+    await expect(visit(ready).getByRole('alert')).toContainText('Scheda non letta.');
+    await expect(visit(ready).getByRole('button', { name: 'Applica la visita', exact: true })).toBeEnabled();
+    await page.unrouteAll();
+    const failSections = async () => { for (const name of ['therapies', 'entries', 'observations', 'attachments', 'prosthetic-prescriptions']) await failing('/api/' + name); };
+    const retry = visit(ready).getByRole('button', { name: 'Riprova', exact: true });
+    await failSections();
+    await retry.click();
+    await expect(line(ready, 'Da chiarire')).toContainText('Terapie non lette');
+    await expect(line(ready, 'Da chiarire')).toContainText('Documenti non letti');
+    await expect(line(ready, 'Cambiato dall’ultima visita')).toContainText('Diario non letto');
+    await expect(line(ready, 'Ultimi risultati')).toContainText('Parametri non letti');
+    for (const name of ['Da chiarire', 'Da sapere subito', 'Cambiato dall’ultima visita', 'Ultimi risultati']) await expect(line(ready, name)).not.toContainText(/nessun/iu);
+    await captureVisitDecision(page, info, 'wul-852-sezioni-non-lette');
+    await expect(visit(ready).getByRole('alert')).toContainText('Scheda letta solo in parte.');
+    await page.unrouteAll();
+    await retry.click();
+    await expect(line(ready, 'Da sapere subito')).toContainText('Farmaco');
+    await expect(visit(ready)).not.toContainText(/non lett/iu);
+    await expect(retry).toHaveCount(0);
+    const results = line(ready, 'Ultimi risultati'), waiting = line(ready, 'In sospeso e dati mancanti');
+    await expect(results.getByRole('link', { name: /TC sintetica/u })).toHaveAttribute('href', `/patients/${patient.id}/modules#prestazioni`);
+    await expect(waiting).toContainText('1 referto su 2');
+    await failing('/api/service-prescription-items');
+    await toggle(ready).click();
+    await toggle(ready).click();
+    await expect(visit(ready).getByRole('alert')).toContainText('Scheda letta solo in parte.');
+    for (const row of [line(ready, 'Cambiato dall’ultima visita'), results, waiting]) await expect(row).toContainText('Prestazioni non lette');
+    await expect(results).not.toContainText(/nessun/iu);
+    await expect(waiting).not.toContainText('senza referto');
+    await page.unrouteAll();
+    await retry.click();
+    await expect(results).toContainText('TC sintetica');
+    await expect(retry).toHaveCount(0);
+    await failSections();
+    await toggle(ready).click();
+    await toggle(ready).click();
+    await expect(line(ready, 'Da chiarire')).toContainText('Terapie non lette');
+    await visit(ready).getByRole('button', { name: 'Applica la visita', exact: true }).click();
+    await expect(visit(ready)).toHaveCount(0);
+
+    await page.unrouteAll();
+    await toggle(blocked).click();
+    await known.getByRole('link', { name: /Allergie non registrate/u }).click();
+    await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules#clinica$`, 'u'));
+    await expect(page.locator('#clinica').getByRole('region', { name: /^Allergie/u })).toContainText('Allergie non registrate.');
+});
+
 test('WUL-976: Tieni, la visita singola e tutte le visite pronte mostrano attesa ed esito, anche quando la rete cade', async ({ page, isolatedRuntime }, info) => {
     test.setTimeout(180000);
     const { visit, ready, newChart, blocked, extra: [stepwise, second] } = await openVisitDecisionFixture(page, isolatedRuntime, info, [
