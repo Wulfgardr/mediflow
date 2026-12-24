@@ -162,6 +162,19 @@ test('un referto arrivato per una sola voce della ricetta compare con la sua dat
     assert.deepEqual(titles([...complete.shown, ...complete.rest]), ['Esame esami']);
 });
 
+test('i referti si confrontano con il giorno della visita, anche se è stata registrata dopo', () => {
+    const changes = (date: Date, createdAt: Date) => {
+        const entries = [{ ...visit, date, createdAt }];
+        const report = (id: string, at: Date) => service(id, { status: 'report_received', prescribedAt: day(2), reportReceivedAt: at });
+        const changed = line(bare({ entries, reference: projectVisitReference(P, entries, readAt), servicePrescriptions: [report('prima', day(19)), report('dopo', day(22))],
+            therapies: [therapy('nota', { createdAt: day(22), startDate: day(22) }), therapy('nuova', { createdAt: day(24), startDate: day(24) })] }), 'cambiato');
+        return titles([...changed.shown, ...changed.rest]);
+    };
+    assert.deepEqual(changes(day(20), day(23)), ['Farmaco nuova', 'Esame dopo']);
+    assert.deepEqual(changes(new Date(day(22).getTime() - 3_600_000), new Date(day(22).getTime() + 3_600_000)), ['Farmaco nuova']);
+    for (const date of [day(26), new Date(Number.NaN)]) assert.deepEqual(changes(date, day(20)), ['Farmaco nuova', 'Farmaco nota', 'Esame dopo']);
+});
+
 test('la data del valore precedente è scritta in italiano', () => {
     const [weight] = line(bare({ observations: [value('ieri', { code: 'peso', observedAt: day(20) }), value('prima', { code: 'peso', observedAt: new Date(Date.UTC(2026, 1, 23, 12)) })] }), 'risultati').shown;
     assert.equal(weight!.detail, '5 mg/dL · precedente 5 mg/dL misurata il 23/02/2026');
