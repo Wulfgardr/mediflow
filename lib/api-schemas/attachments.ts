@@ -22,6 +22,8 @@ export const attachmentCollectionSchema = z.array(z.object({
     }).strict(),
 }).strict()).max(10_000).refine(rows => new Set(rows.map(row => row.id)).size === rows.length);
 
+const reportWaitsSchema = z.array(z.strictObject({ id: requiredTextSchema, version: z.int().positive() })).optional();
+
 export const attachmentCreateSchema = z.object({
     expectedCollection: attachmentCollectionSchema.optional(),
     id: requiredTextSchema.optional(),
@@ -35,7 +37,7 @@ export const attachmentCreateSchema = z.object({
     parseEvidenceArtifactSnapshot: optionalTextSchema,
     ocrQueueState: ocrQueueStateSchema,
     ocrQueueReason: ocrQueueReasonSchema,
-    closes: z.array(z.strictObject({ id: requiredTextSchema, version: z.int().positive() })).optional(),
+    closes: reportWaitsSchema,
 }).strict();
 
 export const attachmentExpectedSchema = z.custom<AttachmentExpectedCurrentness>((value) => parseAttachmentExpectedCurrentness(value) !== null);
@@ -48,6 +50,7 @@ const attachmentRowPreconditionSchema = z.object({
 /** Delete changes the collection membership: it accepts the same reviewed-collection precondition as create. */
 export const attachmentDeleteSchema = attachmentRowPreconditionSchema.extend({
     expectedCollection: attachmentCollectionSchema.optional(),
+    reopens: reportWaitsSchema,
 });
 
 export const attachmentUpdateSchema = attachmentRowPreconditionSchema.extend({

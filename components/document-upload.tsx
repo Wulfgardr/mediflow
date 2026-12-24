@@ -252,14 +252,14 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
         try {
             const attachmentPrecondition = captureAttachmentWritePrecondition(file);
             const attachmentCollection = AttachmentCollectionView.capture(patientId, currentAttachments);
-            const reopened = (await db.servicePrescriptionItems.query({ patientId }).toArray()).filter(item => item.reportDocumentId === file.id).map(item => item.serviceName);
+            const reopens = (await db.servicePrescriptionItems.query({ patientId }).toArray()).filter(item => item.reportDocumentId === file.id);
             const { confirmed } = await confirm({
                 title: `Eliminare il documento «${file.name}»?`,
-                message: `Il documento verrà rimosso dagli allegati del paziente.${reopened.length ? ` Di nuovo in attesa: ${reopened.join(', ')}.` : ''}`,
+                message: `Il documento verrà rimosso dagli allegati del paziente.${reopens.length ? ` Di nuovo in attesa: ${reopens.map(item => item.serviceName).join(', ')}.` : ''}`,
                 confirmLabel: 'Elimina', tone: 'danger',
             });
             if (!confirmed || activeDelete.current !== operation) return;
-            await db.attachments.delete(file.id, { attachmentPrecondition, attachmentCollection });
+            await db.attachments.delete(file.id, { attachmentPrecondition, attachmentCollection, reopens });
             if (activeDelete.current !== operation) return;
             if (activeExtraction.current?.attachmentId === file.id) {
                 activeExtraction.current.controller.abort(); activeExtraction.current = null; setExtractingId(null);
@@ -445,7 +445,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
                         {deleteHeldId === file.id && <div className="mt-3" role="alert" data-testid="attachment-delete-held">
                             <p>Il documento è sospeso da un blocco di conservazione e non è stato eliminato. Il blocco si revoca in Impostazioni, Conservazione.</p>
                         </div>}
-                        {deleteWaitId === file.id && <p className="mt-3" role="alert">Documento non eliminato: ha chiuso un’attesa che poi è cambiata. Riapri prima l’attesa in Prestazioni.</p>}
+                        {deleteWaitId === file.id && <p className="mt-3" role="alert">Documento non eliminato: un’attesa che ha chiuso è cambiata. Riprova. Se si ferma ancora, riapri prima l’attesa in Prestazioni.</p>}
                         {deleteChangedId === file.id && <div className="mt-3" role="alert">
                             <p>L’elenco dei documenti è cambiato dopo l’ultima lettura: il documento non è stato eliminato. Controlla l’elenco aggiornato prima di riprovare.</p>
                             <button {...tooltipProps("Aggiorna gli allegati della scheda")} type="button" className={disclosure.documentAction} data-lume-action="quiet" onClick={refreshAttachments} disabled={listLoading}>Rileggi elenco</button>
