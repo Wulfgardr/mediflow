@@ -4,7 +4,7 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import { createHash } from 'node:crypto';
 import { normalizeObservationCreateInput } from './api-v1-clinical-write-normalization';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { agentCassettes, patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
@@ -68,8 +68,26 @@ export const agentAppliedItemIds = (visitId: string) => itemEventIds('agent.item
 export const agentDiscardedItemIds = (visitId: string) => itemEventIds('agent.item.discarded', visitId);
 export const agentCorrectedItemIds = (visitId: string) => itemEventIds('agent.item.applied', visitId, 'corrected');
 function visitRecipients(visitId: string): string[] {
-    return [...new Set(dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(eq(auditEvents.eventType, 'patient.updated'),
-        eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all().flatMap(row => row.id ? [row.id] : []))];
+    const updated = dbServer.select({ id: auditEvents.subjectRef }).from(auditEvents).where(and(or(eq(auditEvents.eventType, 'patient.updated'),
+        and(eq(auditEvents.eventType, 'patient.created'), eq(auditEvents.subjectRef, visitId))), eq(auditEvents.subjectType, 'patient'), depositEvents(visitId))).all();
+    const legacy = dbServer.select({ request: auditEvents.requestId, metadata: auditEvents.redactedMetadata }).from(auditEvents).innerJoin(agentCassettes,
+        and(eq(agentCassettes.id, auditEvents.subjectRef), eq(agentCassettes.mandateRef, auditEvents.mandateRef),
+            eq(agentCassettes.actorRef, auditEvents.actorRef), eq(agentCassettes.agentRef, auditEvents.proposerRef)))
+        .where(and(eq(agentCassettes.id, visitId), eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.subjectType, 'agent_operation'),
+            eq(auditEvents.sourceSurface, 'agent'), eq(auditEvents.outcome, 'success'))).all();
+    const automatic = legacy.filter(row => JSON.parse(row.metadata ?? '{}').flags?.includes('automatic')).map(row => row.request?.match(/^automatic:(.+)$/u)?.[1]);
+    return [...new Set([...updated.map(row => row.id), ...automatic].filter((id): id is string => Boolean(id)))];
+}
+function requireRegisteredRecipient(visitId: string, patientId: string): void {
+    const recipients = visitRecipients(visitId);
+    if (recipients.some(id => id !== patientId) || (!recipients.length && agentAppliedItemIds(visitId).length)) throw new AgentApplicationDenied(409);
+}
+export function incomingVisitDecisions(id: string) {
+    const appliedItemIds = agentAppliedItemIds(id);
+    const restored = dbServer.select({ id: agentCassettes.id }).from(agentCassettes)
+        .where(and(eq(agentCassettes.id, id), ne(agentCassettes.archiveGeneration, currentArchiveGeneration()))).get();
+    return { appliedItemIds, discardedItemIds: agentDiscardedItemIds(id), correctedItemIds: agentCorrectedItemIds(id),
+        ...((restored || appliedItemIds.length) && { recipientIds: visitRecipients(id) }) };
 }
 function ownedCassette(session: ServerSession, visitId: string, revision: number) {
     if (session.role !== 'admin' || session.authChannel !== 'web' || session.expiresAt <= Date.now()) throw new AgentApplicationDenied(403);
@@ -188,13 +206,10 @@ function touchPatient(tx: Transaction, patientId: string, version: number, audit
     if (result.status !== 200) throw new AgentApplicationDenied(409);
     return version + 1;
 }
-export function applyAgentVisit(request: Request, session: ServerSession, value: unknown, selectedAmbulatoryId?: string | null): AgentApplicationReceipt {
-    return commitAgentVisit(request, session, value, undefined, selectedAmbulatoryId);
-}
-
-export function applyConfirmedAgentVisit(request: Request, session: ServerSession, value: unknown, confirmation: NativeConfirmation): AgentApplicationReceipt {
-    return commitAgentVisit(request, session, value, confirmation);
-}
+export const applyAgentVisit = (request: Request, session: ServerSession, value: unknown, selectedAmbulatoryId?: string | null) =>
+    commitAgentVisit(request, session, value, undefined, selectedAmbulatoryId);
+export const applyConfirmedAgentVisit = (request: Request, session: ServerSession, value: unknown, confirmation: NativeConfirmation) =>
+    commitAgentVisit(request, session, value, confirmation);
 
 function commitAgentVisit(request: Request, session: ServerSession, value: unknown, confirmation?: NativeConfirmation, selectedAmbulatoryId?: string | null): AgentApplicationReceipt {
     const parsed = reviewedAgentApplicationSchema.safeParse(value);
@@ -229,16 +244,14 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             .where(and(eq(auditEvents.eventType, 'agent.visit.applied'), eq(auditEvents.requestId, receiptRequestId)))
             .all().some(event => event.visitId !== cassette.id)) throw new AgentApplicationDenied(409);
         const replay = prior.find(row => row.actorRef === session.userId && row.mandateRef === cassette.mandateRef && row.proposerRef === cassette.agentRef);
-        const appliedIds = agentAppliedItemIds(cassette.id);
-        const discardedIds = agentDiscardedItemIds(cassette.id);
+        const appliedIds = agentAppliedItemIds(cassette.id), discardedIds = agentDiscardedItemIds(cassette.id);
         const pending = deposited.filter(item => !appliedIds.includes(item.id) && !discardedIds.includes(item.id));
         const decisions = new Map(input.decisions?.map(({ itemId, decision }) => [itemId, decision]));
-        const omitted = (replay ? deposited : pending).filter(item => decisions.get(item.id) === 'discard');
-        const discardedItemCount = omitted.length;
-        const requestedDiscards = input.decisions?.filter(decision => decision.decision === 'discard').length ?? 0;
+        const candidates = replay ? deposited : pending, omitted = candidates.filter(item => decisions.get(item.id) === 'discard');
+        const discardedItemCount = omitted.length, requestedDiscards = (input.decisions ?? []).filter(item => item.decision === 'discard').length;
         const receipt = (eventId: string, itemCount: number, patientVersion: number): AgentApplicationReceipt => ({ visitId: cassette.id, phase: input.phase, status: 'applied', eventId, itemCount,
             patientVersion, ...(discardedItemCount && { discardedItemCount }), modelProvider: cassette.modelProvider, allowsClinicalEgress: Boolean(cassette.allowsClinicalEgress) });
-        const selected = (replay ? deposited : pending).filter(item => input.items.some(prepared => prepared.id === item.id));
+        const selected = candidates.filter(item => input.items.some(prepared => prepared.id === item.id));
         const deferred = new Set(input.deferredItemIds);
         if (deferred.size !== (input.deferredItemIds?.length ?? 0)
             || !replay && pending.some(item => deferred.has(item.id) === (decisions.get(item.id) === 'discard' || input.items.some(row => row.id === item.id)))) {
@@ -254,7 +267,7 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
             if (metadata.reasonCode !== fingerprint || metadata.counts !== selected.length || !Number.isSafeInteger(metadata.resourceVersion) || metadata.resourceVersion < 1) throw new AgentApplicationDenied(409);
             return receipt(replay.eventId, selected.length, metadata.resourceVersion);
         }
-        if (visitRecipients(cassette.id).some(recipient => recipient !== input.patientId)) throw new AgentApplicationDenied(409);
+        requireRegisteredRecipient(cassette.id, input.patientId);
         const baseFlags = [input.phase, ...confirmationFlags], audit = decisionAudit(session, cassette, generation, baseFlags);
         if (input.newPatient) {
             const { taxCode, firstName, lastName, birthDate, ambulatoryId, namesakes: declared = [] } = input.newPatient;
@@ -352,8 +365,8 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
     const { itemId, kind } = input.decision === 'discard' ? input : { itemId: input.item.id, kind: input.item.kind };
     return dbServer.transaction(tx => {
         const { cassette, generation } = admittedCassette(session, input.visitId, input.cassetteRevision);
-        const deposited = cassetteItems(cassette).find(item => item.id === itemId);
-        if (!deposited || deposited.kind !== kind) throw new AgentApplicationDenied(409);
+        const deposited = cassetteItems(cassette);
+        if (deposited.find(item => item.id === itemId)?.kind !== kind) throw new AgentApplicationDenied(409);
         const decided = tx.select().from(auditEvents).where(and(eq(auditEvents.subjectRef, itemId), depositEvents(cassette.id),
             inArray(auditEvents.eventType, ['agent.item.applied', 'agent.item.discarded']))).all();
         if (decided.length) {
@@ -368,8 +381,8 @@ export function decideAgentVisitItem(request: Request, session: ServerSession, v
         if (input.decision === 'discard') {
             eventId = recordAgentItem(tx, 'agent.item.discarded', audit, itemId, { reasonCode: fingerprint, flags: audit.flags });
         } else {
-            if (visitRecipients(cassette.id).some(recipient => recipient !== input.patientId)) throw new AgentApplicationDenied(409);
-            const write = { request, session, patientId: input.patientId, audit, visitItemIds: cassetteItems(cassette).map(item => item.id), proposed: [] };
+            requireRegisteredRecipient(cassette.id, input.patientId);
+            const write = { request, session, patientId: input.patientId, audit, visitItemIds: deposited.map(item => item.id), proposed: [] };
             admitAgentPatient(tx, write, input.expectedVersion, [input.item]);
             const { version, flags } = writeAgentItem(tx, write, input.item, input.expectedVersion, true);
             patientVersion = version === input.expectedVersion ? touchPatient(tx, input.patientId, version, audit) : version;

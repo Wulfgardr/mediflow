@@ -14,6 +14,7 @@ struct PairedDiaryComposerView: View {
     @Binding var isCreatingEntry: Bool
     var writingHeight: CGFloat?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var confirmsDiscard = false
     @State private var hasOpenedVisitDraft = false
     @FocusState private var focusedTitle: TitleField?
 
@@ -34,6 +35,22 @@ struct PairedDiaryComposerView: View {
             }
 
             if isCreatingEntry {
+                if let visit = model.mobileVisitDraft {
+                    Text("Visita del \(ClinicalDatePresentation.timestamp.string(from: visit.visitDate))")
+                        .font(.headline)
+                        .accessibilityIdentifier("mobile-visit-composer-date")
+                }
+                if let date = model.resumedDiaryDate {
+                    Text("Bozza del \(ClinicalDatePresentation.timestamp.string(from: date))")
+                    Button("Scarta la bozza", role: .destructive) { confirmsDiscard = true }
+                        .disabled(model.isWorking)
+                        .confirmationDialog("Scartare la bozza sul dispositivo?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
+                            Button("Scarta la bozza", role: .destructive) { model.discardResumedDiaryDraft() }
+                            Button("Annulla", role: .cancel) {}
+                        } message: {
+                            Text(PairedPatientsWorkspaceModel.discardDiaryWarning)
+                        }
+                }
                 newEntryForm
             }
         }

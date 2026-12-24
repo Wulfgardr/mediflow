@@ -7,6 +7,28 @@ import Foundation
 public actor HomeBasePatientsClient {
     private let configuration: HomeBaseConnectionConfiguration
     private let session: URLSession
+    @TaskLocal private static var requestTimeout: TimeInterval?
+
+    static func withTimeLimit(seconds: TimeInterval, operation: @Sendable () async -> Bool) async -> Bool {
+        await $requestTimeout.withValue(seconds) { await operation() }
+    }
+
+    private func receive(_ request: URLRequest, sensitive: Bool) async throws -> (Data, URLResponse) {
+        let transfer: @Sendable () async throws -> (Data, URLResponse) = { [session] in
+            try await session.data(for: request, delegate: sensitive ? NativeOrdinaryNoRedirectDelegate() : nil)
+        }
+        guard let timeout = Self.requestTimeout else { return try await transfer() }
+        return try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+            group.addTask(operation: transfer)
+            group.addTask {
+                try await Task.sleep(for: .seconds(timeout))
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let response = try await group.next() else { throw CancellationError() }
+            return response
+        }
+    }
 
     init(configuration: HomeBaseConnectionConfiguration, session: URLSession) {
         self.configuration = configuration
@@ -144,15 +166,8 @@ public actor HomeBasePatientsClient {
         try value.validate(); return value
     }
 
-    public func login(
-        username: String?, password: String, credentials: HomeBasePairedCredentials
-    ) async throws -> HomeBaseLoginResult {
+    private func authCheck(credentials: HomeBasePairedCredentials) async throws -> AuthUnlockCheck {
         guard Self.hasPairedCredentials(credentials) else { throw HomeBaseClientError.contract }
-        let url = try configuration.serverURL()
-            .appendingPathComponent("api")
-            .appendingPathComponent("auth")
-            .appendingPathComponent("native")
-            .appendingPathComponent("login")
         let checkURL = try configuration.serverURL().appendingPathComponent("api/auth/check")
         let (checkData, _) = try await send(to: checkURL,
             headers: pairedLoginHeaders(credentials: credentials).merging(["Cache-Control": "no-store"]) { _, new in new },
@@ -160,7 +175,33 @@ public actor HomeBasePatientsClient {
         if let failure = try? JSONDecoder().decode(AuthHealthFailure.self, from: checkData), failure.status == "error" {
             throw HomeBaseClientError.httpStatus(503, failure.publicMessage)
         }
-        let check = try decode(AuthUnlockCheck.self, from: checkData)
+        return try decode(AuthUnlockCheck.self, from: checkData)
+    }
+
+    static func verifyPairing(configuration: HomeBaseConnectionConfiguration, credentials: HomeBasePairedCredentials) async throws -> String {
+        let options = URLSessionConfiguration.ephemeral
+        options.httpShouldSetCookies = false
+        options.urlCredentialStorage = nil
+        options.timeoutIntervalForResource = 8
+        let delegate = HomeBaseTLSSessionDelegate(expectedPin: configuration.normalizedTLSPin, rejectsRedirects: true)
+        let session = URLSession(configuration: options, delegate: delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let client = HomeBasePatientsClient(configuration: configuration, session: session)
+        let check = try await client.authCheck(credentials: credentials)
+        guard check.status == "ok", check.isSetup, check.unlock != nil,
+              let generation = check.archiveGeneration, !generation.isEmpty else { throw HomeBaseClientError.contract }
+        return generation
+    }
+
+    public func login(
+        username: String?, password: String, credentials: HomeBasePairedCredentials
+    ) async throws -> HomeBaseLoginResult {
+        let url = try configuration.serverURL()
+            .appendingPathComponent("api")
+            .appendingPathComponent("auth")
+            .appendingPathComponent("native")
+            .appendingPathComponent("login")
+        let check = try await Self.$requestTimeout.withValue(15) { try await authCheck(credentials: credentials) }
         guard check.status == "ok", check.isSetup, let parameters = check.unlock else { throw HomeBaseClientError.contract }
         let material: CryptoService.UnlockMaterial?
         let body: Data
@@ -217,7 +258,7 @@ public actor HomeBasePatientsClient {
             displayName: payload.displayName,
             ambulatoryName: payload.ambulatoryName,
             role: payload.role,
-            masterKey: unlockedMasterKey
+            masterKey: unlockedMasterKey, archiveGeneration: payload.archiveGeneration
         )
     }
 
@@ -592,6 +633,24 @@ public actor HomeBasePatientsClient {
         ambulatoryId: String?,
         fresh: Bool
     ) async throws -> HomeBasePatientDetail {
+        try await fetchPatientResponse(id: id, credentials: credentials, sessionCookie: sessionCookie,
+                                       ambulatoryId: ambulatoryId, fresh: fresh).detail
+    }
+
+    struct PatientResponse: Decodable, Sendable {
+        let detail: HomeBasePatientDetail
+        let receivedAllergies: Bool
+
+        private enum Field: String, CodingKey { case allergies }
+
+        init(from decoder: Decoder) throws {
+            receivedAllergies = try decoder.container(keyedBy: Field.self).contains(.allergies)
+            detail = try HomeBasePatientDetail(from: decoder)
+        }
+    }
+
+    func fetchPatientResponse(id: String, credentials: HomeBasePairedCredentials, sessionCookie: String,
+                              ambulatoryId: String?, fresh: Bool) async throws -> PatientResponse {
         let url = try configuration.apiBaseURL()
             .appendingPathComponent("network")
             .appendingPathComponent("patients")
@@ -604,7 +663,7 @@ public actor HomeBasePatientsClient {
                 "Cookie": Self.cookieHeader(sessionCookie: sessionCookie, ambulatoryId: ambulatoryId),
             ].merging(fresh ? ["Cache-Control": "no-store"] : [:]) { _, new in new }
         )
-        return try decode(HomeBasePatientDetail.self, from: data)
+        return try decode(PatientResponse.self, from: data)
     }
 
     public func createPatient(
@@ -1588,6 +1647,7 @@ public actor HomeBasePatientsClient {
         includesSourceSurface: Bool = true
     ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url)
+        if let timeout = Self.requestTimeout { request.timeoutInterval = timeout }
         request.httpMethod = method
         request.httpBody = body
         if includesSourceSurface {
@@ -1610,8 +1670,7 @@ public actor HomeBasePatientsClient {
             try Task.checkCancellation()
             let sensitive = request.value(forHTTPHeaderField: "Cache-Control") == "no-store"
                 || url.path.hasPrefix("/api/v1/network/ai/chatgpt/ordinary/")
-            let (data, response) = try await session.data(for: request,
-                delegate: sensitive ? NativeOrdinaryNoRedirectDelegate() : nil)
+            let (data, response) = try await receive(request, sensitive: sensitive)
             guard let httpResponse = response as? HTTPURLResponse else {
                 throw HomeBaseClientError.contract
             }
@@ -1721,9 +1780,9 @@ public actor HomeBasePatientsClient {
         switch error.code {
         case .cancelled, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot:
             return .tlsHandshakeFailed
-        case .cannotConnectToHost, .cannotFindHost, .notConnectedToInternet:
+        case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
             return .unreachable
-        case .timedOut:
+        case .timedOut, .networkConnectionLost:
             return .timeout
         default:
             return .other(error.code.rawValue)
@@ -1844,6 +1903,7 @@ private struct AuthLoginResponse: Decodable {
 }
 
 public struct HomeBaseLoginResult: Sendable {
+    public let archiveGeneration: String?
     public let masterKey: SymmetricKey?
     public let sessionCookie: String
     public let encryptedMasterKey: String?
@@ -1863,8 +1923,9 @@ public struct HomeBaseLoginResult: Sendable {
         displayName: String? = nil,
         ambulatoryName: String? = nil,
         role: String? = nil,
-        masterKey: SymmetricKey? = nil
+        masterKey: SymmetricKey? = nil, archiveGeneration: String? = nil
     ) {
+        self.archiveGeneration = archiveGeneration
         self.sessionCookie = sessionCookie
         self.encryptedMasterKey = encryptedMasterKey
         self.salt = salt

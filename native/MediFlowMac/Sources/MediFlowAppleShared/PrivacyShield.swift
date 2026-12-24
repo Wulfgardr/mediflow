@@ -1,6 +1,7 @@
 // A21 parity: privacy shield. Clinical content is sensitive, so redact the whole
 // surface when the app is not active (the iOS app-switcher snapshot). Pure
 // scene-phase logic is unit-testable; the overlay is applied at the root.
+import Combine
 import SwiftUI
 #if os(iOS)
 import UIKit
@@ -23,7 +24,20 @@ enum PrivacyShield {
     enum ForegroundGate: Equatable {
         case open
         case awaitingMac
+        case preservingDiary(UUID)
+        case confirmProfile
+        case confirmDiaryLoss
+        case unlockFailed
+        case openingVisits
         case failed
+
+        var allowsOfflineVisits: Bool { self == .awaitingMac || self == .failed || self == .unlockFailed }
+    }
+
+    static func failureMessage(gate: ForegroundGate, hasDiaryDraft: Bool) -> String {
+        guard gate == .unlockFailed else { return "Il Mac non ha confermato la sessione." }
+        return hasDiaryDraft ? "Archivio delle visite non aperto. La bozza è ancora nel diario."
+            : "Archivio delle visite non aperto."
     }
 
     static func shouldRedact(
@@ -40,8 +54,8 @@ enum PrivacyShield {
         platform == .iOS && (scenePhase != .active || gate != .open)
     }
 
-    static func coversPresentations(gate: ForegroundGate, platform: Platform = .current) -> Bool {
-        platform == .iOS && gate != .open
+    static func coversPresentations(gate: ForegroundGate, scenePhase: ScenePhase = .active, platform: Platform = .current) -> Bool {
+        hidesClinicalInterface(scenePhase: scenePhase, gate: gate, platform: platform)
     }
 
     static func gate(_ gate: ForegroundGate, entering phase: ScenePhase, platform: Platform = .current) -> ForegroundGate {
@@ -69,10 +83,13 @@ private struct PrivacyShieldModifier: ViewModifier {
     }
 
     @Environment(\.scenePhase) private var scenePhase
+    let sessionEnded: AnyPublisher<Void, Never>
+    let hasDiaryDraft: Bool
     @ObservedObject var appearance: AppleAppearanceStore
     @Binding var gate: PrivacyShield.ForegroundGate
     let verify: @MainActor () async -> Bool
     let lock: @MainActor () async -> Void
+    let visits: (@MainActor () -> Void)?
     @State private var attempt = 0
     @State private var locksBeforeVerifying = false
 
@@ -92,8 +109,9 @@ private struct PrivacyShieldModifier: ViewModifier {
                 }
             }
             #if os(iOS)
-            .background(PrivacyCoverAnchor(cover: PrivacyShield.coversPresentations(gate: gate)
-                ? AnyView(PrivacyGateCover(gate: gate, retry: retry, lock: lockAndVerify))
+            .background(PrivacyCoverAnchor(sessionEnded: sessionEnded, cover: PrivacyShield.coversPresentations(gate: gate, scenePhase: scenePhase)
+                ? PrivacyGateCover(gate: gate, hasDiaryDraft: hasDiaryDraft, active: scenePhase == .active, retry: retry,
+                                   lock: lockAndVerify, stay: { gate = .failed }, visits: visits)
                 : nil))
             #endif
             .onChange(of: scenePhase) { phase in
@@ -106,6 +124,7 @@ private struct PrivacyShieldModifier: ViewModifier {
                     locksBeforeVerifying = false
                     await lock()
                 }
+                guard !Task.isCancelled, gate == .awaitingMac else { return }
                 let safeToShow = await verify()
                 guard !Task.isCancelled, gate == .awaitingMac else { return }
                 gate = PrivacyShield.gate(afterVerification: safeToShow)
@@ -113,11 +132,13 @@ private struct PrivacyShieldModifier: ViewModifier {
     }
 
     private func retry() {
+        guard gate.allowsOfflineVisits else { return }
         attempt += 1
         gate = .awaitingMac
     }
 
     private func lockAndVerify() {
+        guard gate.allowsOfflineVisits else { return }
         locksBeforeVerifying = true
         retry()
     }
@@ -151,8 +172,12 @@ private struct PrivacyShieldModifier: ViewModifier {
 #if os(iOS)
 private struct PrivacyGateCover: View {
     let gate: PrivacyShield.ForegroundGate
+    let hasDiaryDraft: Bool
+    let active: Bool
     let retry: () -> Void
     let lock: () -> Void
+    let stay: () -> Void
+    let visits: (@MainActor () -> Void)?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -162,19 +187,7 @@ private struct PrivacyGateCover: View {
                 .accessibilityHidden(true)
             Text("Contenuto clinico protetto")
                 .font(.headline)
-            if gate == .failed {
-                Text("Il Mac non ha confermato la sessione.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("Riprova", action: retry)
-                    .buttonStyle(LumePrimaryButtonStyle())
-                    .accessibilityIdentifier("privacy-shield-retry")
-            } else {
-                ProgressView("Verifica con il Mac")
-            }
-            Button("Blocca la sessione", action: lock)
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("privacy-shield-lock")
+            if active { controls }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -184,12 +197,57 @@ private struct PrivacyGateCover: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("privacy-shield-gate")
     }
+    @ViewBuilder private var controls: some View {
+        switch gate {
+        case .confirmProfile, .confirmDiaryLoss:
+            Text(gate == .confirmProfile
+                 ? "Le modifiche alla scheda non sono salvate. Se vai alle visite si perdono."
+                 : "La bozza del diario non è conservata. Se vai alle visite si perde.")
+                .multilineTextAlignment(.center)
+            Button("Resta qui", action: stay)
+                .buttonStyle(LumePrimaryButtonStyle())
+            if let visits {
+                Button("Vai alle visite", role: .destructive, action: visits)
+                    .buttonStyle(.bordered)
+            }
+        case .preservingDiary, .openingVisits:
+            ProgressView("Apertura delle visite")
+        case .awaitingMac, .failed, .unlockFailed:
+            if gate == .awaitingMac {
+                ProgressView("Verifica con il Mac")
+            } else {
+                Text(PrivacyShield.failureMessage(gate: gate, hasDiaryDraft: hasDiaryDraft))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Riprova", action: retry)
+                    .buttonStyle(LumePrimaryButtonStyle())
+                    .accessibilityIdentifier("privacy-shield-retry")
+            }
+            if let visits {
+                Button("Vai alle visite senza rete", action: visits)
+                    .buttonStyle(LumePrimaryButtonStyle())
+                    .accessibilityIdentifier("privacy-shield-visits")
+            }
+            Button("Blocca la sessione", action: lock)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("privacy-shield-lock")
+        case .open: EmptyView()
+        }
+    }
 }
 
 private struct PrivacyCoverAnchor: UIViewRepresentable {
-    let cover: AnyView?
+    let sessionEnded: AnyPublisher<Void, Never>
+    let cover: PrivacyGateCover?
 
-    func makeUIView(context: Context) -> PrivacyCoverHostView { PrivacyCoverHostView() }
+    func makeUIView(context: Context) -> PrivacyCoverHostView {
+        let view = PrivacyCoverHostView()
+        view.sessionObservation = sessionEnded.sink { [weak view] in
+            guard let root = view?.window?.rootViewController, root.presentedViewController != nil else { return }
+            root.dismiss(animated: false)
+        }
+        return view
+    }
 
     func updateUIView(_ view: PrivacyCoverHostView, context: Context) { view.cover = cover }
 
@@ -197,50 +255,82 @@ private struct PrivacyCoverAnchor: UIViewRepresentable {
 }
 
 private final class PrivacyCoverHostView: UIView {
-    var cover: AnyView? { didSet { synchronizeCover() } }
+    var sessionObservation: AnyCancellable?
+    var cover: PrivacyGateCover? { didSet { synchronizeCover() } }
     private var coverWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
+    private weak var coveredWindow: UIWindow?
+    private var wasAccessibilityHidden = false
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: UIScene.didEnterBackgroundNotification, object: nil)
+        if let scene = window?.windowScene {
+            NotificationCenter.default.addObserver(self, selector: #selector(leaveKeyboard),
+                name: UIScene.didEnterBackgroundNotification, object: scene)
+        }
         synchronizeCover()
     }
 
+    @objc private func leaveKeyboard() {
+        UIView.performWithoutAnimation { window?.endEditing(true) }
+    }
+
     private func synchronizeCover() {
-        guard let cover, let scene = window?.windowScene else { return hideCover() }
-        if let host = coverWindow?.rootViewController as? UIHostingController<AnyView> {
+        guard let cover, let window, let scene = window.windowScene else { return hideCover() }
+        if let host = coverWindow?.rootViewController as? UIHostingController<PrivacyGateCover> {
             host.rootView = cover
+            if cover.active, let coverWindow, !coverWindow.isKeyWindow {
+                showControls(in: coverWindow)
+            }
             return
         }
         let host = UIHostingController(rootView: cover)
+        host.safeAreaRegions = .container
         host.view.accessibilityViewIsModal = true
         let coverWindow = UIWindow(windowScene: scene)
         coverWindow.windowLevel = .alert + 1
-        coverWindow.overrideUserInterfaceStyle = window?.overrideUserInterfaceStyle ?? .unspecified
+        coverWindow.overrideUserInterfaceStyle = window.overrideUserInterfaceStyle
         coverWindow.rootViewController = host
-        previousKeyWindow = scene.keyWindow
-        coverWindow.makeKeyAndVisible()
+        coveredWindow = window
+        wasAccessibilityHidden = window.accessibilityElementsHidden
+        window.accessibilityElementsHidden = true
         self.coverWindow = coverWindow
-        UIAccessibility.post(notification: .screenChanged, argument: host.view)
+        coverWindow.isHidden = false
+        if cover.active { showControls(in: coverWindow) }
+    }
+
+    private func showControls(in window: UIWindow) {
+        previousKeyWindow = window.windowScene?.keyWindow
+        UIView.performWithoutAnimation { window.makeKey() }
+        UIAccessibility.post(notification: .screenChanged, argument: window.rootViewController?.view)
     }
 
     private func hideCover() {
         guard let coverWindow else { return }
         coverWindow.isHidden = true
         self.coverWindow = nil
-        previousKeyWindow?.makeKey()
-        UIAccessibility.post(notification: .screenChanged, argument: nil)
+        coveredWindow?.accessibilityElementsHidden = wasAccessibilityHidden
+        coveredWindow = nil
+        if let previousKeyWindow {
+            previousKeyWindow.makeKey()
+            self.previousKeyWindow = nil
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
     }
 }
 #endif
 
 extension View {
     func privacyShield(
+        sessionEnded: AnyPublisher<Void, Never>,
+        hasDiaryDraft: Bool,
         appearance: AppleAppearanceStore,
         gate: Binding<PrivacyShield.ForegroundGate>,
         verify: @escaping @MainActor () async -> Bool,
-        lock: @escaping @MainActor () async -> Void
+        lock: @escaping @MainActor () async -> Void,
+        visits: (@MainActor () -> Void)?
     ) -> some View {
-        modifier(PrivacyShieldModifier(appearance: appearance, gate: gate, verify: verify, lock: lock))
+        modifier(PrivacyShieldModifier(sessionEnded: sessionEnded, hasDiaryDraft: hasDiaryDraft, appearance: appearance, gate: gate, verify: verify, lock: lock, visits: visits))
     }
 }

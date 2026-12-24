@@ -1,7 +1,8 @@
 import SwiftUI
 
-final class ClinicalScaleDraft: Identifiable {
+final class ClinicalScaleDraft: ObservableObject, Identifiable {
     let id = UUID()
+    @Published var answers: [String: Int] = [:]
     let definition: ClinicalScaleDefinition
     let patientID: String
     let patientVersion: Int
@@ -49,17 +50,16 @@ enum ClinicalScaleDraftError: String, LocalizedError {
 
 /// MF085-003: unanswered is nil, not the first option or a false toggle.
 struct ClinicalScaleFormView: View {
-    let draft: ClinicalScaleDraft
+    @ObservedObject var draft: ClinicalScaleDraft
     let onSubmit: ([String: Int]) async -> String?
     @Environment(\.dismiss) private var dismiss
-    @State private var answers: [String: Int] = [:]
     @State private var isSubmitting = false
     @State private var hasAttemptedSubmission = false
     @State private var submissionError: String?
     private var definition: ClinicalScaleDefinition { draft.definition }
 
     private var result: ClinicalScaleResult? {
-        try? definition.result(from: answers)
+        try? definition.result(from: draft.answers)
     }
 
     var body: some View {
@@ -89,6 +89,7 @@ struct ClinicalScaleFormView: View {
             }
         }
         .interactiveDismissDisabled(isSubmitting)
+        .onDisappear { draft.answers = [:] }
     }
 
     private var questions: some View {
@@ -109,8 +110,8 @@ struct ClinicalScaleFormView: View {
             Section("Voci") {
                 ForEach(definition.questions) { question in
                     Picker(selection: Binding<Int?>(
-                        get: { answers[question.id] },
-                        set: { answers[question.id] = $0 }
+                        get: { draft.answers[question.id] },
+                        set: { draft.answers[question.id] = $0 }
                     )) {
                         Text("Seleziona…").tag(nil as Int?)
                         ForEach(question.options, id: \.value) { option in
@@ -152,7 +153,7 @@ struct ClinicalScaleFormView: View {
     private var submitButton: some View {
         Button("Completa") {
             guard result != nil, !isSubmitting else { return }
-            let submittedAnswers = answers
+            let submittedAnswers = draft.answers
             hasAttemptedSubmission = true
             isSubmitting = true
             Task { @MainActor in

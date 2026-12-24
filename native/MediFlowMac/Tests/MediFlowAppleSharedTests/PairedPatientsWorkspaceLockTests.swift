@@ -4,6 +4,30 @@ import XCTest
 @testable import MediFlowAppleShared
 
 final class PairedPatientsWorkspaceLockTests: XCTestCase {
+    @MainActor func testOfflineLockIgnoresLateVerificationRevocationAndLogout() async throws {
+        for status in [200, 401, 403] {
+            let h = try LockReadHarness(test: self)
+            let started = h.transport.hold(LockReadFixture.patients)
+            let logout = h.transport.hold(LockReadFixture.logout)
+            let check = Task { await h.model.checkNetworkRevisionOnForeground() }
+            await fulfillment(of: [started], timeout: 3)
+            let pending = h.model.lockForOfflineVisits()
+            h.model.lockForOfflineVisits()
+            assertLocked(h.model)
+            XCTAssertFalse(h.model.isWorking)
+            let message = h.model.statusMessage
+            await fulfillment(of: [logout], timeout: 3)
+            XCTAssertEqual(h.transport.logoutTimeout, 3)
+            try h.transport.release(LockReadFixture.patients, status: status)
+            _ = await check.value
+            try h.transport.release(LockReadFixture.logout, status: status == 200 ? 204 : 401)
+            await pending.value
+            XCTAssertEqual(h.transport.requestPaths.filter { $0 == LockReadFixture.logout }.count, 1)
+            XCTAssertEqual(h.model.statusMessage, message)
+            assertLocked(h.model)
+        }
+    }
+
     @MainActor func testLockClearsLoadedChartAndDraftsBeforeLogoutResponds() async throws {
         let h = try LockReadHarness(test: self)
         let model = h.model
@@ -29,6 +53,7 @@ final class PairedPatientsWorkspaceLockTests: XCTestCase {
         let locking = Task { await model.lockSessionNow() }
         await fulfillment(of: [started], timeout: 5)
         assertLocked(model)
+        XCTAssertEqual(h.transport.logoutTimeout, 3)
         XCTAssertEqual(model.password, "")
         XCTAssertEqual(model.newTherapyDosage, "")
         XCTAssertEqual(model.newCheckupNotes, "")
@@ -264,6 +289,7 @@ final class LockReadTransport: @unchecked Sendable {
     private var held: [String: LockReadURLProtocol] = [:]
     private var expectations: [String: XCTestExpectation] = [:]
     private var paths: [String] = [] // request metadata only, never headers or bodies.
+    var logoutTimeout: TimeInterval? { lock.withLock { held[LockReadFixture.logout]?.request.timeoutInterval } }
     var requestPaths: [String] { lock.withLock { paths } }
     var intercept: (@Sendable (LockReadURLProtocol) -> Bool)?
     private var patientsFail = false

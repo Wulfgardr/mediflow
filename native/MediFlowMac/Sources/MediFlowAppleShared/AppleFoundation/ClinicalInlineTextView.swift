@@ -24,6 +24,8 @@ final class ClinicalNativeTextView: NSTextView, ClinicalInlineEditingSurface {
     }
     var isComposing: Bool { hasMarkedText() }
     func focusEditor() { window?.makeFirstResponder(self) }
+    var isEditorFocused: Bool { false }
+    func releaseEditorFocus() {}
     func finishComposition() { if hasMarkedText() { unmarkText() } }
     func invalidateEditorSize() { invalidateIntrinsicContentSize() }
     override func becomeFirstResponder() -> Bool {
@@ -143,6 +145,8 @@ final class ClinicalNativeTextView: UITextView, ClinicalInlineEditingSurface {
     var isComposing: Bool { markedTextRange != nil }
     var takesFocusWhenShown = false
     func focusEditor() { becomeFirstResponder() }
+    var isEditorFocused: Bool { isFirstResponder }
+    func releaseEditorFocus() { resignFirstResponder() }
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard takesFocusWhenShown, window != nil else { return }

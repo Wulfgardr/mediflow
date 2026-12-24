@@ -80,6 +80,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 selectedPatientID = nil
             }
             guard previousID != currentID else { return }
+            if chartExit != nil { chartExit = nil }
             patientCSVImport?.invalidate()
             cancelEditingPatient()
             editablePatientFields = [:]
@@ -409,8 +410,15 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private let cacheStore: HomeBasePatientCacheStore
     private let automaticActions: AppleFoundationLaunchOverrides.AutomaticActions
     private var didPerformAutomaticActions = false
+    private var diaryArchiveGeneration: String?
     private var sessionCookie: String? {
-        didSet { if oldValue != sessionCookie { invalidateMobileVisitAuthority(); discardCachedPatientPresentation() } }
+        didSet {
+            guard oldValue != sessionCookie else { return }
+            if sessionCookie == nil, !authenticatesMobileVisit { sessionEnded.send() }
+            diaryArchiveGeneration = nil
+            invalidateMobileVisitAuthority()
+            discardCachedPatientPresentation()
+        }
     }
     @Published private(set) var cacheMetadata: HomeBasePatientCacheMetadata?
     @Published private(set) var cachedPatientProfile: HomeBasePatientDetail?
@@ -421,6 +429,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     private var cacheReadsInvalidated = false
     var cacheIsStale: Bool { cacheMetadata?.isStale == true || cachedProfileMetadata?.isStale == true }
     private var loginGeneration: UInt = 0
+    let sessionEnded = PassthroughSubject<Void, Never>()
+    private var authenticatesMobileVisit = false
+    private(set) weak var openScale: ClinicalScaleDraft?
     private let clinicalSessionInvalidations = PassthroughSubject<Void, Never>()
     private var mobileVisitBackgroundObserver: AnyCancellable?
     private let mobileVisitStore: MobileVisitStore?
@@ -432,6 +443,21 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         return MobileVisitProductCoordinator(workspace: self, store: store,
             unlocker: mobileVisitUnlocker ?? MobileVisitLocalUnlock())
     }()
+    @Published private(set) var resumedDiaryDate: Date?
+    @Published var chartExit: ChartExit?
+    private var isLeavingChart = false
+    @Published private var diaryResumeFailure: (file: URL, canDiscard: Bool)?
+    var canRetryDiaryDraft: Bool {
+        guard let failure = diaryResumeFailure else { return false }
+        return !hasNewEntryDraft && failure.file == diaryStorage?.file && hasStoredDiaryDraft
+    }
+    var canDiscardUnreadableDraft: Bool {
+        canRetryDiaryDraft && diaryResumeFailure?.canDiscard == true
+    }
+
+    static let discardDiaryWarning = "Questo testo non è mai stato registrato nel diario. Se scarti la bozza, lo perdi."
+
+    private var resumedDiaryFile: URL?
     private var newEntryDraftId = UUID().uuidString
     private var diaryCreateRetry = PairedCreateRetry<DiaryCreateIntent, HomeBaseEntryCreatePayload>()
     private var therapyCreateRetry = PairedCreateRetry<TherapyCreateIntent, HomeBaseTherapyCreatePayload>()
@@ -460,11 +486,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
     private enum PatientDataTrigger { case manual, foreground, automatic }
-    private enum PatientDataCheck { case unchanged, refreshed, deferred, unsupported, failed, revoked }
+    private enum PatientDataCheck { case unchanged, refreshed, deferred, unsupported, interrupted, failed, revoked }
     private var patientDataListBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataCardBaseline: (key: PatientDataRevisionKey, revision: String)?
     private var patientDataRevisionUnsupported: PatientDataRevisionKey?
-    private var patientDataRefreshPending = false
+    @Published private(set) var patientDataRefreshPending = false {
+        didSet { chartAwaitsPatientData = patientDataRefreshPending }
+    }
+    @Published private(set) var chartAwaitsPatientData = false
     private var patientDataRefreshID: UUID?
     private var patientListIncludesDeleted = false
     @Published private(set) var isRefreshingPatientData = false
@@ -615,6 +644,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         credentials: HomeBasePairedCredentials = HomeBasePairedCredentials(clientId: "test-client", clientToken: "test-token"),
         sessionCookie: String = "sid=test",
         operatorId: String? = nil,
+        archiveGeneration: String? = "archive-a",
         masterKey: SymmetricKey? = nil,
         patients: [HomeBasePatientSummary] = [],
         selectedPatient: HomeBasePatientDetail? = nil,
@@ -627,6 +657,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         self.pairedClientId = credentials.clientId
         self.pairedClientToken = credentials.clientToken
         self.sessionCookie = sessionCookie
+        self.diaryArchiveGeneration = archiveGeneration
         self.operatorIdentity = operatorId.map { OperatorIdentity(userId: $0, displayName: nil, ambulatoryName: nil) }
         self.masterKey = masterKey
         self.patients = patients
@@ -927,15 +958,54 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         statusMessage = "Dispositivo collegato."
     }
 
-    func discoverHomeBase() async {
-        await runTask {
-            let candidate = try await HomeBaseBonjourDiscovery().discoverFirst()
-            self.serverURL = candidate.serverURLString
-            self.tlsPin = ""
-            self.discoveryMessage = candidate.reviewLine
-                + (candidate.tlsPin.map { " · Impronta candidata: \($0). Confrontala con quella mostrata sul Mac e inserisci l'impronta confermata." }
-                    ?? " · Inserisci l'impronta mostrata sul Mac.")
-            self.statusMessage = "Computer trovato in rete locale."
+    func discoverHomeBase(
+        for visit: MobileVisitContext? = nil, isCurrent: () -> Bool = { true },
+        discover: () async throws -> HomeBaseDiscoveryCandidate = { try await HomeBaseBonjourDiscovery().discoverFirst() }
+    ) async {
+        guard !isWorking, !hasMobileVisitBlockingComposer, pendingConflict == nil else {
+            errorMessage = MobileVisitError.occupied.localizedDescription
+            return
+        }
+        let operation = beginExclusiveOperation()
+        defer { finishExclusiveOperation(operation) }
+        let login = loginGeneration
+        let workspace = workspaceGeneration
+        func current() -> Bool {
+            !Task.isCancelled && loginGeneration == login && workspaceGeneration == workspace
+                && !hasMobileVisitBlockingComposer && pendingConflict == nil && isCurrent()
+        }
+        errorMessage = nil
+        discoveryMessage = nil
+        do {
+            let saved = try pairedStore.loadSnapshot()
+            let candidate = try await discover()
+            guard current() else { return }
+            if visit == nil, saved.settings.pairedClientId.isEmpty, saved.pairedClientToken.isEmpty,
+               pairedClientId.isEmpty, pairedClientToken.isEmpty, try pairedStore.loadSnapshot() == saved {
+                serverURL = candidate.serverURLString
+                tlsPin = ""
+                discoveryMessage = candidate.reviewLine
+                    + (candidate.tlsPin.map { " · Impronta candidata: \($0). Confrontala con quella mostrata sul Mac e inserisci l'impronta confermata." }
+                        ?? " · Inserisci l'impronta mostrata sul Mac.")
+                statusMessage = "Computer trovato in rete locale."
+                return
+            }
+            guard serverURL == saved.settings.serverURL, tlsPin == saved.settings.tlsPin,
+                  pairedClientId == saved.settings.pairedClientId, pairedClientToken == saved.pairedClientToken else {
+                throw HomeBaseDiscoveryError.browseFailed
+            }
+            try await pairedStore.recoverAddress(candidate, saved: saved, visit: visit, isCurrent: current)
+            if serverURL != candidate.serverURLString {
+                serverURL = candidate.serverURLString
+                connectionState = .notLoaded
+                password = ""
+                discoveryMessage = "Mac ritrovato. Accedi di nuovo per aprire la cartella."
+            } else {
+                discoveryMessage = "Il Mac abbinato è raggiungibile."
+            }
+        } catch {
+            guard current() else { return }
+            errorMessage = "Controlla che MediFlow sia aperto sul Mac abbinato e che i dispositivi siano sulla stessa rete."
         }
     }
 
@@ -972,6 +1042,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 throw MobileVisitError.occupied
             }
             self.sessionCookie = result.sessionCookie
+            self.diaryArchiveGeneration = result.archiveGeneration
             self.operatorIdentity = result.id.map {
                 OperatorIdentity(
                     userId: $0,
@@ -1080,38 +1151,177 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
-    func lockSessionNow() async {
+    enum OfflineExit: Equatable {
+        case ready, unlockFailed, confirmProfile, confirmDiaryLoss
+    }
+
+    private var diaryStorage: (context: MobileVisitContext, file: URL)? {
+        guard let archive = diaryArchiveGeneration, let patient = selectedPatient, let key = masterKey,
+              let reader = try? mobileVisitReader(), let vault = mobileVisit?.vault,
+              let context = try? reader.context(patientID: patient.id, archive: archive), context.isValid,
+              let file = try? vault.store.draftURL(for: context, masterKey: key) else { return nil }
+        return (context, file)
+    }
+
+    var hasStoredDiaryDraft: Bool {
+        guard let file = diaryStorage?.file else { return false }
+        return FileManager.default.fileExists(atPath: file.path)
+    }
+
+    func prepareOfflineExit(confirmedProfile: Bool = false, profileWasOpen: Bool = false) async -> OfflineExit {
+        if !confirmedProfile && (hasOpenProfile || profileWasOpen) {
+            return .confirmProfile
+        }
+        mobileVisit?.vault.cancelPendingWork()
+        guard hasNewEntryDraft else { return .ready }
+        guard let vault = mobileVisit?.vault else { return .unlockFailed }
+        let draftID = newEntryDraftId
+        let login = loginGeneration
+        let key: SymmetricKey
+        do { key = try await vault.authorizeDiary() }
+        catch { return .unlockFailed }
+        guard !Task.isCancelled, draftID == newEntryDraftId, login == loginGeneration else { return .unlockFailed }
+        guard let storage = diaryStorage, mobileVisitDraft == nil else { return .confirmDiaryLoss }
+        do {
+            try saveDiaryDraft(in: vault.store, storage: storage, key: key)
+            return .ready
+        } catch { return .confirmDiaryLoss }
+    }
+
+    struct ChartExit {
+        let patientName: String?
+        let proceed: () -> Void
+        let stay: () -> Void
+
+        var message: String {
+            "Ci sono modifiche\(patientName.map { " di \($0)" } ?? "") non registrate. Se continui, le perdi."
+        }
+    }
+
+    private var holdsUnregisteredChanges: Bool {
+        sessionCookie != nil && (hasNewEntryDraft || hasOpenProfile)
+    }
+
+    func leaveChart(or stay: @escaping () -> Void = {}, then proceed: @escaping () -> Void) {
+        guard holdsUnregisteredChanges else { return proceed() }
+        guard !isLeavingChart else { return stay() }
+        isLeavingChart = true
+        Task {
+            defer { isLeavingChart = false }
+            if mobileVisitDraft == nil, await prepareOfflineExit(confirmedProfile: true) == .ready, !hasOpenProfile { return proceed() }
+            guard holdsUnregisteredChanges else { return stay() }
+            chartExit = ChartExit(patientName: selectedPatient.map { "\($0.lastName) \($0.firstName)" }, proceed: proceed, stay: stay)
+        }
+    }
+
+    private func saveDiaryDraft(in store: MobileVisitStore, storage: (context: MobileVisitContext, file: URL),
+                                key: SymmetricKey) throws {
+        let html = newEntryEditorDocument.renderedHTML
+        guard ClinicalRichTextEditorDocument.load(html: html).renderedHTML == html else { throw MobileVisitError.storage }
+        let draft = LocalDiaryDraft(context: storage.context, id: newEntryDraftId,
+            date: resumedDiaryDate ?? Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
+            title: newEntryTitle, type: newEntryType.rawValue, html: html, attachmentIDs: newEntryAttachmentIds,
+            transcript: newEntryVisitTranscript, response: newEntryVisitDraftResponse,
+            retries: diaryCreateRetry.attempts.map { .init(intent: $0.intent, payload: MobileVisitEntryPayload($0.payload)) })
+        try store.saveDraft(draft, at: storage.file, key: key)
+        resumedDiaryFile = storage.file
+        resumedDiaryDate = draft.date
+    }
+
+    func resumeDiaryDraft() async -> Bool {
+        guard !hasNewEntryDraft, hasStoredDiaryDraft else { return true }
+        guard let storage = diaryStorage, let vault = mobileVisit?.vault else { return false }
+        let login = loginGeneration
+        let draftID = newEntryDraftId
+        do {
+            let key = try await vault.authorizeDiary()
+            guard !Task.isCancelled, login == loginGeneration, newEntryDraftId == draftID,
+                  !hasNewEntryDraft, diaryStorage?.file == storage.file else { return false }
+            let draft = try vault.store.readDraft(at: storage.file, key: key)
+            guard draft.context == storage.context, let type = PairedDiaryEntryType(rawValue: draft.type),
+                  draft.retries.allSatisfy({ $0.payload.id == draft.id }) else { throw MobileVisitError.invalidContext }
+            diaryResumeFailure = nil
+            errorMessage = nil
+            newEntryDraftId = draft.id
+            newEntryTitle = draft.title
+            newEntryType = type
+            newEntryEditorDocument = .load(html: draft.html)
+            newEntryAttachmentIds = draft.attachmentIDs
+            newEntryVisitTranscript = draft.transcript
+            if let response = draft.response {
+                newEntryVisitDraftResponse = response
+                newEntryVisitDraftPatientId = draft.context.patientID
+                newEntryVisitDraftMutationReference = newEntryVisitTranscriptMutationReference
+                newEntryVisitDraftTranscriptDigest = Self.visitDraftTranscriptDigest(draft.transcript)
+                newEntryVisitDraftReviewed = false
+            }
+            diaryCreateRetry.attempts = draft.retries.map { ($0.intent, $0.payload.payload) }
+            resumedDiaryDate = draft.date
+            resumedDiaryFile = storage.file
+            return true
+        } catch {
+            if !Task.isCancelled, login == loginGeneration, newEntryDraftId == draftID,
+               !hasNewEntryDraft, diaryStorage?.file == storage.file {
+                switch error {
+                case MobileVisitError.denied, MobileVisitError.locked, is CancellationError:
+                    diaryResumeFailure = (storage.file, false)
+                    errorMessage = "Bozza non sbloccata. Riprova a sbloccarla sul dispositivo."
+                case MobileVisitError.preparingVisit, MobileVisitError.archiveUnavailable:
+                    diaryResumeFailure = (storage.file, false)
+                    errorMessage = error.localizedDescription
+                default:
+                    diaryResumeFailure = (storage.file, true)
+                    errorMessage = "Non riesco a leggere la bozza sul dispositivo."
+                }
+            }
+            return false
+        }
+    }
+
+    @discardableResult private func removeDiaryDraft(at file: URL) -> Bool {
+        do {
+            try FileManager.default.removeItem(at: file)
+            return true
+        } catch {
+            errorMessage = "Non ho potuto rimuovere la bozza dal dispositivo."
+            return false
+        }
+    }
+
+    func discardResumedDiaryDraft() {
+        guard !isWorking, let file = resumedDiaryFile ?? (canDiscardUnreadableDraft ? diaryResumeFailure?.file : nil),
+              file == diaryStorage?.file, removeDiaryDraft(at: file) else { return }
+        errorMessage = nil
+        invalidatePatientBoundNewEntryState()
+        isDiaryComposerOpen = false
+    }
+
+    private func lockLocally() -> @Sendable () async -> Bool {
+        let client = makeClient()
+        let credentials = pairedCredentials
+        let cookie = sessionCookie
         mobileVisit?.lock()
-        // capture only what the best-effort remote logout needs. Local
-        // revocation and presentation clearing must finish before the first await.
-        let logoutClient = makeClient()
-        let logoutCredentials = pairedCredentials
-        let logoutCookie = sessionCookie
+        clearOperatorSessionPresentation()
+        statusMessage = "Sessione bloccata localmente. Logout remoto non confermato; accedi di nuovo per continuare."
+        return {
+            guard let cookie, let credentials else { return false }
+            return (try? await client.logout(credentials: credentials, sessionCookie: cookie))?.success == true
+        }
+    }
+
+    @discardableResult func lockForOfflineVisits() -> Task<Void, Never> {
+        let logout = lockLocally()
+        return Task { _ = await HomeBasePatientsClient.withTimeLimit(seconds: 3, operation: logout) }
+    }
+
+    func lockSessionNow() async {
         let operationID = beginExclusiveOperation()
         defer { finishExclusiveOperation(operationID) }
-        clearOperatorSessionPresentation()
+        let logout = lockLocally()
         let generation = loginGeneration
-
-        statusMessage = "Sessione bloccata localmente. Logout remoto non confermato; accedi di nuovo per continuare."
-
-        var remoteLogoutConfirmed = false
-        if let logoutCookie, let logoutCredentials {
-            do {
-                let acknowledgement = try await logoutClient.logout(
-                    credentials: logoutCredentials,
-                    sessionCookie: logoutCookie
-                )
-                remoteLogoutConfirmed = acknowledgement.success
-            } catch {
-                // D10: transport failure cannot undo the already completed lock.
-            }
-        }
-
-        // A newer login/lock owns its state, even if this logout finishes last.
-        guard loginGeneration == generation, sessionCookie == nil else { return }
-        statusMessage = remoteLogoutConfirmed
-            ? "Sessione bloccata. Accedi di nuovo per continuare."
-            : "Sessione bloccata localmente. Logout remoto non confermato; accedi di nuovo per continuare."
+        guard await HomeBasePatientsClient.withTimeLimit(seconds: 3, operation: logout),
+              loginGeneration == generation, sessionCookie == nil else { return }
+        statusMessage = "Sessione bloccata. Accedi di nuovo per continuare."
     }
 
     // explicit lock and a current 401 revoke the same local presentation.
@@ -1127,6 +1337,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         password = ""
         discardCachedPatientPresentation()
         clearSelectedPatientWorkspace()
+        chartExit = nil
+        patientDataRefreshPending = false
         patients = []
         availableAmbulatories = []
         resetNewPatientClinicalForms()
@@ -1274,6 +1486,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 self.errorMessage = "Pazienti caricati, ma il salvataggio locale non è riuscito: \(error.localizedDescription)"
             }
             self.connectionState = .pairedOnline
+            if self.patientDataRefreshPending { self.patientDataRefreshPending = false }
             self.reconciliationLine = "Lettura online completata. Scritture con sessione operatore."
             let visibleCount = includeDeleted ? self.patients.filter { $0.deletedAt != nil }.count : self.patients.count
             self.statusMessage = visibleCount == 0
@@ -1433,15 +1646,25 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     /// Conservative navigation guard: an open editor, non-default choice,
     /// date-only change or any text/reference is a draft, even before it can save.
     private var hasNavigationBlockingDraft: Bool {
+        hasOpenProfile || !newEntryTitle.isEmpty || !newEntryVisitTranscript.isEmpty
+            || !newEntryDocumentIsClear || !newEntryAttachmentIds.isEmpty
+            || newEntryVisitDraftResponse != nil || newEntryVisitDraftReviewed || newEntryType != .note
+    }
+
+    private var newEntryDocumentIsClear: Bool {
+        isDiaryComposerOpen ? newEntryEditorDocument.blocks.isEmpty : newEntryEditorDocument.isEffectivelyEmpty
+    }
+
+    var hasOpenProfile: Bool {
         if isCreatingPatient || isEditingPatient || isEditingPatientArchive || editingEntryId != nil || editingTherapyId != nil
-            || editingCheckupId != nil || editingObservationId != nil || pendingFHIRWarningValidation != nil {
+            || editingCheckupId != nil || editingObservationId != nil || pendingFHIRWarningValidation != nil
+            || openScale?.answers.isEmpty == false {
             return true
         }
         // Patient creation/profile fields remain populated after save/cancel.
         // Their active editors are guarded above; retained inactive values are
         // not a new draft. Inline clinical composers remain guarded below.
         if [
-            newEntryTitle, newEntryVisitTranscript,
             newTherapyDrugName, newTherapyAIC, newTherapyATC, newTherapyActivePrinciple,
             newTherapyDosage, newTherapyMotivation, newTherapyDiagnosisCode,
             newCheckupTitle, newCheckupNotes, newObservationDisplay, newObservationCode,
@@ -1452,10 +1675,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             newProstheticMeasures, newProstheticClinicalReason, newProstheticRegionalPrescriptionId,
             newProstheticSupplier, newProstheticCollaudoOutcome, newProstheticDocumentRefs, newProstheticNotes
         ].contains(where: { !$0.isEmpty }) { return true }
-        if !newEntryEditorDocument.blocks.isEmpty || !newEntryAttachmentIds.isEmpty
-            || newEntryVisitDraftResponse != nil || newEntryVisitDraftReviewed
-            || newEntryType != .note
-            || newTherapyStatus != .active || newTherapyHasEndDate
+        if newTherapyStatus != .active || newTherapyHasEndDate
             || newCheckupStatus != .pending || newCheckupSource != "manual"
             || newServiceStatus != .prescribed || newServiceCategory != .visit || newServicePriority != .routine
             || newServiceCodeSystem != "NTR" || newServiceSource != .manual
@@ -1528,14 +1748,16 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func selectAmbulatory(_ id: String) {
         let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != ambulatoryId else { return }
-        ambulatoryId = trimmed
-        #if DEBUG
-        if Self.isUITestSeeded {
-            statusMessage = "Scope attivo: \(trimmed)."
-            return
+        leaveChart {
+            self.ambulatoryId = trimmed
+            #if DEBUG
+            if Self.isUITestSeeded {
+                self.statusMessage = "Scope attivo: \(trimmed)."
+                return
+            }
+            #endif
+            Task { await self.loadPatients() }
         }
-        #endif
-        Task { await loadPatients() }
     }
 
     func loadSelectedPatientEntries() async {
@@ -1594,7 +1816,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                     masterKey: masterKey
                 )
                 return HomeBaseEntryCreatePayload(id: draftID, type: type, title: try self.sealField(title),
-                    date: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
+                    date: mobileBinding?.visitDate ?? self.resumedDiaryDate ?? Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970)),
                     content: try self.sealField(content) ?? "", attachmentReferences: attachmentReferences)
             }
             let intent = DiaryCreateIntent(type: type, title: title, content: content, attachmentIDs: submitted.attachmentIDs)
@@ -1607,6 +1829,36 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 }
                 let digest = Data(SHA256.hash(data: try JSONEncoder().encode([title ?? "", type, content] + attachmentIds.sorted())))
                 payload = try vault.beginSubmission(mobileBinding, candidate: payload, composerDigest: digest)
+            } else if let file = self.resumedDiaryFile {
+                guard let vault = self.mobileVisit?.vault else { throw MobileVisitError.locked }
+                @MainActor func stopRegistration(_ message: String) {
+                    guard isCurrent(), self.newEntryDraftId == draftID, self.resumedDiaryFile == file else { return }
+                    let unchanged = self.newDiarySnapshot == submitted && self.hasNewEntryDraft
+                        && self.newEntryVisitTranscriptMutationReference == transcriptMutation
+                    self.errorMessage = unchanged ? message + " Il testo è ancora nel diario." : message
+                }
+                let key: SymmetricKey
+                do { key = try await vault.authorizeDiary() }
+                catch {
+                    switch error {
+                    case MobileVisitError.preparingVisit, MobileVisitError.archiveUnavailable, MobileVisitError.missingKey:
+                        stopRegistration(error.localizedDescription)
+                    case MobileVisitError.locked, is CancellationError:
+                        stopRegistration("Sblocco annullato. Riprova a sbloccare la bozza.")
+                    default:
+                        stopRegistration("Sblocco non riuscito. Riprova a sbloccare la bozza.")
+                    }
+                    return
+                }
+                guard isCurrent(), self.newEntryDraftId == draftID, let storage = self.diaryStorage,
+                      storage.file == file, self.resumedDiaryFile == file else { throw MobileVisitError.invalidContext }
+                guard self.newDiarySnapshot == submitted,
+                      self.newEntryVisitTranscriptMutationReference == transcriptMutation else { throw MobileVisitError.changed }
+                do { try self.saveDiaryDraft(in: vault.store, storage: storage, key: key) }
+                catch {
+                    stopRegistration("Bozza non salvata sul dispositivo. Controlla lo spazio disponibile e riprova.")
+                    return
+                }
             }
             let acknowledgement = try await self.makeClient().createEntry(patientId: patientId, payload: payload,
                 credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: scope)
@@ -1620,6 +1872,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 try vault.confirm(mobileBinding, entry: entry)
                 self.mobileVisitDraft = nil
             }
+            if let file = self.resumedDiaryFile { self.removeDiaryDraft(at: file) }
+            self.resumedDiaryFile = nil
+            self.resumedDiaryDate = nil
             let unchanged = self.newDiarySnapshot == submitted
                 && self.newEntryVisitTranscriptMutationReference == transcriptMutation
             if unchanged {
@@ -1659,8 +1914,10 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     func makeScaleDraft(_ definition: ClinicalScaleDefinition) -> ClinicalScaleDraft? {
         guard let patient = selectedPatient, patient.isArchived != true, patient.deletedAt == nil else { return nil }
-        return ClinicalScaleDraft(definition: definition, patient: patient,
+        let draft = ClinicalScaleDraft(definition: definition, patient: patient,
             connectionIdentity: clinicalWorkspaceConnection?.identity)
+        openScale = draft
+        return draft
     }
 
     @discardableResult
@@ -2750,7 +3007,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     private struct PairedCreateRetry<Intent: Equatable, Payload> {
         let id = UUID().uuidString
-        private var attempts: [(intent: Intent, payload: Payload)] = []
+        var attempts: [(intent: Intent, payload: Payload)] = []
 
         @MainActor mutating func prepare(_ intent: Intent, make: @MainActor () throws -> Payload) rethrows -> Payload {
             if let attempt = attempts.first(where: { $0.intent == intent }) { return attempt.payload }
@@ -2793,13 +3050,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         let source: String
         let documentRefs: String?
         let notes: String?
-    }
-
-    private struct DiaryCreateIntent: Equatable {
-        let type: String
-        let title: String?
-        let content: String
-        let attachmentIDs: Set<String>
     }
 
     private struct DiaryEditorSnapshot<EntryType: Equatable>: Equatable {
@@ -4359,6 +4609,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     // invalidate both pending/reviewed visit drafts and anything already
     // inserted into the composer before it can be saved under another patient.
     private func invalidatePatientBoundNewEntryState() {
+        diaryResumeFailure = nil
+        resumedDiaryFile = nil
+        resumedDiaryDate = nil
         diaryCreateRetry = .init()
         mobileVisitDraft = nil
         newEntryTitle = ""
@@ -4445,7 +4698,22 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
+    func updatePatients() async {
+        if !hasNewEntryDraft, mobileVisitDraft == nil { isDiaryComposerOpen = false }
+        if connectionState == .pairedOnline, selectedPatient != nil || hasNavigationBlockingDraft {
+            await refreshPatientData()
+        } else {
+            await loadPatients()
+        }
+    }
+
     func refreshPatientData() async {
+        if connectionState == .pairedOnline, selectedPatient == nil, selectedPatientID != nil,
+           !isWorking, navigationLoadRequestID == nil, !hasNavigationBlockingDraft {
+            await loadPatients()
+            return
+        }
+        errorMessage = nil
         guard !patientDataRefreshBlocked else {
             if connectionState == .pairedOnline, sessionCookie != nil {
                 statusMessage = "Salva o chiudi la modifica in corso, poi aggiorna."
@@ -4457,10 +4725,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     @discardableResult
     func checkNetworkRevisionOnForeground() async -> Bool {
+        await HomeBasePatientsClient.withTimeLimit(seconds: 5) { await self.verifyForeground() }
+    }
+
+    private func verifyForeground() async -> Bool {
         switch await checkPatientData(.foreground) {
         case .unchanged, .refreshed, .revoked: return true
         case .failed: return false
-        case .deferred, .unsupported: return await verifyPatientSession()
+        case .deferred, .unsupported, .interrupted: return await verifyPatientSession()
         }
     }
 
@@ -4469,7 +4741,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         while !Task.isCancelled {
             do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
             let outcome = await checkPatientData(.automatic)
-            delay = [.failed, .revoked].contains(outcome) ? min(delay * 2, patientDataMaxBackoff) : patientDataPollInterval
+            delay = [.interrupted, .failed, .revoked].contains(outcome) ? min(delay * 2, patientDataMaxBackoff) : patientDataPollInterval
         }
     }
 
@@ -4544,6 +4816,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         }
     }
 
+    var hasPairing: Bool { pairedCredentials != nil }
+
     private var pairedCredentials: HomeBasePairedCredentials? {
         let clientId = pairedClientId.trimmingCharacters(in: .whitespacesAndNewlines)
         let clientToken = pairedClientToken.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4562,7 +4836,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         patientDataListBaseline = nil
         patientDataCardBaseline = nil
         patientDataRevisionUnsupported = nil
-        patientDataRefreshPending = false
+        if selectedPatient == nil { patientDataRefreshPending = false }
         patientDataRefreshID = nil
         isRefreshingPatientData = false
         patientListIncludesDeleted = false
@@ -5042,6 +5316,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         servicePrescriptions = payload.services
         servicePrescriptionItems = payload.serviceItems
         prostheticPrescriptions = payload.prosthetics
+        if chartAwaitsPatientData { chartAwaitsPatientData = false }
         patientReportURL = nil
         patientFHIRExportURL = nil
         pendingFHIRWarningValidation = nil
@@ -5320,7 +5595,11 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     private func checkPatientData(_ trigger: PatientDataTrigger) async -> PatientDataCheck {
         let outcome = await readPatientData(trigger == .automatic && patientDataRefreshPending ? .foreground : trigger)
-        if outcome == .unchanged || outcome == .refreshed { patientDataRefreshPending = false }
+        switch outcome {
+        case .unchanged, .refreshed: if patientDataRefreshPending { patientDataRefreshPending = false }
+        case .interrupted: patientDataRefreshPending = true
+        default: break
+        }
         return outcome
     }
 
@@ -5335,12 +5614,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         defer {
             if patientDataRefreshID == requestID {
                 patientDataRefreshID = nil
-                isRefreshingPatientData = false
+                if isRefreshingPatientData { isRefreshingPatientData = false }
             }
         }
         let generation = workspaceGeneration
         let client = makeClient()
         let masterKey = self.masterKey
+        var macAnswered = false
+        var cardGone = false
         let isCurrent = {
             !Task.isCancelled && self.patientDataRefreshID == requestID && self.workspaceGeneration == generation
                 && self.patientDataRevisionKey == key && !self.patientDataRefreshBlocked
@@ -5349,6 +5630,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             let value = try await client.fetchPatientDataRevision(patientId: patientID, credentials: key.credentials,
                 sessionCookie: key.sessionCookie, ambulatoryId: key.ambulatoryID)
             guard isCurrent() else { throw CancellationError() }
+            macAnswered = value != nil
             return value
         }
         do {
@@ -5356,7 +5638,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             var cardRevision: String?
             var refreshesList = true
             if !unsupported {
-                var cardGone = false
                 var first: String?
                 do { first = try await signal(key.patientID) } catch HomeBaseClientError.httpStatus(let status, _)
                     where status == 404 && key.patientID != nil { cardGone = true }
@@ -5430,7 +5711,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                   workspaceGeneration == generation, patientDataRevisionKey == key else { return .deferred }
             if revokePatientData(after: error) { return .revoked }
             if trigger == .manual { errorMessage = error.localizedDescription }
-            return .failed
+            return macAnswered && !cardGone ? .interrupted : .failed
         }
     }
 
@@ -5582,7 +5863,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             }
             cachedProfileMetadata = profile.metadata
             if let raw = profile.patient {
-                let fields = [("Indirizzo", raw.address), ("Telefono", raw.phone), ("Caregiver", raw.caregiver),
+                let fields = [("Allergie", raw.allergies), ("Indirizzo", raw.address), ("Telefono", raw.phone), ("Caregiver", raw.caregiver),
                     ("Diagnosi", raw.diagnoses), ("Esenzioni", raw.exemptions), ("Note", raw.notes)]
                 cachedProfileLockedFields = Set(fields.compactMap { label, value in
                     PatientFieldCrypto.isLocked(value, masterKey: masterKey) ? label : nil
@@ -5850,6 +6131,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     func mobileVisitReader() throws -> MobileVisitOnlineAdapter {
+        guard sessionCookie == nil || ambulatoryId.trimmedOrNil != nil else { throw MobileVisitError.missingAmbulatory }
         guard let connection = nativeOperatorConnection, let key = connection.masterKey,
               let operatorID = operatorIdentity?.userId, let scope = connection.ambulatoryId,
               connectionState == .pairedOnline else { throw MobileVisitError.denied }
@@ -5867,12 +6149,13 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     func cancelMobileVisitAuthentication() { clearOperatorSessionPresentation() }
 
     func retireMobileVisitAuthentication() {
+        authenticatesMobileVisit = false
         invalidateLoginGeneration()
         password = ""
     }
 
     private var mobileVisitComposerIsEmpty: Bool {
-        newEntryTitle.isEmpty && newEntryType == .note && newEntryEditorDocument.blocks.isEmpty
+        newEntryTitle.isEmpty && newEntryType == .note && newEntryDocumentIsClear
             && newEntryAttachmentIds.isEmpty && newEntryVisitTranscript.isEmpty
             && newEntryVisitDraftResponse == nil && !newEntryVisitDraftReviewed && !isEditingEntry
     }
@@ -5890,7 +6173,9 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         try requireMobileVisitReviewAvailability()
         let target = [serverURL, tlsPin, pairedClientId, pairedClientToken, ambulatoryId]
         let generation = loginGeneration &+ 1
+        authenticatesMobileVisit = true
         let authenticated = await login(protectingMobileVisitComposer: true)
+        authenticatesMobileVisit = false
         try requireMobileVisitReviewAvailability()
         guard authenticated, loginGeneration == generation, target == [serverURL, tlsPin, pairedClientId, pairedClientToken, ambulatoryId],
               sessionCookie != nil, masterKey != nil, connectionState == .pairedOnline else { throw MobileVisitError.denied }
@@ -5922,8 +6207,8 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
 
     private func mobileVisitContextIsCurrent(_ context: MobileVisitContext) -> Bool {
         guard let credentials = pairedCredentials else { return false }
-        return context.serverURL == (try? HomeBaseConnectionConfiguration(serverURLString: serverURL, tlsPin: tlsPin).apiBaseURL().absoluteString)
-            && context.tlsPin == HomeBaseConnectionConfiguration(tlsPin: tlsPin).normalizedTLSPin
+        let configuration = HomeBaseConnectionConfiguration(serverURLString: serverURL, tlsPin: tlsPin)
+        return context.isValid && (try? configuration.serverURL()) != nil && context.tlsPin == configuration.normalizedTLSPin
             && context.pairedClientID == credentials.clientId
             && context.pairedTokenDigest == Data(SHA256.hash(data: Data(credentials.clientToken.utf8)))
             && context.operatorID == operatorIdentity?.userId && context.scopeID == ambulatoryId.trimmedOrNil

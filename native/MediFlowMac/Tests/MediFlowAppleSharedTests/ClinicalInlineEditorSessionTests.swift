@@ -91,6 +91,38 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
     }
     #endif
 
+    func testFocusedEditorDefersDisablingAndChecksTheLatestState() async throws {
+        let box = Box("<p>Inizio</p>")
+        let id = try XCTUnwrap(box.document.blocks.first?.id)
+        let session = ClinicalInlineEditorSession(document: box.binding, blockID: id, controller: ClinicalInlineEditorController())
+        let surface = CompositionSurface()
+        session.attach(surface)
+        for reenable in [true, false] {
+            surface.isEditorFocused = true
+            session.synchronize(document: box.binding, enabled: false)
+            XCTAssertTrue(surface.isEditorFocused)
+            XCTAssertTrue(surface.isEditable)
+            surface.attributedContent = NSAttributedString(string: "Tardivo")
+            session.textChanged()
+            XCTAssertEqual(box.document.renderedHTML, "<p>Inizio</p>")
+            session.synchronize(document: box.binding, enabled: reenable)
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            XCTAssertEqual(surface.isEditable, reenable)
+            XCTAssertEqual(surface.isEditorFocused, reenable)
+        }
+        session.synchronize(document: box.binding, enabled: true)
+        surface.isEditorFocused = true
+        box.document = .init()
+        session.synchronize(document: box.binding, enabled: true)
+        XCTAssertTrue(surface.isEditorFocused)
+        XCTAssertTrue(surface.isEditable)
+        XCTAssertEqual(surface.attributedContent.string, "")
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        XCTAssertFalse(surface.isEditable)
+    }
+
     func testPublishingInputCannotReenterWithThePreviousDraftAndEraseNativeText() throws {
         let box = Box("<p></p>")
         let id = try XCTUnwrap(box.document.blocks.first?.id)
@@ -160,7 +192,11 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         var attributedContent = NSAttributedString(string: "") { didSet { storageWrites += 1 } }
         var selection = NSRange(location: 0, length: 0)
         var typingStyle: [NSAttributedString.Key: Any] = [:]
-        var isEditable = true
+        var isEditable = true {
+            willSet { if !newValue { XCTAssertFalse(isEditorFocused) } }
+        }
+        var isEditorFocused = false
+        func releaseEditorFocus() { isEditorFocused = false }
         var isComposing = false
         let inlineUndoManager = UndoManager()
         func focusEditor() {}
