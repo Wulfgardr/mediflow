@@ -188,7 +188,7 @@ export function findTaxCodePassage(sources: readonly IdentitySource[], taxCode: 
 }
 
 const NAME_CUE = /(?<!\p{L})(?:(?:sig(?:nor[aei]?|\.?\s?ra)?\.?|paziente|assistit[oa]|neonat[oa]|bambin[oa]|(?:si|mi)\s+chiam[ao]|sono|nome|visito|visita\s+di)[\s:,]+)+/giu;
-const SPOKEN_WORD = String.raw`(?!Dott)\p{Lu}[\p{L}\p{M}'’ʼ\p{Pd}]+`;
+const SPOKEN_WORD = String.raw`(?!Dott(?:or(?:e|essa)?)?(?!\p{L}))\p{Lu}[\p{L}\p{M}'’ʼ\p{Pd}]+`;
 const SPOKEN_NAME = new RegExp(String.raw`${SPOKEN_WORD}(?:(?:[^\S\n]+|[\s,]+[Cc]ognome[\s:,]+)${SPOKEN_WORD}){0,3}`, 'uy');
 
 export function findSpokenNames(sources: readonly IdentitySource[]): SpokenName[] {

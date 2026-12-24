@@ -94,7 +94,7 @@ function addChart(fields: ChartFields = {}) {
 const changeChart = (id: string, column: 'version' | 'is_archived' | 'deleted_at', value: number) =>
     database.prepare(`UPDATE patients SET ${column}=? WHERE id=?`).run(value, id);
 
-type Written = [kind: 'note' | 'transcription', text: string];
+type Written = [kind: 'note' | 'transcription' | 'diagnosis', text: string];
 async function deposit(items: Written[], anchor: object = withoutCode, date?: string) {
     const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const raw = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keys.privateKey));
@@ -115,7 +115,7 @@ async function deposit(items: Written[], anchor: object = withoutCode, date?: st
     let receipt = run(() => store.open(principal, visitId, seal(visitId, 'anchor', anchor).envelope));
     const ids = items.map(([kind, text]) => {
         const id = randomUUID();
-        receipt = run(() => store.add(principal, visitId, receipt.revision, { id, kind, ...seal(id, kind, { text, ...(date && { date }) }), documentHash: null }));
+        receipt = run(() => store.add(principal, visitId, receipt.revision, { id, kind, ...seal(id, kind, kind === 'diagnosis' ? { values: { description: text } } : { text, ...(date && { date }) }), documentHash: null }));
         return id;
     });
     receipt = run(() => store.close(principal, visitId, receipt.revision));
@@ -260,14 +260,29 @@ test('una scelta fatta mentre la visita si applica ferma la scrittura nella sche
     }
 });
 
+test('una lettura già partita non rimette in mostra la scheda di prima', async () => {
+    const first = addChart(), second = addChart(), visit = await queued([['note', 'Tosse.']]), later = await deposit([['note', 'Febbre.']]);
+    await choose(visit, first);
+    const asked = holdReading(later), reading = incoming.refreshAgentIncoming();
+    await asked;
+    const seen = new Set<string | undefined>(), stop = incoming.subscribeAgentIncoming(() => { seen.add(shown(visit)?.patient?.id); });
+    const changed = choose(visit, second);
+    release();
+    await Promise.all([reading, changed]);
+    stop();
+    assert.deepEqual([...seen], [undefined, second]);
+});
+
 test('una scheda cambiata, archiviata o eliminata dopo la scelta ferma la scrittura', async () => {
     const before = entries();
-    for (const [column, value] of [['version', 2], ['is_archived', 1], ['deleted_at', Date.now()]] as const) {
+    for (const [column, value] of [['is_archived', 1], ['deleted_at', Date.now()], ['version', 2]] as const) {
         const chartId = addChart(), visit = await queued([['note', 'Tosse.']]);
         await choose(visit, chartId);
         changeChart(chartId, column, value);
         assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
         assert.deepEqual(entries(), before);
+        await incoming.refreshAgentIncoming();
+        assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), column === 'version' ? 1 : 0);
     }
 });
 
@@ -275,6 +290,7 @@ test('una visita decisa in parte si completa anche se la scheda non ha un codice
     const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Xdemo Zcase.']]);
     await choose(visit, chartId);
     assert.equal(await incoming.decideAgentVisitItem(shown(visit)!, visit.ids[0]!, 'keep'), true);
+    assert.equal(shown(visit)?.recipient, undefined);
     await incoming.refreshAgentIncoming();
     const partial = shown(visit)!;
     assert.deepEqual([partial.patient?.id, partial.blockers, partial.recipient], [chartId, [], undefined]);
@@ -298,15 +314,15 @@ test('dopo uno scarto e una nuova sessione la scheda si può ancora scegliere, n
 });
 
 test('una voce già segnata da scartare non entra nella scheda scelta dopo', async () => {
-    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Xdemo Zcase.']]);
-    const { revision } = shown(visit)!.visit.cassette, [noteId, transcriptId] = visit.ids as [string, string];
-    assert.equal(incoming.stageNewAgentVisitItem(visit.visitId, revision, transcriptId, { decision: 'discard' }), true);
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Xdemo Zcase.'], ['diagnosis', '']]);
+    const { revision } = shown(visit)!.visit.cassette, [noteId, ...discarded] = visit.ids as [string, string, string];
+    for (const id of discarded) assert.equal(incoming.stageNewAgentVisitItem(visit.visitId, revision, id, { decision: 'discard' }), true);
     await choose(visit, chartId);
-    assert.deepEqual(incoming.agentIncomingSnapshot().drafts[visit.visitId]?.decisions, { [transcriptId]: { decision: 'discard' } });
+    assert.deepEqual(incoming.agentIncomingSnapshot().drafts[visit.visitId]?.decisions, Object.fromEntries(discarded.map(id => [id, { decision: 'discard' }])));
     assert.equal(incoming.agentIncomingSnapshot().applicationErrors.has(visit.visitId), false);
     assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
     assert.deepEqual(entries(chartId).map(({ id }) => id), [noteId]);
-    assert.deepEqual(stored(visit.visitId).discardedItemIds, [transcriptId]);
+    assert.deepEqual(stored(visit.visitId).discardedItemIds, discarded);
     assert.equal(shown(visit), undefined);
 });
 
@@ -315,6 +331,9 @@ test('con tutte le voci da scartare la visita non si applica finché il medico n
     const { revision } = shown(visit)!.visit.cassette;
     incoming.stageNewAgentVisitItem(visit.visitId, revision, visit.ids[0]!, { decision: 'discard' });
     await choose(visit, chartId);
+    const page = await drawn(visit);
+    assert.match(page.footer, /\|Tieni la nota o la trascrizione\.\|/u);
+    assert.equal(page.ready, false);
     assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
     assert.deepEqual(entries(), before);
     assert.equal(incoming.stageNewAgentVisitItem(visit.visitId, revision, visit.ids[0]!, null), true);

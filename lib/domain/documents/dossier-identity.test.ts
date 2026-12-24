@@ -151,8 +151,10 @@ test('senza codice il nome dettato si legge dalla sua frase e dice se c’è un 
         ['La sig.ra Xone Xdema D’Ztest riferisce tosse.', 'Xone Xdema D’Ztest', false],
         ['Buongiorno, mi chiamo XINPUT ZROW.', 'Xinput Zrow', false],
         ['Nome: Xloga, cognome: Cason.', 'Xloga Cason', false],
+        ['Paziente Xone Casoqaf.', 'Xone Casoqaf', false],
     ] as const) assert.deepEqual(read(text), [[name, text, relative]], text);
     assert.deepEqual(read('Paziente: Buongiorno dottore. Ho la tosse. La paziente sta meglio. Visita di controllo.'), []);
+    for (const doctor of ['Dottor', 'Dottore', 'Dottoressa', 'Dott.', 'Dott.ssa']) assert.deepEqual(read(`Buongiorno, sono ${doctor} Zsample.`), [], doctor);
     assert.deepEqual(read('Il signor Zcase Nato a Milano.'), [['Zcase', 'Il signor Zcase Nato a Milano.', false]]);
     assert.deepEqual(read('Paziente Xdemo Zcase. Il signor Xdemo Zcase è con la moglie.').map(([name, , relative]) => [name, relative]), [['Xdemo Zcase', true]]);
     assert.deepEqual(findSpokenNames([{ document: 'Nota', text: 'Assistita Xone Zsample.' }]).map(({ passage }) => passage.document), ['Nota']);
@@ -168,4 +170,5 @@ test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, 
     for (const text of ['', 'CF_TEST_00000006', `X${xdemo}`, `${xdemo}1`, 'ZCS XDM 80A01']) assert.deepEqual(codes(text), [], text);
     assert.deepEqual(findWrittenTaxCodes(dictated('Visita. Codice fiscale della mamma CF_ESEMPIO_016.'))[0]?.passage,
         { document: null, text: 'Visita. Codice fiscale della mamma CF_ESEMPIO_016.', relative: true });
+    assert.equal(findWrittenTaxCodes(dictated('È qui con la mamma. Pesa ottantacinque chili, pressione novantanove. Il codice è CF_ESEMPIO_016.'))[0]?.passage.relative, false);
 });

@@ -41,6 +41,8 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
         if (!response.ok) throw new Error('SYNTHETIC_PATIENT_UPDATE_FAILED');
     }, archived);
 
+    for (let year = 1960; year < 1981; year++) await addChart(unnumbered('Persona', 'Inventata', year));
+
     const visitId = randomUUID(), birthVisit = randomUUID();
     const deposit = (id: string, ...files: string[]) => agent('deposita-senza-codice', '--agente', agentRef, '--visita', id, '--data', '2026-12-07', ...files);
     const files = ['--nota', written('nota.txt', 'S: Tosse da tre giorni.\nO: Torace libero.\nA: Tosse.\nP: Controllo fra una settimana.'),
@@ -89,6 +91,9 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
 
     await search.fill('Zsample');
     await expect(chooser.getByRole('status')).toHaveText('Nessuna scheda in questo ambulatorio');
+    await search.fill('inventata');
+    await expect(chooser.getByRole('status')).toHaveText('Prime 20 schede su 21: aggiungi un’altra parola.');
+    await expect(rows).toHaveCount(20);
     await spoken.focus();
     await page.keyboard.press('Enter');
     await expect(search).toHaveValue('Xdemo Zcase');
@@ -138,7 +143,7 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
         await apply.click();
         await expect(visit).toHaveCount(0);
         expect(entries()).toEqual([{ chart: elder, date: Date.parse('2026-12-07') / 1000 }]);
-        expect(database.prepare('SELECT count(*) FROM patients').pluck().get()).toBe(5);
+        expect(database.prepare('SELECT count(*) FROM patients').pluck().get()).toBe(26);
         const outcome = await agent('esito-conferma', '--agente', agentRef, '--riferimento', visitId);
         expect(outcome.outcome).toEqual({ stato: 'registrata', registrate: 1, giaInScheda: 0, corrette: 0, scartate: 1, restano: 0 });
 
