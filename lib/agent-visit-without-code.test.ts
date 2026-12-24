@@ -22,8 +22,9 @@ fixture.seedComposition();
 const { patients } = await import('./schema.ts');
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
-const { createAgentCassetteStore, readAgentCassette, agentCassetteReviewStatus } = await import('./agent-cassette-store.ts');
-const { incomingVisitDecisions } = await import('./agent-visit-application.ts');
+const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex, agentCassetteReviewStatus } = await import('./agent-cassette-store.ts');
+const { applyAgentVisit, decideAgentVisitItem: decideOnServer, incomingVisitDecisions } = await import('./agent-visit-application.ts');
+const incoming = await import('./agent-incoming.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
 const { agentVisitAwaitsReview, inspectAgentVisit, newAgentPatientBlock } = await import('./agent-visit-review.ts');
 
@@ -40,8 +41,36 @@ const charts = () => dbServer.select().from(patients).all() as unknown as Patien
 mock.method(db.patients, 'toArray', async () => charts());
 mock.method(db.patients, 'query', () => ({ toArray: async () => charts() }));
 mock.method(db.patients, 'get', async (id: string) => chart(id));
-mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => String(input).endsWith('/api/auth/check')
-    ? Response.json({ status: 'ok', hasSession: true, archiveGeneration: generation }, { headers: { ETag: '"synthetic-without-code"' } }) : Response.json({}, { status: 404 }));
+const inbox = '/api/agent-mandates/incoming', posts: string[] = [], confirmations: string[] = [];
+let held: { visitId: string; asked: () => void; released: Promise<void> } | undefined, release = () => {};
+function holdReading({ visitId }: Deposited) {
+    const slow = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
+    held = { visitId, asked: asked.resolve, released: slow.promise };
+    release = () => { held = undefined; slow.resolve(); };
+    return asked.promise;
+}
+test.afterEach(() => release());
+mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname, searchParams } = new URL(String(input), 'http://127.0.0.1');
+    if (pathname === '/api/auth/check') return Response.json({ status: 'ok', hasSession: true, archiveGeneration: generation }, { headers: { ETag: '"synthetic-without-code"' } });
+    if (pathname === '/api/auth/profile') return Response.json({ doctorTaxCode: doctorCode });
+    if (pathname === '/api/context') return Response.json({ ambulatoryId: clinic });
+    if (pathname === '/api/agent-mandates/confirmation') {
+        if (init?.method === 'POST') confirmations.push(JSON.parse(String(init.body)).action);
+        return Response.json(confirmationTicket);
+    }
+    if (init?.method === 'POST') {
+        posts.push(pathname);
+        const request = new Request('http://127.0.0.1' + pathname, { method: 'POST', headers: new Headers(init.headers) }), body = JSON.parse(String(init.body));
+        try { return Response.json(pathname === inbox ? applyAgentVisit(request, fixture.session, body, clinic) : decideOnServer(request, fixture.session, body)); }
+        catch { return Response.json({ status: 'not_applied' }, { status: 409 }); }
+    }
+    const visitId = searchParams.get('visit');
+    if (!visitId) return Response.json(readAgentCassetteIndex(database, actor, searchParams.get('after')));
+    if (held?.visitId === visitId) { held.asked(); await held.released; }
+    return Response.json(stored(visitId));
+});
+let confirmationTicket: object | null = null;
 assert.equal((await checkAuthHealthRequest()).controlState, 'accepted');
 test.after(() => {
     db.setKey(null);
@@ -51,10 +80,12 @@ test.after(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
+database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(clinic, 'Ambulatorio sintetico');
+
 type ChartFields = Partial<typeof patients.$inferInsert>;
 function addChart(fields: ChartFields = {}) {
     const id = randomUUID();
-    dbServer.insert(patients).values({ id, firstName: 'Mario', lastName: 'Rossi', taxCode: '', identifierType: 'none', birthYear: 1950, birthDatePrecision: 'estimated', version: 1, ...fields }).run();
+    dbServer.insert(patients).values({ id, ambulatoryId: clinic, firstName: 'Mario', lastName: 'Rossi', taxCode: '', identifierType: 'none', birthYear: 1950, birthDatePrecision: 'estimated', version: 1, ...fields }).run();
     return id;
 }
 const changeChart = (id: string, column: 'version' | 'is_archived' | 'deleted_at', value: number) =>
@@ -84,8 +115,8 @@ async function deposit(items: Written[], anchor: object = withoutCode, date?: st
         receipt = run(() => store.add(principal, visitId, receipt.revision, { id, kind, ...seal(id, kind, { text, ...(date && { date }) }), documentHash: null }));
         return id;
     });
-    run(() => store.close(principal, visitId, receipt.revision));
-    return { visitId, ids, principal, key: `${visitId}:${receipt.revision + 1}` };
+    receipt = run(() => store.close(principal, visitId, receipt.revision));
+    return { visitId, ids, principal, key: `${visitId}:${receipt.revision}` };
 }
 type Deposited = Awaited<ReturnType<typeof deposit>>;
 const stored = (visitId: string) => {
@@ -163,4 +194,145 @@ test('un codice nel testo chiede di chi è prima di scegliere o creare', async (
     changeChart(own, 'deleted_at', Date.now());
     const unmatched = await read(visit, chosen(open, declared));
     assert.deepEqual([unmatched.patient, unmatched.newPatient?.proposed.taxCode], [null, ownCode]);
+});
+
+const shown = (visit: Deposited) => incoming.agentIncomingSnapshot().visits.find(review => review.visit.cassette.id === visit.visitId);
+const entries = (chartId?: string) => (chartId ? database.prepare('SELECT id, date FROM entries WHERE patient_id=? ORDER BY rowid').all(chartId)
+    : database.prepare('SELECT id, date FROM entries').all()) as { id: string; date: number }[];
+async function queued(items: Written[], date?: string) {
+    database.prepare('DELETE FROM agent_cassettes').run();
+    const visit = await deposit(items, withoutCode, date);
+    await incoming.refreshAgentIncoming();
+    assert.ok(shown(visit));
+    return visit;
+}
+const choose = (visit: Deposited, chartId: string, owners?: Record<string, 'patient' | 'other'>) => incoming.chooseAgentRecipient(visit.key, chosen(chartId, owners)!);
+
+test('la visita entra nella scheda scelta, anche senza codice, con la data della visita', async () => {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Mario Rossi.']], '2026-12-07');
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
+    await choose(visit, chartId);
+    assert.equal(shown(visit)?.patient?.id, chartId);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
+    assert.deepEqual(entries(chartId).map(({ id }) => id), visit.ids);
+    for (const { date } of entries(chartId)) assert.equal(new Date(date * 1000).toISOString().slice(0, 10), '2026-12-07');
+    assert.equal(shown(visit), undefined);
+});
+
+test('scelta cambiata e applicata subito: nessuna scrittura, neanche con una lettura già in corso', async () => {
+    const first = addChart(), second = addChart({ birthYear: 1985 }), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Mario Rossi.']]);
+    const before = entries(), sent = posts.length;
+    await choose(visit, first);
+    const asked = holdReading(visit), reading = incoming.refreshAgentIncoming();
+    await asked;
+    const changed = choose(visit, second);
+    assert.equal(shown(visit)?.patient, null);
+    const applied = incoming.applyReviewedAgentVisits([visit.visitId]);
+    release();
+    assert.equal(await applied, 0);
+    await Promise.all([reading, changed]);
+    assert.deepEqual([entries(), posts.length], [before, sent]);
+    assert.equal(shown(visit)?.patient?.id, second);
+
+    const reviewed = shown(visit)!;
+    const again = choose(visit, first);
+    assert.equal(await incoming.decideAgentVisitItem(reviewed, visit.ids[0]!, 'keep'), false);
+    await again;
+    assert.deepEqual([entries(), posts.length], [before, sent]);
+});
+
+test('una scelta fatta mentre la visita si applica ferma la scrittura nella scheda di prima', async () => {
+    const first = addChart(), second = addChart(), before = entries(), sent = posts.length;
+    for (const write of [(visit: Deposited) => incoming.applyReviewedAgentVisits([visit.visitId]), (visit: Deposited) => incoming.decideAgentVisitItem(shown(visit)!, visit.ids[0]!, 'keep')]) {
+        const visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Mario Rossi.']]);
+        await choose(visit, first);
+        const asked = holdReading(visit), writing = write(visit);
+        await asked;
+        const changed = choose(visit, second);
+        release();
+        assert.ok(!await writing);
+        await changed;
+        assert.equal(shown(visit)?.patient?.id, second);
+        assert.deepEqual([entries(), posts.length], [before, sent]);
+    }
+});
+
+test('una scheda cambiata, archiviata o eliminata dopo la scelta ferma la scrittura', async () => {
+    const before = entries();
+    for (const [column, value] of [['version', 2], ['is_archived', 1], ['deleted_at', Date.now()]] as const) {
+        const chartId = addChart(), visit = await queued([['note', 'Tosse.']]);
+        await choose(visit, chartId);
+        changeChart(chartId, column, value);
+        assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
+        assert.deepEqual(entries(), before);
+    }
+});
+
+test('una visita decisa in parte si completa anche se la scheda non ha un codice', async () => {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Mario Rossi.']]);
+    await choose(visit, chartId);
+    assert.equal(await incoming.decideAgentVisitItem(shown(visit)!, visit.ids[0]!, 'keep'), true);
+    await incoming.refreshAgentIncoming();
+    const partial = shown(visit)!;
+    assert.deepEqual([partial.patient?.id, partial.blockers, partial.recipient], [chartId, [], undefined]);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
+    assert.deepEqual(entries(chartId).map(({ id }) => id), visit.ids);
+});
+
+test('dopo uno scarto e una nuova sessione la scheda si può ancora scegliere, non creare', async () => {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Mario Rossi.']]);
+    await choose(visit, chartId);
+    assert.equal(await incoming.decideAgentVisitItem(shown(visit)!, visit.ids[1]!, 'discard'), true);
+    db.setKey(null);
+    db.setKey(masterKey);
+    await incoming.refreshAgentIncoming();
+    const reopened = shown(visit)!;
+    assert.deepEqual([reopened.patient, reopened.newPatient, reopened.blockers], [null, null, ['Scegli la scheda del paziente.']]);
+    assert.ok(reopened.recipient);
+    await choose(visit, chartId);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
+    assert.deepEqual(entries(chartId).map(({ id }) => id), visit.ids.slice(0, 1));
+});
+
+test('una voce già segnata da scartare non entra nella scheda scelta dopo', async () => {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Mario Rossi.']]);
+    const { revision } = shown(visit)!.visit.cassette, [noteId, transcriptId] = visit.ids as [string, string];
+    assert.equal(incoming.stageNewAgentVisitItem(visit.visitId, revision, transcriptId, { decision: 'discard' }), true);
+    await choose(visit, chartId);
+    assert.deepEqual(incoming.agentIncomingSnapshot().drafts[visit.visitId]?.decisions, { [transcriptId]: { decision: 'discard' } });
+    assert.equal(incoming.agentIncomingSnapshot().applicationErrors.has(visit.visitId), false);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
+    assert.deepEqual(entries(chartId).map(({ id }) => id), [noteId]);
+    assert.deepEqual(stored(visit.visitId).discardedItemIds, [transcriptId]);
+    assert.equal(shown(visit), undefined);
+});
+
+test('con tutte le voci da scartare la visita non si applica finché il medico non ne tiene una', async () => {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.']]), before = entries();
+    const { revision } = shown(visit)!.visit.cassette;
+    incoming.stageNewAgentVisitItem(visit.visitId, revision, visit.ids[0]!, { decision: 'discard' });
+    await choose(visit, chartId);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
+    assert.deepEqual(entries(), before);
+    assert.equal(incoming.stageNewAgentVisitItem(visit.visitId, revision, visit.ids[0]!, null), true);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
+});
+
+test('«Applica tutte» prende la visita solo dopo la scelta', async () => {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.']]);
+    assert.equal(await incoming.applyAllReadyAgentVisits(), 0);
+    const batch = incoming.agentIncomingSnapshot().batch;
+    assert.deepEqual(batch && 'result' in batch && batch.result?.reasons.find(({ message }) => message === 'Paziente da scegliere')?.count, 1);
+    await choose(visit, chartId);
+    assert.equal(await incoming.applyAllReadyAgentVisits(), 1);
+    assert.deepEqual(entries(chartId).map(({ id }) => id), visit.ids);
+});
+
+test('la conferma con impronta non parte per una visita senza codice, neanche dopo la scelta', async () => {
+    const chartId = addChart({ taxCode: taxCode('RSSMRA53A01F205'), identifierType: 'cf' }), visit = await queued([['note', 'Tosse.']]);
+    await choose(visit, chartId);
+    confirmationTicket = { reference: randomUUID(), visitId: visit.visitId, revision: shown(visit)!.visit.cassette.revision };
+    await incoming.attemptNativeConfirmation(db.getSessionReadSignal());
+    assert.deepEqual(confirmations, []);
+    confirmationTicket = null;
 });
