@@ -472,7 +472,7 @@ extension MobileDictationTests {
         let r = MobileDictationRecorder(store: store, source: source)
         await r.start(stop: stop)
         source.receive?(.success(pcm))
-        try await settle(4) { r.state != .recording }
+        try await settle(3) { r.state != .recording }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
         XCTAssertFalse(source.running)
     }
@@ -497,7 +497,7 @@ extension MobileDictationTests {
         let r = MobileDictationRecorder(store: store, source: TestSource())
         await r.start(stop: stop)
         r.stop()
-        try await settle(2) { r.state != .finishing }
+        try await settle(1.2) { r.state != .finishing }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
         XCTAssertTrue(try store.recordings(stop: stop).isEmpty)
         XCTAssertTrue(keys.secrets.isEmpty)
@@ -767,7 +767,7 @@ extension MobileDictationTests {
         await r.start(stop: stop)
         source.receive?(.success(pcm))
         r.stop()
-        try await settle(2) { r.state != .finishing }
+        try await settle(1.2) { r.state != .finishing }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
         let recovered = MobileDictationRecorder(store: store, source: source)
         try recovered.recover(XCTUnwrap(r.recording))
@@ -972,7 +972,7 @@ extension MobileDictationTests {
             source.receive?(.success(pcm.prefix(4000)))
         }
         XCTAssertEqual(r.state, .recording)
-        try await settle(4) { r.state != .recording }
+        try await settle(3) { r.state != .recording }
         XCTAssertEqual(r.state, .interrupted(.audioLost))
     }
 
@@ -1094,7 +1094,7 @@ extension MobileDictationTests {
             r.stop()
             source.receive?(.success(Data(count: 3_200)))
             XCTAssertEqual(r.state, .finishing)
-            try await settle(2) { r.state != .finishing }
+            try await settle(1.2) { r.state != .finishing }
             XCTAssertEqual(r.state, .interrupted(.audioLost))
             XCTAssertEqual(r.confirmedSamples, confirmed)
             XCTAssertFalse(source.running)
@@ -1270,7 +1270,7 @@ extension MobileDictationTests {
             source.receive?(.success(voice))
             r.stop()
             source.receive?(.success(Data(count: 3_200)))
-            try await settle(2) { r.state != .finishing }
+            try await settle(1.2) { r.state != .finishing }
             XCTAssertEqual(r.state, .interrupted(.audioLost))
             XCTAssertEqual(r.confirmedSamples, samples)
             let a = try XCTUnwrap(r.recording)
