@@ -1,14 +1,15 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { UserPlus } from 'lucide-react';
+import { UserPlus, UserRoundSearch } from 'lucide-react';
 import type { ListedPatient } from '@/lib/agent-incoming';
-import type { AgentPatientIdentity, NewAgentPatientReview } from '@/lib/agent-visit-review';
-import { findTaxCodeNames, findTaxCodePassage, type IdentityPassage } from '@/lib/domain/documents/dossier-identity';
-import { isPatientNamesake, nameMatchesTaxCode, patientDisplayName, seenChart, taxCodeBirthDetails } from '@/lib/patient-identity';
+import type { AgentPatientIdentity, AgentRecipientChoice, AgentVisitRecipient, NewAgentPatientReview } from '@/lib/agent-visit-review';
+import { findTaxCodeNames, findTaxCodePassage, type IdentityPassage, type WrittenTaxCode } from '@/lib/domain/documents/dossier-identity';
+import { foldPatientName, isPatientNamesake, nameMatchesTaxCode, patientDisplayName, seenChart, taxCodeBirthDetails } from '@/lib/patient-identity';
 import surface from '@/components/record-surface.module.css';
 import { Button } from '@/components/ui/button';
+import { formatCountLabel } from '@/lib/format-count';
 import { tooltipProps } from '@/lib/ui/tooltip';
 import css from './da-decidere.module.css';
 
@@ -58,8 +59,101 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
     </>;
 }
 
-function samePersonHint(patient: ListedPatient, depositedCode: boolean) {
-    if (!depositedCode || patient.taxCode) return 'Se è la stessa persona, la visita non si collega: è stata depositata con un altro codice fiscale.';
+const birthDay = ({ birthDate }: ListedPatient) => birthDate && new Date(birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' });
+
+export function ChartDetails({ id, patient }: { id: string; patient: ListedPatient }) {
+    return <div id={id} className={css.identityPassage}>
+        <strong className={css.chartName}>{patientDisplayName(patient)}</strong>
+        <span className={css.correctionNote}>{[birthDay(patient), patient.birthYear && `anno stimato ${patient.birthYear}`,
+            patient.taxCode || 'senza codice fiscale', patient.isArchived && 'archiviata'].filter(Boolean).join(' · ')}</span>
+    </div>;
+}
+
+function ChartRow({ id, patient, identity, onChange, children }: {
+    id: string; patient: ListedPatient; identity: AgentPatientIdentity; onChange(identity: AgentPatientIdentity): void; children: ReactNode;
+}) {
+    const detailsId = `${id}-simile-${patient.id}`, seen = seenChart(patient), declared = identity.namesakes ?? [];
+    return <li>
+        <ChartDetails id={detailsId} patient={patient} />
+        <Link {...tooltipProps('Apre la scheda del paziente')} href={`/patients/${patient.id}/modules`} className={surface.islandAction} aria-describedby={detailsId}>Apri scheda</Link>
+        {sameCode(patient, identity) ? <span className={css.itemBlocker}>Ha lo stesso codice fiscale.</span> : isPatientNamesake(identity, patient) && <label>
+            <input type="checkbox" aria-describedby={detailsId} checked={declared.includes(seen)}
+                onChange={event => onChange({ ...identity, namesakes: event.target.checked ? [...declared, seen] : declared.filter(value => value !== seen) })} />
+            È un’altra persona
+        </label>}
+        {children}
+    </li>;
+}
+
+const searchable = (value: string) => foldPatientName(value).split(/[^\p{L}\d]+/u).filter(Boolean);
+export function findCharts(patients: readonly ListedPatient[], query: string): ListedPatient[] {
+    const words = searchable(query);
+    return words.length ? patients.filter(patient => {
+        const written = searchable([patient.lastName, patient.firstName, birthDay(patient), patient.birthYear, patient.taxCode].join(' ')).join('');
+        return words.every(word => written.includes(word));
+    }) : [];
+}
+
+export function ChartOwner({ id, code: { taxCode, passage }, choice, onChoose, documentLabel }: {
+    id: string; code: WrittenTaxCode; choice: AgentRecipientChoice; onChoose(choice: AgentRecipientChoice): void; documentLabel(name: string): string;
+}) {
+    const passageId = `${id}-${taxCode}`;
+    return <>
+        <Passage id={passageId} passage={passage} label={documentLabel} />
+        <fieldset className={css.statusChoice} aria-describedby={passageId}>
+            <legend>Di chi è {taxCode}?</legend>
+            {([['patient', 'È del paziente'], ['other', 'È di un’altra persona']] as const).map(([owner, label]) => <label key={owner}>
+                <input type="radio" name={passageId} checked={choice.owners[taxCode] === owner} onChange={() => onChoose({ chartId: '', owners: { ...choice.owners, [taxCode]: owner } })} />
+                {label}
+            </label>)}
+        </fieldset>
+    </>;
+}
+
+const SHOWN_CHARTS = 20;
+export function ChartChoice({ id, recipient: { choice, codes, names }, patients, identity, onIdentity, onChoose, disabled, documentLabel }: {
+    id: string; recipient: AgentVisitRecipient; patients: readonly ListedPatient[]; identity: AgentPatientIdentity; disabled: boolean;
+    onIdentity(identity: AgentPatientIdentity): void; onChoose(choice: AgentRecipientChoice): void; documentLabel(name: string): string;
+}) {
+    const [query, setQuery] = useState('');
+    const moved = useRef(false);
+    const follow = (node: HTMLElement | null) => { if (node && moved.current) { moved.current = false; node.focus(); } };
+    const choose = (chartId: string) => { moved.current = true; onChoose({ ...choice, chartId }); };
+    const chosen = patients.find(patient => patient.id === choice.chartId), found = useMemo(() => findCharts(patients, query), [patients, query]);
+    const charts = new Set([...similarCharts(patients, identity), ...found.slice(0, SHOWN_CHARTS)]);
+    return <section className={surface.island} aria-labelledby={id}>
+        <div className={surface.islandHeader}>
+            <span className={surface.islandIcon} aria-hidden="true"><UserRoundSearch size={15} /></span>
+            <h3 id={id}>Scheda del paziente</h3>
+        </div>
+        <fieldset className={css.chartChoice} disabled={disabled} aria-labelledby={id}>
+            {codes.map(code => <ChartOwner key={code.taxCode} id={id} code={code} choice={choice} onChoose={onChoose} documentLabel={documentLabel} />)}
+            {codes.every(({ taxCode }) => choice.owners[taxCode] === 'other') && (chosen ? <div className={css.chosenChart}>
+                <ChartDetails id={`${id}-scelta`} patient={chosen} />
+                <Button {...tooltipProps('Torna all’elenco delle schede')} ref={follow} variant="secondary" onClick={() => choose('')}>Cambia scheda</Button>
+            </div> : <>
+                {names.length > 0 && <ul className={css.identityOptions} aria-label="Nomi letti">{names.map(({ name, passage }, index) => <li key={name}>
+                    <Button {...tooltipProps('Cerca questo nome fra le schede')} variant="secondary" aria-describedby={`${id}-nome-${index}`} aria-pressed={query === name}
+                        onClick={() => setQuery(name)}>{name}</Button>
+                    <Passage id={`${id}-nome-${index}`} passage={passage} label={documentLabel} />
+                </li>)}</ul>}
+                <label className={css.correctionField}>Cerca fra le schede
+                    <input ref={follow} type="search" className="mf-input" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
+                </label>
+                <p role="status" className={css.identityStatus}>{query.trim() && (found.length > SHOWN_CHARTS ? `Prime ${SHOWN_CHARTS} schede su ${found.length}: aggiungi un’altra parola.`
+                    : found.length ? formatCountLabel(found.length, 'scheda', 'schede') : 'Nessuna scheda in questo ambulatorio')}</p>
+                {charts.size > 0 && <ul className={css.identityOptions} aria-label="Schede">{Array.from(charts, patient => <ChartRow key={patient.id} id={id} patient={patient} identity={identity} onChange={onIdentity}>
+                    {choice.owners[normalCode(patient.taxCode)] ? <span className={css.itemBlocker}>Hai indicato che il codice è di un’altra persona.</span>
+                        : !patient.isArchived && <Button {...tooltipProps('Collega la visita a questa scheda')} variant="secondary" aria-describedby={`${id}-simile-${patient.id}`}
+                            onClick={() => choose(patient.id)}>È questa persona</Button>}
+                </ChartRow>)}</ul>}
+            </>)}
+        </fieldset>
+    </section>;
+}
+
+function samePersonHint(patient: ListedPatient, depositedCode: boolean, chosenCode: boolean) {
+    if (!depositedCode || patient.taxCode) return `Se è la stessa persona, la visita non si collega: ${chosenCode ? 'hai indicato' : 'è stata depositata con'} un altro codice fiscale.`;
     return `Se è la stessa persona, ${patient.isArchived ? 'riattiva la scheda e scrivi il suo codice fiscale' : 'scrivi il codice fiscale nella sua scheda'}: la visita si collega da sola.`;
 }
 
@@ -71,7 +165,6 @@ export function NewPatient({ id, review, patients, identity, onChange, disabled,
     const birth = code === review.physicianTaxCode ? null : taxCodeBirthDetails(code);
     const change = (fields: Partial<AgentPatientIdentity>) => onChange({ ...identity, namesakes: undefined, ...fields });
     const charts = similarCharts(patients, identity);
-    const declared = identity.namesakes ?? [];
     return <section className={surface.island} aria-labelledby={id}>
         <div className={surface.islandHeader}>
             <span className={surface.islandIcon} aria-hidden="true"><UserPlus size={15} /></span>
@@ -85,23 +178,9 @@ export function NewPatient({ id, review, patients, identity, onChange, disabled,
         {birth && <TaxCodeReading id={id} code={code} birth={birth} sources={review.sources} identity={identity} onName={change} disabled={disabled} documentLabel={documentLabel} />}
         {charts.length > 0 && <fieldset className={css.namesakes} disabled={disabled}>
             <legend>Schede con un nome simile</legend>
-            <ul className={css.identityOptions}>{charts.map(patient => {
-                const detailsId = `${id}-simile-${patient.id}`, seen = seenChart(patient);
-                return <li key={patient.id}>
-                    <div id={detailsId} className={css.identityPassage}>
-                        <strong>{patientDisplayName(patient)}</strong>
-                        <span className={css.correctionNote}>{[patient.birthDate && new Date(patient.birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' }),
-                            patient.birthYear && `anno stimato ${patient.birthYear}`, patient.taxCode || 'senza codice fiscale', patient.isArchived && 'archiviata'].filter(Boolean).join(' · ')}</span>
-                    </div>
-                    <Link {...tooltipProps('Apre la scheda con il nome simile')} href={`/patients/${patient.id}/modules`} className={surface.islandAction} aria-describedby={detailsId}>Apri scheda</Link>
-                    {sameCode(patient, identity) ? <span className={css.itemBlocker}>Ha lo stesso codice fiscale.</span> : <label>
-                        <input type="checkbox" aria-describedby={detailsId} checked={declared.includes(seen)}
-                            onChange={event => onChange({ ...identity, namesakes: event.target.checked ? [...declared, seen] : declared.filter(value => value !== seen) })} />
-                        È un’altra persona
-                    </label>}
-                    <p className={css.correctionNote}>{samePersonHint(patient, birth !== null && code === review.proposed.taxCode)}</p>
-                </li>;
-            })}</ul>
+            <ul className={css.identityOptions}>{charts.map(patient => <ChartRow key={patient.id} id={id} patient={patient} identity={identity} onChange={onChange}>
+                <p className={css.correctionNote}>{samePersonHint(patient, birth !== null && code === review.proposed.taxCode, Boolean(review.otherTaxCodes))}</p>
+            </ChartRow>)}</ul>
         </fieldset>}
     </section>;
 }

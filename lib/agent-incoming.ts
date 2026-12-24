@@ -416,7 +416,7 @@ export async function decideAgentVisitItem(reviewed: AgentVisitReview, itemId: s
             if (decision !== 'discard') notifyDbChange();
             const patient = reopened.patient && receipt.patientVersion ? { ...reopened.patient, version: receipt.patientVersion } : reopened.patient;
             const marked = (ids: string[], add: boolean) => add ? [...new Set([...ids, itemId])] : ids;
-            const updated: AgentVisitReview = { ...review, patient, appliedItemIds: marked(reopened.appliedItemIds, decision !== 'discard'),
+            const updated: AgentVisitReview = { ...review, patient, recipient: decision === 'discard' ? review.recipient : undefined, appliedItemIds: marked(reopened.appliedItemIds, decision !== 'discard'),
                 discardedItemIds: marked(reopened.discardedItemIds, decision === 'discard'), correctedItemIds: marked(reopened.correctedItemIds, decision === 'correct') };
             publish({ ...snapshot, visits: snapshot.visits.map(value => value === review ? updated : value)
                 .filter(value => value !== updated || value.visit.items.some(item => !agentItemDecided(value, item.id))) });

@@ -140,7 +140,7 @@ export async function inspectAgentVisit(row: IncomingAgentCassette, patients: Pa
         else if (!unnamed && !validCode(chartCode(registered))) blockers.push('Controlla il codice fiscale nella scheda della visita.');
         else patient = registered;
     } else if (!unidentified && !row.reviewBlock) {
-        recipient = unnamed;
+        if (closed) recipient = unnamed;
         const coded = validCode(cf), matches = patients.filter(chart => !chart.deletedAt && (coded ? chartCode(chart) === cf
             : unnamed && chart.id === choice.chartId && !unnamed.others.includes(chartCode(chart))));
         if (unnamed?.block) blockers.push(unnamed.block);
