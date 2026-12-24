@@ -75,6 +75,8 @@ async function seed(page: Page) {
         await post('attachments', document);
         await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-18T12:00:00Z', status: 'booked', category: 'lab',
             serviceName: 'Esame sintetico in attesa', source: 'document_review', documentRefs: JSON.stringify([{ attachmentId: document.id, factId: 'f-esame', unit: 1 }]) });
+        await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', performedAt: '2026-02-12T12:00:00Z', reportReceivedAt: '2026-02-22T12:00:00Z',
+            status: 'report_received', category: 'imaging', serviceName: 'Esame sintetico refertato', outcomeNote: 'Esito sintetico da ricontrollare', source: 'manual' });
         return { patient, person, visit, older, derived, fromDocument, high, documentId: document.id };
     }, { original, sourceName, derivedDrug, derivedValue, seal: await diaryEntrySealer(page) });
     const at = (day: number) => Date.UTC(2026, 1, day, 12) / 1000;
@@ -124,6 +126,8 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(known.getByRole('listitem').first()).toContainText('Allergie non registrate');
     await expect(known.locator('summary')).toHaveText('+4');
     await expect(sheet).not.toContainText('Nessuna allergia');
+    await expect(latest.getByRole('listitem').first()).toContainText('Esito sintetico da ricontrollare');
+    await expect(latest.getByRole('listitem').nth(1)).toContainText('Valore sintetico alto');
 
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
     await expect(changes.getByRole('checkbox', { name: 'Mostra anche documenti e proposte' })).toHaveCount(0);
@@ -154,6 +158,14 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
         await expect(known).toBeInViewport();
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [name, section, content] of [[/Allergie non registrate/u, '#clinica', 'Allergie non registrate.'], [/Problema sintetico noto/u, '#clinica', 'Problema sintetico noto'], [/048/u, '#amministrazione', '048']] as const) {
+        const row = known.getByRole('link', { name });
+        if (!await row.isVisible()) await known.locator('summary').click();
+        await row.click();
+        await expect(page.locator(section)).toContainText(content);
+        await page.goBack();
+        await expect(known).toBeInViewport();
+    }
     await shot(page, 'dopo-registri-1440');
     await aids.scrollIntoViewIfNeeded();
     await shot(page, 'dopo-esenzioni-ausili-1440');
@@ -182,9 +194,22 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await shot(page, 'dopo-visita-nuova-1440');
 
     await page.route(url => url.pathname === '/api/service-prescriptions', route => route.fulfill({ status: 500, json: {} }));
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(url => url.pathname === '/api/attachments', async route => { await held; await route.fallback(); });
     await page.goto(`/patients/${patient.id}/modules?documento=${documentId}`);
     await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+    const documents = sheet.getByRole('region', { name: 'Documenti recenti', exact: true });
+    await expect(documents).toContainText('Caricamento del documento…');
+    await expect(documents).not.toContainText('Fonte non disponibile');
+    release();
     await expect(page.getByTestId('document-preview-text')).toHaveText(original);
     for (const unread of [latest, pending]) await expect(unread).toContainText('Prestazioni non lette');
     await expect(unclear).toContainText('Terapia sintetica di lungo corso');
+    await page.getByTestId('document-viewer').getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`, 'u'));
+    await page.reload();
+    await unlockIfNeeded(page, process.env.E2E_PIN || '1234');
+    await expect(unclear).toContainText('Terapia sintetica di lungo corso');
+    await expect(page.getByTestId('document-viewer')).toHaveCount(0);
 });

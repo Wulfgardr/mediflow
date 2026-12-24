@@ -54,7 +54,7 @@ export function PatientSheetSources({ patientId, selection, entries, data, loadi
                         <p>{diaryTypeLabel(entry.type)}{registered ? <> · Registrata il <SheetDate date={registered} /></> : null}
                             {entry.recordedBy ? <> · <PrivacyBlur>{entry.recordedBy}</PrivacyBlur></> : null}</p>
                         <PrivacyBlur><ClinicalRichTextContent content={entry.content} /></PrivacyBlur>
-                    </section> : <p role="status">Fonte non disponibile.</p>}
+                    </section> : <p role="status">{loading && source.kind === 'document' ? 'Caricamento del documento…' : 'Fonte non disponibile.'}</p>}
                 </>}
         </div> : null}
         <InkSectionHeading>Documenti recenti</InkSectionHeading>

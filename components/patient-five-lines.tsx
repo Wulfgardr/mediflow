@@ -3,6 +3,7 @@
 import type { PatientSummary, SummaryRow } from '@/lib/patient-summary';
 import { summaryInFiveLines } from '@/lib/patient-summary-lines';
 import { tooltipProps } from '@/lib/ui/tooltip';
+import PrivacyBlur from './privacy-blur';
 import { SummaryRowAction, SummarySourceButtons, type SummarySourceTarget } from './patient-summary-rows';
 import styles from './patient-five-lines.module.css';
 
@@ -18,7 +19,7 @@ export function PatientFiveLines({ summary, open }: { summary: PatientSummary | 
             {list(line.shown)}
             {list(line.unread)}
             {line.empty ? <p className={styles.quiet}>{line.empty}</p> : null}
-            {line.more ? <details><summary {...tooltipProps('Mostra le altre voci di questa riga')}>{line.more}</summary>{list(line.rest)}</details> : null}
+            {line.more ? <details><summary {...tooltipProps('Mostra le altre voci di questa riga')}>{line.more}{line.hiddenAllergies ? <>: <PrivacyBlur>{line.hiddenAllergies}</PrivacyBlur></> : null}</summary>{list(line.rest)}</details> : null}
         </div>
     </div>)}</div>;
 }
