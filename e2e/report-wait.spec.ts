@@ -196,6 +196,7 @@ test('un file già allegato chiude la sua voce, non sceglie l’altra e dice dov
     const buffer = await pdf(lines);
     await openUnlockedDocument(page, `/patients/${patientId}/modules`, PIN);
     await openPatientSection(page, 'documenti');
+    await expect(page.getByRole('status', { name: 'Stato elenco documenti', exact: true })).toHaveText('0 documenti caricati.');
     await page.locator('#documenti input[type="file"]').setInputFiles([{ name, mimeType: 'application/pdf', buffer }]);
     await expect.poll(async () => (await state(page, patientId)).documents, { timeout: 60_000 }).toBe(1);
     const { panel, group, save } = await deliver(page, `/patients/import/dossier?patientId=${patientId}`, patientId, [[name, buffer]]);
