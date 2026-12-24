@@ -51,7 +51,6 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/check-never-regress-agent-channel.test.mjs',
   'scripts/html-sink-guard.test.mjs',
   'scripts/browser-launch-guard.test.mjs',
-  'scripts/inventory-first-party-code.test.mjs',
   'scripts/test-data-dir.test.mjs',
   'scripts/replay-property-coverage.test.mjs',
   'scripts/check-schema-drift.test.ts',

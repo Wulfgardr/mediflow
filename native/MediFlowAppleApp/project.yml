@@ -34,6 +34,7 @@ targets:
         # Local-network discovery: required so Bonjour home-base discovery and
         # pairing work on a real device. Guarded by check-apple-network-entitlements.sh.
         NSFaceIDUsageDescription: "MediFlow usa Face ID per aprire sul dispositivo i dossier visita e gli appunti cifrati."
+        NSMicrophoneUsageDescription: "MediFlow usa il microfono per registrare la nota che detti dopo la visita."
         NSLocalNetworkUsageDescription: "MediFlow cerca il Mac sulla rete locale per aprire la cartella e registrare gli appunti della visita."
         NSBonjourServices:
           - _mediflow-homebase._tcp
