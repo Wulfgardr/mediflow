@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isValidItalianTaxCode } from '../../patient-identity';
-import { findTaxCodeNames, findTaxCodePassage, proposeSpokenIdentityFields } from './dossier-identity';
+import { findSpokenNames, findTaxCodeNames, findTaxCodePassage, findWrittenTaxCodes, proposeSpokenIdentityFields } from './dossier-identity';
 
 const xdemo = 'CF_TEST_00000007';
 const dictated = (text: string) => [{ document: null, text }];
@@ -139,4 +139,33 @@ test('chi accompagna o è di famiglia, anche al plurale, non presta il nome al p
         assert.equal(findTaxCodeNames(dictated(`È qui con ${person}, Xdema Zcase.`), xdemo)[0]?.passage.relative, true, person);
         assert.equal(findTaxCodePassage(dictated(`Il codice fiscale di chi è qui, ${person}, è ${xdemo}.`), xdemo)?.relative, true, person);
     }
+});
+
+test('senza codice il nome dettato si legge dalla sua frase e dice se c’è un familiare', () => {
+    const read = (text: string) => findSpokenNames(dictated(text)).map(({ name, passage }) => [name, passage.text, passage.relative]);
+    for (const [text, name, relative] of [
+        ['Paziente Xdemo Zcase, settanta anni.', 'Xdemo Zcase', false],
+        ['Visito il signor Qarr Zëntry, turista.', 'Qarr Zëntry', false],
+        ['Neonato Xset Casoy, quattro giorni.', 'Xset Casoy', false],
+        ['È qui la figlia, la signora Xdema Zcase.', 'Xdema Zcase', true],
+        ['La sig.ra Xone Xdema D’Ztest riferisce tosse.', 'Xone Xdema D’Ztest', false],
+        ['Buongiorno, mi chiamo XINPUT ZROW.', 'Xinput Zrow', false],
+        ['Nome: Xloga, cognome: Cason.', 'Xloga Cason', false],
+    ] as const) assert.deepEqual(read(text), [[name, text, relative]], text);
+    assert.deepEqual(read('Paziente: Buongiorno dottore. Ho la tosse. La paziente sta meglio. Visita di controllo.'), []);
+    assert.deepEqual(read('Il signor Zcase Nato a Milano.'), [['Zcase', 'Il signor Zcase Nato a Milano.', false]]);
+    assert.deepEqual(read('Paziente Xdemo Zcase. Il signor Xdemo Zcase è con la moglie.').map(([name, , relative]) => [name, relative]), [['Xdemo Zcase', true]]);
+    assert.deepEqual(findSpokenNames([{ document: 'Nota', text: 'Assistita Xone Zsample.' }]).map(({ passage }) => passage.document), ['Nota']);
+});
+
+test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, con la sua frase', () => {
+    const codes = (text: string) => findWrittenTaxCodes(dictated(text)).map(({ taxCode }) => taxCode);
+    for (const text of [xdemo, 'codice cf_test_00000007.', 'CF_ESEMPIO_015', 'CF_ESEMPIO_012', 'CF_ESEMPIO_018',
+        'CF_ESEMPIO_017', 'Codice fiscale CF_ESEMPIO_016.']) assert.deepEqual(codes(text), [xdemo], text);
+    const later = taxCode('CF_TEST_0000156');
+    assert.deepEqual(codes(later.replace('23T23', ' ventitré T ventitre ')), [later]);
+    assert.deepEqual(codes(`${xdemo} e ${later}, ripeto ${xdemo}`), [xdemo, later]);
+    for (const text of ['', 'CF_TEST_00000006', `X${xdemo}`, `${xdemo}1`, 'ZCS XDM 80A01']) assert.deepEqual(codes(text), [], text);
+    assert.deepEqual(findWrittenTaxCodes(dictated('Visita. Codice fiscale della mamma CF_ESEMPIO_016.'))[0]?.passage,
+        { document: null, text: 'Visita. Codice fiscale della mamma CF_ESEMPIO_016.', relative: true });
 });
