@@ -1,153 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ProviderRegistryError } from '../registry.ts';
-import {
-    FabricPolicyError,
-    type FabricCapabilityDescriptor,
-    type FabricExecutionPolicy,
-} from './contract.ts';
-import { DETERMINISTIC_CAPABILITY_DESCRIPTORS } from './deterministic-catalog.ts';
-import { GENERATIVE_CAPABILITY_DESCRIPTORS } from './generative-catalog.ts';
+import { FabricPolicyError } from './contract.ts';
 import {
     buildObservabilitySnapshot,
-    observeAndResolve,
     observeHomeBaseConfiguration,
+    observeRequestedVenue,
     observeVenue,
     type VenueObservation,
 } from './routing-observability.ts';
-
-const deterministic = DETERMINISTIC_CAPABILITY_DESCRIPTORS.icd_lookup;
-const generative = GENERATIVE_CAPABILITY_DESCRIPTORS.patient_insight;
 
 test('Home-base mode never substitutes a successful connection probe', () => {
     assert.deepEqual(observeHomeBaseConfiguration(true), { venue: 'home_base', state: 'unknown', reason: 'not_probed' });
     assert.deepEqual(observeHomeBaseConfiguration(false), { venue: 'home_base', state: 'offline', reason: 'mode_disabled' });
 });
 
-function policyFor(descriptor: FabricCapabilityDescriptor): FabricExecutionPolicy {
-    return {
-        schemaVersion: 'mediflow.ai.execution-policy.v1',
-        requestId: 'synthetic-routing-request',
-        capability: descriptor.id,
-        authorityPlane: 'clinical_application',
-        operation: descriptor.operation,
-        dataClass: descriptor.dataClass,
-        allowedVenues: descriptor.venues,
-        egressProfileId: descriptor.egressProfileId,
-        consentRef: null,
-        retention: 'not_persisted',
-        review: descriptor.review,
-        provenanceRequired: true,
-        fallback: 'none',
-    };
-}
-
-const binding = {
-    task: 'caller_value_is_ignored',
-    models: {
-        clinical: 'qwen3.5:35b-a3b',
-        reasoning: 'reasoning-model',
-        ocr: 'ocr-model',
-    },
-    endpoint: 'http://127.0.0.1:11434',
-    chatTimeoutMs: 1_000,
-};
-
-test('venue offline nega senza invocare il resolver', () => {
-    const result = observeAndResolve(
-        policyFor(generative),
-        { descriptor: generative, venue: 'local_process' },
-        [observeVenue('local_process', 'offline', 'daemon_unreachable')],
-    );
-
-    assert.equal(result.decision.outcome, 'denied');
-    assert.equal(result.decision.denialCode, 'venue_offline');
-    assert.equal(result.resolution, null);
-    assert.equal(result.error, null);
-});
-
-test('il canale fermo o una funzione disattivata non leggono il modello', () => {
-    let reads = 0;
-    for (const [descriptor, state] of [[generative, 'unknown'], [GENERATIVE_CAPABILITY_DESCRIPTORS.ocr, 'available']] as const) {
-        const result = observeAndResolve(policyFor(descriptor), {
-            descriptor, venue: 'local_process', get generative() { reads++; return binding; },
-        }, [observeVenue('local_process', state, state === 'unknown' ? 'not_probed' : null)]);
-        assert.equal(result.resolution, null);
-    }
-    assert.equal(reads, 0);
-});
-
-test('venue degraded nega sempre prima del resolver', () => {
-    const denied = observeAndResolve(
-        policyFor(generative),
-        { descriptor: generative, venue: 'local_process' },
-        [observeVenue('local_process', 'degraded', 'daemon_unreachable')],
-    );
-    assert.equal(denied.decision.denialCode, 'venue_degraded');
-    assert.equal(denied.resolution, null);
-    assert.equal(denied.error, null);
-});
-
-test('risolve una capability deterministica canonica', () => {
-    const result = observeAndResolve(
-        policyFor(deterministic),
-        { descriptor: deterministic, venue: 'local_process' },
-        [observeVenue('local_process', 'available', null)],
-    );
-
-    assert.equal(result.decision.outcome, 'resolved');
-    assert.equal(result.decision.denialCode, null);
-    assert.ok(result.decision.receipt);
-    assert.equal(result.decision.receipt.provider, 'in_house');
-    assert.equal(result.resolution?.receipt, result.decision.receipt);
-    assert.equal(result.error, null);
-    assert.equal(Object.isFrozen(result.decision), true);
-    assert.equal(Object.isFrozen(result.decision.observations), true);
-    assert.equal(Object.isFrozen(result.decision.receipt), true);
-    assert.equal(Object.isFrozen(result.decision.receipt.egressProfile), true);
-});
-
-test('cattura FabricPolicyError e ProviderRegistryError con il codice originale', () => {
-    const fabricResult = observeAndResolve(
-        { ...policyFor(deterministic), operation: 'projection' },
-        { descriptor: deterministic, venue: 'local_process' },
-        [observeVenue('local_process', 'available', null)],
-    );
-    assert.equal(fabricResult.decision.denialCode, 'policy_invalid');
-    assert.equal(fabricResult.error instanceof FabricPolicyError, true);
-    assert.equal((fabricResult.error as FabricPolicyError).code, 'policy_invalid');
-
-    const providerResult = observeAndResolve(
-        policyFor(generative),
-        {
-            descriptor: generative,
-            venue: 'local_process',
-            generative: { ...binding, provider: 'synthetic-unregistered-provider' },
-        },
-        [observeVenue('local_process', 'available', null)],
-    );
-    assert.equal(providerResult.decision.denialCode, 'provider_not_registered');
-    assert.equal(providerResult.error instanceof ProviderRegistryError, true);
-    assert.equal(
-        (providerResult.error as ProviderRegistryError).code,
-        'provider_not_registered',
-    );
+test('una sede non disponibile porta il suo codice di negazione', () => {
+    for (const [state, reason, code] of [
+        ['offline', 'daemon_unreachable', 'venue_offline'],
+        ['degraded', 'daemon_unreachable', 'venue_degraded'],
+        ['unknown', 'not_probed', 'venue_unknown'],
+        ['available', null, null],
+    ] as const) assert.equal(observeRequestedVenue('local_process', [observeVenue('local_process', state, reason)]).denialCode, code);
 });
 
 test('osservazione mancante diventa unknown/not_probed e nega la risoluzione', () => {
-    const result = observeAndResolve(
-        policyFor(deterministic),
-        { descriptor: deterministic, venue: 'local_process' },
-        [observeVenue('home_base', 'offline', 'mode_disabled')],
-    );
-
-    assert.equal(result.decision.outcome, 'denied');
-    assert.equal(result.decision.denialCode, 'venue_unknown');
-    assert.equal(result.decision.receipt, null);
-    assert.deepEqual(
-        result.decision.observations.find(({ venue }) => venue === 'local_process'),
-        { venue: 'local_process', state: 'unknown', reason: 'not_probed' },
-    );
+    const observed = observeRequestedVenue('local_process', [observeVenue('home_base', 'offline', 'mode_disabled')]);
+    assert.equal(observed.denialCode, 'venue_unknown');
+    assert.deepEqual(observed.observations.find(({ venue }) => venue === 'local_process'),
+        { venue: 'local_process', state: 'unknown', reason: 'not_probed' });
+    assert.equal(Object.isFrozen(observed.observations), true);
+    assert.equal(JSON.stringify(observed).includes('http'), false);
 });
 
 test('observeVenue valida reason, congela gli oggetti e usa un solo snapshot', () => {
@@ -172,13 +54,9 @@ test('observeVenue valida reason, congela gli oggetti e usa un solo snapshot', (
         },
     });
 
-    const result = observeAndResolve(
-        policyFor(generative),
-        { descriptor: generative, venue: 'local_process' },
-        observations,
-    );
+    const result = observeRequestedVenue('local_process', observations);
     assert.equal(iterations, 1);
-    assert.equal(result.decision.denialCode, 'venue_offline');
+    assert.equal(result.denialCode, 'venue_offline');
 });
 
 test('rifiuta osservazioni duplicate senza scegliere per ordine', () => {
@@ -190,14 +68,10 @@ test('rifiuta osservazioni duplicate senza scegliere per ordine', () => {
         (error) => error instanceof FabricPolicyError && error.code === 'policy_invalid',
     );
     assert.throws(
-        () => observeAndResolve(
-            policyFor(deterministic),
-            { descriptor: deterministic, venue: 'local_process' },
-            [
-                observeVenue('local_process', 'offline', 'daemon_unreachable'),
-                observeVenue('local_process', 'available', null),
-            ],
-        ),
+        () => observeRequestedVenue('local_process', [
+            observeVenue('local_process', 'offline', 'daemon_unreachable'),
+            observeVenue('local_process', 'available', null),
+        ]),
         (error) => error instanceof FabricPolicyError && error.code === 'policy_invalid',
     );
 });
@@ -223,29 +97,4 @@ test('snapshot osservabilita valida, ordina e congela le venue', () => {
         () => buildObservabilitySnapshot('not-an-array' as unknown as VenueObservation[]),
         (error) => error instanceof FabricPolicyError && error.code === 'policy_invalid',
     );
-});
-
-test('RoutingDecision serializzato non contiene endpoint', () => {
-    const result = observeAndResolve(
-        policyFor(deterministic),
-        { descriptor: deterministic, venue: 'local_process' },
-        [observeVenue('local_process', 'available', null)],
-    );
-
-    assert.equal(JSON.stringify(result.decision).includes('http'), false);
-});
-
-test('osservazione, risoluzione e ricevuta si riferiscono alla stessa richiesta', () => {
-    let venues = 0, ids = 0;
-    const result = observeAndResolve({
-        ...policyFor(deterministic),
-        get requestId() { return ++ids === 1 ? 'synthetic-first' : 'synthetic-other'; },
-    }, {
-        descriptor: deterministic,
-        get venue() { return ++venues === 1 ? 'local_process' as const : 'home_base' as const; },
-    }, [observeVenue('local_process', 'available', null), observeVenue('home_base', 'offline', 'mode_disabled')]);
-    assert.equal(result.decision.receipt?.venue, 'local_process');
-    assert.equal(result.decision.requestedVenue, result.decision.receipt.venue);
-    assert.equal(result.decision.requestId, 'synthetic-first');
-    assert.deepEqual([venues, ids], [1, 1]);
 });

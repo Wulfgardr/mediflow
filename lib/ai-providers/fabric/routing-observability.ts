@@ -1,20 +1,4 @@
-import {
-    FABRIC_VENUES,
-    FabricPolicyError,
-    type FabricCapabilityId,
-    type FabricExecutionPolicy,
-    type FabricPolicyErrorCode,
-    type FabricResolutionReceipt,
-    type FabricVenue,
-} from './contract';
-import {
-    ProviderRegistryError,
-    type ProviderRegistryErrorCode,
-} from '../registry';
-import {
-    resolveFabricCapability,
-    type FabricResolution,
-} from './resolver';
+import { FABRIC_VENUES, FabricPolicyError, type FabricVenue } from './contract';
 
 export const VENUE_OBSERVATION_REASONS = Object.freeze([
     'target_invalid',
@@ -35,36 +19,10 @@ export type VenueObservation = Readonly<{
     reason: VenueObservationReason | null;
 }>;
 
-export type RoutingDecision = Readonly<{
-    schemaVersion: 'mediflow.ai.routing-decision.v1';
-    requestId: string;
-    capability: FabricCapabilityId;
-    requestedVenue: FabricVenue;
-    outcome: 'resolved' | 'denied';
-    denialCode:
-        | FabricPolicyErrorCode
-        | ProviderRegistryErrorCode
-        | 'venue_offline'
-        | 'venue_unknown'
-        | 'venue_degraded'
-        | null;
-    fallback: 'denied_by_contract';
-    observations: readonly VenueObservation[];
-    receipt: FabricResolutionReceipt | null;
-}>;
-
 export type FabricObservabilitySnapshot = Readonly<{
     schemaVersion: 'mediflow.ai.fabric-observability.v1';
     fallback: 'denied_by_contract';
     observations: readonly VenueObservation[];
-}>;
-
-type FabricResolutionRequest = Parameters<typeof resolveFabricCapability>[1];
-
-export type ObserveAndResolveResult = Readonly<{
-    decision: RoutingDecision;
-    resolution: FabricResolution | null;
-    error: unknown | null;
 }>;
 
 const VENUE_VALUES: ReadonlySet<string> = new Set(FABRIC_VENUES);
@@ -141,31 +99,4 @@ export function observeRequestedVenue(venue: FabricVenue, input: readonly VenueO
     if (!requested) throw new FabricPolicyError('policy_invalid');
     const denialCode = requested.state === 'available' ? null : `venue_${requested.state}` as const;
     return { observations, denialCode };
-}
-
-export function observeAndResolve(
-    policy: FabricExecutionPolicy,
-    request: FabricResolutionRequest,
-    observations: readonly VenueObservation[],
-): ObserveAndResolveResult {
-    const venue = request.venue;
-    const observed = observeRequestedVenue(venue, observations);
-    const snapshot = { ...policy };
-    function result(denialCode: RoutingDecision['denialCode'], resolution: FabricResolution | null, error: unknown = null) {
-        const decision: RoutingDecision = Object.freeze({
-            schemaVersion: 'mediflow.ai.routing-decision.v1', requestId: snapshot.requestId, capability: snapshot.capability,
-            requestedVenue: venue, outcome: resolution ? 'resolved' : 'denied', denialCode, fallback: 'denied_by_contract',
-            observations: observed.observations, receipt: resolution?.receipt ?? null,
-        });
-        return Object.freeze({ decision, resolution, error });
-    }
-    if (observed.denialCode) return result(observed.denialCode, null);
-    try {
-        return result(null, resolveFabricCapability(snapshot, {
-            venue, descriptor: request.descriptor, get generative() { return request.generative; },
-        }));
-    } catch (error) {
-        if (error instanceof FabricPolicyError || error instanceof ProviderRegistryError) return result(error.code, null, error);
-        throw error;
-    }
 }

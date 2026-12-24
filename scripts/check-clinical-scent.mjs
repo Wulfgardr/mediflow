@@ -10,7 +10,6 @@ export const surfaces = {
         'app/patients/[id]/modules/page.tsx',
         'components/kree8/areas/incarico-area.tsx',
         'components/patient-synoptic-sheet.tsx',
-        'components/patient-clinical-signals.tsx',
     ],
     'Testata e ricerca': [
         'components/runtime-twin-workspace.tsx',

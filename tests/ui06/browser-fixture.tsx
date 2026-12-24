@@ -8,7 +8,6 @@ import { createRoot } from 'react-dom/client';
 import ScaleEngine from '../../components/scale-engine';
 import { ConfirmProvider, useConfirm } from '../../components/ui/confirm-dialog';
 import { RuntimeTwinDesignProvider, useRuntimeTwinDesign } from '../../components/runtime-twin-design';
-import { PatientClinicalSignals } from '../../components/patient-clinical-signals';
 import { PatientIdentityLens } from '../../components/patient-identity-lens';
 import SettingsLayout from '../../app/settings/layout';
 import { db, type Patient } from '../../lib/db';
@@ -52,14 +51,6 @@ function ConfirmationFixture() {
         const choice = await confirm({ title: 'Eliminare la terapia «Farmaco sintetico»?', message: 'La terapia verrà spostata nel cestino.', tone: 'danger', requireReason: true, confirmLabel: 'Elimina' });
         setResult(choice.confirmed ? `Eliminazione: ${choice.reason}` : 'Annullata');
     }}>Apri conferma sintetica</button><output aria-label="Decisione">{result}</output></>;
-}
-function SignalsFixture() {
-    const empty = new URLSearchParams(window.location.search).has('empty');
-    return <PatientClinicalSignals signals={empty ? [] : [
-        { label: 'Documenti disponibili per revisione', value: 123456789, hint: 'Contesto completo inventato che deve restare leggibile anche nella colonna stretta senza essere troncato.' },
-        { label: 'Terapie attive', value: 0, hint: 'Nessuna terapia registrata nella fixture' },
-        { label: 'Dato non disponibile', value: 'n/d' },
-    ]} />;
 }
 function IdentityFixture() {
     const requested = new URLSearchParams(window.location.search).get('domain');
@@ -179,7 +170,6 @@ function App() {
     if (pathname === '/diary') return <DiaryFixture />;
     if (pathname.startsWith('/settings')) return <SettingsFixture />;
     if (pathname === '/confirm') return <ConfirmProvider><ConfirmationFixture /></ConfirmProvider>;
-    if (pathname === '/signals') return <SignalsFixture />;
     if (pathname === '/identity') return <IdentityFixture />;
     return <ScaleFixture />;
 }
