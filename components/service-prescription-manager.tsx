@@ -333,9 +333,9 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
             notifyDbChange('service_prescription_items');
         }
     }
-    return <div className="inline">
+    return <div className="inline has-[fieldset]:order-last has-[fieldset]:w-full">
         {question && <fieldset className="m-0 grid min-w-0 border-0 p-0">
-            <legend tabIndex={-1} ref={focusText}>Dopo un ripristino ci sono più versioni di questa voce. Com’era prima del referto?</legend>
+            <legend className="mb-1 font-medium" tabIndex={-1} ref={focusText}>Dopo un ripristino ci sono più versioni di questa voce. Com’era prima del referto?</legend>
             {question.pasts.map(past => <label key={`${past.status} ${past.reportReceivedAt}`} className={styles.choice}>
                 <input {...tooltipProps('Scegli com’era la voce prima del referto')} type="radio" name={groupId} checked={question.chosen === past}
                     onChange={() => setAttempt({ id: item.id, question: { ...question, chosen: past } })} />
@@ -768,9 +768,9 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                                                         return (
                                                             <li
                                                                 key={child.id}
-                                                                className="flex flex-col gap-1 py-1.5 text-sm md:flex-row md:items-center md:justify-between md:gap-3"
+                                                                className="flex flex-col gap-1 py-1.5 text-sm md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3"
                                                             >
-                                                                <div className="min-w-0 flex-1">
+                                                                <div className="min-w-0 flex-1 md:basis-40">
                                                                     <span className="font-medium text-[color:var(--lume-ink)]">{child.serviceName}</span>
                                                                     {child.serviceCode && (
                                                                         <span className="lume-code ml-2 text-[color:var(--lume-ink-muted)]">
