@@ -698,7 +698,7 @@ paths:
               maxLength: 3840000
       responses:
         '200':
-          description: Recognized text, never empty, with the stretches where nothing was recognized.
+          description: Recognized text, never empty, with the stretches where words are missing or may be missing.
           content:
             application/json:
               schema:
@@ -6746,7 +6746,13 @@ components:
               endMs: { type: number, minimum: 0 }
         unrecognized:
           type: array
-          description: Stretches of at least three seconds without recognized words, silence included.
+          description: |
+            Stretches of at least three seconds that no line covers, silence
+            included. A line that lasts too long for its words, or made only of
+            thanks, counts as not recognized: it stays in `lines` and its time
+            is part of a stretch. A phrase spoken softly can still be missing
+            without notice when it is short, misheard or hidden in a line read
+            quickly.
           items:
             $ref: '#/components/schemas/NetworkVisitDictationSpan'
     NetworkVisitDictationError:

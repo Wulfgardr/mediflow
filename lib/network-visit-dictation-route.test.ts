@@ -156,8 +156,36 @@ test('the dictation reaches the service whole and comes back as heard, with the 
 });
 
 test('silence shorter than three seconds is not reported as unrecognized', async () => {
-    fake.state.lines = [{ speaker: 'doctor', text: 'Prima frase.', startMs: 2_999, endMs: 5_000 }, { speaker: 'doctor', text: 'Seconda frase.', startMs: 8_000, endMs: 9_001 }];
+    fake.state.lines = [{ speaker: 'doctor', text: 'Pressione nella norma.', startMs: 2_999, endMs: 5_000 }, { speaker: 'doctor', text: 'Nessun edema.', startMs: 8_000, endMs: 9_001 }];
     assert.deepEqual((await (await send(12)).json()).unrecognized, [{ startMs: 5_000, endMs: 8_000 }]);
+});
+
+type Heard = [startMs: number, endMs: number, text: string];
+const OPENING: Heard = [0, 3_688, 'Visita a domicilio di oggi, paziente vigile e orientato.'];
+
+async function unrecognized(heard: Heard[]) {
+    fake.state.lines = heard.map(([startMs, endMs, text]) => ({ speaker: 'doctor', text, startMs, endMs }));
+    const body: { lines: Array<{ text: string }>; unrecognized: Array<{ startMs: number; endMs: number }> } = await (await send(18)).json();
+    assert.deepEqual(body.lines.map(({ text }) => text), heard.map(([, , text]) => text));
+    return body.unrecognized.map(({ startMs, endMs }) => [startMs, endMs]);
+}
+
+test('softly spoken phrases that the engine drops are declared, though the next line covers their time', async () => {
+    const closing = 'Prossimo controllo fra due settimane.';
+    assert.deepEqual(await unrecognized([OPENING, [4_152, 17_024, closing]]), [[3_688, 18_000]]);
+    assert.deepEqual(await unrecognized([OPENING, [4_152, 9_728, closing], [9_900, 17_024, 'Prosegue furosemide 25 mg a giorni alterni. Richiesti emocromo e creatinina entro 10 giorni.']]), [[3_688, 9_900]]);
+    assert.deepEqual(await unrecognized([OPENING, [4_152, 17_852, `La figlia si occupa della terapia e conferma che le dosi vengono assunte con regolarità. ${closing}`]]), [[3_688, 18_000]]);
+});
+
+test('thanks invented by the engine in place of a soft phrase do not count as recognized words', async () => {
+    assert.deepEqual(await unrecognized([OPENING, [4_280, 5_672, 'Grazie a tutti.'], [7_640, 8_680, 'Grazie.'], [9_336, 10_760, 'grazie'],
+        [11_192, 17_500, 'La figlia ringrazia e dice grazie a tutti, poi conferma che le dosi vengono assunte con regolarità.']]), [[3_688, 11_192]]);
+});
+
+test('a slow voice, figures and short answers raise no doubt', async () => {
+    assert.deepEqual(await unrecognized([OPENING, [3_960, 7_144, 'Pressione arteriosa 140 su 85.'], [7_300, 12_692, 'Peso 72 kg, temperatura 36,8.'],
+        [13_600, 14_400, 'Sì.'], [15_300, 17_140, 'nessuna allergia']]), []);
+    assert.deepEqual(await unrecognized([OPENING, [3_960, 12_660, 'Pressione 135.80, frequenza 72, saturazione 97%.'], [13_600, 17_140, 'Edemi modesti alle caviglie, invariati.']]), []);
 });
 
 test('audio of another format, empty, odd, truncated or longer than two minutes is refused before the service', async () => {
