@@ -7,8 +7,8 @@ import { patientDisplayName } from '@/lib/patient-identity';
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
-import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, chooseAgentRecipient, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
+import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, depositedWithoutCode, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import { agentProfileFields, isProfileKind, agentStructuredKind, type AgentCassetteIndexEntry, type AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
@@ -25,7 +25,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
 import { decisionBusy } from './decision-busy';
 import { FromChart } from './from-chart';
-import { namesakeBlock, NewPatient } from './new-patient';
+import { ChartChoice, ChartDetails, namesakeBlock, NewPatient } from './new-patient';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
@@ -268,7 +268,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             </section>;
         })}
         {displayed.map(review => {
-            const { visit, patient, newPatient } = review, chart = patient ?? review.registered, { id, revision } = visit.cassette, target = feedback?.review.visit.cassette;
+            const { visit, patient, newPatient, recipient } = review, unnamed = depositedWithoutCode(review), chart = patient ?? review.registered, { id, revision } = visit.cassette, target = feedback?.review.visit.cassette;
             const active = target?.id === id && target.revision === revision ? feedback : null;
             const decidedIds = new Set([...review.appliedItemIds, ...review.discardedItemIds]);
             if (active) decidedIds.delete(active.itemId);
@@ -293,15 +293,17 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             const { selected, deferredItemIds, block } = clearVisitItems(review, decisions, physicianChoices);
             const itemBlock = clearVisitItems(selected, decisions, physicianChoices).block
                 ?? (block === MODEL_HYPOTHESIS_NEEDS_DECISION || !selected.visit.items.length ? block : undefined);
-            const actionMessages = [identityBlock, review.blockers.length ? null : itemBlock, visitError].filter((message): message is string => Boolean(message));
-            const visitBlockersId = `visita-${id}-dubbi`, actionMessagesId = `visita-${id}-esito`, batchErrorId = `visita-${id}-rifiutata`;
-            const actionDescriptions = [batchError && batchErrorId, review.blockers.length && visitBlockersId, actionMessages.length && actionMessagesId].filter(Boolean).join(' ');
+            const elsewhere = patient && review.choice?.chartId && review.choice.chartId !== patient.id && 'Una voce della visita è già in questa scheda: le altre vanno qui.';
+            const actionMessages = [elsewhere, identityBlock, review.blockers.length ? null : itemBlock, visitError].filter((message): message is string => Boolean(message));
+            const visitBlockersId = `visita-${id}-dubbi`, actionMessagesId = `visita-${id}-esito`, batchErrorId = `visita-${id}-rifiutata`, chartId = `visita-${id}-destinatario`;
+            const actionDescriptions = [batchError && batchErrorId, review.blockers.length && visitBlockersId, actionMessages.length && actionMessagesId, unnamed && chartId].filter(Boolean).join(' ');
             const alerts = (id: string, messages: string[]) => messages.length > 0 && <div id={id} className={`${surface.island} ${css.blockers}`}>
                 {messages.map((message, index) => <p role="alert" key={index}>{message}</p>)}
             </div>;
             const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
             const deposited = agentFields(visit.anchor), restored = !canDiscardIncomingAgentVisit(visit.cassette);
             const fiscalCode = restored || review.appliedItemIds.length ? chart?.taxCode : deposited.fiscalCode;
+            const visitDay = unnamed && agentFields(visit.items[0]?.value).date, creating = recipient ? identity?.taxCode : identity;
             const status = visit.cassette.status !== 'closed' ? { label: 'Deposito in corso', pill: surface.pillNeutral }
                 : isApplicable && !deferredItemIds.length ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
                 : { label: 'Da verificare', pill: surface.pillWarning };
@@ -320,13 +322,14 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 </>;
             };
 
-            const title = patientDisplayName(chart ?? {}) || (review.appliedItemIds.length ? 'Visita già decisa in parte' : fiscalCode || 'Identità da confermare');
+            const title = patientDisplayName(chart ?? {}) || (review.appliedItemIds.length ? 'Visita già decisa in parte' : fiscalCode || (unnamed ? 'Paziente senza codice fiscale' : 'Identità da confermare'));
             return <section key={visit.cassette.id} className={surface.tray} data-record-tray="in-arrivo" aria-label={'Visita ' + visit.cassette.id}>
                 <h2 className={surface.zoneTitle}>{title}</h2>
                 <div className={css.visitMeta}>
                     <span className={status.pill}>{status.label}</span>
                     {fiscalCode && fiscalCode !== title ? <span className="lume-code">{fiscalCode}</span> : null}
-                    {restored && !chart && <span>{['Nel deposito:', patientDisplayName(deposited), deposited.fiscalCode].filter(Boolean).join(' ')}</span>}
+                    {restored && !chart && !unnamed && <span>{['Nel deposito:', patientDisplayName(deposited), deposited.fiscalCode].filter(Boolean).join(' ')}</span>}
+                    {visitDay && <span>Visita del {agentReviewDay(visitDay)}</span>}
                     <span>Depositata {formatDepositTime(visit.cassette.depositedAt)}</span>
                     {review.agentDisconnected && <span>Agente scollegato</span>}
                     {contents ? <span>{contents}</span> : null}
@@ -336,9 +339,11 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 </div>
                 {batchError && <p id={batchErrorId} role="alert" className={css.alert}>{batchError}</p>}
                 {alerts(visitBlockersId, review.blockers)}
+                {recipient && <ChartChoice id={`visita-${id}-scelta`} recipient={recipient} patients={patients} identity={identities[identityKey]} disabled={busy} documentLabel={pdfLabel}
+                    onIdentity={value => keepNewPatientIdentity(identityKey, value)} onChoose={choice => { void chooseAgentRecipient(identityKey, choice); }} />}
                 {review.patient && <FromChart patientId={review.patient.id} visitId={visit.cassette.id} open={chartVisit === visit.cassette.id}
                     onOpenChange={open => setOpenVisit(open ? visit.cassette.id : null)} />}
-                {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={patients} identity={identity} disabled={busy}
+                {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={recipient?.own === '' ? [] : patients} identity={identity} disabled={busy}
                     documentLabel={pdfLabel} onChange={value => keepNewPatientIdentity(identityKey, value)} />}
 
                 {pdfItems.length > 0 && (
@@ -513,10 +518,11 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                     <div className={css.visitFooter}>
                         <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || restored}
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
+                        {unnamed && patient && <ChartDetails id={chartId} patient={patient} patients={patients} />}
                         {visit.cassette.status === 'closed' && <button {...tooltipProps('Registra le voci confermate e lascia aperte quelle da verificare')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
                             onClick={() => { void applyVisit(review, identity, physicianChoices); }}>
-                            {applying === visit.cassette.id ? 'Applicazione in corso…' : deferredItemIds.length ? identity ? 'Crea scheda e applica le voci chiare' : 'Applica le voci chiare' : identity ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}
+                            {applying === visit.cassette.id ? 'Applicazione in corso…' : deferredItemIds.length ? creating ? 'Crea scheda e applica le voci chiare' : 'Applica le voci chiare' : creating ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}
                         </button>}
                     </div>
                 </footer>

@@ -18,21 +18,6 @@ export type SissPatientContextHandoffResult = {
     message: string;
 };
 
-export type SissPatientContextActionState = {
-    action: SissPatientContextAction;
-    requiresFiscalCode: boolean;
-    available: boolean;
-    reason: string | null;
-};
-
-export type SissPatientContextSummary = {
-    transportMode: 'portal-handoff';
-    browserSessionRequired: true;
-    certifiedApiAvailable: false;
-    patientFiscalCodeReady: boolean;
-    actionStates: SissPatientContextActionState[];
-};
-
 function isPatientContextAction(value: string): value is SissPatientContextAction {
     return SISS_PATIENT_CONTEXT_ACTIONS.some((item) => item === value);
 }
@@ -65,29 +50,4 @@ export function normalizeSissPatientTaxCode(value: string | null | undefined, ty
     }
 
     return normalized;
-}
-
-export function buildSissPatientContextSummary(input: {
-    patientTaxCode: string | null | undefined;
-    identifierType?: PatientIdentifierType;
-}): SissPatientContextSummary {
-    const patientFiscalCodeReady = normalizeSissPatientTaxCode(input.patientTaxCode, input.identifierType) !== null;
-
-    return {
-        transportMode: 'portal-handoff',
-        browserSessionRequired: true,
-        certifiedApiAvailable: false,
-        patientFiscalCodeReady,
-        actionStates: SISS_PATIENT_CONTEXT_ACTIONS.map((action) => {
-            const actionNeedsFiscalCode = requiresSissPatientFiscalCode(action);
-            return {
-                action,
-                requiresFiscalCode: actionNeedsFiscalCode,
-                available: actionNeedsFiscalCode ? patientFiscalCodeReady : true,
-                reason: actionNeedsFiscalCode && !patientFiscalCodeReady
-                    ? 'Richiede un codice fiscale valido nel profilo paziente.'
-                    : null,
-            };
-        }),
-    };
 }

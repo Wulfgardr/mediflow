@@ -1,6 +1,4 @@
 import { previewTimestamp as iso } from './preview-fields';
-import { clinicalRichTextToPlainText } from '../../clinical-rich-text';
-import { clinicalRelevanceRank, hasClinicalContent, stripDocumentProvenance } from '../../clinical-statement-text';
 import { readPreviewFields as exact, parseOrdinaryRemoteReceipt, parseOrdinaryRemoteProvenance, type OrdinaryRemoteReceipt, type OrdinaryRemoteProvenance } from '../../chatgpt-product/ordinary-wire';
 import type { PatientInsightCanonicalHostSources } from './patient-insight-host-projection';
 
@@ -53,8 +51,7 @@ type LocalPatientInsightProvenanceWire = Readonly<{
     provider: 'ollama';
     model: string;
     preprocessing: readonly ['context_minimization', 'envelope_validation'];
-    // L'host lo scrive sempre; manca solo nelle ricevute di un host precedente.
-    attempts?: PatientInsightGenerationAttempts;
+    attempts: PatientInsightGenerationAttempts;
 }>;
 
 export type PatientInsightReceiptWire = LocalPatientInsightReceiptWire | OrdinaryRemoteReceipt;
@@ -71,17 +68,6 @@ export type PatientInsightPreviewWire =
     | (Common & Readonly<{ status: 'denied'; code: PatientInsightDenialCode; proposal: null; receipt: null; provenance: null; reviewRef: null }>)
     | (Common & Readonly<{ status: 'failed'; code: PatientInsightFailureCode; proposal: null; receipt: PatientInsightReceiptWire; provenance: PatientInsightProvenanceWire; reviewRef: null }>);
 export type PatientInsightPreviewWireRoot = Readonly<{ preview: PatientInsightPreviewWire }>;
-
-/** Riga sopra ogni proposta del Quadro; stesso testo nell'app Apple. */
-export const PATIENT_INSIGHT_REVIEW_NOTICE = 'Controlla ogni frase sulla fonte che cita: il modello può scambiare ciò che è fatto con ciò che è da fare.';
-
-type CaptureInput = Readonly<{
-    patient: Readonly<{ id?: string; ambulatoryId?: string; version?: number; diagnoses?: readonly Readonly<{ code?: string; description?: string }>[] }>;
-    therapies: readonly Readonly<{ drugName?: string; dosage?: string; status?: string }>[];
-    entries: readonly Readonly<{ title?: string; content?: string }>[];
-    requestId: string;
-    capturedAt: string;
-}>;
 
 const REQUEST_ID = /^[A-Za-z][A-Za-z0-9._:-]{15,159}$/u;
 const ENTITY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u;
@@ -131,50 +117,6 @@ function sources(value: unknown): PatientInsightCanonicalHostSources | null {
         conditions: conditions as readonly Readonly<{ label: string }>[] ,
         activeTherapies: therapies as readonly Readonly<{ label: string }>[] ,
         recentEvents: events as readonly Readonly<{ summary: string }>[] ,
-    });
-}
-
-function labels(values: readonly unknown[], render: (value: Record<string, unknown>) => string | null): readonly Readonly<{ label: string }>[] {
-    const output: Readonly<{ label: string }>[] = [];
-    for (const value of values) {
-        if (output.length >= 12 || !value || typeof value !== 'object' || Array.isArray(value)) break;
-        const label = render(value as Record<string, unknown>);
-        if (label) output.push(Object.freeze({ label }));
-    }
-    return Object.freeze(output);
-}
-
-/** Browser-side minimization for an explicit, manual Patient Insight request. */
-export function buildPatientInsightPreviewRequest(input: CaptureInput): PatientInsightPreviewRequest {
-    const patientId = typeof input.patient.id === 'string' && ENTITY_ID.test(input.patient.id) ? input.patient.id : null;
-    const ambulatoryId = typeof input.patient.ambulatoryId === 'string' && ENTITY_ID.test(input.patient.ambulatoryId) ? input.patient.ambulatoryId : null;
-    if (!patientId || !ambulatoryId || !Number.isSafeInteger(input.patient.version) || (input.patient.version as number) < 1
-        || !REQUEST_ID.test(input.requestId) || !iso(input.capturedAt)) throw new Error('Patient Insight preview input is unavailable.');
-    const diagnoses = [...(input.patient.diagnoses ?? [])].sort((left, right) => (
-        clinicalRelevanceRank(String(left?.description ?? '')) - clinicalRelevanceRank(String(right?.description ?? ''))
-    ));
-    const conditions = labels(diagnoses, (value) => {
-        const description = boundedText(value.description, 200); const code = boundedText(value.code, 32);
-        const statement = description === null ? '' : stripDocumentProvenance(description);
-        return hasClinicalContent(statement) ? boundedText(`${statement}${code ? ` (${code})` : ''}`) : null;
-    });
-    const activeTherapies = labels(input.therapies.filter((item) => item.status === 'active'), (value) => {
-        const drug = boundedText(value.drugName, 160); const dosage = boundedText(value.dosage, 72);
-        return drug ? boundedText(`${drug}${dosage ? ` — ${dosage}` : ''}`) : null;
-    });
-    const recentEvents = Object.freeze(input.entries.slice(0, 12).flatMap((value) => {
-        const title = boundedText(value.title, 96);
-        const content = typeof value.content === 'string' ? boundedText(clinicalRichTextToPlainText(value.content), 220) : null;
-        const summary = title || content ? boundedText(`${title ?? 'Evento clinico'}${content ? `: ${content}` : ''}`) : null;
-        return summary ? [Object.freeze({ summary })] : [];
-    }));
-    return Object.freeze({
-        schemaVersion: 'mediflow.patient-insight.preview-request.v1', requestId: input.requestId,
-        patientId, ambulatoryId, patientRevision: input.patient.version as number, capturedAt: input.capturedAt,
-        sources: Object.freeze({
-            focus: Object.freeze({ summary: 'Valutazione manuale del follow-up clinico attuale' }),
-            conditions, activeTherapies, recentEvents,
-        }),
     });
 }
 
@@ -246,26 +188,16 @@ function receipt(value: unknown): PatientInsightReceiptWire | null {
         provider: 'ollama', model: input.model, egress: 'none' });
 }
 
-function receiptWire(value: unknown): PatientInsightReceiptWire | null {
-    const remote = parseOrdinaryRemoteReceipt(value, 'patient_insight'); if (remote) return remote;
-    const input = exact(value, ['schemaVersion', 'capability', 'venue', 'provider', 'model', 'egress']);
-    return !input || input.schemaVersion !== 'mediflow.ai.fabric-resolution.v1' || input.capability !== 'patient_insight'
-        || input.venue !== 'local_process' || input.provider !== 'ollama' || typeof input.model !== 'string' || !MODEL.test(input.model)
-        || input.egress !== 'none' ? null : Object.freeze({ schemaVersion: 'mediflow.ai.fabric-resolution.v1', capability: 'patient_insight',
-            venue: 'local_process', provider: 'ollama', model: input.model, egress: 'none' });
-}
-
 function generationAttempts(value: unknown): PatientInsightGenerationAttempts | null {
     return value === 1 || value === 2 ? value : null;
 }
 
-function localProvenance(model: string, attempts: PatientInsightGenerationAttempts | null): PatientInsightProvenanceWire {
+function localProvenance(model: string, attempts: PatientInsightGenerationAttempts): PatientInsightProvenanceWire {
     return Object.freeze({ schemaVersion: 'mediflow.ai.fabric-provenance.v1', capability: 'patient_insight', venue: 'local_process',
         provider: 'ollama', model, preprocessing: Object.freeze(['context_minimization', 'envelope_validation'] as const),
-        ...(attempts === null ? {} : { attempts }) });
+        attempts });
 }
 
-/* Lato host la provenienza locale porta sempre il numero dei tentativi. */
 function provenance(value: unknown, expected: PatientInsightReceiptWire): PatientInsightProvenanceWire | null {
     if (expected.provider === 'chatgpt_subscription') return parseOrdinaryRemoteProvenance(value, expected);
     const input = exact(value, ['schemaVersion', 'capability', 'venue', 'provider', 'model', 'preprocessing', 'attempts', 'receipt']);
@@ -279,26 +211,11 @@ function provenance(value: unknown, expected: PatientInsightReceiptWire): Patien
         ? null : localProvenance(expected.model, attempts);
 }
 
-/* In lettura si accetta anche la ricevuta di un host precedente, senza `attempts`. */
-function provenanceWire(value: unknown, expected: PatientInsightReceiptWire): PatientInsightProvenanceWire | null {
-    if (expected.provider === 'chatgpt_subscription') return parseOrdinaryRemoteProvenance(value, expected);
-    const keys = ['schemaVersion', 'capability', 'venue', 'provider', 'model', 'preprocessing'];
-    const recorded = exact(value, [...keys, 'attempts']);
-    const input = recorded ?? exact(value, keys);
-    const labels = input && stringArray(input.preprocessing, 2);
-    const attempts = recorded ? generationAttempts(recorded.attempts) : null;
-    return !input || !labels || labels[0] !== 'context_minimization' || labels[1] !== 'envelope_validation'
-        || input.schemaVersion !== 'mediflow.ai.fabric-provenance.v1' || input.capability !== 'patient_insight'
-        || input.venue !== 'local_process' || input.provider !== 'ollama' || input.model !== expected.model
-        || (recorded !== null && attempts === null)
-        ? null : localProvenance(expected.model, attempts);
-}
-
 function statusCode<T extends string>(value: unknown, allowed: readonly T[]): T | null {
     return typeof value === 'string' && allowed.includes(value as T) ? value as T : null;
 }
 
-function preview(value: unknown, mode: 'host' | 'wire'): PatientInsightPreviewWire | null {
+function preview(value: unknown): PatientInsightPreviewWire | null {
     const input = exact(value, ['writesPerformed', 'apply', 'status', 'code', 'proposal', 'receipt', 'provenance', 'reviewRef']);
     if (!input || input.writesPerformed !== 0 || input.apply !== 'denied') return null;
     if (input.status === 'denied') {
@@ -306,8 +223,8 @@ function preview(value: unknown, mode: 'host' | 'wire'): PatientInsightPreviewWi
         return !code || input.proposal !== null || input.receipt !== null || input.provenance !== null || input.reviewRef !== null ? null
             : Object.freeze({ writesPerformed: 0, apply: 'denied', status: 'denied', code, proposal: null, receipt: null, provenance: null, reviewRef: null });
     }
-    const fabricReceipt = mode === 'host' ? receipt(input.receipt) : receiptWire(input.receipt);
-    const fabricProvenance = fabricReceipt && (mode === 'host' ? provenance(input.provenance, fabricReceipt) : provenanceWire(input.provenance, fabricReceipt));
+    const fabricReceipt = receipt(input.receipt);
+    const fabricProvenance = fabricReceipt && provenance(input.provenance, fabricReceipt);
     if (!fabricReceipt || !fabricProvenance) return null;
     if (input.status === 'failed') {
         const code = statusCode(input.code, FAILURE_CODES);
@@ -320,10 +237,7 @@ function preview(value: unknown, mode: 'host' | 'wire'): PatientInsightPreviewWi
             receipt: fabricReceipt, provenance: fabricProvenance, reviewRef: input.reviewRef });
 }
 
-function root(value: unknown, mode: 'host' | 'wire'): PatientInsightPreviewWireRoot | null {
-    const input = exact(value, ['preview']); const parsed = input && preview(input.preview, mode);
+export function serializePatientInsightPreviewWireRoot(value: unknown): PatientInsightPreviewWireRoot | null {
+    const input = exact(value, ['preview']); const parsed = input && preview(input.preview);
     return parsed ? Object.freeze({ preview: parsed }) : null;
 }
-
-export function serializePatientInsightPreviewWireRoot(value: unknown): PatientInsightPreviewWireRoot | null { return root(value, 'host'); }
-export function parsePatientInsightPreviewWireRoot(value: unknown): PatientInsightPreviewWireRoot | null { return root(value, 'wire'); }
