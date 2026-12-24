@@ -15,10 +15,10 @@ const visit = (id: string, createdAt: string, provenance: Record<string, unknown
 
 const empty: Record<string, unknown> = Object.fromEntries(['entries', 'therapies', 'observations', 'checkups', 'attachments', 'service-prescriptions', 'service-prescription-items', 'prosthetic-prescriptions'].map(name => [name, []]));
 
-async function read(context: TestContext, answers: Record<string, unknown>) {
+async function read(context: TestContext, answers: Record<string, unknown>, refusal = 500) {
     context.mock.method(globalThis, 'fetch', async (input: string) => {
         const path = input.split('?')[0]!.replace('/api/', '');
-        return answers[path] ? Response.json(answers[path]) : new Response('{}', { status: 500 });
+        return answers[path] ? Response.json(answers[path]) : new Response('{}', { status: refusal });
     });
     const { readSummary } = await import('@/app/da-decidere/from-chart');
     return summaryInFiveLines(await readSummary(patientId, visitId));
@@ -31,8 +31,8 @@ test('una visita chiusa non monta la lettura della scheda', async () => {
     assert.match(draw(true), /Lettura della scheda/u);
 });
 
-test('se falliscono tutte le sezioni la scheda resta leggibile e ogni riga dice che cosa manca', async context => {
-    const lines = await read(context, { ['patients/' + patientId]: { id: patientId, allergies: null, diagnoses: [] } });
+for (const [refusal, name] of [[500, 'se falliscono tutte le sezioni'], [401, 'se la sessione scade durante la lettura']] as const) test(name + ' la scheda resta leggibile e ogni riga dice che cosa manca', async context => {
+    const lines = await read(context, { ['patients/' + patientId]: { id: patientId, allergies: null, diagnoses: [] } }, refusal);
     assert.deepEqual(lines.map(line => line.unread.map(row => row.title)), [
         ['Terapie non lette', 'Documenti non letti'], ['Ausili non letti', 'Terapie non lette'],
         ['Diario non letto', 'Terapie non lette', 'Parametri non letti', 'Documenti non letti', 'Prestazioni non lette'], ['Parametri non letti', 'Prestazioni non lette'],
