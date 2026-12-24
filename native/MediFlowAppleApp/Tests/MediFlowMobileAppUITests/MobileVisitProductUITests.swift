@@ -14,6 +14,7 @@ final class MobileVisitProductUITests: XCTestCase {
     }
 
     private func setTestPosture() {
+        #if compiler(>=6.4.2)
         if let hinge = XCUIDevice.shared.hinge {
             let expected: Double = ProcessInfo.processInfo.environment["MF_TEST_ANGLE"] == "180" ? .pi : 0
             if abs(hinge.angle - expected) >= 0.01 { hinge.angle = expected }
@@ -23,6 +24,7 @@ final class MobileVisitProductUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [reached], timeout: 5), .completed)
             print("Hinge: \(hinge.angle)")
         }
+        #endif
     }
 
     private func onlineApp() -> XCUIApplication {
@@ -73,6 +75,7 @@ final class MobileVisitProductUITests: XCTestCase {
     func testReturnTwiceToChart() { checkReturns(fromChart: true) }
 
     func testPreviewDoesNotSelectPatientOnNarrowScreen() throws {
+        #if compiler(>=6.4.2)
         guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Richiede il Duo") }
         let app = onlineApp()
         hinge.angle = .pi
@@ -88,6 +91,9 @@ final class MobileVisitProductUITests: XCTestCase {
         waitForUIReady(row, in: app)
         row.tap()
         waitForUIReady(app.buttons["homebase-open-new-entry-button"].firstMatch, in: app)
+        #else
+        throw XCTSkip("Richiede il Duo e Xcode 27")
+        #endif
     }
 
     func testOfflineTypingKeepsEditorAboveKeyboard() {
