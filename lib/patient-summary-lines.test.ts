@@ -143,6 +143,11 @@ test('un referto con data successiva all’ultima visita è un cambiamento, con 
     assert.match(line(bare({ servicePrescriptions: [report('prima', { reportReceivedAt: day(9) })] }), 'cambiato').empty!, /Nessun referto con data successiva\.$/u);
 });
 
+test('la data del valore precedente è scritta in italiano', () => {
+    const [weight] = line(bare({ observations: [value('ieri', { code: 'peso', observedAt: day(20) }), value('prima', { code: 'peso', observedAt: new Date(Date.UTC(2026, 1, 23, 12)) })] }), 'risultati').shown;
+    assert.equal(weight!.detail, '5 mg/dL · precedente 5 mg/dL misurata il 23/02/2026');
+});
+
 test('una visita con la data di registrazione futura o assente non diventa «nessuna visita»', () => {
     for (const createdAt of [new Date(readAt.getTime() + 3_600_000), new Date(Number.NaN)]) {
         const entries = [{ ...visit, createdAt }];
