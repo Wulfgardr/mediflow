@@ -240,8 +240,9 @@ Il Contesto si apre con cinque righe fisse: Da chiarire · Da sapere subito ·
 Cambiato dall'ultima visita · Ultimi risultati · In sospeso e dati mancanti.
 Ogni riga mostra al massimo due voci, ciascuna con la sua fonte, e conta le
 altre con «+N», che si apre sul posto. Il conto nomina le allergie rimaste
-fuori. Una riga vuota lo dice, una sezione non letta resta dichiarata sulla
-riga. Le cinque righe sostituiscono i registri Da chiarire, Dati mancanti,
+fuori. Misure e referti stanno insieme, dal più recente. Le terapie da
+verificare aprono In sospeso e non contano come terapie in corso. Una riga
+vuota lo dice, una sezione non letta resta dichiarata sulla riga. Le cinque righe sostituiscono i registri Da chiarire, Dati mancanti,
 Allergie e In sospeso; le tabelle restano il dettaglio. In Urgenza le Allergie
 restano per esteso in primo piano.
 
@@ -607,7 +608,7 @@ come accettazione: quella si fa sul candidato installato.
 | Controlli e follow-up | `#follow-up`, W-10 | Controlli, questioni aperte. Applicazione delle proposte esclusa (X04) | Nome e scadenza. Caricamento, vuoto ed errore distinti | Da provare |
 | Attenzione | `#attenzione` | Questioni aperte | Conteggio di elementi reali, ciascuno con il suo rimando | Da provare |
 | Anagrafica | `#identita`, `/edit` | Modulo anagrafica | Campi con etichetta, identificativo con il suo tipo. Un obbligatorio vuoto è segnalato sul campo | Da provare |
-| Clinica e Amministrazione | `#clinica`, `#amministrazione` | Sola lettura. Modifica esclusa (X09, X10) | Diagnosi con codice e data, esenzioni con codice. Ricerca con risultati arrotondati | Da provare |
+| Clinica e Amministrazione | `#clinica`, `#amministrazione` | Sola lettura. Modifica esclusa (X09, X10) | Allergie con reazione e gravità, diagnosi con codice e data, esenzioni con codice. Ricerca con risultati arrotondati | Da provare |
 | Prestazioni | `#prestazioni`, W-14a | Esclusa (X06) | Riga di D20, stati e azioni di Terapie | Da fare |
 | Protesica | `#protesica`, W-14b | Esclusa (X07) | Riga di D20, stato della prescrizione in parola | Da fare |
 | Scale del paziente | `#scale`, `/scales`, `/scales/[scaleId]` | Scale | Voci compilabili da tastiera, punteggio in bozza accanto, tre passi | Web: tastiera unita (PR 1041). Resto da provare |

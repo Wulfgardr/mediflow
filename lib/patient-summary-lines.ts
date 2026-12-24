@@ -3,7 +3,7 @@ import { SUMMARY_SECTION_TITLES, summarySection, type PatientSummary, type Summa
 
 type SummaryLineId = Extract<SummarySectionId, 'da_chiarire' | 'da_sapere' | 'cambiato' | 'risultati' | 'in_sospeso'>;
 export type SummaryLine = Readonly<{
-    id: SummaryLineId; title: string; shown: readonly SummaryRow[]; rest: readonly SummaryRow[]; more: string | null; unread: readonly SummaryRow[]; empty: string | null;
+    id: SummaryLineId; title: string; shown: readonly SummaryRow[]; rest: readonly SummaryRow[]; more: string | null; hiddenAllergies: string; unread: readonly SummaryRow[]; empty: string | null;
 }>;
 
 const LINES: readonly Readonly<{ id: SummaryLineId; title?: string; reads: readonly string[]; empty: string }>[] = [
@@ -11,7 +11,7 @@ const LINES: readonly Readonly<{ id: SummaryLineId; title?: string; reads: reado
     { id: 'da_sapere', reads: ['therapies', 'prosthetic_prescriptions', 'diagnoses', 'exemptions'], empty: 'Niente di registrato.' },
     { id: 'cambiato', reads: ['entries', 'therapies', 'observations', 'attachments'], empty: 'Nessun cambiamento in terapie, parametri e documenti.' },
     { id: 'risultati', reads: ['observations', 'service_prescriptions'], empty: 'Nessun risultato registrato.' },
-    { id: 'in_sospeso', title: 'In sospeso e dati mancanti', reads: ['checkups', 'service_prescriptions', 'attachments', 'observations'], empty: 'Niente in sospeso.' },
+    { id: 'in_sospeso', title: 'In sospeso e dati mancanti', reads: ['therapies', 'checkups', 'service_prescriptions', 'attachments', 'observations'], empty: 'Niente in sospeso.' },
 ];
 const GAP_LINE: Readonly<Record<string, SummaryLineId>> = { 'missing:allergies': 'da_sapere', 'missing:visit': 'cambiato', 'missing:visit_undated': 'cambiato' };
 const UNREAD = 'missing:unread:';
@@ -22,11 +22,12 @@ export function summaryInFiveLines(summary: PatientSummary): readonly SummaryLin
     return LINES.map(({ id, title = SUMMARY_SECTION_TITLES[id], reads, empty }) => {
         const own = gaps.filter(row => (GAP_LINE[row.key] ?? 'in_sospeso') === id), known = summarySection(summary, id).rows;
         const rows = id === 'in_sospeso' ? [...known, ...own] : [...own, ...known];
-        const rest = rows.slice(2), allergies = rest.filter(row => row.kind === 'allergy').length;
+        const rest = rows.slice(2), allergies = rest.filter(row => row.kind === 'allergy');
         const unread = missing.filter(row => reads.some(read => row.key === UNREAD + read));
         return {
             id, title, shown: rows.slice(0, 2), rest, unread, empty: rows.length || unread.length ? null : empty,
-            more: rest.length ? `+${rest.length}${allergies ? `, di cui ${formatCountLabel(allergies, 'allergia', 'allergie')}` : ''}` : null,
+            more: rest.length ? `+${rest.length}${allergies.length ? `, di cui ${formatCountLabel(allergies.length, 'allergia', 'allergie')}` : ''}` : null,
+            hiddenAllergies: allergies.map(row => row.title).join(', '),
         };
     });
 }
