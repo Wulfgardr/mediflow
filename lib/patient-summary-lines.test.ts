@@ -182,6 +182,7 @@ test('un esito scritto si vede anche se il referto non è segnato, e resta della
     assert.deepEqual(written.risultati, [['Richiesta', 'Esame esami', outcomeNote]]);
     assert.deepEqual(written.in_sospeso, [['Richiesta', 'Esame esami', 'esito scritto, referto non segnato']]);
     assert.deepEqual(written.cambiato, []);
+    for (const items of [[], [part('tc'), part('emocromo')]]) assert.deepEqual(shown([ordered], items).in_sospeso, written.in_sospeso);
     assert.deepEqual(shown([{ ...ordered, status: 'performed', performedAt: day(14) }], pieces).cambiato, [['Eseguita', 'Esame esami', outcomeNote]]);
     assert.deepEqual(shown([{ ...ordered, status: 'cancelled' }], pieces).risultati, []);
     const arrived = (fields: Partial<ServicePrescriptionItem>) => shown([ordered], [pieces[0]!, { ...pieces[1]!, status: 'report_received', reportReceivedAt: day(24), ...fields }]);
@@ -210,6 +211,8 @@ test('un esito scritto su una sola voce si legge anche se la voce non è referta
         assert.deepEqual(complete.in_sospeso, []);
     }
     assert.deepEqual(shown({}, [part('tc', { outcomeNote: ' ' }), pieces[2]!]).risultati, []);
+    const cancelled = shown({ status: 'cancelled' });
+    assert.deepEqual([cancelled.risultati, cancelled.in_sospeso], [[['Eseguita', 'Voce tc', 'Nodulo di 8 mm']], []]);
 });
 
 test('i referti si confrontano con il giorno più recente fra le visite registrate, anche se una è stata registrata dopo', () => {
