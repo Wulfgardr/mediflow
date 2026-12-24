@@ -1,7 +1,7 @@
 import { isDictation, type Attestation } from './clinical-attestation';
 import { ALLERGY_SEVERITY_LABELS, patientAllergySchema } from './patient-allergies';
 import { writtenIsoDates } from './domain/documents/dossier-explicit-date';
-import { therapyEvidence } from './domain/documents/therapy-evidence';
+import { dictatedTherapy, therapyEvidence } from './domain/documents/therapy-evidence';
 import { clinicalFactContext, clinicalSentence, visitNegation, visitSubject, contextReview, isHistoricalTherapy } from './domain/documents/clinical-context-lexicon';
 import { dossierFactBlockers, dossierServiceItems, doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { declaresDoubt, dossierServiceItemCategory, preparedTokens, verifyPreparedFields } from './domain/documents/dossier-prepared';
@@ -32,9 +32,10 @@ function documentDate(text: string): string | undefined {
 }
 
 export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfText: string, literal: string, fileName = '') {
-    const source = comparable(pdfText), quote = comparable(literal);
-    const matches = literalQuote(source, quote), [match] = matches;
+    const text = comparable(pdfText), quote = comparable(literal);
+    const matches = literalQuote(text, quote), [match] = matches;
     if (!match) return null;
+    const source = matches.reduce((read, hit) => dictatedTherapy(kind, fileName, input, read, hit.index, hit.index + hit[0].length), text);
     const values = { ...input };
     const written = (value: string | undefined) => Boolean(value && normalized(quote).includes(normalized(value)));
     const missing = (...fields: (string | undefined)[]) => !fields.filter(Boolean).every(written);
@@ -106,7 +107,7 @@ export function reviewAgentFact(kind: Kind, input: Record<string, string>, pdfTe
     const citation = { body: source, start: match.index, end: match.index + match[0].length, date, context: context[0]! };
     const verified = kind === 'service_prescription'
         ? verifyPreparedFields(kind, { ...values, serviceName: comparable(serviceName), items: comparable(items) }, [], { ...citation, date: date ?? null })
-        : verifyPreparedFields(kind, values, preparedTokens(match[0]).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
+        : verifyPreparedFields(kind, values, preparedTokens(source.slice(match.index, match.index + match[0].length)).map(token => token.text), kind === 'diagnosis' ? citation : undefined);
 
     const invalid = verified.drop.length || values.subject && values.subject !== 'paziente';
     if (verified.check !== 'ok' || invalid) {

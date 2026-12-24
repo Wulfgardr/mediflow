@@ -223,7 +223,8 @@ async function readAgentIncoming(signal: AbortSignal, readPdf?: Parameters<typeo
                 }
                 const { id, archiveGeneration, status, revision, depositedAt } = review.visit.cassette;
                 if (archiveGeneration !== clientArchiveGeneration()) review.blockers.push('Visita da un archivio precedente. '
-                    + (review.registered ? 'Apri i PDF per recuperarla nella scheda.' : 'Cerca la persona e controlla che cosa è già in cartella.'));
+                    + (!review.registered ? 'Cerca la persona e controlla che cosa è già in cartella.'
+                        : review.visit.items.some(item => item.kind === 'pdf') ? 'Apri i PDF per recuperarla nella scheda.' : 'Controlla che cosa è già in cartella.'));
                 if (status === 'closed' && review.visit.items.length && review.visit.items.every(item => agentItemDecided(review, item.id))) continue;
                 const shown = { ...review, documents: [], visit: { ...review.visit, cassette: { id, archiveGeneration, status, revision, depositedAt },
                     items: review.visit.items.map(item => item.kind === 'pdf' ? { ...item, value: { name: item.value.name } } : item) } };

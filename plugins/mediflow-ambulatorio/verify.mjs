@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { reviewAgentFact } from '../../lib/agent-visit-facts.ts';
 import { parsePreparedExtraction, preparedDossierFacts, preparedPatientKey } from '../../lib/domain/documents/dossier-prepared.ts';
 import { clinicalFactContext, contextReview, isHistoricalTherapy } from '../../lib/domain/documents/clinical-context-lexicon.ts';
+import { dictatedTherapy } from '../../lib/domain/documents/therapy-evidence.ts';
 import { collectDossierTaxCodes, splitDossierUnits } from '../../lib/domain/documents/dossier-import.ts';
 
 const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -54,7 +55,8 @@ for (const source of parsed.value.sources) {
       const match = uniqueQuote(text, input.quote);
       if (!match || !uniqueQuote(file.text, input.quote)) reason = 'citazione_non_univoca_o_non_leggibile';
       else {
-        const context = clinicalFactContext(input.kind, input.values, text, match.index, match.index + match[0].length);
+        const [start, end] = [match.index, match.index + match[0].length];
+        const context = clinicalFactContext(input.kind, input.values, dictatedTherapy(input.kind, source.fileName, input.values, text, start, end), start, end);
         reason = contextReview(context, input.kind === 'therapy' && isHistoricalTherapy(input.values.status));
       }
     }
