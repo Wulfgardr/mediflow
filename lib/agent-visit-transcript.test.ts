@@ -220,7 +220,8 @@ function quickest(limit: number, run: () => void) {
 function assertProportional(label: string, whole: () => void, quarter: () => void, single?: () => void) {
     let wholeTime = Infinity, quarterTime = Infinity, singleTime = Infinity;
     const proportional = () => wholeTime < Math.min(6 * quarterTime, 16 * singleTime) + 5;
-    for (let round = 0; round < 5 && !proportional(); round++) {
+    const start = performance.now();
+    for (let round = 0; round < 5 && !proportional() && performance.now() - start < 30000; round++) {
         wholeTime = Math.min(wholeTime, quickest(Infinity, whole));
         quarterTime = Math.min(quarterTime, quickest(Infinity, quarter));
         if (single) singleTime = Math.min(singleTime, quickest(Infinity, single));
