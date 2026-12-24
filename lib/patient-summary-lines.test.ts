@@ -112,7 +112,7 @@ test('tutto non letto: nessuna riga dice «nessuna» e nessun problema illeggibi
 });
 
 test('una riga letta e vuota lo dice, senza visita lo dichiara la riga dei cambiamenti', () => {
-    assert.deepEqual(lines(bare()).map(item => item.empty), ['Nessuna differenza fra la scheda e i documenti letti.', null, 'Nessun cambiamento in terapie, parametri e documenti. Nessun referto con data successiva.', 'Nessun risultato registrato.', null]);
+    assert.deepEqual(lines(bare()).map(item => item.empty), ['Nessuna differenza fra la scheda e i documenti letti.', null, 'Nessun cambiamento registrato in terapie, parametri e documenti dopo il 10/11/2026. Nessun referto con data successiva.', 'Nessun risultato registrato.', null]);
     assert.deepEqual(titles(line(bare(), 'in_sospeso').shown), ['Nessun problema registrato', 'Nessuna terapia in corso registrata']);
     assert.equal(line(bare({ patient: { id: P, allergies: [], diagnoses: [problem('uno')] }, therapies: [therapy('una')] }), 'in_sospeso').empty, 'Niente in sospeso.');
     const unseen = line(bare({ reference: { latest: null, undated: false }, entries: [] }), 'cambiato');
