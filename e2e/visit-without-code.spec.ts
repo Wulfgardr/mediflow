@@ -65,7 +65,7 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
     const change = chooser.getByRole('button', { name: 'Cambia scheda', exact: true });
     const layouts = async (name: string, target = visit) => {
         for (const width of [1440, 1024]) for (const colorScheme of ['light', 'dark'] as const) {
-            await page.setViewportSize({ width, height: 1200 });
+            await page.setViewportSize({ width, height: 1600 });
             await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
             await expect(page.locator('html')).toHaveClass(new RegExp('\\b' + colorScheme + '\\b'));
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
