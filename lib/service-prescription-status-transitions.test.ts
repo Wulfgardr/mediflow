@@ -511,6 +511,23 @@ for (const status of ['report_received', 'cancelled']) test('mixed Apple 0.9.0 c
     assert.deepEqual(dates(ids), [null, null, null]);
 });
 
+test('l’eco Apple 0.9.0 riceve la stessa risposta quando la voce riaperta ha tenuto la sua data', async () => {
+    const own = stamp - 86400, other = '2026-08-20T10:00:00Z';
+    for (const reopenedOnce of [true, false]) {
+        const ids = seed('performed', ['performed']);
+        const item = { ...paired, itemId: itemIdAt(ids, 0) };
+        sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE id=?').run(own, item.itemId);
+        if (reopenedOnce) for (const [version, action] of [[2, 'receive'], [3, 'reopen']] as const) assert.equal((await report(ids, 0, version, action)).status, 200);
+        const { version } = itemRows(ids)[0]!;
+        assert.equal((await writer.updateNetworkScopedServicePrescription({ ...paired, prescriptionId: ids.prescriptionId },
+            { version: parentRow(ids).version, status: 'report_received', reportReceivedAt: receivedAt })).status, 200);
+        const before = auditCount(ids);
+        const echo = async (date: string | null) => (await writer.updateNetworkScopedServicePrescriptionItem(item, { version, status: 'report_received', reportReceivedAt: date })).status;
+        assert.deepEqual([await echo(receivedAt), await echo(other), await echo(null)], [reopenedOnce ? 200 : 409, 409, 409]);
+        assert.deepEqual([dates(ids)[1], auditCount(ids)], [own, before]);
+    }
+});
+
 for (const previous of ['performed', 'booked', 'prescribed']) test('legacy undo by dates ' + previous, async () => {
     const ids = seed('report_received', ['report_received']);
     sql.prepare('UPDATE service_prescription_items SET performed_at=?, scheduled_at=?, report_received_at=? WHERE id=?')
