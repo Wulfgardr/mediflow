@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import type { ServicePrescription, ServicePrescriptionItem } from './db';
+import type { DossierCurrentness } from './document-dossier-session';
 import { bindSyntheticArchiveSessions, syntheticArchiveRequest } from './security/web-auth-lifecycle-owner-test-fixture';
 
 const root = process.cwd();
@@ -27,6 +28,7 @@ const backupRoute = await import('../app/api/system/backup-restore/route');
 const { parseBackupArtifact } = await import('./backup-artifact');
 const { restoreBackupArtifact } = await import('./backup-restore-executor');
 const { matchReportWaits, reportWaitLabel, reportWaitsOf } = await import('./report-wait');
+const { settleAcquiredWaits } = await import('./hooks/use-report-waits');
 const serverAuth: { requireSession: () => Promise<unknown> } = createRequire(import.meta.url)('./security/server-auth');
 serverAuth.requireSession = async () => ({ id: sessionId, userId: 'synthetic-user', username: ['synthetic', 'report'].join('-'), role: 'admin',
     authChannel: 'web', createdAt: 1, expiresAt: Number.MAX_SAFE_INTEGER });
@@ -57,7 +59,7 @@ const recipe = (ids: Seeded) => sql.prepare('SELECT status FROM service_prescrip
 const documents = (ids: Seeded) => sql.prepare('SELECT id FROM attachments WHERE patient_id=?').pluck().all(ids.patientId);
 const audits = () => sql.prepare('SELECT count(*) FROM audit_events').pluck().get();
 
-const current = (id: string) => sql.prepare<[string], object>('SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id=?').get(id);
+const current = (id: string) => sql.prepare<[string], DossierCurrentness>('SELECT document_source_ref AS sourceRef, document_revision AS revision, document_freshness_epoch AS freshnessEpoch FROM attachments WHERE id=?').get(id)!;
 
 const create = async (patientId: string, closes?: unknown, file: object = {}, id = randomUUID()) => ({ id, ...await read(await attachmentsRoute.POST(call('POST', '/api/attachments',
     { id, patientId, name: 'ENC:sintetico:nome', type: 'application/pdf', size: 4, data: 'AAAA', ...(closes ? { closes } : {}), ...file }))) });
@@ -164,6 +166,29 @@ test('un documento sostituito dopo la lettura non chiude l’attesa', async () =
     assert.equal((await change(ids.items[0]!, { patientId: ids.patientId, reportAction: 'receive', attachmentId: id })).status, 400);
     assert.deepEqual([item(ids.items[0]!), audits()], [{ status: 'prescribed', version: 1, received: null }, before]);
     assert.equal((await report(ids, 0, 'receive', id)).status, 200);
+});
+
+test('se il documento già in scheda viene sostituito dopo il riuso l’attesa del file scelto resta aperta', async t => {
+    const ids = seed();
+    const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+    const chosen = hash(Buffer.from('scelto')), later = Buffer.from('new');
+    const { id } = await create(ids.patientId);
+    assert.equal((await replace(id)).status, 200);
+    const sent: number[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+        if (options.method !== 'PUT') return itemsRoute.GET(call('GET', url));
+        const response = await itemRoute.PUT(call('PUT', url, JSON.parse(String(options.body))), params(ids.items[0]!));
+        sent.push(response.status);
+        return response;
+    });
+    const ports = { sessionSignal: () => new AbortController().signal, sha256: async (bytes: Uint8Array) => hash(bytes), readAttachmentBytes: async () => new Uint8Array(later) };
+    const reread = { attachment: { id, currentness: current(id) }, record: { source: { sha256: hash(later) } } };
+    const settle = (sha256: string) => settleAcquiredWaits(ports, ids.patientId, [reread],
+        [{ key: 'foglio', sha256 }], [{ key: 'foglio', status: 'reused', attachmentId: id }], { [sha256]: [{ ...wait(ids), name: 'Visita', requestedAt: '2026-11-30' }] }, new AbortController().signal);
+    assert.match(await settle(chosen), /Visita, chiesta il 30\/11/u);
+    assert.deepEqual([sent, item(ids.items[0]!)], [[], { status: 'prescribed', version: 1, received: null }]);
+    assert.equal(await settle(hash(later)), '');
+    assert.deepEqual([sent, item(ids.items[0]!).status], [[200], 'report_received']);
 });
 
 test('un documento che ha chiuso un’attesa si sostituisce solo dopo averla riaperta', async () => {

@@ -782,11 +782,11 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                 : 'Accettazione interrotta. Rileggi il dossier prima di riprovare: nulla viene ripetuto.');
         } finally { if (op.isCurrent()) setBusy(null); }
     };
-    const settle = async (document: DossierDocumentView, action: 'receive' | 'reopen', chosen: readonly ReportWait[]) => {
+    const settle = async (document: DossierDocumentView, chosenSha256: string | null, chosen: readonly ReportWait[]) => {
         const op = operation();
-        setBusy(action === 'receive' ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
+        setBusy(chosenSha256 ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
         setNotice(null);
-        const unsettled = await settleReportWaits(ports, view.patient.id, document, action, chosen, op.signal);
+        const unsettled = await settleReportWaits(ports, view.patient.id, document, chosenSha256, chosen, op.signal);
         if (op.isCurrent()) { setNotice(unsettled); setBusy(null); }
     };
     const withdraw = async (document: DossierDocumentView, itemId?: string) => {
@@ -858,13 +858,13 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
             acquisition={acquisition} coverage={coverage} ports={ports} onWithdraw={itemId => { void withdraw(document, itemId); }} onReload={() => { void reload(); }}
             waits={<ReportWaitChoice waits={waits.open} names={{}} proposals={proposals.filter(({ key }) => key === document.record.source.sha256)}
                 choices={waitChoices} onChoose={onChooseWaits} disabled={busy}>{closes => <>
-                    {Object.values(closes).filter(chosen => chosen.length).map(chosen => <div key="close" className={styles.actions}>
+                    {Object.entries(closes).filter(([, chosen]) => chosen.length).map(([sha256, chosen]) => <div key={sha256} className={styles.actions}>
                         <button {...tooltipProps('Registra che il referto è arrivato')} type="button" className="mf-button-secondary" disabled={busy}
-                            onClick={() => { void settle(document, 'receive', chosen); }}>{chosen.length === 1 ? 'Chiudi questa attesa' : 'Chiudi queste attese'}</button></div>)}
+                            onClick={() => { void settle(document, sha256, chosen); }}>{chosen.length === 1 ? 'Chiudi questa attesa' : 'Chiudi queste attese'}</button></div>)}
                     {waits.settled.filter(wait => wait.document === document.attachment.id).map(wait => <div key={wait.id} className={styles.actions} data-testid="report-wait-closed">
                         <span>Attesa chiusa: {reportWaitLabel(wait, waits.settled)}</span>
                         <button {...tooltipProps('Rimetti l’attesa com’era prima')} type="button" className="mf-button-secondary" disabled={busy}
-                            onClick={() => { void settle(document, 'reopen', [wait]); }}>Riapri l’attesa</button></div>)}
+                            onClick={() => { void settle(document, null, [wait]); }}>Riapri l’attesa</button></div>)}
                 </>}</ReportWaitChoice>} />)}
         <details className={styles.disclosure}>
             <summary>Riepilogo numerico del dossier</summary>

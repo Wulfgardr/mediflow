@@ -145,12 +145,12 @@ function host(t: TestContext, sha = 'letto', refuse: (id: string) => number = ()
         if (body.reportAction === 'receive') closed.set(id, body.attachmentId); else closed.delete(id);
         return Response.json({ success: true });
     });
-    const ports = { sessionSignal: () => new AbortController().signal, readAttachmentBytes: async () => new Uint8Array([1]), sha256: async () => sha };
+    const ports = { sessionSignal: () => new AbortController().signal, readAttachmentBytes: async (): Promise<Uint8Array | null> => new Uint8Array([1]), sha256: async () => sha };
     const others: DossierAcquireOutcome[] = [{ key: 'doppio', status: 'skipped', reason: 'duplicate_in_selection' }, { key: 'altro', status: 'stored', attachmentId: 'altro', verified: true }];
-    const settle = (action: 'receive' | 'reopen', chosen: ReportWait[]) => settleReportWaits(ports, 'p', stored, action, chosen, new AbortController().signal);
+    const settle = (action: 'receive' | 'reopen', chosen: ReportWait[]) => settleReportWaits(ports, 'p', stored, action === 'receive' ? 'letto' : null, chosen, new AbortController().signal);
     const acquired = (outcome: DossierAcquireOutcome, documents = [stored]) =>
         settleAcquiredWaits(ports, 'p', documents, [{ key: 'k', sha256: 'letto' }, { key: 'doppio', sha256: 'letto' }, { key: 'altro', sha256: 'altro' }], [...others, outcome], { letto: [abdomen, blood], vuoto: [] }, new AbortController().signal);
-    return { sent, closed, read, settle, acquired };
+    return { sent, closed, read, ports, settle, acquired };
 }
 const request = (id: string, changes: object) => [id, { version: 1, patientId: 'p', attachmentId: 'doc', ...changes }];
 const names = (text: string) => ['Ecografia addome', 'Emocromo', 'Visita cardiologica'].filter(name => text.includes(`${name}, chiesta il `));
@@ -163,8 +163,27 @@ test('la chiusura porta la versione del documento letta e si ferma se l’origin
     assert.equal(await settle('reopen', [abdomen]), '');
     assert.deepEqual(sent, [request('eco', { reportAction: 'reopen' })]);
     const replaced = host(t, 'altro');
-    assert.match(await replaced.settle('receive', [abdomen]), /^Il referto non ha chiuso: Ecografia addome, chiesta il [\d/]+\. Controlla l’attesa e il documento, poi riprova\.$/u);
+    assert.match(await replaced.settle('receive', [abdomen]), /^Il documento in scheda è cambiato e non ha chiuso: Ecografia addome, chiesta il [\d/]+\. Controllalo prima di riprovare\.$/u);
     assert.deepEqual(replaced.sent, []);
+});
+
+test('un documento già in scheda chiude solo se è ancora il file scelto', async t => {
+    const reused = { key: 'k', status: 'reused', attachmentId: 'doc', verified: true } as const;
+    for (const record of ['altro', 'letto']) {
+        const replaced = host(t, 'altro');
+        const notice = await replaced.acquired(reused, [{ ...stored, record: { source: { sha256: record } } }]);
+        assert.deepEqual([replaced.sent, names(notice)], [[], ['Ecografia addome', 'Emocromo']], record);
+        assert.match(notice, /^Il documento in scheda è cambiato e non ha chiuso: /u);
+    }
+    for (const readAttachmentBytes of [async () => null, () => Promise.reject(new Error('rete'))]) {
+        const unread = host(t);
+        unread.ports.readAttachmentBytes = readAttachmentBytes;
+        assert.match(await unread.acquired(reused), /^Il referto non ha chiuso: /u);
+        assert.deepEqual(unread.sent, []);
+    }
+    const same = host(t);
+    assert.equal(await same.acquired(reused, [{ ...stored, record: { source: { sha256: 'altro' } } }]), '');
+    assert.deepEqual([...same.closed], [['eco', 'doc'], ['emo', 'doc']]);
 });
 
 test('qualunque errore nomina le attese rimaste aperte', async t => {
