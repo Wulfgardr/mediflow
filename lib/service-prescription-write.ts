@@ -815,6 +815,7 @@ export function settleReportWaits(tx: ServicePrescriptionWriteTx, context: HostC
         const result = command.success ? updateServicePrescriptionItemInTransaction(tx, { ...context, id }, command.data, 'host', null) : reportChanged;
         if (result.status !== 200) throw new ReportWaitRefused(result === reportDocumentChanged ? result : reportChanged);
     }
+    if (reportAction === 'reopen' && reportWaitsClosedBy(tx, document).length) throw new ReportWaitRefused(reportChanged);
 }
 
 export function reportWaitsClosedBy(tx: ServicePrescriptionWriteTx, document: { id: string; patientId: string }) {

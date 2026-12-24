@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureAttachmentWritePrecondition, db, type Attachment } from './db';
-import { attachmentCreateSchema } from './api-schemas/attachments';
+import { attachmentCreateSchema, attachmentDeleteSchema } from './api-schemas/attachments';
 import { ReportWaitChangedError } from './attachment-collection-client';
 import { createDossierPorts } from './document-dossier-ports';
 import { subscribeDbChange } from './live-query';
@@ -62,9 +62,17 @@ test('il salvataggio porta le attese scelte e dice se sono cambiate', async t =>
     assert.equal(refreshed, 2);
 });
 
-test('l’eliminazione fermata da un’attesa cambiata si riconosce', async t => {
-    t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 'report_changed', error: 'x' }, { status: 409 }));
+test('l’eliminazione porta le attese confermate e riconosce se sono cambiate', async t => {
+    const sent: unknown[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
+        const body = JSON.parse(String(options.body));
+        assert.equal(attachmentDeleteSchema.safeParse(body).success, true);
+        sent.push(body.reopens);
+        return Response.json({ code: 'report_changed', error: 'x' }, { status: 409 });
+    });
     const attachmentPrecondition = captureAttachmentWritePrecondition({ id: 'synthetic-report', patientId: 'synthetic-patient',
         currentness: { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 } });
-    await assert.rejects(db.attachments.delete('synthetic-report', { attachmentPrecondition }), ReportWaitChangedError);
+    const reopens = [{ id: 'synthetic-item', version: 2 }];
+    await assert.rejects(db.attachments.delete('synthetic-report', { attachmentPrecondition, reopens: reopens.map(wait => ({ ...wait, serviceName: 'Esame in chiaro' })) }), ReportWaitChangedError);
+    assert.deepEqual(sent, [reopens]);
 });

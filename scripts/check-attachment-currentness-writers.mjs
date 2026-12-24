@@ -18,7 +18,7 @@ export const CONTRACT = [
     record('app/api/attachments/[id]/route.ts', 'orm-delete', '9dfcd7c23ef693ef', 1),
     record('components/patient-entry-composer.tsx', 'facade-add', '1d6bb4422d8e4dd4', 1, 'delegated'),
     record('components/document-upload.tsx', 'facade-add', '33869fb80e772839', 1, 'delegated'),
-    record('components/document-upload.tsx', 'facade-delete', '62de05dc465e2ddf', 1, 'delegated'),
+    record('components/document-upload.tsx', 'facade-delete', 'bdaf35d93ae8117a', 1, 'delegated'),
     record('lib/document-dossier-ports.ts', 'facade-add', '325e1b12320ec86a', 1, 'delegated'),
     record('lib/document-dossier-ports.ts', 'facade-update', 'bcf34eb6661888ad', 1, 'delegated'),
     record('lib/attachment-currentness-host.ts', 'raw-update', '9c1cca84075cc579', 1),

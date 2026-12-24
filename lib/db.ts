@@ -294,6 +294,7 @@ type ApiDeleteOptions = {
     attachmentPrecondition?: AttachmentWritePrecondition;
     /** The patient's documents as the user reviewed them; refused with AttachmentCollectionChangedError if they changed. */
     attachmentCollection?: AttachmentCollectionView;
+    reopens?: readonly { id: string; version: number }[];
     suppressNotify?: boolean;
     version?: number;
     deletionReason?: string;
@@ -610,6 +611,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
                     ...precondition,
                     ...(this.tableName === 'service_prescriptions' && options?.prescriptionItems ? { items: options.prescriptionItems } : {}),
                     ...(collection ? { expectedCollection: collection.expected() } : {}),
+                    reopens: options?.reopens?.map(({ id, version }) => ({ id, version })),
                     ...(this.tableName !== 'siss_handoff_events' && typeof options?.version === 'number' ? { version: options.version } : {}),
                     ...(typeof deletionReason === 'string' ? { deletionReason } : {}),
                 });

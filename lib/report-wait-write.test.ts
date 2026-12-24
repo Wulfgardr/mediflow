@@ -60,12 +60,13 @@ const report = (ids: Seeded, index: number, reportAction: string, attachmentId?:
     change(ids.items[index]!, { patientId: ids.patientId, reportAction, ...(attachmentId ? { attachmentId, ...(reportAction === 'receive' ? { expected } : {}) } : {}) });
 const replace = async (id: string, expected = current(id)) =>
     read(await contentRoute.PUT(call('PUT', `/api/attachments/${id}/content`, { expected, replacement: 'ENC:ag==:bmV3' }), params(id)));
-const remove = async (ids: Seeded, id: string) =>
-    read(await attachmentRoute.DELETE(call('DELETE', `/api/attachments/${id}`, { patientId: ids.patientId, expected: current(id) }), params(id)));
-async function listed(ids: Seeded) {
-    const rows: Array<{ reportDocumentId?: string }> = await (await itemsRoute.GET(call('GET', `/api/service-prescription-items?patientId=${ids.patientId}`))).json();
-    return rows.map(row => row.reportDocumentId);
+async function rows(ids: Seeded): Promise<Array<{ id: string; version: number; reportDocumentId?: string }>> {
+    return (await itemsRoute.GET(call('GET', `/api/service-prescription-items?patientId=${ids.patientId}`))).json();
 }
+const listed = async (ids: Seeded) => (await rows(ids)).map(row => row.reportDocumentId);
+const closedBy = async (ids: Seeded, document: string) => (await rows(ids)).filter(row => row.reportDocumentId === document).map(({ id, version }) => ({ id, version }));
+const remove = async (ids: Seeded, id: string, reopens?: unknown) =>
+    read(await attachmentRoute.DELETE(call('DELETE', `/api/attachments/${id}`, { patientId: ids.patientId, expected: current(id), reopens: reopens ?? await closedBy(ids, id) }), params(id)));
 
 test('lo stesso gesto salva il referto e chiude solo la sua attesa', async () => {
     const ids = seed(['prescribed', 'prescribed', 'prescribed']);
@@ -317,6 +318,25 @@ test('eliminare si ferma, senza togliere il documento, se la voce è stata modif
     assert.equal((await report(ids, 1, 'reopen')).status, 200);
     assert.equal((await remove(ids, id)).status, 200);
     assert.deepEqual(ids.items.map(id => item(id).status), ['prescribed', 'prescribed']);
+});
+
+test('eliminare riapre solo le attese confermate: se l’elenco è cambiato non si scrive nulla', async () => {
+    const ids = seed(['prescribed', 'booked', 'performed']);
+    const { id } = await create(ids.patientId, [wait(ids)]);
+    const other = await create(ids.patientId, [wait(ids, 2)]);
+    const confirmed = await closedBy(ids, id);
+    assert.equal((await report(ids, 1, 'receive', id)).status, 200);
+    const before = audits();
+    for (const [name, reopens] of Object.entries({ mancante: confirmed, vuoto: [], 'di un altro documento': [...await closedBy(ids, id), ...await closedBy(ids, other.id)],
+        versione: (await closedBy(ids, id)).map(row => ({ ...row, version: row.version + 1 })) })) {
+        const refused = await remove(ids, id, reopens);
+        assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed'], name);
+    }
+    const silent = await read(await attachmentRoute.DELETE(call('DELETE', `/api/attachments/${id}`, { patientId: ids.patientId, expected: current(id) }), params(id)));
+    assert.deepEqual([silent.status, silent.body.code], [409, 'report_changed']);
+    assert.deepEqual([documents(ids).length, ids.items.map(id => item(id).status), audits()], [2, ['report_received', 'report_received', 'report_received'], before]);
+    assert.equal((await remove(ids, id)).status, 200);
+    assert.deepEqual(ids.items.map(id => item(id).status), ['prescribed', 'booked', 'report_received']);
 });
 
 test('eliminare un documento non tocca un’attesa riaperta o chiusa da un altro documento', async () => {
