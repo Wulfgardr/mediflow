@@ -217,14 +217,27 @@ function quickest(limit: number, run: () => void) {
     return Math.min(...times);
 }
 
+function assertProportional(label: string, whole: () => void, quarter: () => void, single?: () => void) {
+    let wholeTime = Infinity, quarterTime = Infinity, singleTime = Infinity;
+    const proportional = () => wholeTime < Math.min(6 * quarterTime, 16 * singleTime) + 5;
+    for (let round = 0; round < 5 && !proportional(); round++) {
+        wholeTime = Math.min(wholeTime, quickest(Infinity, whole));
+        quarterTime = Math.min(quarterTime, quickest(Infinity, quarter));
+        if (single) singleTime = Math.min(singleTime, quickest(Infinity, single));
+    }
+    assert.ok(proportional(), `${label}: ${wholeTime}, un quarto del testo ${quarterTime}, una citazione ${singleTime}`);
+}
+
 test('spazi consecutivi e citazioni ripetute si rileggono in tempo proporzionale', () => {
     for (const fragment of [' ', therapy.quote + ', ', therapy.quote + '. ', 'non ha febbre, ']) {
-        const speech = fragment.repeat(Math.floor((120000 - therapy.quote.length) / fragment.length)) + therapy.quote;
-        const elapsed = quickest(300, () => {
-            const read = prepareTranscript([speech]);
-            for (let i = 0; i < 40; i++) assert.deepEqual(reviewVisitFact('therapy', therapy.values, notePdf(therapy.quote), therapy.quote, 'nota-visita.pdf', read)?.reviewBlockers, []);
-        });
-        assert.ok(elapsed < 300, fragment + ': ' + elapsed);
+        const reading = (length: number, times: number) => {
+            const speech = fragment.repeat(Math.floor((length - therapy.quote.length) / fragment.length)) + therapy.quote;
+            return () => {
+                const read = prepareTranscript([speech]);
+                for (let i = 0; i < times; i++) assert.deepEqual(reviewVisitFact('therapy', therapy.values, notePdf(therapy.quote), therapy.quote, 'nota-visita.pdf', read)?.reviewBlockers, []);
+            };
+        };
+        assertProportional(fragment, reading(120000, 40), reading(30000, 40), reading(120000, 1));
     }
 });
 
@@ -552,16 +565,19 @@ test('nessuna conferma globale, con terapia esistente o senza data obbligatoria'
 test('quaranta citazioni distinte in centoventimila caratteri', () => {
     const quotes = Array.from({ length: 40 }, (_, index) => 'prende ramipril ' + (index + 1) + ' mg al mattino');
     for (const fragment of ['Sta bene e dorme bene. ', 'Sta bene e dorme bene\n', 'sta bene e dorme bene ', 'non ', 'nega ', 'a: ', 'non ha febbre, ']) {
-        const tail = quotes.join(', '), speech = fragment.repeat(Math.floor((120000 - tail.length) / fragment.length)) + tail;
-        const limit = /[.\n]/u.test(fragment) ? 300 : 2000, elapsed = quickest(limit, () => {
-            const read = prepareTranscript([speech]);
-            for (const quote of quotes) {
-                const result = reviewVisitFact('therapy', { ...therapy.values, dosage: quote.slice(16) }, notePdf(quote), quote, 'nota-visita.pdf', read);
-                assert.ok(result && !result.reviewBlockers.includes(unheard));
-                if (fragment === 'non ' || fragment === 'nega ') assert.ok(result.reviewBlockers.length);
-            }
-        });
-        assert.ok(elapsed < limit, fragment + ': ' + elapsed);
+        const denying = fragment === 'non ' || fragment === 'nega ';
+        const reading = (length: number, cited: string[]) => {
+            const tail = quotes.join(', '), speech = fragment.repeat(Math.floor((length - tail.length) / fragment.length)) + tail;
+            return () => {
+                const read = prepareTranscript([speech]);
+                for (const quote of cited) {
+                    const result = reviewVisitFact('therapy', { ...therapy.values, dosage: quote.slice(16) }, notePdf(quote), quote, 'nota-visita.pdf', read);
+                    assert.ok(result && !result.reviewBlockers.includes(unheard));
+                    if (denying) assert.ok(result.reviewBlockers.length);
+                }
+            };
+        };
+        assertProportional(fragment, reading(120000, quotes), reading(30000, quotes), denying ? undefined : reading(120000, quotes.slice(0, 1)));
     }
 });
 
