@@ -46,7 +46,6 @@ function DecisionStatus({ feedback }: { feedback: DecisionFeedback }) {
 
 const SOAP_LABELS: Record<string, string> = { S: 'Soggettivo', O: 'Obiettivo', A: 'Valutazione', P: 'Piano' };
 const DATE_FIELDS = new Set(['startDate', 'endDate', 'observedAt', 'date']);
-const NOBODY: AgentPatientIdentity = { taxCode: '', firstName: '', lastName: '' };
 
 function parseSoapSections(text: string) {
     const parts = text.trim().split(/\n(?=[^\S\n]*[SOAP][^\S\n]*:)/u);
@@ -339,11 +338,11 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 </div>
                 {batchError && <p id={batchErrorId} role="alert" className={css.alert}>{batchError}</p>}
                 {alerts(visitBlockersId, review.blockers)}
-                {recipient && <ChartChoice id={`visita-${id}-scelta`} recipient={recipient} patients={patients} identity={identity ?? NOBODY} disabled={busy} documentLabel={pdfLabel}
+                {recipient && <ChartChoice id={`visita-${id}-scelta`} recipient={recipient} patients={patients} identity={identities[identityKey]} disabled={busy} documentLabel={pdfLabel}
                     onIdentity={value => keepNewPatientIdentity(identityKey, value)} onChoose={choice => { void chooseAgentRecipient(identityKey, choice); }} />}
                 {review.patient && <FromChart patientId={review.patient.id} visitId={visit.cassette.id} open={chartVisit === visit.cassette.id}
                     onOpenChange={open => setOpenVisit(open ? visit.cassette.id : null)} />}
-                {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={recipient && !recipient.own ? [] : patients} identity={identity} disabled={busy}
+                {review.newPatient && identity && <NewPatient id={`visita-${visit.cassette.id}-scheda`} review={review.newPatient} patients={recipient?.own === '' ? [] : patients} identity={identity} disabled={busy}
                     documentLabel={pdfLabel} onChange={value => keepNewPatientIdentity(identityKey, value)} />}
 
                 {pdfItems.length > 0 && (

@@ -8,7 +8,7 @@ import { readWorkspacePatientDirectory } from './workspace-patient-directory';
 import { notifyDbChange } from './live-query';
 import { READ_PROOF_HEADER, readProofsFor } from './read-proof-ledger';
 import { openAgentVisit } from './agent-cassette-client';
-import { clearVisitItems, agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, agentVisitTakesDrafts, depositedWithoutCode, inspectAgentVisit, NO_RECIPIENT, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentRecipientChoice, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
+import { clearVisitItems, agentItemAwaitsDecision, agentItemCanWrite, agentItemDecided, agentVisitAwaitsReview, agentVisitTakesDrafts, depositedWithoutCode, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision, reopenReviewedAgentItems, type AgentPatientIdentity, type AgentRecipientChoice, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision, type DraftAgentVisitDecisions } from './agent-visit-review';
 import { agentVisitPresentation, sealVisitConfirmationPresentation } from './agent-visit-confirmation-browser';
 import type { VisitConfirmationTicket } from './agent-visit-confirmation-contract';
 import { AGENT_CHART_CHANGED, type AgentApplicationReceipt, type AgentCassetteIndexEntry, type AgentCassetteIndexPage, type AgentItemDecision, type AgentItemDecisionReceipt, type AgentVisitDiscardReceipt, type IncomingAgentCassette } from './agent-visit-application-contract';
@@ -114,7 +114,7 @@ async function reopenForApplication(review: AgentVisitReview, signal: AbortSigna
     const { id, revision } = review.visit.cassette;
     const row = await fetchIncoming<IncomingAgentCassette>('?visit=' + encodeURIComponent(id), signal);
     if (!currentCassette(row, id, revision) || row.reviewBlock || !sameItemDecisions(review, row)) throw new Error(notApplied);
-    if (review.recipient && review.recipient.choice !== (recipients.get(revisionKey(row)) ?? NO_RECIPIENT)) throw new Error(notApplied);
+    if (review.choice !== recipients.get(revisionKey(row))) throw new Error(notApplied);
     if (row.appliedItemIds.length && (row.recipientIds?.length !== 1 || row.recipientIds[0] !== review.patient?.id)) throw new Error(notApplied);
     const items = await reopenReviewedAgentItems(review, row);
     signal.throwIfAborted();
@@ -293,7 +293,7 @@ function summarizeAgentBatch(applied: number, failures: Map<string, string>): Ba
     const add = (reason: string) => reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
     for (const review of snapshot.visits) {
         add(failures.get(review.visit.cassette.id) || [...new Set(review.blockers)].join(' ') ||
-            (review.recipient && !review.patient ? 'Paziente da scegliere' : review.newPatient ? 'Scheda da creare' : review.proposalBlockers.length ? 'Voci da decidere' : 'Pronte da applicare'));
+            (review.newPatient ? review.recipient ? 'Paziente da scegliere' : 'Scheda da creare' : review.proposalBlockers.length ? 'Voci da decidere' : 'Pronte da applicare'));
     }
     for (const visit of snapshot.unreadableVisits) add(failures.get(visit.id) ?? 'Visita non leggibile');
     return { applied, remaining: snapshot.visits.length + snapshot.unreadableVisits.length,

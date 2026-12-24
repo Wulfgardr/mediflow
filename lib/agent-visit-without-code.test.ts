@@ -290,7 +290,7 @@ test('dopo uno scarto e una nuova sessione la scheda si può ancora scegliere, n
     db.setKey(masterKey);
     await incoming.refreshAgentIncoming();
     const reopened = shown(visit)!;
-    assert.deepEqual([reopened.patient, reopened.newPatient, reopened.blockers], [null, null, ['Scegli la scheda del paziente.']]);
+    assert.deepEqual([reopened.patient, reopened.newPatient, reopened.blockers], [null, null, ['Per completare una visita già decisa in parte, serve la scheda del paziente.']]);
     assert.ok(reopened.recipient);
     await choose(visit, chartId);
     assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 1);
