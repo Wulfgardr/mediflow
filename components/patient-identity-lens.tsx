@@ -12,6 +12,8 @@ import disclosure from '@/components/patient-disclosure.module.css';
 import PrivacyBlur from '@/components/privacy-blur';
 import { StatusGlyph } from '@/components/status-glyph';
 import type { Diagnosis, Patient } from '@/lib/db';
+import { readEncryptedList } from '@/lib/encrypted-list';
+import { allergyDetail, patientAllergiesSchema } from '@/lib/patient-allergies';
 
 interface PatientExemptionLensItem {
     code: string;
@@ -44,6 +46,18 @@ function diagnosisSystemLabel(system?: string) {
     return normalized;
 }
 
+function Records({ id, title, items, empty }: { id: string; title: string; items: { name: string; details: (string | undefined)[] }[] | null; empty: ReactNode }) {
+    return <section aria-labelledby={id}>
+        <h2 id={id}>{title} {items ? <span className={disclosure.count}>{items.length}</span> : null}</h2>
+        {!items ? <p>{title} non leggibili.</p> : items.length ? <ul className={disclosure.records} aria-label={`${title} registrate`}>
+            {items.map(({ name, details }, index) => <li key={`${name}-${index}`}>
+                <strong><PrivacyBlur>{name}</PrivacyBlur></strong>
+                {details.filter(Boolean).map(detail => <span key={detail}><PrivacyBlur>{detail}</PrivacyBlur></span>)}
+            </li>)}
+        </ul> : empty}
+    </section>;
+}
+
 export function PatientIdentityLens({
     variant = 'atlas',
     domain = 'anagrafica',
@@ -60,6 +74,7 @@ export function PatientIdentityLens({
     const detailByCode = new Map(exemptionDetails.map((item) => [item.code.trim().toUpperCase(), item.description?.trim()]));
     /* WUL-678: only the requested domain is rendered in each destination. */
     if (variant === 'reader') {
+        const allergies = patientAllergiesSchema.safeParse(patient.allergies ?? []);
         return (
             <div className={disclosure.identity}>
                 {domain === 'anagrafica' ? <section aria-label="Dati anagrafici">
@@ -72,30 +87,16 @@ export function PatientIdentityLens({
                         <div><dt>Indirizzo</dt><dd><PrivacyBlur intensity="sm">{patient.address || 'Non registrato'}</PrivacyBlur></dd></div>
                     </dl>
                 </section> : null}
-                {domain === 'clinica' ? <section aria-labelledby="patient-clinical-title">
-                    <h2 id="patient-clinical-title">Diagnosi <span className={disclosure.count}>{diagnoses.length}</span></h2>
-                    {diagnoses.length > 0 ? (
-                        <ul className={disclosure.records} aria-label="Diagnosi registrate">
-                            {diagnoses.map((diagnosis, index) => (
-                                <li key={`${diagnosis.system}-${diagnosis.code}-${index}`}>
-                                    <strong>{diagnosis.description || diagnosis.code}</strong>
-                                    {diagnosis.attestation && <span>{attestationLabel(diagnosis.attestation)}</span>}
-                                    {diagnosis.code ? <span>{diagnosis.code} · {diagnosisSystemLabel(diagnosis.system)}</span> : <span>Diagnosi non codificata</span>}
-                                </li>
-                            ))}
-                        </ul>
-                    ) : <ViewState state="empty" title="Nessuna diagnosi registrata." />}
-                </section> : null}
-                {domain === 'amministrazione' ? <section aria-labelledby="patient-administration-title">
-                    <h2 id="patient-administration-title">Esenzioni <span className={disclosure.count}>{exemptions.length}</span></h2>
-                    {exemptions.length > 0 ? (
-                        <ul className={disclosure.records} aria-label="Esenzioni registrate">
-                            {exemptions.map((code) => (
-                                <li key={code}><strong>{code.trim().toUpperCase()}</strong><span>{detailByCode.get(code.trim().toUpperCase()) || 'Esenzione registrata nel profilo paziente.'}</span></li>
-                            ))}
-                        </ul>
-                    ) : <p>Nessuna esenzione registrata.</p>}
-                </section> : null}
+                {domain === 'clinica' ? <>
+                    <Records id="patient-allergies-title" title="Allergie" empty={<p>Allergie non registrate.</p>}
+                        items={allergies.success ? allergies.data.map(allergy => ({ name: allergy.substance, details: [allergyDetail(allergy)] })) : null} />
+                    <Records id="patient-clinical-title" title="Diagnosi" empty={<ViewState state="empty" title="Nessuna diagnosi registrata." />}
+                        items={readEncryptedList(patient.diagnoses) && diagnoses.map(diagnosis => ({ name: diagnosis.description || diagnosis.code,
+                            details: [attestationLabel(diagnosis.attestation), diagnosis.code ? `${diagnosis.code} · ${diagnosisSystemLabel(diagnosis.system)}` : 'Diagnosi non codificata'] }))} />
+                </> : null}
+                {domain === 'amministrazione' ? <Records id="patient-administration-title" title="Esenzioni" empty={<p>Nessuna esenzione registrata.</p>}
+                    items={!readEncryptedList(patient.exemptions) || (!exemptions.length && !readEncryptedList(patient.exemptionDetails)) ? null
+                        : exemptions.map(code => ({ name: code.trim().toUpperCase(), details: [detailByCode.get(code.trim().toUpperCase()) || 'Esenzione registrata nel profilo paziente.'] }))} /> : null}
                 {actions}
             </div>
         );

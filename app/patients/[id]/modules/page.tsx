@@ -165,6 +165,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
         },
         close() {
             setOpenSource(null);
+            if (documentId) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
             if (!writing) requestAnimationFrame(() => sourceTrigger.current?.focus());
         },
     };

@@ -32,7 +32,7 @@ const SECTION_ANCHORS: Partial<Record<Extract<SummarySource, { kind: 'record' }>
 
 export function summarySourceAnchor(source: SummarySource): string | null {
     if (source.kind === 'document') return null;
-    if (source.table === 'patients') return source.kind === 'record' && source.field === 'allergies' ? '#identita' : '#clinica';
+    if (source.table === 'patients') return source.kind === 'record' && source.field === 'exemptions' ? '#amministrazione' : '#clinica';
     if (source.table === 'entries') return '#diario';
     return SECTION_ANCHORS[source.table] ?? null;
 }
