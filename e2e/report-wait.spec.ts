@@ -244,7 +244,7 @@ test('un file già allegato chiude la voce scelta, non l’altra, e dice dove ri
 
     await touch(page, (await state(page, patientId)).items[2]!);
     await closed.getByRole('button', { name: 'Riapri l’attesa' }).click();
-    await expect(panel.getByText('Attesa non riaperta: Visita cardiologica, chiesta il 30/11. Se serve, riaprila in Prestazioni.')).toBeVisible();
+    await expect(panel.getByTestId('dossier-document').getByRole('alert').filter({ hasText: 'Attesa non riaperta: Visita cardiologica, chiesta il 30/11. Se serve, riaprila in Prestazioni.' })).toBeInViewport();
     expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'report_received']);
     await shots(page, info, closed, 'riapertura');
 

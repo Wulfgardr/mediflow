@@ -724,6 +724,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
     const proposals = useMemo(() => view.documents.map(document => matchReportWaits(storedReport(document), waits.open)), [view.documents, waits.open]);
     const [results, setResults] = useState<Record<string, DossierApplyResult>>({});
     const [withdrawals, setWithdrawals] = useState<Record<string, DossierAcquisitionReceipt>>({});
+    const [unsettled, setUnsettled] = useState<ReadonlyMap<DossierDocumentView, string>>(new Map());
     const confirm = useConfirm();
     const [bulkResult, setBulkResult] = useState<DossierBulkResult | null>(null);
     const [includeSummaries, setIncludeSummaries] = useState(false);
@@ -786,8 +787,9 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
         const op = operation();
         setBusy(chosenSha256 ? 'Chiusura dell’attesa…' : 'Riapertura dell’attesa…');
         setNotice(null);
-        const unsettled = await settleReportWaits(ports, view.patient.id, document, chosenSha256, chosen, op.signal);
-        if (op.isCurrent()) { setNotice(unsettled); setBusy(null); }
+        setUnsettled(new Map());
+        const left = await settleReportWaits(ports, view.patient.id, document, chosenSha256, chosen, op.signal);
+        if (op.isCurrent()) { setUnsettled(new Map([[document, left]])); setBusy(null); }
     };
     const withdraw = async (document: DossierDocumentView, itemId?: string) => {
         const op = operation();
@@ -865,6 +867,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                         <span>Attesa chiusa: {reportWaitLabel(wait, waits.settled)}</span>
                         <button {...tooltipProps('Rimetti l’attesa com’era prima')} type="button" className="mf-button-secondary" disabled={busy}
                             onClick={() => { void settle(document, null, [wait]); }}>Riapri l’attesa</button></div>)}
+                    {unsettled.get(document) && <p className={styles.notice} role="alert">{unsettled.get(document)}</p>}
                 </>}</ReportWaitChoice>} />)}
         <details className={styles.disclosure}>
             <summary>Riepilogo numerico del dossier</summary>
