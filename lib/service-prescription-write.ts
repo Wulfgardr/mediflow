@@ -795,7 +795,7 @@ const reportCommand = z.strictObject({ version: z.int().positive(), patientId: z
     attachmentId: z.string().regex(/^[\w.:-]{1,64}$/u).optional(), expected: attachmentExpectedSchema.optional(),
 }).refine(({ reportAction, attachmentId, expected }) => (reportAction === 'receive' && attachmentId !== undefined) === (expected !== undefined));
 const reportChanged = { status: 409, value: { error: 'Questa attesa è cambiata. Rileggi la prescrizione.', code: 'report_changed' } } as const;
-const reportDocumentChanged = { status: 409, value: { error: 'Il documento è cambiato o non ha l’originale. Rileggilo prima di chiudere l’attesa.', code: 'report_document_changed' } } as const;
+const reportDocumentChanged = { status: 409, value: { error: 'Il documento è cambiato, non ha l’originale o ha un identificativo non valido. Rileggilo prima di chiudere l’attesa.', code: 'report_document_changed' } } as const;
 const REPORT_DOCUMENT = 'report-document:';
 
 export async function updateHostServicePrescriptionItem(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
@@ -813,7 +813,7 @@ export function settleReportWaits(tx: ServicePrescriptionWriteTx, context: HostC
     document: { id: string; patientId: string; expected?: unknown }, waits: readonly { id: string; version: number }[]): void {
     for (const { id, version } of waits) {
         const command = reportCommand.safeParse({ version, patientId: document.patientId, reportAction, attachmentId: document.id, expected: document.expected });
-        const result = command.success ? updateServicePrescriptionItemInTransaction(tx, { ...context, id }, command.data, 'host', null) : reportChanged;
+        const result = command.success ? updateServicePrescriptionItemInTransaction(tx, { ...context, id }, command.data, 'host', null) : reportDocumentChanged;
         if (result.status !== 200) throw new ReportWaitRefused(result === reportDocumentChanged ? result : reportChanged);
     }
     if (reportAction === 'reopen' && reportWaitsClosedBy(tx, document).length) throw new ReportWaitRefused(reportChanged);
