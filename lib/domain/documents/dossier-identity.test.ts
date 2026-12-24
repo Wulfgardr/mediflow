@@ -172,3 +172,14 @@ test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, 
         { document: null, text: 'Visita. Codice fiscale della mamma CF_ESEMPIO_016.', relative: true });
     assert.equal(findWrittenTaxCodes(dictated('È qui con la mamma. Pesa ottantacinque chili, pressione novantanove. Il codice è CF_ESEMPIO_016.'))[0]?.passage.relative, false);
 });
+
+test('ogni anno di nascita dettato in parole si legge nel codice, da zero a novantanove', () => {
+    const units = ['', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'], tens = ['venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'];
+    const spoken = [...units.map(unit => 'zero ' + (unit || 'zero')), 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
+        ...tens.flatMap(ten => units.map(unit => (/^[uo]/u.test(unit) ? ten.slice(0, -1) : ten) + unit))];
+    assert.equal(spoken.length, 100);
+    for (const [year, words] of spoken.entries()) {
+        const code = taxCode(`ZCSXDM${String(year).padStart(2, '0')}A01X000`);
+        assert.deepEqual(findWrittenTaxCodes([{ document: 'Trascrizione', text: `Codice fiscale ZCS XDM ${words} A zero uno X zero zero zero ${code.at(-1)}.` }]).map(found => found.taxCode), [code], words);
+    }
+});

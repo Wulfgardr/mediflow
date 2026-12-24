@@ -378,6 +378,22 @@ test('il server accetta soli scarti nella scheda che ha già una voce della visi
     assert.deepEqual([chart(chartId)?.version, stored(visit.visitId).discardedItemIds, entries(chartId).map(({ id }) => id)], [version, [spokenId], [noteId]]);
 });
 
+test('con sole voci già scartate, altri scarti non chiudono la visita in una scheda', async () => {
+    const chartId = addChart(), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Xdemo Zcase.']]), [noteId, spokenId] = visit.ids;
+    await choose(visit, chartId);
+    assert.equal(await incoming.decideAgentVisitItem(shown(visit)!, spokenId!, 'discard'), true);
+    await incoming.refreshAgentIncoming();
+    await choose(visit, chartId);
+    const { revision } = shown(visit)!.visit.cassette, { version } = chart(chartId)!;
+    assert.equal(incoming.stageNewAgentVisitItem(visit.visitId, revision, noteId!, { decision: 'discard' }), true);
+    const partial = await drawn(visit);
+    assert.deepEqual([partial.ready, partial.footer.split('|')[1]], [false, 'Tieni la nota o la trascrizione.']);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
+    assert.throws(() => applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, { planVersion: AGENT_PLAN_VERSION, visitId: visit.visitId, phase: 'review', patientId: chartId,
+        expectedVersion: version, applicationId: randomUUID(), deferredItemIds: [], cassetteRevision: revision, items: [], decisions: [{ itemId: noteId, decision: 'discard' }] }, clinic), /AGENT_APPLICATION_DENIED/u);
+    assert.deepEqual([stored(visit.visitId).appliedItemIds, stored(visit.visitId).discardedItemIds, entries(chartId)], [[], [spokenId], []]);
+});
+
 test('una nuova scelta toglie il messaggio della scheda di prima', async () => {
     const first = addChart(), second = addChart({ birthYear: 1962 }), visit = await queued([['note', 'Tosse.']]);
     const failed = () => incoming.agentIncomingSnapshot().applicationErrors.has(visit.visitId);
