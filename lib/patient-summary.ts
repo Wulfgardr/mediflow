@@ -137,9 +137,9 @@ function observationTitle(observation: Observation) {
     return resolveStaticTerminology(observation.codeSystem, observation.code)?.displayIt ?? observation.display;
 }
 
-function observationValue(observation: Observation): { text: string; flag?: 'alto' | 'basso' } {
+function observationValue(observation: Observation): Pick<SummaryRow, 'flag'> & { detail: string } {
     const flag = classifyObservationRange(observation.value, observation.refLow, observation.refHigh) ?? undefined;
-    return { text: formatMeasureValue(observation.value, observation.unitCode), ...(flag ? { flag } : {}) };
+    return { detail: formatMeasureValue(observation.value, observation.unitCode), ...(flag ? { flag } : {}) };
 }
 
 function bySeries(observations: readonly Observation[]): Map<string, Observation[]> {
@@ -263,10 +263,7 @@ function derivedRows(input: PatientSummaryInput, document: DocumentProvenance): 
             sources: sources(item.source, [record(tableOf(item.target), item.recordId)]),
         };
         const observation = item.target === 'observations' ? observations.get(item.recordId) : undefined;
-        if (observation) {
-            const value = observationValue(observation);
-            return { ...base, detail: value.text, ...(value.flag ? { flag: value.flag } : {}), ...dated([['misurata', observation.observedAt]]) };
-        }
+        if (observation) return { ...base, ...observationValue(observation), ...dated([['misurata', observation.observedAt]]) };
         const service = item.target === 'service_prescriptions' ? services.get(item.recordId) : undefined;
         const state = service ? serviceState(service) : null;
         if (service && state) return { ...base, label: `Prestazione ${SERVICE_STATE_LABELS[state].toLowerCase()}`, title: service.serviceName, ...serviceDating(service) };
@@ -311,8 +308,7 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
         const measured = recordDate(observation.observedAt);
         rows.push({
             key: `new_value:${observation.id}`, kind: 'new_value', label: value.flag ? 'Fuori intervallo' : 'Valore nuovo', title: observationTitle(observation),
-            detail: value.text, ...(value.flag ? { flag: value.flag } : {}),
-            ...(measured && isoDay(measured) === isoDay(registered) ? dated([['misurata', measured]]) : dated([['registrata', registered], ['misurata', measured]])),
+            ...value, ...(measured && isoDay(measured) === isoDay(registered) ? dated([['misurata', measured]]) : dated([['registrata', registered], ['misurata', measured]])),
             sources: sources(record('observations', observation.id), sourcesForRecord(index, 'observation', observation.id)),
         });
     }
@@ -340,15 +336,13 @@ function serviceSources(index: ProvenanceIndex, prescription: ServicePrescriptio
 function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow[] {
     const values: SummaryRow[] = [];
     for (const [key, list] of bySeries(liveObservations(input))) {
-        const [latest, previous] = list;
+        const [latest] = list, previous = list.slice(1, 2);
         const value = observationValue(latest);
-        const before = previous ? observationValue(previous) : null;
         values.push({
             key: `latest_value:${key}`, kind: 'latest_value', label: value.flag ? 'Fuori intervallo' : 'Ultimo valore', title: observationTitle(latest),
-            detail: [value.text, before && previous ? `precedente ${before.text}${before.flag ? ` ${before.flag}` : ''} misurata il ${recordDate(previous.observedAt)!.toLocaleDateString('it-IT')}` : null]
-                .filter(Boolean).join(' · '),
-            ...(value.flag ? { flag: value.flag } : {}), ...dated([['misurata', latest.observedAt]]),
-            sources: sources(record('observations', latest.id), [...(previous ? [record('observations', previous.id)] : []), ...sourcesForRecord(index, 'observation', latest.id)]),
+            ...value, detail: [value.detail, ...previous.map(item => ['precedente', observationValue(item).detail, observationValue(item).flag, `misurata il ${recordDate(item.observedAt)!.toLocaleDateString('it-IT')}`].filter(Boolean).join(' '))].join(' · '),
+            ...dated([['misurata', latest.observedAt]]),
+            sources: sources(record('observations', latest.id), [...previous.map(item => record('observations', item.id)), ...sourcesForRecord(index, 'observation', latest.id)]),
         });
     }
     return [...values, ...reportRows(input, index)]
@@ -440,10 +434,9 @@ function arrivedDocument(input: PatientSummaryInput, index: ProvenanceIndex, att
             if (!derivedObservations.has(observation.id)) continue;
             const previous = list.slice(position + 1).find(item => !derivedObservations.has(item.id));
             if (!previous) continue;
-            const value = observationValue(previous);
             rows.push({
                 key: `previous_value:${observation.id}`, kind: 'previous_value', label: 'Valore precedente', title: observationTitle(previous),
-                detail: value.text, ...(value.flag ? { flag: value.flag } : {}), ...dated([['misurata', previous.observedAt]]),
+                ...observationValue(previous), ...dated([['misurata', previous.observedAt]]),
                 sources: sources(record('observations', previous.id), sourcesForRecord(index, 'observation', previous.id)),
             });
         }
