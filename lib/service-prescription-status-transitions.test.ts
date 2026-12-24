@@ -534,9 +534,13 @@ const corrections: Record<string, (ids: Seeded) => Promise<Array<{ status: numbe
     'voce dal Mac': async ids => [await writer.updateHostServicePrescriptionItem({ ...host, id: itemIdAt(ids, 1) }, { version: 3, status: 'performed' })],
     'ricetta dal Mac': async ids => [await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId }, { version: 3, status: 'performed', items: listed(ids) })],
 };
-const twin = (id: string, previous: number | null) => sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
+const traced = (id: string, metadata: object) => sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
     VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
-    .run(next('twin'), session.userId, id, JSON.stringify({ resourceVersion: 3, changedFields: ['status', 'reportReceivedAt'], flags: ['report-from:booked', `report-date-from:${previous}`] }));
+    .run(next('twin'), session.userId, id, JSON.stringify(metadata));
+const twin = (id: string, date: number | null, from = 'performed') => {
+    traced(id, { resourceVersion: 2, changedFields: ['notes'] });
+    traced(id, { resourceVersion: 3, changedFields: ['status', 'reportReceivedAt'], flags: [`report-from:${from}`, `report-date-from:${date}`] });
+};
 
 test('Apple 0.9.0 su una ricetta mista scrive la ricetta e la voce aperta, poi si ferma sulla voce chiusa e incerta', async () => {
     const ids = seed('prescribed', ['prescribed', 'performed']);
@@ -549,15 +553,15 @@ test('Apple 0.9.0 su una ricetta mista scrive la ricetta e la voce aperta, poi s
     assert.deepEqual([itemRows(ids)[1], dates(ids)[2]], closed);
 });
 
-for (const [name, correct] of Object.entries(corrections)) test('dopo un ripristino la correzione si ferma se la data di prima è incerta: ' + name, async () => {
-    for (const other of [null, stamp - 86400]) {
+for (const [name, correct] of Object.entries(corrections)) test('dopo un ripristino la correzione si ferma se il passato della voce è incerto: ' + name, async () => {
+    for (const [other, from] of [[null, 'performed'], [stamp - 86400, 'performed'], [null, 'booked']] as const) {
         const ids = seed('booked', ['performed', 'performed']);
         for (const index of [0, 1]) assert.equal((await report(ids, index, 2, 'receive')).status, 200);
         sql.prepare('UPDATE service_prescriptions SET version=3 WHERE id=?').run(ids.prescriptionId);
-        twin(itemIdAt(ids, 1), other);
+        twin(itemIdAt(ids, 1), other, from);
         const before = [parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)];
         const answers = await correct(ids);
-        if (other) {
+        if (other || from === 'booked') {
             assert.deepEqual(answers.map(({ status, value }) => [status, value.code, value.alternatives]), [[409, 'report_reopen_uncertain', undefined]]);
             assert.match(String(answers[0]!.value.error), /Dopo un ripristino .* Prestazioni, nella scheda sul Mac/u);
             assert.deepEqual([parentRow(ids), itemRows(ids), dates(ids), auditCount(ids)], before);
@@ -578,7 +582,7 @@ for (const previous of ['performed', 'booked', 'prescribed']) test('legacy undo 
     assert.deepEqual([parentRow(ids).status, itemRows(ids)[0]?.status, ...dates(ids)], [previous, previous, null, null]);
 });
 
-test('fresh read uses the newest closure with provenance up to this revision', async () => {
+for (const future of [false, true]) test('fresh read uses the newest closure with provenance' + (future ? ' and asks when an event is ahead of this revision' : ''), async () => {
     const ids = seed('prescribed', ['prescribed']);
     const context = { ...host, id: itemIdAt(ids, 0) };
     await report(ids, 0, 2, 'receive');
@@ -586,11 +590,9 @@ test('fresh read uses the newest closure with provenance up to this revision', a
     await writer.updateHostServicePrescriptionItem(context, { version: 4, status: 'booked' });
     await report(ids, 0, 5, 'receive');
     await writer.updateHostServicePrescriptionItem(context, { version: 6, ordinal: 4 });
-    sql.prepare(`INSERT INTO audit_events(event_id,event_type,occurred_at,outcome,actor_type,actor_ref,subject_type,subject_ref,source_surface,redacted_metadata)
-        VALUES (?, 'service.prescription_item.updated', 1700000000, 'success', 'user', ?, 'service_prescription_item', ?, 'web', ?)`)
-        .run(next('future'), session.userId, context.id, JSON.stringify({ resourceVersion: 8, flags: ['report-from:performed'] }));
-    assert.equal((await report(ids, 0, 7, 'reopen')).status, 200);
-    assert.equal(parentRow(ids).status, 'booked');
+    if (future) traced(context.id, { resourceVersion: 8, flags: ['report-from:performed'] });
+    assert.equal((await report(ids, 0, 7, 'reopen')).status, future ? 409 : 200);
+    assert.equal(parentRow(ids).status, future ? 'report_received' : 'booked');
 });
 
 for (const survivor of ['performed', 'report_received']) test('cancelling preserves ' + survivor, async () => {
