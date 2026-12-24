@@ -325,9 +325,14 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
         || (CHANGE_RANK[left.label] ?? 9) - (CHANGE_RANK[right.label] ?? 9) || compareText(left.title, right.title) || compareText(left.key, right.key));
 }
 
-function serviceSources(input: PatientSummaryInput, index: ProvenanceIndex, prescription: ServicePrescription) {
-    const itemIds = input.servicePrescriptionItems?.filter(row => row.patientId === input.patient.id && row.prescriptionId === prescription.id).map(row => row.id);
-    return sources({ kind: 'record', table: 'service_prescriptions', id: prescription.id, ...(itemIds ? { itemIds } : {}) },
+function serviceItems(input: PatientSummaryInput, prescription: ServicePrescription): ServicePrescriptionItem[] {
+    return (input.servicePrescriptionItems ?? []).filter(item => item.patientId === input.patient.id && item.prescriptionId === prescription.id);
+}
+
+const reported = (item: ServicePrescription | ServicePrescriptionItem) => serviceState(item) === 'refertata';
+
+function serviceSources(index: ProvenanceIndex, prescription: ServicePrescription, items: readonly ServicePrescriptionItem[]) {
+    return sources({ kind: 'record', table: 'service_prescriptions', id: prescription.id, itemIds: items.map(item => item.id) },
         sourcesForRecord(index, 'service_prescription', prescription.id, readDocumentRefs(prescription.documentRefs)));
 }
 
@@ -350,13 +355,15 @@ function latestResults(input: PatientSummaryInput, index: ProvenanceIndex): Summ
 }
 
 function reportRows(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow[] {
-    return (input.servicePrescriptions ?? [])
-        .filter(item => item.patientId === input.patient.id && serviceState(item) === 'refertata')
-        .map(item => ({
-            key: `service_report:${item.id}`, kind: 'service_report', label: SERVICE_STATE_LABELS.refertata, title: item.serviceName,
-            ...(item.outcomeNote?.trim() ? { detail: item.outcomeNote.trim() } : {}), ...serviceDating(item),
-            sources: serviceSources(input, index, item),
+    return (input.servicePrescriptions ?? []).filter(item => item.patientId === input.patient.id).flatMap(prescription => {
+        const items = serviceItems(input, prescription);
+        const reports = reported(prescription) ? [{ report: prescription, parts: items }] : items.filter(reported).map(item => ({ report: item, parts: [item] }));
+        return reports.map(({ report, parts }): SummaryRow => ({
+            key: `service_report:${report.id}`, kind: 'service_report', label: SERVICE_STATE_LABELS.refertata, title: report.serviceName,
+            ...(report.outcomeNote?.trim() ? { detail: report.outcomeNote.trim() } : {}), ...serviceDating({ ...report, prescribedAt: prescription.prescribedAt }),
+            sources: serviceSources(index, prescription, parts),
         }));
+    });
 }
 
 function resultDate(row: SummaryRow): Date | null {
@@ -383,10 +390,11 @@ function pending(input: PatientSummaryInput, index: ProvenanceIndex): SummaryRow
     for (const prescription of input.servicePrescriptions ?? []) {
         const state = serviceState(prescription);
         if (prescription.patientId !== patient.id || !REPORT_AWAITED.has(prescription.status) || prescription.reportReceivedAt || !state) continue;
+        const items = serviceItems(input, prescription), reports = items.filter(reported).length;
         rows.push({
             key: `service:${prescription.id}`, kind: 'service_awaiting_report', label: SERVICE_STATE_LABELS[state], title: prescription.serviceName,
-            detail: 'senza referto', ...serviceDating(prescription),
-            sources: serviceSources(input, index, prescription),
+            detail: reports ? `${formatCountLabel(reports, 'referto', 'referti')} su ${items.filter(serviceState).length}` : 'senza referto', ...serviceDating(prescription),
+            sources: serviceSources(index, prescription, items),
         });
     }
     for (const document of index.documents.values()) {

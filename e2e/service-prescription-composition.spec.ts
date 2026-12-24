@@ -164,6 +164,13 @@ test('Dalla scheda chiudo un solo esame, poi riapro anche dopo aver riletto la s
     await expect(waits.getByRole('status').filter({ hasText: 'Riaperta come Prescritta.' })).toContainText('Tolta la data del referto');
     await receive('beta');
     await expect(waits).toContainText('2 esami senza risultato');
+    await page.getByRole('navigation', { name: 'Sezioni della vista', exact: true }).getByRole('link', { name: 'Riepilogo', exact: true }).click();
+    const line = (name: string) => page.getByRole('region', { name: 'Riepilogo clinico', exact: true }).getByRole('group', { name, exact: true });
+    await expect(line('Ultimi risultati').getByRole('link')).toHaveText(/^Refertata\s*Esame beta/u);
+    await expect(line('Ultimi risultati').getByRole('link')).toHaveAttribute('href', '#prestazioni');
+    await expect(line('In sospeso e dati mancanti')).toContainText('1 referto su 3');
+    await expect(line('In sospeso e dati mancanti')).not.toContainText('senza referto');
+    await openPatientSection(page, 'attenzione');
     await receive('alfa');
     await expect(waits).toContainText('1 esame senza risultato');
     await receive('gamma');

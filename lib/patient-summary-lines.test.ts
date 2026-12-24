@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Attachment, ClinicalEntry, Diagnosis, Observation, ServicePrescription, Therapy } from './db';
+import type { Attachment, ClinicalEntry, Diagnosis, Observation, ServicePrescription, ServicePrescriptionItem, Therapy } from './db';
 import { projectVisitReference } from './patient-therapy-changes.ts';
 import { projectPatientSummary, type PatientSummaryInput, type SummaryRow } from './patient-summary.ts';
 import { summaryInFiveLines, type SummaryLine } from './patient-summary-lines.ts';
@@ -13,6 +13,7 @@ const therapy = (id: string, fields: Partial<Therapy> = {}): Therapy => ({ id, p
 const problem = (id: string): Diagnosis => ({ id, code: 'X01', description: `Problema ${id}`, system: 'ICD-10', date: day(2) });
 const value = (id: string, fields: Partial<Observation> = {}): Observation => ({ id, patientId: P, codeSystem: 'LOINC', code: id, display: `Valore ${id}`, unitSystem: 'UCUM', unitCode: 'mg/dL', value: 5, observedAt: day(20), createdAt: day(20), ...fields });
 const service = (id: string, fields: Partial<ServicePrescription> = {}): ServicePrescription => ({ id, patientId: P, prescribedAt: day(12), status: 'booked', category: 'lab', serviceName: `Esame ${id}`, source: 'manual', version: 1, createdAt: day(12), ...fields });
+const part = (id: string, fields: Partial<ServicePrescriptionItem> = {}): ServicePrescriptionItem => ({ id, patientId: P, prescriptionId: 'esami', ordinal: 1, status: 'performed', serviceName: `Voce ${id}`, matchStatus: 'manual', version: 1, createdAt: day(2), ...fields });
 const letter = (atcs: readonly string[]): Attachment => ({
     id: 'lettera', patientId: P, name: 'lettera.pdf', type: 'application/pdf', size: 10, path: 'uploads/lettera.pdf', createdAt: day(20),
     parseEvidenceArtifactSnapshot: JSON.stringify({ dossier: {
@@ -141,6 +142,24 @@ test('un referto con data successiva all’ultima visita è un cambiamento, con 
     assert.deepEqual(changed.shown[1]!.sources, [{ kind: 'record', table: 'service_prescriptions', id: 'tc', itemIds: [] }, { kind: 'document', attachmentId: 'referto', name: 'referto.pdf', page: null, step: null }]);
     assert.equal(changed.empty, null);
     assert.match(line(bare({ servicePrescriptions: [report('prima', { reportReceivedAt: day(9) })] }), 'cambiato').empty!, /Nessun referto con data successiva\.$/u);
+});
+
+test('un referto arrivato per una sola voce della ricetta compare con la sua data, e la ricetta dice quanti ne ha', () => {
+    const ordered = service('esami', { status: 'performed', prescribedAt: day(2), performedAt: day(8) });
+    const pieces = [part('tc', { status: 'report_received', performedAt: day(8), reportReceivedAt: day(24), outcomeNote: ' Nodulo da ricontrollare ' }), part('emocromo')];
+    const partial = lines(bare({ servicePrescriptions: [ordered], servicePrescriptionItems: [...pieces, part('tolta', { status: 'cancelled' }),
+        part('altrui', { patientId: 'altra', status: 'report_received', reportReceivedAt: day(25) }), part('di-altra-ricetta', { prescriptionId: 'altra', status: 'report_received', reportReceivedAt: day(25) })] }));
+    const shown = (id: SummaryLine['id']) => { const found = partial.find(item => item.id === id)!; return [...found.shown, ...found.rest].filter(row => row.kind !== 'missing'); };
+    for (const id of ['cambiato', 'risultati'] as const) {
+        assert.deepEqual(shown(id).map(row => [row.label, row.title, row.detail, row.dates.at(-1)]), [['Refertata', 'Voce tc', 'Nodulo da ricontrollare', { role: 'refertata', at: day(24) }]], id);
+        assert.deepEqual(shown(id)[0]!.sources, [{ kind: 'record', table: 'service_prescriptions', id: 'esami', itemIds: ['tc'] }]);
+        assert.equal(partial.find(item => item.id === id)!.empty, null);
+    }
+    assert.deepEqual(shown('in_sospeso').map(row => [row.label, row.title, row.detail]), [['Eseguita', 'Esame esami', '1 referto su 2']]);
+    const waiting = line(bare({ servicePrescriptions: [ordered], servicePrescriptionItems: [part('tc'), part('emocromo')] }), 'in_sospeso');
+    assert.equal(waiting.shown[0]!.detail, 'senza referto');
+    const complete = line(bare({ servicePrescriptions: [{ ...ordered, status: 'report_received', reportReceivedAt: day(26) }], servicePrescriptionItems: pieces.map(item => ({ ...item, status: 'report_received' })) }), 'cambiato');
+    assert.deepEqual(titles([...complete.shown, ...complete.rest]), ['Esame esami']);
 });
 
 test('la data del valore precedente è scritta in italiano', () => {
