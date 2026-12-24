@@ -41,7 +41,7 @@ export async function readDossierAcquisitionSource(ports: DossierSourcePorts, in
     const signal = AbortSignal.any([ports.sessionSignal(), input.signal]);
     signal.throwIfAborted();
     const bytes = await ports.readAttachmentBytes(input.attachmentId, input.patientId, signal);
-    if (!bytes) return null;
+    if (!bytes) return undefined;
     try {
         const digest = await ports.sha256(bytes);
         signal.throwIfAborted();
