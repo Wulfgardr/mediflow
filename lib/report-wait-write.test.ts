@@ -19,6 +19,7 @@ const attachmentsRoute = await import('../app/api/attachments/route');
 const attachmentRoute = await import('../app/api/attachments/[id]/route');
 const contentRoute = await import('../app/api/attachments/[id]/content/route');
 const itemsRoute = await import('../app/api/service-prescription-items/route');
+const recipeRoute = await import('../app/api/service-prescriptions/[id]/route');
 const itemRoute = await import('../app/api/service-prescription-items/[id]/route');
 const serverAuth: { requireSession: () => Promise<unknown> } = createRequire(import.meta.url)('./security/server-auth');
 serverAuth.requireSession = async () => ({ id: 'synthetic-session', userId: 'synthetic-user', username: ['synthetic', 'report'].join('-'), role: 'admin',
@@ -211,6 +212,73 @@ test('Riapri l’attesa rimette lo stato di prima e toglie la data', async () =>
         assert.notEqual(recipe(ids), 'report_received');
         assert.deepEqual(await listed(ids), [undefined]);
         assert.deepEqual(documents(ids), [id]);
+    }
+});
+
+const BEFORE = 1740000000;
+const on = (seconds: number) => ({ reportReceivedAt: new Date(seconds * 1000).toISOString() });
+const today = () => on(Date.now() / 1000);
+const wait = (ids: Seeded, index = 0) => ({ id: ids.items[index]!, version: item(ids.items[index]!).version });
+const changeRecipe = async (ids: Seeded, body: object, items: object = { items: ids.items.map((_, index) => wait(ids, index)) }) =>
+    read(await recipeRoute.PUT(call('PUT', '/x', { version: sql.prepare('SELECT version FROM service_prescriptions WHERE id=?').pluck().get(ids.prescriptionId), ...items, ...body }), params(ids.prescriptionId)));
+const close = async (ids: Seeded) => (await create(ids.patientId, [wait(ids)])).id;
+const cycles: Record<string, [(ids: Seeded) => Promise<unknown>, (ids: Seeded, id: string) => Promise<{ status: number }>]> = {
+    'documento eliminato': [close, remove],
+    'attesa riaperta dal documento': [close, (ids, id) => report(ids, 0, 'reopen', id)],
+    'attesa riaperta in Prestazioni': [ids => report(ids, 0, 'receive'), ids => report(ids, 0, 'reopen')],
+    'voce corretta': [ids => change(ids.items[0]!, { status: 'report_received', ...today() }), ids => change(ids.items[0]!, { status: 'performed' })],
+    'ricetta corretta': [ids => changeRecipe(ids, { status: 'report_received', ...today() }), ids => changeRecipe(ids, { status: 'performed' })],
+};
+
+for (const [name, [receive, reopen]] of Object.entries(cycles)) test(`${name}: torna la data che la voce aveva prima della chiusura`, async () => {
+    for (const received of [BEFORE, null]) {
+        const ids = seed(['performed']);
+        if (received) assert.equal((await change(ids.items[0]!, on(received))).status, 200);
+        for (let cycle = 0; cycle < 3; cycle += 1) {
+            const id = String(await receive(ids));
+            assert.equal(item(ids.items[0]!).status, 'report_received');
+            assert.equal((await reopen(ids, id)).status, 200);
+            const { status, received: after } = item(ids.items[0]!);
+            assert.deepEqual([status, after], ['performed', received]);
+        }
+    }
+});
+
+test('riaprire una voce corretta dopo la chiusura rimette la data di prima', async () => {
+    const ids = seed(['performed']);
+    await change(ids.items[0]!, on(BEFORE));
+    await close(ids);
+    await change(ids.items[0]!, { notes: 'ENC:sintetico:nota', ...on(BEFORE + 86400) });
+    assert.equal(item(ids.items[0]!).received, BEFORE + 86400);
+    assert.equal((await report(ids, 0, 'reopen')).status, 200);
+    assert.equal(item(ids.items[0]!).received, BEFORE);
+});
+
+test('la data ereditata dalla ricetta storica non resta sulla voce riaperta', async () => {
+    const ids = seed(['performed']);
+    sql.prepare("UPDATE service_prescriptions SET status='report_received', report_received_at=? WHERE id=?").run(BEFORE, ids.prescriptionId);
+    const id = await close(ids);
+    assert.equal(item(ids.items[0]!).received, BEFORE);
+    assert.equal((await remove(ids, id)).status, 200);
+    assert.deepEqual([item(ids.items[0]!).status, item(ids.items[0]!).received], ['performed', null]);
+});
+
+test('con un audit che non dice la data di prima resta solo quella che la chiusura non ha messo', async () => {
+    const closedAt = BEFORE + 86400;
+    for (const [name, received, expected, metadata] of [
+        ['già presente', BEFORE, BEFORE, { changedFields: ['status', 'reportReceivedAt'] }],
+        ['messa dalla chiusura', closedAt, null, { changedFields: ['status', 'reportReceivedAt'] }],
+        ['già presente, chiusa con la ricetta', closedAt, closedAt, { changedFields: ['status'], reasonCode: 'status_cascade_without_items' }],
+        ['messa dalla ricetta', BEFORE, null, { changedFields: ['status', 'reportReceivedAt'], reasonCode: 'status_cascade_without_items' }],
+        ['ereditata', BEFORE, null, { changedFields: ['status', 'reportReceivedAt'], flags: ['report-from:performed', 'report-date:inherited'] }],
+    ] as const) {
+        const ids = seed(['report_received']), id = ids.items[0]!;
+        sql.prepare('UPDATE service_prescription_items SET version=2, report_received_at=? WHERE id=?').run(received, id);
+        sql.prepare(`INSERT INTO audit_events (event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, subject_ref, source_surface, redacted_metadata)
+            VALUES (?, 'service.prescription_item.updated', ?, 'success', 'user', 'synthetic-user', 'service_prescription_item', ?, 'web', ?)`)
+            .run(randomUUID(), closedAt, id, JSON.stringify({ flags: ['report-from:performed'], ...metadata, resourceVersion: 2 }));
+        assert.equal((await report(ids, 0, 'reopen')).status, 200, name);
+        assert.deepEqual([item(id).status, item(id).received], ['performed', expected], name);
     }
 });
 

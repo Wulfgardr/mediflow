@@ -577,7 +577,7 @@ test('a dated pending item retains its date and date-only edits advance and retr
     const corrected = await writer.updateHostServicePrescription({ ...host, id: ids.prescriptionId },
         { version: parentRow(ids).version, status: 'performed', items: listed(ids) });
     assert.equal(corrected.status, 200);
-    assert.deepEqual(dates(ids), [null, null, null]);
+    assert.deepEqual(dates(ids), [null, null, stamp]);
 });
 
 test('linked results count only while active on the same patient and never rewrite the linked item', async () => {
