@@ -226,7 +226,7 @@ test('se un’altra scheda salva gli stessi byte e la risposta si perde, l’att
     const closed: { by?: string } = {};
     t.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
         assert.notEqual(options.method, 'PUT');
-        return Response.json([{ id: 'voce', reportDocumentId: closed.by }]);
+        return Response.json([{ id: 'voce', reportDocumentIds: [closed.by] }]);
     });
     const { documents } = (await loadPatientDossier(ports, 'pa', live.signal))!;
     const settle = () => settleAcquiredWaits(ports, 'pa', documents, group.sources, outcomes, closes, live.signal);

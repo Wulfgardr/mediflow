@@ -114,20 +114,20 @@ const measured: Observation = { id: 'o', patientId: 'p', codeSystem: 'LOINC', co
 
 test('sono in attesa solo le voci senza referto, senza risultato e non annullate', () => {
     const items = [exam('prescritta'), exam('prenotata', { status: 'booked' }), exam('eseguita', { status: 'performed', codeSystem: 'LOINC', serviceCode: '58410-2' }),
-        exam('misurata'), exam('annullata', { status: 'cancelled' }), exam('ricevuta', { status: 'report_received', reportDocumentId: 'documento-a' }), exam('orfana', { prescriptionId: 'altra' })];
+        exam('misurata'), exam('annullata', { status: 'cancelled' }), exam('ricevuta', { status: 'report_received', reportDocumentIds: ['documento-a'] }), exam('orfana', { prescriptionId: 'altra' })];
     const { open, settled } = reportWaitsOf([recipe], items, [measured]);
     assert.deepEqual(open.map(({ id }) => id), ['prescritta', 'prenotata', 'eseguita']);
     assert.equal(reportWaitsOf([recipe], [exam('nomenclatore', { codeSystem: 'SSN', serviceCode: '58410-2' })], []).open[0]?.loinc, undefined);
-    assert.deepEqual(open[2], { id: 'eseguita', version: 1, name: 'eseguita', requestedAt: '2026-11-30', reference: NRE, loinc: '58410-2', document: undefined });
-    assert.deepEqual(settled.map(({ id, document }) => [id, document]), [['misurata', undefined], ['annullata', undefined], ['ricevuta', 'documento-a']]);
+    assert.deepEqual(open[2], { id: 'eseguita', version: 1, name: 'eseguita', requestedAt: '2026-11-30', reference: NRE, loinc: '58410-2', documents: undefined });
+    assert.deepEqual(settled.map(({ id, documents }) => [id, documents]), [['misurata', undefined], ['annullata', undefined], ['ricevuta', ['documento-a']]]);
 });
 
 test('se una voce non si decifra nessuna attesa è proposta e ciò che è chiuso resta visibile', () => {
-    const received = exam('ricevuta', { status: 'report_received', reportDocumentId: 'documento-a' });
+    const received = exam('ricevuta', { status: 'report_received', reportDocumentIds: ['documento-a'] });
     for (const [row, items] of [[recipe, [exam('a'), exam('b', { serviceName: LOCKED_DATA_PLACEHOLDER }), received]],
         [{ ...recipe, requestReference: LOCKED_DATA_PLACEHOLDER }, [exam('a'), received]]] as const) {
         const { open, settled } = reportWaitsOf([row], items, []);
-        assert.deepEqual([open, settled.map(({ document }) => document)], [[], ['documento-a']]);
+        assert.deepEqual([open, settled.map(({ documents }) => documents)], [[], [['documento-a']]]);
     }
 });
 
@@ -137,7 +137,7 @@ function host(t: TestContext, sha = 'letto', refuse: (id: string) => number = ()
     const sent: unknown[] = [], closed = new Map<string, string>();
     const read = { status: 200 };
     t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
-        if (options.method !== 'PUT') return Response.json(waits.map(({ id }) => ({ id, reportDocumentId: closed.get(id) })), { status: read.status });
+        if (options.method !== 'PUT') return Response.json(waits.map(({ id }) => ({ id, reportDocumentIds: [closed.get(id)] })), { status: read.status });
         const id = url.split('/').at(-1)!, body = JSON.parse(String(options.body)), status = refuse(id);
         sent.push([id, body]);
         if (status === 0) throw new TypeError('rete');

@@ -31,7 +31,7 @@ async function unsettledReportWaits(patientId: string, attachmentId: string, rec
     const items: unknown = await fetch(`/api/service-prescription-items?patientId=${encodeURIComponent(patientId)}`, { cache: 'no-store' })
         .then(response => response.ok ? response.json() : null).catch(() => null);
     if (!Array.isArray(items)) return unconfirmedReportWaits(waits, receive ? 'Chiusura' : 'Riapertura');
-    const left = waits.filter(({ id }) => items.some(item => item.id === id && item.reportDocumentId === attachmentId) !== receive);
+    const left = waits.filter(({ id }) => items.some(item => item.id === id && item.reportDocumentIds?.includes(attachmentId)) !== receive);
     if (!left.length) return '';
     if (changed) return `Il documento in scheda è cambiato e non ha chiuso: ${named(left)}. Controllalo prima di riprovare.`;
     return receive ? `Il referto non ha chiuso: ${named(left)}. Controlla l’attesa e il documento, poi riprova.` : `Attesa non riaperta: ${named(left)}. Se serve, riaprila in Prestazioni.`;

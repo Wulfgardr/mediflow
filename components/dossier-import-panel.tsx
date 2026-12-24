@@ -861,7 +861,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                     {Object.entries(closes).filter(([, chosen]) => chosen.length).map(([sha256, chosen]) => <div key={sha256} className={styles.actions}>
                         <button {...tooltipProps('Registra che il referto è arrivato')} type="button" className="mf-button-secondary" disabled={busy}
                             onClick={() => { void settle(document, sha256, chosen); }}>{chosen.length === 1 ? 'Chiudi questa attesa' : 'Chiudi queste attese'}</button></div>)}
-                    {waits.settled.filter(wait => wait.document === document.attachment.id).map(wait => <div key={wait.id} className={styles.actions} data-testid="report-wait-closed">
+                    {waits.settled.filter(wait => wait.documents?.includes(document.attachment.id)).map(wait => <div key={wait.id} className={styles.actions} data-testid="report-wait-closed">
                         <span>Attesa chiusa: {reportWaitLabel(wait, waits.settled)}</span>
                         <button {...tooltipProps('Rimetti l’attesa com’era prima')} type="button" className="mf-button-secondary" disabled={busy}
                             onClick={() => { void settle(document, null, [wait]); }}>Riapri l’attesa</button></div>)}

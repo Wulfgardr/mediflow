@@ -18,7 +18,7 @@ const button = tree => nodes(tree).find(node => node.type === 'Button');
 const statusText = tree => nodes(tree).find(node => node.props.role === 'status')?.props.children;
 const alert = tree => nodes(tree).find(node => node.props.role === 'alert')?.props.children;
 
-function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [item], parent = 'booked', retainedIds = items.slice(0, retained).map(row => row.id), reopenedAs = 'prescribed' } = {}) {
+function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [item], parent = 'booked', retainedIds = items.slice(0, retained).map(row => row.id), reopenedAs = 'prescribed', answers = [] } = {}) {
     let cursor = 0;
     const calls = [], changes = [], state = [], inserted = [], refreshed = [], notices = [];
     const hooks = {
@@ -56,7 +56,8 @@ function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [it
             },
             fetch: async (url, request) => {
                 calls.push({ url, method: request.method, ...JSON.parse(request.body) });
-                return { status, ok, json: async () => ({ success: true, retained, retainedIds, reopenedAs }) };
+                const [answerStatus, answer] = answers.shift() ?? [status, { success: true, retained, retainedIds, reopenedAs }];
+                return { status: answerStatus, ok: answerStatus === 200, json: async () => answer };
             },
         });
         return exports;
@@ -263,6 +264,16 @@ test('undo without an old date does not invent one', async () => {
     button(view.action(next)).props.onClick({ detail: 1 });
     await flush();
     assert.equal(statusText(view.action({ ...item, version: 3 })).props.children, 'Riaperta come Prescritta.');
+});
+
+test('la riapertura dice la data solo quando cambia', async () => {
+    const at = '2026-10-15T09:00:00.000Z';
+    for (const [shown, restored, notice] of [[at, at, ''], [at, '2026-03-02T09:00:00.000Z', ' Data del referto: 02/03/2026.'], [at, undefined, ' Tolta la data del referto 15/10/2026.'], [undefined, at, ' Data del referto: 15/10/2026.']]) {
+        const view = fixture({ answers: [[200, { success: true, reopenedAs: 'booked', reportReceivedAt: restored }]] });
+        button(view.action({ ...next, reportReceivedAt: shown && new Date(shown) })).props.onClick({ detail: 1 });
+        await flush();
+        assert.equal(statusText(view.action({ ...item, version: 3 })).props.children, 'Riaperta come Prenotata.' + notice);
+    }
 });
 
 const reportButton = tree => nodes(tree).find(node => node.type?.name === 'ReportAction');

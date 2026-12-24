@@ -68,11 +68,11 @@ const report = (ids: Seeded, index: number, reportAction: string, attachmentId?:
     change(ids.items[index]!, { patientId: ids.patientId, reportAction, ...(attachmentId ? { attachmentId, ...(reportAction === 'receive' ? { expected } : {}) } : {}) });
 const replace = async (id: string, expected = current(id)) =>
     read(await contentRoute.PUT(call('PUT', `/api/attachments/${id}/content`, { expected, replacement: 'ENC:ag==:bmV3' }), params(id)));
-async function rows(ids: Seeded): Promise<Array<{ id: string; version: number; reportDocumentId?: string }>> {
+async function rows(ids: Seeded): Promise<Array<{ id: string; version: number; reportDocumentIds: string[] }>> {
     return (await itemsRoute.GET(call('GET', `/api/service-prescription-items?patientId=${ids.patientId}`))).json();
 }
-const listed = async (ids: Seeded) => (await rows(ids)).map(row => row.reportDocumentId);
-const closedBy = async (ids: Seeded, document: string) => (await rows(ids)).filter(row => row.reportDocumentId === document).map(({ id, version }) => ({ id, version }));
+const listed = async (ids: Seeded) => (await rows(ids)).map(row => row.reportDocumentIds);
+const closedBy = async (ids: Seeded, document: string) => (await rows(ids)).filter(row => row.reportDocumentIds.includes(document)).map(({ id, version }) => ({ id, version }));
 const remove = async (ids: Seeded, id: string, reopens?: unknown) =>
     read(await attachmentRoute.DELETE(call('DELETE', `/api/attachments/${id}`, { patientId: ids.patientId, expected: current(id), reopens: reopens ?? await closedBy(ids, id) }), params(id)));
 
@@ -83,7 +83,7 @@ test('lo stesso gesto salva il referto e chiude solo la sua attesa', async () =>
     assert.deepEqual(ids.items.map(id => item(id).status), ['report_received', 'prescribed', 'prescribed']);
     assert.ok(item(ids.items[0]!).received);
     assert.equal(recipe(ids), 'prescribed');
-    assert.deepEqual(await listed(ids), [saved.id, undefined, undefined]);
+    assert.deepEqual(await listed(ids), [[saved.id], [], []]);
 });
 
 test('la ricetta passa a referto ricevuto solo con l’ultima voce non annullata', async () => {
@@ -99,7 +99,7 @@ test('un foglio chiude più voci insieme', async () => {
     const ids = seed(['prescribed', 'performed']);
     const saved = await create(ids.patientId, ids.items.map(id => ({ id, version: 1 })));
     assert.equal(saved.status, 201);
-    assert.deepEqual(await listed(ids), [saved.id, saved.id]);
+    assert.deepEqual(await listed(ids), [[saved.id], [saved.id]]);
     assert.equal(recipe(ids), 'report_received');
 });
 
@@ -149,7 +149,7 @@ test('un documento già in scheda chiude l’attesa della stessa persona', async
     assert.equal((await report(ids, 0, 'receive', 'x'.repeat(65), current(id))).status, 400);
     assert.equal(item(ids.items[0]!).status, 'prescribed');
     assert.equal((await report(ids, 0, 'receive', id)).status, 200);
-    assert.deepEqual(await listed(ids), [id]);
+    assert.deepEqual(await listed(ids), [[id]]);
 });
 
 test('un documento sostituito dopo la lettura non chiude l’attesa', async () => {
@@ -243,20 +243,32 @@ test('un’attesa già chiusa non passa a un altro documento', async () => {
     const refused = await report(ids, 0, 'receive', other.id);
     assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);
     assert.equal((await create(ids.patientId, [{ id: ids.items[0]!, version: 2 }])).status, 409);
-    assert.deepEqual(await listed(ids), [first.id]);
+    assert.deepEqual(await listed(ids), [[first.id]]);
     assert.equal(documents(ids).length, 2);
 });
 
+const trace = (id: string, metadata: object, at = Math.floor(Date.now() / 1000)) => sql.prepare(`INSERT INTO audit_events (event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, subject_ref, source_surface, redacted_metadata)
+    VALUES (?, 'service.prescription_item.updated', ?, 'success', 'user', 'synthetic-user', 'service_prescription_item', ?, 'web', ?)`).run(randomUUID(), at, id, JSON.stringify(metadata));
 const BEFORE = 1740000000;
+const LATER = 1750000000;
+const iso = (seconds: number | null) => seconds === null ? null : new Date(seconds * 1000).toISOString();
+const option = (status: string, seconds: number | null) => ({ status, reportReceivedAt: iso(seconds) });
+const uncertain = (response: { status: number; body: Record<string, unknown> }) => {
+    assert.deepEqual([response.status, response.body.code], [409, 'report_reopen_uncertain']);
+    assert.match(String(response.body.error), /Dopo un ripristino .* Prestazioni/u);
+    return response.body.alternatives;
+};
+const reopenAs = (ids: Seeded, choice: unknown) => change(ids.items[0]!, { patientId: ids.patientId, reportAction: 'reopen', reopenAs: choice });
+
 test('Riapri l’attesa rimette lo stato e la data di prima e lo dice', async () => {
     for (const received of [null, BEFORE]) for (const status of ['prescribed', 'booked', 'performed']) {
         const ids = seed([status]);
         sql.prepare('UPDATE service_prescription_items SET report_received_at=? WHERE id=?').run(received, ids.items[0]!);
         const { id } = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
-        assert.deepEqual(await report(ids, 0, 'reopen', id), { status: 200, body: { success: true, reopenedAs: status, ...(received && { dateKept: true }) } });
+        assert.deepEqual(await report(ids, 0, 'reopen', id), { status: 200, body: { success: true, reopenedAs: status, ...(received && { reportReceivedAt: iso(received) }) } });
         assert.deepEqual(item(ids.items[0]!), { status, version: 3, received });
         assert.notEqual(recipe(ids), 'report_received');
-        assert.deepEqual(await listed(ids), [undefined]);
+        assert.deepEqual(await listed(ids), [[]]);
         assert.deepEqual(documents(ids), [id]);
     }
 });
@@ -321,9 +333,7 @@ test('con un audit che non dice la data di prima resta solo quella che la chiusu
     ] as const) {
         const ids = seed(['report_received']), id = ids.items[0]!;
         sql.prepare('UPDATE service_prescription_items SET version=2, report_received_at=? WHERE id=?').run(received, id);
-        sql.prepare(`INSERT INTO audit_events (event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, subject_ref, source_surface, redacted_metadata)
-            VALUES (?, 'service.prescription_item.updated', ?, 'success', 'user', 'synthetic-user', 'service_prescription_item', ?, 'web', ?)`)
-            .run(randomUUID(), closedAt, id, JSON.stringify({ flags: ['report-from:performed'], ...metadata, resourceVersion: 2 }));
+        trace(id, { flags: ['report-from:performed'], ...metadata, resourceVersion: 2 }, closedAt);
         assert.equal((await report(ids, 0, 'reopen')).status, 200, name);
         assert.deepEqual([item(id).status, item(id).received], ['performed', expected], name);
     }
@@ -393,27 +403,26 @@ test('eliminare un documento non tocca un’attesa riaperta o chiusa da un altro
     const second = await create(ids.patientId, [{ id: ids.items[1]!, version: 3 }]);
     assert.equal((await remove(ids, first.id)).status, 200);
     assert.deepEqual(ids.items.map(id => item(id).status), ['prescribed', 'report_received']);
-    assert.deepEqual(await listed(ids), [undefined, second.id]);
+    assert.deepEqual(await listed(ids), [[], [second.id]]);
 });
 
-test('dopo un archivio tornato indietro vale l’ultima chiusura della stessa versione', async () => {
+test('dopo un archivio tornato indietro due chiusure della stessa versione restano possibili', async () => {
     const ids = seed();
-    await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
+    const first = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
     sql.prepare("UPDATE service_prescription_items SET status='booked', version=1, report_received_at=NULL WHERE id=?").run(ids.items[0]!);
     const again = await create(ids.patientId, [{ id: ids.items[0]!, version: 1 }]);
-    assert.deepEqual(await listed(ids), [again.id]);
+    assert.deepEqual(await listed(ids), [[first.id, again.id]]);
     assert.equal((await remove(ids, again.id)).status, 409);
-    assert.equal((await report(ids, 0, 'reopen')).body.reopenedAs, 'booked');
+    assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), [option('prescribed', null), option('booked', null)]);
+    assert.equal((await reopenAs(ids, option('booked', null))).body.reopenedAs, 'booked');
     assert.equal((await remove(ids, again.id)).status, 200);
 });
 
 test('la chiusura si riconosce dalla versione della voce anche se l’audit torna in un altro ordine', async () => {
     const ids = seed(['booked']);
     const { id } = await create(ids.patientId, [wait(ids)]);
-    sql.prepare(`INSERT INTO audit_events (event_id, event_type, occurred_at, outcome, actor_type, actor_ref, subject_type, subject_ref, source_surface, redacted_metadata)
-        VALUES (?, 'service.prescription_item.updated', unixepoch(), 'success', 'user', 'synthetic-user', 'service_prescription_item', ?, 'web', ?)`)
-        .run(randomUUID(), ids.items[0]!, JSON.stringify({ flags: ['report-from:performed'], resourceVersion: 1 }));
-    assert.deepEqual(await listed(ids), [id]);
+    trace(ids.items[0]!, { flags: ['report-from:performed'], resourceVersion: 1 });
+    assert.deepEqual(await listed(ids), [[id]]);
     assert.equal((await remove(ids, id)).status, 200);
     assert.equal(item(ids.items[0]!).status, 'booked');
 });
@@ -436,10 +445,10 @@ for (const edits of [0, 1, 2, 3]) test(`dopo il ripristino e ${edits} modifiche 
     const ids = seed(['booked']);
     const first = await next(close(ids)), saved = await copy();
     assert.equal((await next(report(ids, 0, 'reopen', first))).status, 200);
-    await next(close(ids));
+    const second = await next(close(ids));
     await restore(saved);
     for (let edit = 0; edit < edits; edit += 1) assert.equal((await next(note(ids))).status, 200);
-    assert.deepEqual([documents(ids), await listed(ids)], [[first], [first]]);
+    assert.deepEqual([documents(ids), await listed(ids)], [[first], [edits > 1 ? [second, first] : [first]]]);
     assert.equal((await replace(first)).body.code, 'REPORT_SOURCE_IN_USE');
     const removed = await next(remove(ids, first));
     assert.deepEqual([removed.status, removed.body.code], edits ? [409, 'report_changed'] : [200, undefined]);
@@ -457,10 +466,10 @@ test('dopo due ripristini il documento della copia resta legato alla sua attesa'
     const open = await copy(), first = await next(close(ids)), closed = await copy();
     await restore(open);
     const second = await next(close(ids));
-    assert.deepEqual([documents(ids), await listed(ids)], [[second], [second]]);
+    assert.deepEqual([documents(ids), await listed(ids)], [[second], [[first, second]]]);
     assert.equal((await replace(second)).body.code, 'REPORT_SOURCE_IN_USE');
     await restore(closed);
-    assert.deepEqual([documents(ids), await listed(ids)], [[first], [first]]);
+    assert.deepEqual([documents(ids), await listed(ids)], [[first], [[first, second]]]);
     for (const step of [replace(first), remove(ids, first), report(ids, 0, 'reopen', first)]) assert.equal((await step).status, 409);
     assert.deepEqual([documents(ids), item(ids.items[0]!).status], [[first], 'report_received']);
     assert.equal((await next(report(ids, 0, 'reopen'))).status, 200);
@@ -479,7 +488,7 @@ test('se l’audit non basta a dire chi ha chiuso l’attesa, il documento resta
     await next(note(ids));
     await restore(closed);
     await next(note(ids));
-    assert.deepEqual([documents(ids), await listed(ids)], [[first], [second]]);
+    assert.deepEqual([documents(ids), await listed(ids)], [[first], [[first, second]]]);
     for (const step of [replace(first), remove(ids, first), report(ids, 0, 'reopen', first)]) assert.equal((await step).status, 409);
     assert.deepEqual([documents(ids), item(ids.items[0]!).status], [[first], 'report_received']);
     assert.equal((await next(report(ids, 0, 'reopen'))).body.reopenedAs, 'prescribed');
@@ -529,9 +538,104 @@ test('dopo due ripristini tornano lo stato e la data della copia in uso', async 
     const other = await copy();
     for (const [artifact, status, received] of [[closed, 'performed', BEFORE], [other, 'prescribed', null], [closed, 'performed', BEFORE]] as const) {
         await restore(artifact);
-        assert.equal((await next(report(ids, 0, 'reopen'))).status, 200);
+        assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), [option('performed', BEFORE), option('prescribed', null)]);
+        assert.equal((await next(reopenAs(ids, option(status, received)))).status, 200);
         assert.deepEqual([item(ids.items[0]!).status, item(ids.items[0]!).received], [status, received]);
     }
+});
+
+for (const [clock, shift] of [['uguale', 0], ['arretrato', -3_600_000], ['in avanti', 3_600_000]] as const) for (const restores of [1, 2]) {
+    test(`orologio ${clock}, ${restores === 1 ? 'un ripristino' : 'due ripristini'}: com’era la voce lo dice il medico, non l’orario`, async t => {
+        const { copy, restore, next } = await restorable(t);
+        const ids = seed(), id = ids.items[0]!;
+        const first = await create(ids.patientId), second = await create(ids.patientId);
+        const open = await copy(), at = Date.now();
+        assert.equal((await change(id, { status: 'performed', ...on(BEFORE) })).status, 200);
+        assert.equal((await report(ids, 0, 'receive', first.id)).status, 200);
+        const closed = await copy();
+        await restore(open);
+        t.mock.timers.setTime(at + shift);
+        assert.equal((await change(id, { status: 'booked', ...on(LATER) })).status, 200);
+        assert.equal((await report(ids, 0, 'receive', second.id)).status, 200);
+        if (restores === 2) await restore(closed);
+        t.mock.timers.setTime(at + 1000);
+        const truth = restores === 2 ? option('performed', BEFORE) : option('booked', LATER);
+        const before = [item(id), recipe(ids), audits()];
+        const alternatives = [option('performed', BEFORE), option('booked', LATER)];
+        assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), alternatives);
+        for (const invented of [option('prescribed', null), option('performed', LATER), option('booked', null), option('booked', LATER + 1)]) assert.deepEqual(uncertain(await reopenAs(ids, invented)), alternatives);
+        for (const document of [first.id, second.id]) {
+            assert.equal((await replace(document)).body.code, 'REPORT_SOURCE_IN_USE');
+            for (const refused of [await remove(ids, document), await report(ids, 0, 'reopen', document)]) assert.deepEqual([refused.status, refused.body.code], [409, 'report_changed']);
+        }
+        assert.deepEqual(await listed(ids), [[first.id, second.id]]);
+        assert.deepEqual([item(id), recipe(ids), audits()], before);
+        const { version } = item(id);
+        assert.deepEqual(await next(reopenAs(ids, truth)), { status: 200, body: { success: true, reopenedAs: truth.status, reportReceivedAt: truth.reportReceivedAt } });
+        assert.deepEqual(item(id), { status: truth.status, version: version + 1, received: restores === 2 ? BEFORE : LATER });
+        assert.equal(recipe(ids), truth.status);
+        for (const document of [first.id, second.id]) assert.equal((await remove(ids, document)).status, 200);
+    });
+}
+
+test('due copie uguali prima del referto non fanno domande', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(['booked']), open = await copy();
+    await next(close(ids));
+    await restore(open);
+    await next(close(ids));
+    for (const choice of [option('prescribed', null), option('booked', BEFORE)]) assert.deepEqual(uncertain(await reopenAs(ids, choice)), [option('booked', null)]);
+    assert.deepEqual((await report(ids, 0, 'reopen')).body, { success: true, reopenedAs: 'booked' });
+});
+
+test('una modifica abbandonata alla stessa versione della chiusura non fa domande e non trattiene il documento', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(['booked']), open = await copy();
+    await next(note(ids));
+    const id = await next(close(ids)), closed = await copy();
+    await restore(open);
+    for (const _ of [1, 2]) await next(note(ids));
+    await restore(closed);
+    assert.deepEqual(await listed(ids), [[id]]);
+    assert.equal((await remove(ids, id)).status, 200);
+    assert.equal(item(ids.items[0]!).status, 'booked');
+});
+
+test('se la voce può essere nata con il referto la domanda lo comprende', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(['report_received']), born = await copy();
+    assert.equal((await next(report(ids, 0, 'reopen'))).body.reopenedAs, 'prescribed');
+    assert.equal((await next(change(ids.items[0]!, { status: 'performed' }))).status, 200);
+    await next(close(ids));
+    await restore(born);
+    for (const _ of [1, 2, 3]) await next(note(ids));
+    assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), [option('performed', null), option('prescribed', null)]);
+    assert.equal((await reopenAs(ids, option('prescribed', null))).body.reopenedAs, 'prescribed');
+});
+
+test('due copie con l’audit che non dice la data di prima propongono solo le date possibili', async () => {
+    for (const [name, other, alternatives] of [
+        ['una sola data', LATER, [option('performed', null)]],
+        ['due date', LATER + 86400, [option('performed', null), option('performed', LATER)]],
+    ] as const) {
+        const ids = seed(['report_received']), id = ids.items[0]!;
+        sql.prepare('UPDATE service_prescription_items SET version=2, report_received_at=? WHERE id=?').run(LATER, id);
+        for (const at of [LATER, other]) trace(id, { changedFields: ['status', 'reportReceivedAt'], flags: ['report-from:performed'], resourceVersion: 2 }, at);
+        const reopened = await report(ids, 0, 'reopen');
+        if (alternatives.length > 1) assert.deepEqual(uncertain(reopened), alternatives, name);
+        else assert.deepEqual(reopened, { status: 200, body: { success: true, reopenedAs: 'performed' } }, name);
+    }
+});
+
+test('la scelta vale solo per riaprire da Prestazioni', async () => {
+    const ids = seed(), id = await close(ids), before = [item(ids.items[0]!), audits()];
+    const choice = option('prescribed', null);
+    for (const [name, body] of Object.entries({ 'dal documento': { reportAction: 'reopen', attachmentId: id, reopenAs: choice }, chiusura: { reportAction: 'receive', reopenAs: choice },
+        'stato non in attesa': { reportAction: 'reopen', reopenAs: { ...choice, status: 'cancelled' } }, 'data mancante': { reportAction: 'reopen', reopenAs: { status: 'prescribed' } },
+        'data non valida': { reportAction: 'reopen', reopenAs: { ...choice, reportReceivedAt: 'ieri' } } })) {
+        assert.equal((await change(ids.items[0]!, { patientId: ids.patientId, ...body })).status, 400, name);
+    }
+    assert.deepEqual([item(ids.items[0]!), audits()], before);
 });
 
 test('una ricetta senza numero si riconosce dal nome o dal codice', async () => {
@@ -567,11 +671,11 @@ test('un backup ripristinato altrove conserva il legame e la riapertura', async 
         const linked = await writer.listHostServicePrescriptionItems({ patientId: '${ids.patientId}' });
         const context = { request: new Request('http://localhost/x'), session: { id: 'synthetic-session', userId: 'synthetic-user', authChannel: 'web' }, id: '${ids.items[0]!}' };
         const reopened = await writer.updateHostServicePrescriptionItem(context, { version: 2, patientId: '${ids.patientId}', reportAction: 'reopen', attachmentId: '${id}' });
-        console.log(JSON.stringify({ linked: linked.map(item => item.reportDocumentId), reopened, status: db.prepare('SELECT status FROM service_prescription_items').pluck().all() }));`;
+        console.log(JSON.stringify({ linked: linked.flatMap(item => item.reportDocumentIds), reopened, status: db.prepare('SELECT status FROM service_prescription_items').pluck().all() }));`;
     const output = execFileSync(process.execPath, ['--import', pathToFileURL(path.join(root, 'scripts/register-strip-types-loader.mjs')).href,
         '--input-type=module', '--eval', script], { cwd: root, encoding: 'utf8', env: { ...process.env, MEDIFLOW_DATA_DIR: target } });
     const restored = JSON.parse(output.trim().split('\n').at(-1)!);
-    assert.deepEqual(restored.linked.filter(Boolean), [id]);
+    assert.deepEqual(restored.linked, [id]);
     assert.deepEqual(restored.reopened, { status: 200, value: { success: true, reopenedAs: 'booked' } });
     assert.ok(restored.status.includes('booked'));
 });
