@@ -131,13 +131,14 @@ test('il conteggio comprende le schede dal nome simile, che si vedono sempre', a
     const { listCharts } = await import('@/app/da-decidere/new-patient');
     const crowd = Array.from({ length: 25 }, (_, index) => chart(`folla-${index}`, { firstName: 'Persona', lastName: 'Inventata', birthYear: 1950 + index }));
     const patients = [...crowd, chart('madre', { firstName: 'Elena', lastName: 'Verdi', taxCode: corrected }), chart('simile')], named = { ...nobody, ...mario };
-    const listed = (query: string, identity = named) => { const { charts, total } = listCharts(patients, query, identity); return [charts.length, charts[0]?.id, total]; };
-    assert.deepEqual(listed(corrected), [2, 'simile', 2]);
-    assert.deepEqual(listed('mario rossi'), [1, 'simile', 1]);
-    assert.deepEqual(listed('nessuno'), [1, 'simile', 1]);
-    assert.deepEqual(listed('inventata'), [21, 'simile', 26]);
-    assert.deepEqual(listed('inventata', nobody), [20, 'folla-0', 25]);
-    assert.deepEqual(listed('', nobody), [0, undefined, 0]);
+    const listed = (query: string, identity = named, among = patients) => { const { charts, count } = listCharts(among, query, identity); return [charts.length, charts[0]?.id, count]; };
+    assert.deepEqual(listed(corrected), [2, 'simile', '2 schede']);
+    assert.deepEqual(listed('mario rossi'), [1, 'simile', '1 scheda']);
+    assert.deepEqual(listed('nessuno'), [1, 'simile', '1 scheda']);
+    assert.deepEqual(listed('nessuno', nobody), [0, undefined, 'Nessuna scheda in questo ambulatorio']);
+    assert.deepEqual(listed('inventata'), [21, 'simile', 'Prime 21 schede su 26: aggiungi un’altra parola.']);
+    assert.deepEqual(listed('inventata', nobody), [20, 'folla-0', 'Prime 20 schede su 25: aggiungi un’altra parola.']);
+    assert.deepEqual(listed('inventata', named, patients.slice(5)), [21, 'simile', '21 schede']);
 });
 
 test('la ricerca trova per nome in qualunque ordine, nascita o codice, senza accenti né apostrofi', async () => {

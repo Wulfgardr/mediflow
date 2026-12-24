@@ -100,7 +100,9 @@ export function findCharts(patients: readonly ListedPatient[], query: string): L
 const SHOWN_CHARTS = 20;
 export function listCharts(patients: readonly ListedPatient[], query: string, identity: AgentPatientIdentity) {
     const similar = similarCharts(patients, identity), found = findCharts(patients, query);
-    return { charts: [...new Set([...similar, ...found.slice(0, SHOWN_CHARTS)])], total: new Set([...similar, ...found]).size };
+    const charts = [...new Set([...similar, ...found.slice(0, SHOWN_CHARTS)])], total = new Set([...similar, ...found]).size;
+    return { charts, count: total > charts.length ? `Prime ${charts.length} schede su ${total}: aggiungi un’altra parola.`
+        : total ? formatCountLabel(total, 'scheda', 'schede') : 'Nessuna scheda in questo ambulatorio' };
 }
 
 export function ChartOwner({ id, code: { taxCode, passage }, choice, onChoose, documentLabel }: {
@@ -128,7 +130,7 @@ export function ChartChoice({ id, recipient: { choice, codes, names }, patients,
     const [moved, setMoved] = useState(false);
     const choose = (chartId: string) => { setMoved(true); onChoose({ ...choice, chartId }); };
     const chosen = patients.find(patient => patient.id === choice.chartId);
-    const { charts, total } = useMemo(() => listCharts(patients, query, identity), [patients, query, identity]);
+    const { charts, count } = useMemo(() => listCharts(patients, query, identity), [patients, query, identity]);
     return <section className={surface.island} aria-labelledby={id}>
         <div className={surface.islandHeader}>
             <span className={surface.islandIcon} aria-hidden="true"><UserRoundSearch size={15} /></span>
@@ -148,8 +150,7 @@ export function ChartChoice({ id, recipient: { choice, codes, names }, patients,
                 <label>Cerca fra le schede
                     <input autoFocus={moved} onFocus={() => setMoved(false)} type="search" className="mf-input" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
                 </label>
-                <p role="status" className={css.identityStatus}>{query.trim() && (total > charts.length ? `Prime ${charts.length} schede su ${total}: aggiungi un’altra parola.`
-                    : total ? formatCountLabel(total, 'scheda', 'schede') : 'Nessuna scheda in questo ambulatorio')}</p>
+                <p role="status" className={css.identityStatus}>{query.trim() && count}</p>
                 <ul className={css.identityOptions} aria-label="Schede">{charts.map(patient => <ChartRow key={patient.id} id={id} patient={patient} patients={patients} identity={identity} onChange={onIdentity}>
                     {choice.owners[normalCode(patient.taxCode)] ? <span className={css.itemBlocker}>Hai indicato che il codice è di un’altra persona.</span>
                         : !patient.isArchived && <Button {...tooltipProps('Collega la visita a questa scheda')} variant="secondary" aria-describedby={`${id}-simile-${patient.id}`}

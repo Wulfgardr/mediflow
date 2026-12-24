@@ -167,6 +167,14 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
         await expect(picks).toHaveCount(1);
         await layouts('5-scheda-della-madre', second);
         await picks.click();
+        await choice.getByRole('button', { name: 'Cambia scheda', exact: true }).click();
+        await expect(choice.getByRole('searchbox')).toBeFocused();
+        await owner.getByRole('radio', { name: 'È del paziente', exact: true }).check();
+        await expect(choice.getByRole('searchbox')).toHaveCount(0);
+        await owner.getByRole('radio', { name: 'È di un’altra persona', exact: true }).check();
+        await expect(choice.getByRole('searchbox')).toBeVisible();
+        await expect(owner.getByRole('radio', { name: 'È di un’altra persona', exact: true })).toBeFocused();
+        await picks.click();
         await expect(finish).toHaveAccessibleDescription('Verdi Luca anno stimato 2026 · senza codice fiscale');
         await finish.click();
         await expect(second).toHaveCount(0);
