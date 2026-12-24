@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { reviewAgentFact } from '../../agent-visit-facts';
 import { reviewVisitFact } from '../../visit-spoken-context';
-import { splitDossierUnits, type DossierFact } from './dossier-import';
-import { dossierFieldRecheck, preparedDossierFacts } from './dossier-prepared';
+import { decideByPhysician, dossierFactBlockers, splitDossierUnits, type DossierFact } from './dossier-import';
+import { dossierFieldRecheck, preparedDossierFacts, preparedFactEligible } from './dossier-prepared';
 
 const cf = 'CF_TEST_00000007', date = '2026-12-20', now = new Date('2026-12-24T10:00:00Z');
 const spokenFile = 'trascrizione-visita.pdf', letterFile = 'lettera-sintetica.pdf';
@@ -147,4 +147,41 @@ test('il controllo del kit accetta la voce dettata con la virgola e la sospensio
     assert.equal(verify('Non prende più ramipril 5 mg.', { drugName: 'ramipril', dosage: '5 mg', status: 'suspended' }), accepted);
     assert.match(verify('Assume ramipril, 5 mg di amlodipina.', { drugName: 'ramipril', dosage: '5 mg', status: 'active' }), /"rifiutati":1/);
     assert.match(verify('Non prende più ramipril 5 mg.', { drugName: 'ramipril', dosage: '5 mg', status: 'active' }), /"rifiutati":1/);
+});
+
+const grams = 'Dose in grammi insolita: controlla se erano milligrammi.';
+const held = (text: string, drug: Drug) => [
+    ...[spokenFile, letterFile, 'nota-visita.pdf'].map(file => agent(text, drug, file).blockers),
+    visit(text, drug).messages, dossierFactBlockers(prepared(text, drug)), dossierFactBlockers(prepared(text, drug, letterFile)),
+].map(list => list.includes(grams));
+
+for (const dosage of ['5.000 grammi', '5.000 grammi al mattino', '5000 grammi', '3.000 g', '3.000g', '3.000 gr', '3.000 GRAMMI', '50.000 grammi', '1.000 grammo', '1.000.000 g', '5 000 grammi', '101 g', '100,5 grammi', '1.000,5 g'])
+    for (const comma of ['', ',']) test(`dose in grammi insolita: ramipril${comma} ${dosage}`, () => {
+        assert.deepEqual(held(`Prosegue ramipril${comma} ${dosage}.`, { dosage }), Array(6).fill(true));
+    });
+
+for (const dosage of ['1 g', '1.000 mg', '1,5 grammi', '1.5 g', '100 g', '100 grammi', '0.500 g', '0,125 g', '1000 mg', '5.000 UI', '500 mcg', '5 mg per 120 gg', '1 g 3 volte al giorno'])
+    test(`dose ordinaria: ramipril ${dosage}`, () => {
+        assert.deepEqual(held(`Prosegue ramipril ${dosage}.`, { dosage }), Array(6).fill(false));
+    });
+
+test('la dose in grammi insolita si legge anche nel nome del farmaco e nella sospensione', () => {
+    assert.ok(held('Prosegue ramipril 5.000 grammi.', { drugName: 'ramipril 5.000 grammi', dosage: '' }).every(Boolean));
+    assert.ok(held('Sospeso ramipril 5.000 grammi.', { dosage: '5.000 grammi', status: 'suspended' }).every(Boolean));
+    assert.ok(!held('Sospeso ramipril.', { dosage: '', status: 'suspended' }).some(Boolean));
+});
+
+test('la dose in grammi insolita non riguarda gli esami', () => {
+    const fact: DossierFact = { ...prepared('Prosegue ramipril 5.000 grammi.', { dosage: '5.000 grammi' }), kind: 'observation', values: { display: 'Diuresi', value: '5.000', unit: 'g', dosage: '5.000 g' } };
+    assert.ok(!dossierFactBlockers(fact).includes(grams));
+});
+
+test('nel documento la dose in grammi insolita passa solo con la decisione sul singolo fatto', () => {
+    const fact = prepared('Prosegue ramipril 5.000 grammi.', { dosage: '5.000 grammi' }, letterFile);
+    const bulk: DossierFact = { ...fact, decision: 'accepted', decidedBy: 'accept_verified' };
+    assert.equal(preparedFactEligible(fact, new Set()), false);
+    assert.equal(preparedFactEligible(prepared('Prosegue ramipril 5 mg.', {}, letterFile), new Set()), true);
+    assert.ok(dossierFactBlockers(bulk).includes(grams));
+    assert.ok(!dossierFactBlockers(decideByPhysician(bulk, 'accepted')).includes(grams));
+    assert.ok(!dossierFactBlockers({ ...fact, values: { ...fact.values, dosage: '5 mg' } }).includes(grams));
 });
