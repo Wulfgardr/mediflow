@@ -172,3 +172,14 @@ test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, 
         { document: null, text: 'Visita. Codice fiscale della mamma RSS MRA ottanta A zero uno F due zero cinque X.', relative: true });
     assert.equal(findWrittenTaxCodes(dictated('È qui con la mamma. Pesa ottantacinque chili, pressione novantanove. Il codice è RSS MRA ottanta A zero uno F due zero cinque X.'))[0]?.passage.relative, false);
 });
+
+test('ogni anno di nascita dettato in parole si legge nel codice, da zero a novantanove', () => {
+    const units = ['', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'], tens = ['venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'];
+    const spoken = [...units.map(unit => 'zero ' + (unit || 'zero')), 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
+        ...tens.flatMap(ten => units.map(unit => (/^[uo]/u.test(unit) ? ten.slice(0, -1) : ten) + unit))];
+    assert.equal(spoken.length, 100);
+    for (const [year, words] of spoken.entries()) {
+        const code = taxCode(`RSSMRA${String(year).padStart(2, '0')}A01F205`);
+        assert.deepEqual(findWrittenTaxCodes([{ document: 'Trascrizione', text: `Codice fiscale RSS MRA ${words} A zero uno F due zero cinque ${code.at(-1)}.` }]).map(found => found.taxCode), [code], words);
+    }
+});
