@@ -287,10 +287,8 @@ function documentRow(input: PatientSummaryInput, document: DocumentProvenance): 
     };
 }
 
-function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visit: Readonly<{ id: string; date: Date }>, known: readonly SummaryRow[]): SummaryRow[] {
+function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visit: Readonly<{ date: Date; seen: Date }>, known: readonly SummaryRow[]): SummaryRow[] {
     const { patient, readAt } = input, visitDate = visit.date;
-    const seen = recordDate(input.entries?.find(entry => entry.id === visit.id)?.date);
-    const reportsAfter = seen && isoDay(seen) < isoDay(visitDate) ? seen : visitDate;
     const inWindow = (date: Date | null): date is Date => date !== null && date > visitDate && date <= readAt;
     const rows: SummaryRow[] = [];
     for (const update of projectTherapyRecordUpdates(patient.id, input.therapies ?? [], readAt)) {
@@ -321,7 +319,7 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
     for (const document of newDocuments) rows.push(documentRow(input, document));
     for (const row of reportRows(input, index)) {
         const date = resultDate(row);
-        if (date && date > reportsAfter) rows.push({ ...row, key: `new_report:${row.key}`, date });
+        if (date && date > visit.seen) rows.push({ ...row, key: `new_report:${row.key}`, date });
     }
     return rows.sort((left, right) => time(right.date) - time(left.date)
         || (CHANGE_RANK[left.label] ?? 9) - (CHANGE_RANK[right.label] ?? 9) || compareText(left.title, right.title) || compareText(left.key, right.key));
@@ -330,9 +328,9 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
 function serviceItems(input: PatientSummaryInput, prescription: ServicePrescription): ServicePrescriptionItem[] {
     return (input.servicePrescriptionItems ?? []).filter(item => item.patientId === input.patient.id && item.prescriptionId === prescription.id);
 }
-const written = (item: ServicePrescription | ServicePrescriptionItem) => item.outcomeNote?.trim();
 
 const reported = (item: ServicePrescription | ServicePrescriptionItem) => serviceState(item) === 'refertata';
+const written = (item: ServicePrescription | ServicePrescriptionItem) => item.outcomeNote?.trim();
 
 function serviceSources(index: ProvenanceIndex, prescription: ServicePrescription, items: readonly ServicePrescriptionItem[]) {
     return sources({ kind: 'record', table: 'service_prescriptions', id: prescription.id, itemIds: items.map(item => item.id) },
