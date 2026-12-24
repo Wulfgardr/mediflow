@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 4.0.0
+  version: 4.1.0
   summary: Executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -601,7 +601,9 @@ paths:
         `network.compute.visit-draft`, an active operator session, and the
         effective ambulatory scope. It does not persist data or write an audit
         mutation. `patientId` is intentionally not accepted because this
-        compute operation does not apply a patient scope.
+        compute operation does not apply a patient scope. The same capability
+        covers `/api/v1/network/visit-dictation`, which uses the voice model on
+        the Mac and is not deterministic.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -638,6 +640,85 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/network/visit-dictation:
+    parameters:
+      - $ref: '#/components/parameters/ExpectedAmbulatoryScope'
+    get:
+      tags:
+        - Network
+      operationId: getNetworkVisitDictationAvailability
+      summary: Read whether the Mac can transcribe a dictation
+      description: |
+        Reports the state of the local voice service and of its model, so that
+        a visit can be prepared knowing it. Same pairing, capability, session
+        and ambulatory boundary as the transcription.
+      security:
+        - pairedClientId: []
+          pairedClientToken: []
+          sessionCookieAuth: []
+      responses:
+        '200':
+          description: Current availability; never a promise for a later request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkVisitDictationAvailability'
+        '401':
+          $ref: '#/components/responses/NetworkDataPlaneUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - Network
+      operationId: transcribeNetworkVisitDictation
+      summary: Transcribe one dictation with the voice model on the Mac
+      description: |
+        Receives one finished dictation and returns the recognized text
+        (ADR 0218). Requires a paired client with
+        `network.compute.visit-draft`, an active operator session and the
+        effective ambulatory scope, checked again before the text is returned.
+        The Mac keeps the audio in memory for the duration of the request and
+        stores neither audio nor text. No patient reference is accepted. Drug
+        names and doses are returned as recognized, without corrections. One
+        transcription runs at a time and one more waits. The request ends within
+        180 seconds of its admission. `Content-Length` is required.
+      security:
+        - pairedClientId: []
+          pairedClientToken: []
+          sessionCookieAuth: []
+      requestBody:
+        required: true
+        description: Raw PCM, signed 16 bit little endian, mono, 16 kHz, without a header; at most 120 seconds.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              minLength: 2
+              maxLength: 3840000
+      responses:
+        '200':
+          description: Recognized text, never empty, with the stretches where words are missing or may be missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkVisitDictation'
+        '400':
+          $ref: '#/components/responses/VisitDictationFailure'
+        '401':
+          $ref: '#/components/responses/NetworkDataPlaneUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/VisitDictationFailure'
+        '413':
+          $ref: '#/components/responses/VisitDictationFailure'
+        '422':
+          $ref: '#/components/responses/VisitDictationFailure'
+        '502':
+          $ref: '#/components/responses/VisitDictationFailure'
+        '503':
+          $ref: '#/components/responses/VisitDictationFailure'
   /api/v1/network/pairing-intents:
     get:
       tags:
@@ -4511,6 +4592,17 @@ components:
             forbidden:
               value:
                 error: Forbidden
+    VisitDictationFailure:
+      description: The dictation was not transcribed. No partial text is returned and the Mac keeps nothing; the audio on the phone is still the only copy.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NetworkVisitDictationError'
+          examples:
+            recordingOpen:
+              value:
+                error: Sul Mac c’è una registrazione aperta. Concludila, poi riprova.
+                code: VOICE_RECORDING_OPEN
     NotFound:
       description: Requested resource was not found.
       content:
@@ -6618,6 +6710,70 @@ components:
                 type: number
                 minimum: 0
       description: Provide a non-empty transcript or at least one non-empty segment. The combined transcript and segment text limit is 12000 characters. `patientId` is rejected by presence.
+    NetworkVisitDictationAvailability:
+      type: object
+      additionalProperties: false
+      required: [availability]
+      properties:
+        availability:
+          type: string
+          enum: [ready, model-missing, model-incomplete, 'off', unsupported]
+    NetworkVisitDictationSpan:
+      type: object
+      additionalProperties: false
+      required: [startMs, endMs]
+      properties:
+        startMs: { type: number, minimum: 0 }
+        endMs: { type: number, minimum: 0 }
+    NetworkVisitDictation:
+      type: object
+      additionalProperties: false
+      required: [durationMs, lines, unrecognized]
+      properties:
+        durationMs:
+          type: number
+          minimum: 0
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [text, startMs, endMs]
+            properties:
+              text: { type: string, minLength: 1 }
+              startMs: { type: number, minimum: 0 }
+              endMs: { type: number, minimum: 0 }
+        unrecognized:
+          type: array
+          description: |
+            Stretches of at least three seconds that no line covers, silence
+            included. A line that lasts too long for its words, or made only of
+            thanks, counts as not recognized: it stays in `lines` and its time
+            is part of a stretch. A phrase spoken softly can still be missing
+            without notice when it is short, misheard or hidden in a line read
+            quickly.
+          items:
+            $ref: '#/components/schemas/NetworkVisitDictationSpan'
+    NetworkVisitDictationError:
+      type: object
+      additionalProperties: false
+      required: [error, code]
+      properties:
+        error:
+          type: string
+          description: Italian sentence for the phone.
+        code:
+          type: string
+          enum:
+            - DICTATION_INVALID
+            - DICTATION_TOO_LONG
+            - VOICE_RECORDING_OPEN
+            - DICTATION_NO_WORDS
+            - DICTATION_FAILED
+            - VOICE_OFF
+            - VOICE_MODEL_MISSING
+            - DICTATION_QUEUE_FULL
     NetworkVisitDraftResponse:
       type: object
       additionalProperties: false

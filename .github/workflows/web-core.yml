@@ -232,6 +232,9 @@ jobs:
       - name: Network pairing offers and LAN TLS ingress
         timeout-minutes: 10
         run: npm run test:network:pairing-offers
+      - name: iPhone dictation over the LAN TLS ingress
+        timeout-minutes: 10
+        run: npm run test:network:visit-dictation
       - name: Owned standalone supervisor contract
         run: npm run test:owned-http-standalone
       - name: Portable synthetic recipes
