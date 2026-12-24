@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { bootstrapUnlockedSession, unlockIfNeeded } from './utils';
+import { assertSummaryLabelColumn, bootstrapUnlockedSession, unlockIfNeeded } from './utils';
 
 test.describe.configure({ retries: 0 });
 
@@ -135,6 +135,7 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     const changed = line('Cambiato dall’ultima visita').getByRole('listitem').first();
     await expect(changed).toContainText('Esito sintetico da ricontrollare');
     await expect(changed.getByRole('link')).toHaveAttribute('href', '#prestazioni');
+    await expect(line('Cambiato dall’ultima visita')).not.toContainText('dal 06/02/2026');
 
     const changes = page.getByRole('region', { name: 'Variazioni dall’ultima visita', exact: true });
     await expect(changes.getByRole('checkbox', { name: 'Mostra anche documenti e proposte' })).toHaveCount(0);
@@ -167,6 +168,7 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
         await page.setViewportSize({ width, height: 900 });
         await expect(unclear).toBeInViewport();
         await expect(known).toBeInViewport();
+        await assertSummaryLabelColumn(page, unclear.locator('xpath=..'));
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const [name, section, content] of [[/Allergie non registrate/u, '#clinica', 'Allergie non registrate.'], [/Problema sintetico noto/u, '#clinica', 'Problema sintetico noto'], [/048/u, '#amministrazione', '048']] as const) {

@@ -38,7 +38,7 @@ import {
     type DossierPatient, type DossierPatientView,
 } from '@/lib/document-dossier-session';
 import {
-    DOSSIER_FACT_KIND_LABELS, DOSSIER_GAP_LABELS, buildDossierReceipt, createManualDossierFact, decideByPhysician, dossierFactBlockers, dossierFactRef,
+    DOSSIER_FACT_KIND_LABELS, DOSSIER_GAP_LABELS, UNUSUAL_GRAMS, buildDossierReceipt, createManualDossierFact, decideByPhysician, dossierFactBlockers, dossierFactRef,
     excludedProfessionalCode, extractDossierCandidates, isWrittenOutcome, latestAppliedOutcome, unitText,
     type DossierCoverage, type DossierFact, type DossierFactKind, type DossierRecord,
 } from '@/lib/domain/documents/dossier-import';
@@ -946,6 +946,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     const missingStart = fact.kind === 'therapy' && !fact.values.startDate;
                     const confirmedUnknown = missingStart && !fact.decidedBy && fact.values.status === 'active' && !fact.values.endDate && fact.values.confirmedWithoutStartOn;
                     if (missingStart && !confirmedUnknown) blockers.push('Indica l’inizio o conferma che la terapia è in corso con inizio non noto.');
+                    const shownBlockers = fact.decision === 'accepted' ? blockers : blockers.filter((item) => item === UNUSUAL_GRAMS);
                     const proposedCode = fact.kind === 'diagnosis' ? fact.values.proposedCode : undefined;
                     const selectedDocumentCode = fact.values.codeSelection === 'document';
                     const chooseCode = (code: string, system = '', codeSelection = '') => updateFact(fact.factId, (item) => ({ ...decideByPhysician(item, 'pending'), values: { ...item.values, code, system, codeSelection } }));
@@ -999,7 +1000,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 {canShowEvidence ? <button {...tooltipProps("Vai al passaggio da verificare")} type="button" className="mf-button-text" aria-controls={`${ids}-full-text`}
                                     onClick={() => showEvidence(fact)}>Mostra nel testo</button> : null}
                             </div>
-                            {fact.decision === 'accepted' && blockers.length ? <ul>{blockers.map((item) => <li key={item}>{item}</li>)}</ul> : null}
+                            {shownBlockers.length ? <ul>{shownBlockers.map((item) => <li key={item}>{item}</li>)}</ul> : null}
                         </td>
                         <td role="cell" data-label="Confronto">{assessment ? <><strong>{ASSESSMENT_LABEL[assessment.status]}</strong><small>{assessment.detail}</small></> : null}
                             {applied ? <small data-testid="dossier-applied-outcome">Ultima scrittura: {applied.outcome}{applied.detail ? `, ${applied.detail}` : ''}</small> : null}</td>

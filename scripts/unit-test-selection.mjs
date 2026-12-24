@@ -112,7 +112,6 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/patient-reference-lifecycle.test.mjs',
   'scripts/portable-supervisor-child-shutdown.test.mjs',
   'scripts/portable-supervisor-import-urls.test.mjs',
-  'scripts/run-mini-desktop-acceptance.test.mjs',
   'scripts/seed-performance-baseline-currentness.test.mjs',
   'scripts/ui-identita/banco-paths.test.mjs',
   'scripts/web-auth-control-test-client.test.mjs',

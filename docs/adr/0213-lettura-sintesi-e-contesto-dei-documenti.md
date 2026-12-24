@@ -65,7 +65,7 @@ Le regole consegnate (`lib/patient-summary-moments.ts`) scelgono sezioni e righe
 
 | Momento | Righe |
 | --- | --- |
-| Apertura della scheda | Da chiarire; allergie, problemi, terapie attive, esenzioni, ausili; cambiato dall'ultima visita, con i referti di data successiva; ultimo valore di ogni serie con il precedente e le prestazioni refertate, anche una sola voce della ricetta, insieme per data; in sospeso, con le terapie da verificare; dati mancanti. |
+| Apertura della scheda | Da chiarire; allergie, problemi, terapie attive, esenzioni, ausili; cambiato dall'ultima visita, con i referti di data successiva; ultimi risultati, cioè l'ultimo valore di ogni serie con il precedente, le prestazioni refertate e quelle con l'esito scritto e il referto non segnato, anche per una sola voce della ricetta, insieme per data; in sospeso, con le terapie da verificare; dati mancanti. |
 | Inizio della visita | Le stesse righe dell'apertura. |
 | Rinnovo di una terapia o di un piano | Da chiarire sulle terapie; allergie, terapie attive, esenzioni; ultimi risultati; terapie da verificare, prestazioni senza referto e serie interrotte; mancanti di allergie e terapie. |
 | Pratica di invalidità o di protesica | Da chiarire; problemi, terapie attive, esenzioni, ausili; ultimi risultati; documenti classificati come referto specialistico, di imaging, esenzione o prescrizione di ausili, o con voci di invalidità o di ausili. |
