@@ -460,7 +460,8 @@ function practiceDocuments(input: PatientSummaryInput, index: ProvenanceIndex): 
         .sort((left, right) => time(right.date) - time(left.date) || compareText(left.title, right.title));
 }
 
-export function projectPatientSummary(input: PatientSummaryInput): PatientSummary {
+export function projectPatientSummary(given: PatientSummaryInput): PatientSummary {
+    const input = given.servicePrescriptionItems ? given : { ...given, servicePrescriptions: null };
     const { patient, reference } = input;
     const moment = input.moment ?? CHART_OPENING;
     const rule = SUMMARY_MOMENT_RULES[moment.kind];

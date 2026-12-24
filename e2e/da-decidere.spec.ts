@@ -734,6 +734,14 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
                 body: JSON.stringify({ patientId, drugName, dosage: '1 al mattino', status: drugName === 'Farmaco dubbio' ? 'unverified' : 'active', startDate: '2026-01-12T12:00:00Z' }) });
             if (!response.ok) throw new Error('SYNTHETIC_THERAPY_SETUP_FAILED');
         }
+        const post = async (name: string, body: Record<string, unknown>) => {
+            const response = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patientId, ...body }) });
+            if (!response.ok) throw new Error('SYNTHETIC_SERVICE_SETUP_FAILED');
+        };
+        const prescriptionId = crypto.randomUUID();
+        await post('service-prescriptions', { id: prescriptionId, prescribedAt: '2026-01-12T12:00:00Z', status: 'performed', category: 'imaging', serviceName: 'Esami sintetici', source: 'manual' });
+        await post('service-prescription-items', { prescriptionId, ordinal: 0, matchStatus: 'manual', serviceName: 'TC sintetica', status: 'report_received', reportReceivedAt: '2026-01-20T12:00:00Z' });
+        await post('service-prescription-items', { prescriptionId, ordinal: 1, matchStatus: 'manual', serviceName: 'Emocromo sintetico', status: 'performed' });
     }, patient.id);
     await toggle(blocked).click();
     await expect(toggle(ready)).toHaveAttribute('aria-expanded', 'false');
@@ -782,6 +790,20 @@ test('WUL-852: la visita aperta mostra cinque righe dalla scheda, una scheda all
     await retry.click();
     await expect(line(ready, 'Da sapere subito')).toContainText('Farmaco');
     await expect(visit(ready)).not.toContainText(/non lett/iu);
+    await expect(retry).toHaveCount(0);
+    const results = line(ready, 'Ultimi risultati'), waiting = line(ready, 'In sospeso e dati mancanti');
+    await expect(results.getByRole('link', { name: /TC sintetica/u })).toHaveAttribute('href', `/patients/${patient.id}/modules#prestazioni`);
+    await expect(waiting).toContainText('1 referto su 2');
+    await failing('/api/service-prescription-items');
+    await toggle(ready).click();
+    await toggle(ready).click();
+    await expect(visit(ready).getByRole('alert')).toContainText('Scheda letta solo in parte.');
+    for (const row of [line(ready, 'Cambiato dall’ultima visita'), results, waiting]) await expect(row).toContainText('Prestazioni non lette');
+    await expect(results).not.toContainText(/nessun/iu);
+    await expect(waiting).not.toContainText('senza referto');
+    await page.unrouteAll();
+    await retry.click();
+    await expect(results).toContainText('TC sintetica');
     await expect(retry).toHaveCount(0);
     await failSections();
     await toggle(ready).click();
