@@ -22,7 +22,9 @@ const REPORT_DATED = /\bDATA (?:DEL )?REFERT(?:O|AZIONE) \d/u;
 const REPORT_BODY = new RegExp(`${REPORT_TITLE.source}|${REPORT_DATED.source}|\\b(?:ANAMNESI|ESAME OBIETTIVO|CONCLUSIONI)\\b`, 'u');
 const OTHER_SHEET = /\b(?:PRENOTA|APPUNTAMENT|TICKET|RICEVUTA|FATTURA|RITIR|CONSEGN|SCARIC|PASSWORD|IMPEGNATIVA|PRESCRIV|SI PREGA|RICHIED[EO]\b|(?:DISPONIBILE|PRONTO) (?:DAL?|DOPO|ENTRO|IL)\b|(?:ACCETTAZIONE|RICHIESTA|PRESCRIZIONE)\b(?! (?:N |NR |NUMERO )?\d))/u;
 const UNTITLED_SHEET = new RegExp(`${OTHER_SHEET.source}|\\b(?:ACCETTAZIONE|RICHIESTA|PRESCRIZIONE|QUESITO)\\b`, 'u');
+const TO_CHECK = /\bQUESITO\b|\bPRESCRITT[AEIO]\b|\bRILASCIA(?:T[AEIO])? (?:RICETT|NRE|PRESCRIZION)|\bPROGRAMMA(?:T[AEIO])?\b|\bREFERTO (?:PARZIALE|PROVVISORIO|PRELIMINARE)|\bSEGU(?:E|IRA) (?:REFERTO|DEFINITIV)|(?<!\b(?:TERAPI[AE]|TRATTAMENT[OI]|FARMAC[IO])(?: [A-Z]+)? )\bIN CORSO\b|\bNON (?:SI )?(?:E )?(?:STAT[AEIO] )?(?:ESEGUI|EFFETTUA|REFERTA|PRESENTAT)/u;
 const RECIPE_NUMBER = /^\d{3}[A-Z0-9]{2}\d{10}$/u;
+const PRINTED_NUMBER = /\b\d{3}[A-Z0-9]{2} ?\d{10}\b/gu;
 const LINKING_WORD = /^(?:CON|PER|DE(?:I|GLI|LL?[AEO]?))$/u;
 
 const folded = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/gu, ' ').trim();
@@ -63,7 +65,8 @@ function possibleWaits(document: ReportDocument, { open, settled }: ReportWaits)
     const body = content.search(REPORT_BODY);
     const other = content.search(body < 0 && !measured ? UNTITLED_SHEET : OTHER_SHEET);
     if (REQUEST_TEXT.test(content) || (other >= 0 && (body < 0 || other < body))) return [];
-    const certain = other < 0 && !content.includes('QUESITO') && !(document.attachmentId && settled.some(wait => wait.document === document.attachmentId));
+    const numbers = new Set(content.match(PRINTED_NUMBER)?.map(number => number.replace(' ', '')));
+    const certain = other < 0 && numbers.size < 2 && !TO_CHECK.test(plain(text)) && !(document.attachmentId && settled.some(wait => wait.document === document.attachmentId));
     const words = new Set(content.split(' '));
     const compact = content.replaceAll(' ', '');
     const title = content.search(REPORT_TITLE);
@@ -79,7 +82,7 @@ function possibleWaits(document: ReportDocument, { open, settled }: ReportWaits)
     const served = settled.filter(wait => numbered(wait));
     return requested.flatMap(wait => {
         const byNumber = numbered(wait), byName = named(wait), byResult = wait.loinc !== undefined && results.has(wait.loinc);
-        const strong = certain && ((byResult && measured) || (numbered(wait, report) && (!served.length || (byName && !served.some(named)))));
+        const strong = certain && wait.requestedAt !== date && ((byResult && measured) || (numbered(wait, report) && (!served.length || (byName && !served.some(named)))));
         return byNumber || byName || byResult ? [{ wait, strong }] : [];
     });
 }
