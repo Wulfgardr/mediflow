@@ -12,7 +12,7 @@ export type ReportWaitChoices = Readonly<Record<string, string>>;
 
 const AWAITED = new Set(['prescribed', 'booked', 'performed']);
 const REPORTS = new Set<DocumentDecisionClassification>(['lab_report', 'imaging_report', 'specialist_report']);
-const wordsOf = (text = ''): string[] => text.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().match(/[A-Z0-9]+/gu) ?? [];
+const wordsOf = (text?: string | null): string[] => (text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().match(/[A-Z0-9]+/gu) ?? [];
 
 export function reportWaitsOf(prescriptions: readonly ServicePrescription[], items: readonly ServicePrescriptionItem[], observations: readonly Observation[]): ReportWaits {
     const recipes = new Map(prescriptions.map(row => [row.id, row]));
@@ -35,7 +35,7 @@ export const storedReport = ({ record, text, textVerified }: DossierDocumentView
 
 export function matchReportWaits({ key, classification, date, text, facts, request }: ReportDocument, open: readonly ReportWait[]): ReportWaitProposal {
     if (date === null || request || !REPORTS.has(classification)) return { key, possible: [] };
-    const words = wordsOf(text ?? ''), printed = words.join('');
+    const words = wordsOf(text), printed = words.join('');
     const results = facts.filter(fact => fact.kind === 'observation' && !fact.negated && fact.decision !== 'rejected').map(fact => fact.values.code);
     const evidence = ({ name, reference, loinc }: ReportWait) => {
         const number = wordsOf(reference).join(''), named = wordsOf(name).filter(word => word.length > 2 && !/^(?:CON|PER|DE(?:I|GLI|LL?[AEO]?))$/u.test(word));
