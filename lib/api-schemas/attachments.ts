@@ -38,9 +38,11 @@ export const attachmentCreateSchema = z.object({
     closes: z.array(z.strictObject({ id: requiredTextSchema, version: z.int().positive() })).optional(),
 }).strict();
 
+export const attachmentExpectedSchema = z.custom<AttachmentExpectedCurrentness>((value) => parseAttachmentExpectedCurrentness(value) !== null);
+
 const attachmentRowPreconditionSchema = z.object({
     patientId: requiredTextSchema,
-    expected: z.custom<AttachmentExpectedCurrentness>((value) => parseAttachmentExpectedCurrentness(value) !== null),
+    expected: attachmentExpectedSchema,
 });
 
 /** Delete changes the collection membership: it accepts the same reviewed-collection precondition as create. */

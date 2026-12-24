@@ -94,7 +94,7 @@ export async function createWebAttachment(
         const body = parsedBody.data;
         const result = dbServer.transaction(tx => {
             const created = createWebAttachmentInTransaction(tx, request, session, body);
-            if (created.status === 201) settleReportWaits(tx, { request, session }, 'receive', { id: String(created.value.id), patientId: body.patientId }, body.closes ?? []);
+            if (created.status === 201) settleReportWaits(tx, { request, session }, 'receive', { id: String(created.value.id), patientId: body.patientId, expected: created.value.currentness }, body.closes ?? []);
             return created;
         }, { behavior: 'immediate' });
         return NextResponse.json(result.value, { status: result.status });

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import { extractDossierCandidates, findExplicitDocumentDate, type DossierFact } from './domain/documents/dossier-import';
 import type { Observation, ServicePrescription, ServicePrescriptionItem } from './db';
+import type { DossierDocumentView, DossierPorts } from './document-dossier-session';
 import { settleReportWaits } from './hooks/use-report-waits';
 import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import { chosenReportWaits, matchReportWaits, reportWaitLabel, reportWaitRevision, reportWaitsOf, type ReportDocument, type ReportWait } from './report-wait';
@@ -129,18 +130,29 @@ test('se una voce non si decifra nessuna attesa è proposta e ciò che è chiuso
     }
 });
 
-test('un’attesa cambiata si distingue da un esito incerto e il messaggio dice che cosa fare', async t => {
-    let answers: number[] = [];
+const currentness = { sourceRef: 'a'.repeat(64), revision: 4, freshnessEpoch: 4 };
+const stored = { attachment: { id: 'doc', patientId: 'p', currentness }, record: { source: { sha256: 'letto' } } } as unknown as DossierDocumentView;
+function host(t: TestContext, sha = 'letto') {
     const sent: unknown[] = [];
+    const answers: number[] = [];
     t.mock.method(globalThis, 'fetch', async (url: unknown, options: RequestInit) => {
         sent.push([url, JSON.parse(String(options.body))]);
-        return Response.json({}, { status: answers.shift()! });
+        return Response.json({}, { status: answers.shift() ?? 200 });
     });
-    const settle = (action: 'receive' | 'reopen', statuses: number[]) => { answers = statuses; return settleReportWaits('p', 'doc', action, [abdomen, blood, heart]); };
-    await assert.rejects(settle('receive', [200, 409]), { name: 'ReportWaitChangedError',
-        message: /^Il referto non ha chiuso: Emocromo, chiesta il [\d/]+; Visita cardiologica, chiesta il [\d/]+\. L’attesa è cambiata: controlla e riprova\.$/u });
-    assert.deepEqual(sent, ['eco', 'emo'].map(id => [`/api/service-prescription-items/${id}`, { version: 1, patientId: 'p', reportAction: 'receive', attachmentId: 'doc' }]));
-    await assert.rejects(settle('reopen', [409]), { name: 'ReportWaitChangedError', message: 'L’attesa è cambiata dopo la chiusura. Se serve, riaprila in Prestazioni.' });
-    await assert.rejects(settle('receive', [500]), { name: 'Error', message: 'report_unconfirmed' });
-    await settle('receive', [200, 200, 200]);
+    const ports = { sessionSignal: () => new AbortController().signal, readAttachmentBytes: async () => new Uint8Array([1]), sha256: async () => sha } as unknown as DossierPorts;
+    const settle = (action: 'receive' | 'reopen', chosen: ReportWait[]) => settleReportWaits(ports, 'p', stored, action, chosen, new AbortController().signal);
+    return { sent, answers, settle };
+}
+const request = (id: string, changes: object) => [`/api/service-prescription-items/${id}`, { version: 1, patientId: 'p', attachmentId: 'doc', ...changes }];
+
+test('la chiusura porta la versione del documento letta e si ferma se l’originale non è più quello', async t => {
+    const { sent, settle } = host(t);
+    await settle('receive', [abdomen, blood]);
+    assert.deepEqual(sent, ['eco', 'emo'].map(id => request(id, { reportAction: 'receive', expected: currentness })));
+    sent.length = 0;
+    await settle('reopen', [abdomen]);
+    assert.deepEqual(sent, [request('eco', { reportAction: 'reopen' })]);
+    const replaced = host(t, 'altro');
+    await assert.rejects(replaced.settle('receive', [abdomen]));
+    assert.deepEqual(replaced.sent, []);
 });

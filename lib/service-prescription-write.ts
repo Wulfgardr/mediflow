@@ -17,6 +17,7 @@ import {
     type ServicePrescriptionItemUpdatePayload,
     type ServicePrescriptionUpdatePayload,
 } from './api-schemas/prescriptions';
+import { attachmentExpectedSchema } from './api-schemas/attachments';
 import { dbServer } from './db-server';
 import { readPatientOpenLoopProjection } from './patient-open-loops-read';
 import { updateObservationOperationInTransaction } from './observation-write-operation';
@@ -786,8 +787,10 @@ function createServicePrescriptionItemInTransaction(tx: ServicePrescriptionWrite
 }
 
 const reportCommand = z.strictObject({ version: z.int().positive(), patientId: z.string().min(1), reportAction: z.enum(['receive', 'reopen']),
-    attachmentId: z.string().regex(/^[\w.:-]{1,64}$/u).optional() });
+    attachmentId: z.string().regex(/^[\w.:-]{1,64}$/u).optional(), expected: attachmentExpectedSchema.optional(),
+}).refine(({ reportAction, attachmentId, expected }) => (reportAction === 'receive' && attachmentId !== undefined) === (expected !== undefined));
 const reportChanged = { status: 409, value: { error: 'Questa attesa è cambiata. Rileggi la prescrizione.', code: 'report_changed' } } as const;
+const reportDocumentChanged = { status: 409, value: { error: 'Il documento è cambiato. Rileggilo prima di chiudere l’attesa.', code: 'report_document_changed' } } as const;
 const REPORT_DOCUMENT = 'report-document:';
 
 export async function updateHostServicePrescriptionItem(context: HostContext & { id: string }, rawBody: Record<string, unknown>): Promise<MutationResponse> {
@@ -797,13 +800,16 @@ export async function updateHostServicePrescriptionItem(context: HostContext & {
     return updateServicePrescriptionItem(context, parsed.data, 'host', null);
 }
 
-export class ReportWaitRefused extends Error { readonly response = reportChanged; }
+export class ReportWaitRefused extends Error {
+    constructor(readonly response: MutationResponse) { super(); }
+}
 
 export function settleReportWaits(tx: ServicePrescriptionWriteTx, context: HostContext, reportAction: 'receive' | 'reopen',
-    document: { id: string; patientId: string }, waits: readonly { id: string; version: number }[]): void {
+    document: { id: string; patientId: string; expected?: unknown }, waits: readonly { id: string; version: number }[]): void {
     for (const { id, version } of waits) {
-        const command = reportCommand.safeParse({ version, patientId: document.patientId, reportAction, attachmentId: document.id });
-        if (!command.success || updateServicePrescriptionItemInTransaction(tx, { ...context, id }, command.data, 'host', null).status !== 200) throw new ReportWaitRefused();
+        const command = reportCommand.safeParse({ version, patientId: document.patientId, reportAction, attachmentId: document.id, expected: document.expected });
+        const result = command.success ? updateServicePrescriptionItemInTransaction(tx, { ...context, id }, command.data, 'host', null) : reportChanged;
+        if (result.status !== 200) throw new ReportWaitRefused(result === reportDocumentChanged ? result : reportChanged);
     }
 }
 
@@ -899,8 +905,10 @@ export function updateServicePrescriptionItemInTransaction(tx: ServicePrescripti
         values.status = receipt.previous;
         values.reportReceivedAt = null;
     } else if (command) {
-        if (!waitingStates.some(state => state === existing.status) || (command.attachmentId && !tx.select({ id: attachments.id }).from(attachments)
-            .where(and(eq(attachments.id, command.attachmentId), eq(attachments.patientId, existing.patientId))).get())) return reportChanged;
+        if (!waitingStates.some(state => state === existing.status)) return reportChanged;
+        if (command.attachmentId && command.expected && !tx.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.id, command.attachmentId),
+            eq(attachments.patientId, existing.patientId), eq(attachments.documentSourceRef, command.expected.sourceRef), eq(attachments.documentRevision, command.expected.revision),
+            eq(attachments.documentFreshnessEpoch, command.expected.freshnessEpoch))).get()) return reportDocumentChanged;
         values.status = 'report_received';
         const dated = parent.reportReceivedAt && tx.select({ id: servicePrescriptionItems.id }).from(servicePrescriptionItems)
             .where(and(eq(servicePrescriptionItems.prescriptionId, parent.id), isNotNull(servicePrescriptionItems.reportReceivedAt))).get();
