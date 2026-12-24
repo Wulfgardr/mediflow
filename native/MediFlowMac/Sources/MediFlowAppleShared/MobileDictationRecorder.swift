@@ -203,11 +203,16 @@ final class MobileDictationRecorder: ObservableObject {
 
     func interrupt(_ reason: Reason) {
         guard active || state == .requestingPermission else { return }
-        if reason == .locked {
-            store.lock()
-            if !active && state != .requestingPermission { return }
-        }
+        if reason == .locked { store.lock() } else { keepPending() }
+        guard active || state == .requestingPermission else { return }
         finish(.interrupted(reason))
+    }
+
+    private func keepPending() {
+        let samples = pending.lastIndex { $0 != 0 }.map { pending.distance(from: pending.startIndex, to: $0) / 2 + 1 } ?? 0
+        guard let recording, samples > 0,
+              (try? store.append(pending.prefix(2 * samples), to: recording, final: false, interrupted: true)) != nil else { return }
+        confirmedSamples += samples
     }
 
     private func storeInterrupted(_ outcome: Store.Outcome?) {
@@ -216,10 +221,7 @@ final class MobileDictationRecorder: ObservableObject {
         case .lostKey: finish(.lostKey)
         case .discarded, .pending: finish(.removed)
         case nil:
-            if state == .finishing, let recording, !pending.isEmpty,
-               (try? store.append(pending, to: recording, final: false, interrupted: true)) != nil {
-                confirmedSamples += pending.count / 2
-            }
+            keepPending()
             finish(.interrupted(.locked))
         }
     }
