@@ -6,7 +6,7 @@ import PrivacyBlur from '@/components/privacy-blur';
 import { formatCountLabel } from '@/lib/format-count';
 import { useReportWaits } from '@/lib/hooks/use-report-waits';
 import {
-    chosenReportWaits, matchReportWaits, reportWaitLabel, reportWaitRevision, type ReportDocument, type ReportWait, type ReportWaitChoices, type ReportWaitProposal,
+    chooseReportWaits, chosenReportWaits, matchReportWaits, reportWaitLabel, reportWaitRevision, type ReportDocument, type ReportWait, type ReportWaitChoices, type ReportWaitProposal,
 } from '@/lib/report-wait';
 import { tooltipProps } from '@/lib/ui/tooltip';
 import styles from './patient-bulk-import-panel.module.css';
@@ -23,17 +23,17 @@ export function ReportWaitChoice({ waits, proposals, names, choices, onChoose, d
     const shown = proposals.filter(({ possible }) => possible.length);
     const closes = chosenReportWaits(shown, choices);
     const left = waits.filter(wait => !shown.some(({ possible }) => possible.includes(wait))).map(({ name }) => name);
-    const option = (key: string, label: string, checked: boolean, picked: readonly string[]) => <label key={label} className={styles.choice}>
-        <input {...tooltipProps('Decidi quale attesa chiude il referto')} type="checkbox" checked={checked} disabled={disabled} onChange={() => onChoose({
-            ...Object.fromEntries(Object.entries(choices).map(([other, values]) => [other, values.filter(value => !picked.includes(value))])), [key]: picked })} />
+    const option = (key: string, label: string, checked: boolean, picked: readonly string[], id = label) => <label key={id} className={styles.choice}>
+        <input {...tooltipProps('Decidi quale attesa chiude il referto')} type="checkbox" checked={checked} disabled={disabled}
+            onChange={() => onChoose(chooseReportWaits(choices, key, picked))} />
         <span>{label}</span></label>;
     return <>
         {shown.map(({ key, possible, preselected }) => {
             const chosen = closes[key] ?? [];
             const picked = chosen.map(reportWaitRevision);
             const none = `none:${key}`;
-            const rows = possible.map(wait => option(key, `${preselected ? 'Chiude l’attesa: ' : ''}${reportWaitLabel(wait)}`, chosen.includes(wait),
-                chosen.includes(wait) ? picked.filter(value => value !== reportWaitRevision(wait)) : [...picked, reportWaitRevision(wait)]));
+            const rows = possible.map(wait => option(key, `${preselected ? 'Chiude l’attesa: ' : ''}${reportWaitLabel(wait, waits)}`, chosen.includes(wait),
+                chosen.includes(wait) ? picked.filter(value => value !== reportWaitRevision(wait)) : [...picked, reportWaitRevision(wait)], wait.id));
             return <div key={key} data-testid="report-wait">
                 {names && shown.length > 1 ? <strong><PrivacyBlur>{names[key]}</PrivacyBlur></strong> : null}
                 {preselected ? rows : <fieldset className={styles.codeChoice}><legend>Quale attesa chiude questo referto?</legend>
@@ -50,6 +50,6 @@ export function ReportWaitChoice({ waits, proposals, names, choices, onChoose, d
 }
 
 export function PatientReportWaits({ patientId, documents, ...choice }: ChoiceProps & { patientId: string; documents: readonly ReportDocument[] }) {
-    const { open } = useReportWaits(patientId);
-    return <ReportWaitChoice waits={open} proposals={matchReportWaits(documents, open)} {...choice} />;
+    const waits = useReportWaits(patientId);
+    return <ReportWaitChoice waits={waits.open} proposals={matchReportWaits(documents, waits)} {...choice} />;
 }

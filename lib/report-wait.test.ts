@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { DossierFact } from './domain/documents/dossier-import';
-import { chosenReportWaits, matchReportWaits, reportWaitLabel, reportWaitRevision, type ReportDocument, type ReportWait } from './report-wait';
+import { extractDossierCandidates, findExplicitDocumentDate, type DossierFact } from './domain/documents/dossier-import';
+import type { Observation, ServicePrescription, ServicePrescriptionItem } from './db';
+import { settleReportWaits } from './hooks/use-report-waits';
+import { LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
+import { chooseReportWaits, chosenReportWaits, matchReportWaits, reportWaitLabel, reportWaitRevision, reportWaitsOf, type ReportDocument, type ReportWait } from './report-wait';
 
 const NRE = 'NRE_TEST_000001';
 const wait = (id: string, name: string, changes: Partial<ReportWait> = {}): ReportWait =>
@@ -20,18 +23,28 @@ const result = (changes: Partial<DossierFact> = {}): DossierFact => ({
     values: { code: '58410-2', display: 'Emocromo', value: '4.8' }, ...changes,
 });
 const proposal = (document: ReportDocument, open: ReportWait[] = waits) => {
-    const { possible, preselected } = matchReportWaits([document], open)[0]!;
+    const { possible, preselected } = matchReportWaits([document], { open, settled: [] })[0]!;
     return { possible: possible.map(({ id }) => id), preselected };
 };
 const nothing = { possible: [], preselected: false };
+const visit = wait('cardio', 'Visita cardiologica', { reference: NRE });
+function sheet(fileName: string, lines: string[], separator = ' '): ReportDocument {
+    const text = lines.join(separator);
+    const date = findExplicitDocumentDate(text, fileName)?.date ?? null;
+    const { classification, facts } = extractDossierCandidates({ fileName, text, documentDate: date, exemptionCodes: new Set(),
+        units: [{ index: 1, start: 0, end: text.length, kind: 'page' }] });
+    return { key: fileName, classification, date, text, facts, request: false };
+}
+const HEAD = ['Ospedale di prova', 'Cognome: Prova', 'Nome: Xloga'];
 
 test('il numero di ricetta dentro un referto propone già scelta la sola voce possibile', () => {
     assert.deepEqual(proposal(report()), { possible: ['eco'], preselected: true });
 });
 
 test('il codice LOINC di un risultato letto nel documento è una prova forte', () => {
-    const lab = report({ classification: 'lab_report', text: 'Laboratorio inventato', facts: [result()] });
+    const lab = report({ classification: 'lab_report', text: 'Laboratorio inventato. Data accettazione: 20/12/2026', facts: [result()] });
     assert.deepEqual(proposal(lab), { possible: ['emo'], preselected: true });
+    assert.deepEqual(proposal({ ...lab, text: `${lab.text!} Richiesta di emocromo` }), nothing);
     for (const weak of [result({ negated: true }), result({ decision: 'rejected' }), result({ origin: 'prepared' }),
         result({ origin: 'manual' }), result({ kind: 'service_prescription' })]) {
         assert.deepEqual(proposal({ ...lab, facts: [weak] }), nothing);
@@ -63,8 +76,66 @@ test('un’impegnativa con lo stesso numero di ricetta non propone nulla', () =>
     }
 });
 
+test('prenotazione, impegnativa, accettazione, ricevuta e ritiro non propongono nulla, anche con il numero di ricetta', () => {
+    const sheets: Array<[string, string[]]> = [
+        ['2026-12-05 prenotazione visita.pdf', ['FOGLIO DI PRENOTAZIONE', `Numero ricetta: ${NRE}`, 'Prestazione: Visita cardiologica', 'Appuntamento: 15/01/2027 ore 9', 'Portare i referti precedenti.', 'Data: 05/12/2026']],
+        ['2026-12-05__imaging__richiesta.pdf', ['Si richiede: Visita cardiologica', `NRE ${NRE}`, 'Quesito diagnostico: come da referto precedente', 'Data: 05/12/2026']],
+        ['2026-12-05__imaging__visita.pdf', ['Visita cardiologica', `Ricetta ${NRE}`, 'QUESITO DIAGNOSTICO: COME DA REFERTO ALLEGATO', 'Data: 05/12/2026']],
+        ['impegnativa visita 2026-12-05.pdf', ['Impegnativa', 'Visita cardiologica', `Ricetta ${NRE}`, 'Referto ECG: fibrillazione atriale', 'Data: 05/12/2026']],
+        ['visita 2026-12-05.pdf', ['Prescrivo visita cardiologica', `Ricetta ${NRE}`, 'Referto del 10/09/2026: fibrillazione atriale', 'Data: 05/12/2026']],
+        ['2026-12-20__laboratorio__accettazione.pdf', ['FOGLIO DI ACCETTAZIONE', `Ricetta ${NRE}`, 'Visita cardiologica', 'Referto disponibile dal 21/12/2026', 'Data: 20/12/2026']],
+        ['2026-12-20__laboratorio__accettazione.pdf', ['Data accettazione: 20/12/2026', `Ricetta ${NRE}`, 'Visita cardiologica', 'Data referto prevista: 21/12/2026']],
+        ['ricevuta ticket visita 2026-12-20.pdf', ['RICEVUTA TICKET', `Ricetta ${NRE}`, 'Visita cardiologica euro 22,50', 'Per il ritiro del referto esibire la ricevuta.', 'Data: 20/12/2026']],
+        ['ritiro referto visita 2026-12-20.pdf', ['RITIRO REFERTO', `Ricetta ${NRE}`, 'Visita cardiologica', 'Data: 20/12/2026']],
+    ];
+    for (const [name, lines] of sheets) for (const separator of [' ', '\n']) {
+        const document = sheet(name, [...HEAD, ...lines], separator);
+        assert.match(document.classification, /_report$/u, name);
+        assert.deepEqual(proposal(document, [visit]), nothing, `${name}: ${lines[0]!}`);
+    }
+});
+
+test('un referto si riconosce dal titolo o dalla data del referto, non da una citazione', () => {
+    const cardio = (...lines: string[]) => proposal(sheet('2026-12-20__visita_specialistica__cardio.pdf', [...HEAD, ...lines, `Ricetta ${NRE}`, 'Visita cardiologica']), [visit]);
+    for (const lines of [['REFERTO VISITA CARDIOLOGICA'], ['Referto ambulatoriale'], ['Data referto: 20/12/2026'], ['Data del referto: 20/12/2026'], ['Data refertazione: 20/12/2026'],
+        ['Data accettazione: 20/12/2026', 'N. richiesta 12', 'REFERTO'], ['Data e ora accettazione: 20/12/2026 8:00', 'Accettazione n. 3', 'Richiesta 0012', 'REFERTO']]) {
+        assert.deepEqual(cardio(...lines), { possible: ['cardio'], preselected: true }, lines[0]);
+    }
+    for (const lines of [['Come da referto precedente'], ['Visto referto ECG'], ['Portare i referti'], ['REFERTO PRECEDENTE: nella norma'], ['VISTO IL REFERTO DI SETTEMBRE'], ['Referto del 10/09/2026 nella norma'], ['In attesa di referto'],
+        ['REFERTO', 'Prossimo appuntamento fra sei mesi'], ['REFERTO', 'Si richiede ecocardiogramma'], ['Quesito diagnostico: aritmia', 'REFERTO'], ['Conclusioni: si richiede ecocardiogramma'], [`Ricetta ${NRE}`, 'Data referto: da definire']]) {
+        assert.deepEqual(cardio(...lines), { possible: ['cardio'], preselected: false }, lines.join(' '));
+    }
+    const after = (...lines: string[]) => proposal(sheet('visita 2026-12-20.pdf', [...HEAD, 'Visita cardiologica', `Ricetta ${NRE}`, ...lines]), [visit]);
+    assert.deepEqual(after('Referto ECG: fibrillazione atriale'), { possible: ['cardio'], preselected: false });
+    assert.deepEqual(after('Data referto: 20/12/2026'), { possible: ['cardio'], preselected: true });
+});
+
+test('un esame di laboratorio citato in una lettera mostra la voce senza sceglierla', () => {
+    const letter = report({ classification: 'specialist_report', text: 'REFERTO VISITA. In laboratorio il 10/09.', facts: [result()] });
+    assert.deepEqual(proposal(letter), { possible: ['emo'], preselected: false });
+});
+
+test('il referto di un esame non sceglie l’altro esame della stessa ricetta', () => {
+    const holter = wait('holter', 'Holter pressorio', { reference: NRE });
+    const closed: ReportWait = { ...visit, version: 2, document: 'documento-a' };
+    const text = `REFERTO VISITA CARDIOLOGICA\nNRE ${NRE}\nEseguita visita cardiologica.`;
+    const read = (changes: Partial<ReportDocument>, settled = [closed]) => {
+        const { possible, preselected } = matchReportWaits([report({ classification: 'specialist_report', text, ...changes })], { open: [holter], settled })[0]!;
+        return [possible.map(({ id }) => id), preselected];
+    };
+    assert.deepEqual(read({ attachmentId: 'documento-a' }), [['holter'], false]);
+    assert.deepEqual(read({}), [['holter'], false]);
+    assert.deepEqual(read({}, [{ ...closed, document: undefined }]), [['holter'], false]);
+    assert.deepEqual(read({ text: `${text} Si consiglia Holter pressorio.` }), [['holter'], false]);
+    assert.deepEqual(read({ text: `REFERTO AMBULATORIALE\nNRE ${NRE}` }), [['holter'], false]);
+    const own = `REFERTO HOLTER PRESSORIO\nNRE ${NRE}`;
+    assert.deepEqual(read({ text: own }), [['holter'], true]);
+    assert.deepEqual(read({ text: own, attachmentId: 'documento-a' }), [['holter'], false]);
+    assert.deepEqual(read({}, [{ ...closed, reference: 'NRE_TEST_000002', document: undefined }]), [['holter'], true]);
+});
+
 test('senza la parola referto il numero di ricetta mostra soltanto la voce', () => {
-    assert.deepEqual(proposal(report({ text: `Richiesta ${NRE}` })), { possible: ['eco'], preselected: false });
+    assert.deepEqual(proposal(report({ text: `Esame ${NRE}` })), { possible: ['eco'], preselected: false });
 });
 
 test('un referto precedente alla richiesta, senza data o senza testo non propone nulla', () => {
@@ -79,12 +150,12 @@ test('un riferimento che non è un numero di ricetta non prova nulla', () => {
 });
 
 test('due documenti per la stessa attesa non ne scelgono nessuno', () => {
-    const both = matchReportWaits([report(), report({ key: 'b' })], waits);
+    const both = matchReportWaits([report(), report({ key: 'b' })], { open: waits, settled: [] });
     assert.deepEqual(both.map(({ key, possible, preselected }) => [key, possible.length, preselected]), [['a', 1, false], ['b', 1, false]]);
 });
 
 test('si chiude solo ciò che è scelto, nella versione mostrata', () => {
-    const strong = matchReportWaits([report()], waits)[0]!;
+    const strong = matchReportWaits([report()], { open: waits, settled: [] })[0]!;
     const chosen = (choices: Record<string, string[]>, proposals = [strong]) => chosenReportWaits(proposals, choices).a!.map(({ id, version }) => [id, version]);
     assert.deepEqual(chosen({}), [['eco', 1]]);
     assert.deepEqual(chosen({ a: [] }), []);
@@ -96,6 +167,54 @@ test('si chiude solo ciò che è scelto, nella versione mostrata', () => {
 });
 
 test('la riga dice esame e giorno della richiesta', () => {
-    assert.equal(reportWaitLabel(abdomen, 2026), 'Ecografia addome, chiesta il 30/11');
-    assert.equal(reportWaitLabel(abdomen, 2027), 'Ecografia addome, chiesta il 30/11/2026');
+    assert.equal(reportWaitLabel(abdomen, [], 2026), 'Ecografia addome, chiesta il 30/11');
+    assert.equal(reportWaitLabel(abdomen, [], 2027), 'Ecografia addome, chiesta il 30/11/2026');
+    assert.equal(reportWaitLabel(abdomen, [abdomen, heart, { ...abdomen, id: 'b', requestedAt: '2026-11-29' }], 2026), 'Ecografia addome, chiesta il 30/11');
+    assert.equal(reportWaitLabel(abdomen, [abdomen, { ...abdomen, id: 'b' }], 2026), `Ecografia addome, chiesta il 30/11, ricetta ${NRE}`);
+});
+
+test('un’attesa scelta per un documento si toglie dagli altri', () => {
+    const first = reportWaitRevision(abdomen), second = reportWaitRevision(heart);
+    assert.deepEqual(chooseReportWaits({ a: [first, second], b: ['none:b'] }, 'b', [first]), { a: [second], b: [first] });
+});
+
+const recipe: ServicePrescription = { id: 'r', patientId: 'p', prescribedAt: new Date(2026, 10, 30, 9), status: 'prescribed', category: 'other', serviceName: 'Ricetta',
+    requestReference: NRE, source: 'manual', version: 1, createdAt: new Date(0) };
+const exam = (id: string, changes: Partial<ServicePrescriptionItem> = {}): ServicePrescriptionItem => ({ id, patientId: 'p', prescriptionId: 'r', ordinal: 1, status: 'prescribed',
+    serviceName: id, matchStatus: 'unmatched', version: 1, createdAt: new Date(0), ...changes });
+const measured: Observation = { id: 'o', patientId: 'p', codeSystem: 'LOINC', code: '58410-2', display: 'Emocromo', unitSystem: 'UCUM', unitCode: '1', value: 1,
+    servicePrescriptionItemId: 'misurata', observedAt: new Date(0), createdAt: new Date(0) };
+
+test('sono in attesa solo le voci senza referto, senza risultato e non annullate', () => {
+    const items = [exam('prescritta'), exam('prenotata', { status: 'booked' }), exam('eseguita', { status: 'performed', codeSystem: 'LOINC', serviceCode: '58410-2' }),
+        exam('misurata'), exam('annullata', { status: 'cancelled' }), exam('ricevuta', { status: 'report_received', reportDocumentId: 'documento-a' }), exam('orfana', { prescriptionId: 'altra' })];
+    const { open, settled } = reportWaitsOf([recipe], items, [measured]);
+    assert.deepEqual(open.map(({ id }) => id), ['prescritta', 'prenotata', 'eseguita']);
+    assert.deepEqual(open[2], { id: 'eseguita', version: 1, name: 'eseguita', requestedAt: '2026-11-30', reference: NRE, loinc: '58410-2', document: undefined });
+    assert.deepEqual(settled.map(({ id, document }) => [id, document]), [['misurata', undefined], ['annullata', undefined], ['ricevuta', 'documento-a']]);
+});
+
+test('se una voce non si decifra nessuna attesa è proposta e ciò che è chiuso resta visibile', () => {
+    const received = exam('ricevuta', { status: 'report_received', reportDocumentId: 'documento-a' });
+    for (const [row, items] of [[recipe, [exam('a'), exam('b', { serviceName: LOCKED_DATA_PLACEHOLDER }), received]],
+        [{ ...recipe, requestReference: LOCKED_DATA_PLACEHOLDER }, [exam('a'), received]]] as const) {
+        const { open, settled } = reportWaitsOf([row], items, []);
+        assert.deepEqual([open, settled.map(({ document }) => document)], [[], ['documento-a']]);
+    }
+});
+
+test('un’attesa cambiata si distingue da un esito incerto e il messaggio dice che cosa fare', async t => {
+    let answers: number[] = [];
+    const sent: unknown[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: unknown, options: RequestInit) => {
+        sent.push([url, JSON.parse(String(options.body))]);
+        return Response.json({}, { status: answers.shift()! });
+    });
+    const settle = (action: 'receive' | 'reopen', statuses: number[]) => { answers = statuses; return settleReportWaits('p', 'doc', action, waits); };
+    await assert.rejects(settle('receive', [200, 409]), { name: 'ReportWaitChangedError',
+        message: /^Il referto non ha chiuso: Emocromo, chiesta il [\d/]+; Visita cardiologica, chiesta il [\d/]+\. L’attesa è cambiata: controlla e riprova\.$/u });
+    assert.deepEqual(sent, ['eco', 'emo'].map(id => [`/api/service-prescription-items/${id}`, { version: 1, patientId: 'p', reportAction: 'receive', attachmentId: 'doc' }]));
+    await assert.rejects(settle('reopen', [409]), { name: 'ReportWaitChangedError', message: 'L’attesa è cambiata dopo la chiusura. Se serve, riaprila in Prestazioni.' });
+    await assert.rejects(settle('receive', [500]), { name: 'Error', message: 'report_unconfirmed' });
+    await settle('receive', [200, 200, 200]);
 });

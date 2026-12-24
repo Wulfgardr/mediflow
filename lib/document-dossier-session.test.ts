@@ -10,6 +10,7 @@ import {
     type DossierAcquireOutcome, type DossierAttachmentMeta, type DossierInputFile, type DossierPatient, type DossierPorts, type DossierRecordTable,
 } from './document-dossier-session';
 import { ReportWaitChangedError } from './attachment-collection-client';
+import { draftReport, storedReport } from './report-wait';
 import { dossierBatchProposals } from './dossier-batch-patients';
 import { groupIdentityProposals, newPatientDossierStart, sourceConfirmsBatchIdentity } from './dossier-new-patient-entry';
 import { extractDossierSourceBytes } from './domain/documents/dossier-extraction-host';
@@ -192,6 +193,7 @@ test('il gesto porta a ogni documento le sue attese; se una è cambiata quel doc
     const { files, ports, attachments } = setup([['Dossier/Zcase/a.pdf', labText(CF_A)], ['Dossier/Zcase/b.pdf', `${labText(CF_A)} Seconda copia.`]]);
     const group = (await buildDossierInventory(ports, files, live))[0]!;
     const first = group.sources[0]!, second = group.sources[1]!;
+    assert.equal(draftReport(first).request, false);
     const closes = { [first.sha256]: [{ id: 'voce-a', version: 1 }], [second.sha256]: [{ id: 'voce-b', version: 2 }] };
     const sent: unknown[] = [];
     const create = ports.createAttachment;
@@ -1482,7 +1484,7 @@ test('the Dossier inventories, preserves and rereads prescription occurrences', 
     assert.deepEqual(group.sources.map(({ prescription }) => prescription?.rows.map(({ role }) => role)), [
         ['prescribed_medication', 'prescribed_medication'], ['requested_service', 'requested_service'],
     ]);
-    assert.ok(group.sources.every(({ facts }) => facts.length === 0));
+    assert.ok(group.sources.every(source => source.facts.length === 0 && draftReport(source).request));
     const patients = await ports.listPatients(live.signal);
     assert.deepEqual(evaluateDraftGroupIdentity(group, patients, null).candidatePatientIds, ['pa']);
     await assert.rejects(acquireDossierGroup(ports, { group, patientId: 'pb', confirmed: true, ...live }), DossierIdentityBlocked);
@@ -1490,6 +1492,7 @@ test('the Dossier inventories, preserves and rereads prescription occurrences', 
     assert.deepEqual(stored.map(({ status }) => status), ['stored', 'stored']);
     const view = await loadPatientDossier(ports, 'pa', live.signal);
     assert.equal(view?.documents.length, 2);
+    assert.ok(view.documents.every(item => storedReport(item).request && storedReport(item).attachmentId === item.attachment.id));
     for (const source of group.sources) {
         const document = view!.documents.find(({ record }) => record.source.sha256 === source.sha256);
         assert.ok(document);

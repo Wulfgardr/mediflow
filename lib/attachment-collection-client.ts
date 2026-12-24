@@ -27,8 +27,8 @@ export class AttachmentLegalHoldError extends Error {
 }
 
 export class ReportWaitChangedError extends Error {
-    constructor() {
-        super('Questa attesa è cambiata: controllala e riprova.');
+    constructor(message = 'Questa attesa è cambiata: controllala e riprova.') {
+        super(message);
         this.name = 'ReportWaitChangedError';
     }
 }
