@@ -202,8 +202,8 @@ entra solo nella scheda che il medico indica.
   testo riempie la ricerca, non sceglie. Le schede archiviate si vedono e non si
   scelgono.
 - La scheda scelta resta scritta accanto ad «Applica la visita», con la nascita.
-- Cambiare scelta toglie subito la scheda precedente, interrompe la lettura in
-  corso e ne avvia un'altra. Prima di ogni scrittura, della visita o di una voce,
+- Cambiare scelta toglie subito la scheda precedente, svuota il modulo della
+  nuova scheda, interrompe la lettura in corso e ne avvia un'altra. Prima di ogni scrittura, della visita o di una voce,
   il browser confronta la scelta usata per la revisione con quella corrente e
   rifiuta se sono diverse.
 - Un codice fiscale valido nel testo, escluso quello del medico, richiede una

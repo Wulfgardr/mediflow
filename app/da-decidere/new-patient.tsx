@@ -136,7 +136,7 @@ export function ChartChoice({ id, recipient: { choice, codes, names }, patients,
                         onClick={() => setQuery(name)}>{name}</Button>
                     <Passage id={`${id}-nome-${index}`} passage={passage} label={documentLabel} />
                 </li>)}</ul>
-                <label className={css.correctionField}>Cerca fra le schede
+                <label>Cerca fra le schede
                     <input autoFocus={moved} type="search" className="mf-input" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
                 </label>
                 <p role="status" className={css.identityStatus}>{query.trim() && (found.length > SHOWN_CHARTS ? `Prime ${SHOWN_CHARTS} schede su ${found.length}: aggiungi un’altra parola.`
