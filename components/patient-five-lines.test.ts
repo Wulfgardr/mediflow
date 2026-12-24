@@ -69,7 +69,7 @@ test('allergie, problemi ed esenzioni aprono la sezione che li mostra per intero
     const person: Patient = { id: patientId, firstName: 'Persona', lastName: 'Inventata', taxCode: '', address: '', phone: '', createdAt: before, updatedAt: before };
     const sealed = (...fields: string[]): Partial<Patient> => Object.fromEntries(fields.map(field => [field, 'ENC:illeggibile']));
     const arrival = (patient: Partial<Patient>, anchor: string | null) => text(renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientIdentityLens, {
-        variant: 'reader', domain: anchor === '#clinica' ? 'clinica' : anchor === '#amministrazione' ? 'amministrazione' : 'anagrafica', patient: { ...person, ...patient }, ageLabel: '', birthDateLabel: '',
+        domain: anchor === '#clinica' ? 'clinica' : anchor === '#amministrazione' ? 'amministrazione' : 'anagrafica', patient: { ...person, ...patient }, ageLabel: '', birthDateLabel: '',
         diagnoses: Array.isArray(patient.diagnoses) ? patient.diagnoses : [], exemptions: Array.isArray(patient.exemptions) ? patient.exemptions : [],
     }))));
     const rows = (patient: Partial<Patient>) => projectPatientSummary({ ...input(), patient: { id: patientId, diagnoses: [], ...patient } }).sections
