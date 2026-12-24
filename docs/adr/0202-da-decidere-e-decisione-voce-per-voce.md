@@ -189,7 +189,34 @@ corrispondente. Le prove sul codice stanno in
   campo. La schermata invita a completare una scheda esistente solo quando
   l’abbinamento poi avviene: codice del deposito valido e scheda senza codice.
 
+## Scheda di una visita senza codice
+
+Una visita depositata senza codice fiscale ([ADR 0190](0190-mandato-agenti-e-cassetta-della-visita.md))
+entra solo nella scheda che il medico indica.
+
+- `inspectAgentVisit` è l'unico punto che calcola il destinatario. La scelta
+  arriva da `lib/agent-incoming.ts`, legata a visita e revisione, e da lì in poi
+  la visita segue le regole di tutte le altre.
+- Una sola lista, in `app/da-decidere/new-patient.tsx`, con nascita o anno
+  stimato, codice o «senza codice fiscale» e «archiviata». Un nome letto nel
+  testo riempie la ricerca, non sceglie. Le schede archiviate si vedono e non si
+  scelgono.
+- La scheda scelta resta scritta accanto ad «Applica la visita», con la nascita.
+- Cambiare scelta toglie subito la scheda precedente, interrompe la lettura in
+  corso e ne avvia un'altra. Prima di ogni scrittura, della visita o di una voce,
+  il browser confronta la scelta usata per la revisione con quella corrente e
+  rifiuta se sono diverse.
+- Un codice fiscale valido nel testo, escluso quello del medico, richiede una
+  risposta prima della scelta. «È del paziente» lo usa come codice della visita,
+  con l'abbinamento di sempre. «È di un'altra persona» toglie dalla scelta la
+  scheda che lo porta. Due codici dichiarati del paziente fermano la visita.
+- Le decisioni già segnate sulle voci restano quando il medico passa dalla nuova
+  scheda a una esistente e partono con l'applicazione.
+- «Applica tutte» prende queste visite solo dopo la scelta.
+
 ## Limiti
+
+- Una visita entrata nella scheda sbagliata non si sposta con un comando.
 
 - Una visita depositata con un codice sbagliato non si collega alla scheda che
   ha quello giusto. La schermata lo dice; l’abbinamento manca ancora.
