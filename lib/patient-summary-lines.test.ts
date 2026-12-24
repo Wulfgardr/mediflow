@@ -192,6 +192,26 @@ test('un esito scritto si vede anche se il referto non è segnato, e resta della
     }
 });
 
+test('un esito scritto su una sola voce si legge anche se la voce non è refertata o la ricetta è chiusa', () => {
+    const ordered = service('esami', { status: 'performed', prescribedAt: day(2), performedAt: day(14) });
+    const pieces = [part('tc', { performedAt: day(14), outcomeNote: ' Nodulo di 8 mm ' }), part('emocromo'), part('tolta', { status: 'cancelled', outcomeNote: 'Da non mostrare' })];
+    const shown = (prescription: Partial<ServicePrescription>, items: ServicePrescriptionItem[] = pieces) => Object.fromEntries(lines(bare({ servicePrescriptions: [{ ...ordered, ...prescription }], servicePrescriptionItems: items }))
+        .map(item => [item.id, [...item.shown, ...item.rest].filter(row => row.kind !== 'missing').map(row => [row.label, row.title, row.detail])]));
+    const open = shown({});
+    for (const id of ['cambiato', 'risultati']) assert.deepEqual(open[id], [['Eseguita', 'Voce tc', 'Nodulo di 8 mm']], id);
+    assert.deepEqual(open.in_sospeso, [['Eseguita', 'Esame esami', 'esito scritto, referto non segnato']]);
+    assert.deepEqual(shown({ outcomeNote: 'Nel complesso stabile' }).risultati, [['Eseguita', 'Esame esami', 'Nel complesso stabile · Voce tc: Nodulo di 8 mm']]);
+    assert.deepEqual(shown({}, [pieces[0]!, part('emocromo', { status: 'report_received', reportReceivedAt: day(24) })]).risultati,
+        [['Refertata', 'Voce emocromo', undefined], ['Eseguita', 'Voce tc', 'Nodulo di 8 mm']]);
+    const closed = { status: 'report_received', reportReceivedAt: day(26) } as const;
+    for (const [outcomeNote, detail] of [['Nel complesso stabile', 'Nel complesso stabile · Voce tc: Nodulo di 8 mm'], ['Nodulo di 8 mm', 'Nodulo di 8 mm'], [undefined, 'Voce tc: Nodulo di 8 mm']] as const) {
+        const complete = shown({ ...closed, ...(outcomeNote ? { outcomeNote } : {}) });
+        for (const id of ['cambiato', 'risultati']) assert.deepEqual(complete[id], [['Refertata', 'Esame esami', detail]], `${id}: ${outcomeNote}`);
+        assert.deepEqual(complete.in_sospeso, []);
+    }
+    assert.deepEqual(shown({}, [part('tc', { outcomeNote: ' ' }), pieces[2]!]).risultati, []);
+});
+
 test('i referti si confrontano con il giorno più recente fra le visite registrate, anche se una è stata registrata dopo', () => {
     const changes = (date: Date, createdAt: Date, others: readonly ClinicalEntry[] = []) => {
         const entries = [...others, { ...visit, date, createdAt }];
