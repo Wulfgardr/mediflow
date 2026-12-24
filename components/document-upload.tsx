@@ -22,6 +22,7 @@ import { db, captureAttachmentWritePrecondition, type Attachment } from '@/lib/d
 import { AttachmentCollectionChangedError, AttachmentCollectionView, AttachmentLegalHoldError, ReportWaitChangedError } from '@/lib/attachment-collection-client';
 import { requestAnyDocDecryptedLocalExtractionPreview, type AnyDocLocalExtractionPreview } from '@/lib/domain/documents/anydoc-local-extraction-client';
 import { createDocumentUploadQueue, readDocumentDataUrl, type DocumentUploadResult } from '@/lib/domain/documents/document-upload-queue';
+import { notifyReportWaits } from '@/lib/hooks/use-report-waits';
 import { useLiveQueryState } from '@/lib/live-query';
 import { isEncryptedFieldValue, isLockedDataPlaceholder } from '@/lib/locked-field-guard';
 import { cn } from '@/lib/utils';
@@ -276,6 +277,7 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
             } else if (activeDelete.current === operation) setDeleteErrorId(file.id);
         } finally {
             if (activeDelete.current === operation) { activeDelete.current = null; setDeletingId(null); }
+            notifyReportWaits();
         }
     };
 

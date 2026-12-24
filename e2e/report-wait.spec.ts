@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { test, expect } from './fixtures/isolated-runtime';
+import { fetchInterceptedRequest } from './fixtures/trusted-web-request';
 import { bootstrapUnlockedSession, openDocumentActions, openPatientSection, openUnlockedDocument } from './utils';
 import { syntheticTaxCode } from '../lib/patient-identity.test-support';
 
@@ -123,9 +124,18 @@ test('il referto arrivato chiude la sua attesa, si riapre e si riapre anche elim
     const dialog = page.getByRole('dialog', { name: `Eliminare il documento «${name}»?`, exact: true });
     await expect(dialog).toContainText('Di nuovo in attesa: Ecografia addome.');
     await shots(page, info, dialog, 'elimina');
+    const waits = page.locator('#attenzione');
+    await expect(waits).toContainText('2 esami senza risultato');
+    await expect(waits).not.toContainText('1 esame senza risultato');
+    await page.route('**/api/attachments/*', async route => {
+        if (route.request().method() !== 'DELETE') return route.fallback();
+        expect((await fetchInterceptedRequest(route)).status()).toBe(200);
+        await route.abort();
+    });
     await dialog.getByRole('button', { name: 'Elimina', exact: true }).click();
-    await expect.poll(async () => (await state(page, patientId)).documents).toBe(0);
-    expect((await state(page, patientId)).statuses).toEqual(['prescribed', 'prescribed', 'prescribed']);
+    await expect(page.getByRole('alert').filter({ hasText: 'Eliminazione non confermata.' })).toBeVisible();
+    await expect(waits).toContainText('1 esame senza risultato');
+    expect(await state(page, patientId)).toMatchObject({ statuses: ['prescribed', 'prescribed', 'prescribed'], documents: 0 });
 });
 
 test('con più attese possibili nessuna è scelta e una voce cambiata ferma tutto', async ({ page }, info) => {
