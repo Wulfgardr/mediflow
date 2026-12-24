@@ -6054,9 +6054,6 @@
     "no-unchecked-indexed-access": 8,
     "type-assertion": 6
   },
-  "scripts/build-screenshots.mjs": {
-    "empty-catch": 1
-  },
   "scripts/capture-readme-screenshots.mjs": {
     "empty-catch": 1
   },
