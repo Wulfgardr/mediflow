@@ -85,7 +85,21 @@ test('il nome si trova con tutte le sue parole, senza contare accenti e preposiz
     assert.ok(named('Densità ossea con morfometria', 'DENSITA OSSEA, MORFOMETRIA'));
     assert.ok(!named('Ecografia addome', 'Ecografia tiroidea'));
     assert.ok(!named('Emocromo', 'Megaemocromo'));
-    assert.ok(!named('TC', 'TC torace'));
+    assert.ok(named('Ricerca del sangue occulto nelle feci', 'FECI, sangue occulto: ricerca negativa'));
+    assert.ok(named('TSH e FT4', 'TSH 2,1 FT4 12'));
+});
+
+test('le sigle brevi contano: il foglio della TC non propone RM e RX della stessa parte', () => {
+    const chest = ['TC', 'RM', 'RX'].map(name => wait(name, name + ' torace'));
+    for (const sign of ['TC', 'RM', 'RX']) {
+        const paper = sheet('2026-12-20__imaging__torace.pdf', ['REFERTO', sign + ' TORACE', 'Data referto: 20/12/2026']);
+        assert.deepEqual(possible(paper, chest), [sign]);
+    }
+    const named = (name: string, text: string) => possible(report({ text }), [wait('a', name)]).length === 1;
+    assert.ok(named('TC', 'TC torace'));
+    for (const [name, other] of [['PT', 'Creatinina'], ['K', 'Sodio'], ['Vitamina E', 'Vitamina D'], ['Anticorpi epatite A', 'Anticorpi epatite B'], ['Ricerca cellule LE', 'Ricerca cellule neoplastiche']] as const) {
+        assert.deepEqual([named(name, name.toUpperCase()), named(name, other)], [true, false], name);
+    }
 });
 
 test('si chiude solo ciò che è scelto, nella versione mostrata e per un solo documento', () => {
