@@ -11,6 +11,9 @@ const WORK_LIMIT_MS = 180_000 - DISCARD_LIMIT_MS;
 const MAX_ADMITTED = 2;
 const POLL_MS = 100;
 const GAP_MS = 3_000;
+const LETTERS_PER_SECOND = 12;
+const SPARE_MS = 2_000;
+const INVENTED_THANKS = /^grazie( a tutti)?\P{L}*$/iu;
 
 export const DICTATION_FAILURES = {
     DICTATION_INVALID: [400, 'L’audio ricevuto non è valido.'],
@@ -60,6 +63,11 @@ function snapshotOf(reply: LocalVoiceReply) {
     return snapshot;
 }
 
+function heard({ text, startMs, endMs }: Line): boolean {
+    const spoken = text.replace(/\d/gu, 'sette');
+    return !INVENTED_THANKS.test(text) && endMs - startMs < (spoken.length / LETTERS_PER_SECOND) * 1_000 + SPARE_MS;
+}
+
 function gapsOf(lines: readonly Span[], durationMs: number): Span[] {
     const gaps: Span[] = [];
     let heardMs = 0;
@@ -100,7 +108,7 @@ async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, cl
         if (limitReached || acceptedSamples * 2 !== pcm.byteLength) throw new DictationError('DICTATION_FAILED');
         if (!review) throw new DictationError('DICTATION_NO_WORDS');
         const durationMs = pcm.byteLength / BYTES_PER_MS;
-        return { durationMs, lines: review.lines, unrecognized: gapsOf(review.lines, durationMs) };
+        return { durationMs, lines: review.lines, unrecognized: gapsOf(review.lines.filter(heard), durationMs) };
     } finally {
         const discarded = opening.then(({ id }) => bridge.discard(caller, id, subject)).catch(() => undefined);
         close(discarded);
