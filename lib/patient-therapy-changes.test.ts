@@ -21,7 +21,7 @@ test('the last visit comes from the archive registration rather than clinical da
         entry('visit', 6, { recordedBy: 'Autore B' }),
     ];
     assert.deepEqual(projectVisitReference('synthetic', rows, date(18)), {
-        latest: { id: 'visit-6', date: date(6), author: 'Autore B' }, undated: true,
+        latest: { id: 'visit-6', date: date(6), author: 'Autore B', seen: date(4) }, undated: true,
     });
     assert.equal(projectVisitReference('synthetic', rows.slice(0, 4), date(18)).latest, null);
 });

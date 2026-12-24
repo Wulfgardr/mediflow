@@ -203,6 +203,14 @@ test('la data del valore precedente è scritta in italiano', () => {
 
 test('una visita con la data di registrazione futura o assente non diventa «nessuna visita»', () => {
     for (const createdAt of [new Date(readAt.getTime() + 3_600_000), new Date(Number.NaN)]) {
+    const other = (id: string, at: number, fields: Partial<ClinicalEntry> = {}): ClinicalEntry => ({ ...visit, id, date: day(at), createdAt: day(at), ...fields });
+    assert.deepEqual(changes(day(5), day(23), [other('vista', 20)]), ['Farmaco nuova', 'Esame dopo']);
+    assert.deepEqual(changes(day(5), day(23), [other('data-sbagliata', 26, { createdAt: day(20) })]), ['Farmaco nuova', 'Esame dopo']);
+    for (const excluded of [other('eliminata', 22, { deletedAt: day(23) }), other('altrui', 22, { patientId: 'altra' }), other('nota', 22, { type: 'note' })]) {
+        assert.deepEqual(changes(day(5), day(23), [excluded]), ['Farmaco nuova', 'Esame dopo', 'Esame prima'], excluded.id);
+    }
+    assert.ok(changes(day(5), day(23), [other('futura', 22, { createdAt: day(29) })]).includes('Esame prima'));
+    assert.deepEqual(changes(day(20), day(23), [other('storica', 5)]), ['Farmaco nuova', 'Esame dopo']);
         const entries = [{ ...visit, createdAt }];
         const changed = line(bare({ entries, reference: projectVisitReference(P, entries, readAt) }), 'cambiato');
         assert.deepEqual(titles(changed.shown), ['Visite senza una data di registrazione valida']);
