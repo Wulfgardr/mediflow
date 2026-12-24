@@ -763,8 +763,8 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                     activity={<PatientSheetActivity patientId={id} reference={visitReference} now={comparisonReadAt}
                         entries={entriesError ? undefined : entries} therapies={therapiesError ? undefined : therapies}
                         measures={observationsError ? undefined : observations} summary={patientSummary}
-                        unavailable={Boolean(entriesError || therapiesError || observationsError || attachmentsError)}
-                        loading={entries === undefined || therapies === undefined || observations === undefined || attachments === undefined}
+                        unavailable={Boolean(entriesError || therapiesError || observationsError || attachmentsError || serviceError)}
+                        loading={!patientSummary}
                         showFullDiary={writing ? showFullDiary : undefined}
                         openDiary={entryId => sourceSelection.select({ kind: 'entry', id: entryId })}
                         openSource={openSummarySource} />}

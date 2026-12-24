@@ -43,6 +43,18 @@ test('la riga conta le voci nascoste, nomina le allergie e le tiene apribili sul
     assert.doesNotMatch(known.slice(0, known.indexOf('<details')), /Nichel/u);
 });
 
+test('la fascia «Dall’ultima visita» nomina lo stesso referto delle cinque righe e porta alla sua sezione', async () => {
+    const [{ PrivacyProvider }, { PatientSheetActivity }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-sheet-activity')]);
+    const shown = summary({ attachments: [], servicePrescriptions: [{ id: 'tc', patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received', category: 'imaging', serviceName: 'TC inventata', outcomeNote: 'Nodulo da ricontrollare', source: 'manual', version: 1, createdAt: before }] });
+    assert.match(line(await draw(shown, () => {}), 'Cambiato dall’ultima visita'), /href="#prestazioni".*TC inventata/u);
+    const band = renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientSheetActivity, {
+        patientId, reference: projectVisitReference(patientId, [visit], readAt), now: readAt, entries: [visit], therapies: [], measures: [], summary: shown, unavailable: false, loading: false, openDiary: () => {}, openSource: () => {},
+    })));
+    assert.match(band, /href="#prestazioni".*TC inventata.*Nodulo da ricontrollare/u);
+    assert.match(text(band), /20 novembre .*refertata il 20\/11\/2026.*Refertata/u);
+    assert.doesNotMatch(text(band), /nessuna variazione/u);
+});
+
 test('in lettura e con una sezione non letta non compare mai un «nessuna»', async () => {
     assert.equal(text(await draw(undefined, () => {})).trim(), 'Lettura della scheda…');
     const html = await draw(summary({ attachments: null, observations: null, therapies: null }), () => {});

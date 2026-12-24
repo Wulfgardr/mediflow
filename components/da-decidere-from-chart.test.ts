@@ -33,7 +33,7 @@ test('se falliscono tutte le sezioni la scheda resta leggibile e ogni riga dice 
     const lines = await read(context, { ['patients/' + patientId]: { id: patientId, allergies: null, diagnoses: [] } });
     assert.deepEqual(lines.map(line => line.unread.map(row => row.title)), [
         ['Terapie non lette', 'Documenti non letti'], ['Ausili non letti', 'Terapie non lette'],
-        ['Diario non letto', 'Terapie non lette', 'Parametri non letti', 'Documenti non letti'], ['Parametri non letti', 'Prestazioni non lette'],
+        ['Diario non letto', 'Terapie non lette', 'Parametri non letti', 'Documenti non letti', 'Prestazioni non lette'], ['Parametri non letti', 'Prestazioni non lette'],
         ['Terapie non lette', 'Parametri non letti', 'Controlli non letti', 'Documenti non letti', 'Prestazioni non lette'],
     ]);
 });

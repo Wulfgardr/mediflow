@@ -56,7 +56,7 @@ test('le righe sono sempre cinque, nello stesso ordine, con al massimo due voci 
             for (const row of [...item.shown, ...item.rest]) assert.ok(row.sources.length, row.key);
         }
     }
-    assert.deepEqual(lines(rich()).map(item => [item.shown.length, item.rest.length]), [[2, 1], [2, 10], [2, 4], [2, 2], [2, 1]]);
+    assert.deepEqual(lines(rich()).map(item => [item.shown.length, item.rest.length]), [[2, 1], [2, 10], [2, 5], [2, 2], [2, 1]]);
 });
 
 test('le allergie vengono prima e quelle rimaste nel conto sono dichiarate', () => {
@@ -86,7 +86,7 @@ test('una sezione non letta si dichiara su ogni riga che ne dipende e toglie il 
         [{ entries: null, reference: { latest: null, undated: false } }, 'Diario non letto', ['cambiato']],
         [{ observations: null }, 'Parametri non letti', ['cambiato', 'risultati', 'in_sospeso']],
         [{ checkups: null }, 'Controlli non letti', ['in_sospeso']],
-        [{ servicePrescriptions: null, servicePrescriptionItems: null }, 'Prestazioni non lette', ['risultati', 'in_sospeso']],
+        [{ servicePrescriptions: null, servicePrescriptionItems: null }, 'Prestazioni non lette', ['cambiato', 'risultati', 'in_sospeso']],
         [{ prostheticPrescriptions: null }, 'Ausili non letti', ['da_sapere']],
         [{ patient: sealed('diagnoses') }, 'Problemi non letti', ['da_chiarire', 'da_sapere']],
         [{ patient: sealed('exemptions') }, 'Esenzioni non lette', ['da_sapere']],
@@ -110,7 +110,7 @@ test('tutto non letto: nessuna riga dice «nessuna» e nessun problema illeggibi
 });
 
 test('una riga letta e vuota lo dice, senza visita lo dichiara la riga dei cambiamenti', () => {
-    assert.deepEqual(lines(bare()).map(item => item.empty), ['Nessuna differenza fra la scheda e i documenti letti.', null, 'Nessun cambiamento in terapie, parametri e documenti.', 'Nessun risultato registrato.', null]);
+    assert.deepEqual(lines(bare()).map(item => item.empty), ['Nessuna differenza fra la scheda e i documenti letti.', null, 'Nessun cambiamento in terapie, parametri e documenti. Nessun referto con data successiva.', 'Nessun risultato registrato.', null]);
     assert.deepEqual(titles(line(bare(), 'in_sospeso').shown), ['Nessun problema registrato', 'Nessuna terapia in corso registrata']);
     assert.equal(line(bare({ patient: { id: P, allergies: [], diagnoses: [problem('uno')] }, therapies: [therapy('una')] }), 'in_sospeso').empty, 'Niente in sospeso.');
     const unseen = line(bare({ reference: { latest: null, undated: false }, entries: [] }), 'cambiato');
@@ -126,6 +126,21 @@ test('«Ultimi risultati» mette insieme misure e referti, dal più recente', ()
     }), 'risultati');
     assert.deepEqual(titles([...results.shown, ...results.rest]), ['Esame tc', 'Esame rx', 'Valore creatinina', 'Valore peso', 'Valore altezza']);
     assert.equal(results.more, '+3');
+});
+
+test('un referto con data successiva all’ultima visita è un cambiamento, con il suo esito e la sua fonte', () => {
+    const report = (id: string, fields: Partial<ServicePrescription>) => service(id, { status: 'report_received', prescribedAt: day(2), ...fields });
+    const changed = line(bare({ attachments: [{ id: 'referto', patientId: P, name: 'referto.pdf', type: 'application/pdf', size: 1, path: 'uploads/referto.pdf', createdAt: day(5) }], servicePrescriptions: [
+        report('tc', { performedAt: day(8), reportReceivedAt: day(27), outcomeNote: 'Nodulo da ricontrollare', documentRefs: JSON.stringify([{ attachmentId: 'referto', factId: 'uno', unit: 1 }]) }),
+        report('rx', { performedAt: day(21) }), report('domani', { reportReceivedAt: day(29) }), report('prima', { performedAt: day(8), reportReceivedAt: day(9) }), report('senza-data', {}),
+        report('altrui', { patientId: 'altra', reportReceivedAt: day(27) }), service('eco', { status: 'performed', performedAt: day(22) }), service('tolta', { status: 'cancelled', reportReceivedAt: day(27) }),
+    ] }), 'cambiato');
+    assert.deepEqual([...changed.shown, ...changed.rest].map(row => [row.label, row.title, row.detail, row.date?.getUTCDate()]), [
+        ['Refertata', 'Esame domani', undefined, 29], ['Refertata', 'Esame tc', 'Nodulo da ricontrollare', 27], ['Refertata', 'Esame rx', undefined, 21],
+    ]);
+    assert.deepEqual(changed.shown[1]!.sources, [{ kind: 'record', table: 'service_prescriptions', id: 'tc', itemIds: [] }, { kind: 'document', attachmentId: 'referto', name: 'referto.pdf', page: null, step: null }]);
+    assert.equal(changed.empty, null);
+    assert.match(line(bare({ servicePrescriptions: [report('prima', { reportReceivedAt: day(9) })] }), 'cambiato').empty!, /Nessun referto con data successiva\.$/u);
 });
 
 test('una visita con la data di registrazione futura o assente non diventa «nessuna visita»', () => {
