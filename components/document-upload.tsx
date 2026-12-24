@@ -251,9 +251,10 @@ function DocumentUploadSession({ patientId, children }: DocumentUploadProps) {
         try {
             const attachmentPrecondition = captureAttachmentWritePrecondition(file);
             const attachmentCollection = AttachmentCollectionView.capture(patientId, currentAttachments);
+            const reopened = (await db.servicePrescriptionItems.query({ patientId }).toArray()).filter(item => item.reportDocumentId === file.id).map(item => item.serviceName);
             const { confirmed } = await confirm({
                 title: `Eliminare il documento «${file.name}»?`,
-                message: 'Il documento verrà rimosso dagli allegati del paziente.',
+                message: `Il documento verrà rimosso dagli allegati del paziente.${reopened.length ? ` Di nuovo in attesa: ${reopened.join(', ')}.` : ''}`,
                 confirmLabel: 'Elimina', tone: 'danger',
             });
             if (!confirmed || activeDelete.current !== operation) return;
