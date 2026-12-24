@@ -181,4 +181,16 @@ test('Dalla scheda chiudo un solo esame, poi riapro anche dopo aver riletto la s
     await expect(row.getByRole('button', { name: /Riapri Esame/ })).toHaveCount(2);
     await openPatientSection(page, 'attenzione');
     await expect(waits.getByRole('button', { name: 'Referto ricevuto per Esame beta' })).toBeVisible();
+    await page.evaluate(async id => {
+        const items: Array<{ id: string; version: number; status: string }> = await (await fetch(`/api/service-prescription-items?patientId=${id}`)).json();
+        const beta = items.find(({ status }) => status === 'prescribed')!;
+        const response = await fetch(`/api/service-prescription-items/${beta.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ version: beta.version, status: 'performed', reportReceivedAt: '2020-02-03T09:00:00.000Z' }) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    }, patientId);
+    await openUnlockedDocument(page, path);
+    await openPatientSection(page, 'attenzione');
+    await receive('beta');
+    await undoBeta.click();
+    await expect(waits.getByRole('status').filter({ hasText: 'Riaperta come' })).toHaveText('Riaperta come Eseguita.');
 });

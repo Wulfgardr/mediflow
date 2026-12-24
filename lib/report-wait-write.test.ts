@@ -288,6 +288,8 @@ test('con un audit che non dice la data di prima resta solo quella che la chiusu
     for (const [name, received, expected, metadata] of [
         ['già presente', BEFORE, BEFORE, { changedFields: ['status', 'reportReceivedAt'] }],
         ['messa dalla chiusura', closedAt, null, { changedFields: ['status', 'reportReceivedAt'] }],
+        ['scritta un attimo prima della chiusura', closedAt - 59, null, { changedFields: ['status', 'reportReceivedAt'] }],
+        ['già presente da un minuto', closedAt - 60, closedAt - 60, { changedFields: ['status', 'reportReceivedAt'] }],
         ['già presente, chiusa con la ricetta', closedAt, closedAt, { changedFields: ['status'], reasonCode: 'status_cascade_without_items' }],
         ['messa dalla ricetta', BEFORE, null, { changedFields: ['status', 'reportReceivedAt'], reasonCode: 'status_cascade_without_items' }],
         ['ereditata', BEFORE, null, { changedFields: ['status', 'reportReceivedAt'], flags: ['report-from:performed', 'report-date:inherited'] }],
