@@ -77,6 +77,10 @@ async function seed(page: Page) {
             serviceName: 'Esame sintetico in attesa', source: 'document_review', documentRefs: JSON.stringify([{ attachmentId: document.id, factId: 'f-esame', unit: 1 }]) });
         await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', performedAt: '2026-02-12T12:00:00Z', reportReceivedAt: '2026-02-22T12:00:00Z',
             status: 'report_received', category: 'imaging', serviceName: 'Esame sintetico refertato', outcomeNote: 'Esito sintetico da ricontrollare', source: 'manual' });
+        const partial = await post('service-prescriptions', { patientId: patient.id, prescribedAt: '2026-02-01T12:00:00Z', status: 'performed', category: 'imaging', serviceName: 'Esami sintetici in parte', source: 'manual' });
+        for (const [ordinal, item] of [{ serviceName: 'Voce sintetica refertata', status: 'report_received', reportReceivedAt: '2026-02-06T09:00:00Z' }, { serviceName: 'Voce sintetica in attesa', status: 'performed' }].entries()) {
+            await post('service-prescription-items', { patientId: patient.id, prescriptionId: partial.id, ordinal, matchStatus: 'manual', ...item });
+        }
         return { patient, person, visit, older, derived, fromDocument, high, documentId: document.id };
     }, { original, sourceName, derivedDrug, derivedValue, seal: await diaryEntrySealer(page) });
     const at = (day: number) => Date.UTC(2026, 1, day, 12) / 1000;
@@ -140,6 +144,9 @@ test('S: riepilogo con fonti, documento arrivato dopo la visita e visita nuova c
     await expect(changes.locator('[data-change-item]').filter({ hasText: 'Valore sintetico alto' })).toContainText('Fuori intervallo');
     await expect(changes.locator('[data-change-item]').filter({ hasText: derivedValue })).toHaveCount(1);
     await expect(changes.locator('[data-change-item]').filter({ hasText: 'Esame sintetico refertato' })).toContainText('refertata il 22/02/2026');
+    await expect(changes.locator('[data-change-item]').filter({ hasText: 'Voce sintetica refertata' })).toContainText('refertata il 06/02/2026');
+    for (const results of [line('Cambiato dall’ultima visita'), latest]) await expect(results).toContainText('Voce sintetica refertata');
+    await expect(pending).toContainText('1 referto su 2');
 
     await expect(pending).toContainText('Esame sintetico in attesa');
     await expect(pending).toContainText('2 voci');

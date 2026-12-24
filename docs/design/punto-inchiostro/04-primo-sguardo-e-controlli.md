@@ -300,7 +300,9 @@ voce lo ha: «Dall'ultima visita · 04/11 · Dott.ssa Prova Banco». Non dice
 cosa.
 
 Entra nel confronto ciò che è stato registrato o modificato dopo la
-registrazione di quella voce. Il riferimento si fissa quando la scheda si
+registrazione di quella voce. I referti si confrontano con il giorno della
+visita, quando la visita è stata registrata in un giorno successivo.
+Il riferimento si fissa quando la scheda si
 apre e non si sposta se nel frattempo si registra una visita: quella diventa
 il riferimento dalla prossima apertura.
 

@@ -287,8 +287,10 @@ function documentRow(input: PatientSummaryInput, document: DocumentProvenance): 
     };
 }
 
-function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visitDate: Date, known: readonly SummaryRow[]): SummaryRow[] {
-    const { patient, readAt } = input;
+function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, visit: Readonly<{ id: string; date: Date }>, known: readonly SummaryRow[]): SummaryRow[] {
+    const { patient, readAt } = input, visitDate = visit.date;
+    const seen = recordDate(input.entries?.find(entry => entry.id === visit.id)?.date);
+    const reportsAfter = seen && isoDay(seen) < isoDay(visitDate) ? seen : visitDate;
     const inWindow = (date: Date | null): date is Date => date !== null && date > visitDate && date <= readAt;
     const rows: SummaryRow[] = [];
     for (const update of projectTherapyRecordUpdates(patient.id, input.therapies ?? [], readAt)) {
@@ -319,7 +321,7 @@ function changedSinceVisit(input: PatientSummaryInput, index: ProvenanceIndex, v
     for (const document of newDocuments) rows.push(documentRow(input, document));
     for (const row of reportRows(input, index)) {
         const date = resultDate(row);
-        if (date && date > visitDate) rows.push({ ...row, key: `new_report:${row.key}`, date });
+        if (date && date > reportsAfter) rows.push({ ...row, key: `new_report:${row.key}`, date });
     }
     return rows.sort((left, right) => time(right.date) - time(left.date)
         || (CHANGE_RANK[left.label] ?? 9) - (CHANGE_RANK[right.label] ?? 9) || compareText(left.title, right.title) || compareText(left.key, right.key));
@@ -482,7 +484,7 @@ export function projectPatientSummary(input: PatientSummaryInput): PatientSummar
     const build: Record<SummarySectionId, () => readonly SummaryRow[]> = {
         da_chiarire: () => conflicts.map(conflict => conflict.row),
         da_sapere: () => known.filter(row => allowedKnown.has(row.kind)).sort((left, right) => (KNOWN_RANK[left.kind] ?? 9) - (KNOWN_RANK[right.kind] ?? 9)),
-        cambiato: () => visit ? changedSinceVisit(input, index, visit.date, known) : [],
+        cambiato: () => visit ? changedSinceVisit(input, index, visit, known) : [],
         risultati: () => latestResults(input, index),
         documento: () => arrived?.rows ?? [],
         documenti: () => practiceDocuments(input, index),
