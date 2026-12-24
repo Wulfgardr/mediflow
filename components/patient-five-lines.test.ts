@@ -38,6 +38,19 @@ test('nella coda ogni voce porta alla sua fonte nella scheda: sezione, documento
     assert.doesNotMatch(html, /<button/u);
 });
 
+test('la data del confronto sta accanto al titolo solo nella coda e solo se la riga ha voci', async () => {
+    const queue = { sheet: '/patients/p/modules' }, since = /dal 10\/11\/2026/u;
+    const changed = async (shown: PatientSummary, open: (() => void) | { sheet: string }) => text(line(await draw(shown, open), 'Cambiato dall’ultima visita'));
+    assert.match(await changed(summary(), queue), /Cambiato dall’ultima visita dal 10\/11\/2026 Documento/u);
+    assert.match(await changed(summary({ attachments: null }), queue), since);
+    assert.equal(text(await draw(summary(), queue)).match(/dal 10\/11\/2026/gu)?.length, 1);
+    assert.doesNotMatch(await changed(summary(), () => {}), since);
+    const empty = await changed(summary({ attachments: [] }), queue);
+    assert.match(empty, /dopo il 10\/11\/2026/u);
+    assert.doesNotMatch(empty, since);
+    assert.doesNotMatch(await changed(summary({ entries: [], reference: projectVisitReference(patientId, [], readAt) }), queue), /dal \d/u);
+});
+
 test('la riga conta le voci nascoste, nomina le allergie e le tiene apribili sul posto', async () => {
     const known = line(await draw(summary(), () => {}), 'Da sapere subito');
     assert.match(text(known), /\+2, di cui 1 allergia: Nichel/u);
