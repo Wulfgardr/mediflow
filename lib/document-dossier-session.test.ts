@@ -660,8 +660,6 @@ test('OCR retry from a legacy original keeps manual decisions and records the su
     view = (await loadPatientDossier(ports, 'pa', live.signal))!.documents[0];
     assert.equal(view.record.extraction.state, 'extracted');
     assert.equal(view.textVerified, true);
-    assert.deepEqual([storedReport(view).text, storedReport({ ...view, textVerified: false }).text], [view.text, null]);
-    assert.ok(view.text);
     assert.equal(view.record.extraction.state === 'extracted' && view.record.extraction.engine, 'anydoc_ocr');
     assert.deepEqual(view.record.extractionAttempts!.map((attempt) => attempt.outcome), ['failed', 'extracted']);
     assert.equal(view.record.facts.find((fact) => fact.factId === 'm-note')!.decision, 'accepted');
@@ -1520,6 +1518,7 @@ test('the Dossier inventories, preserves and rereads prescription occurrences', 
     const view = await loadPatientDossier(ports, 'pa', live.signal);
     assert.equal(view?.documents.length, 2);
     assert.ok(view.documents.every(item => storedReport(item).request));
+    assert.ok(view.documents.every(item => item.text && storedReport(item).text === item.text && storedReport({ ...item, textVerified: false }).text === null));
     for (const source of group.sources) {
         const document = view!.documents.find(({ record }) => record.source.sha256 === source.sha256);
         assert.ok(document);
