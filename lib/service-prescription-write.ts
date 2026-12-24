@@ -456,8 +456,8 @@ type ServicePrescriptionItemRow = typeof servicePrescriptionItems.$inferSelect;
 
 const waitingStates = ['prescribed', 'booked', 'performed'] as const;
 
-const REPORT_DATE = 'report-date-from:';
-const seconds = (date: Date | null) => date && Math.floor(date.getTime() / 1000);
+const REPORT_DATE = 'report-date-from:', REPORT_DATE_ASKED = 'report-date-asked:';
+const seconds = (date: Date | null | undefined) => date && Math.floor(date.getTime() / 1000);
 
 function receiptFlags({ status, reportReceivedAt }: ServicePrescriptionItemRow, next: string | undefined) {
     return next === 'report_received' && waitingStates.some(state => state === status)
@@ -530,7 +530,7 @@ function applyServicePrescriptionItemCascade(
     surface: 'host' | 'network',
     moves: ServicePrescriptionItemRow[],
     parentValues: Partial<typeof servicePrescriptions.$inferInsert>,
-    reasonCode?: string,
+    reasonCode = '',
 ): void {
     for (const child of moves) {
         const values: Partial<typeof servicePrescriptionItems.$inferInsert> = { status: parentValues.status, updatedAt: parentValues.updatedAt };
@@ -545,8 +545,9 @@ function applyServicePrescriptionItemCascade(
         const moved = tx.update(servicePrescriptionItems).set({ ...values, version: child.version + 1 })
             .where(and(eq(servicePrescriptionItems.id, child.id), eq(servicePrescriptionItems.version, child.version))).run();
         if (moved.changes !== 1) throw new Error('Service prescription item cascade did not write exactly one row');
+        const asked = parentValues.reportReceivedAt ? [`${REPORT_DATE_ASKED}${seconds(parentValues.reportReceivedAt)}`] : [];
         writeAuditEventInTransaction(tx, serviceAuditInput(context, surface, 'service.prescription_item.updated', 'service_prescription_item', child.id, {
-            changedFields, flags: receiptFlags(child, values.status), resourceVersion: child.version + 1, ...(reasonCode ? { reasonCode } : {}),
+            changedFields, flags: [...receiptFlags(child, values.status), ...asked], resourceVersion: child.version + 1, reasonCode,
         }));
     }
 }
@@ -839,7 +840,7 @@ function previousReceipt(tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: S
         eq(auditEvents.subjectType, 'service_prescription_item'), eq(auditEvents.subjectRef, item.id),
         eq(auditEvents.eventType, 'service.prescription_item.updated'), eq(auditEvents.outcome, 'success'),
     )).orderBy(sql`rowid`).all();
-    let receipt: { previous: string; version: number; inherited: boolean; document?: string | undefined; date: Date | null } =
+    let receipt: { previous: string; version: number; inherited: boolean; document?: string | undefined; asked?: string | undefined; date: Date | null } =
         { previous: item.performedAt ? 'performed' : item.scheduledAt ? 'booked' : 'prescribed', version: 0, inherited: false, date: null };
     for (const { metadata, at } of closures) {
         const { resourceVersion: version = 0, flags = [], changedFields = [], reasonCode } = parseRedactedMetadata(metadata) ?? {};
@@ -848,7 +849,8 @@ function previousReceipt(tx: Pick<ServicePrescriptionWriteTx, 'select'>, item: S
         const read = (name: string) => flags.find(flag => flag.startsWith(name))?.slice(name.length);
         const before = read(REPORT_DATE), inherited = flags.includes('report-date:inherited'), present = item.reportReceivedAt;
         const added = inherited || (changedFields.includes('reportReceivedAt') && (reasonCode || Math.abs(at.getTime() - Number(present)) < 60_000));
-        receipt = { previous, version, inherited, document: read(REPORT_DOCUMENT), date: before === 'null' || (!before && added) ? null : before ? new Date(Number(before) * 1000) : present };
+        receipt = { previous, version, inherited, document: read(REPORT_DOCUMENT), asked: before === `${seconds(receipt.date)}` ? read(REPORT_DATE_ASKED) : undefined,
+            date: before === 'null' || (!before && added) ? null : before ? new Date(Number(before) * 1000) : present };
     }
     return receipt;
 }
@@ -861,11 +863,8 @@ function isAlreadyAppliedItemEcho(
         || !Object.keys(body).every(key => ITEM_ECHO_FIELDS.has(key))) return false;
     for (const field of CASCADE_DATE_FIELDS) {
         if (!hasOwn(body, field)) continue;
-        const requested = normalized[field];
-        if (requested === undefined) return false;
-        const storedTime = existing[field]?.getTime() ?? null;
-        const requestedTime = requested === null ? null : Math.floor(requested.getTime() / 1000) * 1000;
-        if (requestedTime !== storedTime) return false;
+        const date = seconds(normalized[field]);
+        if (date !== seconds(existing[field]) && (field !== 'reportReceivedAt' || `${date}` !== previousReceipt(tx, existing)?.asked)) return false;
     }
     const last = lastItemEvent(tx, existing.id);
     if (last?.type !== 'service.prescription_item.updated' || last.actor !== context.session.userId || last.source !== 'native') return false;
