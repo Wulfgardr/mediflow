@@ -173,10 +173,10 @@ function knowNow(input: PatientSummaryInput, index: ProvenanceIndex) {
             ...NO_DATES, sources: sources({ kind: 'record', table: 'patients', id: patient.id, field: 'allergies', ...(allergy.id ? { itemIds: [allergy.id] } : {}) }),
         })));
     }
-    const diagnoses = readEncryptedList<Diagnosis>(patient.diagnoses) ?? [];
-    if (!readEncryptedList(patient.diagnoses)) absent.push(missing('unread', 'unread:diagnoses', 'Problemi non letti', record('patients', patient.id, 'diagnoses')));
+    const diagnoses = readEncryptedList<Diagnosis>(patient.diagnoses);
+    if (!diagnoses) absent.push(missing('unread', 'unread:diagnoses', 'Problemi non letti', record('patients', patient.id, 'diagnoses')));
     else if (diagnoses.length === 0) absent.push(missing('problems', 'problems', 'Nessun problema registrato', record('patients', patient.id, 'diagnoses')));
-    rows.push(...[...diagnoses].sort((left, right) => time(recordDate(right.date)) - time(recordDate(left.date))
+    else rows.push(...[...diagnoses].sort((left, right) => time(recordDate(right.date)) - time(recordDate(left.date))
         || compareText(left.description, right.description) || compareText(left.code, right.code)).map(diagnosis => ({
         key: problemSummaryKey(diagnosis), kind: 'problem' as const, label: 'Problema', title: diagnosis.description, detail: [attestationLabel(diagnosis.attestation), problemCode(diagnosis, input)].filter(Boolean).join(' · ') || undefined,
         ...dated([['registrata', diagnosis.date]]),
