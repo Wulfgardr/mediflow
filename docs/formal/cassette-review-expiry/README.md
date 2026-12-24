@@ -37,3 +37,7 @@ Un piano senza `planVersion`, due dosi diverse o una terapia «Da verificare» g
 ## Raccordo WUL-590: permessi aggiunti dal medico
 
 `evidence` comprende i permessi che il medico ha aggiunto dopo l’abbinamento, presenti nel mandato del deposito e autorizzati nell’audit entro la sua emissione. Il gesto sostituisce il mandato corrente, come un rinnovo. Una visita chiusa prima resta disponibile alla revisione esplicita e un agente scaduto o scollegato continua a non poter depositare.
+
+## Raccordo WUL-852: soli scarti dopo una voce registrata
+
+Il piano di revisione può non contenere voci da scrivere se la visita ne ha già una registrata e quelle rimaste sono scartate. Mandato, scadenza, stato del deposito e generazione si controllano prima, come per ogni piano.

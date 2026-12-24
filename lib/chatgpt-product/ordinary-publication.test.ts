@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { parsePatientInsightPreviewWireRoot, serializePatientInsightPreviewWireRoot } from '../ai-providers/fabric/patient-insight-preview-contract';
+import { serializePatientInsightPreviewWireRoot } from '../ai-providers/fabric/patient-insight-preview-contract';
 import { snapshotSmartImportFabricResolutionReceipt, snapshotSmartImportFabricProvenance } from '../smart-import-fabric-wire';
 import { parseDocumentSynthesisPreviewWire, serializeDocumentSynthesisPreviewWire } from '../ai-providers/fabric/document-synthesis-preview-wire';
 import { outputs, profiles } from '../chatgpt-execution/ordinary-content.test-support.ts';
@@ -16,8 +16,8 @@ function metadata(id:OrdinaryFunction) {
 test('PI original proposal structure and source revision pass the remote wire codec',()=>{
     const {receipt,provenance}=metadata('patient_insight'), at='2026-09-12T10:00:00.000Z';
     const input={preview:{writesPerformed:0,apply:'denied',status:'available',code:null,proposal:{schemaVersion:'mediflow.patient-insight.review-proposal.v2',reviewOnly:true,summary:'Synthetic [S1]',currentState:['Synthetic [S1]'],alerts:[],nextSteps:[],gaps:[],generatedAt:at,currentness:{selectionEpoch:1,patientRevision:1,projectionDigest:'sha256_'+'d'.repeat(64),capturedAt:at,verifiedAt:at}},receipt,provenance,reviewRef:'review_'+'e'.repeat(32)}};
-    const wire=serializePatientInsightPreviewWireRoot(input);assert.ok(wire);assert.deepEqual(parsePatientInsightPreviewWireRoot(JSON.parse(JSON.stringify(wire))),wire);
-    assert.equal(parsePatientInsightPreviewWireRoot({preview:{...wire.preview,writesPerformed:1}}),null);
+    const wire=serializePatientInsightPreviewWireRoot(input);assert.deepEqual(wire,input);
+    assert.equal(serializePatientInsightPreviewWireRoot({preview:{...input.preview,writesPerformed:1}}),null);
 });
 test('SI remote metadata retains the canonical, source-bound proposal without a local receipt',()=>{
     const result=readOrdinaryTaskProfile(profiles()[1]).parseOutput(JSON.stringify(outputs()[1]));

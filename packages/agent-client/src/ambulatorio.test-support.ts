@@ -32,7 +32,7 @@ export async function fixture(model: 'local' | 'openai' = 'local', scopes?: Agen
     let confirmation: Record<string, unknown> = {};
     let afterNote: (() => void | Promise<void>) | undefined;
     let afterContext: (() => void) | undefined;
-    let droppedOperation: string | undefined;
+    let droppedOperation: string | undefined, identityTypes: unknown = ['cf', 'none'];
     let denied = false, operations = f.principal.operations, pulls = 0, contexts = 0, token = f.token;
     const longToken = 'mfr_' + 'X'.repeat(43), confirmationRef = randomUUID();
     async function serve(request: http.IncomingMessage, response: http.ServerResponse) {
@@ -81,7 +81,7 @@ export async function fixture(model: 'local' | 'openai' = 'local', scopes?: Agen
         }
         if (request.url === '/api/agent/v1/context') {
             contexts++;
-            const context = JSON.stringify({ ...f.principal, operations, actorRef: undefined, wrappedPrivateKey: undefined });
+            const context = JSON.stringify({ ...f.principal, operations, identityTypes, actorRef: undefined, wrappedPrivateKey: undefined });
             afterContext?.(); afterContext = undefined;
             response.writeHead(200, { 'Content-Type': 'application/json' }).end(context); return;
         }
@@ -108,7 +108,7 @@ export async function fixture(model: 'local' | 'openai' = 'local', scopes?: Agen
     if (!endpoint || typeof endpoint === 'string') throw new Error('Missing local server port');
     const origin = 'http://127.0.0.1:' + endpoint.port;
     saveAgentCredential(credentials, { agentRef: f.principal.agentRef, mandateRef: f.mandate.id, token: f.token, expiresAt: f.mandate.expiresAt, origin });
-    return { ...f, longToken, confirmationRef, onConfirmation: (value: Record<string, unknown>) => { confirmation = value; },
+    return { ...f, longToken, confirmationRef, identities: (value: unknown) => { identityTypes = value; }, onConfirmation: (value: Record<string, unknown>) => { confirmation = value; },
         onOpen: (change: Record<string, unknown>) => { openingOverride = change; },
         onClose: (change: Record<string, unknown>) => { closingOverride = change; }, pulls: () => pulls, contexts: () => contexts,
         afterContext: (action: () => void) => { afterContext = action; }, rotate: (next: string) => { token = next; },

@@ -155,6 +155,27 @@ non confermato o ambiguo impedisce l'applicazione automatica. La creazione di
 un paziente assente richiede PIN. Percorsi espliciti o hash identificano i
 file da depositare. L'orario può ordinare le visite, mai abbinarle.
 
+### Visita senza codice fiscale
+
+Emendamento del 24/12/2026 (WUL-852). La visita ha un destinatario: il codice
+depositato è un modo di proporlo, il gesto del medico è l'altro.
+
+- L'àncora `{ "identifierType": "none" }`, senza `fiscalCode`, dichiara che il
+  codice manca. Viaggia cifrata come le altre. Un'àncora vuota, malformata o con
+  un `fiscalCode` di qualunque valore resta una visita da verificare.
+- Il deposito porta solo nota e trascrizione, con la data della visita dentro
+  ogni elemento e nell'impronta. I depositi con codice conservano formato e
+  impronte.
+- Il contesto dell'agente annuncia i tipi di identità che MediFlow sa leggere
+  (`identityTypes`). Il client non apre una visita senza codice se manca `none`:
+  una versione precedente la mostrerebbe senza modo di completarla.
+- Il server non distingue questi depositi, perché l'àncora è cifrata. Restano
+  suoi i controlli su scheda attiva, versione, destinatario unico della visita e
+  sessione. La scelta della scheda e i suoi controlli stanno nel browser
+  sbloccato ([ADR 0202](0202-da-decidere-e-decisione-voce-per-voce.md)).
+- La conferma nativa è esclusa. Una richiesta occupa comunque il posto per 60
+  secondi, come ogni richiesta che il browser non prepara.
+
 ### Correzione di una cassetta in attesa
 
 La CLI può depositare una versione corretta indicando l’identificativo del deposito

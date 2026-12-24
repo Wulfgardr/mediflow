@@ -8,7 +8,7 @@ export async function GET(request: Request): Promise<Response> {
         return withAuthenticatedAgentTransaction(openDbServer(), request, null, principal => Response.json({
             agentRef: principal.agentRef, mandateRef: principal.mandateRef, operations: principal.operations,
             expiresAt: principal.expiresAt, modelProvider: principal.modelProvider, allowsClinicalEgress: principal.allowsClinicalEgress,
-            publicKey: principal.publicKey,
+            publicKey: principal.publicKey, identityTypes: ['cf', 'none'],
         }, { headers: { 'Cache-Control': 'no-store' } }));
     } catch (error) { return agentChannelFailure(error); }
 }

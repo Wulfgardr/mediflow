@@ -7,7 +7,7 @@ import { readAgentCredential } from './credentials';
 import { sealAgentItemNode } from './cassette-crypto';
 import { AgentClientError, agentRequest, createState, invalid, loadAgentVisitContext, readState, statePath, withCurrentAgentCredential, type VisitPlanKey } from './agent-link';
 import { AGENT_ITEM_OPERATION, cassetteItems, type AgentCassetteItem } from '../../../lib/agent-cassette-contract';
-import { AGENT_MAX_ITEM_BYTES, isAgentId, validAgentEnvelope, type AgentEnvelope } from '../../../lib/agent-cassette-crypto';
+import { AGENT_MAX_ITEM_BYTES, isAgentId, validAgentEnvelope, type AgentEnvelope, type AgentItemKind } from '../../../lib/agent-cassette-crypto';
 import { parsePreparedExtraction, DOSSIER_PREPARED_MAX_BYTES } from '../../../lib/domain/documents/dossier-prepared';
 import type { AgentVisitOutcome, VisitConfirmationReceipt } from '../../../lib/agent-visit-confirmation-contract';
 import { isValidItalianTaxCode } from '../../../lib/patient-identity';
@@ -39,6 +39,19 @@ function readSource(file: string, max: number): Buffer {
     } catch { throw new AgentClientError('AGENT_FILE_INVALID'); }
     finally { if (fd !== undefined) fs.closeSync(fd); }
 }
+function visitSealer(publicKey: string, mandateRef: string, visitId: string) {
+    const items: AgentCassetteItem[] = [];
+    const sealed = (itemId: string, kind: AgentItemKind, value: unknown) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(value));
+        try { return { envelope: sealAgentItemNode(publicKey, { mandateRef, visitId, itemId, kind }, bytes), byteLength: bytes.length }; }
+        finally { bytes.fill(0); }
+    };
+    return { items, anchor: (value: unknown) => sealed(visitId, 'anchor', value).envelope,
+        seal(kind: AgentCassetteItem['kind'], value: unknown, documentHash: string | null = null) {
+            const id = randomUUID();
+            items.push({ id, kind, ...sealed(id, kind, value), documentHash });
+        } };
+}
 export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRef: string, extractionFile: string, fiscalCode: string, transcriptionFile?: string, visitId: string = randomUUID(), replaces?: string): AgentVisitPlan {
     if (!extractionFile.toLowerCase().endsWith('.json') || transcriptionFile && !transcriptionFile.toLowerCase().endsWith('.txt')) throw invalid();
     if (!visitIdentity.safeParse({ agentRef, mandateRef, visitId, replaces }).success || !isValidItalianTaxCode(fiscalCode) || fiscalCode !== fiscalCode.toUpperCase()) throw invalid();
@@ -67,12 +80,7 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
     const fingerprintSource = replaces ? JSON.stringify([replaces, parsed.value.sources, ...[...additions.values()].flat()]) : extractionBytes;
     const fingerprint = createHash('sha256').update(JSON.stringify([agentRef, mandateRef, fiscalCode])).update(fingerprintSource);
     const content = createHash('sha256').update(JSON.stringify([agentRef, fiscalCode])).update(fingerprintSource);
-    const items: AgentCassetteItem[] = [];
-    const seal = (kind: AgentCassetteItem['kind'], value: unknown, documentHash: string | null = null) => {
-        const id = randomUUID(), bytes = new TextEncoder().encode(JSON.stringify(value));
-        try { items.push({ id, kind, envelope: sealAgentItemNode(publicKey, { mandateRef, visitId, itemId: id, kind }, bytes), byteLength: bytes.length, documentHash }); }
-        finally { bytes.fill(0); }
-    };
+    const { items, seal, anchor } = visitSealer(publicKey, mandateRef, visitId);
     const kinds = { therapy: 'therapy', service_prescription: 'service', diagnosis: 'diagnosis', exemption: 'exemption', observation: 'observation' } as const;
     for (const source of parsed.value.sources) {
         if (source.patient?.taxCode !== fiscalCode || path.basename(source.fileName) !== source.fileName || !source.fileName.toLowerCase().endsWith('.pdf')) throw invalid();
@@ -102,10 +110,24 @@ export function prepareAgentVisit(publicKey: string, agentRef: string, mandateRe
         const candidates = [...new Set(parsed.value.sources.flatMap(source => source.patient?.[field] ? [source.patient[field]] : []))];
         return candidates.length === 1 ? [[field, candidates[0]]] : [];
     }));
-    const anchorBytes = new TextEncoder().encode(JSON.stringify({ fiscalCode, ...identity }));
-    const anchor = sealAgentItemNode(publicKey, { mandateRef, visitId, itemId: visitId, kind: 'anchor' }, anchorBytes);
-    anchorBytes.fill(0);
-    return { version: 1, inputFingerprint: fingerprint.digest('hex'), contentFingerprint: content.digest('hex'), ...(replaces ? { replaces } : {}), agentRef, mandateRef, visitId, anchor, items };
+    return { version: 1, inputFingerprint: fingerprint.digest('hex'), contentFingerprint: content.digest('hex'), ...(replaces ? { replaces } : {}), agentRef, mandateRef, visitId, anchor: anchor({ fiscalCode, ...identity }), items };
+}
+const visitWithoutCode = visitIdentity.safeExtend({
+    date: z.iso.date().refine(date => date <= new Date().toLocaleDateString('sv')),
+    texts: z.array(z.strictObject({ kind: z.enum(['note', 'transcription']), file: z.string().regex(/\.txt$/iu) })).min(1),
+});
+export type VisitWithoutCode = Pick<z.infer<typeof visitWithoutCode>, 'visitId' | 'replaces' | 'date'> & { note?: string | undefined; transcription?: string | undefined };
+function prepareAgentVisitWithoutCode(publicKey: string, agentRef: string, mandateRef: string, { visitId, replaces, date, note, transcription }: VisitWithoutCode): AgentVisitPlan {
+    const { texts } = visitWithoutCode.parse({ agentRef, mandateRef, visitId, replaces, date, texts: [{ kind: 'note', file: note }, { kind: 'transcription', file: transcription }].filter(({ file }) => file) });
+    const { items, seal, anchor } = visitSealer(publicKey, mandateRef, visitId);
+    const written = texts.map(({ kind, file }) => {
+        const text = z.string().regex(/\S/u).parse(new TextDecoder('utf-8', { fatal: true }).decode(readSource(file, AGENT_MAX_ITEM_BYTES)));
+        seal(kind, { text, date });
+        return [kind, text];
+    });
+    cassetteItems({ itemsCiphertext: JSON.stringify(items) });
+    const fingerprint = (...refs: string[]) => sha(JSON.stringify([...refs, 'none', replaces, date, written]));
+    return { version: 1, inputFingerprint: fingerprint(agentRef, mandateRef), contentFingerprint: fingerprint(agentRef), replaces, agentRef, mandateRef, visitId, anchor: anchor({ identifierType: 'none' }), items };
 }
 const planDigest = (plan: AgentVisitPlan) => sha(JSON.stringify([
     plan.visitId, plan.agentRef, plan.mandateRef, plan.replaces, plan.inputFingerprint, plan.contentFingerprint, plan.anchor, plan.items, ...(plan.skipped ?? []),
@@ -191,6 +213,12 @@ export async function depositPreparedAgentVisit(directory: string, context: Agen
 }
 export async function prepareAndDepositAgentVisit(directory: string, agentRef: string, extraction: string, fiscalCode: string, transcription?: string, visitId?: string, signal?: AbortSignal, replaces?: string) {
     return depositPreparedAgentVisit(directory, await loadAgentVisitContext(directory, agentRef, signal), extraction, fiscalCode, transcription, visitId, signal, replaces);
+}
+export async function depositAgentVisitWithoutCode(directory: string, agentRef: string, visit: VisitWithoutCode, signal?: AbortSignal) {
+    const context = await loadAgentVisitContext(directory, agentRef, signal);
+    if (!context.identityTypes.includes('none')) throw new AgentClientError('AGENT_READER_OUTDATED');
+    const { access: { mandateRef }, publicKey } = context;
+    return depositAgentVisit(directory, context, visit.visitId, signal, prepareAgentVisitWithoutCode(publicKey, agentRef, mandateRef, visit));
 }
 export function resumeAgentVisit(directory: string, agent: string | AgentVisitContext, visitId: string, signal?: AbortSignal) {
     return depositAgentVisit(directory, agent, visitId, signal);

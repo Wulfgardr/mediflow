@@ -311,19 +311,26 @@
 }
 
 .newPatient,
+.chartChoice,
 .namesakes { min-width: 0; margin: 0; padding: 0; border: 0; }
 .newPatient { display: flex; flex-wrap: wrap; gap: 12px; }
+.chartChoice { display: grid; gap: 12px; }
+.chosenChart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .namesakes > legend { padding: 0 0 8px; font: var(--type-record-label); }
 .identityStatus { margin: 0; font: var(--type-body); }
 .identityOptions { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.identityOptions:empty { display: none; }
 .identityOptions > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .identityOptions label { display: inline-flex; align-items: center; gap: 8px; min-block-size: var(--lume-control-height); font: var(--type-body); }
 .identityOptions > li > p { flex-basis: 100%; }
-.namesakes strong { font: var(--type-record-label); }
+.chartName { color: var(--lume-ink); font: var(--type-record-label); }
+.visitFooter > .identityPassage { text-align: end; }
 .identityOptions button[aria-pressed='true'] { border-color: var(--lume-ink); box-shadow: inset 0 0 0 1px var(--lume-ink); }
 .identityPassage { display: grid; gap: 4px; flex: 1 1 260px; min-width: 0; }
-.newPatient label { display: grid; flex: 1 1 160px; gap: 4px; min-width: 0; }
-.newPatient input { width: 100%; }
+.newPatient label,
+.chartChoice > label { display: grid; flex: 1 1 160px; gap: 4px; min-width: 0; }
+.newPatient input,
+.chartChoice > label > input { width: 100%; }
 @media (max-width: 700px) {
   .newPatient label:first-of-type { flex-basis: 100%; }
 }
