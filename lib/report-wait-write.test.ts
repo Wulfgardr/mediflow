@@ -613,6 +613,18 @@ test('se la voce può essere nata con il referto la domanda lo comprende', async
     assert.equal((await reopenAs(ids, option('prescribed', null))).body.reopenedAs, 'prescribed');
 });
 
+test('se manca un pezzo di storia non si esclude che la voce sia nata con il referto', async () => {
+    for (const [name, versions, alternatives] of [['storia intera', [2, 3], 1], ['versione 2 senza eventi', [3], 2]] as const) {
+        const ids = seed(['report_received']), id = ids.items[0]!;
+        sql.prepare('UPDATE service_prescription_items SET version=3 WHERE id=?').run(id);
+        for (const version of versions) trace(id, { changedFields: ['notes'], resourceVersion: version });
+        trace(id, { changedFields: ['status'], flags: ['report-from:performed', 'report-date-from:null'], resourceVersion: 3 });
+        const reopened = await report(ids, 0, 'reopen');
+        if (alternatives === 1) assert.deepEqual(reopened.body, { success: true, reopenedAs: 'performed' }, name);
+        else assert.deepEqual(uncertain(reopened), [option('performed', null), option('prescribed', null)], name);
+    }
+});
+
 test('due copie con l’audit che non dice la data di prima propongono solo le date possibili', async () => {
     for (const [name, other, alternatives] of [
         ['una sola data', LATER, [option('performed', null)]],

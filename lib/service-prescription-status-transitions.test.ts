@@ -702,7 +702,8 @@ for (const patch of [{ status: 'booked' }, { reportReceivedAt: receivedAt }, { r
 for (const [status, action] of [['cancelled', 'receive'], ['cancelled', 'reopen'], ['report_received', 'receive'], ['booked', 'reopen']] as const)
     test('refuse ' + action + ' on ' + status, async () => {
         const ids = seed('booked', [status]);
-        assert.equal((await report(ids, 0, 2, action)).status, 409);
+        const refused = await report(ids, 0, 2, action);
+        assert.deepEqual([refused.status, 'code' in refused.value && refused.value.code], [409, 'report_changed']);
         assert.deepEqual([itemRows(ids)[0]?.version, auditCount(ids)], [2, 0]);
     });
 

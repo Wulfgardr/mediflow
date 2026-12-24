@@ -298,6 +298,11 @@ test('dopo un ripristino Prestazioni chiede com’era la voce e la riapre solo d
     await expect(question.getByRole('radio', { checked: true })).toHaveCount(0);
     await expect(reopen).toBeDisabled();
     expect(await exam()).toMatchObject({ status: 'report_received', version: 3 });
+    for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 960 });
+        expect((await row.getByText('Ecografia addome', { exact: true }).boundingBox())!.height, `nome dell’esame a ${width}`).toBeLessThan(50);
+        expect((await question.boundingBox())!.width, `domanda a ${width}`).toBeGreaterThan(160);
+    }
     await shots(page, info, question, 'domanda');
     await page.getByRole('button', { name: 'Attiva modalità riservata' }).click();
     await expect(performed).toBeVisible();
