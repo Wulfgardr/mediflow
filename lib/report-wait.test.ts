@@ -223,8 +223,10 @@ test('dopo il salvataggio ogni attesa scelta e non chiusa da quel documento è n
     saved.closed.set('eco', 'doc').set('emo', 'altro');
     assert.deepEqual(names(await saved.acquired({ key: 'k', status: 'stored', attachmentId: 'doc', verified: true })), ['Emocromo']);
     assert.deepEqual(saved.sent, []);
-    for (const outcome of [{ key: 'k', status: 'failed', reason: 'wait_changed' }, { key: 'k', status: 'failed', reason: 'write_failed' }, { key: 'k', status: 'skipped', reason: 'identity_unconfirmed' }] as const) {
-        assert.deepEqual(names(await host(t).acquired(outcome)), ['Ecografia addome', 'Emocromo'], outcome.reason);
+    for (const outcome of [{ key: 'k', status: 'failed', reason: 'wait_changed' }, { key: 'k', status: 'failed', reason: 'write_failed' }, { key: 'k', status: 'skipped', reason: 'identity_unconfirmed' },
+        { key: 'k', status: 'failed', reason: 'readback_mismatch', attachmentId: 'doc' }] as const) {
+        const refused = host(t);
+        assert.deepEqual([names(await refused.acquired(outcome)), refused.sent], [['Ecografia addome', 'Emocromo'], []], outcome.reason);
     }
     const reused = host(t);
     assert.equal(await reused.acquired({ key: 'k', status: 'reused', attachmentId: 'doc', verified: true }), '');
