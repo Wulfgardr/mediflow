@@ -206,7 +206,7 @@ test('fogli diversi con lo stesso numero di ricetta non chiudono nulla da soli',
     await wait.last().getByRole('checkbox').check();
     await expect(wait.first().getByRole('checkbox')).not.toBeChecked();
     await wait.last().getByRole('checkbox').uncheck();
-    await shots(page, info, wait, 'fogli');
+    await shots(page, info, wait.last(), 'fogli');
     await group.getByLabel(CONFIRM).check();
     await save.click();
     await expect.poll(async () => (await state(page, patientId)).documents, { timeout: 60_000 }).toBe(3);
