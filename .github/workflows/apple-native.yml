@@ -275,12 +275,12 @@ jobs:
       - name: Terminology parity, i quattro test Apple sono passati per nome
         if: ${{ !cancelled() }}
         run: scripts/assert-apple-terminology-tests.sh "${RUNNER_TEMP}/swiftpm-tests.log"
-      - name: Build iOS app
+      - name: Build iOS app and UI tests
         if: ${{ !cancelled() }}
         run: |
           xcodebuild -project native/MediFlowAppleApp/MediFlowAppleApp.xcodeproj \
             -scheme MediFlowMobileApp -destination 'generic/platform=iOS Simulator' \
-            build CODE_SIGNING_ALLOWED=NO
+            build-for-testing CODE_SIGNING_ALLOWED=NO
   ui-tests:
     # Costoso in ATTESA, non in fattura (vedi la rettifica in testa al file):
     # 18m52s misurati. Gira solo sul merge in main o su richiesta, non a ogni push
