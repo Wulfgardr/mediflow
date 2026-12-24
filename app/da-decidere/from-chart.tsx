@@ -8,6 +8,7 @@ import { db, type ClinicalEntry } from '@/lib/db';
 import { useLiveQueryState } from '@/lib/live-query';
 import { readPatientSection } from '@/lib/patient-opening';
 import { projectPatientSummary } from '@/lib/patient-summary';
+import { summaryInFiveLines } from '@/lib/patient-summary-lines';
 import { projectVisitReference } from '@/lib/patient-therapy-changes';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
@@ -39,9 +40,12 @@ export async function readSummary(patientId: string, visitId: string) {
 }
 
 function ChartLines({ patientId, visitId }: { patientId: string; visitId: string }) {
-    const { data, error, refresh } = useLiveQueryState(() => readSummary(patientId, visitId), [patientId, visitId], undefined, tables);
-    if (error) return <p role="alert">Scheda non letta. <Button {...tooltipProps('Rilegge la scheda')} variant="text" onClick={refresh}>Riprova</Button></p>;
-    return <PatientFiveLines summary={data} open={{ sheet: `/patients/${encodeURIComponent(patientId)}/modules` }} />;
+    const { data, error, loading, refresh } = useLiveQueryState(() => readSummary(patientId, visitId), [patientId, visitId], undefined, tables);
+    const partial = data && summaryInFiveLines(data).some(line => line.unread.length);
+    return <>
+        {error || partial ? <p role="alert">{loading ? 'Lettura della scheda…' : error ? 'Scheda non letta.' : 'Scheda letta solo in parte.'} <Button {...tooltipProps('Rilegge la scheda')} variant="text" onClick={refresh}>Riprova</Button></p> : null}
+        {error ? null : <PatientFiveLines summary={data} open={{ sheet: `/patients/${encodeURIComponent(patientId)}/modules` }} />}
+    </>;
 }
 
 export function FromChart({ patientId, visitId, open, onOpenChange }: { patientId: string; visitId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
