@@ -15,7 +15,7 @@ registerHooks({
 });
 
 const patientId = 'persona inventata', readAt = new Date('2026-11-28T12:00:00Z'), before = new Date('2026-11-10T12:00:00Z'), after = new Date('2026-11-20T12:00:00Z');
-const visit: ClinicalEntry = { id: 'visita', patientId, type: 'visit', title: 'Visita', content: 'Testo', date: before, createdAt: before, updatedAt: before };
+const visit: ClinicalEntry = { id: 'visita', patientId, type: 'visit', title: 'Visita', content: 'Testo', recordedBy: 'Medico inventato', date: before, createdAt: before, updatedAt: before };
 const input = (overrides: Partial<PatientSummaryInput> = {}): PatientSummaryInput => ({
     patient: { id: patientId, allergies: ['Iodio', 'Lattice', 'Nichel'].map(substance => ({ substance })), diagnoses: [{ id: 'uno', sourceEntryId: 'visita', code: 'X01', description: 'Problema', system: 'ICD-10', date: before }] },
     reference: projectVisitReference(patientId, [visit], readAt), readAt, entries: [visit], therapies: [], observations: [], checkups: [], servicePrescriptions: [], servicePrescriptionItems: [], prostheticPrescriptions: [],
@@ -25,6 +25,12 @@ const summary = (overrides: Partial<PatientSummaryInput> = {}) => projectPatient
 const draw = async (shown: PatientSummary | undefined, open: (() => void) | { sheet: string }) => {
     const [{ PrivacyProvider }, { PatientFiveLines }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-five-lines')]);
     return renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientFiveLines, { summary: shown, open })));
+};
+const drawBand = async (shown: PatientSummary, read: Partial<Pick<PatientSummaryInput, 'therapies' | 'observations'>> = {}) => {
+    const [{ PrivacyProvider }, { PatientSheetActivity }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-sheet-activity')]);
+    return renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientSheetActivity, {
+        patientId, reference: projectVisitReference(patientId, [visit], readAt), now: readAt, entries: [visit], therapies: [...read.therapies ?? []], measures: [...read.observations ?? []], summary: shown, unavailable: false, loading: false, openDiary: () => {}, openSource: () => {},
+    })));
 };
 const text = (html: string) => html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ');
 const line = (html: string, name: string) => html.split('<div role="group" ').find(part => part.startsWith(`aria-label="${name}"`)) ?? '';
@@ -38,6 +44,19 @@ test('nella coda ogni voce porta alla sua fonte nella scheda: sezione, documento
     assert.doesNotMatch(html, /<button/u);
 });
 
+test('la data del confronto sta accanto al titolo solo nella coda e solo se la riga ha voci', async () => {
+    const queue = { sheet: '/patients/p/modules' }, since = /dal 10\/11\/2026/u;
+    const changed = async (shown: PatientSummary, open: (() => void) | { sheet: string }) => text(line(await draw(shown, open), 'Cambiato dall’ultima visita'));
+    assert.match(await changed(summary(), queue), /Cambiato dall’ultima visita dal 10\/11\/2026 Documento/u);
+    assert.match(await changed(summary({ attachments: null }), queue), since);
+    assert.equal(text(await draw(summary(), queue)).match(/dal 10\/11\/2026/gu)?.length, 1);
+    assert.doesNotMatch(await changed(summary(), () => {}), since);
+    const empty = await changed(summary({ attachments: [] }), queue);
+    assert.match(empty, /dopo il 10\/11\/2026/u);
+    assert.doesNotMatch(empty, since);
+    assert.doesNotMatch(await changed(summary({ entries: [], reference: projectVisitReference(patientId, [], readAt) }), queue), /dal \d/u);
+});
+
 test('la riga conta le voci nascoste, nomina le allergie e le tiene apribili sul posto', async () => {
     const known = line(await draw(summary(), () => {}), 'Da sapere subito');
     assert.match(text(known), /\+2, di cui 1 allergia: Nichel/u);
@@ -46,15 +65,20 @@ test('la riga conta le voci nascoste, nomina le allergie e le tiene apribili sul
 });
 
 test('la fascia «Dall’ultima visita» nomina lo stesso referto delle cinque righe e porta alla sua sezione', async () => {
-    const [{ PrivacyProvider }, { PatientSheetActivity }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-sheet-activity')]);
     const shown = summary({ attachments: [], servicePrescriptions: [{ id: 'tc', patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received', category: 'imaging', serviceName: 'TC inventata', outcomeNote: 'Nodulo da ricontrollare', source: 'manual', version: 1, createdAt: before }] });
     assert.match(line(await draw(shown, () => {}), 'Cambiato dall’ultima visita'), /href="#prestazioni".*TC inventata/u);
-    const band = renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientSheetActivity, {
-        patientId, reference: projectVisitReference(patientId, [visit], readAt), now: readAt, entries: [visit], therapies: [], measures: [], summary: shown, unavailable: false, loading: false, openDiary: () => {}, openSource: () => {},
-    })));
+    const band = await drawBand(shown);
     assert.match(band, /href="#prestazioni".*TC inventata.*Nodulo da ricontrollare/u);
     assert.match(text(band), /20 novembre .*refertata il 20\/11\/2026.*Refertata/u);
     assert.doesNotMatch(text(band), /nessuna variazione/u);
+});
+
+test('nella fascia due voci della ricetta nello stesso stato e giorno hanno un’etichetta al plurale', async () => {
+    for (const [status, date, label] of [['performed', { performedAt: after }, 'Eseguite'], ['booked', {}, 'Prenotate'], ['prescribed', {}, 'Richieste']] as const) {
+        const prescription = { id: 'esami', patientId, prescribedAt: after, status, category: 'lab' as const, serviceName: 'Esami', source: 'manual' as const, version: 1, createdAt: after };
+        const servicePrescriptionItems = ['uno', 'due'].map((id, ordinal) => ({ id, patientId, prescriptionId: 'esami', ordinal, status, serviceName: `Esame ${id}`, outcomeNote: `Esito ${id}`, matchStatus: 'manual' as const, version: 1, createdAt: after, ...date }));
+        assert.match(text(await drawBand(summary({ attachments: [], servicePrescriptions: [prescription], servicePrescriptionItems }))), new RegExp(`Esame due Esito due.*Esame uno Esito uno.* ${label} `, 'u'));
+    }
 });
 
 test('in lettura e con una sezione non letta non compare mai un «nessuna»', async () => {
@@ -95,20 +119,40 @@ test('allergie, problemi ed esenzioni aprono la sezione che li mostra per intero
     assert.match(arrival({ ...sealed('exemptionDetails'), exemptions: ['048'] }, '#amministrazione'), /048/u);
 });
 
-test('in modalità riservata nessun nome clinico resta leggibile nelle righe e in Clinica', async context => {
+test('in modalità riservata nessun nome clinico resta leggibile nelle righe, in Clinica e nella fascia «Dall’ultima visita»', async context => {
     context.after(() => { reserved.isPrivacyMode = false; });
     const [{ PrivacyProvider }, { PatientIdentityLens }] = await Promise.all([import('@/components/privacy-provider'), import('@/components/patient-identity-lens')]);
     const known = { ...input().patient, allergies: [{ substance: 'Iodio', reaction: 'Orticaria' }, { substance: 'Lattice' }, { substance: 'Nichel' }] };
-    const names = ['Iodio', 'Orticaria', 'Lattice', 'Nichel', 'Problema inventato', 'X01', 'Lettera.pdf', 'TC inventata', 'Nodulo da ricontrollare'];
-    const shown = summary({ patient: { ...known, diagnoses: [{ ...known.diagnoses![0]!, description: 'Problema inventato' }] },
-        servicePrescriptions: [{ id: 'tc', patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received', category: 'imaging', serviceName: 'TC inventata', outcomeNote: 'Nodulo da ricontrollare', source: 'manual', version: 1, createdAt: before }] });
+    const diagnoses = [{ ...known.diagnoses![0]!, description: 'Problema inventato' }];
+    const read: Pick<PatientSummaryInput, 'therapies' | 'observations'> = {
+        therapies: [{ id: 'farmaco', patientId, drugName: 'Farmaco inventato 5 mg', dosage: '1 compressa inventata', motivation: 'Motivo inventato', status: 'active', startDate: after, createdAt: after, version: 1 },
+            { id: 'sospeso', patientId, drugName: 'Farmaco sospeso', dosage: '2 gocce inventate', status: 'suspended', startDate: before, createdAt: before, updatedAt: after, version: 2 }],
+        observations: ([['precedente', 'alto', 8, before], ['alto', 'alto', 9, after], ['normale', 'normale', 4, after], ['ricavato', 'ricavato', 3, after]] as const).map(([id, code, value, at]) => ({ id, patientId, codeSystem: 'LOINC', code, display: `Valore ${code} inventato`, unitSystem: 'UCUM', unitCode: 'mg/dL', value, refHigh: '6', observedAt: at, createdAt: at })),
+    };
+    const facts = [{ factId: 'ricavato', kind: 'observation', negated: false, values: { display: 'Valore ricavato inventato' }, decision: 'accepted', recordId: 'ricavato' }];
+    const dossier = { schemaVersion: 'mediflow.document_dossier.v1', importId: 'inventato', source: { sha256: 'b'.repeat(64), byteLength: 1 }, preservation: {}, extraction: {}, residualReview: {}, identity: {}, applied: [], facts };
+    const attachments = [{ ...input().attachments![0]!, parseEvidenceArtifactSnapshot: JSON.stringify({ dossier }) }];
+    const report = (id: string, serviceName: string, outcomeNote: string) => ({ id, patientId, prescribedAt: before, reportReceivedAt: after, status: 'report_received' as const, category: 'imaging' as const, serviceName, outcomeNote, source: 'manual' as const, version: 1, createdAt: before });
+    const shown = summary({ ...read, attachments, patient: { ...known, diagnoses }, servicePrescriptions: [report('tc', 'TC inventata', 'Nodulo da ricontrollare')] });
     const person: Patient = { ...known, firstName: 'Persona', lastName: 'Inventata', taxCode: '', address: '', phone: '', createdAt: before, updatedAt: before };
-    const both = async () => await draw(shown, () => {}) + renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientIdentityLens, {
-        domain: 'clinica', patient: person, ageLabel: '', birthDateLabel: '', diagnoses: [{ ...known.diagnoses![0]!, description: 'Problema inventato' }], exemptions: [] })));
-    const readable = (html: string) => names.filter(name => html.replace(/<span[^>]*data-privacy-masked="true"[^>]*>[^<]*<\/span>/gu, '').includes(name));
-    assert.deepEqual(readable(await both()), names);
-    reserved.isPrivacyMode = true;
-    assert.deepEqual(readable(await both()), []);
+    const changes = ['Lettera.pdf', 'TC inventata', 'Nodulo da ricontrollare', 'Farmaco inventato', 'compressa inventata', 'Valore alto inventato', '9 mg/dL', 'Valore normale inventato', '4 mg/dL', 'Valore ricavato inventato', '3 mg/dL', '8 mg/dL', 'Farmaco sospeso'];
+    const surfaces: readonly [() => Promise<string>, readonly string[]][] = [
+        [() => draw(shown, () => {}), ['Iodio', 'Orticaria', 'Lattice', 'Nichel', 'Problema inventato', 'X01', ...changes]],
+        [async () => renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientIdentityLens, {
+            domain: 'clinica', patient: person, ageLabel: '', birthDateLabel: '', diagnoses, exemptions: [] }))), ['Iodio', 'Orticaria', 'Lattice', 'Nichel', 'Problema inventato', 'X01']],
+        [() => drawBand(shown, read), [...changes, 'Motivo inventato', '2 gocce inventate']],
+        [() => drawBand(summary({ attachments: [] })), ['Medico inventato']],
+    ];
+    const readable = (html: string, names: readonly string[]) => {
+        const clear = text(html.replace(/<span[^>]*data-privacy-masked="true"[^>]*>(?:[^<]|<span[^>]*>[^<]*<\/span>)*<\/span>/gu, ''));
+        return names.filter(name => clear.includes(name));
+    };
+    for (const [render, names] of surfaces) {
+        reserved.isPrivacyMode = false;
+        assert.deepEqual(readable(await render(), names), names);
+        reserved.isPrivacyMode = true;
+        assert.deepEqual(readable(await render(), names), []);
+    }
 });
 
 test('un documento ancora in lettura non si dice mancante', async () => {

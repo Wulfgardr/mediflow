@@ -340,6 +340,7 @@
 .summaryRow { display: flex; align-items: baseline; gap: 4px 8px; width: 100%; min-height: 32px; padding: 0; color: var(--lume-ink); font: var(--type-body); text-align: start; }
 a.summaryRow:hover .summaryText strong, button.summaryRow:hover .summaryText strong { text-decoration: underline; }
 .summaryRow > :is(.chipNeutralStatic, .chipCritical, .summaryMissingMark) { flex: none; }
+.summaryRow > .chipNeutralStatic { padding-inline: var(--summary-label-inset, 8px); background: var(--summary-label-fill, var(--lume-record-island)); }
 .summaryText { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .summaryText > strong { font: var(--type-record-row); }
 .summaryText > span { color: var(--lume-ink-muted); }
