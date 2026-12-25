@@ -111,12 +111,16 @@ export type PatientLookupRow = Readonly<{
 
 const READ_ONLY_LOOKUP_ROW = '__mediflowReadOnlyLookupRow' as const;
 const textField = (value: unknown) => typeof value === 'string' ? value : '';
+const dateField = (value: unknown): Date | null => {
+    if (value instanceof Date) return value;
+    return typeof value === 'string' && value.length > 0 ? new Date(value) : null;
+};
 
 function toPatientLookupRow(raw: unknown): PatientLookupRow {
-    const row = (isRecord(raw) ? raw : {}) as Record<string, unknown>;
+    const row = isRecord(raw) ? raw : {};
     return Object.freeze({
         id: textField(row.id), firstName: textField(row.firstName), lastName: textField(row.lastName), taxCode: textField(row.taxCode),
-        isArchived: Boolean(row.isArchived), deletedAt: row.deletedAt ? new Date(row.deletedAt as string | Date) : null, [READ_ONLY_LOOKUP_ROW]: true,
+        isArchived: Boolean(row.isArchived), deletedAt: dateField(row.deletedAt), [READ_ONLY_LOOKUP_ROW]: true,
     });
 }
 
@@ -342,13 +346,19 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         this.getReadSession = getReadSession;
     }
 
+    // --- Dexie Compatibility Query Builder ---
+
     filter(fn: (item: T) => boolean): ApiTable<T> {
         const clone = this.clone();
         clone._filterFn = fn;
         return clone;
     }
 
+    // Internal state for query building
     private _filterFn?: (item: T) => boolean;
+    /* STREAM B: server-side query params (kill the full-table fetch). Only set via
+       .query(); serialized into buildListEndpoint so the server filters/sorts and
+       we decrypt only what returns. */
     private _serverQuery?: ApiTableQuery;
 
     private clone(): ApiTable<T> {
@@ -358,6 +368,11 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         return copy;
     }
 
+    /* STREAM B: parametrized server-side query. Unlike .filter(fn) (a JS predicate
+       that cannot be serialized), these params are pushed to the list endpoint so
+       the server does the filtering/sorting/pagination and we only download and
+       decrypt the rows that come back. Chainable + terminal-compatible with the
+       Dexie shim: call .toArray() after. */
     query(params: ApiTableQuery): ApiTable<T> {
         const clone = this.clone();
         clone._serverQuery = { ...clone._serverQuery, ...params };
@@ -672,16 +687,24 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         }
 
         const items = await this.toArray({ rejectAuthUnavailable: true });
-        const entries = items.map(item => ({ item, id: this.getItemIdentifier(item) }));
-        if (entries.some(entry => !entry.id)) {
+        const ids = items
+            .map((item) => this.getItemIdentifier(item))
+            .filter((value): value is string => Boolean(value));
+
+        if (items.length > 0 && ids.length !== items.length) {
             throw new Error(`Failed to clear table ${this.tableName}: some records do not expose a supported identifier`);
         }
 
-        const results = await Promise.allSettled(entries.map(({ item, id }) => this.delete(id!, {
-            suppressNotify: true, version: this.getRecordVersion(item),
-            ...(this.tableName === 'attachments' ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Attachment) } : {}),
-            ...(this.tableName === 'siss_handoff_events' ? { sissPrecondition: captureSissHandoffWritePrecondition(item as SissHandoffEvent) } : {}),
-        })));
+        const results = await Promise.allSettled(items.map(async (item) => {
+            const id = this.getItemIdentifier(item);
+            if (!id) {
+                throw new Error(`Failed to clear table ${this.tableName}: some records do not expose a supported identifier`);
+            }
+            const version = this.getRecordVersion(item);
+            return this.delete(id, { suppressNotify: true, version,
+                ...(this.tableName === 'attachments' ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Attachment) } : {}),
+                ...(this.tableName === 'siss_handoff_events' ? { sissPrecondition: captureSissHandoffWritePrecondition(item as SissHandoffEvent) } : {}) });
+        }));
         const confirmed = results.filter(result => result.status === 'fulfilled').length;
         if (confirmed > 0) this.emitChange();
         const failure = results.find(result => result.status === 'rejected');
@@ -712,7 +735,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
 
     private getItemIdentifier(item: unknown): string | null {
         if (!isRecord(item)) return null;
-        return [item.id, item.key, item.code, item.aic].find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? null;
+        const candidate = item.id ?? item.key ?? item.code ?? item.aic;
+        return typeof candidate === 'string' && candidate.trim().length > 0 ? candidate : null;
     }
 
     private getRecordVersion(item: unknown): number | undefined {

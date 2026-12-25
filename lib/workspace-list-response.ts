@@ -40,12 +40,13 @@ export function workspaceListResponse(
     const url = new URL(request.url);
     return database.transaction(tx => {
         const generation = currentArchiveGeneration();
-        if (archiveGenerationForSession(session) !== generation || session.expiresAt <= Date.now()) return unauthorizedResponse();
+        if (archiveGenerationForSession(session) !== generation) return unauthorizedResponse();
         const ambulatory = selected ?? tx.select({ id: ambulatories.id }).from(ambulatories)
             .where(eq(ambulatories.isDefault, true)).limit(1).get()?.id ?? null;
         const changes = tx.get<Changes>(
             sql`SELECT total_changes() AS local, data_version AS external FROM pragma_data_version`,
         );
+        if (session.expiresAt <= Date.now()) return unauthorizedResponse();
         const context: TagContext = { sessionId: session.id, generation, selected, ambulatory, revision: getPublicAppRevisionSummary() };
         const tags = rememberedTags(generation);
         const key = JSON.stringify([url.pathname, url.search, context, changes]);
@@ -56,6 +57,7 @@ export function workspaceListResponse(
         tags.delete(key);
         tags.set(key, etag);
         if (tags.size > MAX_REMEMBERED_TAGS) tags.delete(tags.keys().next().value!);
+        if (session.expiresAt <= Date.now()) return unauthorizedResponse();
         return matches(request, etag)
             ? notModified(etag)
             : new Response(body, { headers: { 'Cache-Control': 'private, no-store', ETag: etag, 'Content-Type': 'application/json' } });

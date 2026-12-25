@@ -250,9 +250,13 @@ if (!state) throw new Error('Synthetic route fixture is no longer active');
             { patientId: 'other-amb', ambulatoryId: 'synthetic-B' },
         ]).run();
 
-        const response = await route.GET(new Request('http://synthetic.invalid/api/patients?lookup=true'));
+        const response = await route.GET(new Request('http://localhost/api/patients?lookup=true'));
         assert.equal(response.status, 200);
-        const list = await response.json() as Record<string, unknown>[];
+        const raw: unknown = await response.json();
+        assert.ok(Array.isArray(raw));
+        const isRow = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+        assert.ok(raw.every(isRow));
+        const list = raw.filter(isRow);
         assert.deepEqual(list.map(row => row.id).sort(), ['arch-1', 'hom-1', 'hom-2']);
         for (const row of list) {
             assert.deepEqual(Object.keys(row).sort(), ['deletedAt', 'firstName', 'id', 'isArchived', 'lastName', 'taxCode']);
@@ -261,10 +265,10 @@ if (!state) throw new Error('Synthetic route fixture is no longer active');
         assert.equal(list.find(row => row.id === 'hom-2')?.taxCode, 'SYNTH00000000002');
         assert.equal(list.find(row => row.id === 'arch-1')?.isArchived, true);
 
-        const combined = await route.GET(new Request('http://synthetic.invalid/api/patients?metadata=true&lookup=true'));
+        const combined = await route.GET(new Request('http://localhost/api/patients?metadata=true&lookup=true'));
         assert.equal(combined.status, 400);
 
         state.session = null;
-        assert.equal((await route.GET(new Request('http://synthetic.invalid/api/patients?lookup=true'))).status, 401);
+        assert.equal((await route.GET(new Request('http://localhost/api/patients?lookup=true'))).status, 401);
     });
 });

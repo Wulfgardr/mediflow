@@ -101,9 +101,11 @@ export function definePlaintextSortColumns<
 function parseNonNegativeInt(raw: string | null): number | null | 'invalid' {
     if (raw === null) return null;
     const trimmed = raw.trim();
+    if (trimmed.length === 0) return 'invalid';
     if (!/^\d+$/.test(trimmed)) return 'invalid';
     const value = Number.parseInt(trimmed, 10);
-    return Number.isSafeInteger(value) ? value : 'invalid';
+    if (!Number.isSafeInteger(value)) return 'invalid';
+    return value;
 }
 
 function parseBooleanFlag(
@@ -151,8 +153,10 @@ export function parseListParams<T extends EncryptedFieldsTable = EncryptedFields
     let orderDir: ListSortDir = spec.defaultOrderDir ?? 'desc';
     if (orderDirRaw !== null) {
         const candidate = orderDirRaw.trim().toLowerCase();
-        if (!/^(?:asc|desc)$/u.test(candidate)) return { ok: false, error: `Invalid orderDir '${orderDirRaw}'` };
-        orderDir = candidate as ListSortDir;
+        if (candidate !== 'asc' && candidate !== 'desc') {
+            return { ok: false, error: `Invalid orderDir '${orderDirRaw}'` };
+        }
+        orderDir = candidate;
     }
 
     const metadata = parseBooleanFlag(searchParams, 'metadata', spec.allowMetadataOnly);
