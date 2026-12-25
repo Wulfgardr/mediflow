@@ -153,12 +153,15 @@ export type FabricCapabilityAvailabilityPresentation = Readonly<{
     terminalUnavailable: boolean;
 }>;
 
+const OPERATIONS_WITHOUT_CALLERS: ReadonlySet<FabricCapabilityId> = new Set(['dossier_step_entries', 'patient_summary_synthesis']);
+
 export function describeFabricCapabilityAvailability(
     capability: FabricStatusCapability,
 ): FabricCapabilityAvailabilityPresentation {
-    const terminalUnavailable = capability.availabilityDisposition === 'unavailable';
+    const disposition = OPERATIONS_WITHOUT_CALLERS.has(capability.id) ? 'unavailable' : capability.availabilityDisposition;
+    const terminalUnavailable = disposition === 'unavailable';
     return Object.freeze({
-        status: FABRIC_AVAILABILITY_COPY[capability.availabilityDisposition],
+        status: FABRIC_AVAILABILITY_COPY[disposition],
         venues: terminalUnavailable
             ? 'Nessuna sede: funzione non eseguibile'
             : capability.venues.map((venue) => FABRIC_VENUE_COPY[venue].title).join(' · '),
