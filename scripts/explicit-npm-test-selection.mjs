@@ -209,13 +209,13 @@ export const E2E_ACCEPTANCE_COMMANDS = Object.freeze([
 
 function requireUnconditionalJob(workflow, name) {
   const job = workflow?.jobs?.[name];
-  if (!object(job) || job.if !== undefined || job['continue-on-error'] !== undefined) throw new Error(`CI job missing or conditional: ${name}`);
+  if (!object(job) || job.if !== undefined || ['continue-on-error', 'defaults'].some(key => job[key] !== undefined)) throw new Error(`CI job missing or conditional: ${name}`);
   return job;
 }
 
 function requireUnconditionalCommands(workflow, name, commands) {
   const steps = requireUnconditionalJob(workflow, name).steps.filter(step => step.run);
-  const loose = steps.find(step => step['continue-on-error'] !== undefined || (step.if !== undefined && step.run !== CHROMIUM_INSTALL));
+  const loose = steps.find(step => ['continue-on-error', 'shell'].some(key => step[key] !== undefined) || (step.if !== undefined && step.run !== CHROMIUM_INSTALL));
   if (loose) throw new Error(`Step cannot block ${name}: ${loose.name}`);
   const lines = steps.flatMap(step => step.run.split('\n').map(line => line.trim()));
   const missing = commands.find(command => lines.filter(line => line === command).length !== 1);
