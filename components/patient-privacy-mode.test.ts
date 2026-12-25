@@ -231,16 +231,65 @@ async function renderSynoptic(overview: boolean) {
     })));
 }
 
-test('PrivacyBlur sfoca e toglie il dato dalla lettura, tranne nei campi da usare', async context => {
+test('PrivacyBlur sfoca in proporzione al corpo del carattere, maschera diagnosi brevi e lascia cliccabili i comandi esterni', async context => {
     context.after(() => { privacyState.isPrivacyMode = false; });
     const { default: PrivacyBlur } = await import('@/components/privacy-blur');
-    const render = (interactive?: boolean) => renderToStaticMarkup(PrivacyBlur({ interactive, children: 'dato sintetico' }));
+    const render = (props?: { interactive?: boolean; intensity?: 'sm' | 'md' | 'lg' }) => renderToStaticMarkup(PrivacyBlur({ ...props, children: 'dato sintetico' }));
     privacyState.isPrivacyMode = false;
     assert.equal(render(), '<span>dato sintetico</span>');
     privacyState.isPrivacyMode = true;
-    assert.match(render(), /blur-\[5px\][^>]*>.*Dato nascosto.*<span class="contents" aria-hidden="true" inert="">dato sintetico<\/span><\/span>$/u);
-    assert.doesNotMatch(render(true), /inert|aria-hidden/u);
-    assert.match(readFileSync('app/globals.css', 'utf8'), /\.liquid-blur \{[^}]*filter: blur\(5px\)[^}]*[^-]user-select: none/u);
+    const masked = render();
+    assert.match(masked, /class="[^"]*\bliquid-blur\b[^"]*"[^>]*>.*Dato nascosto.*<span class="contents" aria-hidden="true" inert="">dato sintetico<\/span><\/span>$/u);
+    assert.doesNotMatch(masked, /\bblur-\[[35]px\]/u);
+    assert.doesNotMatch(render({ intensity: 'sm' }), /\bblur-\[3px\]/u);
+    assert.match(render({ interactive: true }), /data-privacy-interactive="true"/u);
+    assert.doesNotMatch(render({ interactive: true }), /inert|aria-hidden/u);
+    const css = readFileSync('app/globals.css', 'utf8');
+    assert.match(css, /\.liquid-blur \{[^}]*filter: blur\(max\([^)]*em\)\)[^}]*[^-]user-select: none/u);
+    assert.match(css, /\.liquid-blur:not\(\[data-privacy-interactive="true"\]\) \{[^}]*text-shadow:/u);
+    assert.match(css, /\.liquid-blur \[inert\] \{[^}]*pointer-events: none/u);
+});
+
+test('Diario globale, scelta codice ICD e intestazione fonte: coprono i dati e non alterano il titolo a modalità spenta', async context => {
+    context.after(() => { privacyState.isPrivacyMode = false; });
+    const [{ PrivacyProvider }, { DiarioArea }, { DiagnosisCodeChoice }, { InkSectionHeading }] = await Promise.all([
+        import('@/components/privacy-provider'),
+        import('@/components/kree8/areas/diario-area'),
+        import('@/components/diagnosis-code-choice'),
+        import('@/components/ui/ink-state'),
+    ]);
+    const renderDiary = () => renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(DiarioArea, {
+        diaryState: {
+            status: 'ready',
+            patientCount: 1,
+            activeCount: 1,
+            entries: [{
+                id: 'e1', patientId, patientName: 'Ada Sintetica', patientCode: 'SNTDAA75A41F205X',
+                patientHref: `/patients/${patientId}`, title: 'Visita sintetica', preview: 'Decorso sintetico',
+                dateLabel: '01 nov', typeLabel: 'Visita', attachmentCount: 0, deleted: false,
+                presentation: { source: 'Referto esterno sintetico', author: 'Dott. Sintetico', registration: 'Registrata da Dott. Sintetico', state: 'recorded', stateLabel: 'Registrata' },
+            }],
+        },
+        onOpenArea: () => {},
+        onSelectPatient: () => {},
+    })));
+    const renderCodes = () => renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(DiagnosisCodeChoice, {
+        id: 'cod', locked: false, documentCode: 'ZQ99', documentSystem: 'ICD-10-ZQ',
+        options: [{ code: 'BA00.9', title: 'Ipertensione sintetica' }], selected: '', chooseCode: () => {},
+    })));
+    privacyState.isPrivacyMode = false;
+    assert.match(visibleText(stripMaskedSubtrees(renderDiary())), /Referto esterno sintetico[\s\S]*Registrata da Dott\. Sintetico/u);
+    assert.match(visibleText(stripMaskedSubtrees(renderCodes())), /ZQ99[\s\S]*ICD-10-ZQ[\s\S]*BA00\.9[\s\S]*Ipertensione sintetica/u);
+    privacyState.isPrivacyMode = true;
+    for (const token of ['Referto esterno sintetico', 'Registrata da Dott. Sintetico', 'Dott. Sintetico', 'Ada Sintetica']) {
+        assert.equal(visibleText(stripMaskedSubtrees(renderDiary())).includes(token), false, `Diario globale espone: ${token}`);
+    }
+    for (const token of ['ZQ99', 'ICD-10-ZQ', 'BA00.9', 'Ipertensione sintetica']) {
+        assert.equal(visibleText(stripMaskedSubtrees(renderCodes())).includes(token), false, `Scelta codice espone: ${token}`);
+    }
+    const heading = renderToStaticMarkup(InkSectionHeading({ count: 3, children: 'Titolo' }));
+    assert.match(heading, /<span data-section-count="">3<\/span>/u);
+    assert.match(readFileSync('app/globals.css', 'utf8'), /\.lume-section-heading > span\[data-section-count\]/u);
 });
 
 test('Riepilogo: in modalità riservata copre parametri recenti, codici problemi, ATC terapie, controlli e sparkline', async context => {

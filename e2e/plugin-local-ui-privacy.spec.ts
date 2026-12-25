@@ -44,8 +44,14 @@ test.describe('IPC-connected plugin runtime', () => {
     await page.screenshot({ path: testInfo.outputPath('privacy-off.png') });
     await page.getByRole('button', { name: 'Attiva modalità riservata', exact: true }).click();
     await page.mouse.move(0, 0);
-    await expect.poll(() => page.locator('h1 span').first().evaluate(element => getComputedStyle(element).filter)).toBe('blur(5px)');
-    await expect.poll(nameFilter).toBe('blur(5px)');
+    const blurStrength = (locator: ReturnType<typeof page.locator>) => locator.evaluate(element => {
+      const target = element.closest('[data-privacy-masked]') ?? element;
+      const { filter, fontSize } = getComputedStyle(target);
+      const radius = /^blur\(([0-9.]+)px\)$/u.exec(filter)?.[1];
+      return radius ? parseFloat(radius) >= Math.max(8, parseFloat(fontSize) * 0.5) : false;
+    });
+    await expect.poll(() => blurStrength(page.locator('h1 [data-privacy-masked]').first())).toBe(true);
+    await expect.poll(() => blurStrength(confirmation.locator('[data-privacy-masked]').first())).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('privacy-on.png') });
     await expect(confirmation).toContainText('conferma sulla cartella aperta di');
     await page.getByRole('button', { name: 'Disattiva modalità riservata', exact: true }).click();

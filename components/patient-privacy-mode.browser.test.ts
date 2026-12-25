@@ -6,7 +6,11 @@ import { build } from 'esbuild';
 import { secureLaunch } from '../e2e/fixtures/secure-browser';
 
 const ORIGIN = 'http://127.0.0.1:48981';
-const BLUR_RULE = /\.liquid-blur \{[^}]+\}/u.exec(readFileSync('app/globals.css', 'utf8'))![0];
+const GLOBALS_CSS = readFileSync('app/globals.css', 'utf8');
+const PRIVACY_CSS = [
+    ...(GLOBALS_CSS.match(/\.liquid-blur[^{]*\{[^}]+\}/gu) ?? []),
+    ...(GLOBALS_CSS.match(/\.lume-section-heading[^{]*\{[^}]+\}/gu) ?? []),
+].join('\n');
 
 const fixture = `import React from 'react';import {createRoot} from 'react-dom/client';
 import {db} from './lib/db';
@@ -32,9 +36,16 @@ import {projectPatientSummary} from './lib/patient-summary';
 import {projectVisitReference} from './lib/patient-therapy-changes';
 import {TurnoArea} from './components/kree8/areas/turno-area';
 import {IncaricoArea} from './components/kree8/areas/incarico-area';
+import {DiarioArea} from './components/kree8/areas/diario-area';
 import {LiveHandoffArea} from './components/kree8/areas/live-handoff-area';
 import {mapPatientsForKree8} from './components/kree8/cockpit-shared';
 import {DossierFolderReview,FactField} from './components/dossier-import-panel';
+import {DiagnosisCodeChoice} from './components/diagnosis-code-choice';
+import {PatientSheetSources} from './components/patient-sheet-sources';
+import PrivacyBlur from './components/privacy-blur';
+import PatientDetailPage from './app/patients/[id]/modules/page';
+import {DaySession} from './app/da-decidere/day-session';
+import {daySessionStorageKey} from './lib/day-session-storage';
 import Timeline from './components/timeline';
 const id='paziente-sintetico', at=new Date('2026-11-01T09:00:00Z'), later=new Date('2026-11-20T09:00:00Z'), noop=()=>{};
 const base={patientId:id,version:1,createdAt:at,source:'manual'};
@@ -62,13 +73,31 @@ const scenes={
  visite:()=><VisitCoverage patient={patient} sources={[{date:'2026-11-01',text:'zqtesto'}]}/>,
  attese:()=><ReportWaitChoice waits={[wait,{...wait,id:'w2',name:'zqaltro'}]} proposals={[{key:'k',possible:[wait],closes:[]}]} names={{k:'zqreferto.pdf'}} choices={{}} onChoose={noop} disabled={false}>{()=>null}</ReportWaitChoice>,
  oggi:()=><TurnoArea patientState={{status:'ready',patients:[]}} agendaState={{status:'ready',rows:[{id:'c1',patientId:id,title:'zqcontrollo',sub:'zqnome zqcognome',dateLabel:'Oggi',time:'09:00',filterCategory:'today',patientHref:'/patients/x',pill:'neutral',pillLabel:'Previsto'}]}} diaryState={{status:'ready',entries:[{id:'e1',title:'zqvisita',patientName:'zqnome',patientHref:'/patients/x',dateLabel:'Oggi',typeLabel:'Visita'}]}} onRetry={noop} onRetryDiary={noop}/>,
- pazienti:()=><IncaricoArea patients={mapPatientsForKree8([patient])} patientStatus="ready" todos={{status:'ready',byPatient:new Map([[id,{next:{title:'zqcontrollo',date:at},count:1}]])}} selectedPatientId={id} searchFocusSignal={0} onSelectPatient={noop} onAlignPatient={noop} onOpenArea={noop}/>,
+ pazienti:()=><IncaricoArea patients={mapPatientsForKree8([patient])} patientStatus="ready" todos={{status:'ready',byPatient:new Map([[id,{next:{title:'zqcontrollo',date:at},count:1}]])}} selectedPatientId={id} searchFocusSignal={0} onSelectPatient={v=>{window.lastSelected=v;}} onAlignPatient={noop} onOpenArea={noop}/>,
+ diarioGlobale:()=><DiarioArea diaryState={{status:'ready',patientCount:1,entries:[{id:'e1',patientId:id,patientName:'zqnome zqcognome',patientCode:'ZQZQZQ75A41F205X',patientHref:'/patients/x',title:'zqvisita',preview:'zqtesto',dateLabel:'01 nov',typeLabel:'Visita',attachmentCount:0,presentation:{source:'zqfonte',author:'zqautore',registration:'Registrata da zqautore',state:'recorded',stateLabel:'Registrata'}}]}} onOpenArea={noop} onSelectPatient={noop}/>,
+ codiceDiagnosi:()=><DiagnosisCodeChoice id="cod" locked={false} documentCode="ZQ99" documentSystem="zqsis" options={[{code:'ZQ00',title:'zqdiagnosi'}]} selected="" chooseCode={noop}/>,
+ fonteAperta:()=><PatientSheetSources patientId={id} selection={{source:{kind:'entry',id:'e1'},select:noop,close:noop}} entries={[visit]} data={[]} loading={false} error={null} onRefresh={noop}/>,
+ seduta:()=><DaySession scope={{archive:'a',user:'u'}}/>,
+ scheda:()=><PatientDetailPage/>,
+ sfocatura:()=><div style={{width:'420px',fontFamily:'system-ui,sans-serif'}}>
+  <h1 data-probe="heading" style={{fontSize:'28px',lineHeight:'1.2',margin:'0 0 8px'}}><PrivacyBlur>Ada Sintetica</PrivacyBlur></h1>
+  <p data-probe="diagnosis" style={{fontSize:'15px',lineHeight:'1.5',margin:'0 0 8px'}}><PrivacyBlur>Ipertensione arteriosa</PrivacyBlur></p>
+  <p data-probe="short" style={{fontSize:'14px',lineHeight:'1.5',margin:'0 0 8px'}}>Diagnosi: <PrivacyBlur>HIV</PrivacyBlur> · stabile</p>
+  <p data-probe="sm" style={{fontSize:'13px',lineHeight:'1.5',margin:'0 0 8px'}}><PrivacyBlur intensity="sm">ZQZQZQ75A41F205X</PrivacyBlur></p>
+  <div data-probe="input" style={{fontSize:'14px',margin:'0 0 8px'}}><PrivacyBlur interactive><input value="zqvalore" readOnly/></PrivacyBlur></div>
+  <p data-probe="after" style={{fontSize:'14px',lineHeight:'1.5',margin:0}}>Riga seguente</p>
+ </div>,
  passaggio:()=><LiveHandoffArea patient={mapPatientsForKree8([patient])[0]}/>,
  campoDocumento:()=><FactField spec={{name:'description',label:'Descrizione'}} value="zqdiagnosi" disabled={false} id="campo" onChange={noop}/>,
  cartella:()=><DossierFolderReview initialPatientId={id}/>,
 };
-const Scene=scenes[new URLSearchParams(location.search).get('scena')];
-crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']).then(key=>{db.setKey(key);
+const scena=new URLSearchParams(location.search).get('scena');
+const Scene=scenes[scena];
+crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']).then(async key=>{db.setKey(key);
+if(scena==='seduta'){const sealed=await db.sealLocalDraft({archive:'a',user:'u',entries:[
+ {id:'2026-11-01/V01',fingerprint:'a'.repeat(64),source:'V01',day:'2026-11-01',at:1793523600,end:1793524200,text:'Paziente zqnome zqcognome visita controllo zqdettato',fragment:null,documents:[],type:'pending',decision:null},
+ {id:'2026-11-01/V02',fingerprint:'b'.repeat(64),source:'V02',day:'2026-11-01',at:1793524800,end:1793525400,text:'Visita zqcollegata',fragment:null,documents:[{name:'zqreferto.pdf',at:1793525000,receipt:false,codes:[],assigned:true,nearby:true}],type:'pending',decision:{kind:'linked',patientId:id}},
+]});localStorage.setItem(daySessionStorageKey({archive:'a',user:'u'}),sealed);}
 createRoot(document.getElementById('root')).render(<RuntimeTwinDesignProvider><PrivacyProvider><ToastProvider><ConfirmProvider><Scene/></ConfirmProvider></ToastProvider></PrivacyProvider></RuntimeTwinDesignProvider>);});`;
 
 let browser: Browser;
@@ -87,7 +116,9 @@ before(async () => {
             b.onLoad({ filter: /security\/client-auth-api\.ts$/ }, ({ path }) => ({ loader: 'ts', contents: readFileSync(path, 'utf8')
                 .replace('let documentGeneration: string | null = null', `let documentGeneration: string | null = '00000000-0000-4000-8000-000000000001'`) }));
             b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
-            b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const usePathname=()=>"/";export const useParams=()=>({});export const useRouter=()=>({push(){},replace(){},back(){},refresh(){},prefetch(){}});export const useSearchParams=()=>new URLSearchParams();' }));
+            b.onResolve({ filter: /^next\/dynamic$/ }, () => ({ path: 'dynamic', namespace: 'fixture' }));
+            b.onLoad({ filter: /^navigation$/, namespace: 'fixture' }, () => ({ contents: 'export const usePathname=()=>"/patients/paziente-sintetico/modules";export const useParams=()=>({id:"paziente-sintetico"});export const useRouter=()=>({push(){},replace(){},back(){},refresh(){},prefetch(){}});export const useSearchParams=()=>new URLSearchParams();' }));
+            b.onLoad({ filter: /^dynamic$/, namespace: 'fixture' }, () => ({ resolveDir: process.cwd(), contents: 'import React from "react";export default function dynamic(loader){return function Dynamic(props){const[C,setC]=React.useState(null);React.useEffect(()=>{let live=true;Promise.resolve(loader()).then(m=>{if(live)setC(()=>m.default??m);});return()=>{live=false;};},[]);return C?React.createElement(C,props):null;};}' }));
         } }],
     });
     script = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
@@ -120,7 +151,7 @@ const SCENES: Scene[] = [
     { name: 'conferma di eliminazione di un ausilio', scena: 'protesica', shown: /Eliminare la voce protesica "zqausilio"\?/u, act: page => menuItem(page, /^Azioni voce protesica/u, 'Elimina') },
     { name: 'conferma di eliminazione di una voce del diario', scena: 'diario', shown: /Eliminare la voce clinica «zqvisita»\?/u, act: page => menuItem(page, /^Azioni voce/u, 'Elimina voce clinica con motivazione') },
     { name: 'conferma di rimozione di una sintesi', scena: 'sintesi', shown: /La sintesi di "zqdimissione\.pdf"/u, act: page => page.getByRole('button', { name: /^Rimuovi/u }).first().click() },
-    { name: 'sintesi aperta', scena: 'sintesi', shown: /zqqualita[\s\S]*zqsintesi/u, act: page => page.getByText('zqdimissione.pdf').first().click({ force: true }) },
+    { name: 'sintesi aperta', scena: 'sintesi', shown: /zqqualita[\s\S]*zqsintesi/u, act: page => page.getByText('zqdimissione.pdf').first().click() },
     { name: 'conferma di eliminazione di un documento', scena: 'documenti', shown: /Eliminare il documento «zqallegato\.pdf»\?/u, act: page => menuItem(page, /^Altro per/u, 'Elimina') },
     { name: 'misura collegata a una prestazione', scena: 'parametri', shown: /Collegata a:[\s\S]*zqcollegata/u, prefill: { servicePrescriptionItemId: 'i1', servicePrescriptionItem: { serviceName: 'zqcollegata', prescriptionDate: '2026-11-01T09:00:00Z' } } },
     { name: 'parametri per data', scena: 'parametri', shown: /777[\s\S]*611/u, secret: /zq|777|611/iu, act: page => page.getByRole('button', { name: 'Per data' }).click() },
@@ -137,6 +168,16 @@ const SCENES: Scene[] = [
     { name: 'passaggio verso il SISS', scena: 'passaggio', shown: /zqcognome/iu },
     { name: 'Documenti, voce da rivedere', scena: 'campoDocumento', shown: /zqdiagnosi/u, editable: true },
     { name: 'Documenti, scheda di destinazione', scena: 'cartella', shown: /zqcognome/iu, editable: true },
+    { name: 'Diario globale', scena: 'diarioGlobale', shown: /zqfonte[\s\S]*zqautore/u },
+    { name: 'scelta codice ICD', scena: 'codiceDiagnosi', shown: /ZQ99[\s\S]*zqdiagnosi/u },
+    { name: 'Seduta del giorno', scena: 'seduta', shown: /zqcognome[\s\S]*zqdettato[\s\S]*zqreferto/iu, act: async page => {
+        await page.locator('details > summary').first().click();
+    } },
+    { name: 'scheda paziente completa (modules/page.tsx)', scena: 'scheda', shown: /zqcognome[\s\S]*zqallergia[\s\S]*zqfarmaco[\s\S]*zqmisura[\s\S]*zqnota profilo/iu, secret: /zq|777|3339998877/iu },
+    { name: 'scheda paziente (modules/page.tsx), attenzione e follow-up', scena: 'scheda', shown: /zqcognome[\s\S]*zqcontrollo[\s\S]*zqnota controllo/iu, secret: /zq|777|3339998877/iu, act: async page => {
+        await expect(page.locator('h1')).toBeVisible();
+        await page.locator('a[href="#follow-up"]').first().click();
+    } },
 ];
 
 async function open(scene: Scene, privacy: boolean) {
@@ -149,7 +190,16 @@ async function open(scene: Scene, privacy: boolean) {
     await page.route('**/*', async route => {
         const { pathname } = new URL(route.request().url());
         if (pathname === '/bundle.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-        if (!pathname.startsWith('/api/')) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="it"><meta charset="utf-8"><style>${styles}${BLUR_RULE}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden}.contents{display:contents}[hidden]{display:none!important}</style><div id="root"></div><script src="/bundle.js"></script></html>` });
+        if (!pathname.startsWith('/api/')) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="it"><meta charset="utf-8"><style>${styles}${PRIVACY_CSS}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden}.contents{display:contents}[hidden]{display:none!important}</style><div id="root"></div><script src="/bundle.js"></script></html>` });
+        if (pathname === '/api/plugin-local-ui/events') return route.fulfill({ status: 404, body: '' });
+        if (pathname === `/api/patients/${PATIENT.id}/profile-query`) {
+            return route.fulfill({ json: {
+                schemaVersion: 'mediflow.patient.profile-view.v1', operationId: 'patient-profile.read.v1', contractVersion: 1,
+                handle: `pph_${'a'.repeat(64)}`, projection: 'notes',
+                currentness: { revision: 1, selectionEpoch: 1, observedAt: Date.now(), expiresAt: Date.now() + 60_000 },
+                profile: { notes: 'zqnota profilo' },
+            } });
+        }
         return route.fulfill({ json: API[pathname] ?? [] });
     });
     await page.goto(`${ORIGIN}/?scena=${scene.scena}`);
@@ -157,14 +207,33 @@ async function open(scene: Scene, privacy: boolean) {
     return page;
 }
 
-const PATIENT = { id: 'paziente-sintetico', firstName: 'zqnome', lastName: 'zqcognome', taxCode: 'ZQZQZQ75A41F205X', version: 1, isArchived: false, createdAt: '2026-11-01T09:00:00.000Z', updatedAt: '2026-11-01T09:00:00.000Z' };
+const PATIENT = {
+    id: 'paziente-sintetico', firstName: 'zqnome', lastName: 'zqcognome', taxCode: 'ZQZQZQ75A41F205X',
+    birthDate: '1975-01-01T00:00:00.000Z', phone: '3339998877', address: 'zqvia 9',
+    version: 1, isArchived: false, createdAt: '2026-11-01T09:00:00.000Z', updatedAt: '2026-11-20T09:00:00.000Z',
+};
 const row = { patientId: PATIENT.id, version: 1, createdAt: PATIENT.createdAt, updatedAt: PATIENT.createdAt };
 const API: Record<string, unknown> = {
     '/api/patients': [PATIENT],
-    [`/api/patients/${PATIENT.id}`]: { ...PATIENT, diagnoses: JSON.stringify([{ id: 'd1', code: 'ZQ00', description: 'zqdiagnosi', system: 'ICD-11' }]) },
+    [`/api/patients/${PATIENT.id}`]: {
+        ...PATIENT,
+        diagnoses: JSON.stringify([{ id: 'd1', code: 'ZQ00', description: 'zqdiagnosi', system: 'ICD-11', date: PATIENT.createdAt }]),
+        allergies: JSON.stringify([{ substance: 'zqallergia', reaction: 'zqreazione' }]),
+        exemptions: JSON.stringify(['031']),
+        documentInsights: JSON.stringify([{ id: 'i1', date: PATIENT.createdAt, fileName: 'zqdimissione.pdf', rawMarkdown: 'zqsorgente', summary: 'zqsintesi' }]),
+    },
+    '/api/entries': [{ ...row, id: 'e1', type: 'visit', title: 'zqvisita', content: 'zqtesto', date: PATIENT.createdAt, recordedBy: 'zqmedico' }],
+    '/api/checkups': [{ ...row, id: 'c1', title: 'zqcontrollo', notes: 'zqnota controllo', date: '2026-12-15T09:00:00.000Z', status: 'pending' }],
     '/api/attachments': [{ ...row, id: 'a1', name: 'zqallegato.pdf', type: 'application/pdf', size: 10, path: 'x', currentness: { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 } }],
-    '/api/therapies': [{ ...row, id: 't1', drugName: 'zqfarmaco', dosage: 'zqdose', status: 'active' }],
+    '/api/therapies': [{ ...row, id: 't1', drugName: 'zqfarmaco', dosage: 'zqdose', status: 'active', startDate: PATIENT.createdAt }],
+    '/api/observations': [{ ...row, id: 'o1', codeSystem: 'LOINC', code: 'ZQ-1', display: 'zqmisura', unitSystem: 'UCUM', unitCode: 'zqunita', value: 777, refHigh: '641', observedAt: PATIENT.updatedAt }],
+    '/api/service-prescriptions': [{ ...row, id: 's1', prescribedAt: PATIENT.createdAt, status: 'prescribed', category: 'lab', serviceName: 'zqprestazione' }],
+    '/api/service-prescription-items': [{ ...row, id: 'si1', prescriptionId: 's1', ordinal: 0, status: 'prescribed', serviceName: 'zqattesa', matchStatus: 'manual' }],
+    '/api/prosthetic-prescriptions': [{ ...row, id: 'p1', prescribedAt: PATIENT.createdAt, status: 'prescribed', category: 'standard', description: 'zqausilio' }],
     '/api/siss-handoffs': [{ ...row, id: 'h1', action: 'prescription.create', moduleLabel: 'Prescrizione', reason: 'zqmotivo', startedAt: PATIENT.createdAt, outcome: 'opened' }],
+    '/api/system/territorial-packs': { schemaVersion: 'mediflow.territorial-packs.v1', revision: 1, preset: 'core+it+lom', status: 'ready' },
+    '/api/exemptions': [{ code: '031', description: 'zqesenzione' }],
+    '/api/patient-profile/selection-epoch': { contractVersion: 1, selectionEpoch: 1 },
 };
 
 const readable = (page: Page) => page.evaluate(() => {
@@ -221,4 +290,84 @@ test('a modalità spenta il titolo di una misura conserva carattere e colore', {
     const styleOf = (element: Element) => { const { fontSize, color } = getComputedStyle(element); return { fontSize, color }; };
     await page.addStyleTag({ content: ':root{--lume-ink:rgb(20,22,26);--lume-ink-muted:rgb(85,94,107)}' });
     assert.deepEqual(await title.locator('span').first().evaluate(styleOf), await title.evaluate(styleOf));
+});
+
+test('a modalità spenta il titolo di una voce aperta in Documenti recenti conserva stile e colore', { timeout: 30_000 }, async context => {
+    const page = await open({ name: 'fonte aperta', scena: 'fonteAperta', shown: /zqvisita/u }, false);
+    context.after(() => page.close());
+    await page.addStyleTag({ content: ':root{--lume-ink:rgb(20,22,26);--lume-ink-muted:rgb(85,94,107);--type-section-heading:600 15px/1.5 sans-serif}' });
+    const heading = page.getByRole('heading', { name: 'zqvisita' });
+    const styleOf = (element: Element) => { const { fontSize, fontWeight, color } = getComputedStyle(element); return { fontSize, fontWeight, color }; };
+    assert.deepEqual(await heading.locator('span').first().evaluate(styleOf), await heading.evaluate(styleOf));
+});
+
+test('i comandi con testo coperto restano cliccabili in modalità riservata', { timeout: 30_000 }, async context => {
+    const clickMask = async (page: Page, selector: string) => {
+        const box = await page.locator(selector).first().boundingBox();
+        assert.ok(box, `elemento mancante: ${selector}`);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const insights = await open({ name: 'sintesi', scena: 'sintesi', shown: /zqdimissione/u }, true);
+    context.after(() => insights.close());
+    await expect(insights.locator('[data-privacy-masked]').first()).toBeAttached();
+    await clickMask(insights, 'button [data-privacy-masked]');
+    await expect(insights.locator('[data-expanded="true"]')).toHaveCount(1);
+
+    const patients = await open({ name: 'pazienti', scena: 'pazienti', shown: /zqcognome/u }, true);
+    context.after(() => patients.close());
+    await expect(patients.locator('[data-open-record] [data-privacy-masked]').first()).toBeAttached();
+    await clickMask(patients, '[data-open-record] [data-privacy-masked]');
+    assert.equal(await patients.evaluate(() => (window as unknown as { lastSelected?: string }).lastSelected), 'paziente-sintetico');
+
+    const packages = await open({ name: 'pacchetti', scena: 'pacchetti', shown: /nefropatia/iu }, true);
+    context.after(() => packages.close());
+    const checkbox = packages.locator('input[type="checkbox"]').first();
+    const beforeCheck = await checkbox.isChecked();
+    await clickMask(packages, 'label [data-privacy-masked]');
+    assert.equal(await checkbox.isChecked(), !beforeCheck);
+
+    const session = await open({ name: 'seduta', scena: 'seduta', shown: /zqcognome/iu }, true);
+    context.after(() => session.close());
+    await expect(session.locator('a [data-privacy-masked]').first()).toBeAttached();
+    const linkClicked = session.evaluate(() => new Promise<boolean>(resolve => {
+        const link = document.querySelector('a [data-privacy-masked]')!.closest('a')!;
+        link.addEventListener('click', event => { event.preventDefault(); resolve(true); }, { once: true });
+    }));
+    await clickMask(session, 'a [data-privacy-masked]');
+    assert.equal(await linkClicked, true);
+});
+
+test('la sfocatura cresce col corpo del carattere, maschera diagnosi brevi e non sposta le righe', { timeout: 30_000 }, async context => {
+    const plain = await open({ name: 'sfocatura', scena: 'sfocatura', shown: /Ada Sintetica/u }, false);
+    context.after(() => plain.close());
+    const covered = await open({ name: 'sfocatura', scena: 'sfocatura', shown: /Ada Sintetica/u }, true);
+    context.after(() => covered.close());
+    const measure = (page: Page) => page.evaluate(() => {
+        const probes = ['heading', 'diagnosis', 'short', 'sm', 'input', 'after'] as const;
+        return Object.fromEntries(probes.map(key => {
+            const host = document.querySelector(`[data-probe="${key}"]`)!;
+            const rect = host.getBoundingClientRect();
+            const mask = host.querySelector('[data-privacy-masked]');
+            const style = mask ? getComputedStyle(mask) : null;
+            const blurMatch = style ? /blur\(([0-9.]+)px\)/u.exec(style.filter) : null;
+            return [key, {
+                top: rect.top, height: rect.height, fontSize: parseFloat(getComputedStyle(host).fontSize),
+                blurPx: blurMatch ? parseFloat(blurMatch[1]!) : 0, textShadow: style?.textShadow ?? 'none',
+            }];
+        }));
+    });
+    const off = await measure(plain);
+    const on = await measure(covered);
+    for (const key of ['heading', 'diagnosis', 'short', 'sm', 'input', 'after'] as const) {
+        assert.ok(Math.abs(on[key].top - off[key].top) < 0.5, `spostamento verticale su ${key}: ${off[key].top} -> ${on[key].top}`);
+        assert.ok(Math.abs(on[key].height - off[key].height) < 0.5, `cambio altezza su ${key}: ${off[key].height} -> ${on[key].height}`);
+    }
+    for (const key of ['heading', 'diagnosis', 'short', 'sm', 'input'] as const) {
+        const expectedMin = Math.max(8, on[key].fontSize * 0.5);
+        assert.ok(on[key].blurPx >= expectedMin, `sfocatura troppo debole su ${key}: ${on[key].blurPx}px < ${expectedMin}px`);
+    }
+    assert.ok(on.heading.blurPx > on.diagnosis.blurPx, `il titolo grande deve sfocare più del corpo: ${on.heading.blurPx}px vs ${on.diagnosis.blurPx}px`);
+    for (const key of ['heading', 'diagnosis', 'short', 'sm'] as const) {
+        assert.notEqual(on[key].textShadow, 'none', `manca la mascheratura orizzontale su ${key}`);
+    }
 });

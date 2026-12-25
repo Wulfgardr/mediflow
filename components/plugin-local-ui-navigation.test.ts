@@ -113,7 +113,7 @@ test('the confirmation patient name uses the existing PrivacyBlur policy ON and 
   const protectedName = f.elements(f.render()).find(node => node.type === 'span' && /\bliquid-blur\b/u.test(node.props.className ?? '')
     && f.elements(node).some(child => child.props.inert && child.props.children === 'Nome Sintetico R1'));
   assert.ok(protectedName);
-  assert.match(protectedName.props.className, /blur-\[5px\]/u);
+  assert.doesNotMatch(protectedName.props.className, /\bblur-\[[35]px\]/u);
   f.setPrivacy(false);
   const visibleName = f.elements(f.render()).find(node => node.type === 'span' && node.props.children === 'Nome Sintetico R1');
   assert.ok(visibleName); assert.equal(visibleName.props.className, undefined);
