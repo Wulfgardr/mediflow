@@ -41,6 +41,8 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/ci-disposition-selection.test.mjs',
   // Arresto del server dell'harness visivo: gira nella suite unit, l'harness no.
   'visual-qualification/owned-server.test.mjs',
+  'tests/ui06/scale-behavior.test.ts',
+  'tests/ui06/workspace-counters.test.ts',
   // Explicit route registration; do not discover every app/** test.
   'app/api/agent-mandates/local-kit/route.test.ts',
   'app/api/patients/route.test.ts',
@@ -99,8 +101,6 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/check-standalone-runtime-bundle.test.mjs',
   'scripts/document-windows-sandbox.test.mjs',
   'scripts/check-who-local-sidecar-manifest.test.mjs',
-  'scripts/icd-docker-packaging-retirement.test.mjs',
-  'scripts/icd-docker-runtime-retirement.test.mjs',
   'scripts/launch-bundled-headless-supervisor.test.mjs',
   'scripts/mediflow-headless-supervisor.test.mjs',
   'scripts/patient-insight-revision-lifecycle.test.mjs',

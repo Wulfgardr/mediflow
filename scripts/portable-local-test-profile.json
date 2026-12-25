@@ -24,8 +24,7 @@
     "local:scripts/mobile-home-base-interop-xctestrun-test.py",
     "local:test:patient-soft-delete",
     "local:test:service-prescription-items-catalog-migration",
-    "local:scripts/stage-chatgpt-execution-mac-assets.test.mjs",
-    "ui06:domain:local"
+    "local:scripts/stage-chatgpt-execution-mac-assets.test.mjs"
   ],
   "coveredSuites": {
     "local:test:patient-soft-delete": [
