@@ -154,7 +154,7 @@ function AreaContent({
         ? <LiveHandoffArea patient={selectedPatient} onOpenArea={onOpenArea} commandTrigger={commandTrigger} />
         : <SchedaArea patient={selectedPatient} />;
     case 'governance':
-      return <LiveGovernanceArea patientCount={patientState.patients.length} commandTrigger={commandTrigger} />;
+      return <LiveGovernanceArea patientState={patientState} commandTrigger={commandTrigger} />;
   }
 }
 

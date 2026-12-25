@@ -109,7 +109,7 @@ function millis(value: unknown): number | null {
     return Number.isSafeInteger(result) && result >= 0 ? result : null;
   } catch { return null; }
 }
-function active(value: unknown, actorRef: string, now: number): Canonical | null {
+function issued(value: unknown, actorRef: string, now: number): Canonical | null {
   const item = exact(value, ATTESTATION, null);
   if (!item || !Object.isFrozen(value) || item.actorRef !== actorRef || item.schemaVersion !== ATTESTATION_SCHEMA
     || item.role !== 'physician' || item.operationId !== OPERATION || item.policyVersion !== POLICY
@@ -119,8 +119,11 @@ function active(value: unknown, actorRef: string, now: number): Canonical | null
   const created = millis(item.createdAt), updated = millis(item.updatedAt), activated = millis(item.activatedAt);
   const expires = millis(item.expiresAt);
   return created !== null && updated !== null && activated !== null && expires !== null && created <= activated
-    && activated <= updated && updated <= now && activated <= now && now < expires && expires - activated === TTL_MS
+    && activated <= updated && updated <= now && activated <= now && expires - activated === TTL_MS
     ? item : null;
+}
+function active(value: unknown, actorRef: string, now: number): boolean {
+  return now < (millis(issued(value, actorRef, now)?.expiresAt) ?? now);
 }
 function revoked(value: unknown, actorRef: string, now: number, attestationRef: unknown): boolean {
   const item = exact(value, ATTESTATION, null), revokedAt = millis(item?.revokedAt);
@@ -163,7 +166,7 @@ export function createHeadlessCheckupActiveRoleEnrollmentService(sources: Headle
     async revoke(candidatePin: unknown): Promise<HeadlessCheckupActiveRoleRevocationProjectionV1> {
       const actorRef = await authenticate(candidatePin);
       const current = requireOk(lifecycle(() => sources.readAttestation(actorRef)));
-      const valid = active(current, actorRef, observedNow(sources.now));
+      const valid = issued(current, actorRef, observedNow(sources.now));
       if (!valid) return fail('enrollment_conflict');
       const expected = { attestationRef: valid.attestationRef, attestationVersion: 1 as const,
         revocationGeneration: 0 as const };

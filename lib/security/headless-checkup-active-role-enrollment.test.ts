@@ -122,6 +122,16 @@ test('revokes only the exact active attestation after a fresh same-admin PIN che
   })).revoke(PIN), hasCode('enrollment_conflict'));
 });
 
+test('an attestation past its eight hours can still be revoked, never enrolled as active', async () => {
+  const expired = attestation({ activatedAt: new Date(NOW - TTL - 1_000), expiresAt: new Date(NOW - 1_000),
+    createdAt: new Date(NOW - TTL - 2_000), updatedAt: new Date(NOW - TTL - 1_000) });
+  const service = createHeadlessCheckupActiveRoleEnrollmentService(sources({
+    readAttestation: () => ({ kind: 'ok', value: expired }), activate: () => ({ kind: 'ok', value: expired }),
+  }));
+  assert.equal((await service.revoke(PIN)).status, 'revoked');
+  await assert.rejects(service.enroll(PIN), hasCode('storage_unavailable'));
+});
+
 test('keeps enrollment separate from review authority and clinical writers', () => {
   const source = fs.readFileSync(new URL('./headless-checkup-active-role-enrollment.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /physician-review|session-physician-review|active-review-binding|clinical-diary|fabric/iu);
