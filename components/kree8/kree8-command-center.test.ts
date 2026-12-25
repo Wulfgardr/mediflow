@@ -330,7 +330,7 @@ test('Cmd-K rejects 401/403 lookup, hides stale patients on refresh error while 
     const input = find(failedTree, node => node.type === 'input');
     assert.equal(input.props['aria-activedescendant'], undefined);
     (input.props.onKeyDown as (event: { key: string; preventDefault: () => void }) => void)({ key: 'Enter', preventDefault: () => {} });
-    assert.deepEqual(clicked, []);
+    assert.equal(clicked.length, 0);
 
     const commandsOnly = mount('impost');
     commandsOnly.refs[0] = { current: { querySelector: (selector: string) => ({ click: () => clicked.push(selector) }) } };

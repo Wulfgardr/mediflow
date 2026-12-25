@@ -719,7 +719,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
     assert.equal(checkupOn.includes('Controllo collegato sintetico'), false, 'selectedResource.title scoperto');
     assert.equal(checkupOn.includes('Controllo proposta sintetico'), false, 'proposal.resourceTitle scoperto');
 
-    let confirmPayload: { title?: unknown; message?: unknown } | undefined;
+    const confirms: Array<{ title?: unknown; message?: unknown }> = [];
     const retentionOverview = {
         status: 'ready', evaluatedAt: 1790000000000, profileId: Object.keys(retentionPolicy.RETENTION_PROFILES)[0], holdsRevision: 1,
         windows: {},
@@ -742,7 +742,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
             '@/lib/patient-identity': { patientDisplayName },
             '@/lib/retention-policy': retentionPolicy,
             '@/components/ui/view-state': { ViewState: () => element('div', {}) },
-            '@/components/ui/confirm-dialog': { useConfirm: () => async (opts: { title?: unknown; message?: unknown }) => { confirmPayload = opts; return { confirmed: false }; } },
+            '@/components/ui/confirm-dialog': { useConfirm: () => async (opts: { title?: unknown; message?: unknown }) => { confirms.push(opts); return { confirmed: false }; } },
             '@/components/ui/toast-provider': { useToast: () => ({ showToast: () => {} }) },
             '@/lib/db': { db: {} },
             '@/lib/security/client-auth-api': { clientArchiveGeneration: () => 'gen-1' },
@@ -756,10 +756,10 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
     assert.equal(retentionClear.includes('referto_conservazione_sintetico.pdf'), false, 'nome file scoperto nei blocchi');
     const discardBtn = find(retentionTree, node => node.props['data-testid'] === 'retention-discard');
     await (discardBtn.props.onClick as () => Promise<void>)();
-    assert.ok(confirmPayload?.title);
-    assert.equal(unmaskedTreeText(expandTree(confirmPayload.title)).includes('Zero'), false, 'conferma scarto espone il nome del paziente');
+    const discardConfirm = confirms.at(-1);
+    assert.ok(discardConfirm?.title);
+    assert.equal(unmaskedTreeText(expandTree(discardConfirm.title)).includes('Zero'), false, 'conferma scarto espone il nome del paziente');
 
-    confirmPayload = undefined;
     const newPageCode = ts.transpileModule(readFileSync('app/patients/new/page.tsx', 'utf8'), {
         fileName: 'app/patients/new/page.tsx',
         compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -780,7 +780,7 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
         '@/components/runtime-twin-design': { useRuntimeTwinDesign: () => ({}) },
         '@/lib/patient-creation-focus': { focusPatientCreationTarget: () => {} },
         '@/components/ui/toast-provider': { useToast: () => ({ showToast: () => {} }) },
-        '@/components/ui/confirm-dialog': { useConfirm: () => async (opts: { title?: unknown; message?: unknown }) => { confirmPayload = opts; return { confirmed: false }; } },
+        '@/components/ui/confirm-dialog': { useConfirm: () => async (opts: { title?: unknown; message?: unknown }) => { confirms.push(opts); return { confirmed: false }; } },
         '@/components/kree8/kree8-workspace-shell': { Kree8WorkspaceShell: ({ children }: { children?: unknown }) => element('div', { children }) },
         '@/lib/ui/tooltip': { tooltipProps: () => ({}) },
     };
@@ -791,8 +791,9 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
     });
     const newForm = find(expandTree(newMod.exports.default!()), node => node.type === 'form');
     await (newForm.props.onSubmit as (data: Record<string, unknown>) => Promise<void>)({ taxCode: 'SNTSMO80A01F205X', identifierType: 'cf' });
-    assert.ok(confirmPayload?.message);
-    assert.equal(unmaskedTreeText(expandTree(confirmPayload.message)).includes('One'), false, 'conferma duplicato espone il nome del paziente');
+    const dupConfirm = confirms.at(-1);
+    assert.ok(dupConfirm?.message);
+    assert.equal(unmaskedTreeText(expandTree(dupConfirm.message)).includes('One'), false, 'conferma duplicato espone il nome del paziente');
 
     const editHarness = mountContract('app/patients/[id]/edit/page.tsx', 'default', {
         imports: {
