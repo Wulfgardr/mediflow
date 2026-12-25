@@ -1,3 +1,5 @@
+import { flatten, mountContract } from '../components/settings/settings-presentation.test-support.ts';
+import * as fabricSettingsView from './fabric-settings-view';
 import { providerDisclosureFor } from './ai-providers/fabric/provider-disclosure';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -35,12 +37,14 @@ test('describes executable and terminally unavailable capabilities without impli
         status: FABRIC_AVAILABILITY_COPY.unavailable,
         venues: 'Nessuna sede: funzione non eseguibile',
         egress: 'Non applicabile',
+        disposition: 'unavailable',
         terminalUnavailable: true,
     });
     assert.deepEqual(describeFabricCapabilityAvailability(byId.smart_import!), {
         status: FABRIC_AVAILABILITY_COPY.proposal_only,
         venues: 'Questo Mac · Postazione principale',
         egress: 'Solo locale',
+        disposition: 'proposal_only',
         terminalUnavailable: false,
     });
     assert.equal(
@@ -257,5 +261,14 @@ test('le funzioni senza chiamanti non sono presentate come utilizzabili', () => 
         const shown = describeFabricCapabilityAvailability(byId[id]!);
         assert.equal(shown.status.title, 'Non disponibile', id);
         assert.equal(shown.terminalUnavailable, true, id);
+    }
+    const capabilities = Object.values(byId);
+    const rows = flatten(mountContract('components/settings/fabric-capability-registry.tsx', 'FabricCapabilityRegistry', {
+        props: { snapshot: { capabilities } }, imports: { '@/lib/fabric-settings-view': fabricSettingsView },
+    }).render());
+    for (const { id, availabilityDisposition } of capabilities) {
+        const row = rows.find(node => node.props['data-testid'] === `fabric-availability-${id}`);
+        const callable = !['dossier_step_entries', 'patient_summary_synthesis'].includes(id);
+        assert.equal(row?.props['data-disposition'], callable ? availabilityDisposition : 'unavailable', id);
     }
 });

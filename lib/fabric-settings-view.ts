@@ -150,6 +150,7 @@ export type FabricCapabilityAvailabilityPresentation = Readonly<{
     status: FabricAvailabilityCopy;
     venues: string;
     egress: string;
+    disposition: FabricStatusCapability['availabilityDisposition'];
     terminalUnavailable: boolean;
 }>;
 
@@ -161,6 +162,7 @@ export function describeFabricCapabilityAvailability(
     const disposition = OPERATIONS_WITHOUT_CALLERS.has(capability.id) ? 'unavailable' : capability.availabilityDisposition;
     const terminalUnavailable = disposition === 'unavailable';
     return Object.freeze({
+        disposition,
         status: FABRIC_AVAILABILITY_COPY[disposition],
         venues: terminalUnavailable
             ? 'Nessuna sede: funzione non eseguibile'
