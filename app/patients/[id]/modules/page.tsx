@@ -95,6 +95,18 @@ function localCalendarDay(timestampMs: number): string {
     return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 }
 
+async function readDiary(id: string) {
+    const items = await readPatientSection(id, 'diary');
+    return items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
+}
+
+async function readOpenCheckups(id: string) {
+    const items = await readPatientSection(id, 'checkups');
+    return items
+        .filter((checkup: Checkup) => !checkup.deletedAt && checkup.status !== 'completed' && checkup.status !== 'cancelled')
+        .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
+}
+
 function navigateToObservationForm(): void {
     window.location.assign('#parametri');
     requestAnimationFrame(() => document.getElementById('parametri')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -191,9 +203,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => readPatientSection(id, 'patient'), [id], undefined, ['patients']);
     const { data: diarySnapshot, loading: entriesLoading, error: entriesError, refresh: refreshEntries } = useLiveQueryState(
         async () => {
-            const items = await readPatientSection(id, 'diary');
-            const entries = items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
-            return { entries, readAt: new Date() };
+            return { entries: await readDiary(id), readAt: new Date() };
         },
         [id], undefined, ['entries'],
     );
@@ -209,12 +219,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
        raccontano lo stesso insieme, e un appuntamento annullato non compare piu
        come prossimo follow-up. */
     const { data: checkups, loading: checkupsLoading, error: checkupsError, refresh: refreshCheckups } = useLiveQueryState(
-        async () => {
-            const items = await readPatientSection(id, 'checkups');
-            return items
-                .filter((checkup: Checkup) => !checkup.deletedAt && checkup.status !== 'completed' && checkup.status !== 'cancelled')
-                .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
-        },
+        () => readOpenCheckups(id),
         [id], undefined, ['checkups'],
     );
     const followupRead = projectFollowupReadState({ data: checkups, loading: checkupsLoading, error: checkupsError });
@@ -416,12 +421,12 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     });
     const reviewQueueSummary = {
         ...reviewQueueProjection,
-        rows: reviewQueueProjection.rows.map((row) => row.anchor && row.id === 'evidence' && documentInsights.length > 0
+        rows: reviewQueueProjection.rows.map((row) => row.id === 'evidence' && documentInsights.length > 0
             ? { ...row, anchor: '#document-insights' }
             : row),
     };
     const reviewQueueAttentionRows = reviewQueueSummary.rows.filter((row) =>
-        ['da-rivedere', 'bloccato', 'serve-testo'].includes(row.state),
+        ['da-rivedere', 'serve-testo'].includes(row.state),
     );
     const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const openLoopCount = openLoopProjection.groups.reduce((total, group) => total + group.loops.length, 0)
@@ -560,10 +565,16 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     };
 
     const handleReportPdf = async () => {
-        const [reportTherapies, reportObservations, reportService] = await Promise.all([
-            db.therapies.query({ patientId: id }).toArray(), db.observations.query({ patientId: id }).toArray(), import('@/lib/report-service'),
-        ]);
-        await reportService.generatePatientReport(patient, nonScaleEntries, scaleEntries, reportTherapies, reportObservations);
+        try {
+            const [diary, reportTherapies, reportObservations, reportService] = await Promise.all([
+                readDiary(id), readPatientSection(id, 'therapies'), readPatientSection(id, 'observations'), import('@/lib/report-service'),
+            ]);
+            const scales = diary.filter((entry) => entry.type === 'scale' && !entry.deletedAt);
+            await reportService.generatePatientReport(patient, diary, scales, reportTherapies, reportObservations);
+        } catch (error) {
+            console.error('Report PDF failed', error);
+            showToast('Report PDF non creato. Riprova.', 'error');
+        }
     };
 
     const handleSendToCodex = async () => {
@@ -573,16 +584,15 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
         }
         try {
             const { buildAgentPatientContextPayload, sendPatientContextToLocalKit } = await import('@/lib/agent-local-kit-context-client');
-            const [contextTherapies, contextObservations] = await Promise.all([
-                db.therapies.query({ patientId: id }).toArray(),
-                db.observations.query({ patientId: id }).toArray(),
+            const [diary, contextTherapies, contextObservations, contextCheckups] = await Promise.all([
+                readDiary(id), readPatientSection(id, 'therapies'), readPatientSection(id, 'observations'), readOpenCheckups(id),
             ]);
             const payload = buildAgentPatientContextPayload({
                 patient,
-                entries: nonScaleEntries,
+                entries: diary,
                 therapies: contextTherapies,
                 observations: contextObservations,
-                checkups: checkups ?? [],
+                checkups: contextCheckups,
                 exemptionCodes,
             });
             if (!payload) {

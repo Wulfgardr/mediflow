@@ -7,7 +7,7 @@ import { subscribeToProfileChatAliases } from '@/lib/profile-chat-alias-browser'
 import PrivacyBlur from './privacy-blur';
 import workspaceStyles from './kree8/kree8-workspace-shell.module.css';
 
-export function PatientProfileAccessAction({ patientId, ambulatoryId, patientLabel, embedded = false }: Readonly<{ patientId: string; ambulatoryId: string | null; patientLabel: string; embedded?: boolean }>) {
+export function PatientProfileAccessAction({ patientId, ambulatoryId, patientLabel }: Readonly<{ patientId: string; ambulatoryId: string | null; patientLabel: string }>) {
     const [client] = useState(() => createIntelligentHostBrowserAdapter());
     const [projection, setProjection] = useState<'none' | 'notes' | 'profile'>('none');
     const [busy, setBusy] = useState(false), [active, setActive] = useState(false);
@@ -47,10 +47,8 @@ export function PatientProfileAccessAction({ patientId, ambulatoryId, patientLab
                 : 'Attivazione non confermata. Se esiste già una sessione assistente, chiudila e riavviala prima di cambiare accesso.');
         } finally { if (current.active) setBusy(false); }
     };
-    const Container = embedded ? 'div' : 'details';
-    return <Container className={`${workspaceStyles.headerActionsMenu} print:hidden`} data-testid="patient-profile-access-action">
-        {!embedded ? <summary className={`${workspaceStyles.headerActionButton} cursor-pointer min-h-11`}>Accesso assistente</summary> : null}
-        <div className={embedded ? "space-y-3 text-sm" : "mf-popover fixed left-2 right-2 top-20 z-40 max-h-[75dvh] overflow-y-auto space-y-3 p-4 text-sm sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 sm:max-w-[calc(100vw-1rem)]"}>
+    return <div className={`${workspaceStyles.headerActionsMenu} print:hidden`} data-testid="patient-profile-access-action">
+        <div className="space-y-3 text-sm">
             <p>Autorizza una lettura del paziente selezionato. Non consente modifiche né abilita provider IA.</p>
             <label className="mf-field-label">Dati consentiti
                 <select className="mf-input w-full mt-1" value={projection} disabled={busy || active}
@@ -69,5 +67,5 @@ export function PatientProfileAccessAction({ patientId, ambulatoryId, patientLab
                 </a>
             </section> : null}
         </div>
-    </Container>;
+    </div>;
 }
