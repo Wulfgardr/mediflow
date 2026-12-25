@@ -38,7 +38,7 @@ test.describe('IPC-connected plugin runtime', () => {
     await expect(confirmation).toContainText(`${firstName} ${lastName}`);
     const nameFilter = () => confirmation.evaluate((paragraph, label) => {
       const name = Array.from(paragraph.querySelectorAll('span')).find(element => element.textContent === label) ?? paragraph;
-      return getComputedStyle(name).filter;
+      return getComputedStyle(name.closest('[data-privacy-masked]') ?? name).filter;
     }, `${firstName} ${lastName}`);
     expect(await nameFilter()).toBe('none');
     await page.screenshot({ path: testInfo.outputPath('privacy-off.png') });

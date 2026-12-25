@@ -188,7 +188,7 @@ export default function DossierBatchPatients({ proposals, scope, revision, busy,
                     <td role="cell" data-label="Documento"><PrivacyBlur>{row.sourceName}</PrivacyBlur></td>
                     {fields.map(([key, title]) => <td role="cell" key={key} data-label={title}>
                         {currentReview || row.proposal.blocked ? <PrivacyBlur>{row.identity[key] || 'Non indicato'}</PrivacyBlur>
-                            : <PrivacyBlur><input className="mf-input" aria-label={title} autoComplete="off" type={key === 'birthDate' ? 'date' : 'text'}
+                            : <PrivacyBlur interactive><input className="mf-input" aria-label={title} autoComplete="off" type={key === 'birthDate' ? 'date' : 'text'}
                                 maxLength={256} disabled={busy || row.excluded} value={row.identity[key]}
                                 onChange={event => edit(row, { identity: { ...row.identity, [key]: event.currentTarget.value } })} /></PrivacyBlur>}
                     </td>)}
