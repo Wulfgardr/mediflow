@@ -18,6 +18,8 @@ private final class TestKeys: MobileDictationKeys {
     var unavailable = false
     var full = false
     var keyDenied = false
+    var unreadable: UUID?
+    var failingUpdates = 0
     var fault: () -> Bool = { false }
     var locks = 0
     var duringAuthorization: (() throws -> Void)?
@@ -31,7 +33,7 @@ private final class TestKeys: MobileDictationKeys {
     }
     func index(_ id: UUID) throws -> MobileDictationIndex? {
         try check(.locked)
-        if unavailable { throw MobileDictationError.locked }
+        if unavailable || unreadable == id { throw MobileDictationError.locked }
         if damaged == id { return try MobileDictationKeychain.decode(Data([0]), for: id) }
         return indices[id]
     }
@@ -46,7 +48,8 @@ private final class TestKeys: MobileDictationKeys {
         return key
     }
     func update(_ index: MobileDictationIndex) throws {
-        if full { throw CocoaError(.fileWriteOutOfSpace) }
+        failingUpdates -= 1
+        if full || failingUpdates >= 0 { throw CocoaError(.fileWriteOutOfSpace) }
         indices[index.recording.id] = index
     }
     func remove(_ id: UUID?) throws {
@@ -1408,6 +1411,187 @@ extension MobileDictationTests {
             }
         }
         XCTAssertGreaterThan(complete, 50)
+    }
+}
+
+extension MobileDictationTests {
+    func testLockOnAnExpiredNoteLeavesItExpired() async throws {
+        for samples in [8_000, 0] {
+            let source = TestSource()
+            let r = MobileDictationRecorder(store: store, source: source)
+            await r.start(stop: stop)
+            source.receive?(.success(pcm + pcm.prefix(samples)))
+            ticks += 86_400
+            store.lock()
+            XCTAssertFalse(source.running)
+            try await store.unlock(context())
+            store.maintain()
+            XCTAssertEqual(r.state, .expired)
+            XCTAssertEqual(r.confirmedSamples, 0)
+            XCTAssertEqual(r.totalSamples, 0)
+            XCTAssertTrue(keys.secrets.isEmpty)
+        }
+    }
+
+    func testUnreadableEntryOfAnUnknownOwnerBlocksTheFirstUnlockUntilItIsRead() async throws {
+        for (ledgerSurvives, next) in [(false, "second"), (true, "third")] {
+            let old = try saved()
+            preferences.removePersistentDomain(forName: suite)
+            if !ledgerSurvives { try FileManager.default.removeItem(at: directory) }
+            keys.unreadable = old.id
+            store = fresh()
+            do { try await store.unlock(context(next)); XCTFail() } catch { XCTAssertEqual(error as? MobileDictationError, .locked) }
+            XCTAssertThrowsError(try store.begin(stop: stop))
+            XCTAssertNotNil(keys.secrets[old.id])
+            keys.unreadable = nil
+            try await store.unlock(context(next))
+            XCTAssertTrue(keys.secrets.isEmpty)
+            let mine = try saved()
+            try await store.unlock(context(next))
+            XCTAssertEqual(try store.block(0, of: mine).pcm, pcm)
+            try store.discard(mine)
+        }
+    }
+
+    func testUnreadableEntryDoesNotStopTheCleanupOfTheOthers() async throws {
+        let old = try saved()
+        ticks += 3_600
+        let stuck = try saved()
+        ticks += 82_800
+        let recent = try saved()
+        keys.unreadable = stuck.id
+        store.maintain()
+        XCTAssertNil(keys.secrets[old.id])
+        XCTAssertEqual(store.outcome(old), .expired)
+        XCTAssertNotNil(keys.secrets[stuck.id])
+        XCTAssertEqual(store.outcome(stuck), .pending)
+        XCTAssertFalse(store.failures.isEmpty)
+        XCTAssertEqual(try store.block(0, of: recent).pcm, pcm)
+        XCTAssertThrowsError(try store.block(0, of: stuck)) { XCTAssertEqual($0 as? MobileDictationError, .locked) }
+        store = fresh()
+        try await store.unlock(context())
+        XCTAssertEqual(try Set(store.recordings(stop: stop).map(\.id)), [stuck.id, recent.id])
+        keys.unreadable = nil
+        XCTAssertEqual(try store.block(0, of: stuck).pcm, pcm)
+    }
+
+    func testUnreadableEntryStillEndsWhenDiscardedOrExpired() async throws {
+        let discarded = try saved()
+        keys.blocked = discarded.id
+        XCTAssertThrowsError(try store.discard(discarded))
+        keys.blocked = nil
+        keys.unreadable = discarded.id
+        store.maintain()
+        XCTAssertNil(keys.secrets[discarded.id])
+        XCTAssertEqual(store.outcome(discarded), .discarded)
+        let late = try saved()
+        keys.unreadable = late.id
+        ticks += 86_399
+        store.maintain()
+        XCTAssertNotNil(keys.secrets[late.id])
+        ticks += 1
+        store.maintain()
+        XCTAssertNil(keys.secrets[late.id])
+        XCTAssertEqual(store.outcome(late), .expired)
+        XCTAssertTrue(recordingFiles().isEmpty)
+    }
+
+    func testDiscardedEntryIsRemovedUnreadWhenOnlyTheLedgerRemembersIt() async throws {
+        let discarded = try saved()
+        keys.blocked = discarded.id
+        XCTAssertThrowsError(try store.discard(discarded))
+        keys.blocked = nil
+        keys.unreadable = discarded.id
+        preferences.removeObject(forKey: "mobile-dictation-discard-v1")
+        store = fresh()
+        store.maintain()
+        XCTAssertNil(keys.secrets[discarded.id])
+    }
+
+    func testForeignEntryThatAppearsLaterLeavesTheNewNotesAlone() async throws {
+        for relaunched in [false, true] {
+            let old = try saved()
+            preferences.removePersistentDomain(forName: suite)
+            try FileManager.default.removeItem(at: directory)
+            keys.hidden = true
+            store = fresh()
+            try await store.unlock(context("second"))
+            let mine = try saved()
+            keys.hidden = false
+            if relaunched {
+                store = fresh()
+                try await store.unlock(context("second"))
+            }
+            XCTAssertEqual(try store.history(stop: stop).map(\.recording), [mine])
+            XCTAssertNil(keys.secrets[old.id])
+            XCTAssertEqual(try store.block(0, of: mine).pcm, pcm)
+            try await store.unlock(context("second"))
+            XCTAssertEqual(try store.block(0, of: mine).pcm, pcm)
+            try store.revoke()
+            try await store.unlock(context())
+        }
+    }
+
+    func testLastFragmentWithoutSpaceIsDeclared() async throws {
+        for stopped in [false, true] {
+            let source = TestSource()
+            let r = MobileDictationRecorder(store: store, source: source)
+            await r.start(stop: UUID())
+            source.receive?(.success(pcm + pcm.prefix(20_000)))
+            if stopped { r.stop() }
+            keys.failingUpdates = 2
+            source.receive?(.success(pcm.prefix(stopped ? 4_000 : 44_000)))
+            let missing = stopped ? 12_000 : 32_000
+            XCTAssertEqual(r.state, .interrupted(.noSpace))
+            XCTAssertEqual(r.confirmedSamples, 32_000)
+            XCTAssertEqual(r.totalSamples, 32_000 + missing)
+            store = fresh()
+            try await store.unlock(context())
+            let recovered = MobileDictationRecorder(store: store, source: TestSource())
+            try recovered.recover(XCTUnwrap(r.recording))
+            XCTAssertEqual(recovered.state, .gaps([32_000..<(32_000 + missing)], .interrupted))
+            XCTAssertEqual(recovered.confirmedSamples, 32_000)
+            XCTAssertEqual(recovered.totalSamples, 32_000 + missing)
+        }
+    }
+
+    func testFragmentLostOnLockOrWithoutAnyWriteIsDeclaredWhileOpen() async throws {
+        let source = TestSource()
+        let r = MobileDictationRecorder(store: store, source: source)
+        await r.start(stop: stop)
+        source.receive?(.success(pcm + pcm.prefix(10_000) + Data(count: 2_000)))
+        let blocks = file(try XCTUnwrap(r.recording), 0).deletingLastPathComponent()
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: blocks.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: blocks.path) }
+        store.lock()
+        XCTAssertEqual(r.state, .interrupted(.locked))
+        XCTAssertEqual(r.totalSamples - r.confirmedSamples, 5_000)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: blocks.path)
+        try await store.unlock(context())
+        let recovered = MobileDictationRecorder(store: store, source: TestSource())
+        try recovered.recover(XCTUnwrap(r.recording))
+        XCTAssertEqual(recovered.state, .gaps([32_000..<37_000], .interrupted))
+        let other = MobileDictationRecorder(store: store, source: source)
+        await other.start(stop: UUID())
+        keys.full = true
+        source.receive?(.success(pcm))
+        XCTAssertEqual(other.state, .interrupted(.noSpace))
+        XCTAssertEqual(other.confirmedSamples, 0)
+        XCTAssertEqual(other.totalSamples, 32_000)
+    }
+
+    func testIndexWithoutMissingSamplesStaysReadableAndImpossibleOnesAreRefused() async throws {
+        let a = try saved()
+        let bytes = try JSONEncoder().encode(store.inspect(a))
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("lost"))
+        XCTAssertNil(try MobileDictationKeychain.decode(bytes, for: a.id).lost)
+        for (lost, valid) in [(1, true), (MobileDictationStore.limit - 32_000, true), (MobileDictationStore.limit, false), (-1, false), (Int.max, false)] {
+            var item = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            item["lost"] = lost
+            let data = try JSONSerialization.data(withJSONObject: item)
+            if valid { XCTAssertEqual(try MobileDictationKeychain.decode(data, for: a.id).lost, lost) }
+            else { XCTAssertThrowsError(try MobileDictationKeychain.decode(data, for: a.id)) }
+        }
     }
 }
 

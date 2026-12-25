@@ -3673,9 +3673,6 @@
   "lib/local-voice/microphone.ts": {
     "catch-discards-error": 1
   },
-  "lib/local-voice/model-text.ts": {
-    "catch-discards-error": 1
-  },
   "lib/local-voice/recorder.test.ts": {
     "no-unchecked-indexed-access": 3,
     "type-assertion": 6

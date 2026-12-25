@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { LOCAL_VOICE_MAX_REQUEST_BYTES } from './client.mjs';
@@ -7,9 +7,12 @@ import { localVoiceBridge, type LocalVoiceReply } from './web-bridge';
 const BYTES_PER_MS = 32;
 export const DICTATION_MAX_BYTES = 120_000 * BYTES_PER_MS;
 const DISCARD_LIMIT_MS = 10_000;
-const WORK_LIMIT_MS = 180_000 - DISCARD_LIMIT_MS;
+const WAIT_LIMIT_MS = 170_000;
+const WORK_LIMIT_MS = 2 * WAIT_LIMIT_MS;
+const KEEP_MS = 600_000;
 const MAX_ADMITTED = 2;
 const POLL_MS = 100;
+const RENEW_MS = 60_000;
 const GAP_MS = 3_000;
 const LETTERS_PER_SECOND = 12;
 const SPARE_MS = 2_000;
@@ -21,6 +24,7 @@ export const DICTATION_FAILURES = {
     VOICE_RECORDING_OPEN: [409, 'Sul Mac c’è una registrazione aperta. Concludila, poi riprova.'],
     DICTATION_NO_WORDS: [422, 'Il Mac non ha riconosciuto parole.'],
     DICTATION_FAILED: [502, 'Trascrizione interrotta. L’audio è ancora sull’iPhone: riprova.'],
+    DICTATION_PENDING: [503, 'Il Mac sta ancora trascrivendo. Riprova tra poco.'],
     VOICE_OFF: [503, 'Sul Mac la trascrizione non è attiva.'],
     VOICE_MODEL_MISSING: [503, 'Sul Mac manca il modello della voce. Installalo, poi riprova.'],
     DICTATION_QUEUE_FULL: [503, 'Il Mac sta già trascrivendo altri dettati. Riprova tra poco.'],
@@ -85,12 +89,14 @@ function reference() {
 
 type InTime = <T>(work: Promise<T>) => Promise<T>;
 
-async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, close: (discarded: Promise<unknown>) => void): Promise<Dictation> {
+async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, renewMs: number, close: (discarded: Promise<unknown>) => void): Promise<Dictation> {
     const bridge = localVoiceBridge();
     const { caller, subject } = reference();
     const opening = bridge.create(caller, { subject, mode: 'visit' }).then(snapshotOf);
+    let renewal: NodeJS.Timeout | undefined;
     try {
         const { id } = await inTime(opening);
+        renewal = setInterval(() => void bridge.snapshot(caller, id, subject), renewMs);
         const reach = async (...states: string[]) => {
             for (;;) {
                 const snapshot = snapshotOf(await inTime(bridge.snapshot(caller, id, subject)));
@@ -110,6 +116,7 @@ async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, cl
         const durationMs = pcm.byteLength / BYTES_PER_MS;
         return { durationMs, lines: review.lines, unrecognized: gapsOf(review.lines.filter(heard), durationMs) };
     } finally {
+        clearInterval(renewal);
         const discarded = opening.then(({ id }) => bridge.discard(caller, id, subject)).catch(() => undefined);
         close(discarded);
         await Promise.race([discarded, delay(discardMs, undefined, { ref: false })]);
@@ -119,7 +126,7 @@ async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, cl
 let turn: Promise<unknown> = Promise.resolve();
 let admitted = 0;
 
-export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_MS, discardMs = DISCARD_LIMIT_MS): Promise<Dictation> {
+export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_MS, discardMs = DISCARD_LIMIT_MS, renewMs = RENEW_MS): Promise<Dictation> {
     const { promise: expired, reject: expire } = Promise.withResolvers<never>();
     const timer = setTimeout(expire, limitMs, new DictationError('DICTATION_FAILED'));
     const inTime: InTime = (work) => Promise.race([expired, work]);
@@ -131,7 +138,7 @@ export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_
         turn = closed;
         try {
             await inTime(previous);
-            return await transcribe(pcm, inTime, discardMs, close);
+            return await transcribe(pcm, inTime, discardMs, renewMs, close);
         } finally {
             close(previous);
             admitted -= 1;
@@ -139,6 +146,36 @@ export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_
     } finally {
         clearTimeout(timer);
         pcm.fill(0);
+    }
+}
+
+type Job = { work: Promise<Dictation>; expiry: NodeJS.Timeout };
+const jobs = new Map<string, Job>();
+
+function forget(key: string): void {
+    clearTimeout(jobs.get(key)?.expiry);
+    jobs.delete(key);
+}
+
+function startJob(key: string, pcm: Uint8Array, keepMs: number): Job {
+    const job = { work: transcribeDictation(pcm), expiry: setTimeout(forget, keepMs, key).unref() };
+    jobs.set(key, job);
+    job.work.catch(() => forget(key));
+    return job;
+}
+
+export async function resumeDictation(phone: string, pcm: Uint8Array, waitMs = WAIT_LIMIT_MS, keepMs = KEEP_MS): Promise<Dictation> {
+    const key = `${phone}:${createHash('sha256').update(pcm).digest('hex')}`;
+    const { work } = jobs.get(key) ?? startJob(key, pcm.slice(), keepMs);
+    pcm.fill(0);
+    const { promise: late, reject: giveUp } = Promise.withResolvers<never>();
+    const timer = setTimeout(giveUp, waitMs, new DictationError('DICTATION_PENDING'));
+    try {
+        const dictation = await Promise.race([late, work]);
+        forget(key);
+        return dictation;
+    } finally {
+        clearTimeout(timer);
     }
 }
 
