@@ -1,4 +1,5 @@
-import { test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { documentRequests } from './fixtures/trusted-web-request';
 import { bootstrapUnlockedSession } from './utils';
 
 type MotionSample = { infinite: string[]; running: string[] };
@@ -42,13 +43,14 @@ test('budget Lume: nessun loop e un solo moto non gestuale per viewport', async 
   await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
   await assertQuietViewport(page, 'cockpit');
 
-  const patientHref = await page.locator('a[href^="/patients/"]').evaluateAll((links) =>
-    links.map((link) => link.getAttribute('href')).find((href) => href && href !== '/patients/new'),
-  );
-  if (patientHref) {
-    await page.goto(patientHref);
-    await assertQuietViewport(page, 'scheda paziente');
-  }
+  const created = await documentRequests(page).post('/api/patients', { data: {
+    firstName: 'Movimento', lastName: 'Sintetico', identifierType: 'none', birthYear: 1950, birthDatePrecision: 'estimated',
+  } });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json() as { id: string };
+  await page.goto(`/patients/${id}`);
+  await expect(page.getByTestId('lume-scheda-header')).toContainText('Sintetico');
+  await assertQuietViewport(page, 'scheda paziente');
 
   await page.goto('/settings');
   await assertQuietViewport(page, 'impostazioni');
