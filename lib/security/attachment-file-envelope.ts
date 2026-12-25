@@ -2,13 +2,16 @@ export const FILE_KEY_DOMAIN = 'mediflow.attachment.file-key.v2';
 export const FILE_DATA_DOMAIN = 'mediflow.attachment.data.v2';
 const encoder = new TextEncoder();
 export const isCiphertext = (value: string): boolean => value.startsWith('ENC:') || value.startsWith('ENC2:');
+const BASE64_CHUNK = 8192;
+const fromCharCodeChunk: (target: typeof String.fromCharCode, thisArg: null, args: ArrayLike<number>) => string = Reflect.apply;
 export function encodeBase64(bytes: Uint8Array): string {
-    let text = '';
-    for (const byte of bytes) text += String.fromCharCode(byte);
-    return btoa(text);
+    const parts: string[] = [];
+    for (let i = 0; i < bytes.length; i += BASE64_CHUNK) parts.push(fromCharCodeChunk(String.fromCharCode, null, bytes.subarray(i, i + BASE64_CHUNK)));
+    return btoa(parts.join(''));
 }
 export function decodeBase64(text: string): Uint8Array<ArrayBuffer> {
-    const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+    const binary = atob(text), bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     if (encodeBase64(bytes) !== text) throw new Error('Invalid file envelope');
     return bytes;
 }
