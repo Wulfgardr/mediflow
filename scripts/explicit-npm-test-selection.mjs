@@ -8,33 +8,16 @@ import { guardJob, guardManifest, guardWorkflow, repositoryGuardBinding, reposit
 export const EXPLICIT_NPM_SUITES = Object.freeze([
   { script: 'test:launcher-helpers', workflow: '.github/workflows/cross-platform.yml', job: 'headless-contracts' },
   { script: 'test:release-usage', workflow: '.github/workflows/release-usage.yml', job: 'release-usage' },
-  { script: 'test:repository-guards', workflow: guardWorkflow, job: guardJob },
-  { script: 'test:privacy-sentinels', workflow: guardWorkflow, job: guardJob },
-  { script: 'test:markdown-index', workflow: guardWorkflow, job: guardJob },
-  { script: 'test:formal-coverage', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:test-vacuity', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:clinical-scent', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:usage-dashboard', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:database-import-boundary', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:new-comments', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:use-effect-ratchet', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:size-ratchet', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:raw-error-message', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:defect-registry', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:strict-ai-ratchet', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:button-system', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:pairing-state-writers', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:test-fake-schema-ratchet', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:attachment-currentness-writers', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:anydoc-local-only', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:ci-guards-wired', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:seatbelt-profiles', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:public-sanitization', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:local-voice-binary', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:dossier-conformance-corpus', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
-  { script: 'test:fabric-generative-runtime-crosswalk', workflow: '.github/workflows/openapi-contract-guard.yml', job: 'repository-guards' },
   { script: 'test:anydoc-diagnostics', workflow: '.github/workflows/e2e.yml', job: 'e2e-shard' },
   { script: 'test:lume-tokens', workflow: '.github/workflows/web-core.yml', job: 'web-core-static' },
+  ...[
+    'test:repository-guards', 'test:privacy-sentinels', 'test:markdown-index', 'test:formal-coverage', 'test:test-vacuity', 'test:clinical-scent',
+    'test:usage-dashboard', 'test:database-import-boundary', 'test:new-comments', 'test:use-effect-ratchet', 'test:size-ratchet',
+    'test:raw-error-message', 'test:defect-registry', 'test:strict-ai-ratchet', 'test:button-system', 'test:pairing-state-writers',
+    'test:test-fake-schema-ratchet', 'test:attachment-currentness-writers', 'test:anydoc-local-only', 'test:ci-guards-wired',
+    'test:seatbelt-profiles', 'test:public-sanitization', 'test:local-voice-binary', 'test:dossier-conformance-corpus',
+    'test:fabric-generative-runtime-crosswalk',
+  ].map(script => ({ script, workflow: guardWorkflow, job: guardJob })),
 ].map(suite => Object.freeze({ ...suite, id: `npm:${suite.script}` })));
 
 export const GUARD_SELF_TEST_SUITES = Object.freeze([
@@ -213,6 +196,32 @@ function requireAggregateGate(gate, name, checks) {
   })) throw new Error(`Aggregate must require success from every job: ${checks.map(([, job]) => job).join(', ')}`);
 }
 
+const CHROMIUM_INSTALL = 'npx --no-install playwright install chromium';
+export const E2E_ACCEPTANCE_COMMANDS = Object.freeze([
+  'for script in web-diary-revisions web-091; do',
+  'npm run test:ui:cli -- --build "$E2E_ISOLATED_STANDALONE_DIR" --revision "$GITHUB_SHA" --out "$cli_temp" --file "e2e/ui-cli/$script.jsonl"',
+  'nice -n 10 npm run e2e:gesti',
+  'npm run test:e2e -- e2e/official-ui.spec.ts --retries=0 --reporter=list,html --output=test-results/official-ui',
+  'npm run test:inventory-browser',
+  'node scripts/chatgpt-product-focused-tests.mjs --browser-only',
+  'npm run test:network:home-base-catalog-read',
+]);
+
+function requireUnconditionalJob(workflow, name) {
+  const job = workflow?.jobs?.[name];
+  if (!object(job) || job.if !== undefined || ['continue-on-error', 'defaults'].some(key => job[key] !== undefined)) throw new Error(`CI job missing or conditional: ${name}`);
+  return job;
+}
+
+function requireUnconditionalCommands(workflow, name, commands) {
+  const steps = requireUnconditionalJob(workflow, name).steps.filter(step => step.run);
+  const loose = steps.find(step => ['continue-on-error', 'shell'].some(key => step[key] !== undefined) || (step.if !== undefined && step.run !== CHROMIUM_INSTALL));
+  if (loose) throw new Error(`Step cannot block ${name}: ${loose.name}`);
+  const lines = steps.flatMap(step => step.run.split('\n').map(line => line.trim()));
+  const missing = commands.find(command => lines.filter(line => line === command).length !== 1);
+  if (missing) throw new Error(`Expected exactly once in ${name}: ${missing}`);
+}
+
 export function collectShardedPlaywrightBinding(root) {
   const workflowPath = '.github/workflows/e2e.yml';
   const binding = collectNpmScriptBinding(root, {
@@ -226,23 +235,20 @@ export function collectShardedPlaywrightBinding(root) {
     || shard.env?.[PLAYWRIGHT_SHARD_ENV] !== undefined || workflow.env?.[PLAYWRIGHT_SHARD_ENV] !== undefined) {
     throw new Error('Playwright suite must select its balanced shard from the matrix');
   }
-  requireAggregateGate(workflow.jobs.e2e, 'Require every shard to succeed', [['SHARD_RESULT', 'e2e-shard']]);
+  requireUnconditionalCommands(workflow, 'e2e-acceptance', E2E_ACCEPTANCE_COMMANDS);
+  requireAggregateGate(workflow.jobs.e2e, 'Require every E2E job to succeed', [['SHARD_RESULT', 'e2e-shard'], ['ACCEPTANCE_RESULT', 'e2e-acceptance']]);
   return binding;
 }
 
-export const WEB_CORE_JOBS = Object.freeze(['web-core-static', 'web-core-unit', 'web-core-runtime']);
+const WEB_CORE_RESULTS = [['STATIC_RESULT', 'web-core-static'], ['FORMAL_RESULT', 'web-core-formal'], ['UNIT_RESULT', 'web-core-unit'], ['RUNTIME_RESULT', 'web-core-runtime']];
+export const WEB_CORE_JOBS = Object.freeze(WEB_CORE_RESULTS.map(([, job]) => job));
 
 export function collectWebCoreAggregate(root) {
   const workflow = load(readText(root, '.github/workflows/web-core.yml'), { schema: JSON_SCHEMA });
   checkYamlTree(workflow);
-  for (const name of WEB_CORE_JOBS) {
-    const owner = workflow?.jobs?.[name];
-    if (!object(owner) || owner.if !== undefined || owner['continue-on-error'] !== undefined) {
-      throw new Error(`Web Core job missing or conditional: ${name}`);
-    }
-  }
-  requireAggregateGate(workflow.jobs['web-core'], 'Require every Web Core job to succeed',
-    [['STATIC_RESULT', 'web-core-static'], ['UNIT_RESULT', 'web-core-unit'], ['RUNTIME_RESULT', 'web-core-runtime']]);
+  for (const name of WEB_CORE_JOBS) requireUnconditionalJob(workflow, name);
+  requireUnconditionalCommands(workflow, 'web-core-formal', ['npm run verify:therapy-status', 'npm run verify:formal-models']);
+  requireAggregateGate(workflow.jobs['web-core'], 'Require every Web Core job to succeed', WEB_CORE_RESULTS);
   return workflow;
 }
 
