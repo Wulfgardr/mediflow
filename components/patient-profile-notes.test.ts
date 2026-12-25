@@ -3,7 +3,8 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { mountContract, find, text } from './settings/settings-presentation.test-support.ts';
-const imports = { './security-provider': {}, '@/lib/db': {}, '@/lib/patient-profile-scoped-browser-adapter': {} };
+const privacy = { default: ({ children }: { children: unknown }) => children };
+const imports = { './privacy-blur': privacy, './security-provider': {}, '@/lib/db': {}, '@/lib/patient-profile-scoped-browser-adapter': {} };
 test('presentation distinguishes pending, unavailable and confirmed empty notes, and preserves the full valid note', () => {
     const render = (value: unknown) => mountContract('components/patient-profile-notes.tsx', 'PatientProfileNotesView', { imports, props: { value } }).render();
     const pending = render({ state: 'pending' }), denied = render({ state: 'unavailable', message: 'Note troppo grandi. Nessuna bozza modificata.' });
@@ -48,7 +49,7 @@ test('render hides an old patient/operator/session note before effects can reset
         const harness = mountContract('components/patient-profile-notes.tsx', 'PatientProfileNotes', {
             states: { 0: { reset: () => undefined }, 1: state },
             props: { patientId: change === 'patient' ? 'synthetic-B' : 'synthetic-A', patientVersion: 7 },
-            imports: { './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true,
+            imports: { './privacy-blur': privacy, './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true,
                 user: { id: change === 'operator' ? 'synthetic-user-B' : 'synthetic-user-A' } }) },
             '@/lib/db': { db: { getSessionReadSignal: () => change === 'session' ? replacement : previous } },
             '@/lib/patient-profile-scoped-browser-adapter': {} },
@@ -66,7 +67,7 @@ test('an observed revision change hides available notes at render and requires e
     const harness = mountContract('components/patient-profile-notes.tsx', 'PatientProfileNotes', {
         states: { 0: client, 1: { patientId: props.patientId, patientVersion: 7, userId: 'operator', signal,
             value: { state: 'available', notes: 'OLD_REVISION_NOTE' } } }, props,
-        imports: { './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'operator' } }) },
+        imports: { './privacy-blur': privacy, './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'operator' } }) },
             '@/lib/db': { db: { getSessionReadSignal: () => signal, decryptPatientProfileNotes: async () => 'NEW_REVISION_NOTE' } },
             '@/lib/patient-profile-scoped-browser-adapter': {} },
         globals: { setTimeout: () => 1, clearTimeout() {} },
@@ -89,7 +90,7 @@ for (const delayed of ['response', 'decryption'] as const) test(`old revision ${
     const client = { reset() {}, open: () => { opens++; return delayed === 'response' ? pending : Promise.resolve(result); } };
     const props = { patientId: 'synthetic-A', patientVersion: 7 };
     const harness = mountContract('components/patient-profile-notes.tsx', 'PatientProfileNotes', { states: { 0: client }, props,
-        imports: { './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'operator' } }) },
+        imports: { './privacy-blur': privacy, './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'operator' } }) },
             '@/lib/db': { db: { getSessionReadSignal: () => signal, decryptPatientProfileNotes: () => delayed === 'decryption' ? pending : Promise.resolve('OLD_LATE_NOTE') } },
             '@/lib/patient-profile-scoped-browser-adapter': {} }, globals: { setTimeout: () => 1, clearTimeout() {} } });
     harness.render(); const cleanup = harness.effects[0]!() as () => void;
@@ -107,7 +108,7 @@ test('a missing observed revision cannot open the profile or expose cached notes
     const harness = mountContract('components/patient-profile-notes.tsx', 'PatientProfileNotes', {
         props: { patientId: 'synthetic-A', patientVersion: undefined },
         states: { 0: { reset() {}, open() { opens++; throw new Error('unversioned open'); } } },
-        imports: { './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'operator' } }) },
+        imports: { './privacy-blur': privacy, './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'operator' } }) },
             '@/lib/db': { db: { getSessionReadSignal: () => signal } }, '@/lib/patient-profile-scoped-browser-adapter': {} },
     });
     assert.match(text(harness.render()), /revisione della cartella non è disponibile/u);
