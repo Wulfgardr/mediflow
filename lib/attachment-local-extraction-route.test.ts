@@ -139,3 +139,9 @@ test('returns a generic no-store 409 without evidence when current host evidence
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), { error: 'Local extraction unavailable' });
 });
+
+test('document upload routes automatic extraction through persisted-source AnyDoc preview', () => {
+    const upload = fs.readFileSync(path.join(root, 'components/document-upload.tsx'), 'utf8');
+    assert.match(upload, /requestAnyDocDecryptedLocalExtractionPreview\(file\.id,\s*async/u);
+    assert.match(upload, /db\.attachments\.add[\s\S]*requestAnyDocDecryptedLocalExtractionPreview/u);
+});

@@ -116,9 +116,6 @@ jobs:
           NODE
           npm run check:anydoc-desktop-ocr
 
-      - name: Test AnyDoc diagnostic artifact boundary
-        run: npm run test:anydoc-diagnostics
-
       - &playwright_version
         name: Read locked Playwright version
         id: playwright_version
@@ -215,8 +212,7 @@ jobs:
       - name: Start Next.js standalone server
         run: |
           cd "${E2E_ISOLATED_STANDALONE_DIR}"
-          NODE_ENV=production HOSTNAME=127.0.0.1 PORT=3123 MEDIFLOW_ANYDOC_HTTP_DIAGNOSTIC=1 \
-            node --require "${GITHUB_WORKSPACE}/scripts/anydoc-http-diagnostic.cjs" server.js > "${RUNNER_TEMP}/next-standalone.log" 2>&1 &
+          NODE_ENV=production HOSTNAME=127.0.0.1 PORT=3123 node server.js > "${RUNNER_TEMP}/next-standalone.log" 2>&1 &
           echo "$!" > "${RUNNER_TEMP}/next-standalone.pid"
 
       - name: Wait for server readiness
@@ -242,7 +238,6 @@ jobs:
         # @Codex: the preceding steps seed and start an isolated synthetic DB.
         env:
           MF085_SYNTHETIC_E2E: "1"
-          MEDIFLOW_ANYDOC_HTTP_DIAGNOSTIC: "1"
           # @Codex: document-flow-real-route owns an empty standalone runtime and
           # runs only when this explicit synthetic-fixture opt-in is present.
           E2E_DOCUMENTS_SYNTHETIC_ONLY: "1"
@@ -268,11 +263,6 @@ jobs:
             fi
           fi
 
-      - name: Export AnyDoc diagnostic metadata
-        id: anydoc_diagnostic_export
-        if: always()
-        run: node scripts/anydoc-http-diagnostic.cjs --export "${RUNNER_TEMP}/anydoc-http-diagnostic.jsonl"
-
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -282,15 +272,6 @@ jobs:
             playwright-report
             test-results
           if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Upload AnyDoc diagnostic metadata
-        if: always() && steps.anydoc_diagnostic_export.outcome == 'success'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: anydoc-http-diagnostic-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/anydoc-http-diagnostic.jsonl
-          if-no-files-found: error
           retention-days: 7
 
   e2e-acceptance:

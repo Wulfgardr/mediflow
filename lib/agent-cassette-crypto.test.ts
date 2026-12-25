@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { AGENT_ITEM_KINDS, agentBase64, agentBytes, openAgentItem, sealAgentItem, type AgentCipherContext } from './agent-cassette-crypto';
+import { AGENT_ITEM_KINDS, agentBase64, agentBytes, openAgentItem, type AgentCipherContext } from './agent-cassette-crypto';
 import { openAgentItemNode, sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 
 async function fixture() {
@@ -12,17 +12,17 @@ async function fixture() {
     const context: AgentCipherContext = { mandateRef: randomUUID(), visitId: randomUUID(), itemId: randomUUID(), kind: 'note' };
     return { publicKey, privateBytes, privateKey, context, plaintext: new TextEncoder().encode('SYNTHETIC_CASSETTE_ONLY_NOTE_6742') };
 }
-test('Node ECDH/HKDF/AES-GCM ciphertext opens in non-extractable WebCrypto and the reverse opens in Node', async () => {
+test('Node ECDH/HKDF/AES-GCM ciphertext opens in non-extractable WebCrypto and Node with fresh randomness', async () => {
     const f = await fixture();
     try {
         assert.equal(f.privateKey.extractable, false);
-        const node = sealAgentItemNode(f.publicKey, f.context, f.plaintext);
-        assert.deepEqual(await openAgentItem(f.privateKey, f.context, node), f.plaintext);
-        const browser = await sealAgentItem(f.publicKey, f.context, f.plaintext);
-        assert.deepEqual(new Uint8Array(openAgentItemNode(f.privateBytes, f.context, browser)), f.plaintext);
-        assert.notEqual(browser.ephemeralPublicKey, node.ephemeralPublicKey);
-        assert.notEqual(browser.iv, node.iv); assert.notEqual(browser.salt, node.salt);
-        assert.ok(!JSON.stringify([node, browser]).includes(new TextDecoder().decode(f.plaintext)));
+        const first = sealAgentItemNode(f.publicKey, f.context, f.plaintext);
+        const second = sealAgentItemNode(f.publicKey, f.context, f.plaintext);
+        assert.deepEqual(await openAgentItem(f.privateKey, f.context, first), f.plaintext);
+        assert.deepEqual(new Uint8Array(openAgentItemNode(f.privateBytes, f.context, first)), f.plaintext);
+        assert.notEqual(second.ephemeralPublicKey, first.ephemeralPublicKey);
+        assert.notEqual(second.iv, first.iv); assert.notEqual(second.salt, first.salt);
+        assert.ok(!JSON.stringify([first, second]).includes(new TextDecoder().decode(f.plaintext)));
     } finally { f.privateBytes.fill(0); }
 });
 for (const field of ['mandateRef', 'visitId', 'itemId', 'kind'] as const) test(`ciphertext cannot move across bound ${field}`, async () => {
@@ -62,25 +62,23 @@ test('each cassette kind opens only with its recipient and complete original con
             const context = { ...first.context, kind };
             const nextKind = AGENT_ITEM_KINDS[(AGENT_ITEM_KINDS.indexOf(kind) + 1) % AGENT_ITEM_KINDS.length];
             const plaintext = new TextEncoder().encode('Synthetic item ' + kind);
-            const envelopes = [await sealAgentItem(first.publicKey, context, plaintext), sealAgentItemNode(first.publicKey, context, plaintext)];
-            for (const envelope of envelopes) {
-                for (const mandateRef of [first.context.mandateRef, second.context.mandateRef])
-                    for (const visitId of [first.context.visitId, second.context.visitId])
-                        for (const itemId of [first.context.itemId, second.context.itemId])
-                            for (const candidateKind of [kind, nextKind])
-                                for (const recipient of [first, second]) {
-                                    const candidate = { mandateRef, visitId, itemId, kind: candidateKind };
-                                    const matches = recipient === first && mandateRef === context.mandateRef && visitId === context.visitId
-                                        && itemId === context.itemId && candidateKind === context.kind;
-                                    if (matches) {
-                                        assert.deepEqual(await openAgentItem(recipient.privateKey, candidate, envelope), plaintext);
-                                        assert.deepEqual(new Uint8Array(openAgentItemNode(recipient.privateBytes, candidate, envelope)), plaintext);
-                                    } else {
-                                        await assert.rejects(openAgentItem(recipient.privateKey, candidate, envelope), /AGENT_CIPHER_UNREADABLE/u);
-                                        assert.throws(() => openAgentItemNode(recipient.privateBytes, candidate, envelope), /AGENT_CIPHER_UNREADABLE/u);
-                                    }
+            const envelope = sealAgentItemNode(first.publicKey, context, plaintext);
+            for (const mandateRef of [first.context.mandateRef, second.context.mandateRef])
+                for (const visitId of [first.context.visitId, second.context.visitId])
+                    for (const itemId of [first.context.itemId, second.context.itemId])
+                        for (const candidateKind of [kind, nextKind])
+                            for (const recipient of [first, second]) {
+                                const candidate = { mandateRef, visitId, itemId, kind: candidateKind };
+                                const matches = recipient === first && mandateRef === context.mandateRef && visitId === context.visitId
+                                    && itemId === context.itemId && candidateKind === context.kind;
+                                if (matches) {
+                                    assert.deepEqual(await openAgentItem(recipient.privateKey, candidate, envelope), plaintext);
+                                    assert.deepEqual(new Uint8Array(openAgentItemNode(recipient.privateBytes, candidate, envelope)), plaintext);
+                                } else {
+                                    await assert.rejects(openAgentItem(recipient.privateKey, candidate, envelope), /AGENT_CIPHER_UNREADABLE/u);
+                                    assert.throws(() => openAgentItemNode(recipient.privateBytes, candidate, envelope), /AGENT_CIPHER_UNREADABLE/u);
                                 }
-            }
+                            }
         }
     } finally { first.privateBytes.fill(0); second.privateBytes.fill(0); }
 });

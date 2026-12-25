@@ -171,7 +171,6 @@ function readGaps(): string[] {
 
 test('every mobile write of a classified field is sealed and every classified field read is opened', () => {
     const gaps = [...writeGaps(), ...readGaps()];
-    if (process.env.MOBILE_ENCRYPTED_FIELDS_MATRIX_OUT) process.stdout.write(`${JSON.stringify(gaps, null, 2)}\n`);
     assert.deepEqual(gaps, []);
 });
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { PatientInsightHostCapabilityResult } from './patient-insight-host-capability';
@@ -112,4 +113,10 @@ test('revision becoming unavailable after selection denies broker use and dispos
     assert.ok(value.calls.filter((call) => call === 'revision').length >= 2, 'availability is read again');
     assert.equal(value.calls.includes('capability'), false);
     assert.equal(value.port.snapshot().terminal, true);
+});
+
+test('production patient insight composition gates on kill switch and stays read-only', () => {
+    const production = readFileSync(new URL('./patient-insight-authenticated-preview-production.ts', import.meta.url), 'utf8');
+    assert.match(production, /AI_PATIENT_INSIGHT_KILL_SWITCH_KEY/u);
+    assert.doesNotMatch(production, /update\(|insert\(|delete\(|aiSummary/u);
 });
