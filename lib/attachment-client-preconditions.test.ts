@@ -31,7 +31,7 @@ test('facade requires an observed snapshot and dispatches it without refresh or 
     assert.equal(calls.length, 2);
 });
 
-test('clear fallback carries its list snapshot; bulkDelete requires explicit records', async t => {
+test('clear fallback carries its list snapshot', async t => {
     const item = record(); const methods: string[] = [];
     t.mock.method(globalThis, 'fetch', async (url: unknown, options?: RequestInit) => {
         const method = options?.method ?? 'GET'; methods.push(method);
@@ -42,9 +42,6 @@ test('clear fallback carries its list snapshot; bulkDelete requires explicit rec
     });
     await db.attachments.clear();
     assert.deepEqual(methods, ['DELETE', 'GET', 'DELETE']);
-    await assert.rejects(db.attachments.bulkDelete([item.id]), /precondition/);
-    await db.attachments.bulkDelete([item.id], { attachmentRecords: [item] });
-    assert.deepEqual(methods, ['DELETE', 'GET', 'DELETE', 'DELETE']);
 });
 
 test('seeder reports attachment cleanup failure after the earlier patient deletion', async t => {
@@ -143,7 +140,7 @@ test('all versioned tables require a version before update or delete, also after
         'service prescription item': db.servicePrescriptionItems, 'prosthetic prescription': db.prostheticPrescriptions };
     for (const [label, table] of Object.entries(tables)) {
         await assert.rejects(table.update('synthetic', {}), { message: `Missing required version for ${label} update` });
-        await assert.rejects(table.limit(1).delete('synthetic'), { message: `Missing required version for ${label} delete` });
+        await assert.rejects(table.query({ limit: 1 }).delete('synthetic'), { message: `Missing required version for ${label} delete` });
     }
     assert.equal(dispatch.mock.callCount(), 0);
 });

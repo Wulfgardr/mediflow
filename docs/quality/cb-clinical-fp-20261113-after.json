@@ -14,7 +14,7 @@
   "sets": [
     {
       "name": "cb-clinical-independent",
-      "corpusSha256": "70ced33166df1631d19a994d72f085cfc43e21fa737e7bc137e9b95ea2302e62",
+      "corpusSha256": "2a48d20db0bc2b2c918ab3c60484a97420b800e67773d69d2370660adff8d4cb",
       "counts": {
         "texts": 332,
         "sourceOccurrences": 374,
@@ -963,7 +963,7 @@
         },
         {
           "id": "repo-0058",
-          "text": "Anagrafica clinica: Gialli Rosella, eta 67, CF GRLSLL59S66H501O.",
+          "text": "Anagrafica clinica: Gialli Rosella, eta 67, CF GLLRLL59A41Z999J.",
           "sourceRefs": [
             {
               "path": "scripts/fixtures/patient-insight-benchmark-corpus.json",

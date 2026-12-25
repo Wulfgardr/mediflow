@@ -9,7 +9,7 @@ import { createRedactionSession } from '../lib/ai-redaction-session';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const BASE = '56f9dd5cdd4cec86d98347736f8d2e6d7170cf4b';
 const BASELINE_FILE = 'docs/quality/cb-clinical-fp-20261113-before.json';
-const BASELINE_SHA256 = '7510a693eebe46650f6d11b39e8e1b39a7a7e6797687ed40fa9e6de83f491552';
+const BASELINE_SHA256 = '4ef8f9efa486e0eff2c0914c5f41ad18f0997bbc6732f1f4c13db39b3dd7ce6d';
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 type Range = { start: number; end: number };
 type Entry = { id: string; text: string; sourceRefs?: unknown[]; expectedIdentifiers?: (Range & { text: string })[] };
