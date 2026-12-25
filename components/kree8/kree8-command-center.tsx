@@ -147,7 +147,7 @@ export function Kree8CommandCenter({
   const normalized = normalizeSearch(query);
   const searchTokens = useMemo(() => normalized.split(/\s+/u).filter(Boolean), [normalized]);
   const loadPatients = mode === 'commands' && normalized.length >= 2;
-  const patientsQuery = useLiveQueryState(async () => loadPatients ? db.listPatientLookup() : null, [loadPatients], null, PATIENT_LOOKUP_SCOPE);
+  const patientsQuery = useLiveQueryState(async () => loadPatients ? db.listPatientLookup({ rejectAuthUnavailable: true }) : null, [loadPatients], null, PATIENT_LOOKUP_SCOPE);
 
   const commands = useMemo<CommandItem[]>(() => {
     const openArea = (area: AreaId) => {
@@ -209,8 +209,8 @@ export function Kree8CommandCenter({
   }, [onClose, onOpenArea, onSearchRequest, onShowHelp, patientId, lombardy, launch]);
 
   const patientMatches = useMemo<CommandItem[]>(
-    () => (loadPatients && patientsQuery.data ? matchCommandCenterPatients(patientsQuery.data, searchTokens, isPrivacyMode) : []),
-    [isPrivacyMode, loadPatients, patientsQuery.data, searchTokens],
+    () => (loadPatients && !patientsQuery.error && patientsQuery.data ? matchCommandCenterPatients(patientsQuery.data, searchTokens, isPrivacyMode) : []),
+    [isPrivacyMode, loadPatients, patientsQuery.data, patientsQuery.error, searchTokens],
   );
 
   const matches = useMemo(() => {
