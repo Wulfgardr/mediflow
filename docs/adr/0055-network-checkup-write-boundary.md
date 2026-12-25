@@ -81,3 +81,23 @@ e normalizzazione paired restano invariati. Il limite JSON di ADR 0124 rimane
 quello esistente: questa estensione non trasferisce ai checkup le nuove
 restrizioni di input introdotte per altre famiglie. Nessun hard delete, sync,
 writer documentale o accesso direct-native entra nel perimetro.
+
+## Estensione del 25 dicembre 2026: ripetizione sicura e visita con richiamo
+
+La creazione paired di un checkup con id esplicito si può ripetere dopo una
+risposta persa. Se paziente, titolo, data, note, stato e origine coincidono con
+la riga presente e non eliminata, la risposta è 200 con `idempotent: true`, senza
+altra scrittura né audit. In ogni altro caso resta 409. Il confronto usa la riga
+corrente, come per il diario: un controllo modificato o eliminato dopo il primo
+invio dà 409 e il client rilegge lo stato. Le note cifrate vanno rispedite uguali.
+
+La creazione di una voce di diario accetta il campo facoltativo `followUp`, un
+checkup con id proprio. Voce e checkup si scrivono nella stessa transazione
+IMMEDIATE, con entrambe le capability di scrittura, oppure nessuno dei due.
+L'evento `entry.created` porta un indicatore, così lo stesso id ripetuto senza
+`followUp` viene rifiutato. Se un ripristino ha tolto quell'evento, la ripetizione
+senza `followUp` conferma la sola voce e la risposta non cita il checkup.
+
+I campi sconosciuti di create e update checkup danno 400: prima venivano ignorati
+con esito positivo. Un host precedente rifiuta `followUp` con 400 e non scrive.
+La creazione dal Web conserva il 409 sull'id già presente.

@@ -3062,6 +3062,13 @@ paths:
         same IMMEDIATE transaction before duplicate lookup or mutation. Revocation
         during body reading denies ordinary and scale writes, including replay.
         A scale preparation supplies no write authority or profile CAS to this endpoint.
+        With `followUp`, the entry and its checkup are written in one transaction
+        or not at all, and `network.replica.write-checkups` is also required.
+        Both IDs are mandatory. A repeated request returns 200 only when entry and
+        checkup are both present and unchanged; adding, omitting or changing
+        `followUp` under the same entry ID returns 409 without effects. Clients
+        treat the checkup as recorded only when the response contains `followUp`:
+        a host that does not know the field returns 400 without writing.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -3105,6 +3112,8 @@ paths:
                   idempotent:
                     type: boolean
                     const: true
+                  followUp:
+                    $ref: '#/components/schemas/CheckupCreateReplay'
         '201':
           description: Entry created through the paired boundary.
           content:
@@ -3693,7 +3702,12 @@ paths:
         client with `network.replica.write-checkups`, an active operator
         session, and the effective ambulatory scope resolved by the home-base
         node. AI/document-derived fields and client-controlled lifecycle fields
-        are excluded from this boundary.
+        are excluded from this boundary. A repeated explicit ID with identical
+        content returns 200 without a new mutation or audit, after current
+        patient/scope admission; different, later changed or deleted content
+        returns 409. Dates are compared at one-second resolution. Clients must
+        reuse the original sealed notes on retries. Without an ID every request
+        creates a new checkup. Unknown fields return 400.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -3719,6 +3733,12 @@ paths:
                   status: pending
                   source: manual
       responses:
+        '200':
+          description: Identical explicit-ID create replay; current admission required and no second audit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckupCreateReplay'
         '201':
           description: Checkup created through the paired boundary.
           content:
@@ -3734,7 +3754,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Checkup ID already exists. Returned only after current parent and scope admission, without existing-row details or a second write.
+          description: Checkup ID already exists with different, changed or deleted content. Returned only after current parent and scope admission, without existing-row details or a second write.
           content:
             application/json:
               schema:
@@ -7832,6 +7852,12 @@ components:
             - string
             - 'null'
           description: Omit or clear this field, or send a sealed `ENC:` attachment-reference payload. Plaintext JSON and arrays are rejected.
+        followUp:
+          description: Checkup written together with the entry, for example a vaccine recall. Its ID and the entry ID are required.
+          allOf:
+            - $ref: '#/components/schemas/CheckupCreateRequest'
+            - type: object
+              required: [id]
     EntryMutationRequest:
       type: object
       additionalProperties: false
@@ -7919,6 +7945,8 @@ components:
         version:
           type: integer
           minimum: 1
+        followUp:
+          $ref: '#/components/schemas/CheckupCreateResponse'
     TherapyDetail:
       type: object
       additionalProperties: false
@@ -8300,6 +8328,19 @@ components:
         version:
           type: integer
           minimum: 1
+    CheckupCreateReplay:
+      type: object
+      additionalProperties: false
+      required: [id, version, idempotent]
+      properties:
+        id:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        idempotent:
+          type: boolean
+          const: true
     ObservationDetail:
       type: object
       additionalProperties: false
