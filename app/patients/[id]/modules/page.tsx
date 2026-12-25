@@ -690,7 +690,6 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                                 <div data-lume-clinical-state="warning">
                                     <PatientReviewQueueSummaryPanel
                                         summary={{ ...reviewQueueSummary, rows: reviewQueueAttentionRows }}
-                                        embedded
                                     />
                                 </div>
                             ) : null}
