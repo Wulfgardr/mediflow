@@ -110,9 +110,9 @@ test('session retirement while the initial epoch is pending cannot publish or na
 test('the confirmation patient name uses the existing PrivacyBlur policy ON and OFF', async () => {
   const f = fixture(); f.emit('identity'); await f.release(0);
   f.setPrivacy(true);
-  const protectedName = f.elements(f.render()).find(node => node.type === 'span' && node.props.children === 'Nome Sintetico R1');
+  const protectedName = f.elements(f.render()).find(node => node.type === 'span' && /\bliquid-blur\b/u.test(node.props.className ?? '')
+    && f.elements(node).some(child => child.props.inert && child.props.children === 'Nome Sintetico R1'));
   assert.ok(protectedName);
-  assert.match(protectedName.props.className, /\bliquid-blur\b/u);
   assert.match(protectedName.props.className, /blur-\[5px\]/u);
   f.setPrivacy(false);
   const visibleName = f.elements(f.render()).find(node => node.type === 'span' && node.props.children === 'Nome Sintetico R1');

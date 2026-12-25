@@ -109,7 +109,7 @@ async function expectSurfaceHierarchyAndNeutralChrome(page: Page, header: Locato
 
 async function expectPatientIdentityPrivate(header: Locator, patient: { name: string; taxCode: string }): Promise<void> {
   for (const value of [patient.name, patient.taxCode, /^Nascita /, /^\d+ anni$/]) {
-    await expect(header.getByText(value, { exact: true })).toHaveClass(/liquid-blur/);
+    await expect(header.getByText(value, { exact: true }).locator('..')).toHaveClass(/liquid-blur/);
   }
 }
 
@@ -310,7 +310,7 @@ for (const schedaCase of CASES) {
     })).toBe(true);
     await page.getByTestId('privacy-mode-header-toggle').click();
     await expectPatientIdentityPrivate(header, patient);
-    await expect(records.getByRole('link', { name: patient.name, exact: true }).locator('.liquid-blur')).toHaveCount(1);
+    await expect(records.locator('.liquid-blur', { hasText: patient.name })).toHaveCount(1);
     await openUnlockedDocument(page, `/patients/${patient.id}/modules?voce=nuova`);
     await expect(page.getByRole('textbox', { name: 'Resoconto clinico', exact: true })).toBeVisible();
     await expectPatientIdentityPrivate(header, patient);

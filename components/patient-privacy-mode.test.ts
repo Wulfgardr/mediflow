@@ -56,6 +56,7 @@ function stripMaskedSubtrees(html: string): string {
         const tagName = tagMatch?.[1] ?? 'span';
         const openEnd = html.indexOf('>', markerIndex);
         if (openEnd === -1) break;
+        assert.match(html.slice(openStart, openEnd), /class="[^"]*\bliquid-blur\b/u, 'dato segnato come nascosto ma senza sfocatura');
         if (html[openEnd - 1] === '/') {
             cursor = openEnd + 1;
             continue;
@@ -84,7 +85,7 @@ function visibleText(html: string): string {
 
 function attributeValues(html: string): string[] {
     const values: string[] = [];
-    const pattern = /\b(?:aria-label|aria-description|title|data-tooltip)="([^"]*)"/gu;
+    const pattern = /\b(?:aria-label|aria-description|title|data-tooltip|value|alt|placeholder|href)="([^"]*)"/gu;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(html)) !== null) values.push(match[1]!);
     return values;
@@ -229,6 +230,18 @@ async function renderSynoptic(overview: boolean) {
         openSource: () => {},
     })));
 }
+
+test('PrivacyBlur sfoca e toglie il dato dalla lettura, tranne nei campi da usare', async context => {
+    context.after(() => { privacyState.isPrivacyMode = false; });
+    const { default: PrivacyBlur } = await import('@/components/privacy-blur');
+    const render = (interactive?: boolean) => renderToStaticMarkup(PrivacyBlur({ interactive, children: 'dato sintetico' }));
+    privacyState.isPrivacyMode = false;
+    assert.equal(render(), '<span>dato sintetico</span>');
+    privacyState.isPrivacyMode = true;
+    assert.match(render(), /blur-\[5px\][^>]*>.*Dato nascosto.*<span class="contents" aria-hidden="true" inert="">dato sintetico<\/span><\/span>$/u);
+    assert.doesNotMatch(render(true), /inert|aria-hidden/u);
+    assert.match(readFileSync('app/globals.css', 'utf8'), /\.liquid-blur \{[^}]*filter: blur\(5px\)[^}]*[^-]user-select: none/u);
+});
 
 test('Riepilogo: in modalità riservata copre parametri recenti, codici problemi, ATC terapie, controlli e sparkline', async context => {
     context.after(() => { privacyState.isPrivacyMode = false; });
