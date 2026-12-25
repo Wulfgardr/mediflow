@@ -1397,3 +1397,10 @@ blocco dei farmaci e tre tabelle che nessuno richiamava. `ApiTable.add`,
 `update`, `delete` e le letture restano invariati. Transizioni, CAS, audit e
 ricevute del comando di stato terapia non cambiano; è aggiornato il solo digest
 di `lib/db.ts`.
+
+## Modalità riservata nella scheda (WUL-629)
+
+`components/therapy-manager.tsx` sfoca farmaco, posologia, diagnosi, motivazione
+e nome del paziente nelle conferme, nel cambio di stato e nel recupero di
+un'eliminazione. Comandi, stati, ordine delle chiamate e condizioni che li
+abilitano restano invariati; è aggiornato il solo digest del file.

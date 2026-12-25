@@ -988,12 +988,12 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     {receipt.value.items.map(saved => {
                         const item = elements.items.find(candidate => candidate.id === saved.id);
                         if (item) return <li key={saved.id} data-testid="entry-receipt-item">
-                            <b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
-                            <small>{receipt.read?.has(saved.id) ? `In ${ITEM_DESTINATION[item.kind]}` : `Da rileggere in ${ITEM_DESTINATION[item.kind]}`} · {itemDetail(item)}</small>
+                            <b>{ITEM_TAG[item.kind]}</b> · <PrivacyBlur>{item.label}</PrivacyBlur> <span className="lume-code"><PrivacyBlur>{itemCode(item)}</PrivacyBlur></span>
+                            <small>{receipt.read?.has(saved.id) ? `In ${ITEM_DESTINATION[item.kind]}` : `Da rileggere in ${ITEM_DESTINATION[item.kind]}`} · <PrivacyBlur>{itemDetail(item)}</PrivacyBlur></small>
                         </li>;
                         const checkup = receipt.checkups.find(candidate => candidate.id === saved.id);
                         return checkup ? <li key={saved.id} data-testid="entry-receipt-item">
-                            <b>Richiamo</b> · {checkup.vaccine}
+                            <b>Richiamo</b> · <PrivacyBlur>{checkup.vaccine}</PrivacyBlur>
                             <small>{receipt.read?.has(saved.id) ? 'In Oggi' : 'Da rileggere in Oggi'} · dal {formatItalianCalendarDate(checkup.followUpDate)}</small>
                         </li> : null;
                     })}

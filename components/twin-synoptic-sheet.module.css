@@ -114,7 +114,7 @@
     font: var(--type-record-island);
     overflow-wrap: anywhere;
 }
-.overview :global(.lume-section-heading > span) { margin-inline-start: 6px; color: var(--lume-ink-muted); font: var(--type-meta); }
+.overview :global(.lume-section-heading > span[data-section-count]) { margin-inline-start: 6px; color: var(--lume-ink-muted); font: var(--type-meta); }
 .overview .secondaryColumn { display: none; }
 .overview :is(.problems, .therapies, .measures, .checkups) thead {
     position: absolute;

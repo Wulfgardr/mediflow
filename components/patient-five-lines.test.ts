@@ -144,7 +144,7 @@ test('in modalità riservata nessun nome clinico resta leggibile nelle righe, in
         [() => drawBand(summary({ attachments: [] })), ['Medico inventato']],
     ];
     const readable = (html: string, names: readonly string[]) => {
-        const clear = text(html.replace(/<span[^>]*data-privacy-masked="true"[^>]*>(?:[^<]|<span[^>]*>[^<]*<\/span>)*<\/span>/gu, ''));
+        const clear = text(html.replace(/<span[^>]*data-privacy-masked="true"[^>]*>(?:[^<]|<span[^>]*>(?:[^<]|<span[^>]*>[^<]*<\/span>)*<\/span>)*<\/span>/gu, ''));
         return names.filter(name => clear.includes(name));
     };
     for (const [render, names] of surfaces) {

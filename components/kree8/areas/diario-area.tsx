@@ -126,10 +126,10 @@ function DiarioArea({
                       <p id={descriptionId} className={diaryStyles.preview}><PrivacyBlur>{entry.preview}</PrivacyBlur></p>
 
                       <div className={diaryStyles.provenance} data-lume-entry-part="provenance">
-                        <span>Fonte: {presentation.source}</span>
+                        <span>Fonte: <PrivacyBlur>{presentation.source}</PrivacyBlur></span>
                         {presentation.author ? <span>Autore: <PrivacyBlur>{presentation.author}</PrivacyBlur></span> : null}
                         <span>{entry.typeLabel}</span>
-                        {presentation.registration ? <InkState state="dry">{presentation.registration}</InkState> : null}
+                        {presentation.registration ? <InkState state="dry"><PrivacyBlur>{presentation.registration}</PrivacyBlur></InkState> : null}
                       </div>
 
                       <div className={diaryStyles.entryFooter}>

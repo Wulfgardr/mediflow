@@ -59,6 +59,7 @@ function fixture(states: Record<number, unknown> = {}, props: Record<string, unk
             { id: 'synthetic-done', title: 'Checkup sintetico concluso', status: 'completed', version: 2 },
         ], ...props },
         imports: {
+            '@/components/privacy-blur': { __esModule: true, default: 'span' },
             '@/lib/security/intelligent-host-checkup-browser-adapter': { createIntelligentHostCheckupBrowserAdapter: () => client, IntelligentHostCheckupBrowserAdapterError: AdapterError },
             '@/lib/security/pin-input': pinInput,
             '@/lib/live-query': { notifyDbChange: (table: string) => calls.push({ method: 'notifyDbChange', args: [table] }) },

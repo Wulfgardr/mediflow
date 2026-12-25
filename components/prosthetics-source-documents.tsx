@@ -2,6 +2,7 @@
 
 import { formatCountLabel } from '@/lib/format-count';
 import { Disclosure } from '@/components/disclosure';
+import PrivacyBlur from '@/components/privacy-blur';
 import { useEffect, useState } from 'react';
 import { downloadProstheticsFile, prostheticsRequest } from '@/lib/reference-data/prosthetics-catalog-client';
 import type { ProstheticsDocument, ProstheticsSourceRecord } from '@/lib/reference-data/prosthetics-catalog-contract';
@@ -15,7 +16,7 @@ export function ProstheticsOriginalLinks({ documents }: { documents: Prosthetics
             void downloadProstheticsFile({ kind: 'document', id: doc.id, sha256: doc.sha256 }, doc.name)
                 .catch(() => setUnavailable(doc.id));
         }}>
-            {doc.name}{doc.page ? ` · pagina ${doc.page}` : ''}
+            <PrivacyBlur>{doc.name}</PrivacyBlur>{doc.page ? ` · pagina ${doc.page}` : ''}
         </button>
         {unavailable === doc.id && <p role="status">Scaricamento non riuscito.</p>}
         <Disclosure title="Integrità originale"><p className="break-all">SHA-256: {doc.sha256}</p><p>{doc.size.toLocaleString('it-IT')} byte</p></Disclosure>
