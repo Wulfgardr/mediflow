@@ -109,6 +109,28 @@ test('metadata flag is rejected unless the spec opts in', () => {
     assert.equal(parseListParams(sp('metadata=yes'), attachmentSpec).ok, false);
 });
 
+test('lookup flag is rejected unless allowed and cannot be combined with metadata', () => {
+    assert.equal(parseListParams(sp('lookup=true'), ENTRY_SPEC).ok, false);
+
+    const patientSpec = {
+        sortableColumns: ['updatedAt', 'lastName'] as const,
+        defaultOrderBy: 'updatedAt',
+        allowMetadataOnly: true,
+        allowLookup: true,
+    };
+    const on = parseListParams(sp('lookup=true'), patientSpec);
+    assert.ok(on.ok);
+    assert.equal(on.params.lookupOnly, true);
+    assert.equal(on.params.metadataOnly, false);
+
+    const off = parseListParams(sp('lookup=false'), patientSpec);
+    assert.ok(off.ok);
+    assert.equal(off.params.lookupOnly, false);
+
+    assert.equal(parseListParams(sp('lookup=yes'), patientSpec).ok, false);
+    assert.equal(parseListParams(sp('metadata=true&lookup=true'), patientSpec).ok, false);
+});
+
 test('parseCappedLimit and parseDateParam treat unreadable values as no filter', () => {
     assert.equal(parseCappedLimit(null, 100), null);
     assert.equal(parseCappedLimit('0', 100), null);

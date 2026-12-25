@@ -29,6 +29,7 @@ export interface ParsedListParams {
     orderBy?: string;
     orderDir: ListSortDir;
     metadataOnly: boolean;
+    lookupOnly: boolean;
 }
 
 export type ParseListParamsResult =
@@ -42,6 +43,7 @@ export interface ListParamsSpec<T extends EncryptedFieldsTable = EncryptedFields
     defaultOrderDir?: ListSortDir;
     maxLimit?: number;
     allowMetadataOnly?: boolean;
+    allowLookup?: boolean;
 }
 
 const DEFAULT_MAX_LIMIT = 500;
@@ -99,11 +101,21 @@ export function definePlaintextSortColumns<
 function parseNonNegativeInt(raw: string | null): number | null | 'invalid' {
     if (raw === null) return null;
     const trimmed = raw.trim();
-    if (trimmed.length === 0) return 'invalid';
     if (!/^\d+$/.test(trimmed)) return 'invalid';
     const value = Number.parseInt(trimmed, 10);
-    if (!Number.isSafeInteger(value)) return 'invalid';
-    return value;
+    return Number.isSafeInteger(value) ? value : 'invalid';
+}
+
+function parseBooleanFlag(
+    searchParams: URLSearchParams,
+    name: string,
+    allowed: boolean | undefined,
+): { ok: true; value: boolean } | { ok: false; error: string } {
+    const raw = searchParams.get(name);
+    if (raw === null) return { ok: true, value: false };
+    if (!allowed) return { ok: false, error: `${name} mode not supported for this resource` };
+    if (!/^(?:true|false)$/u.test(raw)) return { ok: false, error: `Invalid ${name} flag '${raw}'` };
+    return { ok: true, value: raw === 'true' };
 }
 
 export function parseListParams<T extends EncryptedFieldsTable = EncryptedFieldsTable>(
@@ -139,32 +151,21 @@ export function parseListParams<T extends EncryptedFieldsTable = EncryptedFields
     let orderDir: ListSortDir = spec.defaultOrderDir ?? 'desc';
     if (orderDirRaw !== null) {
         const candidate = orderDirRaw.trim().toLowerCase();
-        if (candidate !== 'asc' && candidate !== 'desc') {
-            return { ok: false, error: `Invalid orderDir '${orderDirRaw}'` };
-        }
-        orderDir = candidate;
+        if (!/^(?:asc|desc)$/u.test(candidate)) return { ok: false, error: `Invalid orderDir '${orderDirRaw}'` };
+        orderDir = candidate as ListSortDir;
     }
 
-    let metadataOnly = false;
-    const metadataRaw = searchParams.get('metadata');
-    if (metadataRaw !== null) {
-        if (!spec.allowMetadataOnly) {
-            return { ok: false, error: 'metadata mode not supported for this resource' };
-        }
-        if (metadataRaw !== 'true' && metadataRaw !== 'false') {
-            return { ok: false, error: `Invalid metadata flag '${metadataRaw}'` };
-        }
-        metadataOnly = metadataRaw === 'true';
-    }
+    const metadata = parseBooleanFlag(searchParams, 'metadata', spec.allowMetadataOnly);
+    if (!metadata.ok) return metadata;
+    const lookup = parseBooleanFlag(searchParams, 'lookup', spec.allowLookup);
+    if (!lookup.ok) return lookup;
+    if (metadata.value && lookup.value) return { ok: false, error: 'Cannot combine metadata and lookup modes' };
 
     return {
         ok: true,
         params: {
-            limit: limitRaw ?? undefined,
-            offset: offsetRaw ?? undefined,
-            orderBy,
-            orderDir,
-            metadataOnly,
+            limit: limitRaw ?? undefined, offset: offsetRaw ?? undefined, orderBy, orderDir,
+            metadataOnly: metadata.value, lookupOnly: lookup.value,
         },
     };
 }

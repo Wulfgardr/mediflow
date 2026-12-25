@@ -26,6 +26,10 @@ const PATIENT_SORT_COLUMNS = definePlaintextSortColumns('patients', {
     firstName: patients.firstName,
     birthDate: patients.birthDate,
 });
+const PATIENT_LOOKUP_COLUMNS = definePlaintextSortColumns('patients', {
+    id: patients.id, firstName: patients.firstName, lastName: patients.lastName,
+    taxCode: patients.taxCode, isArchived: patients.isArchived, deletedAt: patients.deletedAt,
+});
 const { documentInsights: _documentInsights, deletionReason: _deletionReason, archiveNote: _archiveNote, ...PATIENT_DIRECTORY_COLUMNS } = getTableColumns(patients);
 import { normalizePatientCreateInput } from '@/lib/patient-write-normalization';
 import {
@@ -48,17 +52,19 @@ export async function GET(request: Request) {
         defaultOrderBy: 'updatedAt',
         defaultOrderDir: 'desc',
         allowMetadataOnly: true,
+        allowLookup: true,
     });
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-    const { limit, offset, orderBy, orderDir, metadataOnly } = parsed.params;
+    const { limit, offset, orderBy, orderDir, metadataOnly, lookupOnly } = parsed.params;
 
     try {
         return workspaceListResponse(request, session, dbServer, selected, (tx, ambulatoryId) => {
             if (!ambulatoryId) return [];
             const sortColumn = PATIENT_SORT_COLUMNS[(orderBy ?? 'updatedAt') as keyof typeof PATIENT_SORT_COLUMNS];
             const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
+            const columns = lookupOnly ? PATIENT_LOOKUP_COLUMNS : metadataOnly ? PATIENT_DIRECTORY_COLUMNS : getTableColumns(patients);
 
-            let query = tx.select(metadataOnly ? PATIENT_DIRECTORY_COLUMNS : getTableColumns(patients))
+            let query = tx.select(columns)
                 .from(patients)
                 .innerJoin(patientsToAmbulatories, eq(patients.id, patientsToAmbulatories.patientId))
                 .where(and(eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), activePatients()))
@@ -91,8 +97,6 @@ export async function POST(request: Request) {
         if (!parsed.ok) return NextResponse.json({ error: parsed.error, ...('code' in parsed ? { code: parsed.code } : {}) }, { status: parsed.status });
         const body = parsed.body;
 
-        // The fenced lane never reads selection cookies/defaults. Target is fixed in
-        // the server's preview entry and checked again in the synchronous transaction.
         let ambulatoryId: string | undefined;
         if (lane.kind === 'legacy') {
             const cookieStore = await cookies();
@@ -113,7 +117,6 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: normalized.error }, { status: 400 });
         }
 
-        /* host-derived audit identity is resolved before synchronous SQLite work. */
         const auditContext = auditContextFromSession(session);
         const requestId = requestIdFromRequest(request);
         const writeCreateAudit = (tx: Parameters<Parameters<typeof dbServer.transaction>[0]>[0],
@@ -148,9 +151,7 @@ export async function POST(request: Request) {
                 }), { behavior: 'immediate' }),
             }, patientCreateContexts(patientCreateOwner), session, lane.precondition, normalized.values);
         } else {
-            // WUL-268 (STREAM A): patient, membership, and required audit commit together.
             dbServer.transaction((tx) => {
-                // Destination admission precedes identity lookup; do not disclose collisions for an invalid parent.
                 if (normalized.values.ambulatoryId && !tx.select({ id: ambulatories.id }).from(ambulatories)
                     .where(eq(ambulatories.id, normalized.values.ambulatoryId)).get()) throw new PatientCreateDestinationNotFoundError();
                 if (tx.select({ id: patientRetiredIds.id }).from(patientRetiredIds).where(eq(patientRetiredIds.id, normalized.values.id)).get()
@@ -177,7 +178,6 @@ export async function POST(request: Request) {
         if (error instanceof PatientCreateDestinationNotFoundError) return NextResponse.json({ error: 'Ambulatory not found' }, { status: 404 });
         if (error instanceof PatientCreateConflictError) return NextResponse.json({ error: 'Patient create conflict' }, { status: 409 });
         if (lane.kind === 'fenced') {
-            // Driver errors can contain bound data: no payload/nonce/error object in logs.
             return NextResponse.json({ error: error instanceof PatientCreateFenceError
                 ? 'Patient create precondition denied; review again' : 'Failed to create patient' },
                 { status: error instanceof PatientCreateFenceError ? 409 : 500 });

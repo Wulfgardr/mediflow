@@ -86,6 +86,7 @@ if (!state) throw new Error('Synthetic route fixture is no longer active');
     const replacements: Record<string, string> = {
         '@/lib/db-server': 'exports.dbServer=state.database;',
         './archive-session-generation': 'exports.currentArchiveGeneration=()=>state.generation;exports.archiveGenerationForSession=(session)=>session===state.session?state.generation:undefined;',
+        './security/archive-session-generation': 'exports.currentArchiveGeneration=()=>state.generation;exports.archiveGenerationForSession=(session)=>session===state.session?state.generation:undefined;',
         'next/headers': `exports.cookies=async function(){state.cookieReads++;return {get(name){return name==='ambulatory_id'&&state.cookie ? {value:state.cookie}:undefined}}};`,
         '@/lib/security/server-auth': `exports.requireSession=async function(){state.authReads++;return state.session};
             exports.unauthorizedResponse=function(){return Response.json({error:'Unauthorized'},{status:401})};`,
@@ -230,5 +231,40 @@ if (!state) throw new Error('Synthetic route fixture is no longer active');
         const response = await route.POST(new Request('http://synthetic.invalid/api/patients', { method: 'POST', body: 'not JSON' }));
         assert.equal(response.status, 401); assert.equal((await captureRoute.GET()).status, 401);
         assert.equal(state.cookieReads, 0); assert.equal(state.authReads, 2); assert.deepEqual(rows('patients'), []);
+    });
+    await t.test('GET lookup returns only plaintext identity and status columns, excludes deleted and other ambulatories', async st => {
+        st.after(reset());
+        const now = new Date('2026-12-20T10:00:00Z');
+        database.insert(patients).values([
+            { id: 'hom-1', firstName: 'Xdue', lastName: 'Zero', taxCode: 'SYNTH00000000001', address: 'ENC:iv:secret1', notes: 'ENC:iv:note1', isArchived: false, version: 1, createdAt: now, updatedAt: now },
+            { id: 'hom-2', firstName: 'Xdue', lastName: 'Zero', taxCode: 'SYNTH00000000002', address: 'ENC:iv:secret2', notes: 'ENC:iv:note2', isArchived: false, version: 1, createdAt: now, updatedAt: now },
+            { id: 'arch-1', firstName: 'Xtre', lastName: 'Archived', taxCode: 'SYNTH00000000003', address: 'ENC:iv:secret3', isArchived: true, version: 1, createdAt: now, updatedAt: now },
+            { id: 'del-1', firstName: 'Xsei', lastName: 'Deleted', taxCode: 'SYNTH00000000004', address: 'ENC:iv:secret4', isArchived: false, deletedAt: now, version: 1, createdAt: now, updatedAt: now },
+            { id: 'other-amb', firstName: 'Xalt', lastName: 'Other', taxCode: 'SYNTH00000000005', address: 'ENC:iv:secret5', isArchived: false, version: 1, createdAt: now, updatedAt: now },
+        ]).run();
+        database.insert(patientsToAmbulatories).values([
+            { patientId: 'hom-1', ambulatoryId: 'synthetic-A' },
+            { patientId: 'hom-2', ambulatoryId: 'synthetic-A' },
+            { patientId: 'arch-1', ambulatoryId: 'synthetic-A' },
+            { patientId: 'del-1', ambulatoryId: 'synthetic-A' },
+            { patientId: 'other-amb', ambulatoryId: 'synthetic-B' },
+        ]).run();
+
+        const response = await route.GET(new Request('http://synthetic.invalid/api/patients?lookup=true'));
+        assert.equal(response.status, 200);
+        const list = await response.json() as Record<string, unknown>[];
+        assert.deepEqual(list.map(row => row.id).sort(), ['arch-1', 'hom-1', 'hom-2']);
+        for (const row of list) {
+            assert.deepEqual(Object.keys(row).sort(), ['deletedAt', 'firstName', 'id', 'isArchived', 'lastName', 'taxCode']);
+        }
+        assert.equal(list.find(row => row.id === 'hom-1')?.taxCode, 'SYNTH00000000001');
+        assert.equal(list.find(row => row.id === 'hom-2')?.taxCode, 'SYNTH00000000002');
+        assert.equal(list.find(row => row.id === 'arch-1')?.isArchived, true);
+
+        const combined = await route.GET(new Request('http://synthetic.invalid/api/patients?metadata=true&lookup=true'));
+        assert.equal(combined.status, 400);
+
+        state.session = null;
+        assert.equal((await route.GET(new Request('http://synthetic.invalid/api/patients?lookup=true'))).status, 401);
     });
 });
