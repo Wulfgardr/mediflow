@@ -455,7 +455,8 @@ export async function nukeTestData(full: boolean = false): Promise<{ mode: 'full
                     for (const item of items) {
                         if (!('patientId' in item) || !testPatientIds.has(item.patientId)) continue;
                         await table.delete(item.id, table === db.attachments
-                            ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Parameters<typeof captureAttachmentWritePrecondition>[0]) } : undefined);
+                            ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Parameters<typeof captureAttachmentWritePrecondition>[0]) }
+                            : 'version' in item ? { version: Number(item.version) } : {});
                         outcome.confirmedRelatedRecords++;
                     }
                 };
