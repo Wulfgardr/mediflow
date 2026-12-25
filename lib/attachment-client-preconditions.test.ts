@@ -44,10 +44,10 @@ test('clear fallback carries its list snapshot', async t => {
     assert.deepEqual(methods, ['DELETE', 'GET', 'DELETE']);
 });
 
-test('seeder reports attachment cleanup failure after the earlier patient deletion', async t => {
+test('seeder reports attachment cleanup failure and leaves its patient in place', async t => {
     const item = record(); const deleted: string[] = [];
     t.mock.method(console, 'log', () => {});
-    t.mock.method(db.patients, 'toArray', async () => [{ id: item.patientId, taxCode: 'TEST-synthetic', version: 1 }]);
+    t.mock.method(db.patients, 'toArray', async () => [{ id: item.patientId, taxCode: 'TEST-12345-0A1B2', version: 1 }]);
     t.mock.method(db.patients, 'delete', async (id: string) => { deleted.push(id); });
     for (const table of [db.entries, db.therapies, db.checkups, db.conversations]) t.mock.method(table, 'toArray', async () => []);
     t.mock.method(db.attachments, 'toArray', async () => [item]);
@@ -56,7 +56,7 @@ test('seeder reports attachment cleanup failure after the earlier patient deleti
         throw new Error('synthetic conflict');
     });
     await assert.rejects(nukeTestData(false), /Eliminazione non completata/);
-    assert.deepEqual(deleted, [item.patientId]);
+    assert.deepEqual(deleted, []);
 });
 
 test('document delete wiring captures before confirmation and provides explicit reread on failure', () => {

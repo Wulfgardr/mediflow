@@ -212,3 +212,29 @@ for (const [label, failure] of EDIT_FAILURES) {
         await assertReadable(page, 'Ricarica la pagina e riprova.');
     });
 }
+
+const READ_FAILURES: Array<[string, Failure]> = [
+    ['errore di lettura', SERVER_ERROR[1]],
+    ['scheda assente', { status: 404, body: { error: 'Not found' } }],
+];
+for (const [label, failure] of READ_FAILURES) {
+    test(`scheda: ${label} si dichiara e si può riprovare`, { timeout: 30_000 }, async t => {
+        const page = await browser.newPage();
+        t.after(() => page.close());
+        let failing = true;
+        await open(page, 'edit', route => failing && writeTo('GET', `/api/patients/${PATIENT_ID}`)(route), failure);
+        await expect(page.getByRole('alert')).toContainText('Scheda non disponibile');
+        await expect(page.getByText('Caricamento scheda...')).toHaveCount(0);
+        failing = false;
+        await page.getByRole('button', { name: 'Riprova' }).click();
+        await expect(page.getByRole('button', { name: 'Archivia', exact: true })).toBeVisible();
+    });
+}
+
+test('scheda: l’eliminazione dice dove si ripristina', { timeout: 30_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await open(page, 'edit', () => false, SERVER_ERROR[1]);
+    await page.getByRole('button', { name: 'Elimina', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('si può ripristinare dall’app per iPhone e iPad');
+});

@@ -85,14 +85,14 @@ export function LocalProviderOnboardingPanel({ configurationRevision = 0 }: { co
                 ? `Ollama ${view.unknownField.serverVersion} ha restituito il campo sconosciuto «${view.unknownField.field}» in /api/${view.unknownField.endpoint}. Le funzioni locali restano spente.`
                 : explain(view.messageCode)}</p>
         <div className="flex flex-wrap gap-3">
-            <button {...tooltipProps("Controlla i requisiti per il modello")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canActivate}
+            <button {...tooltipProps("Verifica il modello e lo carica in memoria")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={!canActivate}
                 onClick={() => void workflow.current?.activate()}>
                 {phase === 'verifying' ? 'Verifica in corso…' : status?.state === 'available_unqualified' ? 'Verifica e carica il modello in memoria'
                     : status?.state === 'degraded' ? 'Verifica e recupera locale' : 'Verifica e attiva locale'}
             </button>
-            <button {...tooltipProps("Avvia o riprendi l’installazione")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
+            <button {...tooltipProps("Rilegge lo stato del collegamento locale")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} disabled={busy}
                 onClick={() => void workflow.current?.refresh()}>{needsResume ? 'Riprendi dalla lettura dello stato' : 'Aggiorna stato'}</button>
-            {busy && <button {...tooltipProps("Ferma l’installazione")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => workflow.current?.cancel()}>Annulla operazione</button>}
+            {busy && <button {...tooltipProps("Interrompe l’operazione in corso")} type="button" className={SETTINGS_SECONDARY_BUTTON_CLASS} onClick={() => workflow.current?.cancel()}>Annulla operazione</button>}
         </div>
         {needsResume && <p className="text-sm">Riprendere legge soltanto lo stato attuale. Un nuovo comando richiede una conferma separata.</p>}
         {status?.receipt && !busy && <details><summary>Ricevuta del collegamento · versione {status.version}</summary><code className="break-all">{status.receipt}</code></details>}

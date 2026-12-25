@@ -10,11 +10,11 @@ async function fixture(t: TestContext) {
     db.setKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
     t.after(() => db.setKey(null));
 }
-const patient = { id: 'synthetic', taxCode: 'TEST-synthetic', version: 1 };
+const patient = { id: 'synthetic', taxCode: 'TEST-12345-0A1B2', version: 1 };
 const attachment = { id: 'synthetic-attachment', patientId: patient.id, name: 'synthetic', path: 'synthetic',
     type: 'text/plain', size: 1, currentness: { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 } };
 
-test('cleanup rejects a child-list failure after confirmed patient deletion and waits for pending cleanup', async t => {
+test('cleanup rejects a child-list failure before any patient deletion and waits for pending cleanup', async t => {
     await fixture(t);
     const deleted: string[] = [];
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
@@ -33,11 +33,32 @@ test('cleanup rejects a child-list failure after confirmed patient deletion and 
     });
     await assert.rejects(nukeTestData(false), error => {
         assert.ok(error instanceof SeederIncompleteError);
-        assert.equal(error.outcome.confirmedPatients, 1);
+        assert.equal(error.outcome.confirmedPatients, 0);
         assert.equal(error.outcome.confirmedRelatedRecords, 1);
-        assert.deepEqual(deleted, ['/api/patients/synthetic', '/api/attachments/synthetic-attachment']);
+        assert.deepEqual(deleted, ['/api/attachments/synthetic-attachment']);
         return true;
     });
+});
+
+test('la pulizia elimina ciò che il generatore crea e conserva ogni identificativo reale che gli somiglia', async t => {
+    await fixture(t);
+    t.mock.method(Math, 'random', () => 0);
+    const generated: { id: string; taxCode: string; version: number }[] = [], deleted: string[] = [];
+    const kept = ['TEST123456', 'TESTAB80A01H501N', 'TEST-12345', 'TEST-12345-0A1B', 'TEST-12345-0A1B2C', 'TEST-1234A-0A1B2', 'TEST-12345-0a1b2',
+        'XTEST-12345-0A1B2', 'TEST-12345-0A1BG', 'TEST-12345-0A1B2\n', undefined].map((taxCode, index) => ({ id: `kept-${index}`, taxCode, version: 1 }));
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+            const row = JSON.parse(String(init.body));
+            generated.push({ ...row, version: 1 });
+            return Response.json({ id: row.id });
+        }
+        if (init?.method === 'DELETE') { deleted.push(url); return Response.json({ success: true }); }
+        return Response.json(url === '/api/patients' ? [...kept, ...generated] : url === '/api/entries' ? [{ id: 'real-entry', patientId: 'kept-0', version: 1 }] : []);
+    });
+    await seedDatabase({ patientCount: 2, includeEntries: false, includeTherapies: false, includeConditions: false });
+    assert.equal(generated.length, 2);
+    assert.deepEqual(await nukeTestData(false), { mode: 'test', deleted: 2 });
+    assert.deepEqual(deleted, generated.map(({ id }) => `/api/patients/${id}`));
 });
 
 test('cleanup success reports patients, excludes other patients and preserves delete version', async t => {
@@ -55,12 +76,12 @@ test('cleanup success reports patients, excludes other patients and preserves de
     assert.deepEqual(deletes, ['/api/patients/synthetic']);
 });
 
-test('cleanup first rejected deletion reports zero confirmations and does not retry or start child cleanup', async t => {
+test('cleanup first rejected patient deletion reports zero confirmations and does not retry', async t => {
     await fixture(t);
     const calls: string[] = [];
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
         calls.push(url);
-        return init?.method === 'DELETE' ? Response.json({}, { status: 409 }) : Response.json([patient]);
+        return init?.method === 'DELETE' ? Response.json({}, { status: 409 }) : Response.json(url === '/api/patients' ? [patient] : []);
     });
     await assert.rejects(nukeTestData(false), error => {
         assert.ok(error instanceof SeederIncompleteError);
@@ -68,7 +89,8 @@ test('cleanup first rejected deletion reports zero confirmations and does not re
         assert.match(error.message, /senza conferma/);
         return true;
     });
-    assert.deepEqual(calls, ['/api/patients', '/api/patients/synthetic']);
+    assert.deepEqual(calls.filter(url => url.startsWith('/api/patients')), ['/api/patients', '/api/patients/synthetic']);
+    assert.equal(calls.at(-1), '/api/patients/synthetic');
 });
 
 test('cleanup unavailable authenticated list cannot be mistaken for an empty successful cleanup', async t => {
@@ -136,4 +158,29 @@ test('full reset returns no inferred count and the UI selects its generic succes
     assert.deepEqual(await nukeTestData(true), { mode: 'full' });
     assert.deepEqual(calls, ['/api/entries', '/api/therapies', '/api/checkups', '/api/attachments',
         '/api/patients', '/api/conversations', '/api/messages']);
+});
+
+const linked = { id: 'linked', patientId: patient.id, version: 3 };
+for (const [table, record, sent] of [
+    ['entries', linked, { version: 3 }], ['therapies', linked, { version: 3 }], ['checkups', linked, { version: 3 }],
+    ['attachments', { ...attachment, id: linked.id }, { patientId: patient.id, expected: attachment.currentness }],
+    ['conversations', { id: linked.id, patientId: patient.id }, undefined],
+] as const) test(`cleanup deletes linked ${table} while the server still lists them, then their patient`, async t => {
+    await fixture(t);
+    const deletes: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        if (init?.method === 'DELETE') {
+            deletes.push(url);
+            if (!url.startsWith('/api/patients')) {
+                const body = init.body ? JSON.parse(String(init.body)) : {};
+                delete body.deletionReason;
+                assert.deepEqual(body, sent ?? {});
+            }
+            return Response.json({ success: true });
+        }
+        if (deletes.includes('/api/patients/synthetic')) return Response.json([]);
+        return Response.json(url === '/api/patients' ? [patient] : url === `/api/${table}` ? [record, { ...record, id: 'other', patientId: 'control' }] : []);
+    });
+    assert.deepEqual(await nukeTestData(false), { mode: 'test', deleted: 1 });
+    assert.deepEqual(deletes, [`/api/${table}/linked`, '/api/patients/synthetic']);
 });
