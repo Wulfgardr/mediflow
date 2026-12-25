@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { DICTATION_FAILURES, DictationError, dictationAudio, dictationAvailability, transcribeDictation } from '@/lib/local-voice/dictation';
+import { DICTATION_FAILURES, DictationError, dictationAudio, dictationAvailability, resumeDictation } from '@/lib/local-voice/dictation';
 import { requireNetworkCapabilityContext } from '@/lib/network-write-context';
 import { logServerError } from '@/lib/server-error-log';
 
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     const auth = await requireNetworkCapabilityContext(request, CAPABILITY);
     if (!auth.ok) return auth.response;
     try {
-        const dictation = await transcribeDictation(await dictationAudio(request));
+        const dictation = await resumeDictation(auth.context.pairedClient.clientId, await dictationAudio(request));
         const current = await requireNetworkCapabilityContext(request, CAPABILITY);
         return current.ok ? NextResponse.json(dictation, { headers: NO_STORE }) : current.response;
     } catch (error) {
