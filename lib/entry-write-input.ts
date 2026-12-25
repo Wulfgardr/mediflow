@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { readBoundedJsonBody } from './bounded-request-body';
 import { normalizeEntryCreateInput, normalizeEntryUpdateInput } from './api-v1-clinical-write-normalization';
 
-export type EntrySurface = 'web' | 'v1' | 'network';
+export type EntrySurface = 'web' | 'network';
 type Invalid = { ok: false; error: string; status: 400 | 413 };
 const invalid = (error = 'Richiesta non valida.', status: 400 | 413 = 400): Invalid => ({ ok: false, error, status });
 const hasOwn = (value: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(value, key);
@@ -66,7 +66,7 @@ export function prepareEntryCreate(body: Record<string, unknown>, surface: Entry
 export function prepareEntryUpdate(body: Record<string, unknown>, surface: EntrySurface, isDelete = false) {
     const fields = isDelete ? DELETE_FIELDS : new Set(UPDATE_FIELDS);
     if (!isDelete && surface !== 'network') fields.add('updatedAt');
-    if (!isDelete && surface !== 'v1') fields.add('legacyRevisionProtection');
+    if (!isDelete) fields.add('legacyRevisionProtection');
     if (!allowed(body, fields)) return invalid();
     const expectedVersion = entryExpectedVersion(body.version);
     if (expectedVersion === null) return invalid('Version is required');

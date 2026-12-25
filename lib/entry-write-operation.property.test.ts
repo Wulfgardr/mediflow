@@ -243,7 +243,7 @@ test('property (D02/D08): diary create, idempotent replay, version conflict, den
     for (const sourceSurface of ['api', 'agent'] as const) {
         const id = 'dx1.' + crypto.randomUUID();
         const base = { patientId: PATIENT_ID, changedFields: ['title'], audit: { ...makeAudit(0), sourceSurface },
-            mode: sourceSurface === 'agent' ? 'web' as const : 'v1' as const };
+            mode: 'web' as const };
         assert.equal(createEntryOperation({ ...base, id, values: { id, patientId: PATIENT_ID, date: FIXED_DATE, type: 'note', title: 'Sintetico', content: 'Testo' } }).status, 409);
         assert.equal(updateEntryOperation({ ...base, entryId: id, expectedVersion: 1, values: { deletedAt: FIXED_DATE } }).status, 409);
     }
@@ -268,7 +268,7 @@ test('property (D02/D08): diary create, idempotent replay, version conflict, den
         id: PATIENT_ID,
         firstName: 'Persona',
         lastName: 'Sintetica',
-        taxCode: 'DEMOCASE0000001X',
+        taxCode: 'DEMO000000000016',
         createdAt: FIXED_DATE,
         updatedAt: FIXED_DATE,
     }).onConflictDoNothing().run();
