@@ -5,14 +5,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { agentVisitPassphrase, createSyntheticAgentMandate } from './agent-visit-utils';
 
 const captures = process.env.MEDIFLOW_SENZA_CODICE_CAPTURES;
 const motherCode = 'VRDLNE80A41F205M';
 test.describe.configure({ retries: 0 });
 
-test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nella scheda che il medico sceglie', async ({ page, isolatedRuntime }, info) => {
-    test.setTimeout(300000);
+async function prepare(page: Page, url: string, info: TestInfo) {
     const credentials = info.outputPath('private-agent'), directory = info.outputPath('visita');
     for (const created of [credentials, directory]) mkdirSync(created, { mode: 0o700 });
     const agent = async (...args: string[]) => {
@@ -23,7 +23,7 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
     const written = (name: string, text: string) => { const file = path.join(directory, name); writeFileSync(file, text); return file; };
 
     await createSyntheticAgentMandate(page);
-    const pairing = await agent('collega', '--origine', isolatedRuntime.url, '--nome', 'Riga di comando sintetica');
+    const pairing = await agent('collega', '--origine', url, '--nome', 'Riga di comando sintetica');
     await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
     await page.getByRole('button', { name: 'Approva ' + pairing.code, exact: true }).click();
     const { agentRef } = await agent('completa', '--richiesta', pairing.requestId);
@@ -34,6 +34,28 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
         return id;
     }, fields);
     const unnumbered = (firstName: string, lastName: string, birthYear: number) => ({ firstName, lastName, birthYear, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated' });
+    const unlock = async (window: Page, address = '/da-decidere') => {
+        await window.goto(url + address);
+        await window.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
+        await window.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    };
+    const layoutsOf = async (name: string, target: Locator) => {
+        for (const width of [1440, 1024]) for (const colorScheme of ['light', 'dark'] as const) {
+            await page.setViewportSize({ width, height: 1600 });
+            await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+            await expect(page.locator('html')).toHaveClass(new RegExp('\\b' + colorScheme + '\\b'));
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+            await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation instanceof CSSTransition).length)).toBe(0);
+            await target.screenshot({ path: path.join(captures ?? info.outputPath(), `${name}-${width}-${colorScheme}.png`) });
+        }
+        await page.emulateMedia({ colorScheme: 'light', reducedMotion: null });
+    };
+    return { agent, agentRef, written, addChart, unnumbered, unlock, layoutsOf };
+}
+
+test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nella scheda che il medico sceglie', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(300000);
+    const { agent, agentRef, written, addChart, unnumbered, unlock, layoutsOf } = await prepare(page, isolatedRuntime.url, info);
     const elder = await addChart(unnumbered('Mario', 'Rossi', 1950)), younger = await addChart(unnumbered('Mario', 'Rossi', 1985)), archived = await addChart(unnumbered('Mario', 'Rossi', 1931));
     const baby = await addChart(unnumbered('Luca', 'Verdi', 2026)), mother = await addChart({ firstName: 'Elena', lastName: 'Verdi', taxCode: motherCode, birthDate: '1980-01-01T00:00:00.000Z' });
     await page.evaluate(async id => {
@@ -52,9 +74,7 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
     expect(await deposit(visitId, ...files)).toEqual(receipt);
     await deposit(birthVisit, '--trascrizione', written('neonato.txt', `Neonato Luca Verdi. Codice fiscale della mamma ${motherCode}.`));
 
-    await page.goto(isolatedRuntime.url + '/da-decidere');
-    await page.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
-    await page.getByRole('button', { name: 'Sblocca', exact: true }).click();
+    await unlock(page);
     const visit = page.getByRole('region', { name: 'Visita ' + visitId });
     const chooser = visit.getByRole('region', { name: 'Scheda del paziente', exact: true });
     const search = chooser.getByRole('searchbox', { name: 'Cerca fra le schede', exact: true });
@@ -63,16 +83,7 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
     const pick = (year: number) => row(year).getByRole('button', { name: 'È questa persona', exact: true });
     const apply = visit.getByRole('button', { name: 'Applica la visita', exact: true });
     const change = chooser.getByRole('button', { name: 'Cambia scheda', exact: true });
-    const layouts = async (name: string, target = visit) => {
-        for (const width of [1440, 1024]) for (const colorScheme of ['light', 'dark'] as const) {
-            await page.setViewportSize({ width, height: 1600 });
-            await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-            await expect(page.locator('html')).toHaveClass(new RegExp('\\b' + colorScheme + '\\b'));
-            expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-            await target.screenshot({ path: path.join(captures ?? info.outputPath(), `${name}-${width}-${colorScheme}.png`) });
-        }
-        await page.emulateMedia({ colorScheme: 'light', reducedMotion: null });
-    };
+    const layouts = (name: string, target = visit) => layoutsOf(name, target);
 
     await expect(visit.getByRole('heading', { name: 'Paziente senza codice fiscale', exact: true })).toBeVisible({ timeout: 30000 });
     await expect(visit.getByText('Visita del 07/12/2026', { exact: true })).toBeVisible();
@@ -229,4 +240,158 @@ test('WUL-852: una visita senza codice arriva dalla riga di comando ed entra nel
         expect((await agent('esito-conferma', '--agente', agentRef, '--riferimento', closing)).outcome)
             .toEqual({ stato: 'registrata', registrate: 1, giaInScheda: 0, corrette: 0, scartate: 1, restano: 0 });
     } finally { database.close(); }
+});
+
+test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra la visita, una volta sola', async ({ page, isolatedRuntime }, info) => {
+    test.setTimeout(300000);
+    const { agent, agentRef, written, addChart, unnumbered, unlock, layoutsOf } = await prepare(page, isolatedRuntime.url, info);
+    const known = await addChart(unnumbered('Otto', 'Keller', 1950));
+    await addChart({ firstName: 'Elena', lastName: 'Verdi', taxCode: motherCode, birthDate: '1980-01-01T00:00:00.000Z' });
+    const [first, second, baby] = [randomUUID(), randomUUID(), randomUUID()];
+    const deposit = (id: string, ...files: string[]) => agent('deposita-senza-codice', '--agente', agentRef, '--visita', id, '--data', '2026-12-07', ...files);
+    await deposit(first, '--nota', written('nota.txt', 'S: Tosse da tre giorni.\nO: Torace libero.\nA: Tosse.\nP: Controllo fra una settimana.'),
+        '--trascrizione', written('trascrizione.txt', 'Visito il signor Otto Keller, nato il 3 marzo 1948, tosse da tre giorni. La figlia riferisce febbre. Torace libero. È qui la figlia, la signora Eva Keller, nata nel 1975.'));
+    await unlock(page);
+
+    const people = (id: string, window = page) => {
+        const visit = window.getByRole('region', { name: 'Visita ' + id }), form = visit.getByRole('region', { name: 'Nuova scheda', exact: true });
+        const field = (name: string) => form.getByLabel(name, { exact: true });
+        return { visit, form, code: field('Codice fiscale'), given: field('Nome'), family: field('Cognome'), birth: field('Data di nascita'), year: field('Oppure anno stimato'),
+            chooser: visit.getByRole('region', { name: 'Scheda del paziente', exact: true }), create: visit.getByRole('button', { name: 'Crea scheda e applica la visita', exact: true }) };
+    };
+    const { visit, form, given, family, birth, year, chooser, create } = people(first);
+    const use = chooser.getByRole('button', { name: 'Usa per una nuova scheda', exact: true });
+    await expect(use).toHaveCount(1, { timeout: 30000 });
+    await expect(use).toHaveAccessibleDescription(/Visito il signor Otto Keller.*La figlia riferisce febbre\..*La frase nomina un familiare o un accompagnatore\./u);
+    await expect(chooser.getByRole('button', { name: 'Eva Keller', exact: true })).toHaveAccessibleDescription(/familiare o un accompagnatore/u);
+    for (const empty of [given, family, birth, year]) await expect(empty).toHaveValue('');
+    await expect(form.getByRole('list', { name: 'Nascite lette' }).getByRole('button')).toHaveText(['03/03/1948']);
+    await expect(create).toHaveCount(0);
+
+    await use.focus();
+    await page.keyboard.press('Enter');
+    await expect(given).toHaveValue('Otto');
+    await expect(family).toHaveValue('Keller');
+    await expect(use).toBeFocused();
+    const other = chooser.getByRole('checkbox', { name: 'È un’altra persona', exact: true });
+    await expect(other).toHaveAccessibleDescription('Keller Otto anno stimato 1950 · senza codice fiscale');
+    await expect(other).not.toBeChecked();
+    await expect(visit.getByText('Senza identificativo serve la data di nascita oppure l’anno stimato.', { exact: true })).toBeVisible();
+    await expect(create).toBeDisabled();
+    await layoutsOf('nuova-1-nome-e-schede-simili', visit);
+
+    await form.getByRole('button', { name: '03/03/1948', exact: true }).click();
+    await expect(birth).toHaveValue('1948-03-03');
+    await year.fill('1948');
+    await expect(birth).toHaveValue('');
+    await form.getByRole('button', { name: '03/03/1948', exact: true }).click();
+    await expect(year).toHaveValue('');
+    await expect(visit.getByText('Controlla le schede con un nome simile.', { exact: true })).toBeVisible();
+    await expect(create).toBeDisabled();
+    await other.check();
+    await expect(create).toBeEnabled();
+    await expect(create).toHaveAccessibleDescription('Keller Otto 03/03/1948 · senza codice fiscale');
+    await layoutsOf('nuova-2-pronta', visit);
+
+    const database = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { readonly: true, fileMustExist: true });
+    try {
+        const chart = (id: string) => database.prepare('SELECT first_name, last_name, tax_code, identifier_type, birth_date, birth_date_precision, birth_year FROM patients WHERE id=?').get(id);
+        const charts = () => database.prepare('SELECT count(*) FROM patients').pluck().get();
+        const entries = (id: string) => database.prepare('SELECT date FROM entries WHERE patient_id=?').pluck().all(id);
+        const window = await page.context().newPage();
+        await unlock(window);
+        const twin = people(first, window);
+        await twin.given.fill('Otto');
+        await twin.family.fill('Keller');
+        await twin.year.fill('1948');
+        await twin.chooser.getByRole('checkbox', { name: 'È un’altra persona', exact: true }).check();
+        await expect(twin.create).toBeEnabled();
+        const inbox = (address: URL) => address.pathname === '/api/agent-mandates/incoming', denied = /non è stata applicata/u;
+        await window.route(inbox, route => route.request().method() === 'GET' ? route.abort() : route.fallback());
+        const answers: unknown[] = [];
+        let losing = 1;
+        await page.exposeFunction('syntheticAnswer', (status: number, id: string) => {
+            answers.push([status, charts(), entries(id).length]);
+            return losing-- > 0;
+        });
+        await page.evaluate(() => {
+            const send = globalThis.fetch;
+            globalThis.fetch = async (input, init) => {
+                const response = await send(input, init);
+                if (init?.method !== 'POST' || input !== '/api/agent-mandates/incoming') return response;
+                const { visitId }: { visitId: string } = JSON.parse(String(init.body));
+                const answer: unknown = Reflect.get(globalThis, 'syntheticAnswer');
+                if (typeof answer === 'function' && await answer(response.status, visitId)) throw new TypeError('SYNTHETIC_ANSWER_LOST');
+                return response;
+            };
+        });
+        await create.dblclick();
+        await expect(visit).toHaveCount(0);
+        await expect(page.getByText('Visita applicata e tolta dalla coda.', { exact: true })).toBeVisible();
+        await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+        expect(answers).toEqual([[200, 3, 2], [200, 3, 2]]);
+        const created = { first_name: 'Otto', last_name: 'Keller', tax_code: '', identifier_type: 'none', birth_date: Date.UTC(1948, 2, 3) / 1000, birth_date_precision: 'exact', birth_year: null };
+        const done = () => { expect([charts(), chart(first), entries(first), entries(known)]).toEqual([3, created, [Date.parse('2026-12-07') / 1000, Date.parse('2026-12-07') / 1000], []]); };
+        done();
+
+        await twin.create.click();
+        await expect(twin.visit.getByText('Cassetta non disponibile. Riprova.', { exact: true })).toBeVisible();
+        await expect(window.getByText(denied)).toHaveCount(0);
+        await window.unrouteAll();
+        await expect(twin.visit).toHaveCount(0, { timeout: 30000 });
+        await expect(window.getByText('La visita è già registrata nella scheda di Keller Otto.', { exact: true })).toBeVisible();
+        await expect(window.getByText(denied)).toHaveCount(0);
+        done();
+        await window.close();
+
+        await deposit(second, '--nota', written('nota-due.txt', 'Febbre.'));
+        await deposit(baby, '--trascrizione', written('neonato.txt', `Neonato Leo Verdi, quattro giorni. Peso regolare. Codice fiscale della mamma ${motherCode}.`));
+        const tourist = people(second), newborn = people(baby);
+        await expect(tourist.form).toBeVisible({ timeout: 30000 });
+        await tourist.chooser.getByRole('searchbox').fill('Ada Klein');
+        await expect(tourist.chooser.getByRole('status')).toHaveText('Nessuna scheda in questo ambulatorio');
+        await tourist.given.fill('Ada');
+        await tourist.family.fill('Klein');
+        await tourist.code.fill('KLNDAA');
+        await tourist.year.fill('1960');
+        await expect(tourist.visit.getByText('Controlla il codice fiscale della visita.', { exact: true })).toBeVisible();
+        await tourist.code.fill('');
+        await expect(tourist.create).toHaveAccessibleDescription('Klein Ada anno stimato 1960 · senza codice fiscale');
+        await layoutsOf('nuova-3-anno-stimato', tourist.visit);
+        losing = 2;
+        answers.length = 0;
+        await page.route(inbox, route => answers.length && route.request().method() === 'GET' ? route.abort() : route.fallback());
+        await tourist.create.click();
+        await expect(tourist.visit.getByText('MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.', { exact: true })).toBeVisible();
+        await expect(page.getByText(denied)).toHaveCount(0);
+        await expect(tourist.create).toHaveCount(0);
+        await expect(tourist.visit.getByRole('button', { name: 'Riprova', exact: true })).toBeEnabled();
+        expect(answers).toEqual([[200, 4, 1], [200, 4, 1]]);
+        await layoutsOf('nuova-6-esito-incerto', tourist.visit);
+        await page.unroute(inbox);
+        await expect(tourist.visit).toHaveCount(0, { timeout: 30000 });
+        const settled = page.getByText('La visita è già registrata nella scheda di Klein Ada.', { exact: true });
+        await expect(settled).toBeVisible();
+        await expect(page.getByRole('status').filter({ has: settled })).toHaveCount(1);
+        await expect(page.getByRole('alert').filter({ hasText: 'già registrata' })).toHaveCount(0);
+        await expect(page.getByText(/non è stata applicata|MediFlow non ha risposto/u)).toHaveCount(0);
+        await layoutsOf('nuova-7-gia-registrata', page.locator('main').first());
+        expect(chart(second)).toEqual({ first_name: 'Ada', last_name: 'Klein', tax_code: '', identifier_type: 'none', birth_date: null, birth_date_precision: 'estimated', birth_year: 1960 });
+
+        await expect(newborn.form).toHaveCount(0);
+        await expect(newborn.chooser.getByRole('button', { name: 'Usa per una nuova scheda' })).toHaveCount(0);
+        await newborn.chooser.getByRole('radio', { name: 'È di un’altra persona', exact: true }).check();
+        await newborn.chooser.getByRole('button', { name: 'Usa per una nuova scheda', exact: true }).click();
+        await newborn.birth.fill('2026-12-03');
+        await expect(newborn.create).toHaveAccessibleDescription('Verdi Leo 03/12/2026 · senza codice fiscale');
+        await layoutsOf('nuova-4-neonato', newborn.visit);
+        await newborn.create.click();
+        await expect(newborn.visit).toHaveCount(0);
+        expect([charts(), entries(second).length, entries(baby).length]).toEqual([5, 1, 1]);
+        const outcome = await agent('esito-conferma', '--agente', agentRef, '--riferimento', first);
+        expect(outcome.outcome).toEqual({ stato: 'registrata', registrate: 2, giaInScheda: 0, corrette: 0, scartate: 0, restano: 0 });
+    } finally { database.close(); }
+    await unlock(page, '/patients/' + first + '/modules');
+    await expect(page.getByText(/Keller/u).first()).toBeVisible({ timeout: 30000 });
+    await layoutsOf('nuova-5-scheda-creata', page.locator('main').first());
 });

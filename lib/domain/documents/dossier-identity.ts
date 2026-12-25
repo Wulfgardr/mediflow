@@ -23,6 +23,7 @@ function birthReader(article: string) {
 }
 const spokenBirth = birthReader("(?:il|l['’])");
 export const documentBirth = birthReader('il');
+const writtenBirth = birthReader(String.raw`(?:ad?\s+\p{L}[\p{L}\s'’]{1,40}?\s+)?(?:il|l['’])`);
 
 const SPOKEN_CUE = String.raw`(?:\s*[:,]\s*|\s+(?:è|fa)\s+|\s+)`;
 const SPOKEN_SURNAME = new RegExp(String.raw`\b[Cc]ognome${SPOKEN_CUE}(${NAME_TOKEN})`, 'u');
@@ -100,13 +101,16 @@ export function sameIdentityValue(a: string, b: string): boolean {
 }
 
 export interface IdentitySource { document: string | null; text: string }
-export interface IdentityPassage extends IdentitySource { relative: boolean }
+export interface IdentityPassage extends IdentitySource { relative: boolean | 'after' }
 export interface SpokenName { name: string; passage: IdentityPassage }
 export interface WrittenTaxCode { taxCode: string; passage: IdentityPassage }
 export interface TaxCodeName { firstName: string; lastName: string; passage: IdentityPassage }
 interface NameWord { text: string; start: number; end: number }
 
-const OTHER_PERSON = new RegExp(String.raw`${RELATIVE.source}|\b(?:accompagnat[oaei]|tutore|tutrice)\b`, 'u');
+const OTHER_PERSON = new RegExp(String.raw`(?<!\bd['’ʼ])(?:${RELATIVE.source})|\b(?:accompagnat[oaei]|(?<!\bsi\s)accompagna|(?<!\b(?:di|con)\s|l['’ʼ])accompagno|assisto|curator[ei]|curatric[ei]|assistent[ei]\s+social[ei]|tutore|tutrice|amministrat(?:ore|rice)\s+di\s+sostegno)\b`, 'u');
+const CHILD = /\b(?:(?:bambin|bimb|neonat)[oaie]|port(?:o|a|iamo|at[oa])\s+(?:\p{L}+\s+){1,3}gemell[oaie])\b/iu;
+const BIRTH_CUE = String.raw`\b(?:nat[oa]|data\s+di\s+nascita|classe)\b`;
+const BIRTH_SENTENCE = new RegExp(String.raw`^(?:(?:sono|è)\s+)?${BIRTH_CUE}`, 'iu');
 const SENTENCE_START = /(?<=(?<!\b(?:sig|dott|dr|prof))[.!?]\s|\n)(?=\S)/iu;
 const DIGIT_WORDS = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'];
 const ANY_DIGIT = `(?:\\d|${DIGIT_WORDS.join('|')})`;
@@ -122,14 +126,18 @@ const NOT_A_NAME = /^(?:[^aeiouy]+|\p{L}(?:\p{Pd}\p{L})+|(?:cog)?nome|nat[oa]|cf
 const SAME_LINE = /^[^\S\n]+$/u;
 const LABELS_ONLY = /^[\s,:]*(?:(?:e\s+)?(?:cog)?nome[\s,:]*)*$/iu;
 
-function identityPassage({ document, text }: IdentitySource, start: number, end: number): IdentityPassage {
+function identityPassage({ document, text }: IdentitySource, start: number, end: number, nearby = false): IdentityPassage {
     const before = `${text.slice(Math.max(0, start - 200), start)}X`.split(SENTENCE_START).slice(-2).join('').slice(0, -1);
-    const [after = ''] = text.slice(end, end + 120).split(SENTENCE_START);
-    return { document, text: (before + text.slice(start, end) + after).trim(), relative: OTHER_PERSON.test(foldPatientName(`${before} ${after}`)) };
+    const [after = '', following = '', later = ''] = text.slice(end, end + (nearby ? 240 : 120)).split(SENTENCE_START);
+    const next = BIRTH_SENTENCE.test(following) ? following + later : following;
+    const names = (heard: string) => OTHER_PERSON.test(foldPatientName(`${before} ${heard}`)) || (nearby && CHILD.test(heard) && !CHILD.test(before));
+    const relative = names(after) || (nearby && names(after + next) && 'after');
+    return { document, text: (before + text.slice(start, end) + after + (relative === 'after' ? next : '')).trim(), relative };
 }
 
 function preferRelative<T extends { passage: IdentityPassage }>(found: Map<string, T>, key: string, value: T) {
-    if (!found.has(key) || (value.passage.relative && !found.get(key)!.passage.relative)) found.set(key, value);
+    const weight = ({ passage }: T) => [false, 'after', true].indexOf(passage.relative);
+    if (!found.has(key) || weight(value) > weight(found.get(key)!)) found.set(key, value);
 }
 
 function nameRuns(text: string, taxCode: string) {
@@ -166,8 +174,7 @@ export function findTaxCodeNames(sources: readonly IdentitySource[], taxCode: st
                 if (!matches(rest, !given)) continue;
                 const [lastName, firstName] = (given ? [rest, head] : [head, rest]).map(words => formatPatientNamePart(words.map(word => word.text).join(' ')));
                 const key = foldPatientName(`${firstName}|${lastName}`);
-                const passage = identityPassage(source, head[0]!.start, rest.at(-1)!.end);
-                preferRelative(found, key, { firstName: firstName!, lastName: lastName!, passage });
+                preferRelative(found, key, { firstName: firstName!, lastName: lastName!, passage: identityPassage(source, head[0]!.start, rest.at(-1)!.end) });
             }
         };
         for (const [index, { words }] of runs.entries()) {
@@ -200,10 +207,34 @@ export function findSpokenNames(sources: readonly IdentitySource[]): SpokenName[
             const words = Array.from(written.matchAll(/[^\s:,]+/gu), ([word]) => word).filter(word => !NOT_A_NAME.test(foldPatientName(word)));
             if (words.length < (cue.includes(':') ? 2 : 1)) continue;
             const name = formatPatientNamePart(words.join(' '));
-            preferRelative(found, foldPatientName(name), { name, passage: identityPassage(source, start, start + written.length) });
+            preferRelative(found, foldPatientName(name), { name, passage: identityPassage(source, start, start + written.length, true) });
         }
     }
     return [...found.values()];
+}
+
+const PARTICLE = /^(?:de|di|da|del|della|dello|dei|degli|dal|dalla|la|lo|li)$/iu;
+export function spokenPerson({ name, passage }: SpokenName): { firstName: string; lastName: string } | undefined {
+    const words = name.split(' ');
+    if (passage.relative === true || words.length < 2) return;
+    let family = words.length - 1;
+    while (family > 1 && PARTICLE.test(words[family - 1]!)) family--;
+    return { firstName: words.slice(0, family).join(' '), lastName: words.slice(family).join(' ') };
+}
+
+export type SpokenBirth = ({ birthDate: string; birthYear?: undefined } | { birthYear: number; birthDate?: undefined }) & { passage: IdentityPassage };
+export function findSpokenBirths(sources: readonly IdentitySource[]): SpokenBirth[] {
+    const found = new Map<string, SpokenBirth>();
+    for (const source of sources) {
+        for (const { index } of source.text.matchAll(new RegExp(BIRTH_CUE, 'giu'))) {
+            const text = source.text.slice(index, index + 90), read = writtenBirth(text), year = /^(?:nat[oa]\s+nel|classe)\s+(\d{4})\b/iu.exec(text);
+            const excerpt = read && text.startsWith(read.excerpt) ? read.excerpt : year?.[0];
+            if (!excerpt) continue;
+            const value = excerpt === read?.excerpt ? { birthDate: read.value } : { birthYear: Number(year![1]) };
+            preferRelative(found, JSON.stringify(value), { ...value, passage: identityPassage(source, index, index + excerpt.length, true) });
+        }
+    }
+    return [...found.values()].filter(({ passage, birthDate, birthYear }) => passage.relative !== true && (birthDate ?? String(birthYear)) >= '1850');
 }
 
 const NUMBER_WORDS = [...DIGIT_WORDS, 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',

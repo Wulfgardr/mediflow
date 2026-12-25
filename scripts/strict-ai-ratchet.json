@@ -3330,9 +3330,6 @@
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 21
   },
-  "lib/domain/documents/patient-review-queue-summary.ts": {
-    "exact-optional-property-types": 1
-  },
   "lib/domain/documents/patient-smart-import-capability-contract.test.ts": {
     "type-assertion": 1
   },
@@ -6130,9 +6127,6 @@
   },
   "scripts/entry-required-audit-http.test.mjs": {
     "empty-catch": 1
-  },
-  "scripts/estrai-unita-referti.mjs": {
-    "catch-discards-error": 1
   },
   "scripts/fixtures/ambulatory-atomic-process.ts": {
     "no-unchecked-indexed-access": 1
