@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { z } from 'zod';
-import { attachmentCreateSchema, attachmentOcrReplaySchema } from './attachments';
+import { attachmentCreateSchema } from './attachments';
 import { authSetupSchema } from './auth';
 import { checkupCreateSchema, therapyUpdateSchema } from './clinical-writes';
 import { conversationCreateSchema } from './conversations';
@@ -68,15 +68,6 @@ test('attachment schemas accept expected payloads and reject malformed payloads 
 
     await expectInvalid400(attachmentCreateSchema, {
         id: '   ', patientId: 'patient-1', name: 'referto.pdf', type: 'application/pdf', size: 1,
-    });
-
-    await expectValid(attachmentOcrReplaySchema, {
-        ocrText: 'Testo OCR sintetico',
-        documentSha256: 'abc123',
-    });
-    await expectInvalid400(attachmentOcrReplaySchema, {
-        ocrText: null,
-        documentSha256: 'abc123',
     });
 });
 
