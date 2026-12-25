@@ -152,8 +152,13 @@ test('ogni riga dell’elenco distingue gli omonimi, e un’archiviata si vede m
     const html = await drawChoice(recipient(), [chart('uno', { birthYear: 1950 }), chart('due', { birthYear: 1985 }),
         chart('tre', { birthDate: new Date('1980-01-01'), taxCode: corrected }), chart('quattro', { isArchived: true })], { ...nobody, ...xdemo });
     assert.deepEqual(rows(html).map(row => row.replace('|È un’altra persona', '')), [
-        '|Zcase Xdemo|anno stimato 1950 · senza codice fiscale|Apri scheda|È questa persona|', '|Zcase Xdemo|anno stimato 1985 · senza codice fiscale|Apri scheda|È questa persona|',
-        `|Zcase Xdemo|01/01/1980 · ${corrected}|Apri scheda|È questa persona|`, '|Zcase Xdemo|senza codice fiscale · archiviata|Apri scheda|']);
+        '|Zcase Xdemo|anno stimato 1950 · senza codice fiscale|È questa persona|Apri scheda|', '|Zcase Xdemo|anno stimato 1985 · senza codice fiscale|È questa persona|Apri scheda|',
+        `|Zcase Xdemo|01/01/1980 · ${corrected}|È questa persona|Apri scheda|`, '|Zcase Xdemo|senza codice fiscale · archiviata|Apri scheda|']);
+});
+
+test('«È un’altra persona» non sta accanto a «È questa persona»: in mezzo c’è «Apri scheda»', async () => {
+    const [row = ''] = rows(await drawChoice(recipient(), [chart('uno', { birthYear: 1950 })], { ...nobody, ...xdemo }));
+    assert.equal(row, '|Zcase Xdemo|anno stimato 1950 · senza codice fiscale|È questa persona|Apri scheda|È un’altra persona|');
 });
 
 test('due schede con gli stessi dati lo dicono, in elenco e dopo la scelta', async () => {

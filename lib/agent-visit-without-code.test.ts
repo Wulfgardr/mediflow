@@ -534,6 +534,7 @@ test('dopo una risposta persa lo schermo non dice mai che la visita non è stata
         assert.deepEqual([charts().length, entries(visit.visitId).length, failure(visit)], [count + 1, 1, uncertain]);
         const { footer } = await drawn(visit);
         assert.ok(footer.includes(uncertain));
+        assert.match(footer, /\|Riprova\|$/u);
         assert.doesNotMatch(footer, /non è stata applicata/u);
         offline = false;
         await incoming.refreshAgentIncoming();
@@ -620,7 +621,7 @@ test('le schede simili si vedono prima di creare, e una comparsa nel frattempo f
     incoming.keepNewPatientIdentity(visit.key, person);
     const page = await drawn(visit);
     assert.deepEqual([page.ready, page.footer], [false, '|Controlla le schede con un nome simile.|Scarta la visita|Crea scheda e applica la visita|']);
-    assert.match(page.html, /Eta Qai<\/strong><span[^>]*>anno stimato 1950 · senza codice fiscale.*È un’altra persona.*È questa persona/u);
+    assert.match(page.html, /Eta Qai<\/strong><span[^>]*>anno stimato 1950 · senza codice fiscale.*È questa persona.*Apri scheda.*È un’altra persona/u);
     assert.doesNotMatch(page.html, /checked=""/u);
     const declared = { ...person, namesakes: [known + ':1'] }, later = similar(1951), count = charts().length;
     assert.equal(await create(visit, declared), 0);

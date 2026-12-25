@@ -177,6 +177,38 @@ test('chi accompagna toglie il nome e la nascita solo dalla stessa frase o da qu
         assert.deepEqual([read(text)[1], findSpokenNames(dictated(text)).map(spokenPerson)], [1, [{ firstName: 'Qaa', lastName: 'Casoy' }]], text);
 });
 
+test('chi parla o viene nominato come accompagnatore porta sempre l’avviso, il linguaggio del referto no', () => {
+    const read = (text: string) => findSpokenNames(dictated(text))[0]?.passage.relative;
+    for (const [text, relative] of [['Accompagno il signor Alfa Prova.', true], ['Sono Alfa Prova. Accompagno il signor Beta Prova.', 'after'], ['La signora Alfa Prova accompagna Beta.', true], ['Sono Alfa Prova. Lo assisto da un anno.', 'after'],
+        ['Sono Alfa Prova, curatore.', true], ['Sono Alfa Prova, la curatrice.', true], ['La signora Alfa Prova, assistente sociale, riferisce tosse.', true], ['Sono Alfa Prova. Porto i bambini.', 'after'], ['Sono Alfa Prova. Porto la bimba.', 'after'],
+        ['Sono Alfa Prova. Porto i gemelli.', 'after'], ['Sono Alfa Prova. Ho portato i miei due gemelli.', 'after'], ['Sono Alfa Prova. Porto i neonati.', 'after'],
+        ['Paziente Alfa Prova. Dolore che si accompagna a nausea.', false], ['Paziente Alfa Prova. Ha l’accompagno.', false], ['Paziente Alfa Prova. Domanda di accompagno.', false], ['Paziente Alfa Prova. Indennità di accompagnamento.', false],
+        ['Paziente Alfa Prova. Dolore ai gemelli.', false], ['Paziente Alfa Prova. Un piccolo nodulo.', false]] as const) assert.equal(read(text), relative, text);
+});
+
+test('se la nascita detta nella frase dopo il nome ha l’avviso, lo ha anche il nome', () => {
+    const read = (text: string) => [findSpokenNames(dictated(text)), findSpokenBirths(dictated(text))].map(found => found.map(({ passage }) => passage.relative));
+    for (const birth of ['Nata il 3 marzo 1985', 'Data di nascita 03/03/1985', 'Classe 1985']) {
+        assert.deepEqual(read(`Sono Alfa Prova. ${birth}. Porto la bambina.`), [['after'], ['after']], birth);
+        assert.deepEqual(read(`Sono Alfa Prova. ${birth}. Tosse. La figlia chiama domani.`), [[false], [false]], birth);
+    }
+    assert.equal(findSpokenNames(dictated('Sono Alfa Prova. Nata il 3 marzo 1985. Porto la bambina.'))[0]?.passage.text, 'Sono Alfa Prova. Nata il 3 marzo 1985. Porto la bambina.');
+});
+
+test('il cognome D’Ztest non è un amico, l’amico sì', () => {
+    const read = (text: string) => findSpokenNames(dictated(text)).map(({ passage }) => passage.relative);
+    for (const apostrophe of ["'", '’', 'ʼ']) {
+        assert.deepEqual(read(`Paziente Xalphà D${apostrophe}Ztest. Il signor D${apostrophe}Ztest ha tosse.`), [false, false], apostrophe);
+        for (const article of ['L', 'Un', 'Dell']) assert.deepEqual(read(`Paziente Alfa Prova. ${article}${apostrophe}amica riferisce tosse.`), ['after'], article + apostrophe);
+    }
+});
+
+test('una nascita detta con un anno prima del 1850 non si propone', () => {
+    const read = (text: string) => findSpokenBirths(dictated(text)).map(({ birthDate, birthYear }) => birthDate ?? birthYear);
+    for (const text of ['Nato il 3 marzo 1050.', 'Nato nel 1050.', 'Classe 1849.', 'Data di nascita 31/12/1849.']) assert.deepEqual(read(text), [], text);
+    assert.deepEqual(read('Nato il 1 gennaio 1850. Nato nel 1850.'), ['1850-01-01', 1850]);
+});
+
 test('la nascita dettata si legge con la sua frase, esatta o solo con l’anno, e mai quella di un familiare', () => {
     const read = (text: string) => findSpokenBirths(dictated(text)).map(({ birthDate, birthYear, passage }) => [birthDate ?? birthYear, passage.text]);
     for (const [text, value] of [['Paziente Xdemo Zcase, nato il 3 marzo 1950.', '1950-03-03'], ['Nata a Forlì il 07/12/1961.', '1961-12-07'], ['Data di nascita: 1-2-1980, tosse.', '1980-02-01'],
