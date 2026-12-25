@@ -45,6 +45,7 @@ async function prepare(page: Page, url: string, info: TestInfo) {
             await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
             await expect(page.locator('html')).toHaveClass(new RegExp('\\b' + colorScheme + '\\b'));
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+            await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation instanceof CSSTransition).length)).toBe(0);
             await target.screenshot({ path: path.join(captures ?? info.outputPath(), `${name}-${width}-${colorScheme}.png`) });
         }
         await page.emulateMedia({ colorScheme: 'light', reducedMotion: null });
