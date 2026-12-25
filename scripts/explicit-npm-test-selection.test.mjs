@@ -379,7 +379,6 @@ test('required npm script bodies and CI bindings select the actual independent e
     'npm:test:usage-dashboard': ['scripts/build-usage-dashboard.test.mjs', 'scripts/assisted-development-disclosure.test.mjs', 'scripts/collect-development-usage.test.mjs'],
     'npm:test:database-import-boundary': ['scripts/check-database-import-boundary.test.mjs'],
     'npm:test:fabric-generative-runtime-crosswalk': ['scripts/check-fabric-generative-runtime-crosswalk.test.mjs'],
-    'npm:test:anydoc-diagnostics': ['scripts/anydoc-http-diagnostic.test.mjs', 'scripts/anydoc-consumer-diagnostic.test.mjs', 'scripts/anydoc-diagnostic-correlation.test.mjs'],
     'npm:test:lume-tokens': ['scripts/check-lume-tokens.test.mjs'],
     'npm:test:new-comments': ['scripts/check-new-comments.test.mjs'],
     'npm:test:use-effect-ratchet': ['scripts/use-effect-ratchet.test.mjs'],

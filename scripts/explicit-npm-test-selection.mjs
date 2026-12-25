@@ -8,7 +8,6 @@ import { guardJob, guardManifest, guardWorkflow, repositoryGuardBinding, reposit
 export const EXPLICIT_NPM_SUITES = Object.freeze([
   { script: 'test:launcher-helpers', workflow: '.github/workflows/cross-platform.yml', job: 'headless-contracts' },
   { script: 'test:release-usage', workflow: '.github/workflows/release-usage.yml', job: 'release-usage' },
-  { script: 'test:anydoc-diagnostics', workflow: '.github/workflows/e2e.yml', job: 'e2e-shard' },
   { script: 'test:lume-tokens', workflow: '.github/workflows/web-core.yml', job: 'web-core-static' },
   ...[
     'test:repository-guards', 'test:privacy-sentinels', 'test:markdown-index', 'test:formal-coverage', 'test:test-vacuity', 'test:clinical-scent',

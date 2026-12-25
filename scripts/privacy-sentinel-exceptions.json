@@ -558,5 +558,55 @@
     "file": "scripts/chat-card-native-owner.test.mjs",
     "sentinel": "/ERR_MODULE_NOT_FOUND/",
     "reason": "WUL-766: gli owner stdio del client GPUI ritirato (ADR 0207) sono stati rimossi con la loro prova."
+  },
+  {
+    "file": "scripts/anydoc-consumer-diagnostic.test.mjs",
+    "sentinel": "/SECRET|PRIVATE|127\\.0\\.0\\.1|attachments|SYN/",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc (e2e/anydoc-consumer-diagnostic.ts e anydoc-http-diagnostic.cjs) è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-consumer-diagnostic.test.mjs",
+    "sentinel": "/PRIVATE|attachments|SYN/",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-consumer-diagnostic.test.mjs",
+    "sentinel": "/PRIVATE|synthetic|attachments|SYN/",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-consumer-diagnostic.test.mjs",
+    "sentinel": "/PRIVATE|TRANSPORT-DETAIL/",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-diagnostic-correlation.test.mjs",
+    "sentinel": "/SYNTHETIC_EXCLUDED|synthetic\\.invalid|attachments|\"(?:cookie|grant|headers|url)\"/i",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-diagnostic-correlation.test.mjs",
+    "sentinel": "/SYNTHETIC_EXCLUDED/u",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-http-diagnostic.test.mjs",
+    "sentinel": "/PRIVATE|attachments|cookie|grant/i",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-http-diagnostic.test.mjs",
+    "sentinel": "/\"(?:payload|message|url|headers|authorization|toJSON)\":/",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-http-diagnostic.test.mjs",
+    "sentinel": "/SYNTHETIC_|payload|authorization|cookie|grant|token|attachments/",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "scripts/anydoc-http-diagnostic.test.mjs",
+    "sentinel": "/SYNTHETIC_EXCLUDED|PRIVATE/u",
+    "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
   }
 ]
