@@ -228,12 +228,16 @@ entra solo nella scheda che il medico indica.
   impronta.
 - Senza codice serve la data di nascita o l’anno stimato (`birthError`). La scheda
   nasce con `identifierType: "none"`. Un codice scritto a metà è un errore, non
-  una scheda senza codice. Nascita e codice scritti insieme devono coincidere.
+  una scheda senza codice. Nascita e codice scritti insieme devono coincidere:
+  il server confronta la data, il browser anche l’anno stimato.
+- Se il medico ha risposto «È del paziente», il browser ferma la creazione quando
+  il campo del codice è vuoto o contiene un altro codice.
 - Il server non sa se la visita è stata depositata con un codice, perché l’àncora
   è cifrata: è il browser che riserva questa strada alle visite senza codice.
 - Un nome intero letto nel testo ha il pulsante «Usa per una nuova scheda», una
-  nascita ha il suo. Se la frase nomina un familiare o un accompagnatore il
-  pulsante manca e il medico scrive a mano. Nulla riempie i campi da solo.
+  nascita ha il suo. Se la frase, quella prima o quella dopo nominano un familiare
+  o un accompagnatore il pulsante manca e il medico scrive a mano. «Bambino» e
+  «neonato» contano solo dopo il nome, se prima non indicano già il paziente. Nulla riempie i campi da solo.
 - Le schede simili compaiono nella lista della scelta, senza preselezione, e
   fermano la creazione finché il medico non dichiara che è un’altra persona.
 - La scheda ha l’identificativo della visita e nasce nella stessa transazione che
@@ -247,6 +251,7 @@ entra solo nella scheda che il medico indica.
 - Quando una visita con un messaggio aperto esce dalla coda, il browser rilegge
   quella cassetta. Se ha voci registrate il messaggio diventa «La visita è già
   registrata nella scheda di …», anche in una finestra che non l’ha registrata.
+  Compare come conferma, non come errore.
   Se è stata scartata o sostituita il messaggio resta com’era.
 
 ## Limiti

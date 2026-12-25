@@ -8,9 +8,9 @@
     "lib/agent-mandate-store.ts": "3d0b2581b0f97672877c0c1eeacc03e65ea5c08e8b61e6b439cd3f0a0b47d154",
     "lib/agent-registration-store.ts": "0ff1ccc0a19a19c5089df6f8ca9869d3e985a146f1a52cd4d3a63743c503377c",
     "lib/agent-visit-application-contract.ts": "0dda5e35ff400ad1653edc084f71f9c6e3bc6bbca495bde3b303b79c65a2a245",
-    "lib/agent-visit-application.test.ts": "8bdd93623cab16dc3caeee4d2a0f289b87522beef9e34017def7c9b809f55879",
+    "lib/agent-visit-application.test.ts": "b74785905b5d9935d131e7cf969353a308951289ef0c13ae3b31dfb87ec75c61",
     "lib/agent-visit-application.ts": "1d277a4b5e845d61f82e1f45d95302be6cb3c209066e8f1d72698bd8959602aa",
     "lib/security/agent-channel.ts": "d69eb604605c12051fd891a8008862a4648463c74bcb403919e16cc3b5308dca"
   },
-  "filesSha256": "1129bdbb6b8b24c6b38619428f60ec66da1e794031c2d51d2ed2a7d868e3b99d"
+  "filesSha256": "f91d5f5ef691c89b0d640107066e4b045019497ed531dd3a15af45c2c4b2f014"
 }

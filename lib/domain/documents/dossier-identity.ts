@@ -107,7 +107,8 @@ export interface WrittenTaxCode { taxCode: string; passage: IdentityPassage }
 export interface TaxCodeName { firstName: string; lastName: string; passage: IdentityPassage }
 interface NameWord { text: string; start: number; end: number }
 
-const OTHER_PERSON = new RegExp(String.raw`${RELATIVE.source}|\b(?:accompagnat[oaei]|tutore|tutrice)\b`, 'u');
+const OTHER_PERSON = new RegExp(String.raw`${RELATIVE.source}|\b(?:accompagnat[oaei]|tutore|tutrice|amministrat(?:ore|rice)\s+di\s+sostegno)\b`, 'u');
+const CHILD = /\b(?:bambin|neonat)[oa]\b/iu;
 const SENTENCE_START = /(?<=(?<!\b(?:sig|dott|dr|prof))[.!?]\s|\n)(?=\S)/iu;
 const DIGIT_WORDS = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'];
 const ANY_DIGIT = `(?:\\d|${DIGIT_WORDS.join('|')})`;
@@ -123,10 +124,12 @@ const NOT_A_NAME = /^(?:[^aeiouy]+|\p{L}(?:\p{Pd}\p{L})+|(?:cog)?nome|nat[oa]|cf
 const SAME_LINE = /^[^\S\n]+$/u;
 const LABELS_ONLY = /^[\s,:]*(?:(?:e\s+)?(?:cog)?nome[\s,:]*)*$/iu;
 
-function identityPassage({ document, text }: IdentitySource, start: number, end: number): IdentityPassage {
+function identityPassage({ document, text }: IdentitySource, start: number, end: number, nearby = false): IdentityPassage {
     const before = `${text.slice(Math.max(0, start - 200), start)}X`.split(SENTENCE_START).slice(-2).join('').slice(0, -1);
-    const [after = ''] = text.slice(end, end + 120).split(SENTENCE_START);
-    return { document, text: (before + text.slice(start, end) + after).trim(), relative: OTHER_PERSON.test(foldPatientName(`${before} ${after}`)) };
+    const [after = '', next = ''] = text.slice(end, end + (nearby ? 240 : 120)).split(SENTENCE_START);
+    const names = (following: string) => OTHER_PERSON.test(foldPatientName(`${before} ${following}`)) || (nearby && CHILD.test(following) && !CHILD.test(before));
+    const named = names(after), relative = named || (nearby && names(after + next));
+    return { document, text: (before + text.slice(start, end) + after + (named === relative ? '' : next)).trim(), relative };
 }
 
 function preferRelative<T extends { passage: IdentityPassage }>(found: Map<string, T>, key: string, value: T) {
@@ -201,7 +204,7 @@ export function findSpokenNames(sources: readonly IdentitySource[]): SpokenName[
             const words = Array.from(written.matchAll(/[^\s:,]+/gu), ([word]) => word).filter(word => !NOT_A_NAME.test(foldPatientName(word)));
             if (words.length < (cue.includes(':') ? 2 : 1)) continue;
             const name = formatPatientNamePart(words.join(' '));
-            preferRelative(found, foldPatientName(name), { name, passage: identityPassage(source, start, start + written.length) });
+            preferRelative(found, foldPatientName(name), { name, passage: identityPassage(source, start, start + written.length, true) });
         }
     }
     return [...found.values()];
@@ -225,7 +228,7 @@ export function findSpokenBirths(sources: readonly IdentitySource[]): SpokenBirt
             const excerpt = read && text.startsWith(read.excerpt) ? read.excerpt : year?.[0];
             if (!excerpt) continue;
             const value = excerpt === read?.excerpt ? { birthDate: read.value } : { birthYear: Number(year![1]) };
-            preferRelative(found, JSON.stringify(value), { ...value, passage: identityPassage(source, index, index + excerpt.length) });
+            preferRelative(found, JSON.stringify(value), { ...value, passage: identityPassage(source, index, index + excerpt.length, true) });
         }
     }
     return [...found.values()].filter(({ passage }) => !passage.relative);

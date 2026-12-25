@@ -496,6 +496,18 @@ test('la nuova scheda senza codice nasce con la visita dentro, con la nascita sc
     assert.deepEqual([shown(visit), entries(visit.visitId).map(({ id }) => id)], [undefined, visit.ids]);
 });
 
+test('un codice dichiarato del paziente non si può togliere né cambiare nella nuova scheda', async () => {
+    const visit = await queued([['transcription', `Paziente Otto Keller. Codice fiscale ${ownCode}.`]]), count = charts().length;
+    await choose(visit, '', { [ownCode]: 'patient' });
+    const review = shown(visit)!.newPatient!, person = invented('Otto', 'Keller');
+    for (const taxCode of ['', motherCode]) {
+        assert.equal(newAgentPatientBlock(review, { ...person, taxCode, birthYear: taxCode ? undefined : 1948 }), 'Controlla il codice fiscale della visita.', taxCode);
+        assert.equal(await create(visit, { ...person, taxCode, birthYear: taxCode ? undefined : 1948 }), 0);
+    }
+    assert.equal(newAgentPatientBlock(review, { taxCode: ownCode.toLowerCase(), firstName: 'Otto', lastName: 'Keller' }), undefined);
+    assert.equal(charts().length, count);
+});
+
 test('una visita con codice non apre la strada senza codice', async () => {
     for (const anchor of [{ fiscalCode: ownCode }, {}]) {
         const review = await read(await deposit([['note', 'Tosse.']], anchor));
@@ -526,6 +538,9 @@ test('dopo una risposta persa lo schermo non dice mai che la visita non è stata
         offline = false;
         await incoming.refreshAgentIncoming();
         assert.deepEqual([shown(visit), failure(visit)], [undefined, `La visita è già registrata nella scheda di ${family} Prova.`]);
+        const settled = (await drawnQueue([])).replace(/<\/?span[^>]*>/gu, '');
+        assert.match(settled, new RegExp(`<p role="status"[^>]*>La visita è già registrata nella scheda di ${family} Prova\\.</p>`, 'u'));
+        assert.doesNotMatch(settled, /role="alert"[^>]*>La visita è già registrata/u);
     }
 });
 
@@ -629,12 +644,16 @@ test('con un codice nel testo la scheda si crea solo dopo la risposta, e «Appli
     assert.deepEqual([chart(visit.visitId)?.taxCode, charts().length], ['', count + 1]);
 });
 
-async function drawn(visit: Deposited) {
+async function drawnQueue(visits: ReturnType<typeof incoming.agentIncomingSnapshot>['visits']) {
     const css = registerHooks({ load: (url, context, next) => url.endsWith('.module.css') ? { format: 'commonjs', shortCircuit: true, source: '' } : next(url, context) });
     const { VisitQueue } = await import('../app/da-decidere/visit-queue').finally(() => css.deregister());
     const { ConfirmProvider } = await import('../components/ui/confirm-dialog');
-    const queue = createElement(VisitQueue, { ...incoming.agentIncomingSnapshot(), visits: [shown(visit) ?? assert.fail('Visita assente')] });
-    const html = renderToStaticMarkup(createElement(ConfirmProvider, null, queue)), footer = html.slice(html.indexOf('<footer'));
+    const queue = createElement(VisitQueue, { ...incoming.agentIncomingSnapshot(), visits });
+    return renderToStaticMarkup(createElement(ConfirmProvider, null, queue));
+}
+
+async function drawn(visit: Deposited) {
+    const html = await drawnQueue([shown(visit) ?? assert.fail('Visita assente')]), footer = html.slice(html.indexOf('<footer'));
     return { html, title: /<h2[^>]*>(.*?)<\/h2>/u.exec(html)?.[1], footer: footer.replace(/<[^>]+>/gu, '|').replace(/\|+/gu, '|'), ready: /<button(?![^>]*disabled="")[^>]*>(?:Applica|Crea)/u.test(footer) };
 }
 

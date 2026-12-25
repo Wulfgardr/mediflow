@@ -20,7 +20,7 @@ const form = (identity: AgentPatientIdentity, patients: ListedPatient[] = [], te
     review: { proposed: { ...unnamed, taxCode: deposited }, ambulatoryId: 'sede', birthDate: null, physicianTaxCode, pdfIdentities: [], sources: [{ document: null, text }] },
 });
 const draw = async (...shown: Parameters<typeof form>) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).NewPatient, form(...shown)));
-type Control = { children?: ReactNode; maxLength?: number; onChange?(event: { target: { value: string } }): void; onName?(name: typeof unnamed): void };
+type Control = { children?: ReactNode; maxLength?: number; onChange?(event: { target: { value: string } }): void; onName?(name: typeof unnamed): void; onClick?(): void };
 const controls = (node: ReactNode): ReactElement<Control>[] => Children.toArray(node).flatMap(child => isValidElement<Control>(child) ? [child, ...controls(child.props.children)] : []);
 
 test('invita a scrivere il codice in una scheda solo quando la visita poi si collega', async () => {
@@ -114,6 +114,20 @@ test('un nome intero si può usare per una nuova scheda, quello di un familiare 
     assert.deepEqual(rows(html).map(row => row.includes('Usa per una nuova scheda')), [true, false, false]);
     assert.match(html, /aria-describedby="scelta-nome-0"[^>]*>Usa per una nuova scheda</u);
     assert.doesNotMatch(await drawChoice(recipient({ names }), []), /Usa per una nuova scheda/u);
+});
+
+test('un altro nome per la nuova scheda toglie «È un’altra persona»', async () => {
+    const { ChartChoice } = await import('@/app/da-decidere/new-patient');
+    const chosen: AgentPatientIdentity[] = [], names = [{ name: 'Mario Rossi', passage: { document: null, text: 'Paziente Mario Rossi.', relative: false } }];
+    let shown: ReturnType<typeof controls> = [];
+    const Choice = () => {
+        shown = controls(ChartChoice({ id: 'scelta', recipient: recipient({ names }), patients: [], identity: { ...nobody, birthYear: 1950, namesakes: ['uno:1'] }, canCreate: true, disabled: false,
+            onIdentity: value => { chosen.push(value); }, onChoose: () => {}, documentLabel: name => name }));
+        return null;
+    };
+    renderToStaticMarkup(createElement(Choice));
+    shown.find(({ props }) => props.children === 'Usa per una nuova scheda')?.props.onClick?.();
+    assert.deepEqual(chosen, [{ ...nobody, ...mario, birthYear: 1950, namesakes: undefined }]);
 });
 
 test('senza codice la nuova scheda chiede la nascita e propone quella letta, senza riempirla', async () => {
