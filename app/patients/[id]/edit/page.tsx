@@ -14,6 +14,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { patientAllergiesForHeader } from '@/lib/patient-allergies';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
+import PrivacyBlur from '@/components/privacy-blur';
 import surface from '@/components/record-surface.module.css';
 import workspaceStyles from '@/components/kree8/kree8-workspace-shell.module.css';
 import styles from '@/components/clinical-register.module.css';
@@ -198,11 +199,11 @@ export default function EditPatientPage() {
                 {patient.isArchived && (
                     <p className={styles.archivedNotice}>
                         <span className={surface.pillWarning}>Archiviata</span>
-                        {(patient.archiveReason || patient.archiveNote) && <span className="type-meta">
+                        {(patient.archiveReason || patient.archiveNote) && <PrivacyBlur className="type-meta">
                             {patient.archiveReason ? `Motivo: ${patient.archiveReason === 'assigned_mmg' ? 'Assegnato a MMG' : patient.archiveReason === 'deceased' ? 'Decesso' : 'Altro'}` : null}
                             {patient.archiveReason && patient.archiveNote ? ' · ' : null}
                             {patient.archiveNote}
-                        </span>}
+                        </PrivacyBlur>}
                         <button {...tooltipProps('Riporta la scheda tra i pazienti in carico')} type="button" onClick={handleRestore} className="mf-button-text">Riattiva scheda</button>
                     </p>
                 )}

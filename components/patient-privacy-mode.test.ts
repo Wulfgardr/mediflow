@@ -3,12 +3,17 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import type { Checkup, ClinicalEntry, Diagnosis, Observation, Patient, Therapy } from '@/lib/db';
 import { projectPatientSummary } from '@/lib/patient-summary';
 import { projectVisitReference } from '@/lib/patient-therapy-changes';
+import { element, find, flatten, mountContract, type TestNode } from './settings/settings-presentation.test-support.ts';
+import * as retentionPolicy from '@/lib/retention-policy';
+import { patientDisplayName } from '@/lib/patient-identity';
+import { patientAllergiesForHeader } from '@/lib/patient-allergies';
 
 const privacyState = Object.assign(globalThis, { isPrivacyMode: false });
 
@@ -642,4 +647,180 @@ test('registri della scheda: parametri, terapie, prestazioni, protesica, sintesi
             assert.equal(clearAttrs.includes(token), false, `${check.name} (accesa) espone negli attributi: ${token}`);
         }
     }
+});
+
+function expandTree(node: unknown): unknown {
+    if (Array.isArray(node)) return node.map(expandTree);
+    if (!node || typeof node !== 'object' || !('type' in node)) return node;
+    const item = node as TestNode;
+    return typeof item.type === 'function' ? expandTree(item.type(item.props)) : { ...item, props: { ...item.props, children: expandTree(item.props.children) } };
+}
+
+function unmaskedTreeText(node: unknown): string {
+    if (Array.isArray(node)) return node.map(unmaskedTreeText).join(' ');
+    if (node === null || node === undefined || typeof node === 'boolean') return '';
+    if (typeof node !== 'object' || !('type' in node)) return String(node);
+    const item = node as TestNode;
+    if (item.props['data-privacy-masked'] === 'true') return '';
+    return unmaskedTreeText(item.props.children);
+}
+
+const contractPrivacyBlur = {
+    __esModule: true,
+    default: ({ children, className, interactive }: { children?: unknown; className?: string; interactive?: boolean }) =>
+        privacyState.isPrivacyMode
+            ? element('span', { className: `liquid-blur ${className ?? ''}`.trim(), 'data-privacy-masked': 'true', 'data-privacy-interactive': interactive, children })
+            : element('span', { className, children }),
+};
+
+test('intestazione scheda: copre ADI attiva e sostanza allergia, lascia visibile la pillola Allergia', async context => {
+    context.after(() => { privacyState.isPrivacyMode = false; });
+    const [{ PrivacyProvider }, { PatientHeaderIdentity }] = await Promise.all([
+        import('@/components/privacy-provider'),
+        import('@/components/patient-header-identity'),
+    ]);
+    const render = () => renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientHeaderIdentity, {
+        name: 'Xdue Zero',
+        details: { ageLabel: '72 anni', birthDateLabel: '01/01/1954', taxCode: 'CF_TEST_00000090', allergies: ['Penicillina sintetica'], exemptions: ['031'], adi: true },
+    })));
+    privacyState.isPrivacyMode = false;
+    const offText = visibleText(stripMaskedSubtrees(render()));
+    assert.equal(offText.includes('ADI attiva'), true);
+    assert.equal(offText.includes('Penicillina sintetica'), true);
+    privacyState.isPrivacyMode = true;
+    const onText = visibleText(stripMaskedSubtrees(render()));
+    assert.equal(onText.includes('ADI attiva'), false, 'ADI attiva deve essere coperta in modalità riservata');
+    assert.equal(onText.includes('Penicillina sintetica'), false);
+    assert.equal(onText.includes('Allergia:'), true, 'la pillola Allergia: resta visibile');
+});
+
+test('proposta di controllo, conservazione, nuova scheda duplicata e modifica dati archiviati coprono i dati in modalità riservata', async context => {
+    context.after(() => { privacyState.isPrivacyMode = false; });
+
+    const checkupHarness = mountContract('components/intelligent-host-checkup-action.tsx', 'IntelligentHostCheckupAction', {
+        states: {
+            0: { reset() {} }, 1: true, 5: 'hcsr_' + 'a'.repeat(64),
+            7: { proposalRef: 'hcsp_' + 'b'.repeat(64), targetStatus: 'completed', expectedRevision: 1, expiresAt: 1790000000000, resourceTitle: 'Controllo proposta sintetico', resourceRevision: 1 },
+            8: { checkupId: 'c1', title: 'Controllo collegato sintetico', revision: 1 },
+        },
+        props: { patientId, ambulatoryId: 'amb-1', checkups: [{ id: 'c1', title: 'Controllo collegato sintetico', status: 'pending', version: 1 }] },
+        imports: {
+            '@/components/privacy-blur': contractPrivacyBlur,
+            '@/lib/security/intelligent-host-checkup-browser-adapter': { createIntelligentHostCheckupBrowserAdapter: () => ({ reset() {} }), IntelligentHostCheckupBrowserAdapterError: Error },
+            '@/lib/live-query': { notifyDbChange: () => {} },
+        },
+    });
+    privacyState.isPrivacyMode = false;
+    const checkupOff = unmaskedTreeText(checkupHarness.render());
+    assert.match(checkupOff, /Controllo collegato sintetico/);
+    assert.match(checkupOff, /Controllo proposta sintetico/);
+    privacyState.isPrivacyMode = true;
+    const checkupOn = unmaskedTreeText(checkupHarness.render());
+    assert.equal(checkupOn.includes('Controllo collegato sintetico'), false, 'selectedResource.title scoperto');
+    assert.equal(checkupOn.includes('Controllo proposta sintetico'), false, 'proposal.resourceTitle scoperto');
+
+    let confirmPayload: { title?: unknown; message?: unknown } | undefined;
+    const retentionOverview = {
+        status: 'ready', evaluatedAt: 1790000000000, profileId: Object.keys(retentionPolicy.RETENTION_PROFILES)[0], holdsRevision: 1,
+        windows: {},
+        counts: { in_retention: 0, expired: 1, held: 1, unlimited: 0, unset: 0 },
+        review: [{
+            patientId: 'pat-ret', status: 'expired', version: 1, closureEstimate: 1600000000000, expiresAt: 1700000000000,
+            governing: { category: retentionPolicy.RETENTION_CATEGORIES[0], term: { kind: 'years', years: 10 }, sourceId: Object.keys(retentionPolicy.RETENTION_SOURCES)[0] },
+        }],
+        holds: [{ id: 'hold-1', patientId: 'pat-ret', reason: 'litigation', scope: 'patient', placedAt: 1780000000000 }],
+    };
+    const retentionPatient = { id: 'pat-ret', firstName: 'Xdue', lastName: 'Zero', taxCode: 'CF_TEST_00000098' };
+    const retentionHarness = mountContract('components/settings/retention-panel.tsx', 'RetentionPanel', {
+        states: {
+            0: retentionOverview, 1: false, 2: new Map([['pat-ret', retentionPatient]]), 3: {}, 4: false,
+            5: 'pat-ret', 6: [{ id: 'doc-1', name: 'referto_conservazione_sintetico.pdf' }], 7: 'doc-1', 8: 'litigation',
+        },
+        imports: {
+            '@/components/privacy-blur': contractPrivacyBlur,
+            '@/components/settings/settings-ui': { SETTINGS_INPUT_CLASS: '', SETTINGS_PRIMARY_BUTTON_CLASS: '', SETTINGS_SECONDARY_BUTTON_CLASS: '' },
+            '@/lib/patient-identity': { patientDisplayName },
+            '@/lib/retention-policy': retentionPolicy,
+            '@/components/ui/view-state': { ViewState: () => element('div', {}) },
+            '@/components/ui/confirm-dialog': { useConfirm: () => async (opts: { title?: unknown; message?: unknown }) => { confirmPayload = opts; return { confirmed: false }; } },
+            '@/components/ui/toast-provider': { useToast: () => ({ showToast: () => {} }) },
+            '@/lib/db': { db: {} },
+            '@/lib/security/client-auth-api': { clientArchiveGeneration: () => 'gen-1' },
+        },
+    });
+    privacyState.isPrivacyMode = true;
+    const retentionTree = retentionHarness.render();
+    const retentionClear = unmaskedTreeText(retentionTree);
+    assert.equal(retentionClear.includes('Xdue'), false, 'nome paziente scoperto in Conservazione');
+    assert.equal(retentionClear.includes('Zero'), false, 'cognome paziente scoperto in Conservazione');
+    assert.equal(retentionClear.includes('referto_conservazione_sintetico.pdf'), false, 'nome file scoperto nei blocchi');
+    const discardBtn = find(retentionTree, node => node.props['data-testid'] === 'retention-discard');
+    await (discardBtn.props.onClick as () => Promise<void>)();
+    assert.ok(confirmPayload?.title);
+    assert.equal(unmaskedTreeText(expandTree(confirmPayload.title)).includes('Zero'), false, 'conferma scarto espone il nome del paziente');
+
+    confirmPayload = undefined;
+    const newPageCode = ts.transpileModule(readFileSync('app/patients/new/page.tsx', 'utf8'), {
+        fileName: 'app/patients/new/page.tsx',
+        compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const newMod = { exports: {} as { default?: () => unknown } };
+    const newImports: Record<string, unknown> = {
+        'react': { createElement: (type: TestNode['type'], props: Record<string, unknown> | null, ...children: unknown[]) => element(type, { ...(props ?? {}), children }), Suspense: ({ children }: { children?: unknown }) => children, useCallback: (fn: unknown) => fn, useReducer: (_r: unknown, init: unknown) => [init, () => {}], useRef: (v: unknown) => ({ current: v }), useSyncExternalStore: (_s: unknown, g: () => unknown) => g() },
+        'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: Symbol.for('f') },
+        'next/link': { __esModule: true, default: (p: Record<string, unknown>) => element('a', p) },
+        'next/navigation': { useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams() },
+        'uuid': { v4: () => 'new-id' },
+        '@/components/privacy-blur': contractPrivacyBlur,
+        '@/lib/patient-identity': { patientDisplayName, PatientIdentifierConflictError: Error },
+        '@/lib/db': { db: { getSessionReadSignal: () => new AbortController().signal } },
+        '@/lib/workspace-patient-directory': { readWorkspacePatientDirectory: async () => [{ id: 'dup-1', firstName: 'Xtre', lastName: 'One', taxCode: 'CF_TEST_00000140', identifierType: 'cf' }] },
+        '@/components/patient-form': { __esModule: true, default: (props: Record<string, unknown>) => element('form', props) },
+        '@/components/dossier-import-panel': { DossierNewPatientImport: () => element('div', {}) },
+        '@/components/runtime-twin-design': { useRuntimeTwinDesign: () => ({}) },
+        '@/lib/patient-creation-focus': { focusPatientCreationTarget: () => {} },
+        '@/components/ui/toast-provider': { useToast: () => ({ showToast: () => {} }) },
+        '@/components/ui/confirm-dialog': { useConfirm: () => async (opts: { title?: unknown; message?: unknown }) => { confirmPayload = opts; return { confirmed: false }; } },
+        '@/components/kree8/kree8-workspace-shell': { Kree8WorkspaceShell: ({ children }: { children?: unknown }) => element('div', { children }) },
+        '@/lib/ui/tooltip': { tooltipProps: () => ({}) },
+    };
+    runInNewContext(newPageCode, {
+        module: newMod, exports: newMod.exports,
+        require: (id: string) => id.endsWith('.module.css') ? { __esModule: true, default: {} } : newImports[id],
+        window: { location: { hash: '' }, addEventListener() {}, removeEventListener() {} },
+    });
+    const newForm = find(expandTree(newMod.exports.default!()), node => node.type === 'form');
+    await (newForm.props.onSubmit as (data: Record<string, unknown>) => Promise<void>)({ taxCode: 'CF_TEST_00000140', identifierType: 'cf' });
+    assert.ok(confirmPayload?.message);
+    assert.equal(unmaskedTreeText(expandTree(confirmPayload.message)).includes('One'), false, 'conferma duplicato espone il nome del paziente');
+
+    const editHarness = mountContract('app/patients/[id]/edit/page.tsx', 'default', {
+        imports: {
+            '@/components/privacy-blur': contractPrivacyBlur,
+            '@/lib/db': { db: {} },
+            '@/lib/write-failure-message': { writeFailureMessage: () => '' },
+            '@/lib/patient-identity': { patientDisplayName },
+            '@/lib/patient-allergies': { patientAllergiesForHeader },
+            '@/components/patient-edit-form': { __esModule: true, default: () => element('div', {}) },
+            '@/lib/live-query': {
+                useLiveQueryState: () => ({
+                    data: { id: 'p-arch', firstName: 'Xdue', lastName: 'Zero', taxCode: 'CF_TEST_00000098', isArchived: true, archiveReason: 'deceased', archiveNote: 'Nota archivio sintetica riservata', version: 2 },
+                    loading: false, error: null, refresh: () => {},
+                }),
+            },
+            '@/components/ui/view-state': { ViewState: () => element('div', {}) },
+            '@/components/patient-action-modal': { __esModule: true, default: () => element('div', {}) },
+            '@/components/ui/toast-provider': { useToast: () => ({ showToast: () => {} }) },
+            '@/components/ui/confirm-dialog': { useConfirm: () => async () => ({ confirmed: false }) },
+            '@/components/kree8/kree8-workspace-shell': { Kree8WorkspaceShell: ({ children }: { children?: unknown }) => element('div', { children }) },
+            '@/lib/fse-validate-patient-contract': { buildValidationMessage: () => '' },
+            '@/lib/fhir/export-precheck': { FhirExportPrecheckError: Error },
+            '@/lib/fhir/export-error-message': { buildFhirExportBlockingToast: () => ({ tone: 'error', title: '' }) },
+            'next/navigation': { useRouter: () => ({ push() {} }), useParams: () => ({ id: 'p-arch' }) },
+        },
+    });
+    const editClear = unmaskedTreeText(editHarness.render());
+    assert.equal(editClear.includes('Decesso'), false, 'archiveReason scoperto in Modifica dati');
+    assert.equal(editClear.includes('Nota archivio sintetica riservata'), false, 'archiveNote scoperta in Modifica dati');
+    assert.ok(flatten(editHarness.render()).length > 0);
 });
