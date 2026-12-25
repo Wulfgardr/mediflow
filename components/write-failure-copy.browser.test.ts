@@ -190,7 +190,7 @@ async function printedText(download: Download) {
 test('scheda: PDF e contesto per Codex portano ciò che è stato registrato altrove a scheda aperta', { timeout: 30_000 }, async t => {
     const page = await browser.newPage();
     t.after(() => page.close());
-    const archive = { record: sheetPatient(), rows: { ...SHEET_ROWS } as Record<string, unknown[]> };
+    const archive: { record: ReturnType<typeof patient>; rows: Record<string, unknown[]> } = { record: sheetPatient(), rows: SHEET_ROWS };
     await open(page, 'sheet', () => false, { status: 500, body: {} });
     await page.route('**/api/**', async route => {
         const { pathname } = new URL(route.request().url());
