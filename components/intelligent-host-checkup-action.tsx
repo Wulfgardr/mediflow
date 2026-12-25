@@ -2,6 +2,7 @@
 
 
 import { Disclosure } from '@/components/disclosure';
+import PrivacyBlur from '@/components/privacy-blur';
 import { Clipboard, ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 
@@ -179,14 +180,14 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
             <button type="button" className="mf-button-destructive" aria-describedby={`${pinId}-reason`} disabled={busy || !pinValid} onClick={revokeRole}>Revoca definitivamente la gestione</button>
           </div>
           <label className="mf-field-label" htmlFor={`${statusId}-checkup`}>Checkup da completare</label>
-          <select id={`${statusId}-checkup`} className="mf-input mf-input-sm w-full" value={selectedId}
+          <PrivacyBlur interactive><select id={`${statusId}-checkup`} className="mf-input mf-input-sm w-full" value={selectedId}
             disabled={busy || (pendingCheckups.length === 0 && !selectedResource)}
             onChange={(event) => { void changeSelection(event.target.value); }}>
             {selectedResource && !pendingCheckups.some((item) => item.id === selectedResource.checkupId)
               ? <option value={selectedResource.checkupId}>{selectedResource.title} · versione {selectedResource.revision} · operazione</option>
               : null}
             {pendingCheckups.map((item) => <option key={item.id} value={item.id}>{item.title} · versione {item.version ?? 1}</option>)}
-          </select>
+          </select></PrivacyBlur>
           <p id={`${statusId}-selection-reason`}>{!ambulatoryId ? 'Serve un ambulatorio associato alla scheda.' : checkupRef ? 'Checkup già collegato. Chiudi l’operazione prima di cambiarlo.' : !selectedId ? 'Scegli un checkup da completare.' : 'Il collegamento attiva il servizio sul checkup scelto.'} {!checkupRef && !proposalRef ? '«Chiudi operazione» sarà disponibile dopo il collegamento.' : 'Puoi chiudere l’operazione senza revocare la gestione.'}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={actionClass} aria-describedby={`${statusId}-selection-reason`}
@@ -195,7 +196,7 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
               onClick={revokeOperation}>Chiudi operazione</button>
           </div>
           {checkupRef ? <div className="space-y-1"><p className="mf-field-label">Codice del checkup per l’assistente</p>
-            {selectedResource ? <p data-testid="checkup-host-resource">{selectedResource.title} · versione {selectedResource.revision}</p> : null}
+            {selectedResource ? <p data-testid="checkup-host-resource"><PrivacyBlur>{selectedResource.title}</PrivacyBlur> · versione {selectedResource.revision}</p> : null}
             <code className="block break-all" data-testid="checkup-host-ref">{checkupRef}</code>
             <button type="button" className={actionClass} onClick={copy}><Clipboard size={14} aria-hidden="true" /> Copia codice</button>
           </div> : null}

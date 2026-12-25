@@ -1,5 +1,6 @@
 'use client';
 
+import PrivacyBlur from '@/components/privacy-blur';
 import sectionRecipe from '@/components/ink-section.module.css';
 
 import dynamic from 'next/dynamic';
@@ -439,7 +440,7 @@ export function Kree8ClinicalCockpit({
             {(area === 'scheda' || area === 'revisione' || area === 'handoff') ? (
               <nav className={styles.subareaTabs} aria-label="Sezioni del paziente">
                 {selectedPatient ? (
-                  <span className={styles.subareaPatient}>{selectedPatient.name}</span>
+                  <PrivacyBlur className={styles.subareaPatient}>{selectedPatient.name}</PrivacyBlur>
                 ) : null}
                 {([
                   { id: 'scheda' as AreaId, label: 'Quadro' },
