@@ -18,6 +18,7 @@ import { dbServer } from './db-server';
 import { isDocumentOcrQueueReason, isDocumentOcrQueueState } from './domain/documents/document-ocr-queue';
 import { activePatients } from './patient-lifecycle';
 import { attachments, patients } from './schema';
+import { ReportWaitRefused, settleReportWaits } from './service-prescription-write';
 import { unauthorizedResponse } from './security/server-auth';
 import type { AgentAuditProvenance } from './security/audit';
 import type { ServerSession } from './security/server-session';
@@ -91,9 +92,14 @@ export async function createWebAttachment(
         const parsedBody = parseApiBody(attachmentCreateSchema, json.value);
         if (!parsedBody.ok) return parsedBody.response;
         const body = parsedBody.data;
-        const result = dbServer.transaction(tx => createWebAttachmentInTransaction(tx, request, session, body), { behavior: 'immediate' });
+        const result = dbServer.transaction(tx => {
+            const created = createWebAttachmentInTransaction(tx, request, session, body);
+            if (created.status === 201) settleReportWaits(tx, { request, session }, 'receive', { id: String(created.value.id), patientId: body.patientId, expected: created.value.currentness }, body.closes ?? []);
+            return created;
+        }, { behavior: 'immediate' });
         return NextResponse.json(result.value, { status: result.status });
-    } catch {
+    } catch (error) {
+        if (error instanceof ReportWaitRefused) return NextResponse.json(error.response.value, { status: error.response.status });
         return NextResponse.json({ error: 'Create Failed' }, { status: 500 });
     }
 }

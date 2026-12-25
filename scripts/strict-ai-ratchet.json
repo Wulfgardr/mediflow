@@ -2392,7 +2392,7 @@
     "type-assertion": 21
   },
   "lib/attachment-web-create.ts": {
-    "catch-discards-error": 2
+    "catch-discards-error": 1
   },
   "lib/attachment-web-put-currentness.test.ts": {
     "type-assertion": 18
@@ -5291,7 +5291,7 @@
   "lib/service-prescription-write.ts": {
     "await-thenable": 4,
     "exact-optional-property-types": 3,
-    "type-assertion": 17
+    "type-assertion": 16
   },
   "lib/settings-navigation.ts": {
     "no-unchecked-indexed-access": 1
@@ -6048,9 +6048,6 @@
     "no-unchecked-indexed-access": 8,
     "type-assertion": 6
   },
-  "scripts/build-screenshots.mjs": {
-    "empty-catch": 1
-  },
   "scripts/capture-readme-screenshots.mjs": {
     "empty-catch": 1
   },
@@ -6222,7 +6219,7 @@
     "empty-catch": 1
   },
   "scripts/launcher-lan-proxy.mjs": {
-    "catch-discards-error": 6,
+    "catch-discards-error": 4,
     "empty-catch": 3
   },
   "scripts/launcher-state.mjs": {

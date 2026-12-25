@@ -59,7 +59,7 @@ test('delete confirmation is fenced and failures remain visible; only successful
         'const attachmentCollection = AttachmentCollectionView.capture(patientId, currentAttachments);',
         'await confirm(',
         'if (!confirmed || activeDelete.current !== operation) return;',
-        'await db.attachments.delete(file.id, { attachmentPrecondition, attachmentCollection });',
+        'await db.attachments.delete(file.id, { attachmentPrecondition, attachmentCollection, reopens });',
         'if (activeDelete.current !== operation) return;',
         'setLocalExtraction((value)',
         'setViewingId((value)',

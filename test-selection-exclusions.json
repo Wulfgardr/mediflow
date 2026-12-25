@@ -86,7 +86,7 @@
   },
   {
     "path": "e2e/fixtures/sealed-diary-entry.ts",
-    "reason": "WUL-910: cifra con la chiave della sessione sbloccata le voci di diario sintetiche create dagli spec e da scripts/build-screenshots.mjs; nessun test autonomo.",
+    "reason": "WUL-910: cifra con la chiave della sessione sbloccata le voci di diario sintetiche create dagli spec; nessun test autonomo.",
     "owner": "@Wulfgardr"
   },
   {
@@ -162,11 +162,6 @@
   {
     "path": "scripts/anydoc-pdf-page-worker.mjs",
     "reason": "WUL-729: Production PDF worker process; supports synthetic fault modes but does not register an independent test suite.",
-    "owner": "@Wulfgardr"
-  },
-  {
-    "path": "scripts/build-screenshots.mjs",
-    "reason": "WUL-729: Synthetic screenshot build/capture tool using the Playwright browser API, not a test runner.",
     "owner": "@Wulfgardr"
   },
   {

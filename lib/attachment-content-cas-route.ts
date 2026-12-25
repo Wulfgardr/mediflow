@@ -3,6 +3,7 @@ import 'server-only';
 import { eq } from 'drizzle-orm';
 import { attachments } from '@/lib/schema';
 import { hasActiveDossierAcquisition } from '@/lib/dossier-acquisition-journal';
+import { reportWaitsClosedBy } from '@/lib/service-prescription-write';
 import { NextResponse } from 'next/server';
 import { dbServer } from '@/lib/db-server';
 import { rejectUnreadFieldWrite } from '@/lib/locked-field-read-proof';
@@ -19,6 +20,8 @@ import { unauthorizedResponse } from '@/lib/security/server-auth';
 import type { ServerSession } from '@/lib/security/server-session';
 
 const INVALID_PAYLOAD = 'Invalid payload';
+const dossierSourceInUse = { error: 'Risolvi le voci acquisite prima di sostituire il documento.', code: 'DOSSIER_SOURCE_IN_USE' };
+const reportSourceInUse = { error: 'Questo documento ha chiuso un’attesa. Riapri prima l’attesa, poi sostituiscilo.', code: 'REPORT_SOURCE_IN_USE' };
 
 function unavailableResponse() {
     return NextResponse.json({ error: 'Attachment update unavailable' }, { status: 503 });
@@ -57,16 +60,16 @@ export async function putAttachmentContent(
     if (refused) return NextResponse.json(refused.value, { status: refused.status });
 
     try {
-        const currentness = dbServer.transaction((tx) => {
+        const outcome = dbServer.transaction((tx) => {
             const source = tx.select({ patientId: attachments.patientId }).from(attachments).where(eq(attachments.id, id)).get();
-            if (source && hasActiveDossierAcquisition(tx, source.patientId, id)) return null;
+            if (source && hasActiveDossierAcquisition(tx, source.patientId, id)) return dossierSourceInUse;
+            if (source && reportWaitsClosedBy(tx, { id, patientId: source.patientId }).length) return reportSourceInUse;
             const updated = transitionAttachmentContentCurrentness(id, parsed.expected, parsed.replacement);
             writeAttachmentWebAudit(tx, request, session, 'attachment.updated', id,
                 { changedFields: ['data'], resourceVersion: updated.revision });
-            return updated;
+            return Object.freeze({ outcome: 'replaced', currentness: updated });
         }, { behavior: 'immediate' });
-        if (!currentness) return NextResponse.json({ error: 'Risolvi le voci acquisite prima di sostituire il documento.', code: 'DOSSIER_SOURCE_IN_USE' }, { status: 409 });
-        return NextResponse.json(Object.freeze({ outcome: 'replaced', currentness }));
+        return NextResponse.json(outcome, { status: 'code' in outcome ? 409 : 200 });
     } catch (error) {
         return mapCurrentnessError(error);
     }

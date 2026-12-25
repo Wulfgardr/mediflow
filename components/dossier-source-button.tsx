@@ -35,7 +35,7 @@ export function DossierSourceButton({ patientId, attachmentId, sourceSha256, fil
         signal.addEventListener('abort', () => window.removeEventListener('pagehide', pagehide), { once: true });
         window.addEventListener('pagehide', pagehide, { once: true });
         setPreview({ signal });
-        let bytes: Uint8Array | null = null;
+        let bytes: Uint8Array | null | undefined;
         try {
             const { readDossierAcquisitionSource } = await import('@/lib/document-dossier-session');
             const sourcePorts = ports ?? (await import('@/lib/document-dossier-ports')).createDossierPorts();

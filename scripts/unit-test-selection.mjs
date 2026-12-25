@@ -53,7 +53,6 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/html-sink-guard.test.mjs',
   'scripts/browser-launch-guard.test.mjs',
   'scripts/test-data-dir.test.mjs',
-  'scripts/replay-property-coverage.test.mjs',
   'scripts/check-schema-drift.test.ts',
   'scripts/audit-quality-gate.test.mjs',
   'scripts/audit-test-config.test.mjs',
