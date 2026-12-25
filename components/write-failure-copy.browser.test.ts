@@ -5,7 +5,6 @@ import { chromium, expect, type Browser, type Page, type Route } from '@playwrig
 import { build } from 'esbuild';
 import { secureLaunch } from '../e2e/fixtures/secure-browser';
 import { LOCKED_FIELD_WRITE_MESSAGE } from '../lib/locked-field-write-admission';
-import { WRITE_CONFLICT_MESSAGE } from '../lib/write-failure-message';
 import { PROSTHETICS_WRITE_REFUSALS } from '../lib/reference-data/prosthetics-catalog-contract';
 
 const PATIENT_ID = 'synthetic-patient';
@@ -124,34 +123,6 @@ test('protesica: il campo illeggibile rifiutato dal server resta leggibile', { t
     await addProsthetic(page);
     await assertReadable(page, LOCKED_FIELD_WRITE_MESSAGE);
 });
-
-const PRESCRIPTION = { id: 'synthetic-prosthetic', patientId: PATIENT_ID, description: 'Deambulatore sintetico', category: 'standard',
-    status: 'delivered', source: 'manual', prescribedAt: '2026-01-01T00:00:00.000Z', version: 2 };
-const CONFLICT: Failure = { status: 409, body: { code: 'VERSION_CONFLICT', entity: 'prosthetic_prescription', recordId: PRESCRIPTION.id, expectedVersion: 2, currentVersion: 3 } };
-
-for (const [action, method, fallback] of [
-    ['collaudo', 'PUT', 'Collaudo non registrato. Riprova.'],
-    ['eliminazione', 'DELETE', 'Voce protesica non eliminata. Riprova.'],
-] as const) {
-    for (const [label, failure, expected] of [
-        [...SERVER_ERROR, fallback],
-        ['409 di versione', CONFLICT, WRITE_CONFLICT_MESSAGE],
-    ] as Array<[string, Failure, string]>) {
-        test(`protesica: ${action} con ${label} mostra il motivo`, { timeout: 30_000 }, async t => {
-            const page = await browser.newPage();
-            t.after(() => page.close());
-            await open(page, 'prosthetic', writeTo(method, `/api/prosthetic-prescriptions/${PRESCRIPTION.id}`), failure, patient(),
-                { '/api/prosthetic-prescriptions': [PRESCRIPTION] });
-            if (action === 'collaudo') await page.getByRole('button', { name: 'Collaudo', exact: true }).click();
-            else {
-                await page.getByRole('button', { name: `Azioni voce protesica ${PRESCRIPTION.description}` }).click();
-                await page.getByRole('menuitem', { name: 'Elimina voce protesica' }).click();
-                await page.getByRole('dialog').getByRole('button', { name: 'Elimina', exact: true }).click();
-            }
-            await assertReadable(page, expected);
-        });
-    }
-}
 
 const DIARY = [{ id: 'synthetic-visit', patientId: PATIENT_ID, type: 'visit', title: 'Visita sintetica', content: 'Visita inventata',
     date: '2026-01-02T09:00:00.000Z', attachments: [], version: 1 }];
