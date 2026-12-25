@@ -764,3 +764,13 @@ Si applica il packet atomico dell'addendum H6: predecessore 0.8.7 immutabile,
 doppio pack offline, provenienza dei byte, installazione fisica, pin e guard
 allineati. La versione del prodotto resta MediFlow 0.8.6. Questo aggiornamento
 non attesta una release o il collaudo della candidata Mac.
+
+### Addendum: artifact superati tolti dall'albero corrente
+
+Il 25 dicembre 2026 gli artifact `0.8.5-prepared.0`, `0.8.5` e `0.8.7`, con le
+rispettive provenienze, escono dall'albero corrente. Per queste versioni cade
+la richiesta dell'addendum H6 di mantenerli tracciati: restano byte-identici
+nella storia Git, al
+[commit `d3e6888b9`](https://github.com/Wulfgardr/mediflow/tree/d3e6888b9111c9a8e12d133f43e0ba7f72cdac0b/packages/web-auth-lifecycle-owner/artifacts).
+Restano nell'albero la versione installata `0.8.11` e i predecessori `0.8.10` e
+`0.8.9-local.3f2e6f2a`, che la prova del confine confronta.

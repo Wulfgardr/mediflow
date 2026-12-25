@@ -20,6 +20,16 @@
     "reason": "Il test verificava la proiezione delle sole date e degli stati nella chat GPUI. La rotta e la proiezione sono state rimosse insieme."
   },
   {
+    "file": "tools/code-explorer/extract-files.test.mjs",
+    "sentinel": "<script",
+    "reason": "La mappa del codice è stata tolta con le sue prove: la pagina generata non esiste più."
+  },
+  {
+    "file": "tools/code-explorer/generate.test.mjs",
+    "sentinel": "<script",
+    "reason": "La mappa del codice è stata tolta con le sue prove: la pagina generata non esiste più."
+  },
+  {
     "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/RIVALUTAZIONE DIABETOLOGICA/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."

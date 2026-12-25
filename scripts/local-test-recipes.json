@@ -315,24 +315,6 @@
       "prerequisites": "Node 24 and existing platform/compiler/opt-in prerequisites in this test; no execution or OS qualification claimed."
     },
     {
-      "id": "tools/code-explorer/extract-files.test.mjs",
-      "mode": "local",
-      "kind": "node-test",
-      "files": [
-        "tools/code-explorer/extract-files.test.mjs"
-      ],
-      "prerequisites": "Node 24 and existing platform/compiler/opt-in prerequisites in this test; no execution or OS qualification claimed."
-    },
-    {
-      "id": "tools/code-explorer/generate.test.mjs",
-      "mode": "local",
-      "kind": "node-test",
-      "files": [
-        "tools/code-explorer/generate.test.mjs"
-      ],
-      "prerequisites": "Node 24 and existing platform/compiler/opt-in prerequisites in this test; no execution or OS qualification claimed."
-    },
-    {
       "id": "tests/ui06/component-browser.test.mjs",
       "mode": "local",
       "kind": "node-test",
