@@ -1449,6 +1449,7 @@ extension MobileDictationTests {
             let mine = try saved()
             try await store.unlock(context(next))
             XCTAssertEqual(try store.block(0, of: mine).pcm, pcm)
+            try store.discard(mine)
         }
     }
 
