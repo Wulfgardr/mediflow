@@ -6,7 +6,8 @@ import { writeFailureMessage } from '@/lib/write-failure-message';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { useRouter, useParams } from 'next/navigation';
 import PatientEditForm, { type PatientEditLoadedRecord } from '@/components/patient-edit-form';
-import { useLiveQuery } from '@/lib/live-query';
+import { useLiveQueryState } from '@/lib/live-query';
+import { ViewState } from '@/components/ui/view-state';
 import PatientActionModal, { ActionData } from '@/components/patient-action-modal';
 import { useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/toast-provider';
@@ -30,7 +31,7 @@ export default function EditPatientPage() {
     const { showToast } = useToast();
     const confirm = useConfirm();
 
-    const livePatient = useLiveQuery(async () => {
+    const { data: livePatient, error: readError, loading, refresh } = useLiveQueryState(async () => {
         const p = await db.patients.get(id);
         if (!p) return null;
 
@@ -181,7 +182,8 @@ export default function EditPatientPage() {
     if (!patient || patient.id !== id) {
         return (
             <Kree8WorkspaceShell title="Modifica dati">
-                <div className={workspaceStyles.loadingCard}>Caricamento scheda...</div>
+                {loading ? <div className={workspaceStyles.loadingCard}>Caricamento scheda...</div>
+                    : <ViewState state={readError ? 'error' : 'unavailable'} title="Scheda non disponibile" action={{ label: 'Riprova', onClick: refresh }} />}
             </Kree8WorkspaceShell>
         );
     }
@@ -229,7 +231,7 @@ export default function EditPatientPage() {
                         <button {...tooltipProps('Riporta la scheda tra i pazienti in carico')} type="button" onClick={handleRestore} className="mf-button-secondary">Riattiva</button>
                     </div>}
                     <div className={styles.patientActionRow}>
-                        <p>La scheda va nel Cestino con il motivo indicato.</p>
+                        <p>La scheda va nel Cestino con il motivo indicato. Si ripristina dall’app per iPhone e iPad.</p>
                         <button {...tooltipProps('Sposta la scheda nel cestino dopo una conferma')} type="button" onClick={() => { setActionType('delete'); setIsActionModalOpen(true); }} className="mf-button-destructive">Elimina</button>
                     </div>
                 </section>

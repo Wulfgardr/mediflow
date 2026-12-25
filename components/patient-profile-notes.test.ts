@@ -114,3 +114,15 @@ test('a missing observed revision cannot open the profile or expose cached notes
     assert.match(text(harness.render()), /revisione della cartella non è disponibile/u);
     const cleanup = harness.effects[0]!() as () => void; assert.equal(opens, 0); cleanup();
 });
+
+test('le note rimandano al modulo che le salva, non alla revisione che nessuna attestazione ammette', () => {
+    const signal = new AbortController().signal;
+    const tree = mountContract('components/patient-profile-notes.tsx', 'PatientProfileNotes', {
+        states: { 0: { reset: () => undefined } }, props: { patientId: 'synthetic-A', patientVersion: 7 },
+        imports: { './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'synthetic-user' } }) },
+            '@/lib/db': { db: { getSessionReadSignal: () => signal } }, '@/lib/patient-profile-scoped-browser-adapter': {} },
+    }).render();
+    const link = find(tree, node => node.type === 'a');
+    assert.equal(link.props.href, '/patients/synthetic-A/edit');
+    assert.match(readFileSync(new URL('./patient-form.tsx', import.meta.url), 'utf8'), /\{\.\.\.register\('notes'\)\}/u);
+});

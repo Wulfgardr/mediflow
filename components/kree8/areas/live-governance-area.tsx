@@ -10,16 +10,16 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-import { PillBadge } from '../cockpit-shared';
+import { PillBadge, type Kree8PatientClientState } from '../cockpit-shared';
 import type { PillVariant } from '@/lib/patient-workspace';
 import styles from '../kree8-clinical-cockpit-foundation.module.css';
 
 
 function LiveGovernanceArea({
-  patientCount,
+  patientState,
   commandTrigger,
 }: {
-  patientCount: number;
+  patientState: Kree8PatientClientState;
   commandTrigger?: ReactNode;
 }) {
   const settingsLinks: Array<{
@@ -35,8 +35,8 @@ function LiveGovernanceArea({
       title: 'Stato postazione',
       sub: 'sessione, servizi e dati locali',
       icon: Activity,
-      pill: 'operativo',
-      variant: 'success',
+      pill: 'da consultare',
+      variant: 'neutral',
     },
     {
       href: '/settings/profilo',
@@ -110,7 +110,8 @@ function LiveGovernanceArea({
             <h2 className={styles.panelTitle}>Sessione</h2>
             <PillBadge variant="neutral">attiva</PillBadge>
           </header>
-          <p className={styles.panelSubtitle}>{formatCountLabel(patientCount, 'paziente disponibile in elenco', 'pazienti disponibili in elenco')}.</p>
+          <p className={styles.panelSubtitle}>{patientState.status === 'ready' ? formatCountLabel(patientState.patients.length, 'paziente disponibile in elenco.', 'pazienti disponibili in elenco.')
+            : patientState.status === 'error' ? 'Elenco dei pazienti non disponibile.' : 'Lettura dell’elenco dei pazienti…'}</p>
         </section>
         <section className={styles.panel}>
           <header className={styles.panelHeader}>

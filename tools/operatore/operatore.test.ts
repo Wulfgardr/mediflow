@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { GestoRiservatoAlMedico, gestoRiservato, installaAmbienteOperatore } from './ambiente.ts';
+import { GestoRiservatoAlMedico, gestoRiservato, installaAmbienteOperatore, scriviFilePrivato } from './ambiente.ts';
 import { avviaSeServe } from './avvio.ts';
 
 async function serverDiProva(risposta: (url: string, headers: IncomingHttpHeaders) => { status?: number; headers?: Record<string, string | string[]>; body?: string }) {
@@ -127,4 +127,36 @@ test('i recapiti in prosa richiedono tre corrispondenze distinte, complete e att
         base.replace('Caregiver', 'Caregiver precedente'), base.replace(r.caregiver, r.caregiver + '0'), base.replace('Telefono', 'Non usare. Telefono')]) {
         assert.equal(riscontroTesto(frase, r), false, frase);
     }
+});
+
+test('una ricevuta scritta sopra un file leggibile da tutti torna privata', { skip: process.platform === 'win32' }, () => {
+    const cartella = mkdtempSync(path.join(tmpdir(), 'mediflow-operatore-ricevuta-'));
+    const file = path.join(cartella, 'ricevuta.json');
+    try {
+        writeFileSync(file, 'precedente');
+        chmodSync(file, 0o644);
+        scriviFilePrivato(file, 'nuova');
+        assert.equal(readFileSync(file, 'utf8'), 'nuova');
+        assert.equal(statSync(file).mode & 0o777, 0o600);
+        assert.deepEqual(readdirSync(cartella), ['ricevuta.json']);
+    } finally { rmSync(cartella, { recursive: true, force: true }); }
+});
+
+test('una ricevuta non passa da un file temporaneo lasciato leggibile da tutti', { skip: process.platform === 'win32' }, () => {
+    const cartella = mkdtempSync(path.join(tmpdir(), 'mediflow-operatore-residuo-'));
+    const file = path.join(cartella, 'ricevuta.json'), temporaneo = `${file}.${process.pid}.tmp`, altrui = path.join(cartella, 'altrui');
+    try {
+        writeFileSync(temporaneo, 'residuo');
+        chmodSync(temporaneo, 0o644);
+        linkSync(temporaneo, altrui);
+        scriviFilePrivato(file, 'nuova');
+        assert.equal(readFileSync(altrui, 'utf8'), 'residuo');
+        writeFileSync(altrui, 'residuo');
+        symlinkSync(altrui, temporaneo);
+        scriviFilePrivato(file, 'successiva');
+        assert.deepEqual([readFileSync(altrui, 'utf8'), readFileSync(file, 'utf8')], ['residuo', 'successiva']);
+        assert.equal(lstatSync(file).mode & 0o777, 0o600);
+        assert.ok(lstatSync(file).isFile());
+        assert.deepEqual(readdirSync(cartella).sort(), ['altrui', 'ricevuta.json']);
+    } finally { rmSync(cartella, { recursive: true, force: true }); }
 });

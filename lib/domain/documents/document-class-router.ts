@@ -109,11 +109,9 @@ export function parseFileNameHints(fileName: string | undefined): {
     const dateMatch = base.match(FILENAME_DATE_REGEX);
     if (dateMatch) {
         const [, year, month, day] = dateMatch;
-        const monthNum = Number.parseInt(month, 10);
-        const dayNum = Number.parseInt(day, 10);
-        if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
-            documentDate = `${year}-${month}-${day}`;
-        }
+        const written = `${year}-${month}-${day}`;
+        const date = new Date(`${written}T00:00:00Z`);
+        if (!Number.isNaN(date.getTime()) && date.toISOString().startsWith(written)) documentDate = written;
     }
 
     // Campo classe: secondo segmento dello schema DATA__classe__descrizione, o il

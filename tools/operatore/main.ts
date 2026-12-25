@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { comandoOperatore, contatori, eventoOperatore, riferimento } from '@/lib/operator-audit';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 
 import { anagrafica, schema, leggiRichiesta, documentiRichiesti, identita, contesto } from './anagrafica';
 import { leggiConfronto, riconcilia } from './recapiti';
-import { installaAmbienteOperatore } from './ambiente';
+import { installaAmbienteOperatore, scriviFilePrivato } from './ambiente';
 import { avviaSeServe, revisioneInEsecuzione } from './avvio';
 import {
     fermoPerRifiuto, leggiIngresso, validaCredenziali, leggiCredenzialiDalPortachiavi, rimuoviCredenzialiDalPortachiavi, salvaCredenzialiNelPortachiavi,
@@ -160,7 +160,7 @@ async function main(argv: string[]): Promise<number> {
             });
             const { esiti, ...aggregati } = riepilogo;
             impronte = [...new Set(esiti.flatMap(e => e.fonti.map(f => f.sha256)))];
-            if (values.ricevuta) writeFileSync(values.ricevuta, `${JSON.stringify({ ...versione, ...aggregati, esiti }, null, 2)}\n`, { mode: 0o600 });
+            if (values.ricevuta) scriviFilePrivato(values.ricevuta, `${JSON.stringify({ ...versione, ...aggregati, esiti }, null, 2)}\n`);
             stampa({ ...versione, ...aggregati });
             return esiti.some(r => r.scheda === 'incerta' || r.originaliFalliti || r.incerto) ? 5
                 : esiti.some(r => !['creata', 'esistente'].includes(r.scheda) || r.originaliSaltati) ? 4 : 0;

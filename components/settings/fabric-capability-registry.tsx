@@ -55,7 +55,7 @@ export function FabricCapabilityRegistry({ snapshot }: { snapshot: FabricStatusS
                                         <div>
                                             <dt>Disponibilità</dt>
                                             <dd
-                                                data-disposition={capability.availabilityDisposition}
+                                                data-disposition={availability.disposition}
                                                 data-testid={`fabric-availability-${capability.id}`}
                                             >
                                                 {availability.status.title}
