@@ -156,7 +156,7 @@ test('senza codice il nome dettato si legge dalla sua frase e dice se c’è un 
     assert.deepEqual(read('Paziente: Buongiorno dottore. Ho la tosse. La paziente sta meglio. Visita di controllo.'), []);
     for (const doctor of ['Dottor', 'Dottore', 'Dottoressa', 'Dott.', 'Dott.ssa']) assert.deepEqual(read(`Buongiorno, sono ${doctor} Zsample.`), [], doctor);
     assert.deepEqual(read('Il signor Zcase Nato a Milano.'), [['Zcase', 'Il signor Zcase Nato a Milano.', false]]);
-    assert.deepEqual(read('Paziente Xdemo Zcase. Il signor Xdemo Zcase è con la moglie.').map(([name, , relative]) => [name, relative]), [['Xdemo Zcase', true]]);
+    for (const next of ['', ' La figlia riferisce tosse. Torace libero.']) assert.deepEqual(read(`Paziente Xdemo Zcase.${next} Il signor Xdemo Zcase è con la moglie.`).map(([name, , relative]) => [name, relative]), [['Xdemo Zcase', true]]);
     assert.deepEqual(findSpokenNames([{ document: 'Nota', text: 'Assistita Xone Zsample.' }]).map(({ passage }) => passage.document), ['Nota']);
 });
 
@@ -168,11 +168,11 @@ test('nome e cognome si propongono solo da un nome intero e mai da una frase con
     for (const text of ['Il signor Zcase ha tosse.', 'È qui la figlia, la signora Xdema Zcase.', 'Il signor Xdemo Zcase, accompagnato dalla badante.']) assert.deepEqual(read(text), [undefined], text);
 });
 
-test('chi accompagna si riconosce anche dalla frase dopo il nome, e un neonato resta il paziente della sua frase', () => {
-    const read = (text: string) => [findSpokenNames(dictated(text)).map(name => [name.name, Boolean(spokenPerson(name)), name.passage.text]), findSpokenBirths(dictated(text)).length];
-    for (const [text, name] of [['La signora Xone Casoy, nata il 3 marzo 1985. Porta il figlio Qaa di due mesi.', 'Xone Casoy'], ['Sono Xone Casoy, nata il 3 marzo 1985. Porto la bambina.', 'Xone Casoy'],
-        ['La signora Xone Casoy tiene in braccio il neonato.', 'Xone Casoy'], ['L’amministratore di sostegno, signor Qav Zrow.', 'Qav Zrow'],
-        ['Il signor Qav Zrow, nato il 3 marzo 1950. È l’amministratore di sostegno.', 'Qav Zrow']] as const) assert.deepEqual(read(text), [[[name, false, text]], 0], text);
+test('chi accompagna toglie il nome e la nascita solo dalla stessa frase o da quella prima, e un neonato resta il paziente della sua frase', () => {
+    const read = (text: string) => [findSpokenNames(dictated(text)).map(name => [name.name, Boolean(spokenPerson(name)), name.passage.relative, name.passage.text]), findSpokenBirths(dictated(text)).length];
+    for (const [text, name, relative] of [['Paziente Xdemo Zcase, nato il 3 marzo 1950. La figlia riferisce tosse.', 'Xdemo Zcase', 'after'], ['Sono Xone Casoy, nata il 3 marzo 1985. Porto la bambina.', 'Xone Casoy', 'after'],
+        ['La signora Xone Casoy, nata il 3 marzo 1985, tiene in braccio il neonato.', 'Xone Casoy', true], ['È l’amministratore di sostegno. Il signor Qav Zrow, nato il 3 marzo 1950.', 'Qav Zrow', true],
+        ['Il signor Qav Zrow, nato il 3 marzo 1950. È l’amministratore di sostegno.', 'Qav Zrow', 'after']] as const) assert.deepEqual(read(text), [[[name, relative === 'after', relative, text]], Number(relative === 'after')], text);
     for (const text of ['Neonato Qaa Casoy, nato il 3 dicembre 2026. Il neonato pesa tre chili.', 'Il bambino si chiama Qaa Casoy, nato il 3 marzo 2020. Il bambino ha tosse.', 'Paziente Qaa Casoy, nato il 3 marzo 1950. Tosse. La figlia chiama domani.'])
         assert.deepEqual([read(text)[1], findSpokenNames(dictated(text)).map(spokenPerson)], [1, [{ firstName: 'Qaa', lastName: 'Casoy' }]], text);
 });
@@ -183,7 +183,7 @@ test('la nascita dettata si legge con la sua frase, esatta o solo con l’anno, 
         ['Nato nel 1948 in Svizzera.', 1948], ['Signora Zsample, classe 1939.', 1939]] as const) assert.deepEqual(read(text), [[value, text]], text);
     for (const text of ['La figlia è nata il 3 marzo 1950.', 'È qui la mamma. Nata il 3 marzo 1950.', 'Nato il 31/02/1950.', 'È nato a Milano, visto il 3 marzo 1950.', 'Classe NYHA 2.', 'Visita del 3 marzo 2026.']) assert.deepEqual(read(text), [], text);
     assert.deepEqual(read('Nato il 3 marzo 1950. Tosse. Febbre. Data di nascita 03/03/1950.').length, 1);
-    assert.deepEqual(read('Nato il 3 marzo 1950. Tosse. Febbre. La figlia, nata il 3 marzo 1950.'), []);
+    for (const next of ['Tosse', 'La figlia riferisce tosse']) assert.deepEqual(read(`Nato il 3 marzo 1950. ${next}. Febbre. La figlia, nata il 3 marzo 1950.`), [], next);
 });
 
 test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, con la sua frase', () => {

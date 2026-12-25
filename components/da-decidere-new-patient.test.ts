@@ -107,11 +107,12 @@ test('i nomi letti si vedono con la loro frase, e finché il medico non cerca ne
     assert.doesNotMatch(html, /È questa persona|anno stimato/u);
 });
 
-test('un nome intero si può usare per una nuova scheda, quello di un familiare no', async () => {
+test('un nome intero si può usare per una nuova scheda, con l’avviso se il familiare è nella frase dopo, quello di un familiare no', async () => {
     const names = [{ name: 'Xdemo Zcase', passage: { document: null, text: 'Paziente Xdemo Zcase.', relative: false } },
-        { name: 'Xdema Zcase', passage: { document: null, text: 'È qui la figlia Xdema Zcase.', relative: true } }, { name: 'Zsample', passage: { document: null, text: 'Signor Zsample.', relative: false } }];
+        { name: 'Xdema Zcase', passage: { document: null, text: 'È qui la figlia Xdema Zcase.', relative: true } }, { name: 'Zsample', passage: { document: null, text: 'Signor Zsample.', relative: false } },
+        { name: 'Qav Zrow', passage: { document: null, text: 'Paziente Qav Zrow. La figlia riferisce tosse.', relative: 'after' as const } }];
     const html = await drawChoice(recipient({ names }), [chart('uno', { birthYear: 1950 })], nobody, true);
-    assert.deepEqual(rows(html).map(row => row.includes('Usa per una nuova scheda')), [true, false, false]);
+    assert.deepEqual(rows(html).map(row => ['Usa per una nuova scheda', 'La frase nomina un familiare o un accompagnatore.'].map(text => row.includes(text))), [[true, false], [false, true], [false, false], [true, true]]);
     assert.match(html, /aria-describedby="scelta-nome-0"[^>]*>Usa per una nuova scheda</u);
     assert.doesNotMatch(await drawChoice(recipient({ names }), []), /Usa per una nuova scheda/u);
 });

@@ -235,9 +235,14 @@ entra solo nella scheda che il medico indica.
 - Il server non sa se la visita è stata depositata con un codice, perché l’àncora
   è cifrata: è il browser che riserva questa strada alle visite senza codice.
 - Un nome intero letto nel testo ha il pulsante «Usa per una nuova scheda», una
-  nascita ha il suo. Se la frase, quella prima o quella dopo nominano un familiare
-  o un accompagnatore il pulsante manca e il medico scrive a mano. «Bambino» e
-  «neonato» contano solo dopo il nome, se prima non indicano già il paziente. Nulla riempie i campi da solo.
+  nascita ha il suo. Se la stessa frase o quella prima nominano un familiare o un
+  accompagnatore, compare l’avviso e il pulsante manca: il medico scrive a mano.
+  Se lo nomina solo la frase dopo, l’avviso compare con le due frasi e il pulsante
+  resta, perché a domicilio «La figlia riferisce tosse» segue spesso il nome del
+  paziente. «Bambino» e «neonato» contano solo dopo il nome, se prima non indicano
+  già il paziente. Nulla riempie i campi da solo.
+- Chi accompagna, nominato in altri modi o più lontano, può essere proposto senza
+  avviso: «Visito un neonato. La signora Xone Casoy lo tiene in braccio.».
 - Le schede simili compaiono nella lista della scelta, senza preselezione, e
   fermano la creazione finché il medico non dichiara che è un’altra persona.
 - La scheda ha l’identificativo della visita e nasce nella stessa transazione che
@@ -251,8 +256,8 @@ entra solo nella scheda che il medico indica.
 - Quando una visita con un messaggio aperto esce dalla coda, il browser rilegge
   quella cassetta. Se ha voci registrate il messaggio diventa «La visita è già
   registrata nella scheda di …», anche in una finestra che non l’ha registrata.
-  Compare come conferma, non come errore.
-  Se è stata scartata o sostituita il messaggio resta com’era.
+  Compare come conferma, non come errore. Se è stata scartata o sostituita senza
+  voci registrate il messaggio resta com’era.
 
 ## Limiti
 
