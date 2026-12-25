@@ -1,5 +1,5 @@
-import { changePatientMemberships } from '@/lib/patient-membership-route';
+import { assignPatientMemberships } from '@/lib/patient-membership-route';
 
 export async function POST(request: Request) {
-    return changePatientMemberships(request, 'assign');
+    return assignPatientMemberships(request);
 }

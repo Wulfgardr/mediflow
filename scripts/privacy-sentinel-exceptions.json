@@ -518,5 +518,10 @@
     "file": "lib/ai-providers/fabric/patient-insight-preview-contract.test.ts",
     "sentinel": "/Synthetic Person|SYNTHETIC0000000/u",
     "reason": "buildPatientInsightPreviewRequest preparava la richiesta del pannello Web rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il parser della route rifiuta ancora nome e campi in più nello stesso file."
+  },
+  {
+    "file": "lib/legacy-smart-import-apply-retired-route.test.ts",
+    "sentinel": "/\\b_?request\\.(?:json|text|arrayBuffer|formData|body|url)|\\b_?context\\.params|await\\s+_?params|dbServer|commitPatientSmartImport|safeWriteAuditEventFromRequest|therapyCreateSchema|normalizeTherapyCreateInput|AIService|fetch\\(/u",
+    "reason": "WUL-766: la rotta 410 app/api/patients/[id]/smart-import/route.ts e il relativo test sono stati rimossi dopo verifica dell'assenza di chiamanti; l'endpoint non esiste più."
   }
 ]
