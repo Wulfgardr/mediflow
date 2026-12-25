@@ -3065,10 +3065,11 @@ paths:
         With `followUp`, the entry and its checkup are written in one transaction
         or not at all, and `network.replica.write-checkups` is also required.
         Both IDs are mandatory. A repeated request returns 200 only when entry and
-        checkup are both present and unchanged; adding, omitting or changing
+        checkup are both present and their current content matches; adding, omitting or changing
         `followUp` under the same entry ID returns 409 without effects. Clients
         treat the checkup as recorded only when the response contains `followUp`:
-        a host that does not know the field returns 400 without writing.
+        0.9.x hosts that do not know the field return 400 without writing, while
+        0.8.6 ignores it, writes only the entry and returns 201 without `followUp`.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -3704,8 +3705,8 @@ paths:
         node. AI/document-derived fields and client-controlled lifecycle fields
         are excluded from this boundary. A repeated explicit ID with identical
         content returns 200 without a new mutation or audit, after current
-        patient/scope admission; different, later changed or deleted content
-        returns 409. Dates are compared at one-second resolution. Clients must
+        patient/scope admission; different current
+        content or a deleted checkup returns 409. Dates are compared at one-second resolution. Clients must
         reuse the original sealed notes on retries. Without an ID every request
         creates a new checkup. Unknown fields return 400.
       security:
@@ -3754,7 +3755,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Checkup ID already exists with different, changed or deleted content. Returned only after current parent and scope admission, without existing-row details or a second write.
+          description: Checkup ID already exists with different current content or is deleted. Returned only after current parent and scope admission, without existing-row details or a second write.
           content:
             application/json:
               schema:
