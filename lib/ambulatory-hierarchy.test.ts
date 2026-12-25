@@ -25,7 +25,6 @@ const host = { ...load('./ambulatory-write.ts') as typeof import('./ambulatory-w
 const paired = load('./network-ambulatory-write.ts') as typeof import('./network-ambulatory-write');
 const { prepareNetworkPatientCommitGuard } = load('./network-patient-commit-authority.ts') as typeof import('./network-patient-commit-authority');
 const sql = dbServer.$client;
-const observations: unknown[] = [];
 const session: ServerSession = { id: 'synthetic-hierarchy-session', userId: 'synthetic-hierarchy-operator',
     username: ['synthetic', 'hierarchy'].join('-'), role: 'admin', authChannel: 'web', createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
 const context = { request: new Request('http://127.0.0.1/api/ambulatories', { headers: { 'x-request-id': 'synthetic-hierarchy' } }), session };
@@ -33,7 +32,6 @@ type Surface = 'host' | 'paired';
 bindSyntheticArchiveSessions(session.id);
 
 test.after(() => {
-    if (process.env.MEDIFLOW_HIERARCHY_REPORT) writeFileSync(process.env.MEDIFLOW_HIERARCHY_REPORT, JSON.stringify(observations, null, 2));
     clearAllSessions(); cleanupCookies(); sql.close();
 });
 
@@ -79,7 +77,6 @@ for (const defaultParent of [false, true]) {
         if (defaultParent) assert.equal((await update('host', authority, 'a', { isDefault: true, version: 1 })).status, 200);
         const before = snapshot();
         const denied = remove('a', row('a').version);
-        observations.push({ surface: 'host', case: 'delete-parent', defaultParent, before, denied, after: snapshot() });
         assert.equal(denied.status, 409);
         assert.equal(denied.value.error, 'Ambulatory still has child ambulatories. Move them before deletion.');
         assert.deepEqual(snapshot(), before);
@@ -120,7 +117,6 @@ for (const surface of ['host', 'paired'] as const) {
             assert.deepEqual(accepted.value.affectedAmbulatories, [{ id: first, version: 2 }]);
             const beforeSecond = snapshot();
             const denied = await update(surface, authority, second, { parentId: first, isDefault: true, version: read[1].version });
-            observations.push({ surface, read, accepted, beforeSecond, denied, afterSecond: snapshot() });
             assert.equal(denied.status, 400);
             assert.deepEqual(snapshot(), beforeSecond);
             assert.deepEqual(row(first), { id: first, parent_id: second, version: 2, is_default: 0 });
@@ -131,7 +127,6 @@ for (const surface of ['host', 'paired'] as const) {
         const authority = seed({ a: null, b: 'a', c: 'b' });
         const before = snapshot();
         const denied = await update(surface, authority, 'a', { parentId: 'c', isDefault: true, version: 1 });
-        observations.push({ surface, case: 'descendant', before, denied, after: snapshot() });
         assert.equal(denied.status, 400);
         assert.deepEqual(snapshot(), before);
     });
@@ -157,7 +152,6 @@ for (const surface of ['host', 'paired'] as const) {
                 const denied = operation === 'create'
                     ? await create(surface, authority, { id: 'new', name: 'Synthetic new', parentId: 'a', isDefault: true })
                     : await update(surface, authority, 'c', { parentId: 'a', isDefault: true, version: 1 });
-                observations.push({ surface, case: 'empty-ancestor', operation, emptyIdRow, before, denied, after: snapshot() });
                 assert.equal(denied.status, 400);
                 assert.equal(denied.value.error, 'Parent ambulatory hierarchy is invalid');
                 assert.deepEqual(snapshot(), before);
@@ -274,7 +268,6 @@ for (const surface of ['host', 'paired'] as const) {
                 const [created, deleted] = first === 'create' ? results : [results[1], results[0]];
                 assert.notEqual(created.pid, deleted.pid);
                 const after = snapshot();
-                observations.push({ surface, case: 'two-process-create-delete', first, created, deleted, before, after });
                 const orphans = sql.prepare('SELECT child.id FROM ambulatories child LEFT JOIN ambulatories parent ON parent.id=child.parent_id WHERE child.parent_id IS NOT NULL AND parent.id IS NULL').all();
                 assert.deepEqual(orphans, []);
                 assert.deepEqual([created.status, deleted.status], first === 'create' ? [201, 409] : [404, 200]);

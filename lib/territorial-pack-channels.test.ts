@@ -160,6 +160,16 @@ test('both admitted channels transition and audit; cached pre-disable capabiliti
     assert.equal(external, 0);
 });
 
+test('stale expectedRevision returns 409 conflict without advancing revision', async () => {
+    current = web;
+    const before = readTerritorialPacks(db);
+    assert.ok(typeof before.revision === 'number' && before.revision > 0);
+    const stale = await http(request(command('core', before.revision - 1)));
+    assert.equal(stale.status, 409);
+    assert.deepEqual(await stale.json(), { code: 'conflict' });
+    assert.deepEqual(readTerritorialPacks(db), before);
+});
+
 test('route and trusted composition use the tested owner, never a client supplied channel', () => {
     const production = readFileSync('lib/territorial-pack-production.ts', 'utf8');
     assert.match(production, /await requireSession\(\)/);});

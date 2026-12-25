@@ -613,5 +613,110 @@
     "file": "scripts/anydoc-http-diagnostic.test.mjs",
     "sentinel": "/SYNTHETIC_EXCLUDED|PRIVATE/u",
     "reason": "WUL-766: la sonda diagnostica temporanea AnyDoc è stata rimossa insieme alle sue prove."
+  },
+  {
+    "file": "lib/ai-providers/fabric/patient-insight-production-root.test.ts",
+    "sentinel": "/ai-patient-insight|PatientClinicalSupport|PatientProposalsSummary|ai-summary-service|regeneratePatientSummary/u",
+    "reason": "WUL-766 PR 27: cercava solo nomi di moduli già rimossi; le asserzioni vive su kill switch e sola lettura sono state spostate in lib/ai-providers/fabric/patient-insight-authenticated-preview.test.ts."
+  },
+  {
+    "file": "lib/ai-providers/fabric/patient-insight-production-root.test.ts",
+    "sentinel": "/update\\(|insert\\(|delete\\(|aiSummary/u",
+    "reason": "WUL-766 PR 27: asserzione viva di sola lettura spostata tal quale in lib/ai-providers/fabric/patient-insight-authenticated-preview.test.ts prima di rimuovere il file su nomi scomparsi."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/\\/api\\/ocr\\/extract|extractPatientDataSmart|extractDocumentTextForSummary|synthesizeDocument|getAiModelLabels|AI OCR|OCR\\/Sintesi/u",
+    "reason": "WUL-766 PR 27: cercava solo nomi OCR già rimossi dal codice; le due asserzioni vive su AnyDoc sono state spostate in lib/attachment-local-extraction-route.test.ts."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/extractPatientDataSmart|extractDocumentTextForSummary|extractTextFromPdf|\\/api\\/ocr\\/extract/u",
+    "reason": "WUL-766 PR 27: cercava solo nomi OCR già rimossi dal codice; le due asserzioni vive su AnyDoc sono state spostate in lib/attachment-local-extraction-route.test.ts."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/\\/api\\/ocr\\/extract|DeepSeek OCR|id:\\s*['\"]ocr['\"]/u",
+    "reason": "WUL-766 PR 27: cercava solo nomi OCR già rimossi dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/Anteprima OCR/u",
+    "reason": "WUL-766 PR 27: cercava solo un'etichetta OCR già rimossa dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/OCR e sintesi restano|Stato coda OCR/u",
+    "reason": "WUL-766 PR 27: cercava solo etichette OCR già rimosse dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/OCR o sintesi da completare/u",
+    "reason": "WUL-766 PR 27: cercava solo un'etichetta OCR già rimossa dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/aiModel_ocr|model_ocr|DEFAULT_OCR_MODEL|deepseek-ocr|Segreteria \\(OCR\\)/u",
+    "reason": "WUL-766 PR 27: cercava solo identificativi OCR già rimossi dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/selectorId:[^;]*['\"]ocr['\"]/u",
+    "reason": "WUL-766 PR 27: cercava solo un selettore OCR già rimosso dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/aiOcrKillSwitch|ocr-kill-switch-card|aria-label=\"OCR documentale locale\"/u",
+    "reason": "WUL-766 PR 27: cercava solo controlli OCR già rimossi dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/OCR non disponibile/u",
+    "reason": "WUL-766 PR 27: cercava solo un'etichetta OCR già rimossa dal codice."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/['\"]ocr['\"]\\s*[,\\]]|\\bocr:\\s*['\"]ollama['\"]/u",
+    "reason": "WUL-766 PR 27: cercava solo voci OCR già rimosse dal catalogo."
+  },
+  {
+    "file": "lib/ocr-production-retirement.test.ts",
+    "sentinel": "/AIService\\.create\\(['\"]ocr['\"]\\)|aiModel_ocr|OCR_CHAT_TIMEOUT_MS|DEFAULT_OCR_MODEL/u",
+    "reason": "WUL-766 PR 27: cercava solo identificativi OCR già rimossi dal servizio."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/PatientSmartImportFabricPreviewCard|patient-smart-import-projection-capture/u",
+    "reason": "WUL-766 PR 27: cercava solo nomi di componenti Smart Import già rimossi dalla scheda Web."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/PatientSmartImportPanel|patient-smart-import-panel/u",
+    "reason": "WUL-766 PR 27: cercava solo nomi di componenti Smart Import già rimossi dalla scheda Web."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/patient-smart-import-service/u",
+    "reason": "WUL-766 PR 27: cercava solo un modulo Smart Import già rimosso."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/onReviewSnapshotChange|setSmartImportReview/u",
+    "reason": "WUL-766 PR 27: cercava solo simboli Smart Import già rimossi dalla scheda Web."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/applyPatientSmartImport|\\/smart-import`/u",
+    "reason": "WUL-766 PR 27: cercava solo nomi Smart Import già rimossi."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/api\\/patients\\/.*smart-import/u",
+    "reason": "WUL-766 PR 27: cercava solo riferimenti testuali a una rotta già dismessa."
+  },
+  {
+    "file": "lib/smart-import-production-root.test.ts",
+    "sentinel": "/smart-import|Smart Import/u",
+    "reason": "WUL-766 PR 27: cercava solo una riga Smart Import già rimossa dalla coda di revisione."
   }
 ]

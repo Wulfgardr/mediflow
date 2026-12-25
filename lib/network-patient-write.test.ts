@@ -4,37 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import Database from 'better-sqlite3';
 
 import { ambulatories, patients, patientsToAmbulatories } from './schema';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { storedReadProofs } from './test-fixtures/read-proofs';
+import { bootstrapMigratedSqlite } from './test-fixtures/sqlite-migrations';
 
-const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-network-patient-write-'));
 process.env.MEDIFLOW_DATA_DIR = DATA_DIR;
 
-function bootstrapDatabase(): void {
-    const sqlite = new Database(path.join(DATA_DIR, 'medical.db'));
-    try {
-        const migrationsDir = path.join(ROOT_DIR, 'drizzle');
-        const migrationFiles = fs
-            .readdirSync(migrationsDir)
-            .filter((file) => file.endsWith('.sql'))
-            .sort((left, right) => left.localeCompare(right));
-        for (const fileName of migrationFiles) {
-            const sql = fs
-                .readFileSync(path.join(migrationsDir, fileName), 'utf8')
-                .replace(/^-->\s+statement-breakpoint\s*$/gm, '');
-            if (sql.trim().length > 0) sqlite.exec(sql);
-        }
-    } finally {
-        sqlite.close();
-    }
-}
-
-bootstrapDatabase();
+bootstrapMigratedSqlite(DATA_DIR);
 
 const cleanupCookies = installNetworkPatientCookieFixture(DATA_DIR, { cookies: new Map([['ambulatory_id', 'amb-write-scope']]) });
 test.after(() => { cleanupCookies(); dbServer.$client.close(); fs.rmSync(DATA_DIR, { recursive: true, force: true }); });

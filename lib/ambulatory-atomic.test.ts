@@ -1,7 +1,7 @@
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* synthetic real-SQLite characterization of eight ambulatory writes. */
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
@@ -23,8 +23,6 @@ const schema = await import('./schema.ts');
 const host = { ...await import('./ambulatory-write.ts'), ...await import('./ambulatory-host-destructive-test-fixture.ts') };
 const paired = await import('./network-ambulatory-write.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-const baseline = process.env.MEDIFLOW_AMBULATORY_BASELINE === '1';
-const observations: unknown[] = [];
 let counter = 0;
 const next = (label: string) => `synthetic-ambulatory-${++counter}-${label}`;
 const session: ServerSession = {
@@ -53,9 +51,6 @@ function pairedContext(): Parameters<typeof paired.createNetworkAmbulatory>[0] {
         pairedClient: authority.pairedClient, scopeAmbulatoryId: scope };
 }
 test.after(() => {
-    if (process.env.MEDIFLOW_AMBULATORY_REPORT) {
-        writeFileSync(process.env.MEDIFLOW_AMBULATORY_REPORT, JSON.stringify(observations, null, 2));
-    }
     sql.close();
     dbServer.$client.close();
 });
@@ -186,7 +181,6 @@ async function capture(op: Operation, fault?: Fault) {
     try { result = await invoke(op, x); } catch (cause) { error = String(cause); }
     finally { if (fault) sql.exec('DROP TRIGGER synthetic_fault'); }
     const after = snapshot();
-    observations.push({ op, fault: fault ?? null, ids: x, result, error, before, after });
     return { ids: x, result, error, before, after };
 }
 
@@ -196,43 +190,39 @@ test('eight baseline successes and audit FAIL/IGNORE outcomes', async () => {
         assert.equal(success.error, null, op);
         assert.equal(success.result?.status, op.endsWith('create') ? 201 : 200, op);
         const auditDelta = success.after.audit.length - success.before.audit.length;
-        const expectedEvents = baseline
-            ? (op.endsWith('clear') ? (op.startsWith('paired') ? 3 : 2) : (op.startsWith('paired') ? 1 : 0))
-            : (op.endsWith('clear') ? 6 : 2);
+        const expectedEvents = op.endsWith('clear') ? 6 : 2;
         assert.equal(auditDelta, expectedEvents, op);
-        if (!baseline) {
-            const events = (success.after.audit as Array<Record<string, unknown>>)
-                .slice(success.before.audit.length);
-            const mainType = `ambulatory.${op.endsWith('clear') ? 'cleared' : op.endsWith('create') ? 'created' : op.endsWith('update') ? 'updated' : 'deleted'}`;
-            const main = events.find(event => event.event_type === mainType && event.subject_ref === success.ids.target);
-            assert.ok(main, op);
-            for (const event of events) {
-                assert.equal(event.actor_ref, session.userId);
-                assert.equal(event.source_surface, op.startsWith('paired') ? 'native' : 'web');
-                assert.ok(!JSON.stringify(event).includes('Synthetic changed'));
-                assert.ok(!JSON.stringify(event).includes('ENC:synthetic:child'));
-                const metadata = JSON.parse(String(event.redacted_metadata));
-                if (op.startsWith('paired')) {
-                    assert.ok(metadata.flags.includes('auth:paired-client'));
-                    assert.ok(metadata.flags.includes('paired-client:synthetic-paired'));
-                }
+        const events = (success.after.audit as Array<Record<string, unknown>>)
+            .slice(success.before.audit.length);
+        const mainType = `ambulatory.${op.endsWith('clear') ? 'cleared' : op.endsWith('create') ? 'created' : op.endsWith('update') ? 'updated' : 'deleted'}`;
+        const main = events.find(event => event.event_type === mainType && event.subject_ref === success.ids.target);
+        assert.ok(main, op);
+        for (const event of events) {
+            assert.equal(event.actor_ref, session.userId);
+            assert.equal(event.source_surface, op.startsWith('paired') ? 'native' : 'web');
+            assert.ok(!JSON.stringify(event).includes('Synthetic changed'));
+            assert.ok(!JSON.stringify(event).includes('ENC:synthetic:child'));
+            const metadata = JSON.parse(String(event.redacted_metadata));
+            if (op.startsWith('paired')) {
+                assert.ok(metadata.flags.includes('auth:paired-client'));
+                assert.ok(metadata.flags.includes('paired-client:synthetic-paired'));
             }
-            const mainVersion = op.endsWith('create') ? 1 : op.endsWith('delete') ? 3 : 4;
-            assert.equal(JSON.parse(String(main.redacted_metadata)).resourceVersion, mainVersion);
-            if (op.endsWith('clear')) {
-                const patientEvents = events.filter(event => event.event_type === 'patient.deleted');
-                assert.equal(patientEvents.length, 2);
-                const unlinked = events.filter(event => event.event_type === 'patient.updated');
-                assert.equal(unlinked.length, 3);
-                assert.ok(unlinked.every(event => JSON.parse(String(event.redacted_metadata)).resourceVersion === 4));
-                assert.ok(patientEvents.every(event => JSON.parse(String(event.redacted_metadata)).resourceVersion === 3));
-            } else {
-                const indirect = events.find(event => event.subject_ref === success.ids.fallback);
-                assert.equal(indirect?.event_type, 'ambulatory.updated');
-                const metadata = JSON.parse(String(indirect?.redacted_metadata));
-                assert.deepEqual(metadata.changedFields, ['isDefault']);
-                assert.equal(metadata.resourceVersion, 4);
-            }
+        }
+        const mainVersion = op.endsWith('create') ? 1 : op.endsWith('delete') ? 3 : 4;
+        assert.equal(JSON.parse(String(main.redacted_metadata)).resourceVersion, mainVersion);
+        if (op.endsWith('clear')) {
+            const patientEvents = events.filter(event => event.event_type === 'patient.deleted');
+            assert.equal(patientEvents.length, 2);
+            const unlinked = events.filter(event => event.event_type === 'patient.updated');
+            assert.equal(unlinked.length, 3);
+            assert.ok(unlinked.every(event => JSON.parse(String(event.redacted_metadata)).resourceVersion === 4));
+            assert.ok(patientEvents.every(event => JSON.parse(String(event.redacted_metadata)).resourceVersion === 3));
+        } else {
+            const indirect = events.find(event => event.subject_ref === success.ids.fallback);
+            assert.equal(indirect?.event_type, 'ambulatory.updated');
+            const metadata = JSON.parse(String(indirect?.redacted_metadata));
+            assert.deepEqual(metadata.changedFields, ['isDefault']);
+            assert.equal(metadata.resourceVersion, 4);
         }
         if (op.endsWith('clear')) {
             const patients = new Map((success.after.patients as Array<Record<string, unknown>>)
@@ -253,10 +243,8 @@ test('eight baseline successes and audit FAIL/IGNORE outcomes', async () => {
         }
         for (const fault of ['AUDIT_FAIL', 'AUDIT_AFTER_FAIL', 'AUDIT_IGNORE'] as const) {
             const observed = await capture(op, fault);
-            if (!baseline) {
-                assert.ok(observed.error, `${op}/${fault}`);
-                assert.deepEqual(observed.after, observed.before, `${op}/${fault}`);
-            }
+            assert.ok(observed.error, `${op}/${fault}`);
+            assert.deepEqual(observed.after, observed.before, `${op}/${fault}`);
         }
     }
 });
@@ -264,10 +252,12 @@ test('eight baseline successes and audit FAIL/IGNORE outcomes', async () => {
 test('ignored primary and secondary DML outcomes', async () => {
     for (const op of operations) {
         const primary = await capture(op, 'PRIMARY_DML_IGNORE');
-        if (!baseline) { assert.ok(primary.error, op); assert.deepEqual(primary.after, primary.before, op); }
+        assert.ok(primary.error, op);
+        assert.deepEqual(primary.after, primary.before, op);
         if (op.endsWith('clear')) continue;
         const secondary = await capture(op, 'SECONDARY_DML_IGNORE');
-        if (!baseline) { assert.ok(secondary.error, op); assert.deepEqual(secondary.after, secondary.before, op); }
+        assert.ok(secondary.error, op);
+        assert.deepEqual(secondary.after, secondary.before, op);
     }
 });
 
@@ -275,14 +265,14 @@ test('clear faults at second patient audit, second tombstone and membership remo
     for (const op of ['host-clear'] as const) {
         for (const fault of ['SECOND_PATIENT_AUDIT_FAIL', 'SECOND_PATIENT_DML_IGNORE', 'MEMBERSHIP_DELETE_IGNORE'] as const) {
             const observed = await capture(op, fault);
-            if (!baseline) { assert.ok(observed.error, `${op}/${fault}`); assert.deepEqual(observed.after, observed.before, `${op}/${fault}`); }
+            assert.ok(observed.error, `${op}/${fault}`);
+            assert.deepEqual(observed.after, observed.before, `${op}/${fault}`);
         }
     }
 });
 
 /* admission failures do not write domain rows or audit events. */
 test('stale versions, denial, linked patients, duplicate ID, and retry have no side effects', async () => {
-    if (baseline) return;
     for (const op of operations.filter(value => !value.endsWith('create'))) {
         resetSyntheticDomain();
         const x = prepare(op);
@@ -327,7 +317,6 @@ test('stale versions, denial, linked patients, duplicate ID, and retry have no s
 
 /* preserve current input representation and ignore caller-selected audit surface. */
 test('omission, null, ignored fields, and actor surface retain their meaning', async () => {
-    if (baseline) return;
     resetSyntheticDomain();
     const x = ids(); ambulatory(x.fallback, 'live', true);
     const result = host.createAmbulatory({ request, session }, {
@@ -377,7 +366,6 @@ function launchContender(targetId: string) {
     return { ready, release: () => child.stdin.end('GO\n'), result };
 }
 test('two SQLite processes serialize one default promotion', async () => {
-    if (baseline) return;
     resetSyntheticDomain();
     const x = prepare('host-update');
     const contenders = [launchContender(x.target), launchContender(x.target)];
