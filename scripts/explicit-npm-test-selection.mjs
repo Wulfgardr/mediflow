@@ -8,7 +8,6 @@ import { guardJob, guardManifest, guardWorkflow, repositoryGuardBinding, reposit
 export const EXPLICIT_NPM_SUITES = Object.freeze([
   { script: 'test:launcher-helpers', workflow: '.github/workflows/cross-platform.yml', job: 'headless-contracts' },
   { script: 'test:release-usage', workflow: '.github/workflows/release-usage.yml', job: 'release-usage' },
-  { script: 'test:anydoc-diagnostics', workflow: '.github/workflows/e2e.yml', job: 'e2e-shard' },
   { script: 'test:lume-tokens', workflow: '.github/workflows/web-core.yml', job: 'web-core-static' },
   ...[
     'test:repository-guards', 'test:privacy-sentinels', 'test:markdown-index', 'test:formal-coverage', 'test:test-vacuity', 'test:clinical-scent',
@@ -324,7 +323,7 @@ export function collectSyntheticPluginSelections(root) {
     ...collectPluginSelections(root, directory, workflow, 'synthetic-plugin',
       [`${directory}/**`, 'packages/mcp/src/contracts.ts', workflow], scripts),
     ...collectPluginSelections(root, 'plugins/mediflow-chat-demo', '.github/workflows/chat-demo.yml', 'chat-demo',
-      ['plugins/mediflow-chat-demo/**', 'lib/chat-card/**', 'scripts/chat-card-native-owner*', 'e2e/native-chat-access-frame*', 'lib/ai-preparation/**',
+      ['plugins/mediflow-chat-demo/**', 'lib/chat-card/**', 'lib/ai-preparation/**',
         'scripts/fixtures/chat-card-corpus.json', 'scripts/register-strip-types-loader.mjs', 'package.json', 'package-lock.json',
         'app/fonts/Newsreader*', 'docs/design/lume/tokens/lume.tokens.json', '.github/workflows/chat-demo.yml'],
       [...scripts, { script: 'test:falsification', ciCall: 'npm run test:falsification', command: 'node scripts/falsify.mjs' },
