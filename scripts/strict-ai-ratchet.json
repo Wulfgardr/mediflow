@@ -1882,8 +1882,8 @@
     "type-assertion": 1
   },
   "lib/ai-providers/fabric/document-synthesis-source-set-currentness-owner.ts": {
-    "catch-discards-error": 11,
-    "type-assertion": 22
+    "catch-discards-error": 10,
+    "type-assertion": 20
   },
   "lib/ai-providers/fabric/document-synthesis-source-set-lease.test.ts": {
     "type-assertion": 1
@@ -2613,10 +2613,6 @@
     "no-misused-promises": 1,
     "no-unchecked-indexed-access": 4,
     "type-assertion": 2
-  },
-  "lib/chatgpt-execution/execution-host.ts": {
-    "catch-discards-error": 2,
-    "type-assertion": 1
   },
   "lib/chatgpt-execution/execution-login.test.ts": {
     "no-unchecked-indexed-access": 2,
