@@ -139,14 +139,27 @@ test('full reset returns no inferred count and the UI selects its generic succes
         '/api/patients', '/api/conversations', '/api/messages']);
 });
 
-test('cleanup reads the linked records while the server still lists them, before their patient is deleted', async t => {
+const linked = { id: 'linked', patientId: patient.id, version: 3 };
+for (const [table, record, sent] of [
+    ['entries', linked, { version: 3 }], ['therapies', linked, { version: 3 }], ['checkups', linked, { version: 3 }],
+    ['attachments', { ...attachment, id: linked.id }, { patientId: patient.id, expected: attachment.currentness }],
+    ['conversations', { id: linked.id, patientId: patient.id }, undefined],
+] as const) test(`cleanup deletes linked ${table} while the server still lists them, then their patient`, async t => {
     await fixture(t);
     const deletes: string[] = [];
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
-        if (init?.method === 'DELETE') { deletes.push(url); return Response.json({ success: true }); }
+        if (init?.method === 'DELETE') {
+            deletes.push(url);
+            if (!url.startsWith('/api/patients')) {
+                const body = init.body ? JSON.parse(String(init.body)) : {};
+                delete body.deletionReason;
+                assert.deepEqual(body, sent ?? {});
+            }
+            return Response.json({ success: true });
+        }
         if (deletes.includes('/api/patients/synthetic')) return Response.json([]);
-        return Response.json(url === '/api/patients' ? [patient] : url === '/api/attachments' ? [attachment] : []);
+        return Response.json(url === '/api/patients' ? [patient] : url === `/api/${table}` ? [record, { ...record, id: 'other', patientId: 'control' }] : []);
     });
     assert.deepEqual(await nukeTestData(false), { mode: 'test', deleted: 1 });
-    assert.deepEqual(deletes, ['/api/attachments/synthetic-attachment', '/api/patients/synthetic']);
+    assert.deepEqual(deletes, [`/api/${table}/linked`, '/api/patients/synthetic']);
 });
