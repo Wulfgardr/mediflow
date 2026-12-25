@@ -27,7 +27,7 @@ const preference = z.preprocess(record, z.strictObject({
     options: z.array(modelChoice).max(100).refine(rows => new Set(rows.map(row => row.modelOptionId)).size === rows.length),
 }));
 const preferences = z.preprocess(record, z.strictObject({
-    schemaVersion: z.enum(['mediflow.function-preferences.v1', 'mediflow.function-preferences.v2']),
+    schemaVersion: z.literal('mediflow.function-preferences.v2'),
     revision, catalogRevision: revision, check: z.literal('configuration_only'), apply: z.literal('denied'),
     functions: z.array(preference).length(FUNCTION_MODEL_IDS.length).refine(rows => new Set(rows.map(row => row.id)).size === rows.length),
     presets: z.tuple([z.literal('host_defaults'), z.literal('all_off')]),
@@ -37,9 +37,9 @@ export function parsePreferences(value: unknown): FunctionModelPreferences {
     if (!parsed.success) throw new ModelUiError('invalid');
     return parsed.data;
 }
-export async function api(request: typeof fetch, signal: AbortSignal, command?: FunctionModelCommand, preview = false, version: 'v1' | 'v2' = 'v2'): Promise<unknown> {
+export async function api(request: typeof fetch, signal: AbortSignal, command?: FunctionModelCommand, preview = false): Promise<unknown> {
     const response = await request('/api/settings/ai/functions' + (preview ? '/preview' : ''), { method: command ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', signal,
-        headers: { 'x-mediflow-function-preferences': (command ? command.schemaVersion === 'mediflow.function-preferences-command.v1' : version === 'v1') ? '1' : '2',
+        headers: { 'x-mediflow-function-preferences': '2',
             ...(command ? { 'Content-Type': 'application/json' } : {}) },
         ...(command ? { body: JSON.stringify(command) } : {}) });
     if (signal.aborted) throw new ModelUiError('stale');
@@ -56,10 +56,8 @@ export async function api(request: typeof fetch, signal: AbortSignal, command?: 
 export function parsePreview(value: unknown, command: FunctionModelCommand): FunctionModelPreferences {
     const row = record(value);
     exactKeys(row, ['schemaVersion', 'command', 'proposed', 'writesPerformed']);
-    if (row.schemaVersion !== (command.schemaVersion === 'mediflow.function-preferences-command.v2' ? 'mediflow.function-preferences-preview.v2' : 'mediflow.function-preferences-preview.v1') || row.writesPerformed !== 0 || JSON.stringify(row.command) !== JSON.stringify(command)) throw new ModelUiError('invalid');
-    const proposed = parsePreferences(row.proposed);
-    if (proposed.schemaVersion !== (command.schemaVersion === 'mediflow.function-preferences-command.v2' ? 'mediflow.function-preferences.v2' : 'mediflow.function-preferences.v1')) throw new ModelUiError('invalid');
-    return proposed;
+    if (row.schemaVersion !== 'mediflow.function-preferences-preview.v2' || row.writesPerformed !== 0 || JSON.stringify(row.command) !== JSON.stringify(command)) throw new ModelUiError('invalid');
+    return parsePreferences(row.proposed);
 }
 export type FunctionPreferenceAction =
     | Omit<Extract<FunctionModelCommand, { action: 'set' }>, 'schemaVersion' | 'commandId' | 'expectedRevision' | 'expectedCatalogRevision'>
@@ -68,10 +66,7 @@ export type FunctionPreferenceAction =
 /** A local preview is not permission to probe an unavailable provider. */
 function guardLocalPreview(dto: FunctionModelPreferences, action: FunctionPreferenceAction): void {
     if (action.action !== 'preset') assertFunctionAvailableInRelease(action.functionId);
-    if (action.action === 'set_activation') {
-        if (dto.schemaVersion !== 'mediflow.function-preferences.v2') throw new ModelUiError('invalid');
-        return;
-    }
+    if (action.action === 'set_activation') return;
     if (action.action === 'preset' && action.presetId === 'all_off') return;
     const rows = action.action === 'set' ? dto.functions.filter(row => row.id === action.functionId) : dto.functions;
     for (const row of rows) {
@@ -104,14 +99,14 @@ export function createPreferencesClient(request: typeof fetch = globalThis.fetch
             const dto = view.dto; if (!dto || view.busy) return Promise.resolve();
             try { guardLocalPreview(dto, action); }
             catch (error) { pending = null; emit({ proposed: null, saved: false, error: errorText(error) }); return Promise.resolve(); }
-            const command: FunctionModelCommand = { schemaVersion: dto.schemaVersion === 'mediflow.function-preferences.v2' ? 'mediflow.function-preferences-command.v2' : 'mediflow.function-preferences-command.v1', commandId: crypto.randomUUID(), expectedRevision: dto.revision, expectedCatalogRevision: dto.catalogRevision, ...action };
+            const command: FunctionModelCommand = { schemaVersion: 'mediflow.function-preferences-command.v2', commandId: crypto.randomUUID(), expectedRevision: dto.revision, expectedCatalogRevision: dto.catalogRevision, ...action };
             pending = null; return execute(async signal => { const proposed = parsePreview(await api(request, signal, command, true), command); if (!signal.aborted) pending = command; return { proposed }; });
         },
         cancel: () => { generation++; transport?.abort(); pending = null; emit({ proposed: null, busy: false, saved: false }); },
         apply: () => {
             const command = pending; const proposed = view.proposed; if (!command || !proposed || view.busy) return Promise.resolve(); pending = null;
-            return execute(async signal => { const applied = parsePreferences(await api(request, signal, command)); const observed = parsePreferences(await api(request, signal, undefined, false, command.schemaVersion === 'mediflow.function-preferences-command.v1' ? 'v1' : 'v2'));
-                if (applied.schemaVersion !== proposed.schemaVersion || observed.schemaVersion !== applied.schemaVersion || observed.revision !== applied.revision || observed.catalogRevision !== applied.catalogRevision || applied.revision !== proposed.revision || applied.catalogRevision !== proposed.catalogRevision) throw new ModelUiError('conflict');
+            return execute(async signal => { const applied = parsePreferences(await api(request, signal, command)); const observed = parsePreferences(await api(request, signal));
+                if (observed.revision !== applied.revision || observed.catalogRevision !== applied.catalogRevision || applied.revision !== proposed.revision || applied.catalogRevision !== proposed.catalogRevision) throw new ModelUiError('conflict');
                 return { dto: observed, proposed: null, saved: true }; });
         },
     };
