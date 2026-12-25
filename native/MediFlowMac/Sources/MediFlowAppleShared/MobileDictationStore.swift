@@ -233,6 +233,7 @@ final class MobileDictationStore {
         for id in remove { erase(id) }
         if !failures.isEmpty { delay = min(30, delay) }
         if delay.isFinite { schedule(delay) } else { cleanup?.cancel() }
+        if digest != nil, defaults.data(forKey: owner) == nil, !unreadable.isEmpty { throw Failure.locked }
     }
 
     private func erase(_ id: UUID) {

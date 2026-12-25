@@ -419,6 +419,47 @@ test('without other limits a transcription ends within six minutes', async (t) =
     assert.equal((await send(1)).status, 200);
 });
 
+test('a voice service busy for longer than its session lasts still gives the text', async (t) => {
+    for (const step of ['audio', 'command'] as const) {
+        const { promise: held, resolve: release } = Promise.withResolvers<void>();
+        t.after(() => release());
+        const { promise: reached, resolve: reach } = Promise.withResolvers<void>();
+        bridge = createLocalVoiceBridge({ leaseMs: 300 });
+        wrap(step === 'audio'
+            ? { audio: async (...input) => { reach(); await held; return bridge.audio(...input); } }
+            : { command: async (...input) => { reach(); await held; return bridge.command(...input); } });
+        const run = answer(transcribeDictation(speech(1), 5_000, 1_000, 50));
+        await reached;
+        await delay(600);
+        release();
+        assert.equal(await run, 'text', step);
+        assert.equal(fake.state.session, null, step);
+    }
+});
+
+test('without other limits the session is renewed before its five minutes run out', async (t) => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    t.after(() => release());
+    const { promise: reached, resolve: reach } = Promise.withResolvers<void>();
+    let renewed = 0;
+    wrap({
+        snapshot: async (...input) => { renewed += 1; return bridge.snapshot(...input); },
+        command: async (...input) => { reach(); await held; return bridge.command(...input); },
+    });
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const run = answer(transcribeDictation(speech(1)));
+    await reached;
+    renewed = 0;
+    t.mock.timers.tick(299_999);
+    const whileBusy = renewed;
+    release();
+    assert.equal(await run, 'text');
+    assert.ok(whileBusy > 0);
+    renewed = 0;
+    t.mock.timers.tick(299_999);
+    assert.equal(renewed, 0);
+});
+
 test('a long transcription goes on after the answer at three minutes, and the same audio sent again picks it up once', async (t) => {
     const voice = holdCreate(t);
     t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -456,6 +497,37 @@ test('a text finished while the phone was away waits for that phone, that audio 
     await delay(700);
     assert.equal((await resumeDictation('telefono-a', speech(1))).lines.length, 2);
     assert.equal(slow.opened, 2);
+});
+
+test('two dictations of the same length keep each its own text', async (t) => {
+    const voice = holdCreate(t);
+    const other = speech(1).reverse();
+    assert.equal(await answer(resumeDictation('telefono-a', speech(1), 50)), 'DICTATION_PENDING');
+    voice.release();
+    await delay(400);
+    fake.state.lines = [{ speaker: 'doctor', text: 'Nessun edema.', startMs: 0, endMs: 900 }];
+    assert.deepEqual((await resumeDictation('telefono-a', other)).lines.map(({ text }) => text), ['Nessun edema.']);
+    assert.deepEqual((await resumeDictation('telefono-a', speech(1))).lines.map(({ text }) => text), SPOKEN.map(({ text }) => text));
+    assert.equal(voice.opened, 2);
+});
+
+test('without other limits a text nobody collects is forgotten ten minutes after the audio arrived', async (t) => {
+    for (const [elapsedMs, opened] of [[599_999, 1], [600_000, 2]] as const) {
+        const voice = holdCreate(t);
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const phone = `telefono-${elapsedMs}`;
+        await told(t, resumeDictation(phone, speech(1)), [[170_000, 'DICTATION_PENDING']]);
+        voice.release();
+        for (let step = 0; step < 100; step += 1) {
+            for (let turn = 0; turn < 50; turn += 1) await settled();
+            t.mock.timers.tick(100);
+        }
+        assert.equal(fake.state.session, null);
+        t.mock.timers.tick(elapsedMs - 180_000);
+        t.mock.timers.reset();
+        assert.equal((await resumeDictation(phone, speech(1))).lines.length, 2);
+        assert.equal(voice.opened, opened);
+    }
 });
 
 test('a transcription that fails while the phone is away starts again with the next request', async (t) => {
