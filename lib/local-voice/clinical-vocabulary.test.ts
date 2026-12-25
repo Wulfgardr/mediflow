@@ -103,6 +103,8 @@ test('l’elenco inviato a Whisper sta nelle unità utili e conserva in testa le
         assert.deepEqual(sent.slice(1, 9), [...patient, ...AMBULATORY_DRUGS].slice(0, 8));
     }
     assert.ok(recognitionVocabulary(AMBULATORY_DRUGS).length >= 40);
+    const accented = 'ÀÈÌÒÙ'.repeat(4);
+    assert.equal(recognitionVocabulary(Array.from({ length: 60 }, () => accented)).length, 2 + Math.floor((PROMPT_UNITS - 23) / 42));
     for (const [name, units] of Object.entries(words.drugs)) assert.equal(whisperUnits(`, ${name}`), units, name);
 });
 

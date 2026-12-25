@@ -12,6 +12,7 @@ const WORK_LIMIT_MS = 2 * WAIT_LIMIT_MS;
 const KEEP_MS = 600_000;
 const MAX_ADMITTED = 2;
 const POLL_MS = 100;
+const RENEW_MS = 60_000;
 const GAP_MS = 3_000;
 const LETTERS_PER_SECOND = 12;
 const SPARE_MS = 2_000;
@@ -88,12 +89,14 @@ function reference() {
 
 type InTime = <T>(work: Promise<T>) => Promise<T>;
 
-async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, close: (discarded: Promise<unknown>) => void): Promise<Dictation> {
+async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, renewMs: number, close: (discarded: Promise<unknown>) => void): Promise<Dictation> {
     const bridge = localVoiceBridge();
     const { caller, subject } = reference();
     const opening = bridge.create(caller, { subject, mode: 'visit' }).then(snapshotOf);
+    let renewal: NodeJS.Timeout | undefined;
     try {
         const { id } = await inTime(opening);
+        renewal = setInterval(() => void bridge.snapshot(caller, id, subject), renewMs);
         const reach = async (...states: string[]) => {
             for (;;) {
                 const snapshot = snapshotOf(await inTime(bridge.snapshot(caller, id, subject)));
@@ -113,6 +116,7 @@ async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, cl
         const durationMs = pcm.byteLength / BYTES_PER_MS;
         return { durationMs, lines: review.lines, unrecognized: gapsOf(review.lines.filter(heard), durationMs) };
     } finally {
+        clearInterval(renewal);
         const discarded = opening.then(({ id }) => bridge.discard(caller, id, subject)).catch(() => undefined);
         close(discarded);
         await Promise.race([discarded, delay(discardMs, undefined, { ref: false })]);
@@ -122,7 +126,7 @@ async function transcribe(pcm: Uint8Array, inTime: InTime, discardMs: number, cl
 let turn: Promise<unknown> = Promise.resolve();
 let admitted = 0;
 
-export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_MS, discardMs = DISCARD_LIMIT_MS): Promise<Dictation> {
+export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_MS, discardMs = DISCARD_LIMIT_MS, renewMs = RENEW_MS): Promise<Dictation> {
     const { promise: expired, reject: expire } = Promise.withResolvers<never>();
     const timer = setTimeout(expire, limitMs, new DictationError('DICTATION_FAILED'));
     const inTime: InTime = (work) => Promise.race([expired, work]);
@@ -134,7 +138,7 @@ export async function transcribeDictation(pcm: Uint8Array, limitMs = WORK_LIMIT_
         turn = closed;
         try {
             await inTime(previous);
-            return await transcribe(pcm, inTime, discardMs, close);
+            return await transcribe(pcm, inTime, discardMs, renewMs, close);
         } finally {
             close(previous);
             admitted -= 1;

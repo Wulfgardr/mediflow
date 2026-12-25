@@ -677,8 +677,10 @@ paths:
         (ADR 0218). Requires a paired client with
         `network.compute.visit-draft`, an active operator session and the
         effective ambulatory scope, checked again before the text is returned.
-        The Mac keeps the audio in memory for the duration of the request and
-        stores neither audio nor text. No patient reference is accepted. Drug
+        The Mac writes neither audio nor text to disk. The audio stays in memory
+        until the transcription ends, which may be after the answer. The text
+        stays in memory until its first delivery, or for ten minutes after the
+        audio arrived. No patient reference is accepted. Drug
         names and doses are returned as recognized, without corrections. One
         transcription runs at a time and one more waits. The request ends within
         180 seconds of its admission. If the transcription needs longer the
