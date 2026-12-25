@@ -733,7 +733,7 @@ for (const [name, before] of [['una nota', { notes: 'ENC:sintetico:nota' }], ['u
         assert.deepEqual([item(id).status, item(id).received], [truth, null]);
     });
 
-const RANDOM_SEEDS = 8, RANDOM_STEPS = 60;
+const RANDOM_SEEDS = 8, RANDOM_STEPS = 60, reopened = { asked: 0, certain: 0 };
 type Truth = { status: string; received: number | null; old: boolean; document?: string | undefined };
 for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`passi casuali con copie e ripristini annidati, ${seedNumber % 2 ? 'ogni modifica' : 'solo chiusure, note e date'}, seme ${seedNumber}`, async t => {
     const { copy, restore } = await restorable(t);
@@ -818,8 +818,10 @@ for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`pass
         t.mock.timers.tick(pick([0, 1000, 3_600_000, 86_400_000]));
     }
     t.diagnostic(`domande ${questions}, certe dopo un ripristino ${certain}`);
-    assert.ok(questions + certain > 0);
+    reopened.asked += questions;
+    reopened.certain += certain;
 });
+test('i passi casuali attraversano sia la domanda sia la riapertura certa', () => assert.ok(reopened.asked && reopened.certain));
 
 test('due copie con l’audit che non dice la data di prima portano sempre alla domanda', async () => {
     for (const other of [LATER, LATER + 86400]) {
