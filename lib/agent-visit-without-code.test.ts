@@ -475,7 +475,7 @@ const failure = (visit: Deposited) => incoming.agentIncomingSnapshot().applicati
 test('la nuova scheda senza codice nasce con la visita dentro, con la nascita scritta dal medico', async () => {
     const visit = await queued([['note', 'Tosse.'], ['transcription', 'Visito il signor Otto Keller, nato il 3 marzo 1948.']], '2026-12-07'), count = charts().length;
     const review = shown(visit)!.newPatient!, person = { taxCode: '', firstName: 'Otto', lastName: 'Keller' };
-    for (const [identity, message] of [[{ ...person, firstName: '' }, 'Inserisci nome e cognome per creare la scheda.'], [person, 'Inserisci la data di nascita o l’anno stimato.'], [{ ...person, birthYear: 48 }, 'Inserisci un anno di nascita stimato valido, non futuro.'],
+    for (const [identity, message] of [[{ ...person, firstName: '' }, 'Inserisci nome e cognome per creare la scheda.'], [person, 'Senza identificativo serve la data di nascita oppure l’anno stimato.'], [{ ...person, birthYear: 48 }, 'Inserisci un anno di nascita stimato valido, non futuro.'],
         [{ ...person, birthDate: '2999-01-01' }, 'Inserisci una data di nascita valida, non futura.'], [{ ...person, birthYear: 1948, taxCode: 'RSSMRA' }, 'Controlla il codice fiscale della visita.'],
         [{ ...person, birthDate: '1950-01-02', taxCode: ownCode }, 'Nascita e codice fiscale non coincidono: controlla.'], [{ ...person, birthYear: 1951, taxCode: ownCode }, 'Nascita e codice fiscale non coincidono: controlla.']] as const) {
         assert.equal(newAgentPatientBlock(review, identity), message);

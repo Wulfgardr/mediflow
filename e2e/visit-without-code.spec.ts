@@ -275,7 +275,7 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
     const other = chooser.getByRole('checkbox', { name: 'È un’altra persona', exact: true });
     await expect(other).toHaveAccessibleDescription('Keller Otto anno stimato 1950 · senza codice fiscale');
     await expect(other).not.toBeChecked();
-    await expect(visit.getByText('Inserisci la data di nascita o l’anno stimato.', { exact: true })).toBeVisible();
+    await expect(visit.getByText('Senza identificativo serve la data di nascita oppure l’anno stimato.', { exact: true })).toBeVisible();
     await expect(create).toBeDisabled();
     await layoutsOf('nuova-1-nome-e-schede-simili', visit);
 

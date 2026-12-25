@@ -59,12 +59,13 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
     </>;
 }
 
-const birthDay = ({ birthDate }: Pick<ListedPatient, 'birthDate'>) => birthDate && new Date(birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' });
+type ShownChart = Omit<ListedPatient, 'birthDate' | 'birthYear'> & { birthDate?: Date | undefined; birthYear?: number | null | undefined };
+const birthDay = ({ birthDate }: Pick<ShownChart, 'birthDate'>) => birthDate && new Date(birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' });
 
-const visibleData = (patient: ListedPatient) => JSON.stringify([patientDisplayName(patient), birthDay(patient), patient.birthYear, Boolean(patient.isArchived)]);
-const looksLike = (patient: ListedPatient) => (other: ListedPatient) => other.id !== patient.id && other.taxCode === patient.taxCode && visibleData(other) === visibleData(patient);
+const visibleData = (patient: ShownChart) => JSON.stringify([patientDisplayName(patient), birthDay(patient), patient.birthYear, Boolean(patient.isArchived)]);
+const looksLike = (patient: ShownChart) => (other: ListedPatient) => other.id !== patient.id && other.taxCode === patient.taxCode && visibleData(other) === visibleData(patient);
 
-export function ChartDetails({ id, patient, patients }: { id: string; patient: ListedPatient; patients: readonly ListedPatient[] }) {
+export function ChartDetails({ id, patient, patients }: { id: string; patient: ShownChart; patients: readonly ListedPatient[] }) {
     return <div id={id} className={css.identityPassage}>
         <strong className={css.chartName}>{patientDisplayName(patient)}</strong>
         <span className={css.correctionNote}>{[birthDay(patient), patient.birthYear && `anno stimato ${patient.birthYear}`,
