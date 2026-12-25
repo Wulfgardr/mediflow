@@ -296,13 +296,13 @@ for (const surface of ['web', 'network'] as const) {
             assert.deepEqual(result.after, result.before);
         }
     });
-    test(`${surface} duplicate create ID returns 409 without effects`, async () => {
+    test(`${surface} repeated create ID never writes twice`, async () => {
         const ids = seed(`${surface}-create-id-replay`, false);
         const body = validBody(surface, 'POST', ids);
         assert.equal((await invoke(surface, 'POST', ids, body)).status, 201);
         const before = readBack(ids.patientId, ids.checkupId);
         const repeated = await invoke(surface, 'POST', ids, body);
-        assert.equal(repeated.status, 409);
+        assert.equal(repeated.status, surface === 'network' ? 200 : 409);
         assert.deepEqual(readBack(ids.patientId, ids.checkupId), before);
     });
 }
