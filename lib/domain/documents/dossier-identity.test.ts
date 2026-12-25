@@ -188,7 +188,7 @@ test('chi parla o viene nominato come accompagnatore porta sempre l’avviso, il
 
 test('se la nascita detta nella frase dopo il nome ha l’avviso, lo ha anche il nome', () => {
     const read = (text: string) => [findSpokenNames(dictated(text)), findSpokenBirths(dictated(text))].map(found => found.map(({ passage }) => passage.relative));
-    for (const birth of ['Nata il 3 marzo 1985', 'Data di nascita 03/03/1985', 'Classe 1985']) {
+    for (const birth of ['Nata il 3 marzo 1985', 'Sono nata il 3 marzo 1985', 'È nata nel 1985', 'Data di nascita 03/03/1985', 'Classe 1985']) {
         assert.deepEqual(read(`Sono Alfa Prova. ${birth}. Porto la bambina.`), [['after'], ['after']], birth);
         assert.deepEqual(read(`Sono Alfa Prova. ${birth}. Tosse. La figlia chiama domani.`), [[false], [false]], birth);
     }
