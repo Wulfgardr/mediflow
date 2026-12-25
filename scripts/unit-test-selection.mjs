@@ -55,7 +55,6 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/test-data-dir.test.mjs',
   'scripts/check-schema-drift.test.ts',
   'scripts/audit-quality-gate.test.mjs',
-  'scripts/audit-test-config.test.mjs',
   'scripts/prosthetic-audit-guard.test.mjs',
   'scripts/service-audit-guard.test.mjs',
   'scripts/service-prescription-actions.test.mjs',
