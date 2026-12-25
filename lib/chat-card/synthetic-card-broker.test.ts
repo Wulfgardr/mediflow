@@ -397,6 +397,11 @@ test('native recomposition rejects a foreign token and loses its map on revocati
     assert.throws(() => first.b.owner.recompose(first.token, note));
 });
 
+test('the native frame carries no credential and no write path', () => {
+    const html = readFileSync(new URL('./native-access.html', import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /fetch\(|updateModelContext|masterKey|Authorization|gestureProof|document\.cookie/u);
+});
+
 test('native frame accepts the broker serialized output and pins its executable bytes', async () => {
     const html = readFileSync(new URL('./native-access.html', import.meta.url), 'utf8');
     const start = html.indexOf('function checkedCard('), end = html.indexOf('function render(', start);

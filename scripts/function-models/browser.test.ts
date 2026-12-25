@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createPreferencesClient, parsePreferences, type FunctionModelPreferences, type FunctionModelCommand } from '../../lib/function-models/browser';
 export const rev = (digit = 'a') => `sha256_${digit.repeat(64)}`;
 export const optionId = (digit = 'a') => `model_option_${digit.repeat(32)}`;
-type SyntheticPreferences = Extract<FunctionModelPreferences, { schemaVersion: 'mediflow.function-preferences.v1' }>;
-export function dto(): SyntheticPreferences { return { schemaVersion: 'mediflow.function-preferences.v1', revision: rev(), catalogRevision: rev('b'), check: 'configuration_only', apply: 'denied', presets: ['host_defaults', 'all_off'], functions: ['patient_insight','smart_import','document_synthesis','treatment_reasoning'].map(id => ({ id, enabled: true, defaultModelOptionId: optionId(), defaultSource: 'host_configuration', bindingState: 'current', options: [{ modelOptionId: optionId(), label: 'synthetic-local:small', provider: 'ollama', state: 'available_unqualified' }, { modelOptionId: optionId('b'), label: 'synthetic-local:large', provider: 'ollama', state: 'available_unqualified' }] })) } as SyntheticPreferences; }
+type SyntheticPreferences = Extract<FunctionModelPreferences, { schemaVersion: 'mediflow.function-preferences.v2' }>;
+export function dto(): SyntheticPreferences { return { schemaVersion: 'mediflow.function-preferences.v2', revision: rev(), catalogRevision: rev('b'), check: 'configuration_only', apply: 'denied', presets: ['host_defaults', 'all_off'], functions: ['patient_insight','smart_import','document_synthesis','treatment_reasoning'].map(id => ({ id, enabled: true, defaultModelOptionId: optionId(), defaultSource: 'host_configuration', bindingState: 'current', options: [{ modelOptionId: optionId(), label: 'synthetic-local:small', provider: 'ollama', state: 'available_unqualified' }, { modelOptionId: optionId('b'), label: 'synthetic-local:large', provider: 'ollama', state: 'available_unqualified' }] })) } as SyntheticPreferences; }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(fn => { resolve = fn; }); return { promise, resolve }; }
 test('strict DTO excludes remote options and execution claims', () => {
     assert.equal(parsePreferences(dto()).functions.length, 4);
@@ -17,7 +17,7 @@ function preferencesFixture() {
         const path = String(input); const command: FunctionModelCommand | undefined = init?.body ? JSON.parse(String(init.body)) : undefined; calls.push({ path, command });
         if (command && conflict) return new Response('', { status: 409 });
         const proposed = { ...current, revision: rev('c') };
-        if (path.endsWith('/preview')) return Response.json({ schemaVersion: 'mediflow.function-preferences-preview.v1', command, proposed, writesPerformed: 0 });
+        if (path.endsWith('/preview')) return Response.json({ schemaVersion: 'mediflow.function-preferences-preview.v2', command, proposed, writesPerformed: 0 });
         if (command) { current = proposed; return Response.json(current); }
         return Response.json(rereadConflict && calls.some(c => c.command && !c.path.endsWith('/preview')) ? { ...current, revision: rev('d') } : current);
     }) as typeof fetch);
