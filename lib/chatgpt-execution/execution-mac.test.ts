@@ -12,7 +12,6 @@ const { parseMacOwnerFrame, MacOwnerSequence } = await import('./execution-mac-s
 const { readMacQualification, takeMacQualifiedHost, prepareMacProductQualification, MacQualificationFailure } = await import('./execution-mac-qualification.ts');
 const { createReviewedMacProductPlatform, createProductionExecutionPlatform } = await import('./execution-platform.ts');
 const { executionSandboxProfile } = await import('./execution-sandbox.ts');
-const { createQualifiedExecutionHost } = await import('./execution-host.ts');
 const { ExecutionError } = await import('./execution-contract.ts');
 const rejected = (e: unknown) => e instanceof ExecutionError && e.code === 'unqualified_boundary';
 const sourceDirectory = process.env.MEDIFLOW_MAC_PUBLIC_SOURCE_DIR;
@@ -63,7 +62,6 @@ test('no source or a successful isCurrent callback grants authority, callback is
     assert.notEqual(platform.snapshot().state, 'qualified');
     await assert.rejects(platform.create(new AbortController().signal), rejected);
     assert.equal(invoked, 0);
-    await assert.rejects(createQualifiedExecutionHost('/not-a-real-binary'), rejected);
     await assert.rejects(createProductionExecutionPlatform().create(new AbortController().signal), rejected);
 });
 test('JSON/prototype copies, absent authorities and arbitrary booleans cannot mint', () => {

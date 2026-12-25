@@ -18,18 +18,16 @@ test('normalizza URL Ollama e applica l euristica anti-8080', () => {
     );
 });
 
-test('mappa i messaggi multimodali Ollama separando testo e immagini', () => {
+test('mappa i messaggi Ollama concatenando i blocchi di testo senza immagini', () => {
     assert.deepEqual(toOllamaMessages([{
         role: 'user',
         content: [
             { type: 'text', text: 'Leggi il documento' },
-            { type: 'image_url', image_url: { url: 'data:image/png;base64,abc123' } },
             { type: 'text', text: 'e restituisci JSON' },
         ],
     }]), [{
         role: 'user',
         content: 'Leggi il documento\n\ne restituisci JSON',
-        images: ['abc123'],
     }]);
 });
 

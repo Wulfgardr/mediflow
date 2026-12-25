@@ -24,7 +24,6 @@ const TEST_HARNESS = (() => { for (let index = 0; index < ProcessExecArgvLength;
 declare const modelResponseRejected: unique symbol;
 export type DocumentSynthesisModelResponseRejected = Readonly<{ [modelResponseRejected]: true }>;
 export const DOCUMENT_SYNTHESIS_MODEL_RESPONSE_REJECTED = ObjectFreeze(ObjectCreate(null)) as DocumentSynthesisModelResponseRejected;
-export function isDocumentSynthesisModelResponseRejected(value: unknown): value is DocumentSynthesisModelResponseRejected { return value === DOCUMENT_SYNTHESIS_MODEL_RESPONSE_REJECTED; }
 
 /** Esito senza pubblicazione per una citazione del modello che non si ritrova nella fonte, neppure
  * ignorando la forma degli spazi, anche al secondo tentativo. Lo decide il controllo locale del
@@ -32,7 +31,6 @@ export function isDocumentSynthesisModelResponseRejected(value: unknown): value 
 declare const citationNotLiteral: unique symbol;
 export type DocumentSynthesisCitationNotLiteral = Readonly<{ [citationNotLiteral]: true }>;
 export const DOCUMENT_SYNTHESIS_CITATION_NOT_LITERAL = ObjectFreeze(ObjectCreate(null)) as DocumentSynthesisCitationNotLiteral;
-export function isDocumentSynthesisCitationNotLiteral(value: unknown): value is DocumentSynthesisCitationNotLiteral { return value === DOCUMENT_SYNTHESIS_CITATION_NOT_LITERAL; }
 
 function frozen<T extends Record<string, unknown>>(value: T): Readonly<T> { return ObjectFreeze(ObjectAssign(ObjectCreate(null) as T, value)); }
 function configuration(value: unknown): Configuration | null {
