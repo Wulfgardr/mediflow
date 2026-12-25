@@ -15,8 +15,7 @@ const canonicalPath = process.platform === 'win32' ? fs.realpathSync : fs.realpa
 function physical(file, directory = false) {
   const absolute = path.resolve(file);
   const stat = fs.lstatSync(absolute);
-  if (canonicalPath(absolute) !== absolute || stat.isSymbolicLink()
-    || (directory ? !stat.isDirectory() : !stat.isFile())) fail('nonphysical input');
+  if (canonicalPath(absolute) !== absolute || (directory ? !stat.isDirectory() : !stat.isFile())) fail('nonphysical input');
   return absolute;
 }
 function json(file) { return JSON.parse(fs.readFileSync(physical(file), 'utf8')); }
@@ -27,9 +26,11 @@ function relativeFile(root, relative) {
   return physical(path.join(root, relative));
 }
 function record(file, relative) {
-  const bytes = fs.readFileSync(physical(file));
+  const stat = fs.lstatSync(file);
+  if (stat.isSymbolicLink() || !stat.isFile()) fail('nonphysical input');
+  const bytes = fs.readFileSync(file);
   return { path: relative, bytes: bytes.length, sha256: hash(bytes),
-    mode: (fs.statSync(file).mode & 0o7777).toString(8).padStart(4, '0') };
+    mode: (stat.mode & 0o7777).toString(8).padStart(4, '0') };
 }
 function walk(root, prefix = '', files = []) {
   const directory = physical(path.join(root, prefix), true);
