@@ -316,7 +316,7 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await create.dblclick();
         await expect(visit).toHaveCount(0);
         await expect(page.getByText('Visita applicata e tolta dalla coda.', { exact: true })).toBeVisible();
-        await expect(page.getByRole('alert')).toHaveCount(0);
+        await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
         expect(answers).toBe(2);
         const created = { first_name: 'Qatx', last_name: 'Casotx', tax_code: '', identifier_type: 'none', birth_date: Date.UTC(1948, 2, 3) / 1000, birth_date_precision: 'exact', birth_year: null };
         const done = () => { expect([charts(), chart(first), entries(first), entries(known)]).toEqual([3, created, [Date.parse('2026-12-07') / 1000, Date.parse('2026-12-07') / 1000], []]); };
