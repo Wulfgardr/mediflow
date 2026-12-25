@@ -19,9 +19,8 @@ export interface ChatMessage {
 }
 
 export interface ChatMessageContent {
-    type: 'text' | 'image_url';
+    type: 'text';
     text?: string;
-    image_url?: { url: string };
 }
 
 export interface AIModel {
