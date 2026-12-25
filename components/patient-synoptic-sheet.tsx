@@ -102,7 +102,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Descrizione</th><th role="columnheader" scope="col">Codice</th><th role="columnheader" scope="col" className={secondary}>Registrata il</th></tr></thead>
                 <tbody role="rowgroup">{problems.data?.map((problem, index) => <tr role="row" key={`${problem.system}-${problem.code}-${index}`}>
                     <td role="cell"><PrivacyBlur>{problem.description}</PrivacyBlur>{problem.attestation && <small>{attestationLabel(problem.attestation)}</small>}{overview ? <small><DateCell date={problem.date} prefix="Registrata il " missing="Data sconosciuta" /></small> : null}{sourceButtons(problemSummaryKey(problem))}</td>
-                    <td role="cell" className={`lume-code ${reading.codeColumn}`}>{known.find(row => row.key === problemSummaryKey(problem))?.detail ?? problem.code}</td>
+                    <td role="cell" className={`lume-code ${reading.codeColumn}`}><PrivacyBlur>{known.find(row => row.key === problemSummaryKey(problem))?.detail ?? problem.code}</PrivacyBlur></td>
                     <td role="cell" className={secondary}><DateCell date={problem.date} missing="Data sconosciuta" /></td>
                 </tr>)}</tbody>
             </table>
@@ -113,9 +113,9 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <tbody role="rowgroup">{therapies.data?.map(therapy => {
                     const change = therapyChanges?.get(therapy.id);
                     return <tr role="row" key={therapy.id} data-changed={change ? 'true' : undefined}>
-                        <td role="cell">{overview ? <DrugLabel name={therapy.drugName} /> : <PrivacyBlur>{therapy.drugName}</PrivacyBlur>}{overview && therapy.atc ? <small className="lume-code">{therapy.atc}</small> : null}{sourceButtons(therapySummaryKey(therapy.id))}</td>
+                        <td role="cell">{overview ? <DrugLabel name={therapy.drugName} /> : <PrivacyBlur>{therapy.drugName}</PrivacyBlur>}{overview && therapy.atc ? <small className="lume-code"><PrivacyBlur>{therapy.atc}</PrivacyBlur></small> : null}{sourceButtons(therapySummaryKey(therapy.id))}</td>
                         <td role="cell"><PrivacyBlur>{therapy.dosage}</PrivacyBlur>{therapyLabel(therapy) && <small>{therapyLabel(therapy)}</small>}</td>
-                        <td role="cell" className={`${secondary} lume-code`}>{therapy.atc}</td>
+                        <td role="cell" className={`${secondary} lume-code`}>{therapy.atc ? <PrivacyBlur>{therapy.atc}</PrivacyBlur> : null}</td>
                         {overview && change ? <td role="cell" className={reading.rowStatus}><span className={reading.chipChange}>{change}</span></td> : null}
                     </tr>;
                 })}</tbody>
@@ -127,14 +127,16 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <tbody role="rowgroup">{measureRows.map(measure => {
                     const series = overview ? measureSeries(measures.data ?? [], measure.id) : [];
                     return <tr role="row" key={measure.id} data-trend={series.length > 1 ? 'true' : undefined}>
-                    <td role="cell">{measure.display}</td>
+                    <td role="cell"><PrivacyBlur>{measure.display}</PrivacyBlur></td>
                     <td role="cell" className={`${reading.value} ${measure.outOfRange ? register.critical : ''}`}>
-                        {overview && measure.outOfRange ? <span aria-hidden="true" className={reading.rangeArrow}>{rangeArrow[measure.outOfRange]}</span> : null}
-                        {measure.valueLabel}{measure.outOfRange ? <span className={overview ? reading.visuallyHidden : undefined}>{` · ${measure.outOfRange}`}</span> : null}
-                        {overview && measure.delta ? <small>{measure.delta}</small> : null}
+                        <PrivacyBlur>
+                            {overview && measure.outOfRange ? <span aria-hidden="true" className={reading.rangeArrow}>{rangeArrow[measure.outOfRange]}</span> : null}
+                            {measure.valueLabel}{measure.outOfRange ? <span className={overview ? reading.visuallyHidden : undefined}>{` · ${measure.outOfRange}`}</span> : null}
+                            {overview && measure.delta ? <small>{measure.delta}</small> : null}
+                        </PrivacyBlur>
                     </td>
-                    <td role="cell"><DateCell date={measure.date} /></td><td role="cell" className={secondary}>{measure.delta}</td>
-                    {series.length > 1 ? <td role="presentation" className={reading.trendCell}><MeasureTrend series={series} critical={Boolean(measure.outOfRange)} /></td> : null}
+                    <td role="cell"><DateCell date={measure.date} /></td><td role="cell" className={secondary}>{measure.delta ? <PrivacyBlur>{measure.delta}</PrivacyBlur> : null}</td>
+                    {series.length > 1 ? <td role="presentation" className={reading.trendCell}><PrivacyBlur className="block"><MeasureTrend series={series} critical={Boolean(measure.outOfRange)} /></PrivacyBlur></td> : null}
                 </tr>;
                 })}</tbody>
             </table>
@@ -142,7 +144,7 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
         controlli: <Section name="Controlli aperti" read={checkups} count={formatCountLabel(checkups.data?.length ?? 0, 'aperto', 'aperti')} empty="Nessun controllo aperto.">
             <table className={`${register.table} ${reading.checkups}`} aria-label="Controlli aperti">
                 <thead><tr><th scope="col">Nome</th><th scope="col">Scadenza</th></tr></thead>
-                <tbody>{checkups.data?.map(checkup => <tr key={checkup.id}><td>{checkup.title}</td><td><DateCell date={checkup.date} /></td></tr>)}</tbody>
+                <tbody>{checkups.data?.map(checkup => <tr key={checkup.id}><td><PrivacyBlur>{checkup.title}</PrivacyBlur></td><td><DateCell date={checkup.date} /></td></tr>)}</tbody>
             </table>
         </Section>,
         allergie: summaryRegister('Allergie', [...known.filter(row => row.kind === 'allergy'), ...rowsOf('mancanti').filter(row => row.key === 'missing:allergies')]),

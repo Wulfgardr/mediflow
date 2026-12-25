@@ -11,25 +11,14 @@ interface PrivacyBlurProps {
     intensity?: 'sm' | 'md' | 'lg';
 }
 
+const BLUR_INTENSITY = { sm: 'blur-[3px]', md: 'blur-[5px]', lg: 'blur-[8px]' } as const;
+
 export default function PrivacyBlur({ children, className, intensity = 'md' }: PrivacyBlurProps) {
     const { isPrivacyMode } = usePrivacy();
-
-    if (!isPrivacyMode) {
-        return <span className={className}>{children}</span>;
-    }
-
+    if (!isPrivacyMode) return <span className={className}>{children}</span>;
     return (
-        <span
-            className={cn(
-                "liquid-blur select-none",
-                intensity === 'sm' && "blur-[3px]",
-                intensity === 'md' && "blur-[5px]",
-                intensity === 'lg' && "blur-[8px]",
-                className
-            )}
-            data-privacy-masked="true"
-            {...tooltipProps('Dato nascosto dalla modalità riservata')}
-        >
+        <span className={cn('liquid-blur select-none', BLUR_INTENSITY[intensity], className)}
+            data-privacy-masked="true" {...tooltipProps('Dato nascosto dalla modalità riservata')}>
             {children}
         </span>
     );

@@ -1,6 +1,7 @@
 'use client';
 
 import { Disclosure } from '@/components/disclosure';
+import PrivacyBlur from './privacy-blur';
 import { useEffect, useRef, useState } from 'react';
 import { useSecurity } from './security-provider';
 import { db } from '@/lib/db';
@@ -22,8 +23,8 @@ export function PatientProfileNotesView({ value }: Readonly<{ value: NotesState 
         {value.state === 'pending' ? <p role="status">Lettura delle note in corso…</p>
             : value.state === 'unavailable' ? <p role="alert">{value.message}</p>
                 : !value.notes?.trim() ? <p>Nessuna nota generale registrata.</p>
-                    : <><p className="whitespace-pre-wrap">{value.notes.length > 320 ? `${value.notes.slice(0, 320).trimEnd()}…` : value.notes}</p>
-                        {value.notes.length > 320 ? <Disclosure title="Leggi la nota completa"><p className="whitespace-pre-wrap">{value.notes}</p></Disclosure> : null}</>}
+                    : <><p className="whitespace-pre-wrap"><PrivacyBlur>{value.notes.length > 320 ? `${value.notes.slice(0, 320).trimEnd()}…` : value.notes}</PrivacyBlur></p>
+                        {value.notes.length > 320 ? <Disclosure title="Leggi la nota completa"><p className="whitespace-pre-wrap"><PrivacyBlur>{value.notes}</PrivacyBlur></p></Disclosure> : null}</>}
     </>;
 }
 export function PatientProfileNotes({ patientId, patientVersion }: Readonly<{ patientId: string; patientVersion: number | undefined }>) {
