@@ -93,7 +93,7 @@ export async function readIncomingAgentPdf(visitId: string, revision: number, it
 }
 
 const notApplied = 'La visita non è stata applicata. Rileggi la cassetta.';
-const unanswered = 'MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.';
+export const AGENT_UNANSWERED = 'MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.';
 const registered = 'La visita è già registrata';
 const notDecided = 'La voce non è stata decisa. Rileggi la visita.';
 const refused = (response: Response, message: string) => new Error(response.status === 412 ? AGENT_CHART_CHANGED : message);
@@ -132,7 +132,7 @@ async function apply(review: AgentVisitReview, signal: AbortSignal, identity?: A
     const send = () => postIncoming('', input, signal, input.patientId), first = await send();
     signal.throwIfAborted();
     const lost = first.type === 'error', response = lost ? await send() : first;
-    if (lost && !response.ok) throw new Error(unanswered);
+    if (lost && !response.ok) throw new Error(AGENT_UNANSWERED);
     if (!response.ok) {
         const { code, namesakes }: { code?: string; namesakes?: ListedPatient[] } = await response.json().catch(() => ({}));
         signal.throwIfAborted();

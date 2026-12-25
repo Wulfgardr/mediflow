@@ -104,13 +104,13 @@ function ChartRow({ id, patient, patients, identity, onChange, children }: {
     const detailsId = `${id}-simile-${patient.id}`, seen = seenChart(patient), declared = identity.namesakes ?? [];
     return <li>
         <ChartDetails id={detailsId} patient={patient} patients={patients} />
+        {children}
         <Link {...tooltipProps('Apre la scheda del paziente')} href={`/patients/${patient.id}/modules`} className={surface.islandAction} aria-describedby={detailsId}>Apri scheda</Link>
         {sameCode(patient, identity) ? <span className={css.itemBlocker}>Ha lo stesso codice fiscale.</span> : isPatientNamesake(identity, patient) && <label>
             <input type="checkbox" aria-describedby={detailsId} checked={declared.includes(seen)}
                 onChange={event => onChange({ ...identity, namesakes: event.target.checked ? [...declared, seen] : declared.filter(value => value !== seen) })} />
             È un’altra persona
         </label>}
-        {children}
     </li>;
 }
 
