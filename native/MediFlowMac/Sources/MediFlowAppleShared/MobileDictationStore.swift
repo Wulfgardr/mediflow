@@ -25,6 +25,7 @@ final class MobileDictationStore {
         let recording: MobileDictation
         var outcome: Outcome = .pending
         let retireAt: Date
+        var deadline: Date { retireAt.addingTimeInterval(-6 * 86_400) }
 
         init(_ index: MobileDictationIndex) {
             recording = index.recording
@@ -181,9 +182,14 @@ final class MobileDictationStore {
             ids.formUnion(names.compactMap(UUID.init(uuidString:)))
         }
         var indices = [UUID: MobileDictationIndex]()
+        var unreadable = Set<UUID>()
         for id in ids {
             do { indices[id] = try keys.index(id) }
             catch Failure.invalidIndex { remove.insert(id) }
+            catch {
+                failures.append(error)
+                unreadable.insert(id)
+            }
         }
         if let digest, indices.values.contains(where: { $0.authority != digest }) {
             try revoke()
@@ -193,7 +199,13 @@ final class MobileDictationStore {
         var delay = TimeInterval.infinity
         for id in ids {
             guard let index = indices[id] else {
-                if ledger[id]?.outcome == .pending { ledger[id]?.outcome = .lostKey }
+                let receipt = ledger[id]
+                let expired = receipt.map { $0.deadline <= instant } ?? false
+                let hidden = unreadable.contains(id)
+                if hidden, !expired, !remove.contains(id), receipt?.outcome ?? .pending == .pending { continue }
+                if receipt?.outcome == .pending {
+                    ledger[id]?.outcome = !hidden ? .lostKey : expired ? .expired : .discarded
+                }
                 remove.insert(id)
                 continue
             }
@@ -271,8 +283,10 @@ final class MobileDictationStore {
 
     private func interruptWriter(_ outcome: Outcome?) {
         let callback = interruption
-        interruption = nil
-        if outcome != nil { writer = nil }
+        if outcome != nil {
+            interruption = nil
+            writer = nil
+        }
         callback?(outcome)
         if let writer { end(writer) }
     }
@@ -351,6 +365,13 @@ final class MobileDictationStore {
         index.finished = final || index.reachedLimit
         try keys.update(index)
         if index.finished { end(recording) }
+    }
+
+    func declareLost(_ samples: Int, of recording: MobileDictation) throws {
+        var index = try inspect(recording)
+        guard recording == writer, !index.finished else { throw Failure.invalidBlock }
+        index.lost = samples
+        try keys.update(index)
     }
 
     func block(_ number: Int, of recording: MobileDictation) throws -> Block {
