@@ -109,11 +109,11 @@ test('finalizePatientInsight falls back when suspicious third-party names appear
 
 test('finalizePatientInsight accepts two-token patient mentions when one side has compound names', () => {
     const output = finalizePatientInsight({
-        content: '**Quadro attuale:** Isabella Garolla e stata dimessa dopo ricovero ortopedico [S1]',
+        content: '**Quadro attuale:** Fantasia Sintetica e stata dimessa dopo ricovero ortopedico [S1]',
         sourceRefs,
         patientName: {
-            firstName: 'Garolla',
-            lastName: 'Isabella Ester Maria',
+            firstName: 'Sintetica',
+            lastName: 'Fantasia Esempio Prova',
         },
     });
 

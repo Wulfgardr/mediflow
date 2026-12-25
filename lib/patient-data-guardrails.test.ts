@@ -6,8 +6,8 @@ test('detectSuspiciousPersonNames ignores clinical action bigrams', () => {
     const suspicious = detectSuspiciousPersonNames(
         'Aclaton Monitorare TSH nelle prossime settimane e proseguire FKT domiciliare.',
         {
-            firstName: 'Isabella Ester Evelina',
-            lastName: 'Garolla',
+            firstName: 'Fantasia Esempio Finzione',
+            lastName: 'Sintetica',
         },
     );
 
@@ -18,8 +18,8 @@ test('detectSuspiciousPersonNames still flags unrelated person names', () => {
     const suspicious = detectSuspiciousPersonNames(
         'Verbale precedente firmato da Mario Rossi e allegato alla cartella.',
         {
-            firstName: 'Isabella Ester Evelina',
-            lastName: 'Garolla',
+            firstName: 'Fantasia Esempio Finzione',
+            lastName: 'Sintetica',
         },
     );
 
