@@ -614,7 +614,7 @@ come accettazione: quella si fa sul candidato installato.
 | Documenti | `#documenti`, W-12 | Documenti | Nome, data e dimensione su una riga. L'originale aperto occupa l'altezza della finestra. Sintesi con provenienza | Web: integrata (PR 1044). GPUI: da provare |
 | Diario | `#diario`, W-15a | Diario | Data, tipo, prosa, «Registrata da». Eventi tecnici solo con il filtro | Da provare |
 | Nuova voce | Superficie in cima alla scheda; `?voce=nuova`, `/entries/new`, W-16 | Compositore. Testo ricco e allegati esclusi (X03) | D25, D30 e D32: tre passi, chip a matita, elementi deselezionabili, scrittura unica, esito riletto | Web: superficie con diagnosi, terapia, esenzione e presidio. GPUI: da fare |
-| Note della scheda | Note nel Riepilogo, `/notes-review` | Note nel Riepilogo | «Modifica» nella riga del titolo, tre passi, nota riletta al suo posto con l'ora. È il compito 1 di Q7 | In corso |
+| Note della scheda | Note nel Riepilogo, `/edit` | Note nel Riepilogo | «Modifica» nella riga del titolo, tre passi, nota riletta al suo posto con l'ora. È il compito 1 di Q7 | In corso |
 | Quadro paziente | Area delle proposte, W-13a | Quadro | A matita, con modello, fonti e data. Aprire non genera | Web: ingresso integrato (PR 1044). GPUI: da fare |
 | Importazione assistita | W-13b | Importazione assistita | Ogni elemento è una proposta finché non è accettato. La revisione si conserva | Da provare |
 | Controlli e follow-up | `#follow-up`, W-10 | Controlli, questioni aperte. Applicazione delle proposte esclusa (X04) | Nome e scadenza. Caricamento, vuoto ed errore distinti | Da provare |

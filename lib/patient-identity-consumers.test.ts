@@ -78,5 +78,6 @@ test('senza data di nascita il codice fiscale non distingue un centenario da un 
     const age = (taxCode: string) => patientAgeLabel({ identifierType: 'cf', taxCode }, now);
     assert.equal(age('ZZZXXX25A01H501R'), 'circa 1 o 101 anni');
     assert.equal(age('ZZZXXX27A01H501T'), 'circa 99 anni');
+    assert.equal(age('ZZZXXX11A01H501I'), 'circa 15 o 115 anni');
     assert.equal(age('ZZZXXX10A01H501H'), 'circa 16 anni');
 });

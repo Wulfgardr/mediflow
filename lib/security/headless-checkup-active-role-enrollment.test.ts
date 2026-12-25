@@ -132,6 +132,17 @@ test('an attestation past its eight hours can still be revoked, never enrolled a
   await assert.rejects(service.enroll(PIN), hasCode('storage_unavailable'));
 });
 
+test('refuses to revoke an attestation of another actor or with a lifetime other than eight hours', async () => {
+  for (const change of [{ actorRef: 'synthetic-other-actor' }, { expiresAt: new Date(NOW + TTL) }]) {
+    let revocations = 0;
+    await assert.rejects(createHeadlessCheckupActiveRoleEnrollmentService(sources({
+      readAttestation: () => ({ kind: 'ok', value: attestation(change) }),
+      revoke: () => { revocations++; return { kind: 'missing' }; },
+    })).revoke(PIN), hasCode('enrollment_conflict'));
+    assert.equal(revocations, 0);
+  }
+});
+
 test('keeps enrollment separate from review authority and clinical writers', () => {
   const source = fs.readFileSync(new URL('./headless-checkup-active-role-enrollment.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /physician-review|session-physician-review|active-review-binding|clinical-diary|fabric/iu);
