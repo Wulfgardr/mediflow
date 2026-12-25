@@ -120,9 +120,11 @@ data di nascita, o l’anno stimato se la data non è nota. Un nome intero e una
 nascita letti nel testo si possono usare con un pulsante. Se la stessa frase o
 quella prima nominano un familiare o un accompagnatore, compare un avviso e il
 pulsante manca. Se lo nomina solo la frase dopo («La figlia riferisce tosse»),
-l’avviso compare e il pulsante resta. Le schede con un nome simile si vedono
+l’avviso compare e il pulsante resta. L’avviso compare anche con «accompagno»,
+«lo assisto», «curatore», «assistente sociale» o «porto i bambini». Le schede con un nome simile si vedono
 prima di creare. La scheda e la visita entrano insieme: se la registrazione non
-riesce, la scheda non resta.
+riesce, la scheda non resta. Se MediFlow non risponde il pulsante diventa
+«Riprova»: una visita già registrata non si registra di nuovo.
 
 Limiti da conoscere:
 
@@ -142,9 +144,11 @@ Limiti da conoscere:
   precede («De Luca»). Con due cognomi o con il cognome per primo il medico
   corregge i campi.
 - La nascita si legge dopo «nato», «data di nascita» o «classe», con il giorno e
-  l’anno in cifre. «Ha 78 anni» non dà un anno.
+  l’anno in cifre. «Ha 78 anni» non dà un anno. Un anno prima del 1850 non si
+  propone.
 - Chi accompagna, nominato in altri modi o più lontano, può essere proposto senza
-  avviso: «Visito un neonato. La signora Anna Verdi lo tiene in braccio.».
+  avviso: «Visito un neonato. La signora Anna Verdi lo tiene in braccio.» o «Porto
+  la bambina. Sono Anna Verdi.».
 - Una persona già in archivio con un nome scritto in modo diverso non compare fra
   le schede simili.
 

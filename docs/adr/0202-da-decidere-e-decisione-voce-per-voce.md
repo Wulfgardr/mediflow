@@ -239,12 +239,22 @@ entra solo nella scheda che il medico indica.
   accompagnatore, compare l’avviso e il pulsante manca: il medico scrive a mano.
   Se lo nomina solo la frase dopo, l’avviso compare con le due frasi e il pulsante
   resta, perché a domicilio «La figlia riferisce tosse» segue spesso il nome del
-  paziente. «Bambino» e «neonato» contano solo dopo il nome, se prima non indicano
-  già il paziente. Nulla riempie i campi da solo.
+  paziente. «Bambino», «bimbo» e «neonato», anche al plurale, e «porto i gemelli»
+  contano solo dopo il nome, se prima non indicano già il paziente. Nulla riempie i
+  campi da solo.
+- Valgono come accompagnatore anche «accompagno», «accompagna», «assisto»,
+  «curatore» e «assistente sociale». Non valgono «si accompagna a», «l’accompagno»
+  e il cognome D’Amico.
+- Se la nascita è detta nella frase dopo il nome, l’avviso del nome guarda anche la
+  frase che la segue: «Sono Anna Verdi. Nata il 3 marzo 1985. Porto la bambina.».
+- Una nascita con un anno prima del 1850 non si propone. Il controllo sulla scheda
+  (`birthError`) non cambia.
 - Chi accompagna, nominato in altri modi o più lontano, può essere proposto senza
   avviso: «Visito un neonato. La signora Anna Verdi lo tiene in braccio.».
 - Le schede simili compaiono nella lista della scelta, senza preselezione, e
-  fermano la creazione finché il medico non dichiara che è un’altra persona.
+  fermano la creazione finché il medico non dichiara che è un’altra persona. In
+  ogni riga «È questa persona» precede «Apri scheda» e «È un’altra persona» la
+  segue: le due scelte opposte non si toccano.
 - La scheda ha l’identificativo della visita e nasce nella stessa transazione che
   registra le voci. Un doppio tocco, una seconda finestra o una ripresa trovano la
   scheda già creata. Se la registrazione non riesce, la scheda non resta. Se
@@ -252,7 +262,8 @@ entra solo nella scheda che il medico indica.
 - Senza risposta il browser ripete una volta la stessa richiesta, e il server
   restituisce la stessa ricevuta. Se neanche la seconda riesce, per qualunque
   motivo, la schermata dice che l’esito è incerto e non che la visita non è stata
-  applicata. Vale per ogni visita.
+  applicata, e il pulsante diventa «Riprova». Ripetere è sicuro: una visita già
+  registrata non si registra di nuovo. Vale per ogni visita.
 - Quando una visita con un messaggio aperto esce dalla coda, il browser rilegge
   quella cassetta. Se ha voci registrate il messaggio diventa «La visita è già
   registrata nella scheda di …», anche in una finestra che non l’ha registrata.
