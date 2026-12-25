@@ -8,6 +8,7 @@ import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { ViewState } from '@/components/ui/view-state';
 import sectionRecipe from '@/components/ink-section.module.css';
 import { TimelineEntryCard, TimelineEntryData } from './timeline-entry-card';
+import PrivacyBlur from '@/components/privacy-blur';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import twin from './twin-diary.module.css';
@@ -62,7 +63,7 @@ export default function Timeline({
         /* WUL-UIUX: motivazione obbligatoria raccolta in un dialogo
            accessibile e tematizzato, non piu con prompt() nativo. */
         const result = await confirm({
-            title: `Eliminare la voce clinica «${entry.title}»?`,
+            title: <>Eliminare la voce clinica «<PrivacyBlur>{entry.title}</PrivacyBlur>»?</>,
             message: "La voce verrà spostata nel cestino. Indica la motivazione, richiesta per l'audit clinico.",
             tone: 'danger',
             confirmLabel: 'Elimina',

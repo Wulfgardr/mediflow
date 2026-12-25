@@ -71,6 +71,7 @@ const FACT_LABEL = 'type-meta text-[color:var(--lume-ink-muted)]';
 const MUTED = 'type-meta text-[color:var(--lume-ink-muted)]';
 const ROW = 'flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-[color:var(--lume-record-island-rule)] py-3';
 const ROW_ACTIONS = 'flex flex-wrap items-center justify-end gap-2';
+const FEEDBACK_CLASS = { success: 'siss-feedback-success', warning: 'siss-feedback-warning', error: 'siss-feedback-error' } as const;
 
 function CopyFieldButton({ field, onCopy }: { field: PrescriptiveCopyField; onCopy: (field: PrescriptiveCopyField) => Promise<void> }) {
     return (
@@ -175,16 +176,7 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
             </div>
 
             {feedback && (
-                <div
-                    className={`mt-4 siss-feedback ${
-                        feedback.kind === 'success'
-                            ? 'siss-feedback-success'
-                            : feedback.kind === 'warning'
-                                ? 'siss-feedback-warning'
-                                : 'siss-feedback-error'
-                    }`}
-                    aria-live="polite"
-                >
+                <div className={`mt-4 siss-feedback ${FEEDBACK_CLASS[feedback.kind]}`} aria-live="polite">
                     <div className="flex items-start gap-2">
                         {feedback.kind === 'error' ? (
                             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
@@ -285,11 +277,9 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                     {therapiesProjection.active.map((therapy) => (
                                         <li key={therapy.id} className={ROW}>
                                             <div className="min-w-0">
-                                                <p className="type-strong">{therapy.drugName}</p>
+                                                <p className="type-strong"><PrivacyBlur>{therapy.drugName}</PrivacyBlur></p>
                                                 <p className={MUTED}>
-                                                    {therapy.dosage}
-                                                    {therapy.aic ? ` · AIC ${therapy.aic}` : ''}
-                                                    {therapy.atc ? ` · ATC ${therapy.atc}` : ''}
+                                                    <PrivacyBlur>{therapy.dosage}{therapy.aic ? ` · AIC ${therapy.aic}` : ''}{therapy.atc ? ` · ATC ${therapy.atc}` : ''}</PrivacyBlur>
                                                 </p>
                                             </div>
                                             <div className={ROW_ACTIONS}>
@@ -318,10 +308,10 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                     {recentServicePrescriptions.map((prescription) => (
                                         <li key={prescription.id} className={ROW}>
                                             <div className="min-w-0">
-                                                <p className="type-strong">{prescription.serviceName}</p>
+                                                <p className="type-strong"><PrivacyBlur>{prescription.serviceName}</PrivacyBlur></p>
                                                 <p className={MUTED}>
                                                     {formatShortDate(prescription.prescribedAt)}
-                                                    {prescription.requestReference ? ` · Rif. ${prescription.requestReference}` : ''}
+                                                    {prescription.requestReference ? <> · Rif. <PrivacyBlur>{prescription.requestReference}</PrivacyBlur></> : null}
                                                 </p>
                                             </div>
                                             <div className={ROW_ACTIONS}>
@@ -352,8 +342,8 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                         return (
                                             <li key={code} className={ROW}>
                                                 <div className="min-w-0">
-                                                    <p className="type-strong">{code}</p>
-                                                    {description && <p className={MUTED}>{description}</p>}
+                                                    <p className="type-strong"><PrivacyBlur>{code}</PrivacyBlur></p>
+                                                    {description && <p className={MUTED}><PrivacyBlur>{description}</PrivacyBlur></p>}
                                                 </div>
                                                 <div className={ROW_ACTIONS}>
                                                     {buildExemptionCopyFields(code).map((field) => (
@@ -381,9 +371,9 @@ export default function SissPatientContextPanel({ patientId, patientTaxCode, ide
                                     {principalDiagnoses.map((diagnosis, index) => (
                                         <li key={`${diagnosis.code}-${index}`} className={ROW}>
                                             <div className="min-w-0">
-                                                <p className="type-strong">{diagnosis.description || diagnosis.code}</p>
+                                                <p className="type-strong"><PrivacyBlur>{diagnosis.description || diagnosis.code}</PrivacyBlur></p>
                                                 <p className={MUTED}>
-                                                    {diagnosis.code}
+                                                    <PrivacyBlur>{diagnosis.code}</PrivacyBlur>
                                                     {' · '}
                                                     {formatShortDate(diagnosis.date)}
                                                 </p>

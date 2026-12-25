@@ -30,6 +30,8 @@ import { requestTherapyStatusCommand } from '@/lib/therapy-status-command-client
 import { AifaDrug, type Patient } from '@/lib/db';
 import { readEncryptedList } from '@/lib/encrypted-list';
 import { ProtectedValue } from '@/components/protected-value';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -76,6 +78,12 @@ const quietButtonClassName = 'mf-button-secondary';
 const recoveryButtonClassName = `${quietButtonClassName} whitespace-normal text-left`;
 const chipClassName = 'mf-button-secondary';
 
+function TherapyFacts({ therapy }: { therapy: Therapy }) {
+    const facts = [['Farmaco', therapy.drugName], ['Principio attivo', therapy.activePrinciple || 'Non indicato'], ['Codice AIC', therapy.aic], ['Posologia', therapy.dosage],
+        ['Stato', statusLabels[therapy.status]], ['Indicazione o nota', therapy.motivation || 'Non indicata'], ['Diagnosi', therapy.diagnosisName || 'Non collegata']];
+    return facts.map(([label, value]) => value && <p key={label}><strong>{label}:</strong> <PrivacyBlur>{value}</PrivacyBlur></p>);
+}
+
 export default function TherapyManager({ prefill, patientId, patient, register: therapyRegister, embedded = false, before, surfaceClassName = '' }: { prefill?: { label: string; dosage: string; close: () => void }; patient: Patient | undefined; register: ReturnType<typeof useTherapyRegister>; patientId: string; embedded?: boolean; before?: ReactNode; surfaceClassName?: string }) {
     const [isAdding, setIsAdding] = useState(!!prefill);
     const formRef = useRef<HTMLFormElement>(null);
@@ -102,6 +110,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
     useEffect(() => () => { activeDraft.current = null; }, []);
     useEffect(() => { if (recovery) recoveryRef.current?.focus(); }, [recovery]);
     const { showToast } = useToast();
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const confirm = useConfirm();
     const [deleteState, setDeleteState] = useState<{
         owner: ReturnType<typeof createTherapyDeleteRecovery<Therapy>>;
@@ -420,7 +429,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
         }
         statusChange.cancel();
         await deletion.begin(therapy, () => confirm({
-            title: `Eliminare la terapia «${therapy.drugName}»?`,
+            title: <>Eliminare la terapia «<PrivacyBlur>{therapy.drugName}</PrivacyBlur>»?</>,
             message: 'La terapia verrà spostata nel cestino. Usa Elimina solo per errori di inserimento; per una terapia interrotta scegli Sospendi o Concludi.',
             confirmLabel: 'Elimina',
             tone: 'danger',
@@ -575,7 +584,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                                 aria-pressed={selectedDiagnosis?.code === d.code}
                                                 className={chipClassName}
                                             >
-                                                {d.description}
+                                                <PrivacyBlur>{d.description}</PrivacyBlur>
                                             </button>
                                         ))}
                                         {readEncryptedList(patient.diagnoses) ? null : <ProtectedValue />}
@@ -604,7 +613,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                     onSelect={(code, title) => chooseDiagnosis({ code, title }, false)}
                                     initialValue={selectedDiagnosis}
                                 />
-                                <p data-therapy-diagnosis-choice aria-live="polite" className="text-sm">Collegamento attuale: {selectedDiagnosis ? [selectedDiagnosis.code, selectedDiagnosis.title].filter(Boolean).join(' · ') : 'Nessuna'}</p>
+                                <p data-therapy-diagnosis-choice aria-live="polite" className="text-sm">Collegamento attuale: <PrivacyBlur>{selectedDiagnosis ? [selectedDiagnosis.code, selectedDiagnosis.title].filter(Boolean).join(' · ') : 'Nessuna'}</PrivacyBlur></p>
                             </div>
                         </fieldset>
 
@@ -617,13 +626,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                 <p>{recovery.message}</p>
                                 {recovery.current && (
                                     <div className="my-3 space-y-1 break-words" aria-label="Terapia attualmente registrata">
-                                        <p><strong>Farmaco:</strong> {recovery.current.drugName}</p>
-                                        <p><strong>Principio attivo:</strong> {recovery.current.activePrinciple || 'Non indicato'}</p>
-                                        {recovery.current.aic && <p><strong>Codice AIC:</strong> {recovery.current.aic}</p>}
-                                        <p><strong>Posologia:</strong> {recovery.current.dosage}</p>
-                                        <p><strong>Stato:</strong> {statusLabels[recovery.current.status]}</p>
-                                        <p><strong>Indicazione o nota:</strong> {recovery.current.motivation || 'Non indicata'}</p>
-                                        <p><strong>Diagnosi:</strong> {recovery.current.diagnosisName || 'Non collegata'}</p>
+                                        <TherapyFacts therapy={recovery.current} />
                                     </div>
                                 )}
                                 <div className="mt-3 flex flex-wrap gap-2">
@@ -671,19 +674,13 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                         : deleteRecovery.phase === 'reading' ? 'Rilettura della cartella in corso…'
                                             : 'L’esito non è confermato: la richiesta potrebbe essere stata registrata. Rileggi la terapia prima di continuare.'}</p>
                     <p className="mt-3 break-words">{deleteRecovery.reason
-                        ? <><strong>Motivazione conservata:</strong> {deleteRecovery.reason}</>
+                        ? <><strong>Motivazione conservata:</strong> <PrivacyBlur>{deleteRecovery.reason}</PrivacyBlur></>
                         : 'La motivazione precedente è stata scartata. Dopo la rilettura, un nuovo invio richiede una nuova motivazione.'}</p>
                     <div className="my-3 grid gap-3 md:grid-cols-2">
                         {[{ title: 'Terapia prima della richiesta', therapy: deleteRecovery.original }, ...(deleteRecovery.current ? [{ title: 'Terapia attualmente registrata', therapy: deleteRecovery.current }] : [])].map(({ title, therapy }) => (
                             <div key={title} className="space-y-1 break-words" aria-label={title}>
                                 <p className="font-semibold">{title}</p>
-                                <p><strong>Farmaco:</strong> {therapy.drugName}</p>
-                                <p><strong>Principio attivo:</strong> {therapy.activePrinciple || 'Non indicato'}</p>
-                                {therapy.aic && <p><strong>Codice AIC:</strong> {therapy.aic}</p>}
-                                <p><strong>Posologia:</strong> {therapy.dosage}</p>
-                                <p><strong>Stato:</strong> {statusLabels[therapy.status]}</p>
-                                <p><strong>Indicazione o nota:</strong> {therapy.motivation || 'Non indicata'}</p>
-                                <p><strong>Diagnosi:</strong> {therapy.diagnosisName || 'Non collegata'}</p>
+                                <TherapyFacts therapy={therapy} />
                             </div>
                         ))}
                     </div>
@@ -691,7 +688,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                         <button {...tooltipProps('Rilegge la terapia salvata prima di decidere')} type="button" disabled={deleteBusy} onClick={() => deletion.reread()} className={recoveryButtonClassName}>Rileggi terapia</button>
                         {deleteRecovery.phase === 'ready' && (
                             <button {...tooltipProps('Sposta nel cestino la terapia riletta')} type="button" onClick={() => deletion.retry(() => confirm({
-                                title: `Eliminare la terapia riletta «${deleteRecovery.current?.drugName ?? deleteRecovery.original.drugName}»?`,
+                                title: <>Eliminare la terapia riletta «<PrivacyBlur>{deleteRecovery.current?.drugName ?? deleteRecovery.original.drugName}</PrivacyBlur>»?</>,
                                 message: deleteRecovery.reason
                                     ? 'La terapia riletta verrà spostata nel cestino con la motivazione conservata.'
                                     : 'La terapia riletta verrà spostata nel cestino. Indica una nuova motivazione per eliminarla.',
@@ -725,11 +722,11 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                     <header className={styles.sectionHead}><h3>{group.title}</h3><span>{formatCountLabel(group.rows.length, 'terapia', 'terapie')}</span></header>
                     <table className={`${styles.table} ${styles.therapyTable} ${styles.therapyRegister}`}><thead><tr><th>Farmaco</th><th>Posologia</th><th>Indicazione</th><th>Periodo</th><th>Azioni</th></tr></thead><tbody>
                         {group.rows.map(t => <tr key={t.id}>
-                            <td><strong>{t.drugName}</strong>{t.activePrinciple && <small>{t.activePrinciple}</small>}
-                                {(t.atc || t.aic) && <small className="lume-code">{[t.atc && `ATC ${t.atc}`, t.aic && `AIC ${t.aic}`].filter(Boolean).join(' · ')}</small>}
+                            <td><strong><PrivacyBlur>{t.drugName}</PrivacyBlur></strong>{t.activePrinciple && <small><PrivacyBlur>{t.activePrinciple}</PrivacyBlur></small>}
+                                {(t.atc || t.aic) && <small className="lume-code"><PrivacyBlur>{[t.atc && `ATC ${t.atc}`, t.aic && `AIC ${t.aic}`].filter(Boolean).join(' · ')}</PrivacyBlur></small>}
                             </td>
-                            <td className="lume-registro">{t.dosage}</td>
-                            <td data-therapy-cell="indication" data-empty={!t.motivation && !t.diagnosisCode}>{t.motivation && <span>{t.motivation}</span>}{t.diagnosisCode && <small><span className="lume-code">{t.diagnosisCode}</span> {t.diagnosisName}</small>}{!t.motivation && !t.diagnosisCode && <span className={styles.muted}>–</span>}</td>
+                            <td className="lume-registro"><PrivacyBlur>{t.dosage}</PrivacyBlur></td>
+                            <td data-therapy-cell="indication" data-empty={!t.motivation && !t.diagnosisCode}>{t.motivation && <span><PrivacyBlur>{t.motivation}</PrivacyBlur></span>}{t.diagnosisCode && <small><PrivacyBlur><span className="lume-code">{t.diagnosisCode}</span> {t.diagnosisName}</PrivacyBlur></small>}{!t.motivation && !t.diagnosisCode && <span className={styles.muted}>–</span>}</td>
                             <td data-therapy-cell="period" className={styles.muted}>
                                 {t.startDate && <div>{group.status === 'unverified' ? 'Data registrata' : 'Dal'} {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
                                 {group.status === 'completed' && <div>Conclusa il {formatCalendarDate(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy')}</div>}
@@ -740,8 +737,8 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                 {group.status === 'active' ? <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>
                                     : <Button {...tooltipProps('Riporta la terapia tra quelle attive')} variant="text" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'active')}>{group.status === 'unverified' ? 'Conferma assunzione' : 'Riattiva'}</Button>}
                                 {group.status === 'unverified' && <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>}
-                                {group.status !== 'completed' && <PatientSheetMenu label={`Azioni terapia ${t.drugName}`}
-                                    trigger={props => <Button {...tooltipProps('Sospendi, concludi o elimina')} {...props} variant="icon" aria-label={`Altre azioni per ${t.drugName}`}>⋯</Button>}>
+                                {group.status !== 'completed' && <PatientSheetMenu label={isPrivacyMode ? 'Azioni terapia' : `Azioni terapia ${t.drugName}`}
+                                    trigger={props => <Button {...tooltipProps('Sospendi, concludi o elimina')} {...props} variant="icon" aria-label={isPrivacyMode ? 'Altre azioni terapia' : `Altre azioni per ${t.drugName}`}>⋯</Button>}>
                                     {(group.status === 'active' || group.status === 'unverified') && <button {...tooltipProps('Sospende la terapia; resta nello storico')} type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'suspended')}>{group.status === 'unverified' ? 'Conferma sospensione' : 'Sospendi'}</button>}
                                     <button {...tooltipProps('Segna la terapia come conclusa; resta nello storico')} type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
                                     {['active', 'unverified'].includes(group.status) && <button {...tooltipProps('Sposta nel cestino una terapia registrata per errore')} type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}
@@ -757,7 +754,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                     {statusConfirmation.phase === 'unavailable' ? <>
                         <div className={styles.statusSummary}>
                             <h3 className="type-threshold">Cambio di stato bloccato</h3>
-                            <p className="type-body">{statusConfirmation.patientLabel}</p>
+                            <p className="type-body"><PrivacyBlur>{statusConfirmation.patientLabel}</PrivacyBlur></p>
                             {statusConfirmation.newAttemptNotSent && <p className="type-body">La nuova richiesta non è stata inviata.</p>}
                             <p className="type-body">{statusConfirmation.reason === 'admission'
                                 ? 'Il controllo locale necessario prima dell’invio non è riuscito. Un eventuale tentativo precedente deve ancora essere verificato.'
@@ -772,22 +769,22 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                     </> : <>
                     <div className={styles.statusSummary}>
                         {statusConfirmation.phase === 'confirm' ? <>
-                            <h3 className="type-threshold">{`${statusConfirmation.target === 'suspended' ? 'Sospendere' : statusConfirmation.target === 'completed' ? 'Concludere' : statusConfirmation.original?.status === 'unverified' ? 'Confermare l’assunzione di' : 'Riattivare'} ${statusConfirmation.original?.drugName ?? 'Terapia'}, ${statusConfirmation.original?.dosage}?`}</h3>
-                            <p className="type-body">{statusConfirmation.patientLabel}</p>
+                            <h3 className="type-threshold">{statusConfirmation.target === 'suspended' ? 'Sospendere' : statusConfirmation.target === 'completed' ? 'Concludere' : statusConfirmation.original?.status === 'unverified' ? 'Confermare l’assunzione di' : 'Riattivare'} <PrivacyBlur>{statusConfirmation.original?.drugName ?? 'Terapia'}, {statusConfirmation.original?.dosage}</PrivacyBlur>?</h3>
+                            <p className="type-body"><PrivacyBlur>{statusConfirmation.patientLabel}</PrivacyBlur></p>
                             <p className="type-body">Stato: {statusConfirmation.original && statusLabels[statusConfirmation.original.status].toLowerCase()} → {statusConfirmation.target && statusLabels[statusConfirmation.target].toLowerCase()}. {statusConfirmation.target === 'completed' ? 'Data di conclusione' : 'Data della modifica'}: {formatCalendarDate(new Date(), 'dd/MM/yyyy')} (alla registrazione).</p>
                         </> : statusConfirmation.phase === 'uncertain' ? <>
                             <h3 className={`type-threshold ${styles.statusWarning}`}><span aria-hidden="true">▲</span> Esito da verificare</h3>
                             <p className="type-body">{statusConfirmation.legacy
                                 ? 'La registrazione può essere ancora in corso. Il nuovo invio resta bloccato finché la rilettura non ne chiarisce l’esito.'
                                 : 'La registrazione può essere ancora in corso. Il nuovo invio resta bloccato. Leggi la ricevuta oppure ritira esplicitamente la richiesta.'}</p>
-                            <p className="type-body">{statusConfirmation.original?.drugName ?? 'Terapia'} · {statusConfirmation.original?.dosage}</p>
-                            <p className="type-body">{statusConfirmation.patientLabel}</p>
+                            <p className="type-body"><PrivacyBlur>{statusConfirmation.original?.drugName ?? 'Terapia'} · {statusConfirmation.original?.dosage}</PrivacyBlur></p>
+                            <p className="type-body"><PrivacyBlur>{statusConfirmation.patientLabel}</PrivacyBlur></p>
                         </> : <>
                             <InkState state={statusConfirmation.phase === 'registered' ? 'dry' : 'fresh'}>
                                 {stageLabels[statusConfirmation.phase]}
                             </InkState>
-                            <p className="type-strong">{statusConfirmation.patientLabel}</p>
-                            <p className="type-body">{statusConfirmation.original?.drugName ?? 'Terapia'} · {statusConfirmation.original?.dosage}</p>
+                            <p className="type-strong"><PrivacyBlur>{statusConfirmation.patientLabel}</PrivacyBlur></p>
+                            <p className="type-body"><PrivacyBlur>{statusConfirmation.original?.drugName ?? 'Terapia'} · {statusConfirmation.original?.dosage}</PrivacyBlur></p>
                         </>}
                         {statusConfirmation.replaced && <p className="type-body">Un’altra scheda ha avviato una richiesta nuova dopo quella fatta qui.</p>}
                         {statusConfirmation.phase === 'conflict' && <p className="type-body">La terapia è stata modificata da un&apos;altra postazione. Nulla è stato scritto.</p>}
@@ -800,12 +797,12 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                         {statusConfirmation.receipt?.outcome === 'rejected' && <p className="type-body">La richiesta è stata rifiutata per una modifica concorrente. Nessun effetto da questo comando.</p>}
                         {statusConfirmation.readFailed && <p className="type-body">Rilettura non riuscita. Il nuovo invio resta bloccato.</p>}
                         {statusConfirmation.phase === 'writing' && <p className="type-body">Attendi la conferma prima di chiudere.</p>}
-                        {statusConfirmation.current && <p className="type-body">Stato attuale: {statusLabels[statusConfirmation.current.status]} · {statusConfirmation.current.drugName} · {statusConfirmation.current.dosage}</p>}
+                        {statusConfirmation.current && <p className="type-body">Stato attuale: {statusLabels[statusConfirmation.current.status]} · <PrivacyBlur>{statusConfirmation.current.drugName} · {statusConfirmation.current.dosage}</PrivacyBlur></p>}
                         {statusConfirmation.phase === 'reviewed' && <p className="type-body">Controlla i dati riletti. Per cambiare lo stato, scegli di nuovo l’azione nella scheda e confermala.</p>}
                     </div>
                     <div className={styles.statusActions}>
                         {['confirm', 'registered', 'reviewed'].includes(statusConfirmation.phase) && <button {...tooltipProps('Torna alla scheda senza cambiare lo stato')} type="button" className="mf-button-secondary" onClick={() => statusChange.cancel()}>Torna alla scheda</button>}
-                        {statusConfirmation.phase === 'confirm' && <button {...tooltipProps('Registra il nuovo stato della terapia')} type="button" className={primaryAction} onClick={() => statusChange.confirm()}>{statusConfirmation.target === 'completed' ? 'Concludi' : statusConfirmation.target === 'suspended' ? 'Sospendi' : statusConfirmation.original?.status === 'unverified' ? 'Conferma assunzione di' : 'Riattiva'} {statusConfirmation.original?.drugName ?? 'terapia'}</button>}
+                        {statusConfirmation.phase === 'confirm' && <button {...tooltipProps('Registra il nuovo stato della terapia')} type="button" className={primaryAction} onClick={() => statusChange.confirm()}><span>{statusConfirmation.target === 'completed' ? 'Concludi' : statusConfirmation.target === 'suspended' ? 'Sospendi' : statusConfirmation.original?.status === 'unverified' ? 'Conferma assunzione di' : 'Riattiva'} <PrivacyBlur>{statusConfirmation.original?.drugName ?? 'terapia'}</PrivacyBlur></span></button>}
                         {statusConfirmation.phase === 'uncertain' && !statusConfirmation.legacy && <button {...tooltipProps('Ritira la richiesta e rilegge la terapia')} type="button" className="mf-button-secondary" disabled={statusConfirmation.writePending} onClick={() => statusChange.close()}>Ritira richiesta e verifica</button>}
                         {['conflict', 'rejected', 'uncertain'].includes(statusConfirmation.phase) && <button {...tooltipProps('Rilegge la terapia per vedere lo stato registrato')} type="button" className={primaryAction} disabled={statusConfirmation.writePending} onClick={() => statusChange.reread()}>{statusConfirmation.conflict ? 'Rileggi la terapia' : 'Rileggi e verifica'}</button>}
                     </div>

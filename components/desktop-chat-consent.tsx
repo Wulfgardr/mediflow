@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
 import { z } from 'zod';
 import { Button } from './ui/button';
+import PrivacyBlur from './privacy-blur';
 import { db, type Patient } from '@/lib/db';
 import { clinicalDayNumberInRome } from '@/lib/clinical-date';
 import { isValidItalianTaxCode } from '@/lib/patient-identity';
@@ -167,9 +168,9 @@ export function DesktopChatConsent({ patient, documents, paged = true }: { patie
                 <label>Pagina dei risultati<input className="mf-input" type="number" min={1} max={1001} value={page}
                     onChange={event => setPage(Number(event.target.value))} /></label>
             </details>}
-            {choice?.operation === 'document' ? documents.length ? <label>Documento di riferimento<select {...tooltipProps("Scegli il riferimento da mostrare alla chat")} className="mf-input" value={doc}
+            {choice?.operation === 'document' ? documents.length ? <label>Documento di riferimento<PrivacyBlur interactive><select {...tooltipProps("Scegli il riferimento da mostrare alla chat")} className="mf-input" value={doc}
                 onChange={event => setDoc(event.target.value)}>
-                <option value="">Scegli il documento</option>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+                <option value="">Scegli il documento</option>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></PrivacyBlur></label>
                 : <p>Questa scheda non ha documenti da scegliere.</p>
             : choice && <fieldset><legend>{choice.operation === 'recorded_visit' ? 'Fatti dal testo rivisto' : 'Fatti raccolti in chat'}</legend>
                 <p>Spunta solo i fatti verificati. Prima dell’invio vedrai cosa riceverà la chat.</p>

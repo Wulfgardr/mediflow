@@ -548,7 +548,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                     </div></Disclosure>
                     {prepared ? <p role="status" data-testid="dossier-prepared-status">Estrazione preparata: {formatCountLabel(prepared.extraction.sources.length, 'documento', 'documenti')}
                         {prepared.extraction.preparedAt ? `, preparata il ${prepared.extraction.preparedAt.slice(0, 10)}` : ''}
-                        {prepared.warnings.length ? `; ${formatCountLabel(prepared.warnings.length, 'voce ignorata', 'voci ignorate')}: ${prepared.warnings.slice(0, 3).join(' ')}` : '.'}</p> : null}
+                        {prepared.warnings.length ? <>; {formatCountLabel(prepared.warnings.length, 'voce ignorata', 'voci ignorate')}: <PrivacyBlur>{prepared.warnings.slice(0, 3).join(' ')}</PrivacyBlur></> : '.'}</p> : null}
                 </section>}
                 {busy ? <p role="status" aria-live="polite">{busy}</p> : null}
                 {notice ? <p className={styles.notice} role="alert">{notice}</p> : null}
@@ -630,7 +630,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                                                         <small>{taxCodes.length ? <>CF letti: <PrivacyBlur>{taxCodes.join(', ')}</PrivacyBlur></> : 'Nessun CF leggibile'}</small>
                                                         <small>{formatCountLabel(source.facts.length, 'proposta', 'proposte')}</small>
                                                     </>}
-                                                    {source.prepared ? <small data-testid="dossier-source-prepared">Estrazione preparata: {formatCountLabel(source.prepared.facts, 'proposta', 'proposte')}{source.prepared.patientLabel ? <>, paziente <PrivacyBlur>{source.prepared.patientLabel}</PrivacyBlur></> : ''}{source.prepared.notes.length ? `. ${source.prepared.notes.join(' ')}` : ''}</small>
+                                                    {source.prepared ? <small data-testid="dossier-source-prepared">Estrazione preparata: {formatCountLabel(source.prepared.facts, 'proposta', 'proposte')}{source.prepared.patientLabel ? <>, paziente <PrivacyBlur>{source.prepared.patientLabel}</PrivacyBlur></> : ''}{source.prepared.notes.length ? <>. <PrivacyBlur>{source.prepared.notes.join(' ')}</PrivacyBlur></> : ''}</small>
                                                         : prepared && source.status === 'ready' ? <small className={styles.notice} data-testid="dossier-source-prepared">Assente dall’estrazione preparata: solo proposte del parser locale.</small> : null}</>}</td>
                                                 <td role="cell" data-label="Esito">
                                                     {outcome?.status === 'skipped' && outcome.admission
@@ -864,7 +864,7 @@ function DossierReview({ view, busy, ports, operation, setBusy, setNotice, reloa
                         <button {...tooltipProps('Registra che il referto è arrivato')} type="button" className="mf-button-secondary" disabled={busy}
                             onClick={() => { void settle(document, sha256, chosen); }}>{chosen.length === 1 ? 'Chiudi questa attesa' : 'Chiudi queste attese'}</button></div>)}
                     {waits.settled.filter(wait => wait.documents?.includes(document.attachment.id)).map(wait => <div key={wait.id} className={styles.actions} data-testid="report-wait-closed">
-                        <span>Attesa chiusa: {reportWaitLabel(wait, waits.settled)}</span>
+                        <span>Attesa chiusa: <PrivacyBlur>{reportWaitLabel(wait, waits.settled)}</PrivacyBlur></span>
                         <button {...tooltipProps('Rimetti l’attesa com’era prima')} type="button" className="mf-button-secondary" disabled={busy}
                             onClick={() => { void settle(document, null, [wait]); }}>Riapri l’attesa</button></div>)}
                     {unsettled.get(document) && <p className={styles.notice} role="alert">{unsettled.get(document)}</p>}
@@ -1027,7 +1027,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 {documentDate && fact.values.date === documentDate.xml.day ? <small className="type-meta" data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
                                 {record.cda && !sourceIsCurrent && !written(fact) ? <small className="type-meta">Serve un riscontro nel PDF e nel CDA2.</small> : null}
                                 {fact.values.textSource === 'document' ? <small className="type-meta">Testo: il testo completo del documento, conservato sopra.</small> : null}
-                                {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier">{note}</small>)}
+                                {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier"><PrivacyBlur>{note}</PrivacyBlur></small>)}
                             </div>
                             <div className={styles.factActions}>
                                 {modelOnly ? <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
@@ -1112,9 +1112,9 @@ function NewPatientFromDocument({ group, identityBlocking, busy, linked, creatin
         return <div className={styles.actions} data-testid="dossier-new-patient">
             {linked ? null : <strong>Nessuna scheda trovata per questo paziente.</strong>}
             <label htmlFor={`${ids}-source`}>Documento da cui creare la scheda</label>
-            <select {...tooltipProps("Scegli il documento da cui ricavare i dati anagrafici")} id={`${ids}-source`} value={choice} disabled={busy} onChange={(event) => setChoice(event.currentTarget.value)}>
+            <PrivacyBlur interactive><select {...tooltipProps("Scegli il documento da cui ricavare i dati anagrafici")} id={`${ids}-source`} value={choice} disabled={busy} onChange={(event) => setChoice(event.currentTarget.value)}>
                 {candidates.map((item) => <option key={item.key} value={item.key}>{item.fileName}</option>)}
-            </select>
+            </select></PrivacyBlur>
             <button {...tooltipProps("Avvia la creazione della scheda")} type="button" className="mf-button-secondary" disabled={busy || !choice} onClick={() => onStart(choice)}>Crea nuova scheda</button>
         </div>;
     }
@@ -1162,10 +1162,10 @@ function PatientPicker({ id, label, patients, value, disabled, onChange }: {
         <label htmlFor={`${id}-search`}>Cerca per cognome, nome o codice fiscale</label>
         <input id={`${id}-search`} type="search" value={query} disabled={disabled} onChange={(event) => setQuery(event.currentTarget.value)} />
         <label htmlFor={id}>{label}</label>
-        <select {...tooltipProps("Seleziona la cartella di destinazione")} id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
+        <PrivacyBlur interactive className="grid"><select {...tooltipProps("Seleziona la cartella di destinazione")} id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
             <option value="">Scegli una scheda</option>
             {shown.map((patient) => <option key={patient.id} value={patient.id}>{patientLabel(patient)}</option>)}
-        </select>
+        </select></PrivacyBlur>
     </div>;
 }
 
@@ -1183,12 +1183,12 @@ function DossierCodeChoice({ fact, proposedCode, locked, id, chooseCode }: {
     </DiagnosisCodeChoice>;
 }
 
-function FactField({ spec, value, disabled, id, onChange }: { spec: FieldSpec; value: string; disabled: boolean; id: string; onChange: (value: string) => void }) {
+export function FactField({ spec, value, disabled, id, onChange }: { spec: FieldSpec; value: string; disabled: boolean; id: string; onChange: (value: string) => void }) {
     return <div className={styles.fileLabel}>
         <label htmlFor={id}>{spec.label}</label>
-        {spec.type === 'textarea' ? <textarea id={id} value={value} disabled={disabled} rows={4} onChange={(event) => onChange(event.currentTarget.value)} />
+        <PrivacyBlur interactive className="grid">{spec.type === 'textarea' ? <textarea id={id} value={value} disabled={disabled} rows={4} onChange={(event) => onChange(event.currentTarget.value)} />
             : spec.type === 'select' ? <select {...tooltipProps("Scegli il valore per questa voce")} id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
                 {spec.options!.map(([option, label]) => <option key={option} value={option}>{label}</option>)}</select>
-            : <input id={id} type={spec.type === 'date' ? 'date' : 'text'} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />}
+            : <input id={id} type={spec.type === 'date' ? 'date' : 'text'} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />}</PrivacyBlur>
     </div>;
 }

@@ -1,4 +1,5 @@
 import { FileText } from 'lucide-react';
+import PrivacyBlur from '@/components/privacy-blur';
 import { LumeFilo } from '@/components/ui/lume-filo';
 
 interface DocumentReferenceChipProps {
@@ -18,7 +19,7 @@ export function DocumentReferenceChip({ references }: DocumentReferenceChipProps
                         className="inline-flex max-w-full items-center gap-1 break-all rounded-full bg-[color:var(--lume-surface-field)] px-3 py-1 text-xs font-medium text-[color:var(--lume-ink-muted)]"
                     >
                         <FileText className="h-3 w-3 shrink-0" />
-                        {reference}
+                        <PrivacyBlur>{reference}</PrivacyBlur>
                     </span>
                 ))}
             </div>

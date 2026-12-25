@@ -13,5 +13,5 @@ export function InkState({ state, children, className = '' }: {
 }
 
 export function InkSectionHeading({ children, count }: { children: ReactNode; count?: ReactNode }) {
-  return <h2 className="lume-section-heading">{children}{count !== undefined ? <span>{count}</span> : null}</h2>;
+  return <h2 className="lume-section-heading">{children}{count !== undefined ? <span data-section-count="">{count}</span> : null}</h2>;
 }

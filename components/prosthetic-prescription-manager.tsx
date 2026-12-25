@@ -1,6 +1,8 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { ViewState } from '@/components/ui/view-state';
@@ -109,10 +111,9 @@ function categoryLabel(value: ProstheticPrescriptionCategory): string {
     return CATEGORY_OPTIONS.find((item) => item.value === value)?.label ?? value;
 }
 
+const SUCCESS_PROSTHETIC_STATUSES = new Set<ProstheticPrescriptionStatus>(['authorized', 'delivered', 'tested']);
 function prostheticStatusSignal(value: ProstheticPrescriptionStatus): SemanticSignal {
-    return value === 'authorized' || value === 'delivered' || value === 'tested'
-        ? 'success'
-        : 'neutral';
+    return SUCCESS_PROSTHETIC_STATUSES.has(value) ? 'success' : 'neutral';
 }
 
 function parseDocumentRefs(value: string | undefined): string[] {
@@ -131,6 +132,7 @@ function parseDocumentRefs(value: string | undefined): string[] {
 }
 
 export default function ProstheticPrescriptionManager({ patientId, register, before, embedded = false, surfaceClassName = 'patient-detail-section' }: Props) {
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const confirm = useConfirm();
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -216,7 +218,7 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
 
     const deleteItem = async (item: ProstheticPrescription) => {
         const { confirmed } = await confirm({
-            title: `Eliminare la voce protesica "${item.description}"?`,
+            title: <>Eliminare la voce protesica &quot;<PrivacyBlur>{item.description}</PrivacyBlur>&quot;?</>,
             message: 'La voce protesica verrà rimossa dalla cartella del paziente.',
             confirmLabel: 'Elimina',
             tone: 'danger'
@@ -338,29 +340,30 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
                     <table className={`${styles.table} ${styles.therapyTable}`}><thead><tr><th>Ausilio</th><th className={styles.secondaryColumn}>Prescritta il</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>
                     {prescriptions.map((item) => {
                         const refs = parseDocumentRefs(item.documentRefs);
+                        const menuLabel = isPrivacyMode ? 'Azioni voce protesica' : `Azioni voce protesica ${item.description}`;
                          return <tr key={item.id}>
-                            <td><strong>{item.description}</strong><small>{categoryLabel(item.category)}</small>
+                            <td><strong><PrivacyBlur>{item.description}</PrivacyBlur></strong><small>{categoryLabel(item.category)}</small>
                                 {item.catalogSnapshot && <div className="space-y-2 text-sm">
-                                    <p>{item.catalogSnapshot.codeSystem} · {item.catalogSnapshot.code}</p>
+                                    <p><PrivacyBlur>{item.catalogSnapshot.codeSystem} · {item.catalogSnapshot.code}</PrivacyBlur></p>
                                     <p>Fonte: {item.catalogSnapshot.source.name} · {item.catalogSnapshot.source.version}</p>
-                                    <Disclosure title="Provenienza registrata"><p className="break-all">SHA-256: {item.catalogSnapshot.source.sha256}</p><p>{item.catalogSnapshot.description}</p></Disclosure>
+                                    <Disclosure title="Provenienza registrata"><p className="break-all">SHA-256: {item.catalogSnapshot.source.sha256}</p><p><PrivacyBlur>{item.catalogSnapshot.description}</PrivacyBlur></p></Disclosure>
                                     <ProstheticsOriginalLinks documents={item.catalogSnapshot.documents} />
                                 </div>}
                                 {item.source === 'document_review' && <small>Da documento</small>}
-                                {item.isoCode ? <small className="lume-code">ISO {item.isoCode}</small> : null}
+                                {item.isoCode ? <small className="lume-code"><PrivacyBlur>ISO {item.isoCode}</PrivacyBlur></small> : null}
                                 {item.regionalPrescriptionId || item.measures || item.clinicalReason || item.supplier || item.collaudoAt
                                     || item.collaudoOutcome || refs.length || item.notes
                                     ? <Disclosure className={styles.recordDetails} title="Misure, collaudo e documenti">
                                         <div className="mt-2 grid gap-2 text-sm text-[color:var(--lume-ink-muted)] md:grid-cols-2">
-                                            {item.regionalPrescriptionId && <p><span className="font-semibold text-[color:var(--lume-ink)]">Pratica:</span> <span className="lume-code">{item.regionalPrescriptionId}</span></p>}
-                                            {item.measures && <p><span className="font-semibold text-[color:var(--lume-ink)]">Misure:</span> {item.measures}</p>}
-                                            {item.clinicalReason && <p><span className="font-semibold text-[color:var(--lume-ink)]">Motivo:</span> {item.clinicalReason}</p>}
-                                            {item.supplier && <p><span className="font-semibold text-[color:var(--lume-ink)]">Fornitore:</span> {item.supplier}</p>}
+                                            {item.regionalPrescriptionId && <p><span className="font-semibold text-[color:var(--lume-ink)]">Pratica:</span> <span className="lume-code"><PrivacyBlur>{item.regionalPrescriptionId}</PrivacyBlur></span></p>}
+                                            {item.measures && <p><span className="font-semibold text-[color:var(--lume-ink)]">Misure:</span> <PrivacyBlur>{item.measures}</PrivacyBlur></p>}
+                                            {item.clinicalReason && <p><span className="font-semibold text-[color:var(--lume-ink)]">Motivo:</span> <PrivacyBlur>{item.clinicalReason}</PrivacyBlur></p>}
+                                            {item.supplier && <p><span className="font-semibold text-[color:var(--lume-ink)]">Fornitore:</span> <PrivacyBlur>{item.supplier}</PrivacyBlur></p>}
                                             {item.collaudoAt && <p><span className="font-semibold text-[color:var(--lume-ink)]">Collaudo:</span> <span className="lume-registro">{new Date(item.collaudoAt).toLocaleDateString('it-IT')}</span></p>}
                                         </div>
-                                        {item.collaudoOutcome && <p className="mt-2 text-sm text-[color:var(--lume-ink-muted)]">{item.collaudoOutcome}</p>}
+                                        {item.collaudoOutcome && <p className="mt-2 text-sm text-[color:var(--lume-ink-muted)]"><PrivacyBlur>{item.collaudoOutcome}</PrivacyBlur></p>}
                                         <DocumentReferenceChip references={refs} />
-                                        {item.notes && <p className="mt-3 text-sm leading-6 text-[color:var(--lume-ink-muted)]">{item.notes}</p>}
+                                        {item.notes && <p className="mt-3 text-sm leading-6 text-[color:var(--lume-ink-muted)]"><PrivacyBlur>{item.notes}</PrivacyBlur></p>}
 
                                 </Disclosure> : null}
                             </td>
@@ -369,8 +372,8 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
                             <td>
                                 <div className={styles.therapyActions}>
                                     {isProstheticTransitionAllowed(item.status, 'tested') && item.status !== 'tested' ? <Button {...tooltipProps('Registra il collaudo dell’ausilio')} variant="text" onClick={() => void markTested(item)}>Collaudo</Button> : null}
-                                    <PatientSheetMenu label={`Azioni voce protesica ${item.description}`}
-                                        trigger={props => <Button {...tooltipProps('Altre azioni sulla voce protesica')} {...props} variant="icon" aria-label={`Azioni voce protesica ${item.description}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                                    <PatientSheetMenu label={menuLabel}
+                                        trigger={props => <Button {...tooltipProps('Altre azioni sulla voce protesica')} {...props} variant="icon" aria-label={menuLabel}><MoreHorizontal size={16} aria-hidden /></Button>}>
                                         <button {...tooltipProps('Sposta nel cestino la voce protesica')} type="button" role="menuitem" onClick={() => void deleteItem(item)}>Elimina voce protesica</button>
                                     </PatientSheetMenu>
                                 </div>

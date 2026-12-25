@@ -26,10 +26,10 @@ export function ReportWaitChoice({ waits, proposals, names, choices, onChoose, d
                 {possible.map(wait => <label key={wait.id} className={styles.choice}>
                     <input {...tooltipProps('Decidi quale attesa chiude il referto')} type="checkbox" checked={closes[key]?.includes(wait) ?? false} disabled={disabled}
                         onChange={({ currentTarget }) => onChoose({ ...choices, [reportWaitRevision(wait)]: currentTarget.checked ? key : '' })} />
-                    <span>{reportWaitLabel(wait, waits)}</span></label>)}
+                    <PrivacyBlur>{reportWaitLabel(wait, waits)}</PrivacyBlur></label>)}
             </fieldset>
         </div>)}
-        {shown.length && left.length ? <p className={styles.muted} data-testid="report-wait-left">Restano in attesa: {left.slice(0, LISTED).join(', ')}{left.length > LISTED
+        {shown.length && left.length ? <p className={styles.muted} data-testid="report-wait-left">Restano in attesa: <PrivacyBlur>{left.slice(0, LISTED).join(', ')}</PrivacyBlur>{left.length > LISTED
             ? ` e ${formatCountLabel(left.length - LISTED, 'altra', 'altre')}` : ''}</p> : null}
         {children(closes)}
     </>;

@@ -45,7 +45,7 @@ function LiveHandoffArea({
           <h1 className={styles.title}>Preparazione SISS con responsabilità esplicita</h1>
           <p className={styles.subtitle}>
             {patient
-              ? `Un solo passaggio assistito per ${patient.name}, senza invio o writeback automatico.`
+              ? <>Un solo passaggio assistito per <PrivacyBlur>{patient.name}</PrivacyBlur>, senza invio o writeback automatico.</>
               : 'Seleziona un paziente prima di preparare il passaggio verso i portali regionali.'}
           </p>
         </div>
@@ -61,7 +61,7 @@ function LiveHandoffArea({
         <div className={styles.section}>
           <p className={styles.sectionLabel}>Evidenza</p>
           <h2 id="lume-handoff-case-title" className={styles.sectionHeading}>
-            {patient?.name ?? 'Caso non selezionato'}
+            {patient ? <PrivacyBlur>{patient.name}</PrivacyBlur> : 'Caso non selezionato'}
           </h2>
           <p className={styles.register} data-lume-register="true">
             Provenienza: profilo locale · Stato: {fiscalCodeReady ? 'CF pronto' : 'CF richiesto'}

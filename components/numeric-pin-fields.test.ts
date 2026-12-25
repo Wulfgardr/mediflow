@@ -483,6 +483,7 @@ test('IntelligentHostCheckupAction confirmation PIN blocks a pasted passphrase a
         states: { 0: client, 1: true, 7: proposal },
         props: { patientId: 'p1', ambulatoryId: 'a1', checkups: [{ id: 'c1', title: 'Checkup', status: 'pending', version: 1 }] },
         imports: {
+            '@/components/privacy-blur': { __esModule: true, default: 'span' },
             ...sharedPinImports(pinInput ?? undefined),
             '@/lib/security/intelligent-host-checkup-browser-adapter': {
                 createIntelligentHostCheckupBrowserAdapter: () => client,

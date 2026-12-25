@@ -144,7 +144,7 @@ export default function DocumentViewer({ file, fileName, onClose, inline = false
         onKeyDown={event => { if (fromDraft && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close(); } }}
         className={inline ? styles.inlineViewer : `${ink.surface} ${ink.viewer} mf-modal-shell lume-overlay-shadow relative w-full h-full flex flex-col overflow-hidden ${fromDraft ? styles.draftViewer : 'max-w-6xl'}`}>
         <header className={inline ? undefined : fromDraft ? styles.draftViewerHeader : 'flex items-center justify-between gap-3 p-4 graphite-divider'}>
-            <div className="flex min-w-0 items-center gap-3"><FileText size={18} aria-hidden /><h3 id={titleId}>{evidence ? <PrivacyBlur>{fileName}</PrivacyBlur> : fileName}</h3></div>
+            <div className="flex min-w-0 items-center gap-3"><FileText size={18} aria-hidden /><h3 id={titleId}><PrivacyBlur>{fileName}</PrivacyBlur></h3></div>
             {fromDraft ? save : null}
             <button ref={closeButton} type="button" onClick={close} className={styles.control} aria-label={closeLabel} {...tooltipProps(closeLabel)}>{closeLabel === 'Chiudi' ? <X size={18} aria-hidden /> : closeLabel}</button>
         </header>
