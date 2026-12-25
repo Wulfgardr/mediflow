@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import test, { after, beforeEach } from 'node:test';
+import test, { after, beforeEach, type TestContext } from 'node:test';
 import { setImmediate as settled, setTimeout as delay } from 'node:timers/promises';
 import { startFakeLocalVoice } from './local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge, type LocalVoiceBridge } from './local-voice/web-bridge.ts';
@@ -17,7 +17,7 @@ const { dbServer, openDbServer } = await import('./db-server.ts');
 openDbServer();
 const schema = await import('./schema.ts');
 const { revokeNetworkPairedClient } = await import('./network-home-base-server.ts');
-const { DictationError, transcribeDictation } = await import('./local-voice/dictation.ts');
+const { DictationError, resumeDictation, transcribeDictation } = await import('./local-voice/dictation.ts');
 const { GET, POST } = await import('../app/api/v1/network/visit-dictation/route.ts');
 
 dbServer.insert(schema.ambulatories).values([
@@ -292,9 +292,9 @@ test('one dictation at a time: the second waits, the third is refused, then the 
         discard: async (...input) => { const reply = await bridge.discard(...input); open -= 1; return reply; },
     });
     const first = send();
-    const second = send();
+    const second = send(11);
     await started;
-    await refused(await send(), 503, 'DICTATION_QUEUE_FULL');
+    await refused(await send(10), 503, 'DICTATION_QUEUE_FULL');
     const third = speech(1);
     await assert.rejects(transcribeDictation(third), { code: 'DICTATION_QUEUE_FULL' });
     assert.ok(third.every((byte) => byte === 0));
@@ -390,24 +390,83 @@ test('a dictation that expires while waiting is told at once and never opens the
     assert.equal(opened, 3);
 });
 
-test('without other limits the answer comes within three minutes', async (t) => {
+async function told(t: TestContext, run: Promise<unknown>, steps: ReadonlyArray<readonly [number, string]>) {
+    let code = '';
+    void answer(run).then((outcome) => { code = outcome; });
+    for (const [elapsedMs, expected] of steps) {
+        for (let turn = 0; turn < 50; turn += 1) await settled();
+        t.mock.timers.tick(elapsedMs);
+        for (let turn = 0; turn < 50; turn += 1) await settled();
+        assert.equal(code, expected);
+    }
+}
+
+function holdCreate(t: TestContext) {
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
     t.after(() => release());
-    wrap({ create: async (...input) => { await held; return bridge.create(...input); } });
+    const voice = { opened: 0, release };
+    wrap({ create: async (...input) => { voice.opened += 1; await held; return bridge.create(...input); } });
+    return voice;
+}
+
+test('without other limits a transcription ends within six minutes', async (t) => {
+    const voice = holdCreate(t);
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    let told = '';
-    const result = answer(transcribeDictation(speech(1))).then((code) => { told = code; });
-    for (const [elapsedMs, expected] of [[169_999, ''], [1, ''], [9_999, ''], [1, 'DICTATION_FAILED']] as const) {
-        await settled();
-        t.mock.timers.tick(elapsedMs);
-        await settled();
-        assert.equal(told, expected);
-    }
-    await result;
+    await told(t, transcribeDictation(speech(1)), [[339_999, ''], [1, ''], [9_999, ''], [1, 'DICTATION_FAILED']]);
     t.mock.timers.reset();
-    release();
+    voice.release();
     share(bridge);
     assert.equal((await send(1)).status, 200);
+});
+
+test('a long transcription goes on after the answer at three minutes, and the same audio sent again picks it up once', async (t) => {
+    const voice = holdCreate(t);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    await told(t, resumeDictation(identity.pairedClient.clientId, speech(1)), [[169_999, ''], [1, 'DICTATION_PENDING']]);
+    t.mock.timers.reset();
+    const again = [send(1), send(1)];
+    await delay(50);
+    voice.release();
+    for (const response of await Promise.all(again)) {
+        assert.equal(response.status, 200);
+        const { lines }: { lines: Array<{ text: string }> } = await response.json();
+        assert.deepEqual(lines.map(({ text }) => text), SPOKEN.map(({ text }) => text));
+    }
+    assert.equal(voice.opened, 1);
+    assert.equal((await send(1)).status, 200);
+    assert.equal(voice.opened, 2);
+});
+
+test('a text finished while the phone was away waits for that phone, that audio and not forever', async (t) => {
+    const voice = holdCreate(t);
+    assert.equal(await answer(resumeDictation('telefono-a', speech(1), 50, 900)), 'DICTATION_PENDING');
+    voice.release();
+    await delay(400);
+    assert.equal(fake.state.session, null);
+    await resumeDictation('telefono-b', speech(1));
+    await resumeDictation('telefono-a', speech(2));
+    assert.equal(voice.opened, 3);
+    const repeated = speech(1);
+    assert.equal((await resumeDictation('telefono-a', repeated)).lines.length, 2);
+    assert.equal(voice.opened, 3);
+    assert.ok(repeated.every((byte) => byte === 0));
+    const slow = holdCreate(t);
+    assert.equal(await answer(resumeDictation('telefono-a', speech(1), 50, 500)), 'DICTATION_PENDING');
+    slow.release();
+    await delay(700);
+    assert.equal((await resumeDictation('telefono-a', speech(1))).lines.length, 2);
+    assert.equal(slow.opened, 2);
+});
+
+test('a transcription that fails while the phone is away starts again with the next request', async (t) => {
+    const voice = holdCreate(t);
+    fake.state.lines = [];
+    assert.equal(await answer(resumeDictation('telefono-a', speech(1), 50)), 'DICTATION_PENDING');
+    voice.release();
+    await delay(400);
+    fake.state.lines = SPOKEN;
+    assert.equal((await resumeDictation('telefono-a', speech(1))).lines.length, 2);
+    assert.equal(voice.opened, 2);
 });
 
 test('after the deadline the voice is no longer read, so a failed discard is repeated on time', async () => {
