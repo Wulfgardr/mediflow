@@ -81,3 +81,17 @@ test('senza data di nascita il codice fiscale non distingue un centenario da un 
     assert.equal(age('CF_TEST_00000118'), 'circa 15 o 115 anni');
     assert.equal(age('CF_TEST_00000080'), 'circa 16 anni');
 });
+
+test('l’età dal codice fiscale conta mese e giorno e non cambia con il fuso del Mac', t => {
+    const zone = process.env.TZ;
+    t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+    const ages = (now: string, ...codes: string[]) => codes.map(taxCode => patientAgeLabel({ identifierType: 'cf', taxCode }, new Date(now)));
+    for (const TZ of ['UTC', 'Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+        process.env.TZ = TZ;
+        assert.deepEqual(ages('2026-06-14T12:00:00Z', 'CF_TEST_00000113', 'CF_TEST_00000105'), ['circa 45 anni', 'circa 99 anni'], TZ);
+        assert.deepEqual(ages('2026-06-15T12:00:00Z', 'CF_TEST_00000113', 'CF_TEST_00000105'), ['circa 46 anni', 'circa 0 o 100 anni'], TZ);
+        assert.deepEqual(ages('2026-12-31T23:30:00Z', 'CF_TEST_00000069'), ['circa 46 anni'], TZ);
+        assert.deepEqual(ages('2027-01-01T00:30:00Z', 'CF_TEST_00000069'), ['circa 47 anni'], TZ);
+        assert.equal(patientAgeLabel({ birthYear: 1980, birthDatePrecision: 'estimated' }, new Date('2026-12-31T23:30:00Z')), 'circa 46 anni', TZ);
+    }
+});

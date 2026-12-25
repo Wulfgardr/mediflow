@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -139,5 +139,24 @@ test('una ricevuta scritta sopra un file leggibile da tutti torna privata', { sk
         assert.equal(readFileSync(file, 'utf8'), 'nuova');
         assert.equal(statSync(file).mode & 0o777, 0o600);
         assert.deepEqual(readdirSync(cartella), ['ricevuta.json']);
+    } finally { rmSync(cartella, { recursive: true, force: true }); }
+});
+
+test('una ricevuta non passa da un file temporaneo lasciato leggibile da tutti', { skip: process.platform === 'win32' }, () => {
+    const cartella = mkdtempSync(path.join(tmpdir(), 'mediflow-operatore-residuo-'));
+    const file = path.join(cartella, 'ricevuta.json'), temporaneo = `${file}.${process.pid}.tmp`, altrui = path.join(cartella, 'altrui');
+    try {
+        writeFileSync(temporaneo, 'residuo');
+        chmodSync(temporaneo, 0o644);
+        linkSync(temporaneo, altrui);
+        scriviFilePrivato(file, 'nuova');
+        assert.equal(readFileSync(altrui, 'utf8'), 'residuo');
+        writeFileSync(altrui, 'residuo');
+        symlinkSync(altrui, temporaneo);
+        scriviFilePrivato(file, 'successiva');
+        assert.deepEqual([readFileSync(altrui, 'utf8'), readFileSync(file, 'utf8')], ['residuo', 'successiva']);
+        assert.equal(lstatSync(file).mode & 0o777, 0o600);
+        assert.ok(lstatSync(file).isFile());
+        assert.deepEqual(readdirSync(cartella).sort(), ['altrui', 'ricevuta.json']);
     } finally { rmSync(cartella, { recursive: true, force: true }); }
 });

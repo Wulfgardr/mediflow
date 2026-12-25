@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export function scriviFilePrivato(file: string, testo: string) {
     const temporaneo = `${file}.${process.pid}.tmp`;
-    writeFileSync(temporaneo, testo, { mode: 0o600 });
-    chmodSync(temporaneo, 0o600);
+    rmSync(temporaneo, { force: true });
+    writeFileSync(temporaneo, testo, { flag: 'wx', mode: 0o600 });
     renameSync(temporaneo, file);
 }
 
