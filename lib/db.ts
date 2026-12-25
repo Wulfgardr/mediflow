@@ -100,6 +100,26 @@ export interface DocumentInsight {
     documentDate?: string;
 }
 
+export type PatientLookupRow = Readonly<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    taxCode: string;
+    isArchived: boolean;
+    deletedAt: Date | null;
+}>;
+
+const READ_ONLY_LOOKUP_ROW = '__mediflowReadOnlyLookupRow' as const;
+const textField = (value: unknown) => typeof value === 'string' ? value : '';
+
+function toPatientLookupRow(raw: unknown): PatientLookupRow {
+    const row = (isRecord(raw) ? raw : {}) as Record<string, unknown>;
+    return Object.freeze({
+        id: textField(row.id), firstName: textField(row.firstName), lastName: textField(row.lastName), taxCode: textField(row.taxCode),
+        isArchived: Boolean(row.isArchived), deletedAt: row.deletedAt ? new Date(row.deletedAt as string | Date) : null, [READ_ONLY_LOOKUP_ROW]: true,
+    });
+}
+
 export interface Patient {
     id: string;
     firstName: string;
@@ -322,19 +342,13 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         this.getReadSession = getReadSession;
     }
 
-    // --- Dexie Compatibility Query Builder ---
-
     filter(fn: (item: T) => boolean): ApiTable<T> {
         const clone = this.clone();
         clone._filterFn = fn;
         return clone;
     }
 
-    // Internal state for query building
     private _filterFn?: (item: T) => boolean;
-    /* STREAM B: server-side query params (kill the full-table fetch). Only set via
-       .query(); serialized into buildListEndpoint so the server filters/sorts and
-       we decrypt only what returns. */
     private _serverQuery?: ApiTableQuery;
 
     private clone(): ApiTable<T> {
@@ -344,33 +358,30 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         return copy;
     }
 
-    /* STREAM B: parametrized server-side query. Unlike .filter(fn) (a JS predicate
-       that cannot be serialized), these params are pushed to the list endpoint so
-       the server does the filtering/sorting/pagination and we only download and
-       decrypt the rows that come back. Chainable + terminal-compatible with the
-       Dexie shim: call .toArray() after. */
     query(params: ApiTableQuery): ApiTable<T> {
         const clone = this.clone();
         clone._serverQuery = { ...clone._serverQuery, ...params };
         return clone;
     }
 
-    async toArray(options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean }): Promise<T[]> {
+    async fetchList<R>(
+        url: string, decodeRow: (row: unknown) => Promise<R> | R, reviveCached: (row: unknown) => R,
+        options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean },
+    ): Promise<R[]> {
         const { signal, sessionSignal, assertCurrent } = captureApiReadSession(this.getReadSession, options?.signal);
         assertCurrent();
-        const url = this.buildListEndpoint();
-        const decode = async (response: Response): Promise<T[]> => {
+        const decode = async (response: Response): Promise<R[]> => {
             const rawJson: unknown[] = await response.json();
             assertCurrent();
-            const rows = await Promise.all(rawJson.map(item => this.decryptItem(this.reviveRow(item))));
+            const rows = await Promise.all(rawJson.map(decodeRow));
             assertCurrent();
             return rows;
         };
         const workspace = captureWorkspaceList(this.endpoint, url, sessionSignal);
         const res = workspace ? await workspace.fetch(signal, decode) : await fetch(url, { cache: 'no-store', signal });
         assertCurrent();
-        let data: T[];
-        if (Array.isArray(res)) data = res.map(row => this.reviveRow(row));
+        let data: R[];
+        if (Array.isArray(res)) data = res.map(reviveCached);
         else if (isApiTableAuthUnavailableStatus(res.status)) {
             notifyApiAuthUnavailable(res.status, sessionSignal);
             assertCurrent();
@@ -379,8 +390,12 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         } else if (!res.ok) throw new Error(`Failed to fetch ${this.endpoint}`);
         else data = await decode(res);
         workspace?.assertCurrent();
-        if (this._filterFn) data = data.filter(this._filterFn);
         return data;
+    }
+
+    async toArray(options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean }): Promise<T[]> {
+        const data = await this.fetchList(this.buildListEndpoint(), item => this.decryptItem(this.reviveRow(item)), row => this.reviveRow(row), options);
+        return this._filterFn ? data.filter(this._filterFn) : data;
     }
 
     async count(): Promise<number> {
@@ -657,24 +672,16 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         }
 
         const items = await this.toArray({ rejectAuthUnavailable: true });
-        const ids = items
-            .map((item) => this.getItemIdentifier(item))
-            .filter((value): value is string => Boolean(value));
-
-        if (items.length > 0 && ids.length !== items.length) {
+        const entries = items.map(item => ({ item, id: this.getItemIdentifier(item) }));
+        if (entries.some(entry => !entry.id)) {
             throw new Error(`Failed to clear table ${this.tableName}: some records do not expose a supported identifier`);
         }
 
-        const results = await Promise.allSettled(items.map(async (item) => {
-            const id = this.getItemIdentifier(item);
-            if (!id) {
-                throw new Error(`Failed to clear table ${this.tableName}: some records do not expose a supported identifier`);
-            }
-            const version = this.getRecordVersion(item);
-            return this.delete(id, { suppressNotify: true, version,
-                ...(this.tableName === 'attachments' ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Attachment) } : {}),
-                ...(this.tableName === 'siss_handoff_events' ? { sissPrecondition: captureSissHandoffWritePrecondition(item as SissHandoffEvent) } : {}) });
-        }));
+        const results = await Promise.allSettled(entries.map(({ item, id }) => this.delete(id!, {
+            suppressNotify: true, version: this.getRecordVersion(item),
+            ...(this.tableName === 'attachments' ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Attachment) } : {}),
+            ...(this.tableName === 'siss_handoff_events' ? { sissPrecondition: captureSissHandoffWritePrecondition(item as SissHandoffEvent) } : {}),
+        })));
         const confirmed = results.filter(result => result.status === 'fulfilled').length;
         if (confirmed > 0) this.emitChange();
         const failure = results.find(result => result.status === 'rejected');
@@ -705,8 +712,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
 
     private getItemIdentifier(item: unknown): string | null {
         if (!isRecord(item)) return null;
-        const candidate = item.id ?? item.key ?? item.code ?? item.aic;
-        return typeof candidate === 'string' && candidate.trim().length > 0 ? candidate : null;
+        return [item.id, item.key, item.code, item.aic].find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? null;
     }
 
     private getRecordVersion(item: unknown): number | undefined {
@@ -743,6 +749,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async encryptItem(item: any, isPartial = false): Promise<any> {
         if (!item) return item;
+        if (item[READ_ONLY_LOOKUP_ROW] === true) throw new Error('Read-only lookup rows cannot be saved.');
 
         if (this.tableName === 'therapies' && /^(?:suspended|paused)$/iu.test(String(item.status).trim()) && typeof item.dosage === 'string'
             && /\bsospes[ao]\s+(?:in\s+\w+\s+)?(?:in attesa di (?:chiarimento|verifica(?:re)?|conferma)|per (?:riconciliazione|posologia incompleta))\b/iu.test(item.dosage)) {
@@ -884,6 +891,10 @@ class MedicalApiClient {
         this.attachments = new ApiTable<Attachment>('/api/attachments', 'attachments', getKey, getReadSession);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         this.settings = new ApiTable<any>('/api/settings', 'settings', getKey, getReadSession);
+    }
+
+    async listPatientLookup(options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean }): Promise<readonly PatientLookupRow[]> {
+        return this.patients.fetchList('/api/patients?lookup=true', toPatientLookupRow, toPatientLookupRow, options);
     }
 
     async correctDiaryEntry(entry: Pick<ClinicalEntry, 'id' | 'patientId'>, changes: {
