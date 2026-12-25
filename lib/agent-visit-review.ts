@@ -30,7 +30,7 @@ export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedA
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
     itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
-export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName' | 'namesakes' | 'birthYear'> & { birthDate?: string };
+export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName' | 'namesakes' | 'birthYear'> & { birthDate?: string | undefined };
 export type NewAgentPatientReview = {
     proposed: AgentPatientIdentity; ambulatoryId: string; birthDate: string | null;
     physicianTaxCode: string | undefined; pdfIdentities: PdfIdentity[]; sources: IdentitySource[]; otherTaxCodes?: string[] | undefined;
@@ -51,7 +51,7 @@ export const newAgentPatientStarted = ({ taxCode, firstName, lastName, birthDate
 export function newAgentPatientBlock(review: NewAgentPatientReview, identity: AgentPatientIdentity): string | undefined {
     const taxCode = identity.taxCode.trim().toUpperCase();
     if (review.otherTaxCodes && !newAgentPatientStarted(identity)) return 'Scegli la scheda del paziente.';
-    const { birthDate, birthYear } = identity, uncoded = review.otherTaxCodes && !taxCode;
+    const { birthDate = null, birthYear = null } = identity, uncoded = review.otherTaxCodes && !taxCode;
     if (!uncoded && (taxCode === review.physicianTaxCode || review.otherTaxCodes?.includes(taxCode) || !isValidItalianTaxCode(taxCode))) return 'Controlla il codice fiscale della visita.';
     const block = review.pdfIdentities.map(pdf => pdfIdentityBlock(pdf, taxCode)).find(Boolean);
     if (block) return block;
@@ -59,7 +59,6 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
     const lengths = [identity.firstName, identity.lastName].map(name => name.trim().length);
     if (Math.min(...lengths) === 0) return 'Inserisci nome e cognome per creare la scheda.';
     if (Math.max(...lengths) > 120) return 'Accorcia nome o cognome: al massimo 120 caratteri.';
-    if (uncoded && !birthDate && !birthYear) return 'Inserisci la data di nascita o l’anno stimato.';
     const differs = birthDate ? !birthDateMatchesTaxCode(taxCode, birthDate) : birthYear && taxCodeBirthDetails(taxCode)?.yearSuffix !== birthYear % 100;
     return birthError({ identifierType: uncoded ? 'none' : 'cf', birthDate, birthYear }) ?? (!uncoded && differs ? 'Nascita e codice fiscale non coincidono: controlla.' : undefined);
 }

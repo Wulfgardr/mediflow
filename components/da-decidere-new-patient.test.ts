@@ -122,7 +122,7 @@ test('senza codice la nuova scheda chiede la nascita e propone quella letta, sen
         const given = form(identity, [], 'Paziente Xdemo Zcase, nato il 3 marzo 1950.');
         return renderToStaticMarkup(createElement(NewPatient, { ...given, review: { ...given.review, otherTaxCodes } }));
     };
-    const html = await drawNew(nobody, []);
+    const html = drawNew(nobody, []);
     assert.match(html, /Data di nascita<input type="date"[^>]*value=""/u);
     assert.match(html, /Oppure anno stimato<input inputMode="numeric"[^>]*value=""/u);
     assert.deepEqual(rows(html), ['|03/03/1950|Paziente Xdemo Zcase, nato il 3 marzo 1950.|Trascrizione|']);

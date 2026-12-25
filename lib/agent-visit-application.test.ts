@@ -435,7 +435,7 @@ test('a note-only visit and the named new chart commit together within the revie
 test('senza codice la nuova scheda pretende la nascita, esatta o stimata, e un codice scritto a metà non diventa «senza codice»', async () => {
     const ambulatoryId = 'synthetic-uncoded-clinic';
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, ambulatoryId);
-    const base = { ambulatoryId, taxCode: '', firstName: 'Qarr', lastName: 'Zëntry', birthDate: null as string | null, birthYear: undefined as number | undefined };
+    const base = { ambulatoryId, taxCode: '', firstName: 'Qarr', lastName: 'Zëntry', birthDate: null };
     for (const [fields, stored] of [[{ birthDate: '1950-03-03' }, [Date.UTC(1950, 2, 3) / 1000, 'exact', null]], [{ lastName: 'Zvariant', birthYear: 1950 }, [null, 'estimated', 1950]]] as const) {
         const f = await visit('local', false, 'note'), plan = (newPatient: object) => ({ ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient: { ...base, ...fields, ...newPatient } });
         const before = snapshot();
