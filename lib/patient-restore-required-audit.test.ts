@@ -38,11 +38,8 @@ openDbServer();
 const { ambulatories, entries, patients, patientsToAmbulatories } = load('./schema.ts') as typeof import('./schema.ts');
 const route = load('../app/api/system/restore-patient/route.ts') as typeof import('../app/api/system/restore-patient/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-const observations: Array<Record<string, unknown>> = [];
 
 test.after(() => {
-    const report = process.env.MEDIFLOW_ADMIN_RESTORE_CANDIDATE_REPORT;
-    if (report) writeFileSync(report, `${JSON.stringify({ cases: observations }, null, 2)}\n`);
     sql.close(); dbServer.$client.close(); hooks.deregister();
     if (previousToken === undefined) delete process.env.MEDIFLOW_LOCAL_API_TOKEN;
     else process.env.MEDIFLOW_LOCAL_API_TOKEN = previousToken;
@@ -126,16 +123,6 @@ for (const [timing, fault] of auditInsertFaults) {
         sql.exec(`CREATE TRIGGER c05_admin_restore_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
         const response = await post(JSON.stringify({ patientId: id }));
         const after = readBack(id);
-        observations.push({ case: `audit-${fault}`, status: response.status,
-            beforeVersion: (before.patient as Record<string, unknown>).version,
-            afterVersion: (after.patient as Record<string, unknown>).version,
-            beforeDeletedAt: (before.patient as Record<string, unknown>).deleted_at,
-            afterDeletedAt: (after.patient as Record<string, unknown>).deleted_at,
-            beforeReason: (before.patient as Record<string, unknown>).deletion_reason,
-            afterReason: (after.patient as Record<string, unknown>).deletion_reason,
-            membershipsEqual: JSON.stringify(after.memberships) === JSON.stringify(before.memberships),
-            childrenEqual: JSON.stringify(after.entries) === JSON.stringify(before.entries),
-            auditCount: after.audit.length });
         assert.equal(response.status, 500);
         assert.deepEqual(after, before);
     });
@@ -147,8 +134,6 @@ test('null JSON body returns 400 and no changes', async () => {
     const before = readBack(id);
     const response = await post('null');
     const after = readBack(id);
-    observations.push({ case: 'null-json', status: response.status,
-        stateEqual: JSON.stringify(after) === JSON.stringify(before) });
     assert.equal(response.status, 400);
     assert.deepEqual(after, before);
 });
@@ -160,11 +145,6 @@ test('repeated restore returns 409 without a second write or event', async () =>
     const afterFirst = readBack(id);
     const repeat = await post(JSON.stringify({ patientId: id }));
     const afterRepeat = readBack(id);
-    observations.push({ case: 'repeat', firstStatus: first.status, secondStatus: repeat.status,
-        firstVersion: (afterFirst.patient as Record<string, unknown>).version,
-        secondVersion: (afterRepeat.patient as Record<string, unknown>).version,
-        firstAuditCount: afterFirst.audit.length, secondAuditCount: afterRepeat.audit.length,
-        stateEqual: JSON.stringify(afterRepeat) === JSON.stringify(afterFirst) });
     assert.equal(first.status, 200);
     assert.equal(repeat.status, 409);
     assert.deepEqual(afterRepeat, afterFirst);
@@ -180,11 +160,6 @@ test('Web-admin with extra valid local bearer and spoofed source headers retains
     });
     const after = readBack(id);
     const event = after.audit[0] as Record<string, unknown> | undefined;
-    observations.push({ case: 'web-admin-with-extra-local-bearer', status: response.status,
-        actorType: event?.actor_type ?? null, actorRef: event?.actor_ref ?? null,
-        sourceSurface: event?.source_surface ?? null,
-        metadata: event?.redacted_metadata ? JSON.parse(event.redacted_metadata as string) : null,
-        auditCount: after.audit.length });
     assert.equal(response.status, 200);
     assert.equal(after.audit.length, 1);
     assert.equal(event?.actor_type, 'user');
