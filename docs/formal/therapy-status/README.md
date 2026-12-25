@@ -1404,3 +1404,11 @@ di `lib/db.ts`.
 e nome del paziente nelle conferme, nel cambio di stato e nel recupero di
 un'eliminazione. Comandi, stati, ordine delle chiamate e condizioni che li
 abilitano restano invariati; è aggiornato il solo digest del file.
+
+## Unione di WUL-766 e WUL-629
+
+I due raccordi precedenti valgono insieme: `lib/db.ts` porta la lettura leggera e
+`components/therapy-manager.tsx` la sfocatura. Il componente non usa
+`listPatientLookup` e la lettura leggera non raggiunge il comando di stato.
+Transizioni, CAS, audit e ricevute non cambiano; `coverage.json` riunisce i due
+digest.
