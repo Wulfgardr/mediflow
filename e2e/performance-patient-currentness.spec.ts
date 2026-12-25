@@ -143,6 +143,14 @@ test('production patient read/edit stays fresh and correct without AI', async ({
       const relatedCounts: Record<string, number> = { entries: 8, checkups: 2, attachments: 2,
         therapies: 0, observations: 6, 'service-prescription-items': 0, 'service-prescriptions': 0,
         'prosthetic-prescriptions': 0, 'siss-handoffs': 0 };
+      const catalogReads = ['', '?part=diagnoses'].map(async search => {
+        const response = await page.waitForResponse(response => {
+          const requestUrl = new URL(response.url());
+          return requestUrl.pathname === '/api/clinical-entry/catalogs' && requestUrl.search === search;
+        }, { timeout: 15_000 });
+        expect(response.status()).toBe(200);
+        await response.finished();
+      });
       const relatedReads = Object.entries(relatedCounts).map(async ([resource, count]) => {
         const response = await page.waitForResponse(response => {
           const requestUrl = new URL(response.url());
@@ -161,7 +169,7 @@ test('production patient read/edit stays fresh and correct without AI', async ({
       const reread = page.waitForResponse(async response => new URL(response.url()).pathname === `/api/patients/${patientId}`
         && response.request().method() === 'GET' && response.ok() && (await response.json()).version === current.version + 1,
         { timeout: 15_000 }).then(async response => ({ body: await response.json(), at: performance.now() }));
-      const [write, readResult] = await Promise.all([written, reread, save.click(), Promise.all(relatedReads)]);
+      const [write, readResult] = await Promise.all([written, reread, save.click(), Promise.all([...relatedReads, ...catalogReads])]);
       expect(write.response.status()).toBe(200);
       expect(write.body).toEqual({ success: true });
       const writeMs = write.at - saved;
