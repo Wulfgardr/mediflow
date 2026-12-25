@@ -179,14 +179,17 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         ];
         return new Set(committed.items.map(item => item.id).filter(itemId => stored.includes(itemId)));
     };
-    const readBack = async (entryId: string, committed?: VisitReceipt, checkups: CommittedCheckup[] = []) => {
+    const committedReceipt = useRef<VisitReceipt | undefined>(undefined);
+    const committedCheckups = useRef<CommittedCheckup[]>([]);
+    const readBack = async (entryId: string) => {
+        const committed = committedReceipt.current;
         setReadbackFailed(false);
         try {
             const entry = await readSavedEntry(entryId);
             if (!entry) throw new Error('Entry reread unavailable');
             if (committed) {
                 const read = await readBackItems(committed);
-                setReceipt({ value: committed, read, checkups });
+                setReceipt({ value: committed, read, checkups: committedCheckups.current });
             }
             setRegistered(entry);
         } catch {
@@ -406,8 +409,6 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             requestAnimationFrame(() => editorFocus.current?.resume());
         }} />;
 
-    const committedReceipt = useRef<VisitReceipt | undefined>(undefined);
-    const committedCheckups = useRef<CommittedCheckup[]>([]);
     const commitStructured = async (entryId: string, html: string, attachmentIds: string[]) => {
         if (typeof patient?.version !== 'number') {
             setCommitFailure('rejected');
@@ -551,7 +552,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                intercepted by the workspace's link guard. */
             setSavedId(entryId);
             await clearAfterCommit();
-            await readBack(entryId, committedReceipt.current, committedCheckups.current);
+            await readBack(entryId);
         } catch (error) {
             if (postedEntryId && await verifyAttempt(postedEntryId)) return;
             setWriteFailed(true);
