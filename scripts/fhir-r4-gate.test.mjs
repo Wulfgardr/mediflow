@@ -4,11 +4,12 @@ import { assertBaseProfiles, readOutcomes, assessIssues } from './fhir-r4-outcom
 import { isNetworkDenial } from './fhir-validator-offline.mjs';
 import { assertJavaVersion, preparePackages, validatorArguments, runIsolatedValidator, withRunHome, createOutputDirectory, runGate } from './validate-fhir-r4.mjs';
 import { mkdtemp, mkdir, writeFile, readFile, rename, rm, stat, readdir, symlink } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { snapshotArtifacts, digest } from './fhir-validator-artifacts.mjs';
-import { runValidatorProcess } from './fhir-validator-offline.mjs';
+import { runValidatorProcess, signalGroup } from './fhir-validator-offline.mjs';
 
 const artifacts = [{ id: 'synthetic', file: 'synthetic.json' }];
 const issue = { severity: 'warning', identifier: 'UNKNOWN_EXTENSION', path: 'Bundle.entry[0].resource.extension[0]', message: 'Unknown synthetic extension' };
@@ -188,6 +189,18 @@ test('validator group escalates to SIGKILL after grace and awaits actual exit', 
   assertGone(Number(await readFile(pidFile, 'utf8')));
   await sleep(1600);
   await assert.rejects(stat(marker), { code: 'ENOENT' });
+});
+
+test('an exited but not yet reaped validator group still counts as present', { skip: process.platform === 'win32' }, async () => {
+  const child = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+  const closed = once(child, 'close');
+  const state = () => spawnSync('ps', ['-o', 'stat=', '-p', String(child.pid)], { encoding: 'utf8' }).stdout.trim();
+  const deadline = Date.now() + 5000;
+  while (!state().startsWith('Z')) assert.ok(Date.now() < deadline, 'the synthetic child must exit while the event loop is busy');
+  assert.equal(signalGroup(child.pid, 0), true);
+  assert.equal(signalGroup(child.pid, 'SIGTERM'), true);
+  await closed;
+  assert.equal(signalGroup(child.pid, 0), false);
 });
 
 test('cancellation terminates validator group and descendants', async t => {

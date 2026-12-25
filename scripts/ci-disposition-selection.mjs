@@ -14,8 +14,19 @@ const appleCustodianSuites = [
   ['test:apple-custodian-readiness', 'native/MediFlowMac/ExecutionCustodian/descriptor-close.test.mjs'],
 ];
 const hooks = [
-  ['headless-browser', 'test:inventory-browser', 'e2e', 'e2e-shard'],
+  ['headless-browser', 'test:inventory-browser', 'e2e', 'e2e-acceptance'],
   ['fixture-generators', 'test:fixture-generators', 'web-core', 'web-core-runtime'],
+];
+const ownedHttpFragments = ['const invocations = ownedHttpInvocations(root, standalone);', 'for (const recipe of invocations)', 'spawn(recipe.executable, recipe.args,'];
+const ownedHttpFiles = standalone => root => ownedHttpInvocations(root, standalone).flatMap(recipe => recipe.coveredFiles);
+const webCoreHooks = [
+  ['test:portable-local', 'scripts/run-portable-local-tests.mjs', '', [
+    'const commands = portableLocalTestCommands(root);',
+    'runPortableLocalCommands(root, requested.length ? commands.filter(command => requested.includes(command.id)) : commands)',
+    'spawn(command.executable, command.args,',
+  ], root => portableLocalTestCommands(root).flatMap(command => command.files)],
+  ['test:owned-http', 'scripts/run-owned-synthetic-http-suite.mjs', '', ownedHttpFragments, ownedHttpFiles(false)],
+  ['test:owned-http-standalone', 'scripts/run-owned-synthetic-http-suite.mjs', ' --standalone', ownedHttpFragments, ownedHttpFiles(true)],
 ];
 export function verifyDispositionConsumer(source, fragments) {
   const tokens = consumerTokens(source);
@@ -60,32 +71,16 @@ export function collectCiDispositionSelections(root) {
       out[`npm:${script}`] = { ...selection, mode: 'ordinary', conditional: false, binding };
     } catch (error) { out[`npm:${script}`] = { files: [], mode: 'ordinary', errors: [error.message] }; }
   }
-  try {
-    verifyDispositionConsumer(fs.readFileSync(path.join(root, 'scripts/run-portable-local-tests.mjs'), 'utf8'), [
-      'const commands = portableLocalTestCommands(root);',
-      'runPortableLocalCommands(root, requested.length ? commands.filter(command => requested.includes(command.id)) : commands)',
-      'spawn(command.executable, command.args,',
-    ]);
-    const binding = collectNpmScriptBinding(root, { script: 'test:portable-local', workflow: '.github/workflows/web-core.yml', job: 'web-core-runtime' }, 'node scripts/run-portable-local-tests.mjs');
-    if (binding.jobIf !== null || binding.stepIf !== null) throw new Error('Portable CI hook acquired a condition');
-    out['npm:test:portable-local'] = { files: portableLocalTestCommands(root).flatMap(command => command.files), mode: 'ordinary', errors: [], binding };
-  } catch (error) { out['npm:test:portable-local'] = { files: [], mode: 'ordinary', errors: [error.message] }; }
-  for (const standalone of [false, true]) {
-    const script = standalone ? 'test:owned-http-standalone' : 'test:owned-http';
+  for (const [script, runner, args, fragments, collect] of webCoreHooks) {
     try {
-      verifyDispositionConsumer(fs.readFileSync(path.join(root, 'scripts/run-owned-synthetic-http-suite.mjs'), 'utf8'), [
-        'const invocations = ownedHttpInvocations(root, standalone);',
-        'for (const recipe of invocations)',
-        'spawn(recipe.executable, recipe.args,',
-      ]);
-      const binding = collectNpmScriptBinding(root, { script, workflow: '.github/workflows/web-core.yml', job: 'web-core-runtime' },
-        `node scripts/run-owned-synthetic-http-suite.mjs${standalone ? ' --standalone' : ''}`);
-      if (binding.jobIf !== null || binding.stepIf !== null) throw new Error('HTTP CI hook acquired a condition');
-      if (standalone) {
+      verifyDispositionConsumer(fs.readFileSync(path.join(root, runner), 'utf8'), fragments);
+      const binding = collectNpmScriptBinding(root, { script, workflow: '.github/workflows/web-core.yml', job: 'web-core-runtime' }, `node ${runner}${args}`);
+      if (binding.jobIf !== null || binding.stepIf !== null) throw new Error('Web Core CI hook acquired a condition');
+      if (args === ' --standalone') {
         const build = collectLiteralCiBinding(root, { script: 'build', workflow: binding.workflow, job: binding.job, ciCall: 'npm run build' });
         if (build.stepIndex >= binding.stepIndex || build.stepIf !== null) throw new Error('Standalone HTTP requires the preceding unconditional build');
       }
-      out[`npm:${script}`] = { files: ownedHttpInvocations(root, standalone).flatMap(recipe => recipe.coveredFiles), mode: 'ordinary', errors: [], binding };
+      out[`npm:${script}`] = { files: collect(root), mode: 'ordinary', errors: [], binding };
     } catch (error) { out[`npm:${script}`] = { files: [], mode: 'ordinary', errors: [error.message] }; }
   }
   try {

@@ -13,7 +13,7 @@ test('E2E shards are an exact, disjoint and deterministic partition of the Playw
   const files = collectPlaywrightTestFiles(root);
   const weight = playwrightTestWeight(root);
   const heaviest = Math.max(...files.map(weight));
-  for (let total = 1; total <= 8; total += 1) {
+  for (let total = 1; total <= PLAYWRIGHT_SHARD_COUNT; total += 1) {
     const shards = playwrightTestShards(root, total);
     const flat = shards.flat();
     assert.equal(flat.length, files.length);
@@ -32,8 +32,8 @@ test('every measured spec exists, so its weight is never silently dropped', () =
 
 test('a spec without a measurement is weighted by its size, so a new spec is never free', () => {
   const weight = playwrightTestWeight(root);
-  const unmeasured = collectPlaywrightTestFiles(root).filter(file => !Object.hasOwn(PLAYWRIGHT_MEASURED_SECONDS, file));
-  assert.ok(unmeasured.length > 0);
+  const unmeasured = ['e2e/utils.ts', ...collectPlaywrightTestFiles(root)].filter(file => !Object.hasOwn(PLAYWRIGHT_MEASURED_SECONDS, file));
+  assert.ok(unmeasured.includes('e2e/utils.ts'));
   const { baseSeconds, bytesPerSecond } = PLAYWRIGHT_UNMEASURED_ESTIMATE;
   for (const file of unmeasured) {
     assert.equal(weight(file), baseSeconds + fs.statSync(path.join(root, file)).size / bytesPerSecond, file);
