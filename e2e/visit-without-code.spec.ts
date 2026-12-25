@@ -34,8 +34,8 @@ async function prepare(page: Page, url: string, info: TestInfo) {
         return id;
     }, fields);
     const unnumbered = (firstName: string, lastName: string, birthYear: number) => ({ firstName, lastName, birthYear, identifierType: 'none', taxCode: '', birthDatePrecision: 'estimated' });
-    const unlock = async (window: Page) => {
-        await window.goto(url + '/da-decidere');
+    const unlock = async (window: Page, address = '/da-decidere') => {
+        await window.goto(url + address);
         await window.getByLabel('Passphrase', { exact: true }).fill(agentVisitPassphrase);
         await window.getByRole('button', { name: 'Sblocca', exact: true }).click();
     };
@@ -360,7 +360,7 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         const outcome = await agent('esito-conferma', '--agente', agentRef, '--riferimento', first);
         expect(outcome.outcome).toEqual({ stato: 'registrata', registrate: 2, giaInScheda: 0, corrette: 0, scartate: 0, restano: 0 });
     } finally { database.close(); }
-    await page.goto(isolatedRuntime.url + '/patients/' + first + '/modules');
+    await unlock(page, '/patients/' + first + '/modules');
     await expect(page.getByText(/Keller/u).first()).toBeVisible({ timeout: 30000 });
     await layoutsOf('nuova-5-scheda-creata', page.locator('main').first());
 });
