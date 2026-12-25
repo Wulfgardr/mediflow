@@ -207,7 +207,7 @@ export function IntelligentHostCheckupAction({ patientId, ambulatoryId, checkups
           <button type="button" className={actionClass} aria-describedby={`${proposalId}-reason`} disabled={busy || !proposalRef.trim()} onClick={read}>Rileggi proposta</button>
           {proposal ? <div className="space-y-2 border-t pt-3" data-testid="checkup-host-proposal">
             <p className="font-semibold">{target(proposal.targetStatus)}</p>
-            <p>{proposal.resourceTitle}</p>
+            <p><PrivacyBlur>{proposal.resourceTitle}</PrivacyBlur></p>
             <p>Stato atteso: da completare · versione {proposal.resourceRevision}</p>
             <p>Scadenza: {new Date(proposal.expiresAt).toLocaleTimeString('it-IT')}</p>
             <button type="button" className={actionClass} disabled={busy || !pinValid} onClick={confirm}>

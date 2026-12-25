@@ -17,6 +17,7 @@ import { focusPatientCreationTarget } from '@/lib/patient-creation-focus';
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Kree8WorkspaceShell } from '@/components/kree8/kree8-workspace-shell';
+import PrivacyBlur from '@/components/privacy-blur';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
 type Mode = 'compila' | 'documenti' | 'voce';
@@ -86,7 +87,7 @@ function NewPatientContent() {
                 if (existing) {
                     const { confirmed } = await confirm({
                         title: 'Scheda già esistente',
-                        message: `Esiste già una scheda con questo identificativo: ${patientDisplayName(existing)}. Vuoi aprire la scheda esistente invece di crearne una nuova?`,
+                        message: <>Esiste già una scheda con questo identificativo: <PrivacyBlur>{patientDisplayName(existing)}</PrivacyBlur>. Vuoi aprire la scheda esistente invece di crearne una nuova?</>,
                         confirmLabel: 'Apri scheda esistente',
                         cancelLabel: 'Annulla',
                     });
