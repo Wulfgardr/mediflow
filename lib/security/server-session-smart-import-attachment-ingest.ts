@@ -3,7 +3,7 @@ import * as nativeLifetime from './native-inference-lifecycle';
 
 import { createHostSmartImportProjectionAttacher } from '../smart-import-projection-attachment-host';
 import type { ServerSession } from './server-session';
-import { createServerSessionProjectionOwnerRegistry, type ServerSessionProjectionOwner } from './server-session-projection-owner';
+import type { ServerSessionProjectionOwner } from './server-session-projection-owner';
 import {
     abortResourceUse,
     beginResourceUse,
@@ -14,7 +14,6 @@ import {
     type WebResourceUse,
 } from './web-auth-lifecycle-owner-adapter';
 
-type ProjectionOwnerRegistry = Pick<ReturnType<typeof createServerSessionProjectionOwnerRegistry>, 'lookup'>;
 type ProjectionOwner = Pick<ServerSessionProjectionOwner, 'acquireProjectionIngest'>;
 type Tuple = Readonly<{ sessionRef: string; selectionEpoch: number; patientRef: string; ambulatoryRef: string; leaseRef: string }>;
 export type ServerSessionSmartImportAttachmentIngestErrorCode = 'input_invalid' | 'owner_unavailable' | 'session_unavailable';
@@ -89,19 +88,6 @@ export function ingestServerSessionSmartImportAttachmentWithOwner(
     inputValue: unknown,
 ): string {
     return withCurrentWebSession(session, () => ingestPrepared(session, owner, prepared(inputValue)));
-}
-
-export function ingestServerSessionSmartImportAttachment(
-    session: ServerSession,
-    registry: ProjectionOwnerRegistry,
-    inputValue: unknown,
-): string {
-    return withCurrentWebSession(session, () => {
-        const input = prepared(inputValue);
-        const owner = registry.lookup(session.id);
-        if (!owner) return fail('owner_unavailable');
-        return ingestPrepared(session, owner, input);
-    });
 }
 
 /** Native counterpart, using the same attacher and owner ingest, not a Web projection. */
