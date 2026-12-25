@@ -36,11 +36,6 @@
   },
   {
     "file": "lib/domain/documents/patient-document-review.test.ts",
-    "sentinel": "/LIVIA ROBBIOLO/i",
-    "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
-  },
-  {
-    "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/D\\.Lgs/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
   },
