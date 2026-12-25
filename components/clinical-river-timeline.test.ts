@@ -23,8 +23,8 @@ const river = (): Promise<RiverModule> => import('./clinical-river-timeline');
 const EMPTY_TEXT = 'Nessun evento recente';
 
 async function render(props: Parameters<RiverModule['ClinicalRiverTimeline']>[0]): Promise<string> {
-    const { ClinicalRiverTimeline } = await river();
-    return renderToStaticMarkup(React.createElement(ClinicalRiverTimeline, props));
+    const [{ PrivacyProvider }, { ClinicalRiverTimeline }] = await Promise.all([import('./privacy-provider'), river()]);
+    return renderToStaticMarkup(React.createElement(PrivacyProvider, null, React.createElement(ClinicalRiverTimeline, props)));
 }
 
 test('diario non ancora letto: la timeline dice che sta leggendo, non che è vuota', async () => {

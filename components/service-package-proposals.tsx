@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/disclosure';
+import PrivacyBlur from '@/components/privacy-blur';
 import { formatCountLabel } from '@/lib/format-count';
 import type { Diagnosis, Observation, ServicePrescription, ServicePrescriptionItem } from '@/lib/db';
 import { submitServicePrescriptionSet, type ServicePrescriptionSetOutcome } from '@/lib/service-prescription-set-client';
@@ -86,7 +87,7 @@ function PackageProposal({ patientId, proposal, prescribedOn }: { patientId: str
 
     return <section className={styles.package} aria-labelledby={`pacchetto-${proposal.packageId}`} data-testid="service-package-proposal">
         <header className={styles.head}>
-            <h3 id={`pacchetto-${proposal.packageId}`}>{proposal.title}</h3>
+            <h3 id={`pacchetto-${proposal.packageId}`}><PrivacyBlur>{proposal.title}</PrivacyBlur></h3>
             <p>{proposal.approvalLabel}{proposal.modules.map((module) => ` · con ${module.title.toLowerCase()}`).join('')}</p>
         </header>
         {requests.length === 0
@@ -100,12 +101,12 @@ function PackageProposal({ patientId, proposal, prescribedOn }: { patientId: str
                         <label className={styles.pick}>
                             <input type="checkbox" checked={choice.selected} disabled={locked}
                                 onChange={(event) => update(request, { selected: event.target.checked })} />
-                            <span><strong>{request.serviceName}</strong> <span className={styles.code}>{request.serviceCode}</span></span>
+                            <span><strong><PrivacyBlur>{request.serviceName}</PrivacyBlur></strong> <span className={styles.code}><PrivacyBlur>{request.serviceCode}</PrivacyBlur></span></span>
                         </label>
                         <p className={styles.reason}>
                             {request.reason.kind === 'overdue' ? `${request.reason.label} (ultima il ${request.reason.lastPerformedAt})` : request.reason.label}
                             {` · ${periodicityText(request.periodicityMonths)} · Priorità ${request.priority}`}
-                            {exemption ? ` · ${exemption}` : ''}
+                            {exemption ? <> · <PrivacyBlur>{exemption}</PrivacyBlur></> : ''}
                         </p>
                         <label className={styles.question} htmlFor={questionId}>Quesito</label>
                         <input id={questionId} className={styles.questionInput} value={choice.clinicalQuestion} disabled={locked || !choice.selected}
@@ -120,7 +121,7 @@ function PackageProposal({ patientId, proposal, prescribedOn }: { patientId: str
         {skipped.length > 0 && <Disclosure title={formatCountLabel(skipped.length, 'prestazione esclusa', 'prestazioni escluse')} headingLevel={4}>
             <ul className={styles.skipped} data-testid="service-package-skipped">
                 {skipped.map((item) => <li key={item.itemId} data-service-code={item.serviceCode}>
-                    {item.serviceName} <span className={styles.code}>{item.serviceCode}</span>: {item.reason.label}
+                    <PrivacyBlur>{item.serviceName}</PrivacyBlur> <span className={styles.code}><PrivacyBlur>{item.serviceCode}</PrivacyBlur></span>: {item.reason.label}
                 </li>)}
             </ul>
         </Disclosure>}
@@ -162,7 +163,7 @@ export default function ServicePackageProposals(props: Props) {
         {view.proposals.proposals.map((proposal) => <PackageProposal key={`${patientId}:${proposal.packageId}`}
             patientId={patientId} proposal={proposal} prescribedOn={asOf} />)}
         {uncompared.length > 0 && <p className={styles.muted} data-testid="service-package-uncompared">
-            {`Manca una prestazione regionale collegata per ${uncompared.join(', ')}.`}
+            Manca una prestazione regionale collegata per <PrivacyBlur>{uncompared.join(', ')}</PrivacyBlur>.
         </p>}
     </div>;
 }

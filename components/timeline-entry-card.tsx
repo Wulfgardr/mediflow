@@ -12,6 +12,7 @@ import { PATIENT_DIARY_WORKFLOW_LABELS, patientDiaryMoment, patientDiarySource, 
 import { ClinicalRichTextContent } from '@/components/clinical-rich-text-content';
 import { Disclosure } from '@/components/disclosure';
 import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 import { LumeFilo } from '@/components/ui/lume-filo';
 import { acquisitionSourceSchema } from '@/lib/dossier-acquisition-receipt';
 import { acquisitionEvidence } from './dossier-acquisition-presentation';
@@ -91,7 +92,7 @@ function EntryAttachments({ attachments, onView }: { attachments: Attachment[]; 
                             className="flex min-h-11 w-full items-center gap-3 py-2 text-left text-[color:var(--lume-ink)] outline-none hover:underline focus-visible:shadow-[var(--lume-focus-ring)]"
                         >
                             <Paperclip className="h-4 w-4 shrink-0 text-[color:var(--lume-ink-muted)]" aria-hidden />
-                            <span className="type-body min-w-0 flex-1 truncate">{file.name}</span>
+                            <span className="type-body min-w-0 flex-1 truncate"><PrivacyBlur>{file.name}</PrivacyBlur></span>
                             <span className="type-meta shrink-0 text-[color:var(--lume-ink-muted)]">Allegato</span>
                         </button>
                     </li>
@@ -127,6 +128,7 @@ export function TimelineEntryCard({
     onRestore,
     files, onViewAttachment,
 }: TimelineEntryCardProps) {
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const decision = entry.id.startsWith('dx1.');
     if (decision) onDelete = undefined;
     const isDeleted = !!entry.deletedAt;
@@ -152,6 +154,7 @@ export function TimelineEntryCard({
         return file && file.patientId === entry.patientId && id !== acquisition?.attachmentId ? [file] : [];
     });
 
+    const menuLabel = isPrivacyMode ? 'Azioni voce clinica' : `Azioni voce ${tinetti?.title || entry.title || 'clinica'}`;
     const prose = <>
         {patientDiary && entry.title && !(reading && entry.title.trim().toLocaleLowerCase('it-IT') === typeLabel.toLocaleLowerCase('it-IT')) ? <h4 className={twin.entryTitle}><PrivacyBlur>{entry.title}</PrivacyBlur></h4> : null}
         <div className={reading ? twin.readingText : undefined} style={{ color: presentation.draft ? 'var(--lume-ink-muted)' : 'var(--lume-ink)' }}>
@@ -183,7 +186,7 @@ export function TimelineEntryCard({
                     <div className="flex items-center gap-2">
                         <div className={twin.identity}>
                             <span className="type-strong block" style={{ color: isDeleted ? 'var(--lume-signal-critical)' : 'var(--lume-ink)' }}>
-                                {typeLabel}{reading && presentation.author ? <span className={twin.readingAuthor}> · {presentation.author}</span> : null}
+                                {typeLabel}{reading && presentation.author ? <span className={twin.readingAuthor}> · <PrivacyBlur>{presentation.author}</PrivacyBlur></span> : null}
                                 {entry.patientName && <span className="ml-1 font-normal" style={{ color: 'var(--lume-ink-muted)' }}> - <PrivacyBlur>{entry.patientName}</PrivacyBlur></span>}
                             </span>
                             <div className="lume-registro mt-1 flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--lume-ink-muted)' }}>
@@ -194,15 +197,15 @@ export function TimelineEntryCard({
                                 {patientDiary && !reading ? <span>{settingLabel ?? 'Luogo non registrato'}</span> : null}
                                 {reading && settingLabel ? <span>{settingLabel}</span> : null}
                                 {!patientDiary || (presentation.source !== settingLabel && presentation.source !== 'Diario locale') ? <span>{!patientDiary ? '' : 'Fonte: '}{presentation.source}</span> : null}
-                                {presentation.author && !patientDiary ? <span>Autore: {presentation.author}</span> : null}
+                                {presentation.author && !patientDiary ? <span>Autore: <PrivacyBlur>{presentation.author}</PrivacyBlur></span> : null}
                             </div>
                         </div>
                     </div>
 
                     {patientDiary ? <div className="shrink-0">
                         {isDeleted ? onRestore && <Button variant="text" onClick={() => onRestore(entry)} aria-label="Ripristina voce clinica"><Undo size={16} aria-hidden />Ripristina</Button>
-                            : onDelete && <PatientSheetMenu label={`Azioni voce ${tinetti?.title || entry.title || 'clinica'}`}
-                                trigger={props => <Button {...props} variant="icon" aria-label={`Azioni voce ${tinetti?.title || entry.title || 'clinica'}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                            : onDelete && <PatientSheetMenu label={menuLabel}
+                                trigger={props => <Button {...props} variant="icon" aria-label={menuLabel}><MoreHorizontal size={16} aria-hidden /></Button>}>
                                 <button type="button" role="menuitem" onClick={() => onDelete(entry)}>Elimina voce clinica con motivazione</button>
                             </PatientSheetMenu>}
                     </div> : <>
@@ -227,7 +230,7 @@ export function TimelineEntryCard({
                             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                             <div>
                                 <span className="font-semibold">ELIMINATO: </span>
-                                <span className="italic">{entry.deletionReason}</span>
+                                <span className="italic"><PrivacyBlur>{entry.deletionReason}</PrivacyBlur></span>
                                 <div className="text-xs opacity-70 mt-0.5">
                                     {entry.deletedAt && <span className="lume-registro">{formatCalendarDate(new Date(entry.deletedAt), 'dd/MM/yyyy HH:mm')}</span>}
                                 </div>
@@ -250,7 +253,7 @@ export function TimelineEntryCard({
                     ? <PatientEntryRevisions key={entry.id} entry={entry}>{prose}</PatientEntryRevisions> : prose}
 
                 {patientDiary ? <div className={twin.registration}>
-                    {stateKnown ? <InkState state={presentation.draft ? 'fresh' : 'dry'}>{presentation.stateLabel === 'Registrata' ? patientDiaryRegistration(reading && sameCivilDay(entry.createdAt, entry.date) ? { recordedBy: entry.recordedBy } : entry) : `${presentation.stateLabel}${presentation.author ? ` da ${presentation.author}` : ''}`}</InkState> : <span>{presentation.stateLabel}{presentation.author ? ` · Autore: ${presentation.author}` : ''}</span>}
+                    {stateKnown ? <InkState state={presentation.draft ? 'fresh' : 'dry'}><PrivacyBlur>{presentation.stateLabel === 'Registrata' ? patientDiaryRegistration(reading && sameCivilDay(entry.createdAt, entry.date) ? { recordedBy: entry.recordedBy } : entry) : `${presentation.stateLabel}${presentation.author ? ` da ${presentation.author}` : ''}`}</PrivacyBlur></InkState> : <span>{presentation.stateLabel}{presentation.author ? <> · Autore: <PrivacyBlur>{presentation.author}</PrivacyBlur></> : ''}</span>}
                 </div> : null}
 
                 {metadataUnreadable ? <p className={twin.metadataNotice} role="status">Metadati della voce non leggibili. Autore, fonte e stato non verificabili.</p> : null}
@@ -275,13 +278,13 @@ export function TimelineEntryCard({
                     <div className="mf-alert mf-alert-info mt-3">
                         <div className="flex items-center justify-between gap-3">
                             <div>
-                                <p className="type-strong">{entry.metadata.title as string}</p>
+                                <p className="type-strong"><PrivacyBlur>{entry.metadata.title as string}</PrivacyBlur></p>
                                 <div className="text-sm font-medium">
                                     <PrivacyBlur>{entry.metadata.interpretation as string}</PrivacyBlur>
                                 </div>
                             </div>
                             <div className="text-lg font-semibold">
-                                {entry.metadata.score as number}
+                                <PrivacyBlur>{entry.metadata.score as number}</PrivacyBlur>
                             </div>
                         </div>
                     </div>

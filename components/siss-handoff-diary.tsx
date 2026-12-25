@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { Disclosure } from '@/components/disclosure';
+import PrivacyBlur from '@/components/privacy-blur';
 import { formatCountLabel } from '@/lib/format-count';
 import { useRuntimeTwinPendingForm } from '@/components/runtime-twin-design';
 import styles from './clinical-register.module.css';
@@ -234,9 +235,9 @@ export default function SissHandoffDiary({ patientId, embedded = false }: Props)
                     <tbody>{handoffs.slice(0, 6).map(item => <tr key={item.id} data-siss-handoff-id={item.id}>
                         <td><strong>{item.moduleLabel}</strong><small className="lume-registro">{formatDate(item.startedAt)}</small>
                             <Disclosure title="Dettagli del passaggio">
-                                {item.reason ? <p className="mt-2">{item.reason}</p> : null}
-                                {item.notes ? <p className="mt-2">{item.notes}</p> : null}
-                                {item.nextAction ? <p className="mt-2">Prossimo passo: {item.nextAction}</p> : null}
+                                {item.reason ? <p className="mt-2"><PrivacyBlur>{item.reason}</PrivacyBlur></p> : null}
+                                {item.notes ? <p className="mt-2"><PrivacyBlur>{item.notes}</PrivacyBlur></p> : null}
+                                {item.nextAction ? <p className="mt-2">Prossimo passo: <PrivacyBlur>{item.nextAction}</PrivacyBlur></p> : null}
                                 {!item.reason && !item.notes && !item.nextAction ? <p className={local.caption}>Nessun dettaglio registrato.</p> : null}
                             </Disclosure>
                         </td>
@@ -308,7 +309,7 @@ function PendingHandoffClosure({ handoff, formOpen }: { handoff: SissHandoffEven
                     <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[color:color-mix(in_srgb,var(--lume-signal-warning)_60%,var(--lume-ink))]">Da chiudere</p>
                     <h3 className="mt-1 text-sm font-semibold text-[color:var(--lume-ink)]">{title}</h3>
                     {handoff.reason ? (
-                        <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">{handoff.reason}</p>
+                        <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]"><PrivacyBlur>{handoff.reason}</PrivacyBlur></p>
                     ) : null}
                 </div>
                 <select
