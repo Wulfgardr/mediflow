@@ -3065,7 +3065,8 @@ paths:
         With `followUp`, the entry and its checkup are written in one transaction
         or not at all, and `network.replica.write-checkups` is also required.
         Both IDs are mandatory. A repeated request returns 200 only when entry and
-        checkup are both present and their current content matches; adding, omitting or changing
+        checkup were created together, are both present and their current content matches;
+        pairing checkups created separately, or adding, omitting or changing
         `followUp` under the same entry ID returns 409 without effects. Clients
         treat the checkup as recorded only when the response contains `followUp`:
         0.9.x hosts that do not know the field return 400 without writing, while

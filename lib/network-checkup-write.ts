@@ -56,7 +56,7 @@ function validateNetworkCheckupMutationBoundary(
 }
 
 
-function requiredAuditContext(context: NetworkCheckupMutationContext) {
+export function requiredAuditContext(context: NetworkCheckupMutationContext) {
     return {
         archiveGeneration: archiveGenerationForSession(context.session), actorType: 'user' as const,
         actorRef: context.session.userId,

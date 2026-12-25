@@ -1,7 +1,8 @@
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 /* one ordinary diary create/update authority; no headless receipt or generic CRUD path. */
-import { and, eq, TransactionRollbackError } from 'drizzle-orm';
+import { and, desc, eq, TransactionRollbackError } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { buildVersionConflictPayload } from './version-concurrency';
 import { activePatients } from './patient-lifecycle';
@@ -45,12 +46,13 @@ function createdContent({ patientId, type, title, date, content, setting, metada
     return [patientId, type, title, Math.floor(date.getTime() / 1000), content, setting, metadata, attachments];
 }
 
-const WITH_FOLLOW_UP = 'entry-create:follow-up';
+const isFollowUpFlag = (flag: string) => flag.startsWith('entry-create:follow-up:');
 
-function createdWithFollowUp(tx: Tx, id: string): boolean {
+function createdFollowUpFlag(tx: Tx, id: string): string | undefined {
     const created = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
-        eq(auditEvents.eventType, 'entry.created'), eq(auditEvents.subjectType, 'entry'), eq(auditEvents.subjectRef, id))).all();
-    return created.some(event => parseRedactedMetadata(event.metadata)?.flags?.includes(WITH_FOLLOW_UP));
+        eq(auditEvents.eventType, 'entry.created'), eq(auditEvents.subjectType, 'entry'), eq(auditEvents.subjectRef, id)))
+        .orderBy(desc(auditEvents.occurredAt)).get();
+    return parseRedactedMetadata(created?.metadata ?? null)?.flags?.find(isFollowUpFlag);
 }
 
 export function entryOperator(tx: Tx, audit: RequiredAuditContext): string | null {
@@ -78,7 +80,8 @@ export function createEntryOperation(input: CreateInput): Result {
 }
 
 export function createEntryWithFollowUpOperation(input: CreateInput, followUp: CheckupCreateInput): Result {
-    const entry = { ...input, audit: { ...input.audit, flags: [...input.audit.flags, WITH_FOLLOW_UP] } };
+    const flag = `entry-create:follow-up:${createHash('sha256').update(followUp.checkupId).digest('base64url')}`;
+    const entry = { ...input, audit: { ...input.audit, flags: [...input.audit.flags, flag] } };
     try {
         return dbServer.transaction((tx): Result => {
             const visit = createEntryOperationInTransaction(tx, entry);
@@ -117,7 +120,7 @@ export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): R
     if (existing) {
         if ((input.mode === 'network' || input.values.type === 'scale') && existing.deletedAt === null
             && isDeepStrictEqual(createdContent(existing), createdContent(input.values))
-            && (input.audit.flags.includes(WITH_FOLLOW_UP) || !createdWithFollowUp(tx, existing.id))) {
+            && input.audit.flags.find(isFollowUpFlag) === createdFollowUpFlag(tx, existing.id)) {
             return { status: 200, value: { id: existing.id, version: existing.version, idempotent: true } };
         }
         return { status: 409, value: { ...(input.values.type === 'scale' ? { code: 'SCALE_IDEMPOTENCY_CONFLICT' } : {}), error: input.mode === 'network'
