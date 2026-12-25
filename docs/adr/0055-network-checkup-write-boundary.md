@@ -88,8 +88,9 @@ La creazione paired di un checkup con id esplicito si può ripetere dopo una
 risposta persa. Se paziente, titolo, data, note, stato e origine coincidono con
 la riga presente e non eliminata, la risposta è 200 con `idempotent: true`, senza
 altra scrittura né audit. In ogni altro caso resta 409. Il confronto usa la riga
-corrente, come per il diario: un controllo modificato o eliminato dopo il primo
-invio dà 409 e il client rilegge lo stato. Le note cifrate vanno rispedite uguali.
+corrente, come per il diario: se il contenuto attuale è diverso o il controllo è
+eliminato, la risposta è 409 e il client rilegge lo stato. Un contenuto cambiato e
+poi riportato uguale dà 200 con la versione corrente. Le note cifrate vanno rispedite uguali.
 
 La creazione di una voce di diario accetta il campo facoltativo `followUp`, un
 checkup con id proprio. Voce e checkup si scrivono nella stessa transazione
@@ -99,5 +100,10 @@ L'evento `entry.created` porta un indicatore, così lo stesso id ripetuto senza
 senza `followUp` conferma la sola voce e la risposta non cita il checkup.
 
 I campi sconosciuti di create e update checkup danno 400: prima venivano ignorati
-con esito positivo. Un host precedente rifiuta `followUp` con 400 e non scrive.
+con esito positivo. Gli host 0.9.x precedenti a questa estensione rifiutano
+`followUp` con 400 e non scrivono. La 0.8.6 invece ignora il campo: registra la
+voce, perde il checkup e risponde 201 senza `followUp`. Il client considera
+registrato il checkup solo se la risposta contiene `followUp`. Dopo
+l'aggiornamento di quell'host la ripetizione dà 409, perché la voce esiste senza
+checkup.
 La creazione dal Web conserva il 409 sull'id già presente.

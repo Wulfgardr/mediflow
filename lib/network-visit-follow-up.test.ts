@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
-import { checkups, entries, settings } from './schema';
+import { checkups, entries, patients, patientsToAmbulatories, settings } from './schema';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
 import { NETWORK_PAIRING_STATE_KEY, serializeNetworkPairingState } from './network-pairing-model';
 import { clearAllSessions } from './security/server-session';
@@ -64,21 +64,21 @@ function vaccination() {
 }
 type Route = { POST(request: Request, context: { params: Promise<{ id: string }> }): Promise<Response> };
 type Authority = ReturnType<typeof pair>;
-async function post(route: Route, authority: Authority, body: unknown) {
+async function post(route: Route, authority: Authority, body: unknown, patientId = PATIENT) {
     const response = await route.POST(new Request('http://127.0.0.1/api/v1/network', { method: 'POST',
-        headers: authority.request.headers, body: JSON.stringify(body) }), { params: Promise.resolve({ id: PATIENT }) });
+        headers: authority.request.headers, body: JSON.stringify(body) }), { params: Promise.resolve({ id: patientId }) });
     return { status: response.status, body: await response.json() };
 }
-const register = (authority: Authority, body: unknown) => post(entryRoute, authority, body);
-const createCheckup = (authority: Authority, body: unknown) => post(checkupRoute, authority, body);
-async function change(authority: Authority, kind: 'entries' | 'checkups', id: string, body: unknown) {
+const register = (authority: Authority, body: unknown, patientId?: string) => post(entryRoute, authority, body, patientId);
+const createCheckup = (authority: Authority, body: unknown, patientId?: string) => post(checkupRoute, authority, body, patientId);
+async function change(authority: Authority, kind: 'entries' | 'checkups', id: string, body: unknown, expectedStatus = 200) {
     const headers = new Headers(authority.request.headers);
     headers.set('x-mediflow-read-proofs', storedReadProofs(dbServer.$client, 'entries', 'checkups'));
     const request = new Request('http://127.0.0.1/api/v1/network', { method: 'PUT', headers, body: JSON.stringify(body) });
     const response = kind === 'entries'
         ? await entryDetail.PUT(request, { params: Promise.resolve({ id: PATIENT, entryId: id }) })
         : await checkupDetail.PUT(request, { params: Promise.resolve({ id: PATIENT, checkupId: id }) });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, expectedStatus);
 }
 const snapshot = () => ['entries', 'checkups', 'patients', 'audit_events']
     .map(table => dbServer.$client.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
@@ -117,6 +117,11 @@ test('the same identifiers with different content are refused without effects', 
     for (const [name, changed] of Object.entries({
         place: { ...body, setting: 'ambulatory' },
         missingPlace: { ...body, setting: undefined },
+        type: { ...body, type: 'phone' },
+        title: { ...body, title: 'ENC:c3ludGhldGlj:b3RoZXI=' },
+        date: { ...body, date: '2026-12-23T10:00:00.250Z' },
+        metadata: { ...body, metadata: 'ENC:c3ludGhldGlj:bWV0YQ==' },
+        attachments: { ...body, attachments: 'ENC:c3ludGhldGlj:YXR0' },
         content: { ...body, content: 'ENC:c3ludGhldGlj:b3RoZXI=' },
         recallDate: { ...body, followUp: { ...followUp, date: '2027-03-01T08:00:00.000Z' } },
         recallTitle: { ...body, followUp: { ...followUp, title: 'Richiamo vaccino: dTpa' } },
@@ -139,6 +144,28 @@ test('the same identifiers with different content are refused without effects', 
     assert.equal((await register(authority, visitOnly)).status, 200);
 });
 
+test('identifiers already used for one patient are refused for another patient of the same ambulatory', async () => {
+    const authority = pair(), other = 'synthetic-other-patient';
+    dbServer.insert(patients).values({ id: other, firstName: 'Sintetica', lastName: 'Seconda', taxCode: 'SYNTHETIC-OTHER' }).run();
+    dbServer.insert(patientsToAmbulatories).values({ patientId: other, ambulatoryId: AMBULATORY }).run();
+    const visit = vaccination(), { followUp: recallOnly } = vaccination(), { followUp: omitted, ...visitOnly } = vaccination();
+    assert.equal((await register(authority, visit)).status, 201);
+    assert.equal((await createCheckup(authority, recallOnly)).status, 201);
+    assert.equal((await register(authority, visitOnly)).status, 201);
+    const committed = snapshot();
+    for (const [name, send] of Object.entries({
+        visitWithRecall: () => register(authority, visit, other),
+        visitOnly: () => register(authority, visitOnly, other),
+        recallOnly: () => createCheckup(authority, recallOnly, other),
+        newVisitWithUsedRecall: () => register(authority, { ...visitOnly, id: omitted.id, followUp: recallOnly }, other),
+    })) {
+        assert.equal((await send()).status, 409, name);
+        assert.deepEqual(snapshot(), committed, name);
+    }
+    const own = vaccination();
+    assert.deepEqual(await register(authority, own, other), created(own));
+});
+
 test('unknown, incomplete or unsealed fields are refused before any write', async () => {
     const authority = pair(), body = vaccination(), before = snapshot();
     for (const [name, invalid] of Object.entries({
@@ -156,6 +183,7 @@ test('unknown, incomplete or unsealed fields are refused before any write', asyn
         assert.deepEqual(snapshot(), before, name);
     }
     assert.equal((await createCheckup(authority, { ...body.followUp, futureField: true })).status, 400);
+    await change(authority, 'checkups', 'v090-checkup', { version: 3, title: 'Altro', futureField: true }, 400);
     assert.deepEqual(snapshot(), before);
 });
 
@@ -213,6 +241,15 @@ test('a repeated ordinary checkup is written once and its changed or deleted con
     const deleted = snapshot();
     assert.equal((await createCheckup(authority, followUp)).status, 409);
     assert.deepEqual(snapshot(), deleted);
+});
+
+test('a repeated request compares the current content and reports its version', async () => {
+    const authority = pair(), { followUp } = vaccination();
+    assert.equal((await createCheckup(authority, followUp)).status, 201);
+    await change(authority, 'checkups', followUp.id, { version: 1, title: 'Altro' });
+    assert.equal((await createCheckup(authority, followUp)).status, 409);
+    await change(authority, 'checkups', followUp.id, { version: 2, title: followUp.title });
+    assert.deepEqual(await createCheckup(authority, followUp), { status: 200, body: { id: followUp.id, version: 3, idempotent: true } });
 });
 
 test('an archive born in 0.9.0 opens, accepts a vaccination and a backup restored in between keeps one write', async () => {
