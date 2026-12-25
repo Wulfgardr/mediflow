@@ -237,7 +237,7 @@ export class SeederIncompleteError extends Error {
     constructor(outcome: SeederOutcome, cause: unknown) {
         const description = outcome.operation === 'seed'
             ? `Generazione non completata. Salvataggi confermati: ${outcome.confirmedPatients} pazienti, ${outcome.confirmedRelatedRecords} dati collegati. Pazienti con generazione completata: ${outcome.completedPatients}. I dati già salvati restano presenti.`
-            : `Eliminazione non completata. Eliminazioni confermate: ${outcome.confirmedPatients} pazienti e ${outcome.confirmedRelatedRecords} dati collegati rimasti. Altri dati potrebbero essere già stati eliminati.`;
+            : `Eliminazione non completata. Eliminazioni confermate: ${outcome.confirmedPatients} pazienti e ${outcome.confirmedRelatedRecords} dati collegati. Altri dati potrebbero essere già stati eliminati.`;
         super(`${description} L’ultima operazione potrebbe essere stata applicata senza conferma. Ricarica l’elenco prima di decidere come proseguire.`, { cause });
         this.name = 'SeederIncompleteError';
         this.outcome = { ...outcome };
@@ -450,11 +450,6 @@ export async function nukeTestData(full: boolean = false): Promise<{ mode: 'full
             const testPatientIds = new Set(testPatients.map(p => p.id));
 
             if (testPatientIds.size > 0) {
-                for (const p of testPatients) {
-                    await db.patients.delete(p.id, { version: p.version });
-                    outcome.confirmedPatients++;
-                }
-
                 const cleanupTable = async (table: typeof db.entries | typeof db.therapies | typeof db.checkups | typeof db.attachments | typeof db.conversations) => {
                     const items = await table.toArray({ rejectAuthUnavailable: true });
                     for (const item of items) {
@@ -475,6 +470,11 @@ export async function nukeTestData(full: boolean = false): Promise<{ mode: 'full
                 ]);
                 const failure = results.find(result => result.status === 'rejected');
                 if (failure?.status === 'rejected') throw failure.reason;
+
+                for (const p of testPatients) {
+                    await db.patients.delete(p.id, { version: p.version });
+                    outcome.confirmedPatients++;
+                }
             }
         }
     } catch (error) {

@@ -148,6 +148,7 @@ export function effectiveBirthDatePrecision(input: Pick<PatientIdentityInput, 'b
     return input.birthDate ? 'exact' : input.birthYear != null ? 'estimated' : 'unknown';
 }
 
+const OLDEST_PLAUSIBLE_AGE = 115;
 export function patientAgeLabel(patient: PatientIdentityInput, now = new Date()): string | null {
     const precision = effectiveBirthDatePrecision(patient);
     if (precision === 'exact' && patient.birthDate) {
@@ -157,11 +158,10 @@ export function patientAgeLabel(patient: PatientIdentityInput, now = new Date())
         if (now.getUTCMonth() < birth.getUTCMonth() || now.getUTCMonth() === birth.getUTCMonth() && now.getUTCDate() < birth.getUTCDate()) age--;
         return `${age} ${age === 1 ? 'anno' : 'anni'}`;
     }
-    let year = precision === 'estimated' ? patient.birthYear : null;
+    const year = precision === 'estimated' ? patient.birthYear : null;
     if (!year && (patient.identifierType ?? inferIdentifierType(patient.taxCode)) === 'cf' && patient.taxCode && isValidItalianTaxCode(patient.taxCode)) {
-        const yy = Number(decodeTaxCodeDigits(patient.taxCode.toUpperCase().slice(6, 8)));
-        year = 2000 + yy;
-        if (year > now.getFullYear()) year -= 100;
+        const age = now.getFullYear() - 2000 - Number(decodeTaxCodeDigits(patient.taxCode.toUpperCase().slice(6, 8)));
+        return age < 0 ? `circa ${age + 100} anni` : age <= OLDEST_PLAUSIBLE_AGE - 100 ? `circa ${age} o ${age + 100} anni` : `circa ${age} anni`;
     }
     return year && year <= now.getFullYear() ? `circa ${now.getFullYear() - year} anni` : null;
 }

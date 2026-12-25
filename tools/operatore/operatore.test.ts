@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { GestoRiservatoAlMedico, gestoRiservato, installaAmbienteOperatore } from './ambiente.ts';
+import { GestoRiservatoAlMedico, gestoRiservato, installaAmbienteOperatore, scriviFilePrivato } from './ambiente.ts';
 import { avviaSeServe } from './avvio.ts';
 
 async function serverDiProva(risposta: (url: string, headers: IncomingHttpHeaders) => { status?: number; headers?: Record<string, string | string[]>; body?: string }) {
@@ -127,4 +127,17 @@ test('i recapiti in prosa richiedono tre corrispondenze distinte, complete e att
         base.replace('Caregiver', 'Caregiver precedente'), base.replace(r.caregiver, r.caregiver + '0'), base.replace('Telefono', 'Non usare. Telefono')]) {
         assert.equal(riscontroTesto(frase, r), false, frase);
     }
+});
+
+test('una ricevuta scritta sopra un file leggibile da tutti torna privata', { skip: process.platform === 'win32' }, () => {
+    const cartella = mkdtempSync(path.join(tmpdir(), 'mediflow-operatore-ricevuta-'));
+    const file = path.join(cartella, 'ricevuta.json');
+    try {
+        writeFileSync(file, 'precedente');
+        chmodSync(file, 0o644);
+        scriviFilePrivato(file, 'nuova');
+        assert.equal(readFileSync(file, 'utf8'), 'nuova');
+        assert.equal(statSync(file).mode & 0o777, 0o600);
+        assert.deepEqual(readdirSync(cartella), ['ricevuta.json']);
+    } finally { rmSync(cartella, { recursive: true, force: true }); }
 });
