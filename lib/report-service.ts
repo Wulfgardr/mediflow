@@ -1,6 +1,7 @@
 import { formatPatientNamePart, patientDisplayName } from './patient-identity';
 import { readPatientDatedRecords } from './patient-structured-fields';
-import { UNREADABLE_LIST_SUMMARY } from './encrypted-list';
+import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from './encrypted-list';
+import { allergyDetail, patientAllergiesSchema } from './patient-allergies';
 import { PageSizes, PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { scaleInterpretationVersionLabel } from './scale-history';
 import { clinicalRichTextToPlainText } from './clinical-rich-text';
@@ -189,7 +190,7 @@ export async function buildPatientReport(
 
     const renderEmptyState = (message: string) => {
         drawText(message, 14, currentY + 6, 'italic', 10, COLORS.lightText);
-        currentY += 12;
+        currentY += 16;
     };
 
     const drawTable = ({ head, body, columns, theme }: ReportTable) => {
@@ -326,7 +327,12 @@ export async function buildPatientReport(
     currentY += lineHeight;
     field('Indirizzo:', patient.address || 'N/D', leftColX, 30);
     field('Profilo:', patient.monitoringProfile === 'taken_in_charge' ? 'Presa in Carico' : 'Estemporanea', rightColX, 25);
-    currentY += lineHeight + 4;
+    currentY += lineHeight;
+    const exemptions = readEncryptedList<string>(patient.exemptions);
+    const exemptionLines = wrap(exemptions ? exemptions.join(', ') || 'Nessuna registrata' : 'Non leggibili, elenco non riportato', 'normal', 10, PAGE_WIDTH - 58);
+    drawText('Esenzioni:', leftColX, currentY, 'bold', 10, COLORS.black);
+    drawLines(exemptionLines, leftColX + 30, currentY, 'normal', 10, COLORS.black);
+    currentY += exemptionLines.length * lineHeight + 4;
 
     if (patient.notes) {
         const noteLines = wrap(patient.notes, 'normal', 10, PAGE_WIDTH - 36);
@@ -342,6 +348,23 @@ export async function buildPatientReport(
         currentY += noteHeight + 6;
     } else {
         currentY += 5;
+    }
+
+    const allergies = patientAllergiesSchema.safeParse(patient.allergies ?? []);
+
+    startSection('Allergie', 24);
+
+    if (!allergies.success) {
+        renderEmptyState('Allergie non leggibili: elenco non riportato.');
+    } else if (allergies.data.length > 0) {
+        drawTable({
+            head: ['Sostanza', 'Provenienza, reazione e gravità'],
+            body: allergies.data.map((allergy) => [allergy.substance, allergyDetail(allergy) || '-']),
+            columns: [{ width: 60, bold: true }, {}],
+            theme: stripedTheme(9, 3, COLORS.secondary),
+        });
+    } else {
+        renderEmptyState('Nessuna allergia registrata.');
     }
 
     const diagnoses = readPatientDatedRecords<Diagnosis>(patient.diagnoses);

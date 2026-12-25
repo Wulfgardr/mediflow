@@ -165,7 +165,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
         'Indirizzo: Via Demo 1', 'Profilo: Presa in Carico', 'Note Globali:', patient.notes.trim()]) {
         assert.ok(text.includes(field), field);
     }
-    const sections = ['Diagnosi ICD', 'Terapia Farmacologica Attiva', 'Diario Clinico (Ultime Attività)',
+    const sections = ['Esenzioni:', 'Allergie', 'Diagnosi ICD', 'Terapia Farmacologica Attiva', 'Diario Clinico (Ultime Attività)',
         'Osservazioni Codificate (LOINC + UCUM)', 'Valutazioni Recenti (Scale)'];
     const sectionPositions = sections.map((section) => text.indexOf(section));
     assert.ok(sectionPositions.every((position, index) => position > (sectionPositions[index - 1] ?? -1)), 'sections keep their order');
@@ -267,4 +267,46 @@ test('Italian accents survive and symbols outside the PDF font become readable t
     );
     assert.ok(text.includes('Città Xalpphà'));
     assert.ok(text.includes('PA >= 140 -> ridurre, Kr <= 5, ? più è già'));
+});
+
+test('the report prints the allergies and tells apart present, none recorded and unreadable', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const render = async (allergies: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Allergy', taxCode: 'CF_TEST_00000138', allergies }, [], [], [], [])).text;
+    const none = 'Nessuna allergia registrata.';
+    const unreadable = 'Allergie non leggibili: elenco non riportato.';
+
+    const present = await render([
+        { substance: 'Penicillina', reaction: 'Orticaria', severity: 'severe', attestation: { status: 'reported', by: 'patient' } },
+        { substance: 'Lattice' },
+    ]);
+    assert.ok(present.includes('Penicillina Riferito · paziente · Orticaria · Grave'), present);
+    assert.ok(present.includes('Lattice -'));
+    assert.ok(present.indexOf('Penicillina') < present.indexOf('Diagnosi ICD'));
+    assert.ok(!present.includes(none) && !present.includes(unreadable));
+
+    for (const empty of [undefined, null, []]) {
+        const text = await render(empty);
+        assert.ok(text.includes(none) && !text.includes(unreadable));
+    }
+    for (const locked of [LOCKED_DATA_PLACEHOLDER, [{ reaction: 'Senza sostanza' }]]) {
+        const text = await render(locked);
+        assert.ok(text.includes(unreadable) && !text.includes(none));
+    }
+});
+
+test('the report prints the exemptions and tells apart present, none recorded and unreadable', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const render = async (exemptions: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Exempt', taxCode: 'CF_TEST_00000068', exemptions }, [], [], [], [])).text;
+    const none = 'Esenzioni: Nessuna registrata';
+    const unreadable = 'Esenzioni: Non leggibili, elenco non riportato';
+
+    const present = await render(['013', 'E01']);
+    assert.ok(present.includes('Esenzioni: 013, E01'), present);
+    assert.ok(!present.includes(none) && !present.includes(unreadable));
+    for (const empty of [undefined, []]) {
+        const text = await render(empty);
+        assert.ok(text.includes(none) && !text.includes(unreadable));
+    }
+    const locked = await render(LOCKED_DATA_PLACEHOLDER);
+    assert.ok(locked.includes(unreadable) && !locked.includes(none));
 });
