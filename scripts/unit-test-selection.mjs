@@ -68,7 +68,6 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/native-network-attachment-budget.test.mjs',
   'scripts/checkup-parent-lifecycle.test.mjs',
   'scripts/checkup-parent-lifecycle-harness.test.mjs',
-  'scripts/anydoc-consumer-diagnostic.test.mjs',
   'scripts/run-unit-suite.test.mjs',
   'scripts/network-catalog-smoke-cleanup.test.mjs',
   'scripts/e2e-quarantine.test.mjs',

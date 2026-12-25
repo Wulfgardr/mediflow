@@ -40,11 +40,6 @@
     "owner": "@Wulfgardr"
   },
   {
-    "path": "e2e/anydoc-consumer-diagnostic.ts",
-    "reason": "WUL-729: Assertion/diagnostic functions invoked by the OCR recovery spec, no standalone registration.",
-    "owner": "@Wulfgardr"
-  },
-  {
     "path": "e2e/anydoc-project-response.ts",
     "reason": "WUL-729: response projection oracle imported by the selected OCR recovery spec; no standalone registration.",
     "owner": "@Wulfgardr"
