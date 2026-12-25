@@ -7,7 +7,7 @@ import { patientDisplayName } from '@/lib/patient-identity';
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
-import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, agentIncomingSnapshot, canDiscardIncomingAgentVisit, chooseAgentRecipient, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem } from '@/lib/agent-incoming';
+import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, chooseAgentRecipient, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
 import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, depositedWithoutCode, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, newAgentPatientStarted, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import { agentProfileFields, isProfileKind, agentStructuredKind, type AgentCassetteIndexEntry, type AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels,
@@ -223,8 +223,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         const applied = await (identity ? applyReviewedAgentVisitAndCreatePatient({ visitId, revision, identity }, choices) : applyReviewedAgentVisits([visitId], choices)).catch(() => 0);
         setApplying(null);
         focusNotice.current = Boolean(applied);
-        setNotice(applied ? { role: 'status', text: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' }
-            : agentIncomingSnapshot().visits.some(({ visit }) => visit.cassette.id === visitId) ? { role: 'alert', text: 'La visita non è stata applicata.' } : null);
+        setNotice(applied ? { role: 'status', text: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' } : null);
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
         const { confirmed } = await confirm({
