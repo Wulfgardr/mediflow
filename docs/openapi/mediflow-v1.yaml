@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MediFlow Local API v1
-  version: 4.2.0
+  version: 4.3.0
   summary: Executable home-base network slice with explicit pairing review, paired-client auth boundary, ambulatory scope options, scoped remote patient, cross-patient agenda and diary reads, therapy, checkup, observation, and catalog read boundaries, replica planning state, explicit identity summary, and declarative AI runtime summary for the local `/api/v1` surface.
   description: |
     OpenAPI contract for the client-facing local API defined by ADR 0010.
@@ -677,11 +677,16 @@ paths:
         (ADR 0218). Requires a paired client with
         `network.compute.visit-draft`, an active operator session and the
         effective ambulatory scope, checked again before the text is returned.
-        The Mac keeps the audio in memory for the duration of the request and
-        stores neither audio nor text. No patient reference is accepted. Drug
+        The Mac writes neither audio nor text to disk. The audio stays in memory
+        until the transcription ends, which may be after the answer. The text
+        stays in memory until its first delivery, or for ten minutes after the
+        audio arrived. No patient reference is accepted. Drug
         names and doses are returned as recognized, without corrections. One
         transcription runs at a time and one more waits. The request ends within
-        180 seconds of its admission. `Content-Length` is required.
+        180 seconds of its admission. If the transcription needs longer the
+        answer is `DICTATION_PENDING` and the work goes on: the same audio sent
+        again by the same client joins it instead of starting another one.
+        `Content-Length` is required.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -6793,6 +6798,7 @@ components:
             - VOICE_RECORDING_OPEN
             - DICTATION_NO_WORDS
             - DICTATION_FAILED
+            - DICTATION_PENDING
             - VOICE_OFF
             - VOICE_MODEL_MISSING
             - DICTATION_QUEUE_FULL

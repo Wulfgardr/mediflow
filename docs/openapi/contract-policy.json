@@ -2,6 +2,36 @@
   "undocumentedOperations": [],
   "breakingOverrides": [
     {
+      "change": "POST /api/v1/network/visit-dictation response 400.code changed",
+      "trackingIssue": "WUL-772",
+      "reason": "ADR 0218: the closed error code list adds DICTATION_PENDING, returned with 503 when the transcription outlasts the answer. The iPhone does not send dictations yet, so no released client reads this list."
+    },
+    {
+      "change": "POST /api/v1/network/visit-dictation response 409.code changed",
+      "trackingIssue": "WUL-772",
+      "reason": "ADR 0218: the closed error code list adds DICTATION_PENDING, returned with 503 when the transcription outlasts the answer. The iPhone does not send dictations yet, so no released client reads this list."
+    },
+    {
+      "change": "POST /api/v1/network/visit-dictation response 413.code changed",
+      "trackingIssue": "WUL-772",
+      "reason": "ADR 0218: the closed error code list adds DICTATION_PENDING, returned with 503 when the transcription outlasts the answer. The iPhone does not send dictations yet, so no released client reads this list."
+    },
+    {
+      "change": "POST /api/v1/network/visit-dictation response 422.code changed",
+      "trackingIssue": "WUL-772",
+      "reason": "ADR 0218: the closed error code list adds DICTATION_PENDING, returned with 503 when the transcription outlasts the answer. The iPhone does not send dictations yet, so no released client reads this list."
+    },
+    {
+      "change": "POST /api/v1/network/visit-dictation response 502.code changed",
+      "trackingIssue": "WUL-772",
+      "reason": "ADR 0218: the closed error code list adds DICTATION_PENDING, returned with 503 when the transcription outlasts the answer. The iPhone does not send dictations yet, so no released client reads this list."
+    },
+    {
+      "change": "POST /api/v1/network/visit-dictation response 503.code changed",
+      "trackingIssue": "WUL-772",
+      "reason": "ADR 0218: the closed error code list adds DICTATION_PENDING, returned with 503 when the transcription outlasts the answer. The iPhone does not send dictations yet, so no released client reads this list."
+    },
+    {
       "change": "POST /api/v1/network/pairing-intents/{intentId}/confirm changed parameters",
       "trackingIssue": "WUL-948",
       "reason": "Same-origin Web mutation headers and the current archive generation are required by ADR 0010. Existing paired devices keep their credentials."

@@ -54,6 +54,7 @@ final class MobileDictationRecorder: ObservableObject {
     private(set) var recording: MobileDictation?
     @Published private(set) var confirmedSamples = 0
     private(set) var totalSamples = 0
+    private var lost = 0
     var confirmedSeconds: Int { confirmedSamples / Store.samplesPerSecond }
     private var active: Bool { state == .recording || state == .finishing }
 
@@ -103,7 +104,9 @@ final class MobileDictationRecorder: ObservableObject {
                 if block.pcm == nil { gaps.append(block.samples) }
                 else { last = block.samples.upperBound }
             }
-            totalSamples = index.samples
+            let missing = index.lost ?? 0
+            if missing > 0 { gaps.append(index.samples..<(index.samples + missing)) }
+            totalSamples = index.samples + missing
             confirmedSamples = last
             self.recording = recording
             if !gaps.isEmpty {
@@ -210,9 +213,15 @@ final class MobileDictationRecorder: ObservableObject {
 
     private func keepPending() {
         let samples = pending.lastIndex { $0 != 0 }.map { pending.distance(from: pending.startIndex, to: $0) / 2 + 1 } ?? 0
-        guard let recording, samples > 0,
-              (try? store.append(pending.prefix(2 * samples), to: recording, final: false, interrupted: true)) != nil else { return }
-        confirmedSamples += samples
+        guard let recording, samples > 0 else { return }
+        do {
+            try store.append(pending.prefix(2 * samples), to: recording, final: false, interrupted: true)
+            confirmedSamples += samples
+        } catch {
+            guard active else { return }
+            lost = samples
+            try? store.declareLost(samples, of: recording)
+        }
     }
 
     private func storeInterrupted(_ outcome: Store.Outcome?) {
@@ -222,7 +231,7 @@ final class MobileDictationRecorder: ObservableObject {
         case .discarded, .pending: finish(.removed)
         case nil:
             keepPending()
-            finish(.interrupted(.locked))
+            if active { finish(.interrupted(.locked)) }
         }
     }
 
@@ -247,7 +256,7 @@ final class MobileDictationRecorder: ObservableObject {
             store.end(recording)
         }
         pending.removeAll()
-        totalSamples = confirmedSamples
+        totalSamples = confirmedSamples + lost
         state = result
     }
 }

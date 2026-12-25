@@ -20,6 +20,7 @@ struct MobileDictationIndex: Codable {
     var reachedLimit = false
     var samples = 0
     var finished = false
+    var lost: Int?
 }
 
 enum MobileDictationKeyStatus {
@@ -121,7 +122,8 @@ final class MobileDictationKeychain: MobileDictationKeys {
     static func decode(_ bytes: Data, for id: UUID) throws -> MobileDictationIndex {
         guard let index = try? JSONDecoder().decode(MobileDictationIndex.self, from: bytes),
               index.recording.id == id, index.authority.count == 32,
-              (0...MobileDictationStore.limit).contains(index.samples) else { throw MobileDictationError.invalidIndex }
+              (0...MobileDictationStore.limit).contains(index.samples),
+              (0...(MobileDictationStore.limit - index.samples)).contains(index.lost ?? 0) else { throw MobileDictationError.invalidIndex }
         return index
     }
 
