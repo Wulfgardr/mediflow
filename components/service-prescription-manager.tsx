@@ -289,7 +289,7 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
     item: ServicePrescriptionItem; position?: number | undefined; prescribedAt?: Date | undefined;
 }) {
     const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
-    const [attempt, setAttempt] = useState<{ id: string; version?: number; issue?: ReportIssue; message?: string; question?: ReportQuestion }>();
+    const [attempt, setAttempt] = useState<{ id: string; version?: number; issue?: ReportIssue; message?: ReactNode; question?: ReportQuestion }>();
     const groupId = useId();
     const current = attempt?.id === item.id ? attempt : undefined;
     const saving = current?.version === item.version;
@@ -298,7 +298,8 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
     const error = pendingIssue(item, current?.issue);
     if (current?.issue && !error) setAttempt(undefined);
     const messageVisible = current?.version !== undefined && item.version <= current.version + 1;
-    const name = (isPrivacyMode ? 'prestazione' : item.serviceName) + (position ? `, voce ${position}` : '') + (prescribedAt ? `, ricetta del ${formatDate(prescribedAt)}` : '');
+    const suffix = (position ? `, voce ${position}` : '') + (prescribedAt ? `, ricetta del ${formatDate(prescribedAt)}` : '');
+    const name = (isPrivacyMode ? 'prestazione' : item.serviceName) + suffix;
     const label = saving ? 'Salvataggio…' : reopen ? 'Riapri' : 'Referto ricevuto';
     function fail(error: string) {
         const issue = { error, reopen };
@@ -327,7 +328,7 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
                 const date = formatDate(item.reportReceivedAt), restored = formatDate(result.reportReceivedAt);
                 message = `Riaperta come ${status.label}.` + (restored === date ? '' : restored ? ` Data del referto: ${restored}.` : ` Tolta la data del referto ${date}.`);
             }
-            setAttempt({ id: item.id, version: item.version, message: message ?? `Referto ricevuto per ${name}.` });
+            setAttempt({ id: item.id, version: item.version, message: message ?? <>Referto ricevuto per <PrivacyBlur>{item.serviceName}</PrivacyBlur>{suffix}.</> });
             onNotice?.({ id: item.id, prescribedAt, position, message });
         } catch (reason) {
             fail(writeFailureMessage(reason, 'Modifica non confermata. Rileggi la prescrizione prima di riprovare.'));

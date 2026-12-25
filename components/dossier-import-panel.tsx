@@ -548,7 +548,7 @@ function ActiveDossierImport({ initialPatientId, entry }: { initialPatientId: st
                     </div></Disclosure>
                     {prepared ? <p role="status" data-testid="dossier-prepared-status">Estrazione preparata: {formatCountLabel(prepared.extraction.sources.length, 'documento', 'documenti')}
                         {prepared.extraction.preparedAt ? `, preparata il ${prepared.extraction.preparedAt.slice(0, 10)}` : ''}
-                        {prepared.warnings.length ? `; ${formatCountLabel(prepared.warnings.length, 'voce ignorata', 'voci ignorate')}: ${prepared.warnings.slice(0, 3).join(' ')}` : '.'}</p> : null}
+                        {prepared.warnings.length ? <>; {formatCountLabel(prepared.warnings.length, 'voce ignorata', 'voci ignorate')}: <PrivacyBlur>{prepared.warnings.slice(0, 3).join(' ')}</PrivacyBlur></> : '.'}</p> : null}
                 </section>}
                 {busy ? <p role="status" aria-live="polite">{busy}</p> : null}
                 {notice ? <p className={styles.notice} role="alert">{notice}</p> : null}
@@ -1027,7 +1027,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                                 {documentDate && fact.values.date === documentDate.xml.day ? <small className="type-meta" data-pdf-step={documentDate.pdf.stepId}>Data di creazione · CDA2 e pagina {documentDate.pdf.page}</small> : null}
                                 {record.cda && !sourceIsCurrent && !written(fact) ? <small className="type-meta">Serve un riscontro nel PDF e nel CDA2.</small> : null}
                                 {fact.values.textSource === 'document' ? <small className="type-meta">Testo: il testo completo del documento, conservato sopra.</small> : null}
-                                {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier">{note}</small>)}
+                                {qualifierNotes(fact).map((note) => <small key={note} className="type-meta" data-testid="dossier-qualifier"><PrivacyBlur>{note}</PrivacyBlur></small>)}
                             </div>
                             <div className={styles.factActions}>
                                 {modelOnly ? <DossierSourceButton ports={ports} patientId={document.attachment.patientId} attachmentId={document.attachment.id}
