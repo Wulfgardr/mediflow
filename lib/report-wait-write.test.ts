@@ -723,6 +723,93 @@ for (const [name, before] of [['una nota', { notes: 'ENC:sintetico:nota' }], ['u
         assert.deepEqual([item(id).status, item(id).received], [truth, null]);
     });
 
+const RANDOM_SEEDS = 8, RANDOM_STEPS = 90;
+type Truth = { status: string; received: number | null; old: boolean; document?: string | undefined };
+for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`passi casuali con copie e ripristini annidati, seme ${seedNumber}`, async t => {
+    const { copy, restore } = await restorable(t);
+    let state = seedNumber * 2654435761, truth: Truth | undefined, forked = false, named = false, questions = 0, certain = 0;
+    const random = (size: number) => { state = Math.imul(state ^ (state >>> 15), state | 1); state ^= state + Math.imul(state ^ (state >>> 7), state | 61); return ((state ^ (state >>> 14)) >>> 0) % size; };
+    const pick = <T>(values: readonly T[]) => values[random(values.length)]!;
+    const waiting = ['prescribed', 'booked', 'performed'], first = pick([...waiting, 'report_received']);
+    const ids = seed([first]), id = ids.items[0]!;
+    if (first === 'report_received') truth = { status: 'prescribed', received: null, old: true };
+    const copies: Array<{ artifact: unknown; version: number; truth: Truth | undefined }> = [];
+    const day = () => pick([null, BEFORE, LATER, Math.floor(Date.now() / 1000)]);
+    const dates = () => ({ [pick(['scheduledAt', 'performedAt', 'reportReceivedAt'])]: iso(day()) });
+    const columns = () => sql.prepare<[string], { scheduled: number | null; performed: number | null }>('SELECT scheduled_at AS scheduled, performed_at AS performed FROM service_prescription_items WHERE id=?').get(id)!;
+    const settled = (expected: Truth, received: number | null) => { assert.deepEqual([item(id).status, item(id).received], [expected.status, received]); truth = undefined; };
+    const shut = async (old: boolean, step: () => Promise<string | void>) => {
+        const { status, received } = item(id);
+        const document = await step();
+        assert.equal(item(id).status, 'report_received');
+        truth = { status, received, old, document: document ?? undefined };
+        named ||= !old;
+    };
+    const reopen = async () => {
+        assert.ok(truth);
+        const was = item(id), expected = truth;
+        const answer = await report(ids, 0, 'reopen');
+        if (!forked) {
+            assert.equal(answer.status, 200);
+            const { scheduled, performed } = columns();
+            if (!expected.old) settled(expected, expected.received);
+            else if (!named) settled({ ...expected, status: performed ? 'performed' : scheduled ? 'booked' : 'prescribed' }, null);
+            truth = undefined;
+        } else if (answer.status === 200) {
+            certain += 1;
+            assert.equal(expected.old, false);
+            settled(expected, expected.received);
+        } else {
+            questions += 1;
+            const answers = JSON.stringify(uncertain(answer)), exact = option(expected.status, expected.received);
+            assert.deepEqual(item(id), was);
+            if (expected.document) assert.equal((await remove(ids, expected.document)).status, 409);
+            const lost = expected.old && !answers.includes(JSON.stringify(exact));
+            assert.ok(!lost || ![null, was.received].includes(expected.received));
+            const chosen = lost ? option(expected.status, null) : exact;
+            assert.ok(answers.includes(JSON.stringify(chosen)), `${JSON.stringify(chosen)} fra ${answers}`);
+            assert.equal((await reopenAs(ids, chosen)).status, 200);
+            settled(expected, lost ? null : expected.received);
+        }
+    };
+    const correct = async () => {
+        assert.ok(truth);
+        const was = item(id), expected = truth;
+        const answer = await change(id, { status: 'performed' });
+        if (answer.status === 409) {
+            assert.ok(forked);
+            assert.deepEqual(item(id), was);
+        } else {
+            assert.ok(!forked || !expected.old);
+            assert.deepEqual([item(id).status, item(id).received], ['performed', expected.old && !named ? null : expected.old ? item(id).received : expected.received]);
+            truth = undefined;
+        }
+    };
+    for (let step = 0; step < RANDOM_STEPS; step += 1) {
+        const { status, version } = item(id), closed = status === 'report_received', action = random(12);
+        if (action === 0 || !copies.length) copies.push({ artifact: await copy(), version, truth });
+        else if (action === 1) {
+            const saved = pick(copies);
+            forked ||= version > saved.version;
+            await restore(saved.artifact);
+            truth = saved.truth;
+        } else if (action === 2) assert.equal((await note(ids)).status, 200);
+        else if (action === 3) assert.equal((await change(id, dates())).status, 200);
+        else if (action === 4) oldApp(id, pick([{ notes: 'ENC:sintetico:nota' }, { reportReceivedAt: day() }, { performedAt: day() }, { scheduledAt: day() }]));
+        else if (closed) await (action < 10 ? reopen() : correct());
+        else if (action === 5) oldApp(id, { status: pick(waiting), performedAt: day(), scheduledAt: day() });
+        else if (action < 8) await change(id, { status: pick(['prescribed', 'booked', 'performed', 'cancelled']), ...(random(2) ? dates() : {}) });
+        else if (status === 'cancelled') assert.equal((await change(id, { status: 'prescribed' })).status, 200);
+        else if (action === 8) await shut(false, () => close(ids));
+        else if (action === 9) await shut(false, async () => { assert.equal((await report(ids, 0, 'receive')).status, 200); });
+        else if (action === 10) await shut(false, async () => { assert.equal((await change(id, { status: 'report_received', ...(random(2) ? on(LATER) : {}) })).status, 200); });
+        else await shut(true, async () => oldApp(id, { status: 'report_received', ...(random(3) ? { reportReceivedAt: day() } : {}) }));
+        t.mock.timers.tick(pick([0, 1000, 3_600_000, 86_400_000]));
+    }
+    t.diagnostic(`domande ${questions}, certe dopo un ripristino ${certain}`);
+    assert.ok(questions > 0);
+});
+
 test('due copie con l’audit che non dice la data di prima portano sempre alla domanda', async () => {
     for (const other of [LATER, LATER + 86400]) {
         const ids = seed(['report_received']), id = ids.items[0]!;
