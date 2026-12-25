@@ -360,12 +360,11 @@ export async function buildPatientReport(
         renderEmptyState('Allergie non leggibili: elenco non riportato.');
     } else if (allergies.data.length > 0) {
         currentY += 5;
-        for (const allergy of allergies.data) {
-            for (const line of wrap([allergy.substance, allergyDetail(allergy)].filter(Boolean).join(' · '), 'bold', 10, TABLE_WIDTH)) {
-                ensureSpace(5);
-                drawText(line, TABLE_LEFT, currentY, 'bold', 10, COLORS.black);
-                currentY += 5;
-            }
+        const lines = allergies.data.flatMap((allergy) => wrap([allergy.substance, allergyDetail(allergy)].filter(Boolean).join(' · '), 'bold', 10, TABLE_WIDTH));
+        for (const line of lines) {
+            ensureSpace(5);
+            drawText(line, TABLE_LEFT, currentY, 'bold', 10, COLORS.black);
+            currentY += 5;
         }
         currentY += 5;
     } else {
