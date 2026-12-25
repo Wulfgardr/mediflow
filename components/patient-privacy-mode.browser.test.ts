@@ -317,7 +317,7 @@ test('i comandi con testo coperto restano cliccabili in modalità riservata', { 
     context.after(() => patients.close());
     await expect(patients.locator('[data-open-record] [data-privacy-masked]').first()).toBeAttached();
     await clickMask(patients, '[data-open-record] [data-privacy-masked]');
-    assert.equal(await patients.evaluate(() => (window as unknown as { lastSelected?: string }).lastSelected), 'paziente-sintetico');
+    assert.equal(await patients.evaluate(() => Reflect.get(window, 'lastSelected')), 'paziente-sintetico');
 
     const packages = await open({ name: 'pacchetti', scena: 'pacchetti', shown: /nefropatia/iu }, true);
     context.after(() => packages.close());
@@ -342,19 +342,24 @@ test('la sfocatura cresce col corpo del carattere, maschera diagnosi brevi e non
     context.after(() => plain.close());
     const covered = await open({ name: 'sfocatura', scena: 'sfocatura', shown: /Qax Sintetica/u }, true);
     context.after(() => covered.close());
-    const measure = (page: Page) => page.evaluate(() => {
-        const probes = ['heading', 'diagnosis', 'short', 'sm', 'input', 'after'] as const;
-        return Object.fromEntries(probes.map(key => {
+    type ProbeKey = 'heading' | 'diagnosis' | 'short' | 'sm' | 'input' | 'after';
+    type Probe = { top: number; height: number; fontSize: number; blurPx: number; textShadow: string };
+    const measure = (page: Page): Promise<Record<ProbeKey, Probe>> => page.evaluate(() => {
+        const read = (key: ProbeKey): Probe => {
             const host = document.querySelector(`[data-probe="${key}"]`)!;
             const rect = host.getBoundingClientRect();
             const mask = host.querySelector('[data-privacy-masked]');
             const style = mask ? getComputedStyle(mask) : null;
             const blurMatch = style ? /blur\(([0-9.]+)px\)/u.exec(style.filter) : null;
-            return [key, {
+            return {
                 top: rect.top, height: rect.height, fontSize: parseFloat(getComputedStyle(host).fontSize),
-                blurPx: blurMatch ? parseFloat(blurMatch[1]!) : 0, textShadow: style?.textShadow ?? 'none',
-            }];
-        }));
+                blurPx: blurMatch?.[1] ? parseFloat(blurMatch[1]) : 0, textShadow: style?.textShadow ?? 'none',
+            };
+        };
+        return {
+            heading: read('heading'), diagnosis: read('diagnosis'), short: read('short'),
+            sm: read('sm'), input: read('input'), after: read('after'),
+        };
     });
     const off = await measure(plain);
     const on = await measure(covered);
