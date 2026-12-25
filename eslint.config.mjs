@@ -79,7 +79,6 @@ const eslintConfig = defineConfig([
     ".pm2/**",
     "tmp-e2e-data*/**",
     "tmp-native-derived-data/**",
-    "tmp-parity-smoke/**",
     ".texpadtmp/**",
     ".venv*/**",
     "scripts/__pycache__/**",

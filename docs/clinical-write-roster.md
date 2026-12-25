@@ -23,9 +23,8 @@ correlazione, non una chiave generale di idempotenza.
   non trasferire automaticamente i risultati alla revisione corrente.
 - [Matrice Apple](./apple-parity-matrix.json) e [parity](./parity-matrix.md): capacità
   ed esclusioni delle superfici; non dimostrano atomicità o uso reale corrente.
-- [Route della capability map](./capability-mapping/sources/web-http-routes.v1.json)
-  e [code explorer](../tools/code-explorer/curated-map.json): indici di sorgenti
-  su baseline precedenti. L'explorer copre due esempi, non tutti i writer.
+- [Route della capability map](https://github.com/Wulfgardr/mediflow/blob/673566af876dfc816d79587caecb8ec1496298eb/docs/capability-mapping/sources/web-http-routes.v1.json):
+  indice di sorgenti su una baseline precedente.
 - [Selezione dei test](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/test-selection.md):
   distingue presenza e selezione dall'esecuzione. Le prove sotto sono riferimenti,
   non nuovi PASS. La classificazione degli obblighi è nell’[elenco audit C04](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/audit-writers.md).
@@ -135,7 +134,7 @@ Sorgenti: [lib/api-schemas/patient-bulk.ts](../lib/api-schemas/patient-bulk.ts).
 
 Schema array ID e ambulatorio; lookup pazienti attivi/target. Move richiede mappa patientVersions esatta, CAS e preflight dell’incrementabilità dell’intero batch prima delle membership; duplicate genera UUID e copia le righe nella transazione batch. Assign/unassign richiedono la mappa patientVersions esatta e verificano tutto il batch prima degli effetti. Ogni modifica effettiva aggiorna versione/updatedAt e audit nella stessa transazione immediata; primary resta invariato. No-op con versione corrente non modifica dati né audit; richieste stale e replay di mutazioni restituiscono 409. Anche move e duplicate inseriscono gli eventi obbligatori nella propria transazione immediata e limitano il JSON a 256 KiB. Duplicate include i lookup nello stesso snapshot e conserva campi e versione degli originali nei nuovi cloni.
 
-Prove di riferimento: [lib/patient-ambulatory-membership.test.ts](../lib/patient-ambulatory-membership.test.ts). test:patient-ambulatory-membership è riferimento adiacente, non prova completa dei quattro endpoint. Duplicate richiede sourceAmbulatoryId, patientVersions esatta e duplicateIntentId UUID; verifica appartenenza sorgente e versioni del batch prima degli effetti. Il token viene consumato nella stessa transazione di cloni e audit: qualunque riuso restituisce 409 anche dopo la rimozione dei cloni. Assign/unassign respingono versioni superate anche da fix-orphans, migrate-m2m e clear. Export/restore in un nuovo archivio resta C15; il retirement degli ID impedisce la ricreazione dopo purge nell’archivio attivo.
+Prove di riferimento: [lib/patient-ambulatory-membership.test.ts](../lib/patient-ambulatory-membership.test.ts). È un riferimento adiacente, non una prova completa dei quattro endpoint. Duplicate richiede sourceAmbulatoryId, patientVersions esatta e duplicateIntentId UUID; verifica appartenenza sorgente e versioni del batch prima degli effetti. Il token viene consumato nella stessa transazione di cloni e audit: qualunque riuso restituisce 409 anche dopo la rimozione dei cloni. Assign/unassign respingono versioni superate anche da fix-orphans, migrate-m2m e clear. Export/restore in un nuovo archivio resta C15; il retirement degli ID impedisce la ricreazione dopo purge nell’archivio attivo.
 
 La [suite SQLite delle membership](../lib/patient-membership-required-audit.test.ts),
 selezionata dal profilo unit richiesto, verifica successo con identità host,

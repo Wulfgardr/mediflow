@@ -69,7 +69,6 @@ Object.defineProperty(globalThis, 'document', { configurable: true, value: { coo
 mock.method(db.patients, 'toArray', async () => [patient()]);
 mock.method(db.patients, 'query', () => ({ toArray: async () => [patient()] }));
 mock.method(db.patients, 'get', async () => patientAvailableForApplication ? patient() : undefined);
-mock.method(db.exemptions, 'toArray', async () => []);
 mock.method(db.observations, 'query', () => ({ toArray: async () => [] }));
 mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://127.0.0.1');

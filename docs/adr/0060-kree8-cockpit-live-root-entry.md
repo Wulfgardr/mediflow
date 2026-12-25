@@ -93,4 +93,5 @@ Il cockpit ha una sola modalità, quella live: non ha più la prop `surface`
 né i dati sintetici della review. Le aree sintetiche (revisione, handoff,
 governance e quadro paziente di prova) sono state eliminate. Restano le aree
 live di revisione documentale, handoff SISS e stato operativo.
-`docs/capability-mapping/mockup-boundary.v1.json` resta come evidenza storica.
+`mockup-boundary.v1.json` resta come evidenza storica nel
+[commit di partenza](https://github.com/Wulfgardr/mediflow/blob/673566af876dfc816d79587caecb8ec1496298eb/docs/capability-mapping/mockup-boundary.v1.json).

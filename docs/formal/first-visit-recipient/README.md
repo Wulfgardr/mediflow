@@ -80,6 +80,8 @@ Una visita di un archivio precedente resta ferma e riceve sempre `recipientIds`.
 
 Le prove in `lib/agent-incoming.test.ts` coprono il riuso della revisione, il rifiuto del server se cambia il destinatario e il ripristino con audit assente, incompleto e completo. La conferma nativa rimane riservata alla prima decisione.
 
+`lib/agent-incoming.test.ts` non simula più una tabella di esenzioni che il client non espone. Le prove restano le stesse; è aggiornato il solo digest del file.
+
 ## Raccordo WUL-1018: visita con richiamo inviata dalla rete
 
 `createEntryWithFollowUpOperation` riguarda solo la voce inviata da un dispositivo abbinato, che non passa da `commitAgentVisit`. La prima nota della visita continua a usare `createEntryOperationInTransaction` in modalità Web, con lo stesso rifiuto se l’identificativo esiste già. Il confronto per la ripetizione di rete e delle scale considera gli stessi campi. L’impronta del richiamo nell’evento di creazione serve solo a riconoscere quella ripetizione. Destinatario, versione, sessione e generazione non cambiano.
