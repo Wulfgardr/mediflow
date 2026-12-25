@@ -83,7 +83,7 @@ export default function PatientActionModal({ isOpen, onClose, onConfirm, patient
                         <div className="mf-alert mf-alert-critical">
                             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                             <p>
-                                Il paziente verrà spostato nel <strong>Cestino</strong> e potrà essere ripristinato da lì.
+                                Il paziente verrà spostato nel <strong>Cestino</strong> e si può ripristinare dall’app per iPhone e iPad.
                             </p>
                         </div>
                         <div>
