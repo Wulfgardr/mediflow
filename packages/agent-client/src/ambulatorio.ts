@@ -56,7 +56,7 @@ const nextProposals = z.object({
     stato: z.literal('da_verificare_in_mediflow'),
     elementi: z.array(z.object({ tipo: z.enum(['nota', 'terapia', 'prestazione', 'diagnosi', 'esenzione', 'allergia', 'controllo']), fonte: z.string() })),
 });
-const proposalTypes = new Map([['therapy', 'terapia'], ['service', 'prestazione'], ['diagnosis', 'diagnosi'], ['exemption', 'esenzione'], ['allergy', 'allergia']]);
+const proposalTypes = new Map([['therapy', 'terapia'], ['service', 'prestazione'], ['diagnosis', 'diagnosi'], ['exemption', 'esenzione'], ['allergy', 'allergia'], ['checkup', 'controllo']]);
 const depositResult = z.object({
     ...visit, mandateRef: z.string().uuid(), agentRef: z.string().uuid(),
     status: z.literal('closed'), revision: z.number(), itemCount: z.number(),
