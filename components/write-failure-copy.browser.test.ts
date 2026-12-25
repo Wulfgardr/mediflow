@@ -17,6 +17,7 @@ before(async () => {
     const bundle = await build({
         stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';
 import {db} from './lib/db';
+import {observeArchiveGeneration} from './lib/security/client-auth-api';
 import {useServiceRegister,useProstheticRegister} from './lib/hooks/use-patient-registers';
 import {ConfirmProvider} from './components/ui/confirm-dialog';
 import {ToastProvider} from './components/ui/toast-provider';
@@ -36,12 +37,21 @@ const modules = {
 const Module = modules[new URLSearchParams(location.search).get('module')];
 crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']).then(key => {
   db.setKey(key);
+  observeArchiveGeneration('00000000-0000-4000-8000-000000000001');
   createRoot(document.getElementById('root')).render(<PrivacyProvider><ToastProvider><ConfirmProvider><Module /></ConfirmProvider></ToastProvider></PrivacyProvider>);
 });`, resolveDir: process.cwd(), loader: 'tsx' },
         bundle: true, write: false, outfile: 'fixture/bundle.js', platform: 'browser', format: 'iife',
-        plugins: [{ name: 'navigation', setup(b) { b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' })); b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const usePathname=()=>'/patients/${PATIENT_ID}/edit';export const useParams=()=>({id:'${PATIENT_ID}'});export const useRouter=()=>({push(){},replace(){},back(){},refresh(){},prefetch(){}});export const useSearchParams=()=>new URLSearchParams();` })); } }],
+        plugins: [{ name: 'navigation', setup(b) {
+            const stubs: Record<string, string> = {
+                navigation: `export const usePathname=()=>'/patients/${PATIENT_ID}/edit';export const useParams=()=>({id:'${PATIENT_ID}'});export const useRouter=()=>({push(){},replace(){},back(){},refresh(){},prefetch(){}});export const useSearchParams=()=>new URLSearchParams();`,
+                security: `const session={isAuthenticated:true,isLocked:false,user:{id:'synthetic-user'}};export const useSecurity=()=>session;`,
+            };
+            b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
+            b.onResolve({ filter: /security-provider$/ }, () => ({ path: 'security', namespace: 'fixture' }));
+            b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: stubs[path] }));
+        } }],
         jsx: 'automatic', loader: { '.css': 'empty' },
-        define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
+        define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"', 'import.meta.url': '"http://127.0.0.1/bundle.js"' },
     });
     script = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
     browser = await chromium.launch(secureLaunch({ headless: true }));
@@ -60,7 +70,7 @@ async function open(page: Page, module: ModuleName, failing: (route: Route) => b
     await page.route('http://127.0.0.1/**', async route => {
         const url = new URL(route.request().url());
         if (!url.pathname.startsWith('/api/')) {
-            return route.fulfill({ contentType: 'text/html', body: `<div id="root"></div><script>${script}</script>` });
+            return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<div id="root"></div><script>${script}</script>` });
         }
         if (failing(route)) return route.fulfill({ status: failure.status, json: failure.body });
         if (route.request().method() !== 'GET') return route.fulfill({ json: { id: 'created' } });
