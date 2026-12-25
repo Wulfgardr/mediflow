@@ -252,7 +252,7 @@ test('Cmd-K rejects 401/403 lookup, hides stale patients on refresh error while 
     const sample: PatientLookupRow[] = [
         { id: 'stale-1', firstName: 'Xdue', lastName: 'Zero', taxCode: 'SYNTH00000000011', isArchived: false, deletedAt: null },
     ];
-    let captured: { querier: () => Promise<readonly PatientLookupRow[] | null>; tables?: readonly string[] } | undefined;
+    let captured: { querier: () => Promise<readonly PatientLookupRow[] | null>; tables: readonly string[] | undefined } | undefined;
     const queryState = { data: sample as readonly PatientLookupRow[] | null, error: null as unknown, loading: false };
     const clicked: string[] = [];
     const compiled = ts.transpileModule(readFileSync('components/kree8/kree8-command-center.tsx', 'utf8'), {
