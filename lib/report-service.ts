@@ -70,6 +70,7 @@ type ReportTable = {
     body: string[][];
     columns: TableColumn[];
     theme: TableTheme;
+    empty: string;
 };
 
 const stripedTheme = (fontSize: number, padding: number, headFill: Color): TableTheme => ({
@@ -195,7 +196,8 @@ export async function buildPatientReport(
         currentY += 16;
     };
 
-    const drawTable = ({ head, body, columns, theme }: ReportTable) => {
+    const drawTable = ({ head, body, columns, theme, empty }: ReportTable) => {
+        if (body.length === 0) return renderEmptyState(empty);
         const { fontSize, padding } = theme;
         const lineHeight = lineHeightOf(fontSize);
         const headStyle = (): FontStyle => 'bold';
@@ -244,14 +246,14 @@ export async function buildPatientReport(
 
         let tableTop = currentY + 3;
         let y = tableTop;
-        const drawRow = (lines: string[][], height: number, style: (columnIndex: number) => FontStyle, fill: Color | null, textColor: Color) => {
+        const drawRow = (lines: string[][], height: number, style: (columnIndex: number) => FontStyle, fill: Color | null, textColor: Color, bordered: boolean) => {
             let x = TABLE_LEFT;
             lines.forEach((cellLines, columnIndex) => {
-                if (fill || theme.cellBorder) {
+                if (fill || bordered) {
                     drawRect(x, y, widths[columnIndex], height, {
                         fill: fill ?? undefined,
-                        border: theme.cellBorder ? COLORS.tableLine : undefined,
-                        borderWidth: theme.cellBorder ? 0.1 : 0,
+                        border: bordered ? COLORS.tableLine : undefined,
+                        borderWidth: bordered ? 0.1 : 0,
                     });
                 }
                 drawLines(cellLines, x + padding, y + padding + fontSize / POINTS_PER_MM * (2 - LINE_HEIGHT_FACTOR), style(columnIndex), fontSize, textColor);
@@ -259,15 +261,7 @@ export async function buildPatientReport(
             });
             y += height;
         };
-        const drawHead = () => {
-            let x = TABLE_LEFT;
-            headLines.forEach((cellLines, columnIndex) => {
-                drawRect(x, y, widths[columnIndex], headHeight, { fill: theme.headFill });
-                drawLines(cellLines, x + padding, y + padding + fontSize / POINTS_PER_MM * (2 - LINE_HEIGHT_FACTOR), 'bold', fontSize, theme.headText);
-                x += widths[columnIndex];
-            });
-            y += headHeight;
-        };
+        const drawHead = () => drawRow(headLines, headHeight, headStyle, theme.headFill, theme.headText, false);
         const closeTablePage = () => {
             if (theme.tableBorder) drawRect(TABLE_LEFT, tableTop, TABLE_WIDTH, y - tableTop, { border: COLORS.tableLine, borderWidth: 0.1 });
         };
@@ -295,7 +289,7 @@ export async function buildPatientReport(
                 const height = heightOf(lines);
                 const remaining = PAGE_HEIGHT - y - TABLE_MARGIN;
                 if (height <= remaining) {
-                    drawRow(lines, height, bodyStyle, fill, theme.bodyText);
+                    drawRow(lines, height, bodyStyle, fill, theme.bodyText, theme.cellBorder);
                     return;
                 }
                 if (minimumRowHeight >= remaining && minimumRowHeight <= maxBodyHeight) {
@@ -304,7 +298,7 @@ export async function buildPatientReport(
                 }
                 const fitting = Math.max(0, Math.floor((remaining - 2 * padding) / lineHeight));
                 const current = lines.map((cellLines) => cellLines.slice(0, fitting));
-                drawRow(current, Math.min(heightOf(current), remaining), bodyStyle, fill, theme.bodyText);
+                drawRow(current, Math.min(heightOf(current), remaining), bodyStyle, fill, theme.bodyText, theme.cellBorder);
                 lines = lines.map((cellLines) => cellLines.slice(fitting));
                 continueOnNextPage();
             }
@@ -379,101 +373,84 @@ export async function buildPatientReport(
 
     startSection('Diagnosi ICD', 28);
 
-    if (!diagnoses) {
-        renderEmptyState(UNREADABLE_LIST_SUMMARY.diagnoses);
-    } else if (diagnoses.length > 0) {
-        drawTable({
-            head: ['Sistema', 'Codice', 'Descrizione', 'Registrata il'],
-            body: diagnoses.map((diagnosis) => [
-                diagnosis.system || '-',
-                diagnosis.code || '-',
-                diagnosis.description || '-',
-                formatDate(diagnosis.date),
-            ]),
-            columns: [{ width: 24 }, { width: 28 }, {}, { width: 24 }],
-            theme: stripedTheme(8, 2, COLORS.secondary),
-        });
-    } else {
-        renderEmptyState('Nessuna diagnosi ICD presente.');
-    }
+    drawTable({
+        head: ['Sistema', 'Codice', 'Descrizione', 'Registrata il'],
+        body: (diagnoses ?? []).map((diagnosis) => [
+            diagnosis.system || '-',
+            diagnosis.code || '-',
+            diagnosis.description || '-',
+            formatDate(diagnosis.date),
+        ]),
+        columns: [{ width: 24 }, { width: 28 }, {}, { width: 24 }],
+        theme: stripedTheme(8, 2, COLORS.secondary),
+        empty: diagnoses ? 'Nessuna diagnosi ICD presente.' : UNREADABLE_LIST_SUMMARY.diagnoses,
+    });
 
     const activeTherapies = therapies.filter(t => t.status === 'active');
 
     startSection('Terapia Farmacologica Attiva', 24);
 
-    if (activeTherapies.length > 0) {
-        drawTable({
-            head: ['Farmaco', 'Principio Attivo', 'Posologia', 'Note/Motivazione'],
-            body: activeTherapies.map(t => [
-                t.drugName,
-                t.activePrinciple || '-',
-                t.dosage,
-                t.motivation || '-',
-            ]),
-            columns: [{ width: 40, bold: true }, {}, { width: 50 }, {}],
-            theme: { ...stripedTheme(9, 2, COLORS.secondary), bodyFill: () => COLORS.white, cellBorder: true },
-        });
-    } else {
-        renderEmptyState('Nessuna terapia attiva registrata.');
-    }
+    drawTable({
+        head: ['Farmaco', 'Principio Attivo', 'Posologia', 'Note/Motivazione'],
+        body: activeTherapies.map(t => [
+            t.drugName,
+            t.activePrinciple || '-',
+            t.dosage,
+            t.motivation || '-',
+        ]),
+        columns: [{ width: 40, bold: true }, {}, { width: 50 }, {}],
+        theme: { ...stripedTheme(9, 2, COLORS.secondary), bodyFill: () => COLORS.white, cellBorder: true },
+        empty: 'Nessuna terapia attiva registrata.',
+    });
 
     startSection('Diario Clinico (Ultime Attività)', 24);
 
     const diaryEntries = entries.filter((entry) => entry.type !== 'scale' && !entry.deletedAt).slice(0, 30);
 
-    if (diaryEntries.length > 0) {
-        drawTable({
-            head: ['Data', 'Tipo', 'Contenuto'],
-            body: diaryEntries.map(e => [
-                new Date(e.date).toLocaleDateString('it-IT'),
-                e.type.toUpperCase(),
-                clinicalRichTextToPlainText(e.content),
-            ]),
-            columns: [{ width: 25 }, { width: 25, bold: true }, {}],
-            theme: stripedTheme(9, 3, COLORS.primary),
-        });
-    } else {
-        renderEmptyState('Nessun elemento nel diario clinico.');
-    }
+    drawTable({
+        head: ['Data', 'Tipo', 'Contenuto'],
+        body: diaryEntries.map(e => [
+            new Date(e.date).toLocaleDateString('it-IT'),
+            e.type.toUpperCase(),
+            clinicalRichTextToPlainText(e.content),
+        ]),
+        columns: [{ width: 25 }, { width: 25, bold: true }, {}],
+        theme: stripedTheme(9, 3, COLORS.primary),
+        empty: 'Nessun elemento nel diario clinico.',
+    });
 
     startSection('Osservazioni Codificate (LOINC + UCUM)', 30);
 
-    if (observations.length > 0) {
-        drawTable({
-            head: ['Data', 'Sistema', 'Codice LOINC', 'Parametro', 'Valore', 'Unità UCUM', 'Note'],
-            body: observations.map((observation) => [
-                formatDate(observation.observedAt),
-                observation.codeSystem || '-',
-                observation.code || '-',
-                observation.display || '-',
-                String(observation.value ?? '-'),
-                observation.unitCode || '-',
-                observation.notes || '-',
-            ]),
-            columns: [{ width: 22 }, { width: 18 }, { width: 26 }, {}, { width: 20 }, { width: 18 }, {}],
-            theme: plainTheme(8, false),
-        });
-    } else {
-        renderEmptyState('Nessuna osservazione codificata disponibile.');
-    }
+    drawTable({
+        head: ['Data', 'Sistema', 'Codice LOINC', 'Parametro', 'Valore', 'Unità UCUM', 'Note'],
+        body: observations.map((observation) => [
+            formatDate(observation.observedAt),
+            observation.codeSystem || '-',
+            observation.code || '-',
+            observation.display || '-',
+            String(observation.value ?? '-'),
+            observation.unitCode || '-',
+            observation.notes || '-',
+        ]),
+        columns: [{ width: 22 }, { width: 18 }, { width: 26 }, {}, { width: 20 }, { width: 18 }, {}],
+        theme: plainTheme(8, false),
+        empty: 'Nessuna osservazione codificata disponibile.',
+    });
 
     startSection('Valutazioni Recenti (Scale)', 24);
 
-    if (lastScales.length > 0) {
-        drawTable({
-            head: ['Data', 'Scala', 'Score', 'Interpretazione'],
-            body: lastScales.map(s => [
-                formatDate(s.date),
-                String(s.metadata?.title || 'Scala'),
-                formatScaleScore(s.metadata?.score),
-                [s.metadata?.interpretation || '-', scaleInterpretationVersionLabel(s.metadata)].filter(Boolean).join('\n'),
-            ]),
-            columns: [{}, {}, {}, {}],
-            theme: plainTheme(9, true),
-        });
-    } else {
-        renderEmptyState('Nessuna valutazione recente disponibile.');
-    }
+    drawTable({
+        head: ['Data', 'Scala', 'Score', 'Interpretazione'],
+        body: lastScales.map(s => [
+            formatDate(s.date),
+            String(s.metadata?.title || 'Scala'),
+            formatScaleScore(s.metadata?.score),
+            [s.metadata?.interpretation || '-', scaleInterpretationVersionLabel(s.metadata)].filter(Boolean).join('\n'),
+        ]),
+        columns: [{}, {}, {}, {}],
+        theme: plainTheme(9, true),
+        empty: 'Nessuna valutazione recente disponibile.',
+    });
 
     const filename = `Report_${formatPatientNamePart(patient.lastName)}_${formatPatientNamePart(patient.firstName)}_${generatedAt.toISOString().split('T')[0]}.pdf`;
     return { filename, bytes: new Uint8Array(await pdf.save()) };
