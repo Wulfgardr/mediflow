@@ -235,7 +235,8 @@ test('an archive born in 0.9.0 opens, accepts a vaccination and a backup restore
     const { restoreBackupArtifact } = await import('./backup-restore-executor');
     const { issueSyntheticWebSessionContext } = await import('./security/web-auth-lifecycle-owner-test-fixture');
     const backup = async () => {
-        const web = issueSyntheticWebSessionContext({ id: 'synthetic-patient-operator', username: 'synthetic-patient-operator', role: 'admin' }, 'visit-follow-up');
+        const { userId: id, username, role } = pair().session;
+        const web = issueSyntheticWebSessionContext({ id, username, role }, 'visit-follow-up');
         cookieState.cookies.set('mediflow_session', web.session.id);
         cookieState.cookies.set('mediflow_auth_control', web.controlId);
         cookieState.headers = syntheticWebClientRequest('http://127.0.0.1/api/system/backup-restore').headers;
@@ -246,7 +247,6 @@ test('an archive born in 0.9.0 opens, accepts a vaccination and a backup restore
     };
     const counts = () => dbServer.$client.prepare('SELECT (SELECT count(*) FROM entries) entries, (SELECT count(*) FROM checkups) checkups').get();
 
-    pair();
     const body = vaccination();
     const beforeVisit = await backup(), countBefore = counts();
     let authority = pair();
