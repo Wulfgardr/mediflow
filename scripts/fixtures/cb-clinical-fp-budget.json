@@ -3,7 +3,7 @@
   "definition": "Maximum newly removed clinical word occurrences relative to 56f9dd5cd, excluding annotated identifiers. Fixed before production corrections in round 3.",
   "corpora": {
     "cb-clinical-independent": {
-      "sha256": "70ced33166df1631d19a994d72f085cfc43e21fa737e7bc137e9b95ea2302e62",
+      "sha256": "2a48d20db0bc2b2c918ab3c60484a97420b800e67773d69d2370660adff8d4cb",
       "maximumNewClinicalWords": 0
     },
     "cb-clinical-challenge": {

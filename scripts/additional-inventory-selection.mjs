@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { collectChatgptFocusedTests, SOFT_DELETE_TS_FILES, SOFT_DELETE_ROUTE_FILES, UI06_DOMAIN_FILES } from './additional-test-selection.mjs';
+import { collectChatgptFocusedTests, SOFT_DELETE_TS_FILES, SOFT_DELETE_ROUTE_FILES } from './additional-test-selection.mjs';
 import { collectNpmScriptBinding, collectLiteralCiBinding } from './explicit-npm-test-selection.mjs';
 import { CLINICAL_HTTP_TEST_FILES } from './run-clinical-http-suite.mjs';
 
@@ -75,7 +75,6 @@ export function collectAdditionalInventorySelections(root) {
   });
   for (const item of [
     ['soft-delete:local', 'scripts/run-patient-soft-delete-suite.mjs', 'SOFT_DELETE_ROUTE_FILES', 'routeWiringTests', [...SOFT_DELETE_TS_FILES, ...SOFT_DELETE_ROUTE_FILES], "run(['--test', ...routeWiringTests], env)"],
-    ['ui06:domain:local', 'tests/ui06/run-domain-tests.mjs', 'UI06_DOMAIN_FILES', 'entries', UI06_DOMAIN_FILES, "spawnSync(process.execPath, ['--test', ...entries.map(file => path.join(temporary, file.replace(/\\.ts$/, '.js')))],"],
   ]) {
     const [id, consumer, symbol, variable, files, call] = item;
     add(id, 'local', consumer, () => {

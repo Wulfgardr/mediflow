@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { parseClinicalDate } from './clinical-date';
 import { readBoundedJsonBody } from './bounded-request-body';
 
-export type TherapySurface = 'web' | 'v1' | 'network';
+export type TherapySurface = 'web' | 'network';
 export type TherapyMutation = 'create' | 'update' | 'delete';
 type Invalid = { ok: false; status: 400; error: string };
 const invalid = (error = 'Invalid JSON body'): Invalid => ({ ok: false, status: 400, error });
@@ -44,10 +44,8 @@ function allowedFields(surface: TherapySurface, operation: TherapyMutation): Set
     if (operation === 'create') {
         if (surface === 'web') { fields.add('patientId'); fields.add('reportedOn'); fields.add('reportSource'); }
         if (surface !== 'network') { fields.add('createdAt'); fields.add('updatedAt'); }
-    } else {
-        if (surface !== 'web') { fields.add('deletedAt'); fields.add('deletionReason'); }
-        if (surface === 'v1' || surface === 'web') fields.add('updatedAt');
-    }
+    } else if (surface === 'web') fields.add('updatedAt');
+    else { fields.add('deletedAt'); fields.add('deletionReason'); }
     return fields;
 }
 

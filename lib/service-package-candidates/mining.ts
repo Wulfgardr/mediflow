@@ -18,12 +18,6 @@ import {
     type RecurringServiceGroupCandidate,
 } from './contract';
 
-const HARD_MAX_GROUP_SIZE = 6;
-const HARD_MAX_SERVICES_PER_PRESCRIPTION = 16;
-const HARD_MAX_CANDIDATE_SETS_PER_LEVEL = 1000;
-const HARD_MAX_RETURNED_CANDIDATES = 100;
-const HARD_MAX_DIAGNOSES_PER_CANDIDATE = 10;
-
 type NormalizedDiagnosis = Readonly<{
     key: string;
     code: string;
@@ -66,30 +60,6 @@ function normalizeLookupToken(value: string): string {
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/gu, '')
         .replace(/\s+/gu, ' ');
-}
-
-function resolveThresholds(overrides?: Partial<MiningThresholds>): MiningThresholds {
-    const minPrescriptionCount = Math.max(2, Math.floor(overrides?.minPrescriptionCount ?? DEFAULT_MINING_THRESHOLDS.minPrescriptionCount));
-    const minPatientCount = Math.max(1, Math.floor(overrides?.minPatientCount ?? DEFAULT_MINING_THRESHOLDS.minPatientCount));
-    const minObservationCount = Math.max(2, Math.min(minPrescriptionCount, Math.floor(overrides?.minObservationCount ?? DEFAULT_MINING_THRESHOLDS.minObservationCount)));
-    const minGroupSize = Math.max(2, Math.min(HARD_MAX_GROUP_SIZE, Math.floor(overrides?.minGroupSize ?? DEFAULT_MINING_THRESHOLDS.minGroupSize)));
-    const maxGroupSize = Math.max(minGroupSize, Math.min(HARD_MAX_GROUP_SIZE, Math.floor(overrides?.maxGroupSize ?? DEFAULT_MINING_THRESHOLDS.maxGroupSize)));
-    const maxServicesPerPrescription = Math.max(2, Math.min(HARD_MAX_SERVICES_PER_PRESCRIPTION, Math.floor(overrides?.maxServicesPerPrescription ?? DEFAULT_MINING_THRESHOLDS.maxServicesPerPrescription)));
-    const maxCandidateSetsPerLevel = Math.max(20, Math.min(HARD_MAX_CANDIDATE_SETS_PER_LEVEL, Math.floor(overrides?.maxCandidateSetsPerLevel ?? DEFAULT_MINING_THRESHOLDS.maxCandidateSetsPerLevel)));
-    const maxReturnedCandidates = Math.max(1, Math.min(HARD_MAX_RETURNED_CANDIDATES, Math.floor(overrides?.maxReturnedCandidates ?? DEFAULT_MINING_THRESHOLDS.maxReturnedCandidates)));
-    const maxDiagnosesPerCandidate = Math.max(1, Math.min(HARD_MAX_DIAGNOSES_PER_CANDIDATE, Math.floor(overrides?.maxDiagnosesPerCandidate ?? DEFAULT_MINING_THRESHOLDS.maxDiagnosesPerCandidate)));
-
-    return Object.freeze({
-        minPrescriptionCount,
-        minPatientCount,
-        minObservationCount,
-        minGroupSize,
-        maxGroupSize,
-        maxServicesPerPrescription,
-        maxCandidateSetsPerLevel,
-        maxReturnedCandidates,
-        maxDiagnosesPerCandidate,
-    });
 }
 
 function normalizeServiceEntry(
@@ -521,7 +491,7 @@ function collectPrescriptionServices(
 export function deriveRecurringServiceCandidates(
     input: DeriveRecurringCandidatesInput,
 ): RecurringServiceCandidateAnalysis {
-    const thresholds = resolveThresholds(input.thresholds);
+    const thresholds = { ...DEFAULT_MINING_THRESHOLDS, ...input.thresholds };
 
     const activePatientIds = new Set<string>();
     const diagnosesByPatient = new Map<string, readonly NormalizedDiagnosis[]>();

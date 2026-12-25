@@ -1,11 +1,14 @@
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 /* one ordinary diary create/update authority; no headless receipt or generic CRUD path. */
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, TransactionRollbackError } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { buildVersionConflictPayload } from './version-concurrency';
 import { activePatients } from './patient-lifecycle';
-import { writeAuditEventInTransaction, type RequiredAuditContext } from './security/audit';
-import { entries, entryRevisions, patients, patientsToAmbulatories, users } from './schema';
+import { parseRedactedMetadata, writeAuditEventInTransaction, type RequiredAuditContext } from './security/audit';
+import { createCheckupOperationInTransaction, type CheckupCreateInput } from './checkup-write-operation';
+import { auditEvents, entries, entryRevisions, patients, patientsToAmbulatories, users } from './schema';
 import { sealPreviousDiaryText } from './diary-revision-legacy-write';
 import { LEGACY_REVISION_MESSAGE, LEGACY_REVISION_REQUIRED, type LegacyRevisionProtection } from './diary-revision-envelope';
 import { retiredDossierEntry } from './dossier-acquisition-journal';
@@ -13,7 +16,7 @@ import type { NetworkPatientCommitGuard } from './network-patient-commit-authori
 
 type EntryAuthority = {
     changedFields: string[];
-    mode: 'web' | 'v1' | 'network';
+    mode: 'web' | 'network';
     scopeAmbulatoryId?: string;
     audit: RequiredAuditContext;
     authorizeCommit?: NetworkPatientCommitGuard;
@@ -39,12 +42,17 @@ function activeParent(tx: Tx, patientId: string) {
     return tx.select({ archived: patients.isArchived }).from(patients).where(and(eq(patients.id, patientId), activePatients())).get();
 }
 
-function sameEntryCreate(existing: typeof entries.$inferSelect, values: typeof entries.$inferInsert): boolean {
-    return existing.patientId === values.patientId && existing.type === values.type
-        && existing.title === values.title && existing.date.getTime() === Math.floor(values.date.getTime() / 1000) * 1000
-        && existing.content === values.content && existing.setting === values.setting
-        && existing.metadata === values.metadata && existing.attachments === values.attachments
-        && existing.deletedAt === null;
+function createdContent({ patientId, type, title, date, content, setting, metadata, attachments }: typeof entries.$inferInsert) {
+    return [patientId, type, title, Math.floor(date.getTime() / 1000), content, setting, metadata, attachments];
+}
+
+const isFollowUpFlag = (flag: string) => flag.startsWith('entry-create:follow-up:');
+
+function createdFollowUpFlag(tx: Tx, id: string): string | undefined {
+    const created = tx.select({ metadata: auditEvents.redactedMetadata }).from(auditEvents).where(and(
+        eq(auditEvents.eventType, 'entry.created'), eq(auditEvents.subjectType, 'entry'), eq(auditEvents.subjectRef, id)))
+        .orderBy(desc(auditEvents.occurredAt)).get();
+    return parseRedactedMetadata(created?.metadata ?? null)?.flags?.find(isFollowUpFlag);
 }
 
 export function entryOperator(tx: Tx, audit: RequiredAuditContext): string | null {
@@ -71,6 +79,23 @@ export function createEntryOperation(input: CreateInput): Result {
     return dbServer.transaction((tx) => createEntryOperationInTransaction(tx, input), { behavior: 'immediate' });
 }
 
+export function createEntryWithFollowUpOperation(input: CreateInput, followUp: CheckupCreateInput): Result {
+    const flag = `entry-create:follow-up:${createHash('sha256').update(followUp.checkupId).digest('base64url')}`;
+    const entry = { ...input, audit: { ...input.audit, flags: [...input.audit.flags, flag] } };
+    try {
+        return dbServer.transaction((tx): Result => {
+            const visit = createEntryOperationInTransaction(tx, entry);
+            if (visit.status >= 400) return visit;
+            const checkup = createCheckupOperationInTransaction(tx, followUp);
+            if (checkup.status !== visit.status) tx.rollback();
+            return { status: visit.status, value: { ...visit.value, followUp: checkup.value } };
+        }, { behavior: 'immediate' });
+    } catch (error) {
+        if (!(error instanceof TransactionRollbackError)) throw error;
+        return { status: 409, value: { code: 'ENTRY_FOLLOW_UP_CONFLICT', error: 'Visit or follow-up already exists with different content' } };
+    }
+}
+
 export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
@@ -93,7 +118,9 @@ export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): R
 
     const existing = tx.select().from(entries).where(eq(entries.id, input.id)).get();
     if (existing) {
-        if ((input.mode === 'network' || input.values.type === 'scale') && sameEntryCreate(existing, input.values)) {
+        if ((input.mode === 'network' || input.values.type === 'scale') && existing.deletedAt === null
+            && isDeepStrictEqual(createdContent(existing), createdContent(input.values))
+            && input.audit.flags.find(isFollowUpFlag) === createdFollowUpFlag(tx, existing.id)) {
             return { status: 200, value: { id: existing.id, version: existing.version, idempotent: true } };
         }
         return { status: 409, value: { ...(input.values.type === 'scale' ? { code: 'SCALE_IDEMPOTENCY_CONFLICT' } : {}), error: input.mode === 'network'
@@ -110,7 +137,7 @@ export function createEntryOperationInTransaction(tx: Tx, input: CreateInput): R
         sourceSurface: input.audit.sourceSurface, agentProvenance: input.audit.agentProvenance, requestId: input.audit.requestId,
         redactedMetadata: { changedFields: input.changedFields, resourceVersion: 1, flags: input.audit.flags },
     });
-    return { status: 201, value: input.mode === 'v1' ? { id: input.id } : { id: input.id, version: 1 } };
+    return { status: 201, value: { id: input.id, version: 1 } };
 }
 
 /* matched UPDATE IGNORE is an integrity fault, not an optimistic conflict. */
@@ -128,9 +155,7 @@ export function updateEntryOperationInTransaction(tx: Tx, input: UpdateInput): R
             .where(and(eq(entries.id, input.entryId), eq(entries.patientId, input.patientId!),
                 eq(patientsToAmbulatories.ambulatoryId, input.scopeAmbulatoryId!))).get()?.entry
         : tx.select().from(entries)
-            .where(input.mode === 'v1'
-                ? and(eq(entries.id, input.entryId), eq(entries.patientId, input.patientId!))
-                : eq(entries.id, input.entryId)).get();
+            .where(eq(entries.id, input.entryId)).get();
     if (!existing) return { status: 404, value: { error: 'Not found' } };
     const parent = activeParent(tx, existing.patientId);
     if ((existing.type === 'scale' || input.values.type === 'scale') && parent?.archived !== false) {

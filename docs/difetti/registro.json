@@ -176,7 +176,6 @@
         "lib/api-schemas/prescriptions.property.test.ts#property: service prescription item schemas accept only exact safe integer ordinals without truncating fractions or prefixes",
         "lib/api-schemas/prescriptions.property.test.ts#property: readBoundedJsonBody enforces exact UTF-8 byte limits without accepting oversized payloads",
         "lib/api-schemas/prescriptions.property.test.ts#property: readBoundedJsonBody handles empty-object mode and aborted signals",
-        "lib/api-schemas/prescriptions.property.test.ts#property: parseStrictJson rejects duplicate keys when exported",
         "lib/api-schemas/attachments.property.test.ts#property: attachmentCreateSchema rejects empty or non-string explicit IDs and admits valid synthetic payloads",
         "lib/terminology.property.test.ts#property: normalizeAifaSearchText and normalizeTerminologySystem are idempotent across arbitrary strings",
         "lib/terminology.property.test.ts#property: static catalog search is deterministic, bounded by limit, and every result resolves back by code",

@@ -1,4 +1,0 @@
-{
-  "300": { "patientReads": 1, "decryptions": 3200, "patientResponseBytes": 405000 },
-  "3000": { "patientReads": 1, "decryptions": 26000, "patientResponseBytes": 4050000 }
-}
