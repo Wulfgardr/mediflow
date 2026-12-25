@@ -250,7 +250,7 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
     const [first, second, baby] = [randomUUID(), randomUUID(), randomUUID()];
     const deposit = (id: string, ...files: string[]) => agent('deposita-senza-codice', '--agente', agentRef, '--visita', id, '--data', '2026-12-07', ...files);
     await deposit(first, '--nota', written('nota.txt', 'S: Tosse da tre giorni.\nO: Torace libero.\nA: Tosse.\nP: Controllo fra una settimana.'),
-        '--trascrizione', written('trascrizione.txt', 'Visito il signor Otto Keller, nato il 3 marzo 1948, tosse da tre giorni. Torace libero. È qui la figlia, la signora Eva Keller, nata nel 1975.'));
+        '--trascrizione', written('trascrizione.txt', 'Visito il signor Otto Keller, nato il 3 marzo 1948, tosse da tre giorni. La figlia riferisce febbre. Torace libero. È qui la figlia, la signora Eva Keller, nata nel 1975.'));
     await unlock(page);
 
     const people = (id: string, window = page) => {
@@ -262,7 +262,7 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
     const { visit, form, given, family, birth, year, chooser, create } = people(first);
     const use = chooser.getByRole('button', { name: 'Usa per una nuova scheda', exact: true });
     await expect(use).toHaveCount(1, { timeout: 30000 });
-    await expect(use).toHaveAccessibleDescription(/Visito il signor Otto Keller/u);
+    await expect(use).toHaveAccessibleDescription(/Visito il signor Otto Keller.*La figlia riferisce febbre\..*La frase nomina un familiare o un accompagnatore\./u);
     await expect(chooser.getByRole('button', { name: 'Eva Keller', exact: true })).toHaveAccessibleDescription(/familiare o un accompagnatore/u);
     for (const empty of [given, family, birth, year]) await expect(empty).toHaveValue('');
     await expect(form.getByRole('list', { name: 'Nascite lette' }).getByRole('button')).toHaveText(['03/03/1948']);

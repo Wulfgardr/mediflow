@@ -101,7 +101,7 @@ export function sameIdentityValue(a: string, b: string): boolean {
 }
 
 export interface IdentitySource { document: string | null; text: string }
-export interface IdentityPassage extends IdentitySource { relative: boolean }
+export interface IdentityPassage extends IdentitySource { relative: boolean | 'after' }
 export interface SpokenName { name: string; passage: IdentityPassage }
 export interface WrittenTaxCode { taxCode: string; passage: IdentityPassage }
 export interface TaxCodeName { firstName: string; lastName: string; passage: IdentityPassage }
@@ -128,12 +128,13 @@ function identityPassage({ document, text }: IdentitySource, start: number, end:
     const before = `${text.slice(Math.max(0, start - 200), start)}X`.split(SENTENCE_START).slice(-2).join('').slice(0, -1);
     const [after = '', next = ''] = text.slice(end, end + (nearby ? 240 : 120)).split(SENTENCE_START);
     const names = (following: string) => OTHER_PERSON.test(foldPatientName(`${before} ${following}`)) || (nearby && CHILD.test(following) && !CHILD.test(before));
-    const named = names(after), relative = named || (nearby && names(after + next));
-    return { document, text: (before + text.slice(start, end) + after + (named === relative ? '' : next)).trim(), relative };
+    const relative = names(after) || (nearby && names(after + next) && 'after');
+    return { document, text: (before + text.slice(start, end) + after + (relative === 'after' ? next : '')).trim(), relative };
 }
 
 function preferRelative<T extends { passage: IdentityPassage }>(found: Map<string, T>, key: string, value: T) {
-    if (!found.has(key) || (value.passage.relative && !found.get(key)!.passage.relative)) found.set(key, value);
+    const weight = ({ passage }: T) => [false, 'after', true].indexOf(passage.relative);
+    if (!found.has(key) || weight(value) > weight(found.get(key)!)) found.set(key, value);
 }
 
 function nameRuns(text: string, taxCode: string) {
@@ -170,8 +171,7 @@ export function findTaxCodeNames(sources: readonly IdentitySource[], taxCode: st
                 if (!matches(rest, !given)) continue;
                 const [lastName, firstName] = (given ? [rest, head] : [head, rest]).map(words => formatPatientNamePart(words.map(word => word.text).join(' ')));
                 const key = foldPatientName(`${firstName}|${lastName}`);
-                const passage = identityPassage(source, head[0]!.start, rest.at(-1)!.end);
-                preferRelative(found, key, { firstName: firstName!, lastName: lastName!, passage });
+                preferRelative(found, key, { firstName: firstName!, lastName: lastName!, passage: identityPassage(source, head[0]!.start, rest.at(-1)!.end) });
             }
         };
         for (const [index, { words }] of runs.entries()) {
@@ -213,7 +213,7 @@ export function findSpokenNames(sources: readonly IdentitySource[]): SpokenName[
 const PARTICLE = /^(?:de|di|da|del|della|dello|dei|degli|dal|dalla|la|lo|li)$/iu;
 export function spokenPerson({ name, passage }: SpokenName): { firstName: string; lastName: string } | undefined {
     const words = name.split(' ');
-    if (passage.relative || words.length < 2) return;
+    if (passage.relative === true || words.length < 2) return;
     let family = words.length - 1;
     while (family > 1 && PARTICLE.test(words[family - 1]!)) family--;
     return { firstName: words.slice(0, family).join(' '), lastName: words.slice(family).join(' ') };
@@ -231,7 +231,7 @@ export function findSpokenBirths(sources: readonly IdentitySource[]): SpokenBirt
             preferRelative(found, JSON.stringify(value), { ...value, passage: identityPassage(source, index, index + excerpt.length, true) });
         }
     }
-    return [...found.values()].filter(({ passage }) => !passage.relative);
+    return [...found.values()].filter(({ passage }) => passage.relative !== true);
 }
 
 const NUMBER_WORDS = [...DIGIT_WORDS, 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
