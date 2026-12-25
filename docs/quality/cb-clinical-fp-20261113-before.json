@@ -14,7 +14,7 @@
   "sets": [
     {
       "name": "cb-clinical-independent",
-      "corpusSha256": "70ced33166df1631d19a994d72f085cfc43e21fa737e7bc137e9b95ea2302e62",
+      "corpusSha256": "d67d5b72da7b4dd06dbee98aa735bfd40649f2f4bf019949ca82746cb43893ad",
       "counts": {
         "texts": 332,
         "sourceOccurrences": 374,
@@ -1081,7 +1081,7 @@
         },
         {
           "id": "repo-0058",
-          "text": "Anagrafica clinica: Zslotx Nomeqab, eta 67, CF CF_TEST_00001025.",
+          "text": "Anagrafica clinica: Zslotx Nomeqab, eta 67, CF CF_TEST_00000041.",
           "sourceRefs": [
             {
               "path": "scripts/fixtures/patient-insight-benchmark-corpus.json",
@@ -5608,7 +5608,7 @@
     },
     {
       "name": "cb-clinical-challenge",
-      "corpusSha256": "b3869d36fb3a8d0f4d22ecb42a4fcf42359192b8b833aa8b624ee8532dbce831",
+      "corpusSha256": "27186c98d4005e677894c78f4d42695f6c3869787f788660396375a889520c03",
       "counts": {
         "texts": 36,
         "sentences": 36,
