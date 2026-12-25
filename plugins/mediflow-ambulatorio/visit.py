@@ -87,6 +87,7 @@ PDF_MAX = 8 * 1024 * 1024
 DICTATION_MAX = 120000
 NOTE_PDF = 'nota-visita.pdf'
 DICTATION_PDF = 'trascrizione-visita.pdf'
+NOTE_ONLY = 'CONTROLLO_SOLO_IN_NOTA: '
 PHYSICIAN = re.compile(r'CODICE\s+FISCALE\s+DEL\s+MEDICO\s*[:-]?\s*(' + CF_RE.pattern + ')')
 PROPOSALS = {
     'document_entry': 'nota', 'therapy': 'terapia', 'service_prescription': 'prestazione',
@@ -220,7 +221,9 @@ def verify(folder, cf, extraction, config, transcript):
     args = [config['node'], str(Path(__file__).resolve().parent / 'verify.mjs')]
     result = subprocess.run(args, input=json.dumps(payload), capture_output=True, text=True, timeout=90)
     if result.returncode:
-        raise VisitError('DOSSIER_VERIFICA_FALLITA')
+        refused = json.loads(result.stdout or '{}').get('motivi', [])
+        only_checkups = refused and all(reason.startswith(NOTE_ONLY) for reason in refused)
+        raise VisitError(NOTE_ONLY + '; '.join(reason.removeprefix(NOTE_ONLY) for reason in refused) if only_checkups else 'DOSSIER_VERIFICA_FALLITA')
     return json.loads(result.stdout)
 
 

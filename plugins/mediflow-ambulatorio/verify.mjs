@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { reviewAgentFact } from '../../lib/agent-visit-facts.ts';
 import { parsePreparedExtraction, preparedDossierFacts, preparedPatientKey } from '../../lib/domain/documents/dossier-prepared.ts';
-import { clinicalFactContext, contextReview, isHistoricalTherapy, visitSubject } from '../../lib/domain/documents/clinical-context-lexicon.ts';
-import { isoDate, MONTHS } from '../../lib/domain/documents/dossier-explicit-date.ts';
+import { clinicalFactContext, contextReview, isHistoricalTherapy } from '../../lib/domain/documents/clinical-context-lexicon.ts';
+import { dictatedCheckup } from '../../lib/domain/documents/dictated-checkup.ts';
 import { dictatedTherapy } from '../../lib/domain/documents/therapy-evidence.ts';
 import { collectDossierTaxCodes, splitDossierUnits } from '../../lib/domain/documents/dossier-import.ts';
 
@@ -25,23 +25,11 @@ function uniqueQuote(text, quote) {
   const found = matches.exec(text);
   return found && !matches.test(text) ? found : null;
 }
-const WRITTEN_DAY = new RegExp(`(?<![\\d/.-])(\\d{1,2}|primo)[°º]?(?:\\s+(${MONTHS.join('|')})|/(\\d{1,2})|[.-](\\d{1,2})(?=[.-]\\d{4}))(?:(?:\\s+|[/.-])(\\d{4}))?(?![/\\d]|[.-]\\d)`, 'giu');
 const visitDate = parsed.value.sources.find(source => source.fileName === 'nota-visita.pdf')?.documentDate ?? '9999-12-31';
-function writtenCheckupDate(quote, dictated) {
-  const written = [...quote.matchAll(WRITTEN_DAY)];
-  if (written.length !== 1) return null;
-  const [, day, name, ...rest] = written[0];
-  const year = rest.pop(), month = rest.find(Boolean) ?? MONTHS.indexOf(name.toLowerCase()) + 1;
-  const years = year ? [year] : dictated ? [0, 1].map(offset => String(Number(visitDate.slice(0, 4)) + offset)) : [];
-  return years.map(value => isoDate(day.replace(/primo/iu, '1'), month, value)).find(date => date >= visitDate) ?? null;
-}
-function checkupRefusal({ values: { title, date, ...others }, quote }, text, readable, dictated) {
+function checkupRefusal({ values, quote }, text, readable, spoken) {
   const match = uniqueQuote(text, quote);
-  if (!match || !uniqueQuote(readable, quote)) return 'citazione_non_univoca_o_non_leggibile';
-  const [start, end] = [match.index, match.index + match[0].length];
-  if (visitSubject(text, start, end).excluded || contextReview(clinicalFactContext('checkup', {}, text, start, end))) return 'negata_o_di_altri';
-  const supported = uniqueQuote(quote, title) && title.length <= 256 && date === writtenCheckupDate(quote, dictated);
-  return supported && !Object.keys(others).length ? undefined : 'controllo_non_nel_passo';
+  const supported = match && uniqueQuote(readable, quote) && dictatedCheckup(values, text, match.index, match.index + match[0].length, visitDate, spoken);
+  return supported ? undefined : 'CONTROLLO_SOLO_IN_NOTA: ' + values.title;
 }
 function count(refused, check) {
   if (refused) { counts.rifiutati++; reasons.push(refused); }
