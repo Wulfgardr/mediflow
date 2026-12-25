@@ -276,3 +276,12 @@ test('stato di esecuzione non ammesso, motivo assente e dati estranei non si pre
     }
     assert.throws(() => parseFabricSnapshotPair(buildFabricStatusSnapshot(), { ...observability, extra: true }));
 });
+
+test('le funzioni senza chiamanti non sono presentate come utilizzabili', () => {
+    const byId = Object.fromEntries(buildFabricStatusSnapshot().capabilities.map(capability => [capability.id, capability]));
+    for (const id of ['dossier_step_entries', 'patient_summary_synthesis']) {
+        const shown = describeFabricCapabilityAvailability(byId[id]!);
+        assert.equal(shown.status.title, 'Non disponibile', id);
+        assert.equal(shown.terminalUnavailable, true, id);
+    }
+});

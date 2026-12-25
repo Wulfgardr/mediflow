@@ -137,7 +137,7 @@ export default function ExemptionDbManager({ expanded, onExpandedChange }: { exp
             {message && <p role="status" className="text-sm">{message}</p>}
             <div className="flex flex-wrap gap-3">
                 {source && <button {...tooltipProps("Rileggi il file per controllare le modifiche")} type="button" className="ui-btn-secondary min-h-11" disabled={busy} onClick={() => void run(() => makePreview(source))}>Genera nuova anteprima</button>}
-                <button {...tooltipProps("Aggiorna lo stato delle funzioni")} type="button" className="ui-btn-secondary min-h-11" disabled={busy} onClick={() => void run(() => reread())}>Rileggi stato</button>
+                <button {...tooltipProps("Rilegge le esenzioni installate")} type="button" className="ui-btn-secondary min-h-11" disabled={busy} onClick={() => void run(() => reread())}>Rileggi stato</button>
             </div>
             {status?.latestReceipt && !receipt && <p className="text-xs">Ultimo import registrato: {status.latestReceipt.committedAt}, {formatCountLabel(status.latestReceipt.applied, 'codice', 'codici')}. La registrazione non attesta l’attualità normativa della fonte.</p>}
             </div>
