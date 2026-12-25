@@ -40,11 +40,19 @@
 }
 
 .liquid-blur {
-  filter: blur(5px);
-  opacity: 0.6;
+  filter: blur(max(8px, 0.6em));
+  opacity: 0.55;
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.liquid-blur:not([data-privacy-interactive="true"]) {
+  text-shadow: -0.5em 0 0 currentColor, 0.5em 0 0 currentColor;
+}
+
+.liquid-blur [inert] {
+  pointer-events: none;
 }
 
 .mf-tooltip {
@@ -231,7 +239,7 @@ body {
 [data-ink='pencil'] > .lume-point { background: transparent; }
 [data-ink='pencil'] > .lume-ink-copy { text-decoration: underline dashed; text-underline-offset: 4px; }
 .lume-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 8px; border-bottom: 1px solid var(--lume-rule-strong); font: var(--type-section-heading); }
-.lume-section-heading > span { font-weight: 400; color: var(--lume-ink-muted); }
+.lume-section-heading > span[data-section-count] { font-weight: 400; color: var(--lume-ink-muted); }
 .lume-rule-table { width: 100%; border-collapse: collapse; font: 0.875rem/1.5 var(--lume-font-sans); font-variant-numeric: tabular-nums; }
 .lume-rule-table :is(th, td) { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--lume-rule); }
 .lume-rule-table th { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-color: var(--lume-rule-strong); }
