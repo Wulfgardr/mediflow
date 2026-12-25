@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
-import { chromium, expect, type Browser, type Page, type Route } from '@playwright/test';
+import { chromium, expect, type Browser, type Download, type Page, type Route } from '@playwright/test';
 import { build } from 'esbuild';
 import { secureLaunch } from '../e2e/fixtures/secure-browser';
 import { LOCKED_FIELD_WRITE_MESSAGE } from '../lib/locked-field-write-admission';
@@ -175,10 +175,74 @@ async function chooseSheetAction(page: Page, name: string) {
     await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
+async function printedText(download: Download) {
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const pdf = await getDocument({ data: new Uint8Array(await readFile(await download.path())), verbosity: 0 }).promise;
+    const printed: string[] = [];
+    for (let number = 1; number <= pdf.numPages; number += 1) {
+        const content = await (await pdf.getPage(number)).getTextContent();
+        printed.push(...content.items.map((item: { str?: string }) => item.str ?? ''));
+    }
+    await pdf.destroy();
+    return printed.join(' ');
+}
+
+test('scheda: PDF e contesto per Codex portano ciò che è stato registrato altrove a scheda aperta', { timeout: 30_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    const archive = { record: sheetPatient(), rows: { ...SHEET_ROWS } as Record<string, unknown[]> };
+    await open(page, 'sheet', () => false, { status: 500, body: {} });
+    await page.route('**/api/**', async route => {
+        const { pathname } = new URL(route.request().url());
+        if (route.request().method() !== 'GET') return route.fallback();
+        if (pathname === `/api/patients/${PATIENT_ID}`) return route.fulfill({ json: archive.record });
+        return pathname in archive.rows ? route.fulfill({ json: archive.rows[pathname] }) : route.fallback();
+    });
+    await page.reload();
+    await expect(page.getByText('Visita inventata').first()).toBeVisible();
+    archive.record = patient({ taxCode: 'CF_TEST_00000120', version: 4, exemptions: ['013'],
+        allergies: [{ substance: 'Penicillina', severity: 'severe' }],
+        diagnoses: [{ system: 'ICD-10', code: 'I10', description: 'Diagnosi sintetica', date: '2026-01-03T09:00:00.000Z' }] });
+    const scale = { ...DIARY[0], type: 'scale', content: '' };
+    archive.rows = {
+        '/api/entries': [...DIARY,
+            { ...DIARY[0], id: 'synthetic-deleted', content: 'Visita cestinata', deletedAt: '2026-01-04T09:00:00.000Z' },
+            { ...scale, id: 'synthetic-scale', metadata: { title: 'Scala valida', score: 0 } },
+            { ...scale, id: 'synthetic-deleted-scale', metadata: { title: 'Scala cestinata', score: 9 }, deletedAt: '2026-01-04T09:00:00.000Z' }],
+        '/api/checkups': [{ id: 'synthetic-checkup', patientId: PATIENT_ID, title: 'Controllo sintetico', date: '2026-02-01T09:00:00.000Z', status: 'pending', version: 1 }],
+    };
+    const download = page.waitForEvent('download');
+    await chooseSheetAction(page, 'Report PDF');
+    const printed = await printedText(await download);
+    for (const expected of ['Penicillina · Grave', '013', 'Diagnosi sintetica', 'Visita inventata', 'Scala valida']) assert.ok(printed.includes(expected), printed);
+    assert.ok(!printed.includes('cestinata'), printed);
+    const request = page.waitForRequest(sent => new URL(sent.url()).pathname === CONTEXT_PATH);
+    await chooseSheetAction(page, 'Invia a Codex');
+    const { context } = (await request).postDataJSON();
+    assert.deepEqual(context.allergies, [{ substance: 'Penicillina', severity: 'severe' }]);
+    assert.deepEqual(context.exemptions, [{ code: '013' }]);
+    assert.equal(context.diagnoses[0].description, 'Diagnosi sintetica');
+    assert.equal(context.openCheckups[0].title, 'Controllo sintetico');
+});
+
+test('scheda: controlli negati, nessun contesto per Codex', { timeout: 30_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    const sent: string[] = [];
+    page.on('request', request => { if (request.method() === 'POST') sent.push(new URL(request.url()).pathname); });
+    await open(page, 'sheet', writeTo('GET', '/api/checkups'), { status: 401, body: {} }, sheetPatient(), SHEET_ROWS);
+    await chooseSheetAction(page, 'Invia a Codex');
+    await assertReadable(page, 'Impossibile inviare il contesto a Codex.');
+    assert.equal(sent.includes(CONTEXT_PATH), false);
+});
+
 for (const [label, pathname, status] of [
     ['diario non letto', '/api/entries', 500],
     ['diario negato', '/api/entries', 401],
     ['terapie negate', '/api/therapies', 401],
+    ['osservazioni negate', '/api/observations', 401],
+    ['anagrafica negata a scheda aperta', `/api/patients/${PATIENT_ID}`, 401],
+    ['paziente non più presente a scheda aperta', `/api/patients/${PATIENT_ID}`, 404],
 ] as const) {
     test(`scheda: ${label}, nessun PDF e nessun contesto per Codex`, { timeout: 30_000 }, async t => {
         const page = await browser.newPage();
@@ -187,7 +251,10 @@ for (const [label, pathname, status] of [
         const sent: string[] = [];
         page.on('download', download => downloads.push(download.suggestedFilename()));
         page.on('request', request => { if (request.method() === 'POST') sent.push(new URL(request.url()).pathname); });
-        await open(page, 'sheet', writeTo('GET', pathname), { status, body: { error: SERVER_DETAIL } }, sheetPatient(), SHEET_ROWS);
+        let opened = !pathname.startsWith('/api/patients/');
+        await open(page, 'sheet', route => opened && writeTo('GET', pathname)(route), { status, body: { error: SERVER_DETAIL } }, sheetPatient(), SHEET_ROWS);
+        await page.getByRole('button', { name: 'Azioni', exact: true }).waitFor();
+        opened = true;
         await chooseSheetAction(page, 'Report PDF');
         await assertReadable(page, 'Report PDF non creato. Riprova.');
         await chooseSheetAction(page, 'Invia a Codex');
@@ -215,10 +282,7 @@ test('scheda: con il diario ancora in lettura, PDF e contesto per Codex aspettan
     const download = page.waitForEvent('download');
     release();
     assert.equal((await context).postDataJSON().context.recentNotes[0].text, 'Visita inventata');
-    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    const pdf = await getDocument({ data: new Uint8Array(await readFile(await (await download).path())), verbosity: 0 }).promise;
-    const printed = (await (await pdf.getPage(1)).getTextContent()).items.map((item: { str?: string }) => item.str ?? '').join(' ');
-    await pdf.destroy();
+    const printed = await printedText(await download);
     assert.ok(printed.includes('Visita inventata'), printed);
 });
 

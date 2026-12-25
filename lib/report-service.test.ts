@@ -79,7 +79,6 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
     }));
 
     const diaryEntries = [
-        ...entries,
         {
             id: 'entry-scale',
             patientId: 'patient-1',
@@ -101,6 +100,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
             updatedAt: new Date('2025-03-10T00:00:00Z'),
             deletedAt: new Date('2025-03-13T00:00:00Z'),
         },
+        ...entries,
     ];
 
     const lastScales = [
@@ -262,11 +262,11 @@ test('the report says the diagnoses cannot be read instead of reporting none', a
 test('Italian accents survive and symbols outside the PDF font become readable text instead of failing the report', async () => {
     const { text } = await renderReport(
         { firstName: 'Xalpphà', lastName: 'Città', taxCode: 'CF_TEST_00000073', diagnoses: [] },
-        [{ id: 'entry-1', date: new Date('2025-03-10T08:00:00Z'), type: 'note', content: 'PA ≥ 140 → ridurre, Kř ≤ 5, α più è già' }],
+        [{ id: 'entry-1', date: new Date('2025-03-10T08:00:00Z'), type: 'note', content: 'PA ≥ 140 → ridurre, Kř ≤ 5, β-bloccante 50 μg, ☃ più è già' }],
         [], [], [],
     );
     assert.ok(text.includes('Città Xalpphà'));
-    assert.ok(text.includes('PA >= 140 -> ridurre, Kr <= 5, ? più è già'));
+    assert.ok(text.includes('PA >= 140 -> ridurre, Kr <= 5, beta-bloccante 50 µg, ? più è già'));
 });
 
 test('the report prints the allergies and tells apart present, none recorded and unreadable', async () => {
@@ -279,10 +279,14 @@ test('the report prints the allergies and tells apart present, none recorded and
         { substance: 'Penicillina', reaction: 'Orticaria', severity: 'severe', attestation: { status: 'reported', by: 'patient' } },
         { substance: 'Lattice' },
     ]);
-    assert.ok(present.includes('Penicillina · Riferito · paziente · Orticaria · Grave'), present);
-    assert.ok(present.includes('Grave Lattice Diagnosi ICD'));
+    assert.ok(present.includes('• Penicillina · Riferito · paziente · Orticaria · Grave'), present);
+    assert.ok(present.includes('Grave • Lattice Diagnosi ICD'));
     assert.ok(present.indexOf('Penicillina') < present.indexOf('Diagnosi ICD'));
     assert.ok(!present.includes(none) && !present.includes(unreadable));
+
+    const long = await render([{ substance: 'β-lattamici', reaction: 'reazione estesa '.repeat(28).trim(), severity: 'severe' }, { substance: 'Lattice' }]);
+    assert.ok(long.includes('• beta-lattamici · reazione estesa'), long);
+    assert.equal(count(long, '•'), 2);
 
     const many = await render(Array.from({ length: 100 }, (_, index) => ({ substance: `Sostanza ${index} fine` })));
     for (let index = 0; index < 100; index += 1) assert.ok(many.includes(`Sostanza ${index} fine`));
