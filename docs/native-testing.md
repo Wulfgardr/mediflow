@@ -143,12 +143,6 @@ Per diagnosticare un test, usare breakpoint nei sorgenti e nei file di test ed e
 3. Quando si modifica `home-base` iPhone/iPad, seguire il [percorso con host reali](#interoperabilita-mobile-con-host-reali), registrando separatamente preflight e UI per ogni combinazione. Le modifiche al confine `/api/v1/network/*` richiedono anche `npm run test:network:home-base-readonly` e `npm run test:network:home-base-write`; se interessano il diario paired, anche `npm run test:network:home-base-diary-write`. `docs/mobile-home-base-smoke.md` conserva regressioni headless e precedente smoke mobile, ma non sostituisce le ricevute della matrice reale.
 4. Registrare in PR/note ciò che è stato verificato e ciò che non lo è stato, con il relativo motivo.
 
-Comando aggregato (raccomandato per `P0b`):
-
-```bash
-npm run test:parity:smoke
-```
-
 ---
 
 ## Mapping parity -> test

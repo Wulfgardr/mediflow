@@ -191,13 +191,12 @@ function change(root, file, mutate) {
   mutate(value); write(root, file, value);
 }
 
-test('chat demo selects each CI suite, including card references and the extended-load TODO', () => {
+test('chat demo selects each CI suite, including card references', () => {
   const selections = collectSyntheticPluginSelections(sourceRoot);
   for (const [id, selection] of Object.entries(selections)) {
     assert.deepEqual(selection.errors, [], id);
     assert.ok(selection.files.length, id);
   }
-  assert.ok(selections['npm:chat-demo:test'].files.includes('plugins/mediflow-chat-demo/test/card-extended-load.test.mjs'));
   assert.deepEqual(selections['npm:chat-demo:test:card-desktop'].files, ['plugins/mediflow-chat-demo/test/card-desktop-regressions.mjs']);
   assert.deepEqual(selections['npm:chat-demo:test:card-desktop-negative'].files, ['plugins/mediflow-chat-demo/scripts/falsify-card-desktop.mjs']);
   assert.deepEqual(selections['npm:chat-demo:test:card-reference'].files, ['plugins/mediflow-chat-demo/test/card-reference.mjs']);

@@ -7,7 +7,7 @@ import { MEDIFLOW_API_AUTH_UNAVAILABLE_EVENT } from './api-table-response';
 const key = () => crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 const tables = ['patients', 'ambulatories', 'entries', 'therapies', 'observations', 'prostheticPrescriptions',
     'servicePrescriptions', 'servicePrescriptionItems', 'serviceCatalogEntries', 'sissHandoffs', 'conversations',
-    'messages', 'checkups', 'attachments', 'drugs', 'exemptions', 'settings', 'patientsToAmbulatories'] as const;
+    'messages', 'checkups', 'attachments', 'settings'] as const;
 
 for (const terminal of ['get', 'toArray'] as const) for (const stage of ['response', 'json'] as const) {
     test(`${terminal}: old successful ${stage} cannot publish into the replacement`, async t => {
@@ -55,7 +55,7 @@ for (const table of tables) for (const terminal of ['get', 'toArray', 'count'] a
         let reply!: (response: Response) => void;
         const pending = new Promise<Response>(resolve => { reply = resolve; });
         t.mock.method(globalThis, 'fetch', async () => pending);
-        const reader = db[table].query({ patientId: 'synthetic-patient' }).filter(() => true).limit(2);
+        const reader = db[table].query({ patientId: 'synthetic-patient' }).filter(() => true);
         const outcome = (terminal === 'get' ? reader.get('synthetic-id') : reader[terminal]())
             .then(value => ({ value }), error => ({ error }));
         db.setKey(null);

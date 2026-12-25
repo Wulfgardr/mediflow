@@ -11,12 +11,12 @@ import { installNetworkPatientCookieFixture } from '@/lib/network-patient-author
 import { syntheticWebClientRequest as localRequest } from '@/lib/security/loopback-ingress-test-fixture';
 import {
     PERSONAL_CANDIDATE_REVIEW_SETTING_KEY,
-    PERSONAL_SERVICE_CANDIDATE_KIND,
     emptyPersonalCandidateReviewStore,
     keepCandidateDecision,
     serializePersonalCandidateReviewStore,
     type RecurringServiceGroupCandidate,
 } from './index';
+import { PERSONAL_SERVICE_CANDIDATE_KIND } from './contract';
 
 const load = createRequire(import.meta.url);
 const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-candidate-review-cas-'));
