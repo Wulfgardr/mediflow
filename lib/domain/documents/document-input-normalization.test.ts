@@ -58,6 +58,9 @@ test('normalizeDocumentInput rescues noisy OCR-like text into sections', () => {
 test('un’entità XML fuori intervallo non interrompe la lettura del documento', () => {
     const read = (entity: string) => normalizeDocumentInput(`<section><title>Diagnosi</title><text>Testo ${entity} sintetico</text></section>`, { sourceKind: 'xml' }).normalizedText;
     for (const entity of ['&#1114112;', '&#x110000;', '&#99999999999;']) assert.match(read(entity), /Testo\s+sintetico/u);
+    for (const entity of ['&#0;', '&#x0;', '&#X000;', '&#xD800;', '&#XDFFF;', '&#55296;', '&#57343;']) assert.equal(read(entity), 'Diagnosi:\nTesto  sintetico', entity);
+    for (const entity of ['&#E8;', '&#1F;', '&#x;', '&#;']) assert.equal(read(entity), `Diagnosi:\nTesto ${entity} sintetico`);
+    for (const [entity, char] of [['&#XE8;', 'è'], ['&#xe8;', 'è'], ['&#X1F600;', '😀'], ['&#xD7FF;', '\uD7FF'], ['&#xE000;', '\uE000']]) assert.equal(read(entity!), `Diagnosi:\nTesto ${char} sintetico`);
     assert.match(read('&#232;'), /Testo è sintetico/u);
     assert.match(read('&#xE8;'), /Testo è sintetico/u);
 });

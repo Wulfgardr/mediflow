@@ -78,10 +78,10 @@ function extractXmlTagContent(source: string, tagName: string): string {
 }
 
 function decodeXmlEntities(source: string): string {
-    return source.replace(/&(#x?[0-9A-Fa-f]+|[A-Za-z]+);/g, (_, entity: string) => {
+    return source.replace(/&(#[xX][0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);/g, (_, entity: string) => {
         if (entity.startsWith('#')) {
             const codePoint = Number(entity.slice(1).replace(/^x/i, '0x'));
-            return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : '';
+            return codePoint > 0 && codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff) ? String.fromCodePoint(codePoint) : '';
         }
 
         return XML_ENTITY_MAP[entity] ?? '';

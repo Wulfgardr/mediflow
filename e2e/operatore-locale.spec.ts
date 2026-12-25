@@ -2,7 +2,7 @@ import { CDA_XML, CDA_SIGNED_FIRST_VERSION, CDA_CF, syntheticCdaPdf } from '../l
 import Database from 'better-sqlite3';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -553,10 +553,13 @@ test('il conteggio per impronta include le due voci CDA una sola volta', async (
         mkdirSync(cartella);
         writeFileSync(path.join(cartella, 'prova.pdf'), bytes);
         const ricevuta = path.join(root, 'esito.json');
+        writeFileSync(ricevuta, 'precedente');
+        chmodSync(ricevuta, 0o644);
         for (const fattiScritti of [2, 0]) {
             const run = await operatore(isolatedRuntime.url, root, ['dossier', '--cartella', cartella, '--ricevuta', ricevuta],
                 { segreto: onboardingPassphrase(PIN), pin: PIN, paziente });
             expect(run.code, run.stderr + run.stdout).toBe(0);
+            if (process.platform !== 'win32') expect(statSync(ricevuta).mode & 0o777).toBe(0o600);
             expect(JSON.parse(readFileSync(ricevuta, 'utf8'))).toMatchObject({ fattiScritti, esiti: [{ fonti: [{
                 sha256: createHash('sha256').update(bytes).digest('hex'), fattiScritti, esiti: { acquired: 2 }, originale_verificato: true,
             }] }] });
