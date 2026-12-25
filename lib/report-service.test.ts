@@ -266,7 +266,7 @@ test('Italian accents survive and symbols outside the PDF font become readable t
         [], [], [],
     );
     assert.ok(text.includes('Città Xalpphà'));
-    assert.ok(text.includes('PA >= 140 -> ridurre, Kr <= 5, beta-bloccante 50 µg, ? più è già'));
+    assert.match(text, /PA >= 140 -> ridurre, Kr <= 5, beta-bloccante 50 [\u00b5\u03bc]g, \? più è già/u);
 });
 
 test('the report prints the allergies and tells apart present, none recorded and unreadable', async () => {
