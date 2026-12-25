@@ -10,7 +10,7 @@ import { observations, patients, patientsToAmbulatories, servicePrescriptionItem
 import { buildVersionConflictPayload } from './version-concurrency';
 
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
-type Mode = 'web' | 'v1' | 'network';
+type Mode = 'web' | 'network';
 type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409 | 422; value: Record<string, unknown> };
 type CreateInput = {
     patientId: string; observationId: string; values: typeof observations.$inferInsert; changedFields: string[];
@@ -91,9 +91,7 @@ export function updateObservationOperationInTransaction(tx: Tx, input: UpdateInp
             .innerJoin(patientsToAmbulatories, eq(observations.patientId, patientsToAmbulatories.patientId))
             .where(and(eq(observations.id, input.observationId), eq(observations.patientId, input.patientId!),
                 eq(patientsToAmbulatories.ambulatoryId, input.scopeAmbulatoryId!))).get()?.observation
-        : tx.select().from(observations).where(input.mode === 'v1'
-            ? and(eq(observations.id, input.observationId), eq(observations.patientId, input.patientId!))
-            : eq(observations.id, input.observationId)).get();
+        : tx.select().from(observations).where(eq(observations.id, input.observationId)).get();
     if (!existing) return { status: 404, value: { error: 'Not found' } };
     if (!activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
     if (input.mode === 'web') {

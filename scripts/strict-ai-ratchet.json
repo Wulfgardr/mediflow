@@ -923,7 +923,7 @@
     "empty-catch": 2
   },
   "components/ui-copy.test.ts": {
-    "type-assertion": 2
+    "type-assertion": 1
   },
   "components/ui/confirm-dialog.tsx": {
     "exact-optional-property-types": 1
@@ -1941,10 +1941,6 @@
   "lib/ai-providers/fabric/local-generation-attempts.test.ts": {
     "no-unchecked-indexed-access": 4
   },
-  "lib/ai-providers/fabric/local-measurement-bis-register.test.ts": {
-    "no-unchecked-indexed-access": 1,
-    "type-assertion": 7
-  },
   "lib/ai-providers/fabric/local-model-http-contract.test.ts": {
     "no-unchecked-indexed-access": 2,
     "switch-default-over-union": 1,
@@ -2959,7 +2955,7 @@
   "lib/db.ts": {
     "catch-discards-error": 1,
     "eslint-disable-without-reason": 5,
-    "exact-optional-property-types": 9,
+    "exact-optional-property-types": 7,
     "no-explicit-any": 7,
     "no-unchecked-indexed-access": 2,
     "type-assertion": 12
@@ -3199,12 +3195,6 @@
     "exact-optional-property-types": 5,
     "no-unchecked-indexed-access": 1,
     "type-assertion": 3
-  },
-  "lib/domain/documents/document-source-provenance-audit.test.ts": {
-    "no-unchecked-indexed-access": 10
-  },
-  "lib/domain/documents/document-source-provenance-audit.ts": {
-    "type-assertion": 2
   },
   "lib/domain/documents/document-upload-queue.ts": {
     "catch-discards-error": 2
@@ -3681,9 +3671,6 @@
   "lib/live-query.ts": {
     "eslint-disable-without-reason": 2
   },
-  "lib/local-absorption-telemetry.ts": {
-    "type-assertion": 2
-  },
   "lib/local-target.ts": {
     "catch-discards-error": 1
   },
@@ -4006,7 +3993,7 @@
   "lib/patient-document-create-command.test.ts": {
     "exact-optional-property-types": 2,
     "no-unchecked-indexed-access": 21,
-    "type-assertion": 13
+    "type-assertion": 12
   },
   "lib/patient-document-create-command.ts": {
     "empty-catch": 1,
@@ -4652,10 +4639,6 @@
     "no-misused-promises": 1,
     "type-assertion": 3
   },
-  "lib/security/application-lock-server.ts": {
-    "catch-discards-error": 1,
-    "empty-catch": 1
-  },
   "lib/security/archive-maintenance-owner.test.ts": {
     "catch-discards-error": 1,
     "no-unchecked-indexed-access": 4,
@@ -4852,12 +4835,6 @@
     "type-assertion": 2
   },
   "lib/security/native-bootstrap-request-adapter.ts": {
-    "catch-discards-error": 1
-  },
-  "lib/security/native-chat-access-confirmation.test.ts": {
-    "type-assertion": 2
-  },
-  "lib/security/native-chat-access-confirmation.ts": {
     "catch-discards-error": 1
   },
   "lib/security/native-inference-environment.ts": {
@@ -5725,7 +5702,7 @@
   },
   "packages/aip/src/authenticated-ipc.ts": {
     "catch-discards-error": 11,
-    "type-assertion": 24
+    "type-assertion": 23
   },
   "packages/aip/src/checkup-status-transition-ipc.ts": {
     "catch-discards-error": 1,
@@ -6030,11 +6007,6 @@
     "no-unchecked-indexed-access": 8,
     "type-assertion": 14
   },
-  "scripts/benchmark-model-stack.ts": {
-    "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 6,
-    "type-assertion": 3
-  },
   "scripts/benchmark-rollout-readiness.ts": {
     "no-unchecked-indexed-access": 6,
     "type-assertion": 29
@@ -6081,9 +6053,6 @@
   "scripts/check-anydoc-local-only.mjs": {
     "catch-discards-error": 1
   },
-  "scripts/check-capability-mapping.mjs": {
-    "catch-discards-error": 1
-  },
   "scripts/check-database-import-boundary.mjs": {
     "catch-discards-error": 1
   },
@@ -6092,9 +6061,6 @@
   },
   "scripts/check-fabric-generative-runtime-crosswalk.mjs": {
     "catch-discards-error": 5
-  },
-  "scripts/check-fabric-headless-plane-inventories.mjs": {
-    "catch-discards-error": 1
   },
   "scripts/check-fabric-operational-catalog.ts": {
     "no-unchecked-indexed-access": 4
@@ -6151,11 +6117,6 @@
   "scripts/document-evidence-backfill.ts": {
     "exact-optional-property-types": 2,
     "no-unchecked-indexed-access": 4,
-    "type-assertion": 2
-  },
-  "scripts/document-source-provenance-audit.ts": {
-    "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 5,
     "type-assertion": 2
   },
   "scripts/document-windows-sandbox.mjs": {
@@ -6220,9 +6181,6 @@
   },
   "scripts/legacy-clinical-writes.test.mjs": {
     "catch-discards-error": 1
-  },
-  "scripts/local-absorption-telemetry.ts": {
-    "type-assertion": 4
   },
   "scripts/local-chat-runtime.test.ts": {
     "type-assertion": 1

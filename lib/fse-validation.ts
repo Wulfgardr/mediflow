@@ -34,7 +34,7 @@ function asNonEmptyString(value: unknown): string | null {
     return trimmed.length > 0 ? trimmed : null;
 }
 
-async function hasAtcInCatalog(code: string): Promise<boolean> {
+export async function hasAtcInCatalog(code: string): Promise<boolean> {
     const [{ dbServer }, { drugs }] = await Promise.all([
         import('./db-server'),
         import('./schema'),

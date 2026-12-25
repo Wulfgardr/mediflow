@@ -150,7 +150,7 @@ test('logout clears observations immediately even if upstream logout is unconfir
 
 test('only configured local options remain acceptable to the unmodified preference parser', () => {
     const optionId = 'model_option_' + 'a'.repeat(32);
-    const dto = { schemaVersion: 'mediflow.function-preferences.v1', revision: 'sha256_' + 'b'.repeat(64), catalogRevision: 'sha256_' + 'c'.repeat(64),
+    const dto = { schemaVersion: 'mediflow.function-preferences.v2', revision: 'sha256_' + 'b'.repeat(64), catalogRevision: 'sha256_' + 'c'.repeat(64),
         check: 'configuration_only', apply: 'denied', presets: ['host_defaults', 'all_off'],
         functions: ['patient_insight', 'smart_import', 'document_synthesis', 'treatment_reasoning'].map(id => ({
             id, enabled: false, defaultModelOptionId: optionId, defaultSource: 'host_configuration', bindingState: 'current',

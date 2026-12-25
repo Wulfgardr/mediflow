@@ -27,7 +27,7 @@ const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db
 const { createPatientDocumentCommandService } = load('./patient-document-create-command.ts') as typeof import('./patient-document-create-command');
 const { prepareNetworkPatientCommitGuard } = load('./network-patient-commit-authority.ts') as typeof import('./network-patient-commit-authority');
 const { serverSessions: native } = load('./security/web-auth-lifecycle-owner-adapter.ts') as typeof import('./security/web-auth-lifecycle-owner-adapter');
-const { confirmNativeChatAccessPin } = load('./security/native-chat-access-confirmation.ts') as typeof import('./security/native-chat-access-confirmation');
+const { verifyHostCredentials } = load('./security/host-credential-verification.ts') as typeof import('./security/host-credential-verification');
 const pin = ['2', '4', '6', '8'].join('');
 const service = () => createPatientDocumentCommandService(dbServer, () => tick);
 let tick = Date.now();
@@ -40,7 +40,7 @@ async function fixture(scope: string = randomUUID()) {
     const host: PatientDocumentCreateHost = { session: context.session, actorRef: context.session.userId,
         archiveGeneration: currentArchiveGeneration(), ambulatoryId: scope, epoch: 0, surface: 'native',
         assertCurrent: tx => { if (guard(tx)) throw new Error('Current owner denied'); },
-        confirm: value => confirmNativeChatAccessPin(context.session as import('./security/paired-native-session').PairedNativeSession, value).then(result => result === 'confirmed'),
+        confirm: async value => (await verifyHostCredentials({ username: context.session.username, pin: value })).kind === 'verified',
         retain: dispose => {
             const port = native.mintNativeSessionResourcePort(context.session); assert(port);
             const registration = native.registerNativeSessionPrivateResource(port, dispose); assert(registration);
