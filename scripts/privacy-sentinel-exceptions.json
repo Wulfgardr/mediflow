@@ -518,5 +518,45 @@
     "file": "lib/ai-providers/fabric/patient-insight-preview-contract.test.ts",
     "sentinel": "/Synthetic Person|SYNTHETIC0000000/u",
     "reason": "buildPatientInsightPreviewRequest preparava la richiesta del pannello Web rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il parser della route rifiuta ancora nome e campi in più nello stesso file."
+  },
+  {
+    "file": "lib/chat-card/clinical-card-broker.test.ts",
+    "sentinel": "MF_",
+    "reason": "WUL-766: clinical-card-broker.ts e chat-card-clinical-owner.mjs del client GPUI ritirato (ADR 0207) sono stati rimossi con le loro prove."
+  },
+  {
+    "file": "lib/chat-card/document-synthesis.test.ts",
+    "sentinel": "Qax",
+    "reason": "WUL-766: il frame lib/chat-card/native-access.html del client GPUI ritirato (ADR 0207) è stato rimosso con le sue prove."
+  },
+  {
+    "file": "lib/chat-card/icd-lookup.test.ts",
+    "sentinel": "Qax",
+    "reason": "WUL-766: il frame lib/chat-card/native-access.html del client GPUI ritirato (ADR 0207) è stato rimosso con le sue prove."
+  },
+  {
+    "file": "lib/chat-card/local-voice.test.ts",
+    "sentinel": "Qax",
+    "reason": "WUL-766: la prova sul frame lib/chat-card/native-access.html è stata rimossa insieme al file (client GPUI ritirato, ADR 0207); la prova sulla sola dettatura Whisper resta nello stesso file."
+  },
+  {
+    "file": "lib/chat-card/patient-insight.test.ts",
+    "sentinel": "Qax",
+    "reason": "WUL-766: il frame lib/chat-card/native-access.html del client GPUI ritirato (ADR 0207) è stato rimosso con le sue prove."
+  },
+  {
+    "file": "lib/chat-card/smart-import.test.ts",
+    "sentinel": "Qax",
+    "reason": "WUL-766: il frame lib/chat-card/native-access.html del client GPUI ritirato (ADR 0207) è stato rimosso con le sue prove."
+  },
+  {
+    "file": "lib/chat-card/synthetic-card-broker.test.ts",
+    "sentinel": "/fetch\\(|updateModelContext|masterKey|Authorization|gestureProof|document\\.cookie/u",
+    "reason": "WUL-766: il frame lib/chat-card/native-access.html del client GPUI ritirato (ADR 0207) è stato rimosso insieme ai due test che lo leggevano; le prove sul broker sintetico restano invariate."
+  },
+  {
+    "file": "scripts/chat-card-native-owner.test.mjs",
+    "sentinel": "/ERR_MODULE_NOT_FOUND/",
+    "reason": "WUL-766: gli owner stdio del client GPUI ritirato (ADR 0207) sono stati rimossi con la loro prova."
   }
 ]
