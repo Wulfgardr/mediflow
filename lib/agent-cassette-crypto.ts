@@ -39,17 +39,6 @@ async function derive(shared: ArrayBuffer, salt: Uint8Array<ArrayBuffer>, bindin
         return await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: binding }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     } finally { bytes.fill(0); }
 }
-export async function sealAgentItem(publicKey: string, context: AgentCipherContext, plaintext: Uint8Array<ArrayBuffer>): Promise<AgentEnvelope> {
-    if (!plaintext.length || plaintext.length > AGENT_MAX_ITEM_BYTES) throw new Error('AGENT_CIPHER_INVALID');
-    const binding = agentCipherBinding(context);
-    const target = await crypto.subtle.importKey('raw', agentBytes(publicKey), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
-    const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
-    const salt = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await derive(await crypto.subtle.deriveBits({ name: 'ECDH', public: target }, pair.privateKey, 256), salt, binding);
-    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: binding, tagLength: 128 }, key, plaintext);
-    return { version: 1, suite: AGENT_CIPHER_SUITE, ephemeralPublicKey: agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))),
-        salt: agentBase64(salt), iv: agentBase64(iv), ciphertext: agentBase64(new Uint8Array(ciphertext)) };
-}
 export async function openAgentItem(privateKey: CryptoKey, context: AgentCipherContext, envelope: AgentEnvelope): Promise<Uint8Array<ArrayBuffer>> {
     try {
         if (!validAgentEnvelope(envelope)) throw new Error('invalid');

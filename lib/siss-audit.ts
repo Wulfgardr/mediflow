@@ -1,7 +1,7 @@
 import { sanitizeAuditMetadata, type AuditRedactedMetadata } from './security/audit';
 import type { SissTransportMode } from './siss-adapter';
 
-export type SissPrescriptionAuditEntrypoint = 'patient-context' | 'therapy-panel';
+export type SissPrescriptionAuditEntrypoint = 'patient-context';
 
 export function buildSissPrescriptionLaunchAuditMetadata(input: {
     entrypoint: SissPrescriptionAuditEntrypoint;

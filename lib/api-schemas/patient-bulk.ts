@@ -12,22 +12,6 @@ const targetAmbulatorySchema = z.object({
 export const patientAssignSchema = targetAmbulatorySchema.extend({
     patientVersions: patientVersionsSchema,
 }).superRefine(validateExactPatientVersions);
-export const patientDuplicateSchema = targetAmbulatorySchema.extend({
-    sourceAmbulatoryId: idSchema,
-    patientVersions: patientVersionsSchema,
-    duplicateIntentId: z.uuid().transform((id) => id.toLowerCase()),
-}).superRefine(validateExactPatientVersions);
-
-export const patientUnassignSchema = z.object({
-    patientIds: patientIdsSchema,
-    ambulatoryId: idSchema,
-    patientVersions: patientVersionsSchema,
-}).superRefine(validateExactPatientVersions);
-
-export const patientMoveSchema = targetAmbulatorySchema.extend({
-    sourceAmbulatoryId: idSchema.nullish().transform((value) => value ?? undefined),
-    patientVersions: patientVersionsSchema,
-}).superRefine(validateExactPatientVersions);
 
 function validateExactPatientVersions(
     value: { patientIds: string[]; patientVersions: Record<string, number> },

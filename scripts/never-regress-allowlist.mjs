@@ -113,11 +113,6 @@ export const NEVER_REGRESS_ALLOWLIST = {
             reason: 'Patient Insight preview tests use a synthetic authenticated session fixture and no live credential.',
         },
         {
-            path: 'lib/legacy-smart-import-apply-retired-route.test.ts',
-            pattern: "username:\\s*'synthetic\\.smart-import\\.retirement'",
-            reason: 'The retired Smart Import apply-route test uses a named synthetic session to verify the authenticated denial.',
-        },
-        {
             path: 'lib/security/client-application-lock.test.ts',
             pattern: "(?:username|password):\\s*'(?:admin|654321|123456)'",
             reason: 'Client lock tests use fixed local-only credentials to exercise synthetic lock, unlock and password-rejection paths.',

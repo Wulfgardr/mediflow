@@ -87,7 +87,6 @@ test('J-2: con il solo nucleo SISS, portali e PRREG spariscono dalla scheda e i 
     const writers: unknown[] = [];
     for (const [path, data] of [
       ['/api/siss/context', { patientId }],
-      ['/api/siss/prescription', { patientId }],
       ['/api/siss-handoffs', { patientId, action: 'registry.lookup', outcome: 'completed' }],
     ] as const) {
       const response = await documentRequests(page).post(path, { data });
