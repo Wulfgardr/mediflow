@@ -122,4 +122,25 @@ test('ApiTable reuses only a confirmed representation and retires outstanding re
         pending.resolve(hit());
         await assert.rejects(delayed, { name: 'AbortError' });
     }
+
+    doc.cookie = 'ambulatory_id=first';
+    const slow1 = Promise.withResolvers<Response>();
+    const fast2 = Promise.withResolvers<Response>();
+    let step = 0;
+    response = () => {
+        step++;
+        if (step === 1) return slow1.promise;
+        if (step === 2) return fast2.promise;
+        return new Response(null, { status: 304, headers: { ETag: 'W/"v2"' } });
+    };
+    const r1 = read();
+    notifyDbChange('patients');
+    const r2 = read();
+    fast2.resolve(Response.json([{ id: 'fresh' }], { headers: { ETag: 'W/"v2"' } }));
+    assert.equal((await r2)[0]?.id, 'fresh');
+    slow1.resolve(Response.json([{ id: 'stale' }], { headers: { ETag: 'W/"v1"' } }));
+    assert.equal((await r1)[0]?.id, 'stale');
+    const r3 = await read();
+    assert.equal(tags.at(-1), 'W/"v2"');
+    assert.equal(r3[0]?.id, 'fresh');
 });
