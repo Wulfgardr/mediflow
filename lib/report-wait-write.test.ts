@@ -636,6 +636,21 @@ test('una modifica abbandonata alla stessa versione della chiusura non fa domand
     assert.equal(item(ids.items[0]!).status, 'booked');
 });
 
+test('basta una nota abbandonata oltre la versione attuale per chiedere, se la voce è stata chiusa due volte', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(['booked']);
+    await next(close(ids));
+    assert.equal((await next(report(ids, 0, 'reopen'))).status, 200);
+    assert.equal((await next(change(ids.items[0]!, { status: 'performed' }))).status, 200);
+    await next(close(ids));
+    const closed = await copy();
+    await next(note(ids));
+    await restore(closed);
+    assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), possible(item(ids.items[0]!).received, option('performed', null), option('booked', null)));
+    assert.equal((await reopenAs(ids, option('performed', null))).status, 200);
+    assert.deepEqual([item(ids.items[0]!).status, item(ids.items[0]!).received], ['performed', null]);
+});
+
 test('se la voce può essere nata con il referto la domanda lo comprende', async t => {
     const { copy, restore, next } = await restorable(t);
     const ids = seed(['report_received']), born = await copy();
