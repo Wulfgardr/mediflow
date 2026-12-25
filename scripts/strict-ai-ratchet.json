@@ -6170,9 +6170,6 @@
   "scripts/entry-required-audit-http.test.mjs": {
     "empty-catch": 1
   },
-  "scripts/estrai-unita-referti.mjs": {
-    "catch-discards-error": 1
-  },
   "scripts/fixtures/ambulatory-atomic-process.ts": {
     "no-unchecked-indexed-access": 1
   },
