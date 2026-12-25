@@ -241,7 +241,7 @@ export async function buildPatientReport(
         const headLines = layoutRow(head, headStyle);
         const headHeight = heightOf(headLines);
 
-        let tableTop = currentY + 4;
+        let tableTop = currentY + 3;
         let y = tableTop;
         const drawRow = (lines: string[][], height: number, style: (columnIndex: number) => FontStyle, fill: Color | null, textColor: Color) => {
             let x = TABLE_LEFT;
@@ -349,7 +349,7 @@ export async function buildPatientReport(
 
         currentY += noteHeight + 6;
     } else {
-        currentY += 5;
+        currentY += 2;
     }
 
     const allergies = patientAllergiesSchema.safeParse(patient.allergies ?? []);
@@ -359,12 +359,15 @@ export async function buildPatientReport(
     if (!allergies.success) {
         renderEmptyState('Allergie non leggibili: elenco non riportato.');
     } else if (allergies.data.length > 0) {
-        drawTable({
-            head: ['Sostanza', 'Provenienza, reazione e gravità'],
-            body: allergies.data.map((allergy) => [allergy.substance, allergyDetail(allergy) || '-']),
-            columns: [{ width: 60, bold: true }, {}],
-            theme: stripedTheme(9, 3, COLORS.secondary),
-        });
+        currentY += 5;
+        for (const allergy of allergies.data) {
+            for (const line of wrap([allergy.substance, allergyDetail(allergy)].filter(Boolean).join(' · '), 'bold', 10, TABLE_WIDTH)) {
+                ensureSpace(5);
+                drawText(line, TABLE_LEFT, currentY, 'bold', 10, COLORS.black);
+                currentY += 5;
+            }
+        }
+        currentY += 5;
     } else {
         renderEmptyState('Nessuna allergia registrata.');
     }
@@ -385,7 +388,7 @@ export async function buildPatientReport(
                 formatDate(diagnosis.date),
             ]),
             columns: [{ width: 24 }, { width: 28 }, {}, { width: 24 }],
-            theme: stripedTheme(8, 3, COLORS.secondary),
+            theme: stripedTheme(8, 2, COLORS.secondary),
         });
     } else {
         renderEmptyState('Nessuna diagnosi ICD presente.');
@@ -405,7 +408,7 @@ export async function buildPatientReport(
                 t.motivation || '-',
             ]),
             columns: [{ width: 40, bold: true }, {}, { width: 50 }, {}],
-            theme: { ...stripedTheme(9, 3, COLORS.secondary), bodyFill: () => COLORS.white, cellBorder: true },
+            theme: { ...stripedTheme(9, 2, COLORS.secondary), bodyFill: () => COLORS.white, cellBorder: true },
         });
     } else {
         renderEmptyState('Nessuna terapia attiva registrata.');
@@ -424,7 +427,7 @@ export async function buildPatientReport(
                 clinicalRichTextToPlainText(e.content),
             ]),
             columns: [{ width: 25 }, { width: 25, bold: true }, {}],
-            theme: stripedTheme(9, 4, COLORS.primary),
+            theme: stripedTheme(9, 3, COLORS.primary),
         });
     } else {
         renderEmptyState('Nessun elemento nel diario clinico.');
