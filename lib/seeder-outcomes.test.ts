@@ -10,7 +10,7 @@ async function fixture(t: TestContext) {
     db.setKey(await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
     t.after(() => db.setKey(null));
 }
-const patient = { id: 'synthetic', taxCode: 'TEST-synthetic', version: 1 };
+const patient = { id: 'synthetic', taxCode: 'TEST-12345-0A1B2', version: 1 };
 const attachment = { id: 'synthetic-attachment', patientId: patient.id, name: 'synthetic', path: 'synthetic',
     type: 'text/plain', size: 1, currentness: { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 } };
 
@@ -38,6 +38,27 @@ test('cleanup rejects a child-list failure before any patient deletion and waits
         assert.deepEqual(deleted, ['/api/attachments/synthetic-attachment']);
         return true;
     });
+});
+
+test('la pulizia elimina ciò che il generatore crea e conserva ogni identificativo reale che gli somiglia', async t => {
+    await fixture(t);
+    t.mock.method(Math, 'random', () => 0);
+    const generated: { id: string; taxCode: string; version: number }[] = [], deleted: string[] = [];
+    const kept = ['TEST123456', 'CF_TEST_00000062', 'TEST-12345', 'TEST-12345-0A1B', 'TEST-12345-0A1B2C', 'TEST-1234A-0A1B2', 'TEST-12345-0a1b2',
+        'XTEST-12345-0A1B2', 'TEST-12345-0A1BG', 'TEST-12345-0A1B2\n', undefined].map((taxCode, index) => ({ id: `kept-${index}`, taxCode, version: 1 }));
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+            const row = JSON.parse(String(init.body));
+            generated.push({ ...row, version: 1 });
+            return Response.json({ id: row.id });
+        }
+        if (init?.method === 'DELETE') { deleted.push(url); return Response.json({ success: true }); }
+        return Response.json(url === '/api/patients' ? [...kept, ...generated] : url === '/api/entries' ? [{ id: 'real-entry', patientId: 'kept-0', version: 1 }] : []);
+    });
+    await seedDatabase({ patientCount: 2, includeEntries: false, includeTherapies: false, includeConditions: false });
+    assert.equal(generated.length, 2);
+    assert.deepEqual(await nukeTestData(false), { mode: 'test', deleted: 2 });
+    assert.deepEqual(deleted, generated.map(({ id }) => `/api/patients/${id}`));
 });
 
 test('cleanup success reports patients, excludes other patients and preserves delete version', async t => {

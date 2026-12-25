@@ -122,7 +122,7 @@ export default function DataSeeder() {
                         <label className={styles.checkLabel}><input type="checkbox" checked={nukeAll} onChange={e => setNukeAll(e.target.checked)} />Eliminazione estesa</label>
                         <div className={styles.actions}><button onClick={handleNuke} disabled={loading || nuking} className={SETTINGS_SECONDARY_BUTTON_CLASS}>{nuking ? 'Eliminazione...' : 'Elimina'}</button></div>
                     </section>
-                    <p className={styles.meta}>I pazienti generati avranno codice fiscale che inizia con &quot;TEST-&quot; per distinguerli dai reali.</p>
+                    <p className={styles.meta}>I pazienti generati avranno un codice come TEST-12345-0A1B2 al posto del codice fiscale, per distinguerli dai reali.</p>
                 </div>
             </Disclosure>
             {loading && <div role="status" className={styles.progress}><p>Generazione in corso...</p><p>{progress.current} / {progress.total}</p><progress max={progress.total} value={progress.current} aria-label="Generazione in corso..." /></div>}
