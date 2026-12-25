@@ -215,9 +215,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
 
     const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => readPatientSection(id, 'patient'), [id], undefined, ['patients']);
     const { data: diarySnapshot, loading: entriesLoading, error: entriesError, refresh: refreshEntries } = useLiveQueryState(
-        async () => {
-            return { entries: await readDiary(id), readAt: new Date() };
-        },
+        async () => ({ entries: await readDiary(id), readAt: new Date() }),
         [id], undefined, ['entries'],
     );
     const entries = diarySnapshot?.entries;
@@ -525,6 +523,16 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
         return { file: new File([jsonString], fileName, { type: 'application/json' }) };
     };
 
+    const showFhirFailure = async (error: unknown, message: string) => {
+        if (error instanceof FhirExportPrecheckError) {
+            const entry = error.category === 'scale' ? await db.entries.get(error.recordId) : undefined;
+            showToast(buildFhirExportBlockingToast(error, entry?.patientId === id ? entry : undefined));
+            return;
+        }
+        console.error('FHIR export failed', error);
+        showToast(message, 'error');
+    };
+
     const handleExportConfirm = async () => {
         try {
             const prepared = await prepareFhirExport();
@@ -541,13 +549,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
 
             showToast('Esportazione FHIR completata.', 'success');
         } catch (error) {
-            if (error instanceof FhirExportPrecheckError) {
-                const entry = error.category === 'scale' ? await db.entries.get(error.recordId) : undefined;
-                showToast(buildFhirExportBlockingToast(error, entry?.patientId === id ? entry : undefined));
-                return;
-            }
-            console.error('Export failed', error);
-            showToast("Errore durante l'esportazione.", 'error');
+            await showFhirFailure(error, "Errore durante l'esportazione.");
         }
     };
 
@@ -565,15 +567,9 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                 title: `FHIR ${patientDisplayName(patient)}`,
             });
         } catch (error) {
-            if (error instanceof FhirExportPrecheckError) {
-                const entry = error.category === 'scale' ? await db.entries.get(error.recordId) : undefined;
-                showToast(buildFhirExportBlockingToast(error, entry?.patientId === id ? entry : undefined));
-                return;
-            }
             // Dismissing the system sheet is a decision, not a failure.
             if (error instanceof DOMException && error.name === 'AbortError') return;
-            console.error('Share failed', error);
-            showToast('Errore durante la condivisione.', 'error');
+            await showFhirFailure(error, 'Errore durante la condivisione.');
         }
     };
 
