@@ -47,7 +47,7 @@ test('buildSissSessionStatusFromHistory summarizes remote-sign and last module w
                 visitedAt: '2026-04-15T06:30:00.000Z',
             },
             {
-                url: 'https://operatorisiss.servizirl.it/gaia/#assistiti/iscrizione/seleziona/CF_TEST_00001013',
+                url: 'https://operatorisiss.servizirl.it/gaia/#assistiti/iscrizione/seleziona/CF_TEST_00000117',
                 title: 'Gaia',
                 visitedAt: '2026-04-15T06:00:00.000Z',
             },
