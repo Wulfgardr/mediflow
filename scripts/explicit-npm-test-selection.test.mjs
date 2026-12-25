@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { load, JSON_SCHEMA } from 'js-yaml';
-import { collectShardedPlaywrightBinding, collectWebCoreAggregate, WEB_CORE_JOBS, collectSyntheticPluginSelections, collectExplicitNpmNodeTests, collectExplicitNpmSelections, collectNpmScriptBinding, collectClaimsSelfTestSelection, collectGuardSelfTestSelections, GUARD_SELF_TEST_SUITES, EXPLICIT_NPM_SUITES } from './explicit-npm-test-selection.mjs';
+import { collectShardedPlaywrightBinding, E2E_ACCEPTANCE_COMMANDS, collectWebCoreAggregate, WEB_CORE_JOBS, collectSyntheticPluginSelections, collectExplicitNpmNodeTests, collectExplicitNpmSelections, collectNpmScriptBinding, collectClaimsSelfTestSelection, collectGuardSelfTestSelections, GUARD_SELF_TEST_SUITES, EXPLICIT_NPM_SUITES } from './explicit-npm-test-selection.mjs';
 import { collectUnitTestFiles } from './unit-test-selection.mjs';
 import { checkTestSelection } from './check-test-selection.mjs';
 import { guardCall, guardManifest, guardScript, guardScriptBody } from './repository-guards.mjs';
@@ -26,22 +26,23 @@ test('Playwright CI requires complete shards and a fail-closed aggregate', t => 
   const original = load(fs.readFileSync(path.join(sourceRoot, workflowPath), 'utf8'));
   write(root, 'package.json', fs.readFileSync(path.join(sourceRoot, 'package.json'), 'utf8'));
   write(root, workflowPath, original);
-  assert.deepEqual(collectShardedPlaywrightBinding(root).matrix, { shard: [1, 2, 3, 4, 5, 6] });
+  assert.deepEqual(collectShardedPlaywrightBinding(root).matrix, { shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] });
   const gate = original.jobs.e2e.steps[0];
-  for (const result of ['success', 'failure', 'cancelled', 'skipped', '']) {
-    const run = spawnSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, SHARD_RESULT: result } });
-    assert.equal(run.status === 0, result === 'success', result);
+  const results = ['success', 'failure', 'cancelled', 'skipped', ''];
+  for (const shard of results) for (const acceptance of results) {
+    const run = spawnSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, SHARD_RESULT: shard, ACCEPTANCE_RESULT: acceptance } });
+    assert.equal(run.status === 0, shard === 'success' && acceptance === 'success', `${shard} ${acceptance}`);
   }
   for (const mutate of [
     w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1]; },
     w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1, 2]; },
     w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1, 2, 3]; },
-    w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1, 2, 3, 4, 5]; },
+    w => { w.jobs['e2e-shard'].strategy.matrix.shard.pop(); },
     w => { w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').env.MEDIFLOW_E2E_SHARD = '${{ matrix.shard }}/2'; },
     w => { delete w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').env.MEDIFLOW_E2E_SHARD; },
     w => { w.jobs['e2e-shard'].env.MEDIFLOW_E2E_SHARD = '1/4'; },
     w => { w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').run = 'npm run test:e2e -- --shard=${{ matrix.shard }}/4'; },
-    w => { w.jobs['e2e-shard'].strategy.matrix.shard = [1, 2, 3, 4, 5, 5]; },
+    w => { w.jobs['e2e-shard'].strategy.matrix.shard[11] = 11; },
     w => { w.jobs['e2e-shard'].strategy['fail-fast'] = true; },
     w => { w.jobs['e2e-shard'].if = false; },
     w => { w.jobs['e2e-shard']['continue-on-error'] = true; },
@@ -50,12 +51,72 @@ test('Playwright CI requires complete shards and a fail-closed aggregate', t => 
     w => { w.jobs['e2e-shard'].steps.find(s => s.name === 'Run Playwright suite').run += ' --grep smoke'; },
     w => { delete w.jobs.e2e.if; },
     w => { w.jobs.e2e.needs = []; },
+    w => { w.jobs.e2e.needs = ['e2e-shard']; },
+    w => { w.jobs.e2e.steps[0].run = 'test "$SHARD_RESULT" = success'; },
+    w => { w.jobs.e2e.steps[0].env.ACCEPTANCE_RESULT = 'success'; },
+    w => { delete w.jobs['e2e-acceptance']; },
+    w => { w.jobs['e2e-acceptance'].if = "github.event_name == 'push'"; },
+    w => { w.jobs['e2e-acceptance']['continue-on-error'] = true; },
     w => { w.jobs.e2e.steps[0].run = 'true'; },
     w => { w.jobs.e2e['continue-on-error'] = true; },
   ]) {
     const changed = structuredClone(original);
     mutate(changed); write(root, workflowPath, changed);
     assert.throws(() => collectShardedPlaywrightBinding(root));
+  }
+});
+
+const ownsCommand = command => step => step.run?.split('\n').some(line => line.trim() === command);
+
+test('every E2E acceptance phase must stay present, unconditional and blocking', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-acceptance-selection-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const workflowPath = '.github/workflows/e2e.yml';
+  const original = load(fs.readFileSync(path.join(sourceRoot, workflowPath), 'utf8'));
+  write(root, 'package.json', fs.readFileSync(path.join(sourceRoot, 'package.json'), 'utf8'));
+  for (const command of E2E_ACCEPTANCE_COMMANDS) for (const [name, mutate] of [
+    ['removed', (steps, index) => { steps.splice(index, 1); }],
+    ['conditional', (steps, index) => { steps[index].if = 'matrix.shard == 7'; }],
+    ['always', (steps, index) => { steps[index].if = 'always()'; }],
+    ['disguised as the browser install', (steps, index) => { steps[index].if = "steps.playwright_cache.outputs.cache-hit != 'true'"; }],
+    ['not blocking', (steps, index) => { steps[index]['continue-on-error'] = true; }],
+    ['masked', (steps, index) => { steps[index].run = steps[index].run.replace(command, `${command} || true`); }],
+    ['duplicated', (steps, index) => { steps.push(structuredClone(steps[index])); }],
+  ]) {
+    const changed = structuredClone(original);
+    const { steps } = changed.jobs['e2e-acceptance'];
+    mutate(steps, steps.findIndex(ownsCommand(command)));
+    write(root, workflowPath, changed);
+    assert.throws(() => collectShardedPlaywrightBinding(root), /e2e-acceptance/u, `${name}: ${command}`);
+  }
+});
+
+test('a failing command in any E2E acceptance phase fails its real step and closes the e2e gate', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-acceptance-failure-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { jobs } = load(fs.readFileSync(path.join(sourceRoot, '.github/workflows/e2e.yml'), 'utf8'));
+  const phases = jobs['e2e-acceptance'].steps.filter(step => E2E_ACCEPTANCE_COMMANDS.some(command => ownsCommand(command)(step)));
+  assert.equal(phases.length, 6);
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  stub('curl', 'exit 0');
+  stub('mktemp', 'exec /usr/bin/mktemp -d "$STUB_ROOT/data.XXXXXX"');
+  for (const name of ['npm', 'node']) stub(name, '[ "$*" != server.js ] || exec sleep 30\nif [ -n "$FAILING" ] && [[ "$*" == *"$FAILING"* ]]; then exit 7; fi');
+  const execute = (step, failing) => spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
+    cwd: root, encoding: 'utf8', timeout: 20_000,
+    env: { ...process.env, ...step.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, STUB_ROOT: root, RUNNER_TEMP: root,
+      E2E_ISOLATED_STANDALONE_DIR: root, GITHUB_SHA: '0'.repeat(40), FAILING: failing },
+  }).status;
+  const gate = acceptance => spawnSync('bash', ['-e', '-c', jobs.e2e.steps[0].run], {
+    env: { ...process.env, SHARD_RESULT: 'success', ACCEPTANCE_RESULT: acceptance } }).status;
+  for (const step of phases) assert.equal(execute(step, ''), 0, step.name);
+  assert.equal(gate('success'), 0);
+  for (const failing of ['web-diary-revisions.jsonl', 'web-091.jsonl', 'e2e:gesti', 'prepare-e2e-db.mjs', 'official-ui.spec.ts',
+    'test:inventory-browser', 'chatgpt-product-focused-tests.mjs', 'test:network:home-base-catalog-read']) {
+    const statuses = phases.map(step => execute(step, failing));
+    assert.equal(statuses.filter(status => status !== 0).length, 1, `${failing}: ${statuses}`);
+    assert.notEqual(gate('failure'), 0);
   }
 });
 
@@ -68,10 +129,10 @@ test('Web Core aggregate fails unless every parallel job succeeds', t => {
   assert.deepEqual(collectWebCoreAggregate(root).jobs['web-core'].needs, [...WEB_CORE_JOBS]);
   const gate = original.jobs['web-core'].steps[0];
   const results = ['success', 'failure', 'cancelled', 'skipped', ''];
-  for (const staticResult of results) for (const unitResult of results) for (const runtimeResult of results) {
+  for (const staticResult of results) for (const formalResult of results) for (const unitResult of results) for (const runtimeResult of results) {
     const run = spawnSync('bash', ['-e', '-c', gate.run], {
-      env: { ...process.env, STATIC_RESULT: staticResult, UNIT_RESULT: unitResult, RUNTIME_RESULT: runtimeResult } });
-    assert.equal(run.status === 0, [staticResult, unitResult, runtimeResult].every(result => result === 'success'));
+      env: { ...process.env, STATIC_RESULT: staticResult, FORMAL_RESULT: formalResult, UNIT_RESULT: unitResult, RUNTIME_RESULT: runtimeResult } });
+    assert.equal(run.status === 0, [staticResult, formalResult, unitResult, runtimeResult].every(result => result === 'success'));
   }
   for (const mutate of [
     w => { delete w.jobs['web-core'].if; },
@@ -80,6 +141,14 @@ test('Web Core aggregate fails unless every parallel job succeeds', t => {
     w => { w.jobs['web-core'].steps[0].env.UNIT_RESULT = 'success'; },
     w => { w.jobs['web-core']['continue-on-error'] = true; },
     w => { delete w.jobs['web-core-runtime']; },
+    w => { delete w.jobs['web-core-formal']; },
+    w => { w.jobs['web-core'].steps[0].env.FORMAL_RESULT = 'success'; },
+    ...['npm run verify:therapy-status', 'npm run verify:formal-models'].flatMap(command => [
+      w => { w.jobs['web-core-formal'].steps = w.jobs['web-core-formal'].steps.filter(step => step.run !== command); },
+      w => { w.jobs['web-core-formal'].steps.find(step => step.run === command).if = "github.event_name == 'push'"; },
+      w => { w.jobs['web-core-formal'].steps.find(step => step.run === command)['continue-on-error'] = true; },
+      w => { w.jobs['web-core-formal'].steps.find(step => step.run === command).run += ' || true'; },
+    ]),
     w => { w.jobs['web-core-unit'].if = false; },
     w => { w.jobs['web-core-static']['continue-on-error'] = true; },
   ]) {
