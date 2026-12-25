@@ -88,7 +88,6 @@
   "e2e/measures-composition.spec.ts": 138,
   "e2e/models-composition.spec.ts": 16,
   "e2e/motion-budget.spec.ts": 12,
-  "e2e/native-chat-access-frame.spec.ts": 99,
   "e2e/navigation-semantics.spec.ts": 55,
   "e2e/new-entry-composition.spec.ts": 41,
   "e2e/new-patient-from-documents.spec.ts": 44,
