@@ -82,4 +82,4 @@ Le prove in `lib/agent-incoming.test.ts` coprono il riuso della revisione, il ri
 
 ## Raccordo WUL-1018: visita con richiamo inviata dalla rete
 
-`createEntryWithFollowUpOperation` riguarda solo la voce inviata da un dispositivo abbinato, che non passa da `commitAgentVisit`. La prima nota della visita continua a usare `createEntryOperationInTransaction` in modalità Web, con lo stesso rifiuto se l’identificativo esiste già. Il confronto per la ripetizione di rete e delle scale considera gli stessi campi. Destinatario, versione, sessione e generazione non cambiano.
+`createEntryWithFollowUpOperation` riguarda solo la voce inviata da un dispositivo abbinato, che non passa da `commitAgentVisit`. La prima nota della visita continua a usare `createEntryOperationInTransaction` in modalità Web, con lo stesso rifiuto se l’identificativo esiste già. Il confronto per la ripetizione di rete e delle scale considera gli stessi campi. L’impronta del richiamo nell’evento di creazione serve solo a riconoscere quella ripetizione. Destinatario, versione, sessione e generazione non cambiano.

@@ -142,6 +142,23 @@ test('the same identifiers with different content are refused without effects', 
     assert.equal((await register(authority, { ...visitOnly, followUp: added })).status, 409);
     assert.deepEqual(snapshot(), beforeAddition);
     assert.equal((await register(authority, visitOnly)).status, 200);
+    assert.equal((await createCheckup(authority, added)).status, 201);
+    const separate = snapshot();
+    assert.equal((await register(authority, { ...visitOnly, followUp: added })).status, 409);
+    assert.deepEqual(snapshot(), separate);
+});
+
+test('a visit never confirms an identical recall that was not registered with it', async () => {
+    const authority = pair(), body = vaccination();
+    const copy = { ...body.followUp, id: `${body.followUp.id}-copy` }, upper = { ...body.followUp, id: body.followUp.id.toUpperCase() };
+    assert.equal((await register(authority, body)).status, 201);
+    for (const other of [copy, upper]) assert.equal((await createCheckup(authority, other)).status, 201);
+    await change(authority, 'checkups', body.followUp.id, { version: 1, deletedAt: '2026-12-24T10:00:00.000Z' });
+    const committed = snapshot();
+    for (const followUp of [copy, upper, body.followUp]) {
+        assert.equal((await register(authority, { ...body, followUp })).status, 409, followUp.id);
+        assert.deepEqual(snapshot(), committed);
+    }
 });
 
 test('identifiers already used for one patient are refused for another patient of the same ambulatory', async () => {

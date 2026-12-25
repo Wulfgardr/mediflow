@@ -95,9 +95,11 @@ poi riportato uguale dà 200 con la versione corrente. Le note cifrate vanno ris
 La creazione di una voce di diario accetta il campo facoltativo `followUp`, un
 checkup con id proprio. Voce e checkup si scrivono nella stessa transazione
 IMMEDIATE, con entrambe le capability di scrittura, oppure nessuno dei due.
-L'evento `entry.created` porta un indicatore, così lo stesso id ripetuto senza
-`followUp` viene rifiutato. Se un ripristino ha tolto quell'evento, la ripetizione
-senza `followUp` conferma la sola voce e la risposta non cita il checkup.
+L'evento `entry.created` porta l'impronta dell'id del checkup. La ripetizione è
+confermata solo con lo stesso checkup della prima registrazione: ometterlo,
+cambiarlo o abbinarne uno registrato a parte, anche se identico, dà 409. Senza
+quell'evento, per esempio dopo un ripristino, l'abbinamento non è provato: con
+`followUp` la risposta è 409, senza conferma la sola voce e non cita il checkup.
 
 I campi sconosciuti di create e update checkup danno 400: prima venivano ignorati
 con esito positivo. Gli host 0.9.x precedenti a questa estensione rifiutano
