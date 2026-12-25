@@ -5,9 +5,14 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { generateMasterKey } from '@/lib/security/security';
+import type { PatientLookupRow } from '@/lib/db';
 
 const privacyState = { isPrivacyMode: false };
-const liveQueryState = { data: null as unknown, error: null as unknown, loading: false };
+const liveQueryState: { data: readonly PatientLookupRow[] | null; error: unknown; loading: boolean } = {
+    data: null,
+    error: null,
+    loading: false,
+};
 
 registerHooks({
     resolve: (specifier, context, next) => {
@@ -51,8 +56,6 @@ registerHooks({
 
 Object.assign(globalThis, { __cmdkPrivacyState: privacyState, __cmdkLiveQueryState: liveQueryState });
 
-import type { PatientLookupRow } from '@/lib/db';
-
 test('listPatientLookup reads lookup rows without decrypting and rejects every save attempt', async t => {
     const cookieStore = new EventTarget();
     const browser = Object.assign(new EventTarget(), { cookieStore });
@@ -92,20 +95,24 @@ test('listPatientLookup reads lookup rows without decrypting and rejects every s
     assert.deepEqual(requestedUrls, ['/api/patients?lookup=true']);
     assert.equal(decrypts.mock.callCount(), 0);
     assert.equal(rows.length, 2);
-    assert.equal(Object.isFrozen(rows[0]), true);
+    const first = rows[0];
+    assert.ok(first);
+    assert.equal(Object.isFrozen(first), true);
 
     listResponse = () => new Response(null, { status: 304, headers: { ETag: 'W/"lookup-1"' } });
     const cachedRows = await db.listPatientLookup({ rejectAuthUnavailable: true });
     assert.equal(cachedRows.length, 2);
-    assert.equal(Object.isFrozen(cachedRows[0]), true);
+    const firstCached = cachedRows[0];
+    assert.ok(firstCached);
+    assert.equal(Object.isFrozen(firstCached), true);
     assert.equal(decrypts.mock.callCount(), 0);
 
-    for (const candidate of [rows[0], cachedRows[0]]) {
-        await assert.rejects(db.patients.add(candidate as never), /lookup|sola lettura/iu);
-        await assert.rejects(db.patients.put(candidate as never), /lookup|sola lettura/iu);
-        await assert.rejects(db.patients.bulkPut([candidate as never]), /lookup|sola lettura/iu);
-        await assert.rejects(db.patients.update(candidate.id, { ...candidate, version: 1 } as never), /lookup|sola lettura/iu);
-        await assert.rejects(db.patients.prepareWritePayload({ ...candidate } as never, true), /lookup|sola lettura/iu);
+    for (const candidate of [first, firstCached]) {
+        await assert.rejects(() => Promise.resolve(Reflect.apply(db.patients.add, db.patients, [candidate])), /lookup|sola lettura/iu);
+        await assert.rejects(() => Promise.resolve(Reflect.apply(db.patients.put, db.patients, [candidate])), /lookup|sola lettura/iu);
+        await assert.rejects(() => Promise.resolve(Reflect.apply(db.patients.bulkPut, db.patients, [[candidate]])), /lookup|sola lettura/iu);
+        await assert.rejects(() => Promise.resolve(Reflect.apply(db.patients.update, db.patients, [candidate.id, { ...candidate, version: 1 }])), /lookup|sola lettura/iu);
+        await assert.rejects(() => Promise.resolve(Reflect.apply(db.patients.prepareWritePayload, db.patients, [{ ...candidate }, true])), /lookup|sola lettura/iu);
     }
     assert.equal(writeFetches, 0);
 

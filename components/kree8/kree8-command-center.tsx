@@ -7,8 +7,23 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  Activity, CalendarClock, ChartNoAxesCombined, CircleHelp, CornerDownLeft, Database,
-  ExternalLink, FileText, Inbox, Layers, Plus, Scale, Search, Settings, UserRound, Users, X,
+  Activity,
+  CalendarClock,
+  ChartNoAxesCombined,
+  CircleHelp,
+  CornerDownLeft,
+  Database,
+  ExternalLink,
+  FileText,
+  Inbox,
+  Layers,
+  Plus,
+  Scale,
+  Search,
+  Settings,
+  UserRound,
+  Users,
+  X,
 } from 'lucide-react';
 
 import { db, type PatientLookupRow } from '@/lib/db';
@@ -253,15 +268,18 @@ export function Kree8CommandCenter({
 
   const handleCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const index = activeCommand ? matches.indexOf(activeCommand) : -1;
-    const targetByKey: Record<string, number> = {
-      ArrowDown: Math.min(matches.length - 1, index + 1),
-      ArrowUp: Math.max(0, index - 1),
-      Home: 0,
-      End: matches.length - 1,
-    };
-    if (Object.hasOwn(targetByKey, event.key)) {
+    if (event.key === 'ArrowDown') {
       event.preventDefault();
-      select(matches[targetByKey[event.key]]);
+      select(matches[Math.min(matches.length - 1, index + 1)]);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      select(matches[Math.max(0, index - 1)]);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      select(matches[0]);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      select(matches.at(-1));
     } else if (event.key === 'Enter' && activeCommand) {
       event.preventDefault();
       const node = dialogRef.current?.querySelector<HTMLElement>(`#kree8-command-${CSS.escape(activeCommand.id)}`);

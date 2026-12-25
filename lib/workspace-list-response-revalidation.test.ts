@@ -51,11 +51,23 @@ test('an unchanged list answers 304 even after writes to other tables, and every
     assert.equal(reads, 4);
 });
 
+function isRowObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function readJsonRows(response: Response): Promise<Record<string, unknown>[]> {
+    const raw: unknown = await response.json();
+    assert.ok(Array.isArray(raw));
+    assert.ok(raw.every(isRowObject));
+    return raw;
+}
+
 test('returning to the patient list sends 304 after an entry write, 200 on patient mutations or external writes, and 401 on expired session', async () => {
     const sqlite = openDbServer();
     const generation = currentArchiveGeneration();
+    const ownerId = 'native:patients-check';
     const owner = (overrides: Partial<ServerSession> = {}): ServerSession => ({
-        id: 'native:patients-check', userId: 'synthetic-user', username: 'synthetic-user', role: 'admin',
+        id: ownerId, userId: ownerId, username: ownerId, role: 'admin',
         authChannel: 'native', createdAt: Date.now(), archiveGeneration: generation,
         expiresAt: Date.now() + 60_000, ...overrides,
     });
@@ -67,13 +79,14 @@ test('returning to the patient list sends 304 after an entry write, 200 on patie
     sqlite.prepare("INSERT INTO patients_to_ambulatories(patient_id,ambulatory_id) VALUES ('pat-1','amb-a')").run();
 
     let reads = 0;
-    const readPatients = (tag?: string | null, session = owner()) => workspaceListResponse(
+    const readPatients = (tag?: string | null, session = owner(), onRead?: () => void) => workspaceListResponse(
         new Request('http://localhost/api/patients?metadata=true', { headers: tag ? { 'If-None-Match': tag } : {} }),
         session,
         dbServer,
         'amb-a',
         (tx, ambulatoryId) => {
             reads++;
+            onRead?.();
             if (!ambulatoryId) return [];
             return tx.select({
                 id: patients.id, firstName: patients.firstName, lastName: patients.lastName,
@@ -109,25 +122,29 @@ test('returning to the patient list sends 304 after an entry write, 200 on patie
     ).run(now, now, now);
     assert.equal(readPatients(tag, owner({ expiresAt: Date.now() - 1 })).status, 401);
 
+    let dynamicExpiry = Date.now() + 60_000;
+    const expiringDuringRead: ServerSession = { ...owner(), get expiresAt() { return dynamicExpiry; } };
+    assert.equal(readPatients(tag, expiringDuringRead, () => { dynamicExpiry = Date.now() - 1; }).status, 401);
+
     sqlite.prepare("UPDATE patients SET first_name = 'Beta', version = 2 WHERE id = 'pat-1'").run();
     const modified = readPatients(tag);
     assert.equal(modified.status, 200);
     assert.notEqual(modified.headers.get('ETag'), tag);
-    assert.equal((await modified.json() as Array<{ firstName: string }>)[0]?.firstName, 'Beta');
+    assert.equal((await readJsonRows(modified))[0]?.firstName, 'Beta');
     tag = modified.headers.get('ETag');
 
     sqlite.prepare("UPDATE patients SET is_archived = 1, version = 3 WHERE id = 'pat-1'").run();
     const archived = readPatients(tag);
     assert.equal(archived.status, 200);
     assert.notEqual(archived.headers.get('ETag'), tag);
-    assert.equal((await archived.json() as Array<{ isArchived: boolean }>)[0]?.isArchived, true);
+    assert.equal((await readJsonRows(archived))[0]?.isArchived, true);
     tag = archived.headers.get('ETag');
 
     sqlite.prepare("UPDATE patients_to_ambulatories SET ambulatory_id = 'amb-b' WHERE patient_id = 'pat-1'").run();
     const moved = readPatients(tag);
     assert.equal(moved.status, 200);
     assert.notEqual(moved.headers.get('ETag'), tag);
-    assert.deepEqual(await moved.json(), []);
+    assert.deepEqual(await readJsonRows(moved), []);
     tag = moved.headers.get('ETag');
 
     const external = new Database(sqlite.name);
@@ -142,5 +159,5 @@ test('returning to the patient list sends 304 after an entry write, 200 on patie
     const fromOtherConnection = readPatients(tag);
     assert.equal(fromOtherConnection.status, 200);
     assert.notEqual(fromOtherConnection.headers.get('ETag'), tag);
-    assert.deepEqual((await fromOtherConnection.json() as Array<{ id: string }>).map(row => row.id), ['pat-2']);
+    assert.deepEqual((await readJsonRows(fromOtherConnection)).map(row => row.id), ['pat-2']);
 });
