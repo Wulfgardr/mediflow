@@ -85,18 +85,29 @@ test('the three Web lists revalidate only within the authenticated read scope', 
         .toEqual([401, 401, 401]);
 });
 
-test('each committed clinical change invalidates all three lists, including identical representations', async ({ request, isolatedRuntime }) => {
+test('each committed clinical change invalidates exactly the lists it changes', async ({ request, isolatedRuntime }) => {
     const { transport, generation } = await login(request, isolatedRuntime.url);
     const sql = new Database(path.join(isolatedRuntime.dataDirectory, 'medical.db'), { fileMustExist: true });
     const id = randomUUID();
-    let tags = (await lists(request, transport)).map(r => r.headers().etag);
+    const initial = await lists(request, transport);
+    let tags = initial.map(r => r.headers().etag);
+    let bodies = await Promise.all(initial.map(r => r.text()));
     const verify = async (counts: number[]) => {
         const responses = await lists(request, transport, tags);
-        expect(responses.map(r => r.status())).toEqual([200, 200, 200]);
-        const rows = await Promise.all(responses.map(r => r.json()));
+        const complete = await lists(request, transport);
+        expect(complete.map(r => r.status())).toEqual([200, 200, 200]);
+        const current = await Promise.all(complete.map(r => r.text()));
+        const rows = await Promise.all(complete.map(r => r.json()));
         expect(rows.map(list => list.length)).toEqual(counts);
-        responses.forEach((r, i) => expect(r.headers().etag).not.toBe(tags[i]));
-        tags = responses.map(r => r.headers().etag);
+        expect(responses.map(r => r.status())).toEqual(current.map((body, i) => body === bodies[i] ? 304 : 200));
+        expect(current).not.toEqual(bodies);
+        for (const [i, response] of responses.entries()) {
+            expect(await response.text()).toBe(current[i] === bodies[i] ? '' : current[i]);
+            expect(response.headers().etag === tags[i]).toBe(current[i] === bodies[i]);
+        }
+        tags = complete.map(r => r.headers().etag);
+        expect(responses.map(r => r.headers().etag)).toEqual(tags);
+        bodies = current;
         expect((await lists(request, transport, tags)).map(r => r.status())).toEqual([304, 304, 304]);
         return rows;
     };
