@@ -198,37 +198,10 @@ test('a visit goes through in order, reaches only its user and its subject, and 
         headers: { 'x-mediflow-voice-visit': otherVisit },
     }), params(session.id)));
     assert.equal(wrongVisit.status, 404);
-    const digest = crypto.createHash('sha256').update(review.review.text).digest('hex');
-    const prepare = (consentForRecording?: string, visitId = visit, subject = PATIENT_A, reviewedSha256 = digest) =>
-        as(USER_A, () => commands.POST(page(`/api/local-voice/${session.id}/commands`, {
-            method: 'POST', headers: { 'x-mediflow-voice-visit': visitId },
-            json: { command: 'prepare-model-text', subject, consentForRecording, reviewedSha256 },
-        }), params(session.id)));
-    for (const consent of [undefined, 'another-recording']) {
-        const denied = await prepare(consent);
-        assert.equal(denied.status, 403);
-        assert.deepEqual(await denied.json(), { error: 'visit-consent-required' });
-    }
-    assert.equal((await prepare(session.id, otherVisit)).status, 404);
-    assert.equal((await prepare(session.id, visit, PATIENT_B)).status, 404);
-    assert.deepEqual(diskImage(dataDir), disk);
-    assert.deepEqual(await (await prepare(session.id, visit, PATIENT_A, 'different')).json(), { error: 'review-changed' });
-    const blocked = await prepare(session.id);
-    assert.equal(blocked.status, 422);
-    assert.deepEqual(await blocked.json(), { error: 'redaction-unavailable' });
-    const audit = join(dataDir, 'ai/egress-gate/audit.ndjson');
-    const receipt = readFileSync(audit, 'utf8');
-    assert.equal(JSON.parse(receipt).status, 'closed_pending_redaction_lane');
-    assert.doesNotMatch(receipt, /Ramipli|Buongiorno/u);
-    fake.state.lines.push({ speaker: 'doctor', text: '[[MF synthetic' });
-    try {
-        const updated = await (await read(PATIENT_A)).json();
-        const hash = crypto.createHash('sha256').update(updated.review.text).digest('hex');
-        const failed = await prepare(session.id, visit, PATIENT_A, hash);
-        assert.equal(failed.status, 422);
-        assert.deepEqual(await failed.json(), { error: 'redaction-unavailable' });
-        assert.equal(readFileSync(audit, 'utf8'), receipt);
-    } finally { fake.state.lines.pop(); }
+    const forModel = await as(USER_A, () => commands.POST(page(`/api/local-voice/${session.id}/commands`, {
+        method: 'POST', headers: { 'x-mediflow-voice-visit': visit }, json: { command: 'prepare-model-text', subject: PATIENT_A, consentForRecording: session.id },
+    }), params(session.id)));
+    assert.deepEqual([forModel.status, await forModel.json()], [400, { error: 'request' }]);
     const otherStatus = await (await as(USER_B, () => root.GET(page(`/api/local-voice?subject=${PATIENT_A}`)))).json();
     assert.deepEqual(otherStatus.session, { id: null, state: 'review', own: false, foreign: { kind: 'other-user' } });
     const elsewhere = await (await as(USER_A, () => root.GET(page(`/api/local-voice?subject=${PATIENT_B}`)))).json();
@@ -244,9 +217,7 @@ test('a visit goes through in order, reaches only its user and its subject, and 
     assert.equal((await as(USER_B, () => item.DELETE(page(`/api/local-voice/${session.id}?subject=${PATIENT_A}`, { method: 'DELETE' }), params(session.id)))).status, 404);
     assert.equal((await as(USER_A, () => item.DELETE(page(`/api/local-voice/${session.id}?subject=${PATIENT_A}`, { method: 'DELETE' }), params(session.id)))).status, 204);
     assert.equal(fake.state.session, null);
-    const afterReview = diskImage(dataDir);
-    afterReview.delete('ai/egress-gate/audit.ndjson');
-    assert.deepEqual(afterReview, disk);
+    assert.deepEqual(diskImage(dataDir), disk);
     assert.deepEqual([...new Set(addresses)], [`127.0.0.1:${servicePort}`]);
 });
 
