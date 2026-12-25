@@ -57,6 +57,7 @@ test('Playwright CI requires complete shards and a fail-closed aggregate', t => 
     w => { delete w.jobs['e2e-acceptance']; },
     w => { w.jobs['e2e-acceptance'].if = "github.event_name == 'push'"; },
     w => { w.jobs['e2e-acceptance']['continue-on-error'] = true; },
+    w => { w.jobs['e2e-acceptance'].defaults = { run: { shell: 'bash {0}' } }; },
     w => { w.jobs.e2e.steps[0].run = 'true'; },
     w => { w.jobs.e2e['continue-on-error'] = true; },
   ]) {
@@ -80,6 +81,7 @@ test('every E2E acceptance phase must stay present, unconditional and blocking',
     ['always', (steps, index) => { steps[index].if = 'always()'; }],
     ['disguised as the browser install', (steps, index) => { steps[index].if = "steps.playwright_cache.outputs.cache-hit != 'true'"; }],
     ['not blocking', (steps, index) => { steps[index]['continue-on-error'] = true; }],
+    ['masked by its shell', (steps, index) => { steps[index].shell = 'bash -c "{0} || true"'; }],
     ['masked', (steps, index) => { steps[index].run = steps[index].run.replace(command, `${command} || true`); }],
     ['duplicated', (steps, index) => { steps.push(structuredClone(steps[index])); }],
   ]) {
@@ -89,6 +91,24 @@ test('every E2E acceptance phase must stay present, unconditional and blocking',
     write(root, workflowPath, changed);
     assert.throws(() => collectShardedPlaywrightBinding(root), /e2e-acceptance/u, `${name}: ${command}`);
   }
+});
+
+test('the commands of the separate jobs still launch their real programs', () => {
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(sourceRoot, 'package.json'), 'utf8'));
+  const expected = {
+    'test:ui:cli': 'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/ui-cli/main.ts',
+    'e2e:gesti': 'node scripts/measure-web-gestures.mjs',
+    'test:network:home-base-catalog-read': 'bash scripts/network-home-base-catalog-read-smoke.sh',
+    'verify:therapy-status': 'node scripts/verify-therapy-status.mjs',
+    'verify:formal-models': 'node scripts/verify-formal-models.mjs',
+  };
+  for (const [name, command] of Object.entries(expected)) assert.equal(scripts[name], command, name);
+  const { jobs } = load(fs.readFileSync(path.join(sourceRoot, '.github/workflows/e2e.yml'), 'utf8'));
+  const official = jobs['e2e-acceptance'].steps.find(step => step.name === 'Official UI production acceptance');
+  assert.equal(official.env.MEDIFLOW_TEST_OFFICIAL_UI, '1');
+  const formal = load(fs.readFileSync(path.join(sourceRoot, '.github/workflows/web-core.yml'), 'utf8')).jobs['web-core-formal'];
+  assert.equal(formal.steps.find(step => step.run === 'npm run verify:therapy-status').env.MEDIFLOW_FORMAL_BASE_REF,
+    '${{ github.event.pull_request.base.sha || github.event.before }}');
 });
 
 test('a failing command in any E2E acceptance phase fails its real step and closes the e2e gate', t => {
@@ -142,11 +162,13 @@ test('Web Core aggregate fails unless every parallel job succeeds', t => {
     w => { w.jobs['web-core']['continue-on-error'] = true; },
     w => { delete w.jobs['web-core-runtime']; },
     w => { delete w.jobs['web-core-formal']; },
+    w => { w.jobs['web-core-formal'].defaults = { run: { shell: 'bash {0}' } }; },
     w => { w.jobs['web-core'].steps[0].env.FORMAL_RESULT = 'success'; },
     ...['npm run verify:therapy-status', 'npm run verify:formal-models'].flatMap(command => [
       w => { w.jobs['web-core-formal'].steps = w.jobs['web-core-formal'].steps.filter(step => step.run !== command); },
       w => { w.jobs['web-core-formal'].steps.find(step => step.run === command).if = "github.event_name == 'push'"; },
       w => { w.jobs['web-core-formal'].steps.find(step => step.run === command)['continue-on-error'] = true; },
+      w => { w.jobs['web-core-formal'].steps.find(step => step.run === command).shell = 'bash -c "{0} || true"'; },
       w => { w.jobs['web-core-formal'].steps.find(step => step.run === command).run += ' || true'; },
     ]),
     w => { w.jobs['web-core-unit'].if = false; },
