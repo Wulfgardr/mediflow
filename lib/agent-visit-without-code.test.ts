@@ -27,10 +27,10 @@ const { patients } = await import('./schema.ts');
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex, agentCassetteReviewStatus } = await import('./agent-cassette-store.ts');
-const { agentVisitOutcome, applyAgentVisit, decideAgentVisitItem: decideOnServer, incomingVisitDecisions } = await import('./agent-visit-application.ts');
+const { AgentApplicationDenied, agentVisitOutcome, applyAgentVisit, decideAgentVisitItem: decideOnServer, discardAgentVisit, incomingVisitDecisions } = await import('./agent-visit-application.ts');
 const incoming = await import('./agent-incoming.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
-const { agentVisitAwaitsReview, inspectAgentVisit, newAgentPatientBlock, prepareAgentItemDecision } = await import('./agent-visit-review.ts');
+const { agentVisitAwaitsReview, inspectAgentVisit, newAgentPatientBlock, prepareAgentApplication, prepareAgentItemDecision } = await import('./agent-visit-review.ts');
 
 const database = dbServer.$client, actor = fixture.session.userId, generation = archiveGenerationForSession(fixture.session)!;
 const clinic = 'synthetic-clinic', masterKey = await generateMasterKey();
@@ -53,7 +53,7 @@ function holdReading({ visitId }: Deposited) {
     release = () => { held = undefined; slow.resolve(); };
     return asked.promise;
 }
-test.afterEach(() => release());
+test.afterEach(() => { release(); offline = false; answers.length = 0; });
 mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(input), 'http://127.0.0.1');
     if (pathname === '/api/auth/check') return Response.json({ status: 'ok', hasSession: true, archiveGeneration: generation }, { headers: { ETag: '"synthetic-without-code"' } });
@@ -68,18 +68,20 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
         const request = new Request('http://127.0.0.1' + pathname, { method: 'POST', headers: new Headers(init.headers) }), body = JSON.parse(String(init.body));
         try {
             const receipt = pathname === inbox ? applyAgentVisit(request, fixture.session, body, clinic) : decideOnServer(request, fixture.session, body);
-            if (!answerLost) return Response.json(receipt);
-            answerLost = false;
-            return Response.error();
+            return answers.shift()?.(receipt) ?? Response.json(receipt);
         }
-        catch (error) { return Response.json({ status: 'not_applied', reason: String(error) }, { status: 409 }); }
+        catch (error) { return Response.json({ status: 'not_applied', reason: String(error), ...(error instanceof AgentApplicationDenied && error.refusal) }, { status: 409 }); }
     }
+    if (offline) return Response.error();
     const visitId = searchParams.get('visit');
     if (!visitId) return Response.json(readAgentCassetteIndex(database, actor, searchParams.get('after')));
     if (held?.visitId === visitId) { held.asked(); await held.released; }
     return Response.json(stored(visitId));
 });
-let confirmationTicket: object | null = null, answerLost = false;
+let confirmationTicket: object | null = null, offline = false;
+const answers: Array<(receipt: object) => Response> = [];
+const lost = () => Response.error(), refused = () => Response.json({ status: 'not_applied' }, { status: 503 });
+const cutOff = () => new Response(new ReadableStream({ start: stream => stream.error(new TypeError('SYNTHETIC_BODY_LOST')) }));
 assert.equal((await checkAuthHealthRequest()).controlState, 'accepted');
 test.after(() => {
     db.setKey(null);
@@ -417,7 +419,7 @@ test('se una voce è già in una scheda, lo schermo spiega perché la visita res
     const first = addChart({ birthYear: 1963 }), second = addChart({ birthYear: 1964 }), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Xdemo Zcase.']]);
     const reason = 'Una voce della visita è già in questa scheda: le altre vanno qui.';
     await choose(visit, first);
-    answerLost = true;
+    answers.push(lost);
     assert.equal(await incoming.decideAgentVisitItem(shown(visit)!, visit.ids[0]!, 'keep'), false);
     assert.ok(!(await drawn(visit)).footer.includes(reason));
     await choose(visit, second);
@@ -467,12 +469,192 @@ test('la conferma con impronta non parte per una visita senza codice, neanche do
     confirmationTicket = null;
 });
 
-async function drawn(visit: Deposited) {
+const invented = (firstName: string, lastName: string) => ({ taxCode: '', firstName, lastName, birthYear: 1948 });
+const create = (visit: Deposited, identity: Parameters<typeof incoming.keepNewPatientIdentity>[1]) =>
+    incoming.applyReviewedAgentVisitAndCreatePatient({ visitId: visit.visitId, revision: Number(visit.key.split(':')[1]), identity });
+const failure = (visit: Deposited) => incoming.agentIncomingSnapshot().applicationErrors.get(visit.visitId)?.message;
+
+test('la nuova scheda senza codice nasce con la visita dentro, con la nascita scritta dal medico', async () => {
+    const visit = await queued([['note', 'Tosse.'], ['transcription', 'Visito il signor Qatx Casotx, nato il 3 marzo 1948.']], '2026-12-07'), count = charts().length;
+    const review = shown(visit)!.newPatient!, person = { taxCode: '', firstName: 'Qatx', lastName: 'Casotx' };
+    for (const [identity, message] of [[{ ...person, firstName: '' }, 'Inserisci nome e cognome per creare la scheda.'], [person, 'Senza identificativo serve la data di nascita oppure l’anno stimato.'], [{ ...person, birthYear: 48 }, 'Inserisci un anno di nascita stimato valido, non futuro.'],
+        [{ ...person, birthDate: '2999-01-01' }, 'Inserisci una data di nascita valida, non futura.'], [{ ...person, birthYear: 1948, taxCode: 'ZCSXDM' }, 'Controlla il codice fiscale della visita.'],
+        [{ ...person, birthDate: '1950-01-02', taxCode: ownCode }, 'Nascita e codice fiscale non coincidono: controlla.'], [{ ...person, birthYear: 1951, taxCode: ownCode }, 'Nascita e codice fiscale non coincidono: controlla.']] as const) {
+        assert.equal(newAgentPatientBlock(review, identity), message);
+        assert.equal(await create(visit, identity), 0);
+    }
+    for (const identity of [{ ...person, birthDate: '1950-01-01', taxCode: ownCode }, { ...person, birthYear: 1950, taxCode: ownCode }]) assert.equal(newAgentPatientBlock(review, identity), undefined);
+    assert.equal(charts().length, count);
+    await choose(visit, '');
+    incoming.keepNewPatientIdentity(visit.key, { ...person, birthDate: '1948-03-03' });
+    const page = await drawn(visit);
+    assert.deepEqual([page.title, page.ready, page.footer], ['Paziente senza codice fiscale', true, '|Scarta la visita|Casotx Qatx|03/03/1948 · senza codice fiscale|Crea scheda e applica la visita|']);
+    assert.equal(await create(visit, { ...person, birthDate: '1948-03-03' }), 1);
+    const created = chart(visit.visitId)!;
+    assert.deepEqual([created.firstName, created.lastName, created.taxCode, created.identifierType, created.birthDate, created.birthDatePrecision, created.birthYear],
+        ['Qatx', 'Casotx', '', 'none', '1948-03-03T00:00:00.000Z', 'exact', null]);
+    assert.deepEqual([shown(visit), entries(visit.visitId).map(({ id }) => id)], [undefined, visit.ids]);
+});
+
+test('un codice dichiarato del paziente non si può togliere né cambiare nella nuova scheda', async () => {
+    const visit = await queued([['transcription', `Paziente Qatx Casotx. Codice fiscale ${ownCode}.`]]), count = charts().length;
+    await choose(visit, '', { [ownCode]: 'patient' });
+    const review = shown(visit)!.newPatient!, person = invented('Qatx', 'Casotx');
+    for (const taxCode of ['', motherCode]) {
+        assert.equal(newAgentPatientBlock(review, { ...person, taxCode, birthYear: taxCode ? undefined : 1948 }), 'Controlla il codice fiscale della visita.', taxCode);
+        assert.equal(await create(visit, { ...person, taxCode, birthYear: taxCode ? undefined : 1948 }), 0);
+    }
+    assert.equal(newAgentPatientBlock(review, { taxCode: ownCode.toLowerCase(), firstName: 'Qatx', lastName: 'Casotx' }), undefined);
+    assert.equal(charts().length, count);
+});
+
+test('una visita con codice non apre la strada senza codice', async () => {
+    for (const anchor of [{ fiscalCode: ownCode }, {}]) {
+        const review = await read(await deposit([['note', 'Tosse.']], anchor));
+        assert.equal(newAgentPatientBlock(review.newPatient!, invented('Qatx', 'Casotx')), 'Controlla il codice fiscale della visita.');
+    }
+});
+
+const uncertain = 'MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.';
+test('doppio tocco e risposta persa: una sola scheda e una sola registrazione', async () => {
+    for (const [family, responses] of [['Alfa', []], ['Beta', [lost]], ['Gamma', [cutOff]]] as const) {
+        const visit = await queued([['note', 'Tosse.']]), count = charts().length, person = invented('Prova', family);
+        answers.push(...responses);
+        const taps = await Promise.all([create(visit, person), create(visit, person)]);
+        assert.deepEqual([taps, answers.length], [[1, 0], 0]);
+        assert.deepEqual([charts().length, entries(visit.visitId).length, shown(visit), failure(visit)], [count + 1, 1, undefined, undefined]);
+    }
+});
+
+test('dopo una risposta persa lo schermo non dice mai che la visita non è stata applicata, e la rilettura dice dove si trova', async () => {
+    for (const [family, second] of [['Iota', lost], ['Kappa', refused], ['Lambda', cutOff]] as const) {
+        const visit = await queued([['note', 'Tosse.']]), count = charts().length;
+        answers.push(lost, () => { offline = true; return second(); });
+        assert.equal(await create(visit, invented('Prova', family)), 0);
+        assert.deepEqual([charts().length, entries(visit.visitId).length, failure(visit)], [count + 1, 1, uncertain]);
+        const { footer } = await drawn(visit);
+        assert.ok(footer.includes(uncertain));
+        assert.match(footer, /\|Riprova\|$/u);
+        assert.doesNotMatch(footer, /non è stata applicata/u);
+        offline = false;
+        await incoming.refreshAgentIncoming();
+        assert.deepEqual([shown(visit), failure(visit)], [undefined, `La visita è già registrata nella scheda di ${family} Prova.`]);
+        const settled = (await drawnQueue([])).replace(/<\/?span[^>]*>/gu, '');
+        assert.match(settled, new RegExp(`<p role="status"[^>]*>La visita è già registrata nella scheda di ${family} Prova\\.</p>`, 'u'));
+        assert.doesNotMatch(settled, /role="alert"[^>]*>La visita è già registrata/u);
+    }
+});
+
+test('se la visita è già registrata altrove, la finestra che non ha riletto lo dice', async () => {
+    const elsewhere = async (visit: Deposited, person: ReturnType<typeof invented>) => {
+        const plan = await prepareAgentApplication(await read(visit, chosen('')), db.getSessionReadSignal(), person, {}, {}, true);
+        applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, plan, clinic);
+    };
+    const whole = await queued([['note', 'Tosse.']]), sent = posts.length;
+    await elsewhere(whole, invented('Prova', 'Mi'));
+    const count = charts().length;
+    assert.equal(await create(whole, invented('Altro', 'Nome')), 0);
+    assert.deepEqual([shown(whole), failure(whole)], [undefined, 'La visita è già registrata nella scheda di Mi Prova.']);
+
+    const unread = await queued([['note', 'Tosse.']]);
+    await elsewhere(unread, invented('Prova', 'Ni'));
+    offline = true;
+    assert.equal(await create(unread, invented('Altro', 'Nome')), 0);
+    assert.equal(failure(unread), 'Cassetta non disponibile. Riprova.');
+    offline = false;
+    await incoming.refreshAgentIncoming();
+    assert.deepEqual([shown(unread), failure(unread)], [undefined, 'La visita è già registrata nella scheda di Ni Prova.']);
+
+    const partial = await queued([['note', 'Tosse.'], ['diagnosis', '']]);
+    await elsewhere(partial, invented('Prova', 'Xi'));
+    assert.equal(await create(partial, invented('Altro', 'Nome')), 0);
+    assert.deepEqual([shown(partial)?.patient?.id, failure(partial)], [partial.visitId, 'La visita è già registrata, tutta o in parte. Rileggi la cassetta.']);
+    assert.deepEqual([charts().length, posts.length], [count + 2, sent]);
+});
+
+test('una visita uscita dalla coda senza essere registrata non risulta registrata', async () => {
+    const visit = await queued([['note', 'Tosse.']]);
+    assert.equal(await incoming.applyReviewedAgentVisits([visit.visitId]), 0);
+    const message = failure(visit);
+    assert.ok(message);
+    discardAgentVisit(fixture.session,
+        { visitId: visit.visitId, cassetteRevision: Number(visit.key.split(':')[1]), decision: 'discard_visit' });
+    await incoming.refreshAgentIncoming();
+    assert.deepEqual([shown(visit), failure(visit)], [undefined, message]);
+});
+
+test('due finestre: la seconda non crea un’altra scheda e trova la visita dove l’ha messa la prima', async () => {
+    const plan = async (visit: Deposited, chartId = '', identity?: Parameters<typeof create>[1]) => prepareAgentApplication(await read(visit, chosen(chartId)), db.getSessionReadSignal(), identity, {}, {}, true);
+    const post = (body: unknown) => applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, body, clinic);
+    const linked = addChart({ firstName: 'Qaw', lastName: 'Delta' });
+    for (const [person, chartId] of [[invented('Prova', 'Epsilon')], [undefined, linked]] as const) {
+        const visit = await queued([['note', 'Tosse.'], ['diagnosis', '']]);
+        post(await plan(visit, chartId, person));
+        const count = charts().length, written = entries().length;
+        assert.equal(await create(visit, invented('Altro', 'Nome')), 0);
+        assert.deepEqual([charts().length, entries().length], [count, written]);
+        const review = shown(visit)!;
+        assert.deepEqual([review.patient?.id, review.newPatient, review.recipient, review.appliedItemIds], [chartId ?? visit.visitId, null, undefined, visit.ids.slice(0, 1)]);
+        assert.equal(await incoming.decideAgentVisitItem(review, visit.ids[1]!, 'discard'), true);
+        assert.equal(shown(visit), undefined);
+    }
+});
+
+test('se la registrazione non riesce non resta una scheda vuota, e il medico riprova con i dati già scritti', async () => {
+    const visit = await queued([['note', 'Tosse.']]), count = charts().length, person = invented('Prova', 'Zeta');
+    incoming.keepNewPatientIdentity(visit.key, person);
+    database.exec("CREATE TRIGGER synthetic_entry_fault BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT, 'SYNTHETIC_ENTRY_FAULT'); END");
+    try { assert.equal(await create(visit, person), 0); } finally { database.exec('DROP TRIGGER synthetic_entry_fault'); }
+    assert.deepEqual([charts().length, chart(visit.visitId), failure(visit)], [count, undefined, 'La visita non è stata applicata. Rileggi la cassetta.']);
+    assert.equal((await drawn(visit)).ready, true);
+    assert.equal(await create(visit, incoming.agentIncomingSnapshot().identities[visit.key]!), 1);
+    assert.deepEqual([charts().length, entries(visit.visitId).length], [count + 1, 1]);
+});
+
+test('le schede simili si vedono prima di creare, e una comparsa nel frattempo ferma la creazione', async () => {
+    const similar = (birthYear: number) => {
+        const id = addChart({ firstName: 'Qai', lastName: 'Eta', birthYear });
+        database.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(id, clinic);
+        return id;
+    };
+    const known = similar(1950), visit = await queued([['transcription', 'Paziente Qai Eta.']]), person = invented('Qai', 'Eta');
+    incoming.keepNewPatientIdentity(visit.key, person);
+    const page = await drawn(visit);
+    assert.deepEqual([page.ready, page.footer], [false, '|Controlla le schede con un nome simile.|Scarta la visita|Crea scheda e applica la visita|']);
+    assert.match(page.html, /Eta Qai<\/strong><span[^>]*>anno stimato 1950 · senza codice fiscale.*È questa persona.*Apri scheda.*È un’altra persona/u);
+    assert.doesNotMatch(page.html, /checked=""/u);
+    const declared = { ...person, namesakes: [known + ':1'] }, later = similar(1951), count = charts().length;
+    assert.equal(await create(visit, declared), 0);
+    assert.deepEqual([charts().length, failure(visit)], [count, 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.']);
+    assert.ok(incoming.agentIncomingSnapshot().patients.some(({ id }) => id === later));
+    assert.equal(await create(visit, { ...person, namesakes: [known + ':1', later + ':1'] }), 1);
+    const again = await queued([['transcription', 'Paziente Qai Eta.']]);
+    assert.equal(await create(again, { ...person, namesakes: [known + ':1', later + ':1'] }), 0);
+});
+
+test('con un codice nel testo la scheda si crea solo dopo la risposta, e «Applica tutte» non crea mai', async () => {
+    const visit = await queued([['transcription', `Neonato Qau Theta. Codice fiscale della mamma ${motherCode}.`]]), count = charts().length, person = invented('Qau', 'Theta');
+    incoming.keepNewPatientIdentity(visit.key, person);
+    assert.equal(await create(visit, person), 0);
+    assert.doesNotMatch((await drawn(visit)).html, /Nuova scheda|Usa per una nuova scheda/u);
+    await choose(visit, '', { [motherCode]: 'other' });
+    incoming.keepNewPatientIdentity(visit.key, person);
+    assert.equal(await incoming.applyAllReadyAgentVisits(), 0);
+    assert.equal(charts().length, count);
+    assert.equal(await create(visit, person), 1);
+    assert.deepEqual([chart(visit.visitId)?.taxCode, charts().length], ['', count + 1]);
+});
+
+async function drawnQueue(visits: ReturnType<typeof incoming.agentIncomingSnapshot>['visits']) {
     const css = registerHooks({ load: (url, context, next) => url.endsWith('.module.css') ? { format: 'commonjs', shortCircuit: true, source: '' } : next(url, context) });
     const { VisitQueue } = await import('../app/da-decidere/visit-queue').finally(() => css.deregister());
     const { ConfirmProvider } = await import('../components/ui/confirm-dialog');
-    const queue = createElement(VisitQueue, { ...incoming.agentIncomingSnapshot(), visits: [shown(visit) ?? assert.fail('Visita assente')] });
-    const html = renderToStaticMarkup(createElement(ConfirmProvider, null, queue)), footer = html.slice(html.indexOf('<footer'));
+    const queue = createElement(VisitQueue, { ...incoming.agentIncomingSnapshot(), visits });
+    return renderToStaticMarkup(createElement(ConfirmProvider, null, queue));
+}
+
+async function drawn(visit: Deposited) {
+    const html = await drawnQueue([shown(visit) ?? assert.fail('Visita assente')]), footer = html.slice(html.indexOf('<footer'));
     return { html, title: /<h2[^>]*>(.*?)<\/h2>/u.exec(html)?.[1], footer: footer.replace(/<[^>]+>/gu, '|').replace(/\|+/gu, '|'), ready: /<button(?![^>]*disabled="")[^>]*>(?:Applica|Crea)/u.test(footer) };
 }
 
