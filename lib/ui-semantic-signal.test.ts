@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  agendaFilterMatches,
   catalogMatchStatusSignal,
   catalogFreshnessSignal,
   resolveSemanticSignal,
@@ -31,12 +30,4 @@ test('mantiene gli alias legacy senza neutralizzare i segnali', () => {
   assert.equal(resolveSemanticSignal('yellow'), 'warning');
   assert.equal(resolveSemanticSignal('coral'), 'critical');
   assert.equal(resolveSemanticSignal('violet'), 'plum');
-});
-
-test('filtra l agenda per categoria operativa e non per tono visivo', () => {
-  assert.equal(agendaFilterMatches('overdue', 'overdue'), true);
-  assert.equal(agendaFilterMatches('overdue', 'upcoming'), false);
-  assert.equal(agendaFilterMatches('today', 'today'), true);
-  assert.equal(agendaFilterMatches('upcoming', 'upcoming'), true);
-  assert.equal(agendaFilterMatches('all', 'today'), true);
 });

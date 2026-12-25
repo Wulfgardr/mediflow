@@ -1,7 +1,7 @@
 import { types } from 'node:util';
 import type { AipOwnerHandleV1 } from './owner-broker.ts';
 import {
-    AIP_BOOTSTRAP_ENV_KEY_V1, AIP_BOOTSTRAP_REQUEST_SCHEMA_V1, AIP_BOOTSTRAP_RESULT_SCHEMA_V1,
+    AIP_BOOTSTRAP_REQUEST_SCHEMA_V1, AIP_BOOTSTRAP_RESULT_SCHEMA_V1,
 } from './child-ipc-contract.ts';
 export {
     AIP_BOOTSTRAP_ENV_KEY_V1, AIP_BOOTSTRAP_REQUEST_SCHEMA_V1, AIP_BOOTSTRAP_RESULT_SCHEMA_V1,
@@ -100,14 +100,6 @@ function permissionAccepted(transport: unknown, permission: unknown): transport 
         || (transport === 'uds' && permission === 'mode_0600_peer_credentials')
         || (transport === 'named_pipe' && permission === 'owner_only_acl')
         || (transport === 'inherited_child_ipc' && permission === 'spawn_bound_private_channel');
-}
-export function createAipChildEnvironmentReplacementV1(bootstrapRef: unknown): Readonly<Record<string, string>> {
-    if (typeof bootstrapRef !== 'string' || !BOOTSTRAP.test(bootstrapRef)) {
-        throw new AipAuthenticatedIpcV1Error('reference_invalid');
-    }
-    const environment = Object.create(null) as Record<string, string>;
-    environment[AIP_BOOTSTRAP_ENV_KEY_V1] = bootstrapRef;
-    return Object.freeze(environment);
 }
 export function createAipAuthenticatedIpcHostV1(sourcesValue: unknown) {
     let observing = false;

@@ -5,7 +5,7 @@ import {
   OPERATION_DESCRIPTORS, SEMANTIC_QUERY_OPERATION_ID,
   TERMINOLOGY_OPERATION_ID,
   capabilitiesOutputSchema, followUpProposalArgumentsSchema, followUpProposalOutputSchema,
-  headlessStatusOutputSchema, openLoopsOutputSchema, publicCatalog, selectBoundOperations,
+  headlessStatusOutputSchema, openLoopsOutputSchema, publicCatalog, boundOperationsSchema,
   semanticQueryArgumentsSchema, semanticQueryOutputSchema, terminologyArgumentsSchema, terminologyOutputSchema,
   checkupStatusTransitionArgumentsSchema, checkupStatusTransitionOutputSchema,
   patientProfileQueryArgumentsSchema, patientProfileQueryOutputSchema, PATIENT_PROFILE_QUERY_OPERATION_ID,
@@ -105,7 +105,7 @@ test('binds one closed-world proposal-only follow-up contract without publishing
   assert.equal(followUpProposalOutputSchema.safeParse({ ...output, diagnosis: 'forbidden' }).success, false);
   assert.equal(followUpProposalOutputSchema.safeParse({ ...output, items: [item, item],
     receipt: { ...output.receipt, itemCount: 2 } }).success, false);
-  const selected = selectBoundOperations(OPERATION_DESCRIPTORS.map(
+  const selected = boundOperationsSchema.parse(OPERATION_DESCRIPTORS.map(
     ({ operationId, capabilityId, serviceRef, maximumStage }) =>
       ({ operationId, capabilityId, serviceRef, maximumStage })));
   const published = publicCatalog(selected);
@@ -261,11 +261,11 @@ test('il catalogo headless rifiuta descrizioni doppie o contraddittorie senza ri
     ({ operationId, capabilityId, serviceRef, maximumStage }));
   const first = entries[0]!;
   const inconsistent = { ...first, maximumStage: 'proposal_only' };
-  assert.deepEqual(selectBoundOperations(entries), OPERATION_DESCRIPTORS);
-  assert.deepEqual(selectBoundOperations([...entries, inconsistent]), []);
-  assert.deepEqual(selectBoundOperations([inconsistent, ...entries]), []);
-  assert.deepEqual(selectBoundOperations([first, first]), []);
-  assert.deepEqual(selectBoundOperations([inconsistent]), []);
-  assert.deepEqual(selectBoundOperations([first]), [OPERATION_DESCRIPTORS[0]]);
-  assert.deepEqual(selectBoundOperations([]), []);
+  assert.deepEqual(boundOperationsSchema.parse(entries), OPERATION_DESCRIPTORS);
+  assert.equal(boundOperationsSchema.safeParse([...entries, inconsistent]).success, false);
+  assert.equal(boundOperationsSchema.safeParse([inconsistent, ...entries]).success, false);
+  assert.equal(boundOperationsSchema.safeParse([first, first]).success, false);
+  assert.deepEqual(boundOperationsSchema.parse([inconsistent]), []);
+  assert.deepEqual(boundOperationsSchema.parse([first]), [OPERATION_DESCRIPTORS[0]]);
+  assert.deepEqual(boundOperationsSchema.parse([]), []);
 });

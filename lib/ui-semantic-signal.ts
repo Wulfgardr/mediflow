@@ -57,12 +57,4 @@ export function catalogMatchStatusSignal(status: CatalogMatchStatus): SemanticSi
   return 'neutral';
 }
 
-export type AgendaFilter = 'all' | 'overdue' | 'today' | 'upcoming';
-export type AgendaFilterCategory = Exclude<AgendaFilter, 'all'>;
-
-export function agendaFilterMatches(
-  filter: AgendaFilter,
-  category: AgendaFilterCategory,
-): boolean {
-  return filter === 'all' || filter === category;
-}
+export type AgendaFilterCategory = 'overdue' | 'today' | 'upcoming';
