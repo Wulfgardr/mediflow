@@ -99,7 +99,7 @@ function groupActivity(rows: ActivityRow[]) {
 }
 
 const statusWords: Record<string, string> = {
-    Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi', Refertata: 'Refertate',
+    Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi', Refertata: 'Refertate', Eseguita: 'Eseguite', Prenotata: 'Prenotate', Richiesta: 'Richieste',
 };
 
 const outOfRange = 'Fuori intervallo';

@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { PATIENT_INSIGHT_REVIEW_NOTICE, buildPatientInsightPreviewRequest, parsePatientInsightPreviewRequest, parsePatientInsightPreviewWireRoot } from './ai-providers/fabric/patient-insight-preview-contract.ts';
 import { createAuthenticatedPatientInsightPreviewService, createPatientInsightPreviewHttpHandler } from './ai-providers/fabric/patient-insight-authenticated-preview.ts';
 import { createPatientInsightHostCapability } from './ai-providers/fabric/patient-insight-host-capability.ts';
 import { routeHostResolvedCandidateCapability } from './ai-providers/fabric/candidate-router.ts';
@@ -119,13 +118,6 @@ async function record(name: string, response: Response) {
     return value;
 }
 
-test('GPUI costruisce la stessa richiesta del Web dallo stesso materiale della scheda', () => {
-    const capture = read('capture');
-    const request = read('request');
-    assert.deepEqual(JSON.parse(JSON.stringify(buildPatientInsightPreviewRequest(capture))), request);
-    assert.ok(parsePatientInsightPreviewRequest(request), 'il parser della route accetta il corpo di GPUI');
-});
-
 test('il corpo di GPUI passa per handler, servizio e capacità reali e torna una proposta con fonti', async (t) => {
     const fixture = route(t, 'valid');
     const response = await fixture.send(read('request'));
@@ -133,7 +125,6 @@ test('il corpo di GPUI passa per handler, servizio e capacità reali e torna una
     const value = await record('response-available', response);
     assert.equal(value.body.preview.status, 'available');
     assert.equal(value.body.preview.writesPerformed, 0);
-    assert.ok(parsePatientInsightPreviewWireRoot(value.body), 'il Web legge la stessa risposta');
     // Caso normale: una sola chiamata al modello, registrata nella provenienza.
     assert.equal(fixture.prompts.length, 1);
     assert.equal(value.body.preview.provenance.attempts, 1);
@@ -176,37 +167,17 @@ test('una prima risposta scartata e una seconda valida: la provenienza salvata r
     assert.equal(fixture.prompts[0], fixture.prompts[1]);
     assert.equal(value.body.preview.status, 'available');
     assert.equal(value.body.preview.provenance.attempts, 2);
-    const root = parsePatientInsightPreviewWireRoot(value.body);
-    assert.ok(root && root.preview.status === 'available' && root.preview.provenance.provider === 'ollama');
-    if (root?.preview.status === 'available' && root.preview.provenance.provider === 'ollama') assert.equal(root.preview.provenance.attempts, 2);
     // Anche gli scarti registrano le chiamate fatte: due per l'infedele e per l'illeggibile, una per l'errore del provider.
     assert.equal(read('response-proposal-unfaithful').body.preview.provenance.attempts, 2);
     assert.equal(read('response-proposal-invalid').body.preview.provenance.attempts, 2);
     assert.equal(read('response-provider-failed').body.preview.provenance.attempts, 1);
 });
 
-test('una ricevuta di un host precedente, senza il numero dei tentativi, si legge ancora', () => {
-    // Il file e' la risposta registrata dall'handler prima di questa modifica: GPUI la legge nel test Rust.
-    const before = read('response-available-before-attempts');
-    assert.equal('attempts' in before.body.preview.provenance, false);
-    const root = parsePatientInsightPreviewWireRoot(before.body);
-    assert.ok(root, 'il Web legge la ricevuta vecchia');
-    assert.equal(root.preview.status, 'available');
-    if (root.preview.status !== 'available' || root.preview.provenance.provider !== 'ollama') return;
-    assert.equal(root.preview.provenance.attempts, undefined, 'nessun numero inventato');
-    assert.deepEqual(root.preview.proposal, parsePatientInsightPreviewWireRoot(read('response-available').body)?.preview.proposal);
-    // Un numero fuori contratto invece non si legge.
-    for (const attempts of [0, 3, '2', null, 1.5]) {
-        const altered = structuredClone(before.body); altered.preview.provenance.attempts = attempts;
-        assert.equal(parsePatientInsightPreviewWireRoot(altered), null, `attempts ${String(attempts)}`);
-    }
-});
-
-test('la riga sopra la proposta ha lo stesso testo sul Web e nell\'app Apple', () => {
-    assert.match(PATIENT_INSIGHT_REVIEW_NOTICE, /^Controlla ogni frase sulla fonte/u);
-    assert.doesNotMatch(PATIENT_INSIGHT_REVIEW_NOTICE, /\u2014|\bAI\b/u);
+test('la riga sopra la proposta invita a controllare la fonte', () => {
     const apple = fs.readFileSync(path.join(ROOT_DIR, 'native/MediFlowMac/Sources/MediFlowAppleShared/AppleFoundation/NativeOrdinaryViews.swift'), 'utf8');
-    assert.ok(apple.includes(`static let patientInsightReviewNotice = "${PATIENT_INSIGHT_REVIEW_NOTICE}"`), 'stesso testo nell\'app Apple');
+    const notice = /static let patientInsightReviewNotice = "([^"]+)"/u.exec(apple)?.[1] ?? '';
+    assert.match(notice, /^Controlla ogni frase sulla fonte/u);
+    assert.doesNotMatch(notice, /\u2014|\bAI\b/u);
 });
 
 test('controprova: un corpo alterato è rifiutato dalla route', async (t) => {
@@ -225,18 +196,14 @@ test('controprova: un corpo alterato è rifiutato dalla route', async (t) => {
     assert.equal((await stale.json()).preview.code, 'source_stale');
 });
 
-test('una proposta infedele alle fonti arriva al Web con la sua causa, dopo due tentativi', async (t) => {
+test('una proposta infedele alle fonti torna con la sua causa, dopo due tentativi', async (t) => {
     assert.notEqual(UNFAITHFUL_REPLY, MODEL_REPLY);
     const fixture = route(t, 'unfaithful');
     const value = await record('response-proposal-unfaithful', await fixture.send(read('request')));
     assert.equal(fixture.prompts.length, 2, 'secondo tentativo locale, poi scarto');
-    const root = parsePatientInsightPreviewWireRoot(value.body);
-    assert.ok(root, 'il Web legge la risposta');
-    assert.equal(root.preview.status, 'failed');
-    if (root.preview.status !== 'failed') return;
-    assert.equal(root.preview.code, 'proposal_unfaithful');
-    assert.equal(root.preview.proposal, null);
+    assert.equal(value.body.preview.status, 'failed');
+    assert.equal(value.body.preview.code, 'proposal_unfaithful');
+    assert.equal(value.body.preview.proposal, null);
     // Lo scarto per citazioni resta distinto.
-    const invalid = parsePatientInsightPreviewWireRoot(read('response-proposal-invalid').body);
-    assert.equal(invalid?.preview.status === 'failed' && invalid.preview.code, 'proposal_invalid');
+    assert.equal(read('response-proposal-invalid').body.preview.code, 'proposal_invalid');
 });

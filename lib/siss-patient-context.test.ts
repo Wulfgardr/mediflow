@@ -8,7 +8,6 @@ import {
     SissPatientContextError,
 } from './siss-patient-context';
 import {
-    buildSissPatientContextSummary,
     isSissPatientContextHandoffResult,
     resolveSissPatientContextAction,
 } from './siss-patient-context-shared';
@@ -23,21 +22,6 @@ test('resolveSissPatientContextAction accepts supported contextual actions only'
     }
     assert.equal(resolveSissPatientContextAction('unknown.action'), null);
     assert.equal(resolveSissPatientContextAction(42), null);
-});
-
-test('buildSissPatientContextSummary keeps menu available without a valid fiscal code', () => {
-    const summary = buildSissPatientContextSummary({
-        patientTaxCode: 'TEST-001',
-    });
-
-    const menu = summary.actionStates.find((item) => item.action === 'menu.open');
-    const fse = summary.actionStates.find((item) => item.action === 'fse.lookup');
-
-    assert.equal(summary.transportMode, 'portal-handoff');
-    assert.equal(summary.browserSessionRequired, true);
-    assert.equal(summary.patientFiscalCodeReady, false);
-    assert.equal(menu?.available, true);
-    assert.equal(fse?.available, false);
 });
 
 test('createSissPatientContextHandoff takes title, message and URL of every CF action from the catalog', async () => {

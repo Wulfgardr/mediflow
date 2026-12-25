@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isValidItalianTaxCode } from '../../patient-identity';
-import { findTaxCodeNames, findTaxCodePassage, proposeSpokenIdentityFields } from './dossier-identity';
+import { findSpokenNames, findTaxCodeNames, findTaxCodePassage, findWrittenTaxCodes, proposeSpokenIdentityFields } from './dossier-identity';
 
 const mario = 'RSSMRA80A01F205X';
 const dictated = (text: string) => [{ document: null, text }];
@@ -138,5 +138,48 @@ test('chi accompagna o è di famiglia, anche al plurale, non presta il nome al p
     for (const person of [...relatives, 'il tutore', 'la tutrice']) {
         assert.equal(findTaxCodeNames(dictated(`È qui con ${person}, Maria Rossi.`), mario)[0]?.passage.relative, true, person);
         assert.equal(findTaxCodePassage(dictated(`Il codice fiscale di chi è qui, ${person}, è ${mario}.`), mario)?.relative, true, person);
+    }
+});
+
+test('senza codice il nome dettato si legge dalla sua frase e dice se c’è un familiare', () => {
+    const read = (text: string) => findSpokenNames(dictated(text)).map(({ name, passage }) => [name, passage.text, passage.relative]);
+    for (const [text, name, relative] of [
+        ['Paziente Mario Rossi, settanta anni.', 'Mario Rossi', false],
+        ['Visito il signor Hans Müller, turista.', 'Hans Müller', false],
+        ['Neonato Luca Verdi, quattro giorni.', 'Luca Verdi', false],
+        ['È qui la figlia, la signora Maria Rossi.', 'Maria Rossi', true],
+        ['La sig.ra Anna Maria D’Amico riferisce tosse.', 'Anna Maria D’Amico', false],
+        ['Buongiorno, mi chiamo GIULIA NERI.', 'Giulia Neri', false],
+        ['Nome: Carla, cognome: Bruni.', 'Carla Bruni', false],
+        ['Paziente Anna Dottori.', 'Anna Dottori', false],
+    ] as const) assert.deepEqual(read(text), [[name, text, relative]], text);
+    assert.deepEqual(read('Paziente: Buongiorno dottore. Ho la tosse. La paziente sta meglio. Visita di controllo.'), []);
+    for (const doctor of ['Dottor', 'Dottore', 'Dottoressa', 'Dott.', 'Dott.ssa']) assert.deepEqual(read(`Buongiorno, sono ${doctor} Bianchi.`), [], doctor);
+    assert.deepEqual(read('Il signor Rossi Nato a Milano.'), [['Rossi', 'Il signor Rossi Nato a Milano.', false]]);
+    assert.deepEqual(read('Paziente Mario Rossi. Il signor Mario Rossi è con la moglie.').map(([name, , relative]) => [name, relative]), [['Mario Rossi', true]]);
+    assert.deepEqual(findSpokenNames([{ document: 'Nota', text: 'Assistita Anna Bianchi.' }]).map(({ passage }) => passage.document), ['Nota']);
+});
+
+test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, con la sua frase', () => {
+    const codes = (text: string) => findWrittenTaxCodes(dictated(text)).map(({ taxCode }) => taxCode);
+    for (const text of [mario, 'codice rssmra80a01f205x.', 'RSS MRA 80A01 F205X', 'R S S, M R A, 80 A 01, F 205 X', 'RSS-MRA-80A01-F205X',
+        'RSS MRA otto zero A zero uno F due zero cinque X', 'Codice fiscale RSS MRA ottanta A zero uno F due zero cinque X.']) assert.deepEqual(codes(text), [mario], text);
+    const later = taxCode('VRDLCU23T23F205');
+    assert.deepEqual(codes(later.replace('23T23', ' ventitré T ventitre ')), [later]);
+    assert.deepEqual(codes(`${mario} e ${later}, ripeto ${mario}`), [mario, later]);
+    for (const text of ['', 'RSSMRA80A01F205Y', `X${mario}`, `${mario}1`, 'RSS MRA 80A01']) assert.deepEqual(codes(text), [], text);
+    assert.deepEqual(findWrittenTaxCodes(dictated('Visita. Codice fiscale della mamma RSS MRA ottanta A zero uno F due zero cinque X.'))[0]?.passage,
+        { document: null, text: 'Visita. Codice fiscale della mamma RSS MRA ottanta A zero uno F due zero cinque X.', relative: true });
+    assert.equal(findWrittenTaxCodes(dictated('È qui con la mamma. Pesa ottantacinque chili, pressione novantanove. Il codice è RSS MRA ottanta A zero uno F due zero cinque X.'))[0]?.passage.relative, false);
+});
+
+test('ogni anno di nascita dettato in parole si legge nel codice, da zero a novantanove', () => {
+    const units = ['', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'], tens = ['venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'];
+    const spoken = [...units.map(unit => 'zero ' + (unit || 'zero')), 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',
+        ...tens.flatMap(ten => units.map(unit => (/^[uo]/u.test(unit) ? ten.slice(0, -1) : ten) + unit))];
+    assert.equal(spoken.length, 100);
+    for (const [year, words] of spoken.entries()) {
+        const code = taxCode(`RSSMRA${String(year).padStart(2, '0')}A01F205`);
+        assert.deepEqual(findWrittenTaxCodes([{ document: 'Trascrizione', text: `Codice fiscale RSS MRA ${words} A zero uno F due zero cinque ${code.at(-1)}.` }]).map(found => found.taxCode), [code], words);
     }
 });

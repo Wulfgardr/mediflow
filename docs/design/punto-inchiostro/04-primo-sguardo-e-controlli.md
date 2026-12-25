@@ -240,11 +240,15 @@ Il Contesto si apre con cinque righe fisse: Da chiarire · Da sapere subito ·
 Cambiato dall'ultima visita · Ultimi risultati · In sospeso e dati mancanti.
 Ogni riga mostra al massimo due voci, ciascuna con la sua fonte, e conta le
 altre con «+N», che si apre sul posto. Il conto nomina le allergie rimaste
-fuori. Misure e referti stanno insieme, dal più recente. Un referto con data
+fuori. Le etichette stanno in una colonna della stessa larghezza nelle cinque
+righe. In «Da decidere», accanto a Cambiato dall'ultima visita, c'è la data da
+cui parte il confronto: nella scheda è già nella fascia.
+Misure e referti stanno insieme, dal più recente. Un referto con data
 successiva all'ultima visita è anche un cambiamento. Se è arrivato per una sola
 voce della ricetta compare quella voce, e In sospeso dice quanti referti ci sono:
 «1 referto su 2». Un esito scritto sulla ricetta compare in Ultimi risultati anche
-se il referto non è segnato. Accanto a una sola voce la riga dice che l'esito è
+se il referto non è segnato. L'esito scritto su una sola voce, se è diverso, si
+legge anche a ricetta chiusa. Accanto a una sola voce la riga dice che l'esito è
 della ricetta. Le terapie da verificare
 aprono In sospeso e non contano come terapie in corso. Una riga vuota lo dice,
 una sezione non letta resta dichiarata sulla riga. Le cinque righe sostituiscono

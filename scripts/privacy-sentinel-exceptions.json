@@ -423,5 +423,10 @@
     "file": "scripts/inventory-first-party-code.test.mjs",
     "sentinel": "/Worktree/",
     "reason": "Prova dello strumento di censimento del codice WUL-683, tolto perché nessuno lo richiama. Il testo riguardava il messaggio su un worktree Git, non dati della persona."
+  },
+  {
+    "file": "lib/ai-providers/fabric/patient-insight-preview-contract.test.ts",
+    "sentinel": "/Synthetic Person|SYNTHETIC0000000/u",
+    "reason": "buildPatientInsightPreviewRequest preparava la richiesta del pannello Web rimosso con WUL-766: tolto come codice senza chiamanti in produzione. Il parser della route rifiuta ancora nome e campi in più nello stesso file."
   }
 ]

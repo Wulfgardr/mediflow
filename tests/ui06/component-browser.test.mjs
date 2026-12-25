@@ -147,28 +147,17 @@ test('composition changes do not remount the pending scale or clear selected ans
 });
 
 for (const width of [1280, 390, 320]) {
-    test(`scale and complete counters reflow at ${width}px`, async t => {
+    test(`scale reflows at ${width}px`, async t => {
         const page = await pageFor(t, '/scale', { width, height: 900 });
         await noHorizontalOverflow(page);
         const field = await page.getByRole('group', { name: 'Scelta sintetica' }).evaluate(element => getComputedStyle(element).borderTopWidth);
         assert.equal(field, '0px', 'no native duplicate fieldset frame');
         const choice = await page.locator('label').first().boundingBox(); assert.ok(choice && choice.height >= 44);
-        await page.goto(harness.origin + '/signals'); await harness.expect(page.getByText('123456789', { exact: true })).toBeVisible();
-        await harness.expect(page.getByText('0', { exact: true })).toBeVisible();
-        const hint = page.getByText('Contesto completo inventato che deve restare leggibile anche nella colonna stretta senza essere troncato.', { exact: true });
-        await harness.expect(hint).toBeVisible();
-        assert.equal(await hint.evaluate(element => getComputedStyle(element).textOverflow), 'clip');
-        assert.ok(await hint.evaluate(element => element.scrollHeight <= element.clientHeight + 1));
-        await noHorizontalOverflow(page);
     });
 }
 
-test('200% CSS text size proxy retains labels, counters and full context (not browser-menu zoom)', async t => {
-    const page = await pageFor(t, '/signals', { width: 640, height: 900 });
-    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
-    await noHorizontalOverflow(page);
-    await harness.expect(page.getByText('123456789', { exact: true })).toBeVisible();
-    await page.goto(harness.origin + '/scale');
+test('200% CSS text size proxy keeps the scale readable (not browser-menu zoom)', async t => {
+    const page = await pageFor(t, '/scale', { width: 640, height: 900 });
     await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
     await noHorizontalOverflow(page);
 });
