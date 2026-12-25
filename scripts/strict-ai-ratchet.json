@@ -2017,7 +2017,7 @@
   },
   "lib/ai-providers/fabric/patient-insight-preview-contract.test.ts": {
     "no-unchecked-indexed-access": 2,
-    "type-assertion": 5
+    "type-assertion": 2
   },
   "lib/ai-providers/fabric/patient-insight-preview-contract.ts": {
     "catch-discards-error": 2
@@ -2077,7 +2077,7 @@
     "type-assertion": 7
   },
   "lib/ai-providers/fabric/routing-observability.test.ts": {
-    "type-assertion": 4
+    "type-assertion": 2
   },
   "lib/ai-providers/fabric/status.test.ts": {
     "no-unchecked-indexed-access": 2

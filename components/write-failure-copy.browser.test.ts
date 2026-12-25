@@ -213,7 +213,11 @@ for (const [label, failure] of EDIT_FAILURES) {
     });
 }
 
-for (const [label, failure] of [['errore di lettura', SERVER_ERROR[1]], ['scheda assente', { status: 404, body: { error: 'Not found' } }]] as Array<[string, Failure]>) {
+const READ_FAILURES: Array<[string, Failure]> = [
+    ['errore di lettura', SERVER_ERROR[1]],
+    ['scheda assente', { status: 404, body: { error: 'Not found' } }],
+];
+for (const [label, failure] of READ_FAILURES) {
     test(`scheda: ${label} si dichiara e si può riprovare`, { timeout: 30_000 }, async t => {
         const page = await browser.newPage();
         t.after(() => page.close());

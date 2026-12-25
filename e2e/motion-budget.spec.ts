@@ -47,7 +47,7 @@ test('budget Lume: nessun loop e un solo moto non gestuale per viewport', async 
     firstName: 'Movimento', lastName: 'Sintetico', identifierType: 'none', birthYear: 1950, birthDatePrecision: 'estimated',
   } });
   expect(created.status()).toBe(201);
-  const { id } = await created.json() as { id: string };
+  const { id } = await created.json();
   await page.goto(`/patients/${id}`);
   await expect(page.getByTestId('lume-scheda-header')).toContainText('Sintetico');
   await assertQuietViewport(page, 'scheda paziente');
