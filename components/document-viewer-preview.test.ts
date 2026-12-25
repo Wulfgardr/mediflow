@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_PREVIEW_BYTES, PREVIEW_LIMITS, PreviewError, textWindow, previewFailure } from './document-viewer-policy.ts';
 import { readDocumentPreview, releaseDocumentPreview } from './document-viewer-preview.ts';
+import { PreviewScope } from './document-viewer-scope.ts';
 import { inspectRaster } from './document-viewer-image-header.ts';
 
 const signal = () => new AbortController().signal;
@@ -100,4 +101,57 @@ test('bounded static BMP header and binary malformed/limit distinction', async (
     view.setInt32(18, 100_000, true);
     assert.throws(() => inspectRaster(bytes, 'image/bmp'), fails('image_limit'));
     assert.throws(() => inspectRaster(bytes.slice(0, 20), 'image/bmp'), fails('invalid_image'));
+});
+test('PreviewScope yield lets timeout and close abort preempt a tight loop and closes both MessageChannel ports', async () => {
+    assert.equal(PREVIEW_LIMITS.inputTimeoutMs, 15_000);
+    const closed: Array<{ p1: number; p2: number; onmessage: unknown }> = [];
+    const OriginalMessageChannel = globalThis.MessageChannel;
+    class TrackedMessageChannel extends OriginalMessageChannel {
+        constructor() {
+            super();
+            const entry: { p1: number; p2: number; onmessage: unknown } = { p1: 0, p2: 0, onmessage: null };
+            closed.push(entry);
+            const close1 = this.port1.close.bind(this.port1);
+            const close2 = this.port2.close.bind(this.port2);
+            this.port1.close = () => { entry.p1++; entry.onmessage = this.port1.onmessage; close1(); };
+            this.port2.close = () => { entry.p2++; close2(); };
+        }
+    }
+    globalThis.MessageChannel = TrackedMessageChannel;
+    try {
+        const timeoutScope = new PreviewScope(new AbortController().signal, 15);
+        try {
+            await assert.rejects(async () => {
+                for (let i = 0; i < 50_000; i++) await timeoutScope.yield();
+            }, fails('timeout'));
+        } finally { timeoutScope.finish(); }
+
+        const closeController = new AbortController();
+        const closeScope = new PreviewScope(closeController.signal, 15_000);
+        const closeTimer = setTimeout(() => closeController.abort(), 5);
+        try {
+            await assert.rejects(async () => {
+                for (let i = 0; i < 50_000; i++) await closeScope.yield();
+            }, fails('cancelled'));
+        } finally {
+            clearTimeout(closeTimer);
+            closeScope.finish();
+        }
+
+        const abortInFlight = new AbortController();
+        const abortScope = new PreviewScope(abortInFlight.signal, 15_000);
+        try {
+            const pending = abortScope.yield();
+            abortInFlight.abort();
+            await assert.rejects(pending, fails('cancelled'));
+        } finally { abortScope.finish(); }
+    } finally {
+        globalThis.MessageChannel = OriginalMessageChannel;
+    }
+    assert.ok(closed.length >= 3);
+    for (const entry of closed) {
+        assert.equal(entry.p1, 1);
+        assert.equal(entry.p2, 1);
+        assert.equal(entry.onmessage, null);
+    }
 });

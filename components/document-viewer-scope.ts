@@ -23,41 +23,37 @@ export class PreviewScope {
         if (this.signal.aborted) throw this.signal.reason;
     }
     onAbort(action: () => void): () => void {
+        if (this.signal.aborted) { action(); return () => {}; }
         this.signal.addEventListener('abort', action, { once: true });
-        if (this.signal.aborted) action();
         return () => this.signal.removeEventListener('abort', action);
     }
     wait<T>(work: Promise<T>, releaseLate?: (value: T) => void): Promise<T> {
         return new Promise<T>((resolve, reject) => {
             let settled = false;
-            const abort = () => {
+            const finish = (run: () => void) => {
                 if (settled) return;
                 settled = true;
-                this.signal.removeEventListener('abort', abort);
-                reject(this.signal.reason);
+                detach();
+                run();
             };
-            this.signal.addEventListener('abort', abort, { once: true });
             // Attach both handlers even when already aborted: no orphan rejection.
             work.then((value) => {
                 if (settled) {
                     try { releaseLate?.(value); } catch { /* release is best-effort */ }
                     return;
                 }
-                settled = true;
-                this.signal.removeEventListener('abort', abort);
-                resolve(value);
-            }, (error: unknown) => {
-                if (settled) return;
-                settled = true;
-                this.signal.removeEventListener('abort', abort);
-                reject(error);
-            });
-            if (this.signal.aborted) abort();
+                finish(() => resolve(value));
+            }, (error: unknown) => finish(() => reject(error)));
+            let detach = () => {};
+            detach = this.onAbort(() => finish(() => reject(this.signal.reason)));
         });
     }
     async yield(): Promise<void> {
         this.check();
-        await this.wait(new Promise<void>((resolve) => setTimeout(resolve, 0)));
+        const { port1, port2 } = new MessageChannel();
+        try {
+            await this.wait(new Promise<void>((resolve) => { port1.onmessage = () => resolve(); port2.postMessage(null); }));
+        } finally { port1.onmessage = null; port1.close(); port2.close(); }
         this.check();
     }
     finish(): void {
