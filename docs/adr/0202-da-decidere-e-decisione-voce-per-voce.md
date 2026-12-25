@@ -220,6 +220,58 @@ entra solo nella scheda che il medico indica.
   non cambia la versione della scheda. Prima della prima voce li rifiuta.
 - «Applica tutte» prende queste visite solo dopo la scelta.
 
+## Nuova scheda da una visita senza codice
+
+- Passa dalla creazione che esiste già: `applyReviewedAgentVisitAndCreatePatient`
+  nel browser e `commitAgentVisit` nel server. `newPatient` ammette il codice
+  vuoto e un `birthYear` facoltativo. I piani con codice conservano contenuto e
+  impronta.
+- Senza codice serve la data di nascita o l’anno stimato (`birthError`). La scheda
+  nasce con `identifierType: "none"`. Un codice scritto a metà è un errore, non
+  una scheda senza codice. Nascita e codice scritti insieme devono coincidere:
+  il server confronta la data, il browser anche l’anno stimato.
+- Se il medico ha risposto «È del paziente», il browser ferma la creazione quando
+  il campo del codice è vuoto o contiene un altro codice.
+- Il server non sa se la visita è stata depositata con un codice, perché l’àncora
+  è cifrata: è il browser che riserva questa strada alle visite senza codice.
+- Un nome intero letto nel testo ha il pulsante «Usa per una nuova scheda», una
+  nascita ha il suo. Se la stessa frase o quella prima nominano un familiare o un
+  accompagnatore, compare l’avviso e il pulsante manca: il medico scrive a mano.
+  Se lo nomina solo la frase dopo, l’avviso compare con le due frasi e il pulsante
+  resta, perché a domicilio «La figlia riferisce tosse» segue spesso il nome del
+  paziente. «Bambino», «bimbo» e «neonato», anche al plurale, e «porto i gemelli»
+  contano solo dopo il nome, se prima non indicano già il paziente. Nulla riempie i
+  campi da solo.
+- Valgono come accompagnatore anche «accompagno», «accompagna», «assisto»,
+  «curatore» e «assistente sociale». Non valgono «si accompagna a», «l’accompagno»
+  e il cognome D’Ztest.
+- Se la nascita è detta nella frase dopo il nome, l’avviso del nome guarda anche la
+  frase che la segue: «Sono Xone Casoy. Nata il 3 marzo 1985. Porto la bambina.».
+  Vale anche per «Sono nata il…».
+- Una nascita con un anno prima del 1850 non si propone. Il controllo sulla scheda
+  (`birthError`) non cambia.
+- Chi accompagna, nominato in altri modi o più lontano, può essere proposto senza
+  avviso: «Visito un neonato. La signora Xone Casoy lo tiene in braccio.». Anche
+  «L’accompagno io» non dà avviso, perché si scrive come l’indennità.
+- Le schede simili compaiono nella lista della scelta, senza preselezione, e
+  fermano la creazione finché il medico non dichiara che è un’altra persona. In
+  ogni riga «È questa persona» precede «Apri scheda» e «È un’altra persona» la
+  segue: le due scelte opposte non si toccano.
+- La scheda ha l’identificativo della visita e nasce nella stessa transazione che
+  registra le voci. Un doppio tocco, una seconda finestra o una ripresa trovano la
+  scheda già creata. Se la registrazione non riesce, la scheda non resta. Se
+  alcune voci restano da decidere, la visita resta legata alla scheda creata.
+- Senza risposta il browser ripete una volta la stessa richiesta, e il server
+  restituisce la stessa ricevuta. Se neanche la seconda riesce, per qualunque
+  motivo, la schermata dice che l’esito è incerto e non che la visita non è stata
+  applicata, e il pulsante diventa «Riprova». Ripetere è sicuro: una visita già
+  registrata non si registra di nuovo. Vale per ogni visita.
+- Quando una visita con un messaggio aperto esce dalla coda, il browser rilegge
+  quella cassetta. Se ha voci registrate il messaggio diventa «La visita è già
+  registrata nella scheda di …», anche in una finestra che non l’ha registrata.
+  Compare come conferma, non come errore. Se è stata scartata o sostituita senza
+  voci registrate il messaggio resta com’era.
+
 ## Limiti
 
 - Una visita entrata nella scheda sbagliata non si sposta con un comando.

@@ -314,6 +314,7 @@
 .chartChoice,
 .namesakes { min-width: 0; margin: 0; padding: 0; border: 0; }
 .newPatient { display: flex; flex-wrap: wrap; gap: 12px; }
+.newPatient > ul { flex-basis: 100%; }
 .chartChoice { display: grid; gap: 12px; }
 .chosenChart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .namesakes > legend { padding: 0 0 8px; font: var(--type-record-label); }
@@ -322,7 +323,7 @@
 .identityOptions:empty { display: none; }
 .identityOptions > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .identityOptions label { display: inline-flex; align-items: center; gap: 8px; min-block-size: var(--lume-control-height); font: var(--type-body); }
-.identityOptions > li > p { flex-basis: 100%; }
+.identityOptions > li > p { flex-basis: 100%; order: 1; }
 .chartName { color: var(--lume-ink); font: var(--type-record-label); }
 .visitFooter > .identityPassage { text-align: end; }
 .identityOptions button[aria-pressed='true'] { border-color: var(--lume-ink); box-shadow: inset 0 0 0 1px var(--lume-ink); }
