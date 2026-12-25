@@ -41,3 +41,7 @@ Un piano senza `planVersion`, due dosi diverse o una terapia «Da verificare» g
 ## Raccordo WUL-852: soli scarti dopo una voce registrata
 
 Il piano di revisione può non contenere voci da scrivere se la visita ne ha già una registrata e quelle rimaste sono scartate. Mandato, scadenza, stato del deposito e generazione si controllano prima, come per ogni piano.
+
+## Raccordo WUL-852: nuova scheda senza codice
+
+Il contratto del piano ammette una nuova scheda con il codice vuoto e l’anno di nascita stimato. Mandato, scadenza, stato del deposito e generazione si controllano prima, come per ogni piano.

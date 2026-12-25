@@ -115,6 +115,13 @@ dell’ambulatorio attivo e indica quella giusta: nessuna è proposta, neanche
 quando il nome corrisponde a una sola. Se nel testo c’è un codice fiscale valido
 la schermata chiede prima di chi è.
 
+Se la persona non ha una scheda, il medico la crea dalla visita: nome, cognome e
+data di nascita, o l’anno stimato se la data non è nota. Un nome intero e una
+nascita letti nel testo si possono usare con un pulsante, se la loro frase non
+nomina un familiare. Le schede con un nome simile si vedono prima di creare. La
+scheda e la visita entrano insieme: se la registrazione non riesce, la scheda non
+resta.
+
 Limiti da conoscere:
 
 - Una visita entrata nella scheda sbagliata non si sposta con un comando.
@@ -129,7 +136,13 @@ Limiti da conoscere:
   spazi, trattini semplici, punti e virgole. Con altri segni, compitato lettera
   per lettera o con numeri come «duecentocinque» non si riconosce: la schermata
   non fa la domanda.
-- Una nuova scheda si crea da qui solo con un codice fiscale valido.
+- Da un nome letto, l’ultima parola diventa il cognome, con la particella che la
+  precede («De Luca»). Con due cognomi o con il cognome per primo il medico
+  corregge i campi.
+- La nascita si legge dopo «nato», «data di nascita» o «classe», con il giorno e
+  l’anno in cifre. «Ha 78 anni» non dà un anno.
+- Una persona già in archivio con un nome scritto in modo diverso non compare fra
+  le schede simili.
 
 ## Leggere l’esito nella chat
 
