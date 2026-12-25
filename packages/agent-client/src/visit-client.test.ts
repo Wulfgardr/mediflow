@@ -706,6 +706,54 @@ test('Ambulatorio deposita allergie, sospetti e fatti riferiti e rifiuta quelli 
     } finally { await f.dispose(); }
 });
 
+const localDay = () => new Date().toLocaleDateString('sv');
+const nextDay = (monthDay: string) => [0, 1].map(offset => `${new Date().getFullYear() + offset}-${monthDay}`).find(date => date >= localDay())!;
+const dictatedCheckup = (quote: string, title: string, date: string, extra = {}) => ({ file: 'trascrizione-visita.pdf', kind: 'checkup', values: { title, date, ...extra }, quote });
+
+for (const allowed of [true, false]) test(`Ambulatorio deposita la visita con un controllo dettato ${allowed ? 'e lo elenca' : 'e lo segnala se il mandato non lo comprende'}`, { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture({}, allowed ? VISIT_OPERATIONS : AGENT_OPERATIONS);
+    try {
+        const cardiology = 'Prenotata cardiologia il 15 gennaio.', therapy = 'Assume Paracetamolo 500 mg al bisogno.';
+        const visitId = await openAmbulatorio(f, `${cardiology} ${therapy}`);
+        const dossier = await f.send('mediflow_prepara_dossier', { visitId, scheda: syntheticSheet(cardiology), fatti: [
+            dictatedCheckup(cardiology, 'Cardiologia', nextDay('01-15')), dictationTherapy(therapy, 'Paracetamolo', '500 mg al bisogno'),
+        ] });
+        assert.equal(dossier.stato, 'verificato', JSON.stringify(dossier));
+        assert.deepEqual([dossier.verified, dossier.rifiutati], [3, 0]);
+        const receipt = await f.send('mediflow_deposita_visita', { visitId });
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.deepEqual(receipt.skipped?.map((row: { kind: string }) => row.kind), allowed ? undefined : ['checkup']);
+        assert.deepEqual(receipt.proposteInArrivo.elementi.map((row: { tipo: string }) => row.tipo), ['nota', ...allowed ? ['controllo'] : [], 'terapia']);
+    } finally { await f.dispose(); }
+});
+
+test('Ambulatorio accetta un controllo solo se titolo, giorno e persona sono nel passo citato', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const year = new Date().getFullYear() + 1;
+        const said = {
+            exact: `Prenotata cardiologia il 15 gennaio ${year}.`, spoken: 'Prossimo controllo oculistico il 1° marzo.', slashed: `Visita dermatologica il 09/11/${year}.`,
+            elapsed: 'Rivalutazione neurologica il 10 marzo 2020.', two: 'Diabetologia il 3 aprile e reumatologia il 4 maggio.', soon: 'Controllo pneumologico fra tre mesi.',
+            mother: 'La madre ha controllo geriatrico il 7 giugno.', denied: 'Non serve controllo urologico il 8 luglio.',
+        };
+        const visitId = await openAmbulatorio(f, Object.values(said).join(' ')), scheda = syntheticSheet('Rivalutazione al controllo.');
+        const prepare = (...fatti: unknown[]) => f.send('mediflow_prepara_dossier', { visitId, scheda, fatti });
+        const later = `${Number(nextDay('03-01').slice(0, 4)) + 1}-03-01`;
+        for (const fact of [
+            dictatedCheckup(said.exact, 'cardiologia', `${year}-01-16`), dictatedCheckup(said.exact, 'cardiologia', `${year + 1}-01-15`),
+            dictatedCheckup(said.exact, 'Visita ortopedica', `${year}-01-15`), dictatedCheckup(said.exact, 'cardiologia', '15 gennaio'),
+            dictatedCheckup(said.exact, 'cardiologia', `${year}-01-15`, { note: 'fuori elenco' }), dictatedCheckup(said.exact, ' ', `${year}-01-15`),
+            dictatedCheckup(said.spoken, 'controllo oculistico', later), dictatedCheckup(said.elapsed, 'Rivalutazione neurologica', '2020-03-10'),
+            { ...dictatedCheckup(said.elapsed, '', ''), values: { title: 'Rivalutazione neurologica' } },
+            dictatedCheckup(said.two, 'reumatologia', nextDay('04-03')), dictatedCheckup(said.soon, 'Controllo pneumologico', nextDay('03-25')),
+            dictatedCheckup(said.mother, 'controllo geriatrico', nextDay('06-07')), dictatedCheckup(said.denied, 'controllo urologico', nextDay('07-08')),
+        ]) assert.deepEqual(await prepare(fact), { error: 'DOSSIER_VERIFICA_FALLITA' }, JSON.stringify(fact.values));
+        const dossier = await prepare(dictatedCheckup(said.exact, 'cardiologia', `${year}-01-15`), dictatedCheckup(said.spoken, 'controllo oculistico', nextDay('03-01')),
+            dictatedCheckup(said.slashed, 'Visita dermatologica', `${year}-11-09`));
+        assert.equal(dossier.stato, 'verificato', JSON.stringify(dossier));
+    } finally { await f.dispose(); }
+});
+
 test('Ambulatorio conserva Unicode nella nota PDF e nella citazione', { skip: process.platform === 'win32' }, async () => {
     const f = await ambulatorioFixture();
     try {
