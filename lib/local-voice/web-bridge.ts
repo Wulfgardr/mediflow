@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { VoiceVisit } from './visit';
-import { prepareVoiceModelText } from './model-text';
 import { LocalVoiceError, localVoiceClient, localVoiceEndpointFromEnv, type LocalVoiceEndpoint, type LocalVoiceSnapshot } from './client.mjs';
 
 export type LocalVoiceMode = 'visit' | 'dictation';
@@ -200,21 +199,6 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
             owner.queue = run.catch(() => undefined);
             try { return await run; } catch (error) { return failure(error); }
             finally { owner.blocks.delete(pcm); pcm.fill(0); }
-        },
-
-        async prepareModel(caller: VoiceVisit, id: string, subject: unknown, consent: unknown, reviewedSha256: unknown): Promise<LocalVoiceReply> {
-            const owner = owned(id, caller, subject);
-            if (!owner) return { status: 404, body: { error: 'session-not-found' } };
-            if (consent !== id) return { status: 403, body: { error: 'visit-consent-required' } };
-            const voice = connect();
-            if (!voice) return { status: 503, body: { error: 'off' } };
-            try {
-                const snapshot = await voice.get(id);
-                const reply = matching(id, owner, snapshot);
-                if (reply.status !== 200) return reply;
-                if (!snapshot.review?.text.trim()) return { status: 409, body: { error: 'review-required' } };
-                return prepareVoiceModelText(snapshot.review.text, reviewedSha256);
-            } catch (error) { return failure(error); }
         },
 
         async reviewed(caller: VoiceVisit, id: string, subject: unknown, retire: () => void): Promise<LocalVoiceReply> {
