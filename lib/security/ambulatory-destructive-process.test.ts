@@ -8,8 +8,6 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { openVersionedSqliteDatabase } from '../sqlite-schema-open';
 
-const observations: unknown[] = [];
-test.after(() => { if (process.env.MEDIFLOW_AMBULATORY_PROCESS_REPORT) writeFileSync(process.env.MEDIFLOW_AMBULATORY_PROCESS_REPORT, JSON.stringify(observations, null, 2)); });
 const active = new Set<{ child: ReturnType<typeof spawn>; completion: Promise<{code: unknown; signal: unknown}> }>();
 test.afterEach(async () => { await Promise.all([...active].map(async worker => { worker.child.kill('SIGTERM'); await worker.completion; })); });
 
@@ -68,7 +66,6 @@ for (const action of ['assign', 'child', 'default'] as const) for (const first o
         const leading = first === 'command' ? command : other, trailing = first === 'command' ? other : command;
         leading.go(); await leading.line('HELD'); trailing.go(); await trailing.line('ATTEMPT'); writeFileSync(gate, 'release');
         const [a, b] = await Promise.all([command.result(), other.result()]);
-        observations.push({ action, first, a, b, state: state(f.file) });
         assert.notEqual(a.pid, b.pid); assert.equal((first === 'command' ? a : b).held, true);
         const current = state(f.file);
         assert.equal(current.ledger.length, 0);
@@ -93,7 +90,6 @@ for (const phase of ['before-begin', 'before-update', 'after-update', 'after-aud
         await command.line('READY '); command.go();
         assert.equal((await command.completion).code, 77);
         const committed = phase === 'after-commit', current = state(f.file);
-        observations.push({ phase, committed, state: current });
         assert.equal(current.ledger.length, 0);
         assert.equal(current.audit.length, committed ? 2 : 0);
         assert.equal(current.rows.find(row => row.id === 'target')!.version, committed ? 2 : 1);
