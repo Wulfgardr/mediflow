@@ -29,7 +29,7 @@ test('SISS: comandi esterni, stati leggibili, diario e disclosure', async ({ pag
     const privacy = page.getByTestId('privacy-mode-header-toggle').first();
     const wasPrivate = await privacy.getAttribute('aria-pressed') === 'true';
     if (!wasPrivate) await privacy.click();
-    const masked = pane.locator('dd [data-privacy-masked="true"]').filter({ hasText: /^HC10/ });
+    const masked = pane.locator('dd [data-privacy-masked="true"]').filter({ hasText: /^Dato nascostoHC10/ });
     await expect(masked).toHaveCSS('filter', /blur/);
     if (!wasPrivate) await privacy.click();
     for (const width of [390, 768, 1440]) {
