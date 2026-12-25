@@ -13,9 +13,7 @@
   "include": [
     "scripts/document-evidence-backfill.ts",
     "scripts/document-evidence-backfill-live-db.ts",
-    "scripts/document-source-provenance-audit.ts",
     "lib/domain/documents/document-evidence-backfill.ts",
-    "lib/domain/documents/document-source-provenance-audit.ts",
     "lib/domain/documents/document-parse-evidence-artifact.ts",
     "lib/domain/documents/document-evidence-pack.ts"
   ],

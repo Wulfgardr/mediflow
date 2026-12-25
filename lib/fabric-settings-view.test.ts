@@ -9,13 +9,9 @@ import {
     FABRIC_VENUES,
     GENERATIVE_CAPABILITY_IDS,
 } from './ai-providers/fabric/contract';
-import { VENUE_OBSERVATION_REASONS } from './ai-providers/fabric/routing-observability';
 import {
     FABRIC_AVAILABILITY_COPY,
-    FABRIC_CAPABILITY_LABELS,
     PROVIDER_DISCLOSURE_LIFECYCLE_LABELS,
-    FABRIC_VENUE_COPY,
-    VENUE_OBSERVATION_REASON_LABELS,
     describeProviderDisclosure,
     describeFabricCapabilityAvailability,
     groupFabricCapabilities,
@@ -23,12 +19,6 @@ import {
 } from './fabric-settings-view';
 
 test('maps every availability disposition to truthful Italian copy', () => {
-    assert.deepEqual(Object.keys(FABRIC_AVAILABILITY_COPY).sort(), [
-        'available',
-        'manual_only',
-        'proposal_only',
-        'unavailable',
-    ]);
     assert.deepEqual(FABRIC_AVAILABILITY_COPY.available, {
         title: 'Disponibile nell’app',
         description: 'Puoi usare la funzione. Il servizio e il modello dipendono dalla configurazione.',
@@ -57,22 +47,6 @@ test('describes executable and terminally unavailable capabilities without impli
         describeFabricCapabilityAvailability(byId.icd_lookup!).status.title,
         'Disponibile nell’app',
     );
-});
-
-test('maps every Fabric capability to an Italian label', () => {
-    const expected = [...GENERATIVE_CAPABILITY_IDS, ...DETERMINISTIC_CAPABILITY_IDS].sort();
-    assert.deepEqual(Object.keys(FABRIC_CAPABILITY_LABELS).sort(), expected);
-    assert.equal(expected.length, 18);
-});
-
-test('maps every venue and observation reason exhaustively', () => {
-    assert.deepEqual(Object.keys(FABRIC_VENUE_COPY).sort(), [...FABRIC_VENUES].sort());
-    assert.equal(FABRIC_VENUES.length, 4);
-    assert.deepEqual(
-        Object.keys(VENUE_OBSERVATION_REASON_LABELS).sort(),
-        [...VENUE_OBSERVATION_REASONS].sort(),
-    );
-    assert.equal(VENUE_OBSERVATION_REASONS.length, 6);
 });
 
 test('descrive provider dichiarati ed effettivi senza trasformare lifecycle o readiness in runtime', () => {

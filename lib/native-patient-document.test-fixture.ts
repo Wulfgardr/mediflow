@@ -4,7 +4,7 @@ import type { NetworkWriteContext } from './network-write-context';
 import { prepareNetworkPatientCommitGuard } from './network-patient-commit-authority';
 import { archiveGenerationForSession } from './security/archive-session-generation';
 import { serverSessions } from './security/web-auth-lifecycle-owner-adapter';
-import { confirmNativeChatAccessPin } from './security/native-chat-access-confirmation';
+import { verifyHostCredentials } from './security/host-credential-verification';
 import type { PairedNativeSession } from './security/paired-native-session';
 import type { PatientDocumentCreateHost } from './patient-document-create-command';
 import { createPatientDocumentIntake } from './native-patient-document';
@@ -27,7 +27,7 @@ function nativeHost(database: typeof dbServer) {
                     deny();
                 }
             },
-            confirm: async pin => await confirmNativeChatAccessPin(session, pin) === 'confirmed',
+            confirm: async pin => (await verifyHostCredentials({ username: session.username, pin })).kind === 'verified',
             retain(dispose) {
                 const port = serverSessions.mintNativeSessionResourcePort(context.session);
                 if (!port) return deny();

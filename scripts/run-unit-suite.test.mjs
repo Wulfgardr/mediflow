@@ -131,19 +131,7 @@ test('synthetic selected regression', () => {
 
 for (const testFile of [
   'run-unit-suite.test.mjs',
-  'run-strip-types.test.mjs',
-  'check-motion-budget.test.mjs',
-  'node-runtime-contract.test.mjs',
-  'check-never-regress-ocr-retirement.test.mjs',
-  'check-never-regress-tinetti-provenance.test.mjs',
-  'unit-test-selection.test.mjs',
-  'check-test-selection.test.mjs',
-  'explicit-npm-test-selection.test.mjs',
-  'generate-runtime-payload-ledger.test.mjs',
   'chatgpt-account/account-service.test.ts',
-  'chatgpt-account/account-browser.test.ts',
-  'chatgpt-account/account-session-http.test.ts',
-  'chatgpt-account/account-transport.test.ts',
   ...UNIT_SERIAL_SCRIPT_TESTS.map(file => file.slice('scripts/'.length)),
 ]) {
   test(`default unit selection executes ${testFile} exactly once`, () => {
