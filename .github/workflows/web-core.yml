@@ -20,29 +20,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           fetch-depth: 0
-      - name: Verify full production source identity
+      - &identity
+        name: Verify full production source identity
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=normal)"
           test "$(git config --get core.sparseCheckout || echo false)" != true
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
           cache: npm
-      - run: npm ci && npm run prepare:dependencies
+      - &dependencies
+        run: npm ci && npm run prepare:dependencies
       - name: Admit complete checkout before production build
         run: npm run prebuild
-      - name: Therapy status finite model and controller traces
-        timeout-minutes: 10
-        env:
-          MEDIFLOW_FORMAL_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: npm run verify:therapy-status
-      - name: Formal models for ambulatory pruning, agent unlock, and visit confirmation
-        timeout-minutes: 10
-        run: npm run verify:formal-models
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run check:strict-types-ratchet
@@ -54,6 +50,23 @@ jobs:
       - run: npm run check:lume-tokens
       - run: npm run test:lume-tokens
       - run: npm run check:motion-budget
+
+  web-core-formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *identity
+      - *node
+      - *dependencies
+      - name: Therapy status finite model and controller traces
+        timeout-minutes: 10
+        env:
+          MEDIFLOW_FORMAL_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run verify:therapy-status
+      - name: Formal models for ambulatory pruning, agent unlock, and visit confirmation
+        timeout-minutes: 10
+        run: npm run verify:formal-models
 
   web-core-unit:
     name: web-core-unit ${{ matrix.shard }}/4
@@ -218,13 +231,14 @@ jobs:
 
   web-core:
     if: always()
-    needs: [web-core-static, web-core-unit, web-core-runtime]
+    needs: [web-core-static, web-core-formal, web-core-unit, web-core-runtime]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every Web Core job to succeed
         env:
           STATIC_RESULT: ${{ needs.web-core-static.result }}
+          FORMAL_RESULT: ${{ needs.web-core-formal.result }}
           UNIT_RESULT: ${{ needs.web-core-unit.result }}
           RUNTIME_RESULT: ${{ needs.web-core-runtime.result }}
-        run: test "$STATIC_RESULT" = success && test "$UNIT_RESULT" = success && test "$RUNTIME_RESULT" = success
+        run: test "$STATIC_RESULT" = success && test "$FORMAL_RESULT" = success && test "$UNIT_RESULT" = success && test "$RUNTIME_RESULT" = success

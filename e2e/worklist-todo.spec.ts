@@ -175,15 +175,18 @@ for (const width of [1280, 1440]) {
       if (width === 1280) expect(await rows.first().evaluate(element => element.clientWidth)).toBeLessThan(700);
       const link = page.getByRole('link', { name: 'Apri scheda paziente', exact: true });
       await expect(link).toBeVisible();
+      const requestsRecord = (request: Request) => new URL(request.url()).pathname === '/patients/B/modules'
+        && request.headers()['next-router-prefetch'] !== '1';
+      const fullPrefetch = page.waitForRequest(requestsRecord);
       await page.getByRole('searchbox', { name: 'Cerca nella lista pazienti', exact: true }).fill('Inventata B');
       await expect(rows).toHaveCount(1);
       await expect(link).toHaveAttribute('href', '/patients/B/modules');
+      await fullPrefetch;
       const node = await link.elementHandle();
       expect(node).not.toBeNull();
       const navigations: string[] = [];
       const recordNavigation = (request: Request) => {
-        if (new URL(request.url()).pathname === '/patients/B/modules'
-          && request.headers()['next-router-prefetch'] !== '1') navigations.push(request.url());
+        if (requestsRecord(request)) navigations.push(request.url());
       };
       page.on('request', recordNavigation);
       await rows.click();

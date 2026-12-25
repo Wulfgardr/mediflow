@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -128,6 +128,16 @@ async function freshModule(label: string) {
     writeFileSync(target, readFileSync(fileURLToPath(new URL('./web-auth-control-record.ts', import.meta.url))));
     try { return await import(pathToFileURL(target).href); } finally { rmSync(directory, { recursive: true, force: true }); }
 }
+
+test('the source inventory skips generated Next builds and still reads every other directory', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'mediflow-source-inventory-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    for (const directory of ['.next', '.next-e2e', 'lib', '.hidden', 'next-e2e']) {
+        mkdirSync(join(root, directory));
+        writeFileSync(join(root, directory, 'copy.ts'), '');
+    }
+    assert.deepEqual(Object.keys(repositoryTypeScriptSources(root)).sort(), ['.hidden/copy.ts', 'lib/copy.ts', 'next-e2e/copy.ts']);
+});
 
 test('holds one pending, commits an exact auth CAS, and permits only one active Web binding', () => {
     const { record } = control();
