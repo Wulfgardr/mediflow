@@ -74,7 +74,7 @@ export function PatientHeaderActions({patientId,ambulatoryId,patientLabel,checku
         {panel ? <button type="button" tabIndex={-1} aria-label="Chiudi pannello azioni" style={position} className={styles.panelBackdrop} onClick={close}/> : null}
         <div style={position} role="dialog" aria-label="Accesso assistente" tabIndex={-1} hidden={panel!=='assistant'} className={`mf-popover ${styles.panel} print:hidden`}>
             <h2 className={styles.panelTitle}>Accesso assistente</h2>
-            {mountedPanels.includes('assistant') ? <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} patientLabel={patientLabel} embedded/> : null}
+            {mountedPanels.includes('assistant') ? <PatientProfileAccessAction patientId={patientId} ambulatoryId={ambulatoryId} patientLabel={patientLabel}/> : null}
             <Button {...tooltipProps('Chiude il pannello', 'Esc')} variant="text" onClick={close}>Chiudi</Button>
         </div>
         {panel === 'desktop' && <div style={position} role="dialog" aria-label="Collega questa chat" tabIndex={-1} className={`mf-popover ${styles.panel} print:hidden`}>

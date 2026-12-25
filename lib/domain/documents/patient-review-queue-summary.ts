@@ -6,9 +6,7 @@ export type ReviewQueueRowId = 'evidence' | 'archive';
 
 export type ReviewQueueRowState =
     | 'da-rivedere'
-    | 'bloccato'
     | 'serve-testo'
-    | 'pronto-da-applicare'
     | 'gia-applicato'
     | 'disponibile'
     | 'vuoto';
@@ -44,9 +42,7 @@ export interface PatientReviewQueueInput {
 
 export const REVIEW_QUEUE_STATE_LABELS: Record<ReviewQueueRowState, string> = {
     'da-rivedere': 'Da rivedere',
-    'bloccato': 'Bloccato',
     'serve-testo': 'Serve testo',
-    'pronto-da-applicare': 'Pronto da applicare',
     'gia-applicato': 'Già applicato',
     'disponibile': 'Disponibile',
     'vuoto': 'Niente in coda',
@@ -54,9 +50,7 @@ export const REVIEW_QUEUE_STATE_LABELS: Record<ReviewQueueRowState, string> = {
 
 const ATTENTION_STATES: ReadonlySet<ReviewQueueRowState> = new Set([
     'da-rivedere',
-    'bloccato',
     'serve-testo',
-    'pronto-da-applicare',
 ]);
 
 const OPEN_PANEL_LABEL = 'Apri pannello';

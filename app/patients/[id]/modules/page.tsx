@@ -95,6 +95,31 @@ function localCalendarDay(timestampMs: number): string {
     return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 }
 
+const CODEX_REFUSALS = new Map([
+    ['LOCAL_KIT_INACTIVE', 'Collega e attiva Codex in Impostazioni · Agenti.'],
+    ['LOCAL_KIT_RECONNECT', 'Impossibile scrivere nella cartella del kit di Codex.'],
+]);
+
+async function readDiary(id: string) {
+    const items = await readPatientSection(id, 'diary');
+    return items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
+}
+
+async function readCurrentSheet(id: string) {
+    const [patient, diary, therapies, observations] = await Promise.all([
+        readPatientSection(id, 'patient'), readDiary(id), readPatientSection(id, 'therapies'), readPatientSection(id, 'observations'),
+    ]);
+    if (!patient) throw new Error('Patient unavailable');
+    return { patient, entries: diary.filter((entry) => !entry.deletedAt), therapies, observations };
+}
+
+async function readOpenCheckups(id: string) {
+    const items = await readPatientSection(id, 'checkups');
+    return items
+        .filter((checkup: Checkup) => !checkup.deletedAt && checkup.status !== 'completed' && checkup.status !== 'cancelled')
+        .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
+}
+
 function navigateToObservationForm(): void {
     window.location.assign('#parametri');
     requestAnimationFrame(() => document.getElementById('parametri')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -190,11 +215,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
 
     const { data: patient, loading: patientLoading, error: patientError, refresh: refreshPatient } = useLiveQueryState(() => readPatientSection(id, 'patient'), [id], undefined, ['patients']);
     const { data: diarySnapshot, loading: entriesLoading, error: entriesError, refresh: refreshEntries } = useLiveQueryState(
-        async () => {
-            const items = await readPatientSection(id, 'diary');
-            const entries = items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
-            return { entries, readAt: new Date() };
-        },
+        async () => ({ entries: await readDiary(id), readAt: new Date() }),
         [id], undefined, ['entries'],
     );
     const entries = diarySnapshot?.entries;
@@ -209,12 +230,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
        raccontano lo stesso insieme, e un appuntamento annullato non compare piu
        come prossimo follow-up. */
     const { data: checkups, loading: checkupsLoading, error: checkupsError, refresh: refreshCheckups } = useLiveQueryState(
-        async () => {
-            const items = await readPatientSection(id, 'checkups');
-            return items
-                .filter((checkup: Checkup) => !checkup.deletedAt && checkup.status !== 'completed' && checkup.status !== 'cancelled')
-                .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
-        },
+        () => readOpenCheckups(id),
         [id], undefined, ['checkups'],
     );
     const followupRead = projectFollowupReadState({ data: checkups, loading: checkupsLoading, error: checkupsError });
@@ -416,12 +432,12 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     });
     const reviewQueueSummary = {
         ...reviewQueueProjection,
-        rows: reviewQueueProjection.rows.map((row) => row.anchor && row.id === 'evidence' && documentInsights.length > 0
+        rows: reviewQueueProjection.rows.map((row) => row.id === 'evidence' && documentInsights.length > 0
             ? { ...row, anchor: '#document-insights' }
             : row),
     };
     const reviewQueueAttentionRows = reviewQueueSummary.rows.filter((row) =>
-        ['da-rivedere', 'bloccato', 'serve-testo'].includes(row.state),
+        ['da-rivedere', 'serve-testo'].includes(row.state),
     );
     const updatedLabel = new Date(patient.updatedAt).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const openLoopCount = openLoopProjection.groups.reduce((total, group) => total + group.loops.length, 0)
@@ -507,6 +523,16 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
         return { file: new File([jsonString], fileName, { type: 'application/json' }) };
     };
 
+    const showFhirFailure = async (error: unknown, message: string) => {
+        if (error instanceof FhirExportPrecheckError) {
+            const entry = error.category === 'scale' ? await db.entries.get(error.recordId) : undefined;
+            showToast(buildFhirExportBlockingToast(error, entry?.patientId === id ? entry : undefined));
+            return;
+        }
+        console.error('FHIR export failed', error);
+        showToast(message, 'error');
+    };
+
     const handleExportConfirm = async () => {
         try {
             const prepared = await prepareFhirExport();
@@ -523,13 +549,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
 
             showToast('Esportazione FHIR completata.', 'success');
         } catch (error) {
-            if (error instanceof FhirExportPrecheckError) {
-                const entry = error.category === 'scale' ? await db.entries.get(error.recordId) : undefined;
-                showToast(buildFhirExportBlockingToast(error, entry?.patientId === id ? entry : undefined));
-                return;
-            }
-            console.error('Export failed', error);
-            showToast("Errore durante l'esportazione.", 'error');
+            await showFhirFailure(error, "Errore durante l'esportazione.");
         }
     };
 
@@ -547,59 +567,43 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                 title: `FHIR ${patientDisplayName(patient)}`,
             });
         } catch (error) {
-            if (error instanceof FhirExportPrecheckError) {
-                const entry = error.category === 'scale' ? await db.entries.get(error.recordId) : undefined;
-                showToast(buildFhirExportBlockingToast(error, entry?.patientId === id ? entry : undefined));
-                return;
-            }
             // Dismissing the system sheet is a decision, not a failure.
             if (error instanceof DOMException && error.name === 'AbortError') return;
-            console.error('Share failed', error);
-            showToast('Errore durante la condivisione.', 'error');
+            await showFhirFailure(error, 'Errore durante la condivisione.');
         }
     };
 
     const handleReportPdf = async () => {
-        const [reportTherapies, reportObservations, reportService] = await Promise.all([
-            db.therapies.query({ patientId: id }).toArray(), db.observations.query({ patientId: id }).toArray(), import('@/lib/report-service'),
-        ]);
-        await reportService.generatePatientReport(patient, nonScaleEntries, scaleEntries, reportTherapies, reportObservations);
+        try {
+            const [sheet, { generatePatientReport }] = await Promise.all([readCurrentSheet(id), import('@/lib/report-service')]);
+            await generatePatientReport(sheet.patient, sheet.entries, sheet.entries.filter((entry) => entry.type === 'scale'), sheet.therapies, sheet.observations);
+        } catch (error) {
+            console.error('Report PDF failed', error);
+            showToast('Report PDF non creato. Riprova.', 'error');
+        }
     };
 
     const handleSendToCodex = async () => {
-        if (!patient.taxCode?.trim()) {
-            showToast('Codice fiscale mancante: completa anagrafica prima di inviare a Codex.', 'error');
-            return;
-        }
         try {
-            const { buildAgentPatientContextPayload, sendPatientContextToLocalKit } = await import('@/lib/agent-local-kit-context-client');
-            const [contextTherapies, contextObservations] = await Promise.all([
-                db.therapies.query({ patientId: id }).toArray(),
-                db.observations.query({ patientId: id }).toArray(),
+            const [sheet, openCheckups, { buildAgentPatientContextPayload, sendPatientContextToLocalKit }] = await Promise.all([
+                readCurrentSheet(id), readOpenCheckups(id), import('@/lib/agent-local-kit-context-client'),
             ]);
-            const payload = buildAgentPatientContextPayload({
-                patient,
-                entries: nonScaleEntries,
-                therapies: contextTherapies,
-                observations: contextObservations,
-                checkups: checkups ?? [],
-                exemptionCodes,
-            });
-            if (!payload) {
-                showToast('Impossibile preparare il contesto del paziente per Codex.', 'error');
+            if (!sheet.patient.taxCode?.trim()) {
+                showToast('Codice fiscale mancante: completa anagrafica prima di inviare a Codex.', 'error');
                 return;
             }
-            const result = await sendPatientContextToLocalKit(payload, patient);
+            const payload = buildAgentPatientContextPayload({
+                ...sheet,
+                checkups: openCheckups,
+                exemptionCodes: readEncryptedList<string>(sheet.patient.exemptions),
+            });
+            if (!payload) {
+                showToast('Contesto non inviato a Codex. Controlla che allergie, diagnosi ed esenzioni siano leggibili.', 'error');
+                return;
+            }
+            const result = await sendPatientContextToLocalKit(payload, sheet.patient);
             if (!result.ok) {
-                if (result.code === 'LOCAL_KIT_INACTIVE') {
-                    showToast('Collega e attiva Codex in Impostazioni · Agenti.', 'error');
-                    return;
-                }
-                if (result.code === 'LOCAL_KIT_RECONNECT') {
-                    showToast('Impossibile scrivere nella cartella del kit di Codex.', 'error');
-                    return;
-                }
-                showToast('Impossibile inviare il contesto a Codex.', 'error');
+                showToast(CODEX_REFUSALS.get(result.code) ?? 'Impossibile inviare il contesto a Codex.', 'error');
                 return;
             }
             showToast('Contesto pronto in Codex per 24 ore. Nelle note restano i nomi di chi non è in anagrafica.', 'success');
