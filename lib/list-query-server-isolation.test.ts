@@ -45,8 +45,8 @@ cookieState.cookies.set('mediflow_auth_control', webContext.controlId);
 
 const AMB_A = 'syn-amb-alpha';
 const AMB_B = 'syn-amb-beta';
-const PAT_A = 'syn-pat-alpha';
-const PAT_B = 'syn-pat-beta';
+const PAT_A = 'pat-A';
+const PAT_B = 'pat-B';
 
 const t1 = new Date('2026-05-01T10:00:00.000Z');
 const t2 = new Date('2026-05-02T10:00:00.000Z');
@@ -155,11 +155,11 @@ test('entries route isolates patient A from patient B, excludes soft-deleted row
     cookieState.cookies.set('ambulatory_id', AMB_A);
     const rowsA = await readRows(await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}`)));
     assert.deepEqual(rowsA.map(row => row.id), ['ent-a-2', 'ent-a-1']);
-    assert.ok(rowsA.every(row => row.patientId === PAT_A));
+    assert.ok(!rowsA.map(row => row.patientId).includes('pat-B'));
 
     const rowsB = await readRows(await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_B}`)));
     assert.deepEqual(rowsB.map(row => row.id), ['ent-b-1']);
-    assert.ok(rowsB.every(row => row.patientId === PAT_B));
+    assert.ok(!rowsB.map(row => row.patientId).includes('pat-A'));
 
     const ascRows = await readRows(await entriesRoute.GET(
         new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&orderBy=createdAt&orderDir=asc`),

@@ -71,3 +71,23 @@ test('compact previews preserve comparisons and literal angle brackets in plain 
     }
     assert.equal(compactClinicalRichText('<p>A &lt; 5 e B &gt; 8</p>'), 'A < 5 e B > 8');
 });
+
+test('clinicalRichTextToPlainText normalizes entities, aliases, unsafe tags, nested lists, and non-breaking spaces', () => {
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+        ['paragrafi e grassetto', '<p><strong>PA</strong> 150/90 &amp; FC 88</p><p>Rivalutare fra 7 giorni</p>', 'PA 150/90 & FC 88\nRivalutare fra 7 giorni'],
+        ['elenco con entità', '<ul><li>Edemi declivi &lt;2+&gt;</li><li>Saturazione 96%&nbsp;in aria</li></ul><p>Fine &quot;visita&quot; &#39;ok&#39;</p>', '- Edemi declivi <2+>\n- Saturazione 96% in aria\nFine "visita" \'ok\''],
+        ['emoji e piano astrale', '<p>Dolore 🩺 riferito 𝐀𝐁 e 👩🏽‍⚕️ presente</p><br><br><br><br><p>dopo</p>', 'Dolore 🩺 riferito 𝐀𝐁 e 👩🏽‍⚕️ presente\n\ndopo'],
+        ['alias div b i strike', '<div class="x"><b>Allergia</b> <i>penicillina</i> <strike>amoxicillina</strike> <del>vecchia</del></div><div>riga due</div>', 'Allergia penicillina amoxicillina vecchia\nriga due'],
+        ['script e tag non ammessi', '<p>Testo<script>alert(1)</script> utile <span style="c">qui</span><img/src=x onerror=y></p><style>p{}</style>', 'Testo utile qui'],
+        ['maiuscole e br', '<P>Uno<BR/>Due<br />Tre</P><H2>Titolo</H2><blockquote> citazione </blockquote>', 'Uno\nDue\nTre\nTitolo\ncitazione'],
+        ['tag non chiuso', '<p>Valore <140 e x < y</p><p>fine <strong', 'Valore <140 e x < y\nfine <strong'],
+        ['testo senza html', '  Pressione <140> e &amp; &#233; restano \u00a0 così  ', 'Pressione  e & &#233; restano   così'],
+        ['elenchi annidati e vuoti', '<p></p><ol><li>Uno</li><li>Due<ul><li>Due.a</li></ul></li></ol><p>  </p><h1> </h1>', '- Uno\n- Due\n- Due.a'],
+        ['vuoto', '   ', ''],
+    ];
+    for (const [name, input, expected] of cases) {
+        const plain = clinicalRichTextToPlainText(input);
+        assert.equal(plain, expected, name);
+        assert.ok(!/<\/?[a-z]/iu.test(plain) || name === 'tag non chiuso' || name === 'testo senza html', name);
+    }
+});
