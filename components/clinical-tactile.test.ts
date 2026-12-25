@@ -14,7 +14,7 @@ const entry = resolve('tests/clinical-tactile/browser.tsx');
 const boundaries: Record<string, string> = {
     'next/link': 'FixtureLink as default', 'next/navigation': 'useRouter, usePathname',
     '@/components/security-provider': 'useSecurity',
-    '@/lib/agent-incoming': 'decideAgentVisitItem, canDiscardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, unused as refreshAgentIncoming, unused as keepNewPatientIdentity, unused as chooseAgentRecipient, unused as discardIncomingAgentVisit, unused as applyReviewedAgentVisits, unused as applyReviewedAgentVisitAndCreatePatient',
+    '@/lib/agent-incoming': 'decideAgentVisitItem, canDiscardIncomingAgentVisit, readIncomingAgentPdf, stageNewAgentVisitItem, unused as agentIncomingSnapshot, unused as AGENT_UNANSWERED, unused as refreshAgentIncoming, unused as keepNewPatientIdentity, unused as chooseAgentRecipient, unused as discardIncomingAgentVisit, unused as applyReviewedAgentVisits, unused as applyReviewedAgentVisitAndCreatePatient',
     './document-viewer-preview.ts': 'readDocumentPreview, releaseDocumentPreview',
 };
 

@@ -18,9 +18,10 @@ export const newAgentPatientSchema = z.object({
     ambulatoryId: z.string().min(1).max(256),
     firstName: z.string().trim().min(1).max(120),
     lastName: z.string().trim().min(1).max(120),
-    taxCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{16}$/u),
+    taxCode: z.string().trim().toUpperCase().regex(/^(?:[A-Z0-9]{16})?$/u),
     birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
     namesakes: z.array(z.string().min(3).max(280)).max(256).optional(),
+    birthYear: z.number().int().optional(),
 }).strict();
 export type NewAgentPatient = z.output<typeof newAgentPatientSchema>;
 export const agentApplicationItemSchema = z.discriminatedUnion('kind', [
