@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import words from './clinical-words.json' with { type: 'json' };
 import { AMBULATORY_DRUGS, COMMON_ITALIAN_WORDS, buildLocalVoiceVocabulary, recognitionVocabulary } from './clinical-vocabulary.ts';
 import { swapSpeakers, applySuggestion, drugSuggestions, soapSections, soapStructured, adjacentCheck, reviewChecks, reviewCues, rebaseSuggestions } from './review-text.ts';
 
 const PROMPT_CHARACTERS = 600;
+const PROMPT_UNITS = 223;
+const WHISPER_TOKENS = new Set<string>(JSON.parse(readFileSync(new URL('./whisper-tokens.fixture.json', import.meta.url), 'utf8')));
+
+function whisperUnits(text: string): number {
+    let units = 0;
+    for (const word of text.match(/ ?[a-z]+| ?[0-9]+| ?[^\sa-z0-9]+|\s+/giu) ?? []) {
+        for (let start = 0; start < word.length; units += 1) {
+            let end = word.length;
+            while (end > start && !WHISPER_TOKENS.has(word.slice(start, end))) end -= 1;
+            assert.ok(end > start, `«${word}» non è nel campione del vocabolario di Whisper`);
+            start = end;
+        }
+    }
+    return units;
+}
 
 test('il vocabolario mette prima i farmaci del paziente e poi quelli ambulatoriali, una volta sola', () => {
     const vocabulary = buildLocalVoiceVocabulary([' Lasix ', 'Furosemide', 'ramipril', '']);
@@ -74,6 +90,20 @@ test('nel contesto locale i farmaci della scheda hanno precedenza e le unità re
     assert.ok(words.includes('Alprazolam'));
     assert.ok(words.every(term => !term.includes('grammi')));
     assert.deepEqual(drugSuggestions('Miligrammi e microgrami.', words), []);
+});
+
+test('l’elenco inviato a Whisper sta nelle unità utili e conserva in testa le dosi e i farmaci del paziente', () => {
+    assert.equal(whisperUnits('Visita, dose in milligrammi o microgrammi., Ramipril'), 16);
+    const therapies = ['LASIX', 'FUROSEMIDE', 'TORVAST', 'ATORVASTATINA', 'CARDIOASPIRIN', 'ACIDO ACETILSALICILICO', 'ELIQUIS', 'APIXABAN'];
+    const upperCase = AMBULATORY_DRUGS.map((name) => name.toUpperCase());
+    for (const patient of [[], therapies, upperCase, Array.from({ length: 60 }, () => 'XQZWKJ')]) {
+        const sent = recognitionVocabulary([...patient, ...AMBULATORY_DRUGS]);
+        assert.ok(whisperUnits(sent.join(', ')) <= PROMPT_UNITS, `${whisperUnits(sent.join(', '))} unità`);
+        assert.ok(sent.join(', ').length <= PROMPT_CHARACTERS);
+        assert.deepEqual(sent.slice(1, 9), [...patient, ...AMBULATORY_DRUGS].slice(0, 8));
+    }
+    assert.ok(recognitionVocabulary(AMBULATORY_DRUGS).length >= 40);
+    for (const [name, units] of Object.entries(words.drugs)) assert.equal(whisperUnits(`, ${name}`), units, name);
 });
 
 test('punti da rivedere e inizio delle frasi restano riferiti al testo esatto anche dopo una correzione', () => {

@@ -1,6 +1,9 @@
 import words from './clinical-words.json' with { type: 'json' };
 
-export const AMBULATORY_DRUGS: readonly string[] = words.drugs;
+const WHISPER_PROMPT_UNITS = 223;
+const DOSE_PHRASES_UNITS = 23;
+const MEASURED_UNITS: ReadonlyMap<string, number> = new Map(Object.entries(words.drugs));
+export const AMBULATORY_DRUGS: readonly string[] = [...MEASURED_UNITS.keys()];
 export const COMMON_ITALIAN_WORDS: ReadonlySet<string> = new Set(words.common);
 
 export function buildLocalVoiceVocabulary(patientTerms: readonly string[]): string[] {
@@ -11,14 +14,13 @@ export function buildLocalVoiceVocabulary(patientTerms: readonly string[]): stri
 }
 
 export function recognitionVocabulary(terms: readonly string[]) {
-    const units = 'Dose in milligrammi o microgrammi.';
     const names = ['Visita, dose in milligrammi o microgrammi.'];
-    let used = names[0]!.length + 2 + units.length;
+    let left = WHISPER_PROMPT_UNITS - DOSE_PHRASES_UNITS;
     for (const name of terms) {
-        if (!name || name.length > 80) continue;
-        used += name.length + 2;
-        if (used > 600 || names.length >= 199) break;
+        if (name.length > 80) continue;
+        left -= MEASURED_UNITS.get(name) ?? new TextEncoder().encode(`, ${name}`).length;
+        if (left < 0) break;
         names.push(name);
     }
-    return [...names, units];
+    return [...names, 'Dose in milligrammi o microgrammi.'];
 }
