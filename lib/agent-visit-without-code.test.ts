@@ -27,10 +27,10 @@ const { patients } = await import('./schema.ts');
 const { createAgentMandateStore } = await import('./agent-mandate-store.ts');
 const { createAgentPairingStore } = await import('./agent-pairing-store.ts');
 const { createAgentCassetteStore, readAgentCassette, readAgentCassetteIndex, agentCassetteReviewStatus } = await import('./agent-cassette-store.ts');
-const { agentVisitOutcome, applyAgentVisit, decideAgentVisitItem: decideOnServer, incomingVisitDecisions } = await import('./agent-visit-application.ts');
+const { AgentApplicationDenied, agentVisitOutcome, applyAgentVisit, decideAgentVisitItem: decideOnServer, incomingVisitDecisions } = await import('./agent-visit-application.ts');
 const incoming = await import('./agent-incoming.ts');
 const { archiveGenerationForSession } = await import('./security/archive-session-generation.ts');
-const { agentVisitAwaitsReview, inspectAgentVisit, newAgentPatientBlock, prepareAgentItemDecision } = await import('./agent-visit-review.ts');
+const { agentVisitAwaitsReview, inspectAgentVisit, newAgentPatientBlock, prepareAgentApplication, prepareAgentItemDecision } = await import('./agent-visit-review.ts');
 
 const database = dbServer.$client, actor = fixture.session.userId, generation = archiveGenerationForSession(fixture.session)!;
 const clinic = 'synthetic-clinic', masterKey = await generateMasterKey();
@@ -69,17 +69,17 @@ mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: Request
         try {
             const receipt = pathname === inbox ? applyAgentVisit(request, fixture.session, body, clinic) : decideOnServer(request, fixture.session, body);
             if (!answerLost) return Response.json(receipt);
-            answerLost = false;
+            answerLost--;
             return Response.error();
         }
-        catch (error) { return Response.json({ status: 'not_applied', reason: String(error) }, { status: 409 }); }
+        catch (error) { return Response.json({ status: 'not_applied', reason: String(error), ...(error instanceof AgentApplicationDenied && error.refusal) }, { status: 409 }); }
     }
     const visitId = searchParams.get('visit');
     if (!visitId) return Response.json(readAgentCassetteIndex(database, actor, searchParams.get('after')));
     if (held?.visitId === visitId) { held.asked(); await held.released; }
     return Response.json(stored(visitId));
 });
-let confirmationTicket: object | null = null, answerLost = false;
+let confirmationTicket: object | null = null, answerLost = 0;
 assert.equal((await checkAuthHealthRequest()).controlState, 'accepted');
 test.after(() => {
     db.setKey(null);
@@ -417,7 +417,7 @@ test('se una voce è già in una scheda, lo schermo spiega perché la visita res
     const first = addChart({ birthYear: 1963 }), second = addChart({ birthYear: 1964 }), visit = await queued([['note', 'Tosse.'], ['transcription', 'Paziente Xdemo Zcase.']]);
     const reason = 'Una voce della visita è già in questa scheda: le altre vanno qui.';
     await choose(visit, first);
-    answerLost = true;
+    answerLost = 1;
     assert.equal(await incoming.decideAgentVisitItem(shown(visit)!, visit.ids[0]!, 'keep'), false);
     assert.ok(!(await drawn(visit)).footer.includes(reason));
     await choose(visit, second);
@@ -465,6 +465,113 @@ test('la conferma con impronta non parte per una visita senza codice, neanche do
     await incoming.attemptNativeConfirmation(db.getSessionReadSignal());
     assert.deepEqual(confirmations, []);
     confirmationTicket = null;
+});
+
+const invented = (firstName: string, lastName: string) => ({ taxCode: '', firstName, lastName, birthYear: 1948 });
+const create = (visit: Deposited, identity: Parameters<typeof incoming.keepNewPatientIdentity>[1]) =>
+    incoming.applyReviewedAgentVisitAndCreatePatient({ visitId: visit.visitId, revision: Number(visit.key.split(':')[1]), identity });
+const failure = (visit: Deposited) => incoming.agentIncomingSnapshot().applicationErrors.get(visit.visitId)?.message;
+
+test('la nuova scheda senza codice nasce con la visita dentro, con la nascita scritta dal medico', async () => {
+    const visit = await queued([['note', 'Tosse.'], ['transcription', 'Visito il signor Qatx Casotx, nato il 3 marzo 1948.']], '2026-12-07'), count = charts().length;
+    const review = shown(visit)!.newPatient!, person = { taxCode: '', firstName: 'Qatx', lastName: 'Casotx' };
+    for (const [identity, message] of [[{ ...person, firstName: '' }, 'Inserisci nome e cognome per creare la scheda.'], [person, 'Inserisci la data di nascita o l’anno stimato.'], [{ ...person, birthYear: 48 }, 'Inserisci un anno di nascita stimato valido, non futuro.'],
+        [{ ...person, birthDate: '2999-01-01' }, 'Inserisci una data di nascita valida, non futura.'], [{ ...person, birthYear: 1948, taxCode: 'ZCSXDM' }, 'Controlla il codice fiscale della visita.'],
+        [{ ...person, birthDate: '1950-01-02', taxCode: ownCode }, 'Nascita e codice fiscale non coincidono: controlla.'], [{ ...person, birthYear: 1951, taxCode: ownCode }, 'Nascita e codice fiscale non coincidono: controlla.']] as const) {
+        assert.equal(newAgentPatientBlock(review, identity), message);
+        assert.equal(await create(visit, identity), 0);
+    }
+    for (const identity of [{ ...person, birthDate: '1950-01-01', taxCode: ownCode }, { ...person, birthYear: 1950, taxCode: ownCode }]) assert.equal(newAgentPatientBlock(review, identity), undefined);
+    assert.equal(charts().length, count);
+    await choose(visit, '');
+    incoming.keepNewPatientIdentity(visit.key, { ...person, birthDate: '1948-03-03' });
+    const page = await drawn(visit);
+    assert.deepEqual([page.title, page.ready, page.footer], ['Paziente senza codice fiscale', true, '|Scarta la visita|Casotx Qatx|03/03/1948 · senza codice fiscale|Crea scheda e applica la visita|']);
+    assert.equal(await create(visit, { ...person, birthDate: '1948-03-03' }), 1);
+    const created = chart(visit.visitId)!;
+    assert.deepEqual([created.firstName, created.lastName, created.taxCode, created.identifierType, created.birthDate, created.birthDatePrecision, created.birthYear],
+        ['Qatx', 'Casotx', '', 'none', '1948-03-03T00:00:00.000Z', 'exact', null]);
+    assert.deepEqual([shown(visit), entries(visit.visitId).map(({ id }) => id)], [undefined, visit.ids]);
+});
+
+test('una visita con codice non apre la strada senza codice', async () => {
+    for (const anchor of [{ fiscalCode: ownCode }, {}]) {
+        const review = await read(await deposit([['note', 'Tosse.']], anchor));
+        assert.equal(newAgentPatientBlock(review.newPatient!, invented('Qatx', 'Casotx')), 'Controlla il codice fiscale della visita.');
+    }
+});
+
+test('doppio tocco e risposta persa: una sola scheda e una sola registrazione', async () => {
+    for (const [index, lost] of [0, 1, 2].entries()) {
+        const visit = await queued([['note', 'Tosse.']]), count = charts().length, person = invented('Prova', ['Alfa', 'Beta', 'Gamma'][index]!);
+        answerLost = lost;
+        const taps = await Promise.all(lost < 2 ? [create(visit, person), create(visit, person)] : [create(visit, person)]);
+        assert.deepEqual([taps, answerLost], [lost < 2 ? [1, 0] : [0], 0]);
+        assert.deepEqual([charts().length, entries(visit.visitId).length, shown(visit)], [count + 1, 1, undefined]);
+        assert.equal(failure(visit), lost < 2 ? undefined : 'MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.');
+    }
+});
+
+test('due finestre: la seconda non crea un’altra scheda e trova la visita dove l’ha messa la prima', async () => {
+    const plan = async (visit: Deposited, chartId = '', identity?: Parameters<typeof create>[1]) => prepareAgentApplication(await read(visit, chosen(chartId)), db.getSessionReadSignal(), identity, {}, {}, true);
+    const post = (body: unknown) => applyAgentVisit(new Request('http://127.0.0.1' + inbox, { method: 'POST' }), fixture.session, body, clinic);
+    const linked = addChart({ firstName: 'Qaw', lastName: 'Delta' });
+    for (const [person, chartId] of [[invented('Prova', 'Epsilon')], [undefined, linked]] as const) {
+        const visit = await queued([['note', 'Tosse.'], ['diagnosis', '']]);
+        post(await plan(visit, chartId, person));
+        const count = charts().length, written = entries().length;
+        assert.equal(await create(visit, invented('Altro', 'Nome')), 0);
+        assert.deepEqual([charts().length, entries().length], [count, written]);
+        const review = shown(visit)!;
+        assert.deepEqual([review.patient?.id, review.newPatient, review.recipient, review.appliedItemIds], [chartId ?? visit.visitId, null, undefined, visit.ids.slice(0, 1)]);
+        assert.equal(await incoming.decideAgentVisitItem(review, visit.ids[1]!, 'discard'), true);
+        assert.equal(shown(visit), undefined);
+    }
+});
+
+test('se la registrazione non riesce non resta una scheda vuota, e il medico riprova con i dati già scritti', async () => {
+    const visit = await queued([['note', 'Tosse.']]), count = charts().length, person = invented('Prova', 'Zeta');
+    incoming.keepNewPatientIdentity(visit.key, person);
+    database.exec("CREATE TRIGGER synthetic_entry_fault BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT, 'SYNTHETIC_ENTRY_FAULT'); END");
+    try { assert.equal(await create(visit, person), 0); } finally { database.exec('DROP TRIGGER synthetic_entry_fault'); }
+    assert.deepEqual([charts().length, chart(visit.visitId), failure(visit)], [count, undefined, 'La visita non è stata applicata. Rileggi la cassetta.']);
+    assert.equal((await drawn(visit)).ready, true);
+    assert.equal(await create(visit, incoming.agentIncomingSnapshot().identities[visit.key]!), 1);
+    assert.deepEqual([charts().length, entries(visit.visitId).length], [count + 1, 1]);
+});
+
+test('le schede simili si vedono prima di creare, e una comparsa nel frattempo ferma la creazione', async () => {
+    const similar = (birthYear: number) => {
+        const id = addChart({ firstName: 'Qai', lastName: 'Eta', birthYear });
+        database.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(id, clinic);
+        return id;
+    };
+    const known = similar(1950), visit = await queued([['transcription', 'Paziente Qai Eta.']]), person = invented('Qai', 'Eta');
+    incoming.keepNewPatientIdentity(visit.key, person);
+    const page = await drawn(visit);
+    assert.deepEqual([page.ready, page.footer], [false, '|Controlla le schede con un nome simile.|Scarta la visita|Crea scheda e applica la visita|']);
+    assert.match(page.html, /Eta Qai<\/strong><span[^>]*>anno stimato 1950 · senza codice fiscale.*È un’altra persona.*È questa persona/u);
+    assert.doesNotMatch(page.html, /checked=""/u);
+    const declared = { ...person, namesakes: [known + ':1'] }, later = similar(1951), count = charts().length;
+    assert.equal(await create(visit, declared), 0);
+    assert.deepEqual([charts().length, failure(visit)], [count, 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.']);
+    assert.ok(incoming.agentIncomingSnapshot().patients.some(({ id }) => id === later));
+    assert.equal(await create(visit, { ...person, namesakes: [known + ':1', later + ':1'] }), 1);
+    const again = await queued([['transcription', 'Paziente Qai Eta.']]);
+    assert.equal(await create(again, { ...person, namesakes: [known + ':1', later + ':1'] }), 0);
+});
+
+test('con un codice nel testo la scheda si crea solo dopo la risposta, e «Applica tutte» non crea mai', async () => {
+    const visit = await queued([['transcription', `Neonato Qau Theta. Codice fiscale della mamma ${motherCode}.`]]), count = charts().length, person = invented('Qau', 'Theta');
+    incoming.keepNewPatientIdentity(visit.key, person);
+    assert.equal(await create(visit, person), 0);
+    assert.doesNotMatch((await drawn(visit)).html, /Nuova scheda|Usa per una nuova scheda/u);
+    await choose(visit, '', { [motherCode]: 'other' });
+    incoming.keepNewPatientIdentity(visit.key, person);
+    assert.equal(await incoming.applyAllReadyAgentVisits(), 0);
+    assert.equal(charts().length, count);
+    assert.equal(await create(visit, person), 1);
+    assert.deepEqual([chart(visit.visitId)?.taxCode, charts().length], ['', count + 1]);
 });
 
 async function drawn(visit: Deposited) {

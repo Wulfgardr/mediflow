@@ -314,6 +314,7 @@
 .chartChoice,
 .namesakes { min-width: 0; margin: 0; padding: 0; border: 0; }
 .newPatient { display: flex; flex-wrap: wrap; gap: 12px; }
+.newPatient > ul { flex-basis: 100%; }
 .chartChoice { display: grid; gap: 12px; }
 .chosenChart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .namesakes > legend { padding: 0 0 8px; font: var(--type-record-label); }
