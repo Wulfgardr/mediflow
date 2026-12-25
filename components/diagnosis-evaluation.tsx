@@ -6,6 +6,7 @@ import { patientDocumentScope } from '@/lib/patient-document-create-client';
 import { assessment } from '@/lib/visit-assessment';
 import { WHO_EMBEDDED_BINDING } from '@/lib/reference-data/icd11-embedded-contract';
 import ICDAutocomplete from './icd-autocomplete';
+import PrivacyBlur from './privacy-blur';
 import { useConfirm } from './ui/confirm-dialog';
 
 async function load(patientId: string, index: number, version?: number) {
@@ -26,7 +27,7 @@ export function DiagnosisEvaluation({ patientId, index, version, done, busy }: {
     const [error, fail] = useState<'session' | 'decision'>();
     async function commit(revoke: boolean) {
         if (!snapshot || !(await confirm({ title: revoke ? 'Revocare la codifica?' : 'Adottare la codifica ICD-11?',
-            message: revoke ? 'La valutazione resterà nel diario.' : choice.code + ' · ' + choice.description, confirmLabel: revoke ? 'Revoca' : 'Adotta' })).confirmed) return;
+            message: revoke ? 'La valutazione resterà nel diario.' : <PrivacyBlur>{choice.code} · {choice.description}</PrivacyBlur>, confirmLabel: revoke ? 'Revoca' : 'Adotta' })).confirmed) return;
         busy(true);
         try {
             const ambulatoryId = await patientDocumentScope(async () => (await db.ambulatories.toArray()).find(item => item.isDefault)?.id ?? null);
@@ -42,7 +43,7 @@ export function DiagnosisEvaluation({ patientId, index, version, done, busy }: {
     if (error) return <p role="alert">Valutazione non verificata. Rileggi la scheda prima di riprovare.</p>;
     if (!snapshot) return <button type="button" className="mf-button-text" onClick={() => void load(patientId, index, version).then(show).catch(() => fail('decision'))}>Valuta la diagnosi</button>;
     return <div className="grid gap-2">
-        {snapshot.history.map(item => <p key={item.id}>{item.date.toLocaleDateString('it-IT')} · {item.recordedBy} · {item.original.description} · {item.original.system} {item.original.code} · {item.interpretation} · {item.adopted ? item.adopted.code + ' ' + item.adopted.description + ' (' + item.adopted.reference.releaseId + ')' : 'Revocata'}</p>)}
+        {snapshot.history.map(item => <p key={item.id}>{item.date.toLocaleDateString('it-IT')} · <PrivacyBlur>{item.recordedBy} · {item.original.description} · {item.original.system} {item.original.code} · {item.interpretation} · {item.adopted ? `${item.adopted.code} ${item.adopted.description} (${item.adopted.reference.releaseId})` : 'Revocata'}</PrivacyBlur></p>)}
         <label>Modalità<select className="mf-input" value={mode} onChange={e => setMode(e.target.value)}><option value="">Scegli</option>
             {assessment.shape.mode.options.map(value => <option key={value} value={value}>{value.replace('_', ' ')}</option>)}</select></label>
         <label>Interpretazione facoltativa<input className="mf-input" maxLength={2048} value={text} onChange={e => write(e.target.value)} /></label>
