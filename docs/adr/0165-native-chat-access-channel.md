@@ -122,8 +122,8 @@ Le prove native aggiuntive, ignorate di default perché la CI non ospita
 Codex/Claude firmati, si eseguono con `cargo test -p mediflow-gpui-patient-pilot
 chat_access::owner::tests -- --include-ignored`. Verificano il peer reale, mentre
 l'esito di presenza dei casi di grant rimane dichiaratamente sintetico.
-`node scripts/run-strip-types.mjs --test lib/security/native-chat-access-confirmation.test.ts`
-richiede `MEDIFLOW_DATA_DIR` isolato e prova il verifier e la route reali.
+La conferma con PIN dedicata alla chat è stata tolta insieme alla sua route. Il
+verificatore condiviso resta coperto da `lib/security/host-credential-verification.test.ts`.
 `npx playwright test --config e2e/native-chat-access-frame.config.ts` prova
 il frame con un host di test a 390 e 1440 px, senza attestare R su un host desktop.
 

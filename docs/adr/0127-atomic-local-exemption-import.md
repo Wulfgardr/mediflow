@@ -69,7 +69,8 @@ e bootstrap allineato, conserva metadati e provenienza; nessuna tabella clinica
 viene scritta dal servizio. La lettura status restituisce revisione, conteggio
 e ultima ricevuta per una verifica successiva al commit.
 
-Il vecchio importer a batch e `db.exemptions.bulkPut` falliscono chiusi. Gli
+Il vecchio importer a batch fallisce chiuso; `db.exemptions`, senza chiamanti, è
+stato tolto il 25 dicembre 2026. Gli
 array POST web e `/api/v1/exemptions` sono rifiutati con 400
 `EXEMPTION_IMPORT_PREVIEW_REQUIRED`; l'upsert manuale singolo resta compatibile.
 Impatto v1 deliberato sulla superficie esclusa dalla slice stabile in

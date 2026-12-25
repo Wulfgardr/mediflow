@@ -31,5 +31,3 @@ export const SOFT_DELETE_ROUTE_FILES = Object.freeze([
     'scripts/patient-soft-delete.test.mjs',
     'scripts/patient-cascade.test.mjs',
 ]);
-
-export const UI06_DOMAIN_FILES = Object.freeze(['tests/ui06/scale-behavior.test.ts', 'tests/ui06/workspace-counters.test.ts', 'lib/patient-workspace.test.ts']);

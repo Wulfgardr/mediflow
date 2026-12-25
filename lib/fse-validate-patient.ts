@@ -5,9 +5,9 @@ import { dbServer } from './db-server';
 import { observations, patients, therapies } from './schema';
 import { activePatients } from './patient-lifecycle';
 import {
-    PROFILE_OBSERVATION_VITALS,
-    PROFILE_THERAPY_MEDICATION,
-    validateProfileDocument,
+    hasAtcInCatalog,
+    validateObservationDocument,
+    validateTherapyDocumentWithLookup,
 } from './fse-validation';
 import type {
     ValidatePatientExportResponse,
@@ -47,50 +47,34 @@ export async function validatePatientExport(patientId: string): Promise<Validate
     ]);
 
     const therapyItems = await Promise.all(therapyRows.map(async (therapy) => {
-        const result = await validateProfileDocument(PROFILE_THERAPY_MEDICATION, {
+        const { errors, warnings } = await validateTherapyDocumentWithLookup({
             drugName: therapy.drugName,
             aic: therapy.aic,
             atc: therapy.atc,
-        });
-        if (!result) {
-            return {
-                id: therapy.id,
-                ok: false,
-                errors: [{ field: 'profile', code: 'UNSUPPORTED_PROFILE', message: PROFILE_THERAPY_MEDICATION }],
-                warnings: [],
-            } satisfies ValidationItem;
-        }
+        }, hasAtcInCatalog);
         return {
             id: therapy.id,
-            ok: result.ok,
-            errors: result.errors,
-            warnings: result.warnings,
+            ok: errors.length === 0,
+            errors,
+            warnings,
         } satisfies ValidationItem;
     }));
 
-    const observationItems = await Promise.all(observationRows.map(async (observation) => {
-        const result = await validateProfileDocument(PROFILE_OBSERVATION_VITALS, {
+    const observationItems = observationRows.map((observation) => {
+        const { errors, warnings } = validateObservationDocument({
             codeSystem: observation.codeSystem,
             code: observation.code,
             unitSystem: observation.unitSystem,
             unitCode: observation.unitCode,
             value: observation.value,
         });
-        if (!result) {
-            return {
-                id: observation.id,
-                ok: false,
-                errors: [{ field: 'profile', code: 'UNSUPPORTED_PROFILE', message: PROFILE_OBSERVATION_VITALS }],
-                warnings: [],
-            } satisfies ValidationItem;
-        }
         return {
             id: observation.id,
-            ok: result.ok,
-            errors: result.errors,
-            warnings: result.warnings,
+            ok: errors.length === 0,
+            errors,
+            warnings,
         } satisfies ValidationItem;
-    }));
+    });
 
     const therapyMedication = buildFseValidationSummary(therapyItems);
     const observationVitals = buildFseValidationSummary(observationItems);
