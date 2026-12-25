@@ -364,6 +364,8 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await tourist.create.click();
         await expect(tourist.visit.getByText('MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.', { exact: true })).toBeVisible();
         await expect(page.getByText(denied)).toHaveCount(0);
+        await expect(tourist.create).toHaveCount(0);
+        await expect(tourist.visit.getByRole('button', { name: 'Riprova', exact: true })).toBeEnabled();
         expect(answers).toEqual([[200, 4, 1], [200, 4, 1]]);
         await layoutsOf('nuova-6-esito-incerto', tourist.visit);
         await page.unroute(inbox);
