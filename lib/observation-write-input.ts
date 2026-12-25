@@ -2,7 +2,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { readBoundedJsonBody } from './bounded-request-body';
 
-export type ObservationSurface = 'web' | 'v1' | 'network';
+export type ObservationSurface = 'web' | 'network';
 export type ObservationMutation = 'create' | 'update' | 'delete';
 type Invalid = { ok: false; status: 400; error: string };
 const invalid = (error = 'Invalid JSON body'): Invalid => ({ ok: false, status: 400, error });

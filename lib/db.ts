@@ -136,12 +136,6 @@ export interface Patient {
     version?: number;
 }
 
-export interface PatientAmbulatory {
-    patientId: string;
-    ambulatoryId: string;
-    assignedAt: Date;
-}
-
 export interface Ambulatory {
     id: string;
     name: string;
@@ -219,9 +213,7 @@ const ENCRYPTED_FIELDS: Record<string, string[]> = backupEncryptedFields;
 export interface ApiTableQuery {
     entryId?: string;
     patientId?: string;
-    conversationId?: string;
     limit?: number;
-    offset?: number;
     orderBy?: string;
     orderDir?: 'asc' | 'desc';
     metadataOnly?: boolean;
@@ -338,15 +330,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         return clone;
     }
 
-    limit(n: number): ApiTable<T> {
-        const clone = this.clone();
-        clone._limit = n;
-        return clone;
-    }
-
     // Internal state for query building
     private _filterFn?: (item: T) => boolean;
-    private _limit?: number;
     /* STREAM B: server-side query params (kill the full-table fetch). Only set via
        .query(); serialized into buildListEndpoint so the server filters/sorts and
        we decrypt only what returns. */
@@ -355,7 +340,6 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     private clone(): ApiTable<T> {
         const copy = new ApiTable<T>(this.endpoint, this.tableName, this.getMasterKey, this.getReadSession);
         copy._filterFn = this._filterFn;
-        copy._limit = this._limit;
         copy._serverQuery = this._serverQuery;
         return copy;
     }
@@ -396,7 +380,6 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         else data = await decode(res);
         workspace?.assertCurrent();
         if (this._filterFn) data = data.filter(this._filterFn);
-        if (this._limit) data = data.slice(0, this._limit);
         return data;
     }
 
@@ -410,9 +393,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         if (q) {
             if (q.patientId) search.set('patientId', q.patientId);
             if (q.entryId !== undefined) search.set('entryId', q.entryId);
-            if (q.conversationId) search.set('conversationId', q.conversationId);
             if (typeof q.limit === 'number') search.set('limit', String(q.limit));
-            if (typeof q.offset === 'number') search.set('offset', String(q.offset));
             if (q.orderBy) search.set('orderBy', q.orderBy);
             if (q.orderDir) search.set('orderDir', q.orderDir);
             if (q.metadataOnly) search.set('metadata', 'true');
@@ -652,40 +633,8 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         }
     }
 
-    async bulkDelete(ids: string[], options?: { attachmentRecords?: readonly Attachment[] }): Promise<void> {
-        if (ids.length === 0) return;
-        const attachmentPreconditions = new Map(options?.attachmentRecords?.map(record => [record.id, captureAttachmentWritePrecondition(record)]));
-        if (this.tableName === 'attachments' && ids.some(id => !attachmentPreconditions.has(id))) throw new Error('Attachment precondition unavailable');
-        const versionsById = this.versionedEntity
-            ? await this.getVersionsByIdForDelete(ids)
-            : new Map<string, number>();
-        await Promise.all(ids.map(id => this.delete(id, {
-            suppressNotify: true,
-            version: versionsById.get(id),
-            attachmentPrecondition: attachmentPreconditions.get(id),
-        })));
-        this.emitChange();
-    }
-
     async bulkPut(items: T[]): Promise<void> {
         if (items.length === 0) return;
-        /* never split a full exemption import into independent writes. */
-        if (this.tableName === 'exemptions') {
-            throw new Error('EXEMPTION_IMPORT_PREVIEW_REQUIRED');
-        }
-
-        // Optimization: send as single batch only where backend supports it.
-        if (this.tableName === 'drugs') {
-            const res = await fetch(this.endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(items)
-            });
-            if (!res.ok) throw new Error("Failed to bulk add items");
-            this.emitChange();
-            return;
-        }
-
         // Keep encryption path active for all other tables and avoid request storms on large imports.
         const chunkSize = 25;
         for (let i = 0; i < items.length; i += chunkSize) {
@@ -762,30 +711,6 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
 
     private getRecordVersion(item: unknown): number | undefined {
         return this.versionedEntity && isRecord(item) && typeof item.version === 'number' ? item.version : undefined;
-    }
-
-    private async getVersionsByIdForDelete(ids: string[]): Promise<Map<string, number>> {
-        const requestedIds = new Set(ids);
-        const versionsById = new Map<string, number>();
-        const items = await this.toArray();
-
-        for (const item of items) {
-            const id = this.getItemIdentifier(item);
-            if (!id || !requestedIds.has(id)) continue;
-
-            const version = this.getRecordVersion(item);
-            if (typeof version !== 'number') {
-                throw new Error(`Missing required version for ${this.versionedEntity} delete`);
-            }
-            versionsById.set(id, version);
-        }
-
-        const missingIds = ids.filter((id) => !versionsById.has(id));
-        if (missingIds.length > 0) {
-            throw new Error(`Missing required version for ${missingIds.length} ${this.versionedEntity} delete(s)`);
-        }
-
-        return versionsById;
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -936,11 +861,8 @@ class MedicalApiClient {
     messages: ApiTable<Message>;
     checkups: ApiTable<Checkup>;
     attachments: ApiTable<Attachment>;
-    drugs: ApiTable<AifaDrug>;
-    exemptions: ApiTable<ExemptionCode>;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     settings: ApiTable<any>;
-    patientsToAmbulatories: ApiTable<PatientAmbulatory>;
 
     constructor() {
         const getKey = () => this.masterKey;
@@ -960,11 +882,8 @@ class MedicalApiClient {
         this.messages = new ApiTable<Message>('/api/messages', 'messages', getKey, getReadSession);
         this.checkups = new ApiTable<Checkup>('/api/checkups', 'checkups', getKey, getReadSession);
         this.attachments = new ApiTable<Attachment>('/api/attachments', 'attachments', getKey, getReadSession);
-        this.drugs = new ApiTable<AifaDrug>('/api/drugs', 'drugs', getKey, getReadSession);
-        this.exemptions = new ApiTable<ExemptionCode>('/api/exemptions', 'exemptions', getKey, getReadSession);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         this.settings = new ApiTable<any>('/api/settings', 'settings', getKey, getReadSession);
-        this.patientsToAmbulatories = new ApiTable<PatientAmbulatory>('/api/patients/assign', 'patients_to_ambulatories', getKey, getReadSession);
     }
 
     async correctDiaryEntry(entry: Pick<ClinicalEntry, 'id' | 'patientId'>, changes: {
@@ -1486,19 +1405,6 @@ export interface AifaDrug {
     class?: string;
     price?: number;
     atc?: string;
-    updatedAt?: Date;
-}
-
-export interface ExemptionCode {
-    code: string;
-    description: string;
-    type?: string;
-    source?: string;
-    startDate?: Date;
-    endDate?: Date;
-    isPharma?: boolean;
-    isSpecialist?: boolean;
-    isNational?: boolean;
     updatedAt?: Date;
 }
 
