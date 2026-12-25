@@ -108,7 +108,7 @@ function ReviewText({ id, review, audio, busy, edit, children }: {
             {children}
         </div> : null}
         <label htmlFor={id}>Testo da rivedere</label>
-        <PrivacyBlur><textarea id={id} ref={register} aria-invalid={!!review.issue} data-testid="local-voice-review" value={review.text} rows={Math.min(14, Math.max(5, review.text.split('\n').length + 1))}
+        <PrivacyBlur interactive><textarea id={id} ref={register} aria-invalid={!!review.issue} data-testid="local-voice-review" value={review.text} rows={Math.min(14, Math.max(5, review.text.split('\n').length + 1))}
             readOnly={busy} aria-keyshortcuts="Alt+ArrowDown Alt+ArrowUp" onKeyDown={event => {
                 if (busy || !event.altKey || !['ArrowDown', 'ArrowUp'].includes(event.key) || !checks.length) return;
                 event.preventDefault();
@@ -120,7 +120,7 @@ function ReviewText({ id, review, audio, busy, edit, children }: {
         {checks.length ? <div className={styles.checks}>
             <p>{checks.length} punti da verificare · Nel testo usa ⌥↓ e ⌥↑ per passare tra dosi, valori, date e negazioni. {audio && review.cues.length
                 ? 'Il simbolo audio riporta all’inizio della frase.' : 'Seleziona un punto nel testo.'}</p>
-            <PrivacyBlur className={styles.spots}>
+            <PrivacyBlur interactive className={styles.spots}>
                 {checks.slice(offset, offset + 6).map(check => {
                     const seconds = audio ? cueTime(check) : undefined;
                     return <button key={check.start} type="button" disabled={busy} onClick={() => go(check, seconds)}
@@ -282,7 +282,7 @@ export function LocalVoiceRecorderPanel({ subject, vocabulary, title, takeLabel,
                 <p id={ids + '-when'} role="status">{!date ? 'Indica quando si è svolta la visita per usare il testo.' : !validDate ? 'Verifica la data. La visita deve essere già avvenuta.'
                     : dateOnly ? 'La data comparirà sul documento della prima visita.' : 'La nota avrà la data e l’ora che scegli qui.'}</p>
             </ReviewText>
-            {review.suggestions.length ? <PrivacyBlur className={styles.suggestions}>
+            {review.suggestions.length ? <PrivacyBlur interactive className={styles.suggestions}>
                 <span>Forse intendevi</span>
                 {review.suggestions.map((item, index) => <Button key={item.start} {...tooltipProps("Applica la sostituzione proposta")} disabled={busy} variant="text" onClick={() => recorder.suggest(index)}>
                     {item.original} → {item.replacement}</Button>)}

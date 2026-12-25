@@ -11,7 +11,7 @@ import { unauthorizedResponse, type ServerSession } from './security/server-auth
 type Transaction = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
 type Changes = { local: number; external: number };
 type TagContext = { sessionId: string; generation: string; selected: string | null; ambulatory: string | null;
-    revision: PublicAppRevisionSummary; changes: Changes };
+    revision: PublicAppRevisionSummary };
 
 const MAX_REMEMBERED_TAGS = 32;
 let remembered = { generation: '', tags: new Map<string, string>() };
@@ -26,8 +26,9 @@ function rememberedTags(generation: string) {
     return remembered.tags;
 }
 
-const matches = (request: Request, etag: string) => request.headers.get('If-None-Match')?.split(',')
-    .some(tag => tag.trim().replace(/^W\//u, '') === etag.slice(2));
+const matches = (request: Request, etag?: string): etag is string => Boolean(request.headers.get('If-None-Match')?.split(',')
+    .some(tag => tag.trim().replace(/^W\//u, '') === etag?.slice(2)));
+const notModified = (etag: string) => new Response(null, { status: 304, headers: { 'Cache-Control': 'private, no-store', ETag: etag } });
 
 export function workspaceListResponse(
     request: Request,
@@ -46,18 +47,19 @@ export function workspaceListResponse(
             sql`SELECT total_changes() AS local, data_version AS external FROM pragma_data_version`,
         );
         if (session.expiresAt <= Date.now()) return unauthorizedResponse();
-        const context: TagContext = { sessionId: session.id, generation, selected, ambulatory, revision: getPublicAppRevisionSummary(), changes };
+        const context: TagContext = { sessionId: session.id, generation, selected, ambulatory, revision: getPublicAppRevisionSummary() };
         const tags = rememberedTags(generation);
-        const key = JSON.stringify([url.pathname, url.search, context]);
+        const key = JSON.stringify([url.pathname, url.search, context, changes]);
         const known = tags.get(key);
-        if (known && matches(request, known)) {
-            return new Response(null, { status: 304, headers: { 'Cache-Control': 'private, no-store', ETag: known } });
-        }
+        if (matches(request, known)) return notModified(known);
         const body = JSON.stringify(readRows(tx, ambulatory));
         const etag = workspaceListTag(url, body, context);
         tags.delete(key);
         tags.set(key, etag);
         if (tags.size > MAX_REMEMBERED_TAGS) tags.delete(tags.keys().next().value!);
-        return new Response(body, { headers: { 'Cache-Control': 'private, no-store', ETag: etag, 'Content-Type': 'application/json' } });
+        if (session.expiresAt <= Date.now()) return unauthorizedResponse();
+        return matches(request, etag)
+            ? notModified(etag)
+            : new Response(body, { headers: { 'Cache-Control': 'private, no-store', ETag: etag, 'Content-Type': 'application/json' } });
     });
 }

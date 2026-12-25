@@ -706,6 +706,44 @@ test('Ambulatorio deposita allergie, sospetti e fatti riferiti e rifiuta quelli 
     } finally { await f.dispose(); }
 });
 
+test('Ambulatorio lascia nella nota ogni controllo dettato, lo nomina negli esiti e deposita il resto della visita', { skip: process.platform === 'win32' }, async () => {
+    const f = await ambulatorioFixture();
+    try {
+        const date = new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('sv'), file = 'trascrizione-visita.pdf';
+        const said = {
+            clear: `Prenotata cardiologia il ${date}.`, cancelled: `Oculistica il ${date}. Anzi no, disdetta.`,
+            untitled: `Rivedere la glicemia il ${date}.`, therapy: 'Assume Paracetamolo 500 mg al bisogno.',
+        };
+        const checkup = (quote: string, values: Record<string, string>) => ({ file, kind: 'checkup', values, quote });
+        const dictated = [checkup(said.clear, { title: 'Cardiologia', date }), checkup(said.cancelled, { title: 'Oculistica', date }),
+            checkup(said.untitled, { date }), checkup(said.untitled, { title: '  ', date })];
+        const visitId = await openAmbulatorio(f, Object.values(said).join(' '));
+        const prepare = (...fatti: unknown[]) => f.send('mediflow_prepara_dossier', { visitId, scheda: syntheticSheet(Object.values(said).join(' ')), fatti });
+        const untitled = `CONTROLLO_SOLO_IN_NOTA: senza titolo («${said.untitled}»)`;
+        const avvisi = ['CONTROLLO_SOLO_IN_NOTA: Cardiologia', 'CONTROLLO_SOLO_IN_NOTA: Oculistica', untitled, untitled];
+        assert.deepEqual(await prepare(...dictated, dictationTherapy(said.therapy, 'Paracetamolo', '5 mg al bisogno')), { error: 'DOSSIER_VERIFICA_FALLITA' });
+        const dossier = await prepare(...dictated, dictationTherapy(said.therapy, 'Paracetamolo', '500 mg al bisogno'));
+        assert.equal(dossier.stato, 'verificato', JSON.stringify(dossier));
+        assert.deepEqual([dossier.verified, dossier.rifiutati, dossier.avvisi], [2, 0, avvisi]);
+        const receipt = await f.send('mediflow_deposita_visita', { visitId });
+        assert.equal(receipt.status, 'closed', JSON.stringify(receipt));
+        assert.deepEqual(receipt.avvisi, avvisi);
+        assert.deepEqual(receipt.proposteInArrivo.elementi.map((row: { tipo: string }) => row.tipo), ['nota', 'terapia']);
+        assert.ok(!f.rows()[0]!.itemsCiphertext.includes('checkup'));
+    } finally { await f.dispose(); }
+});
+
+test('un controllo in un’estrazione strutturata resta una proposta della visita', async () => {
+    const f = await fixture();
+    try {
+        const source = f.extraction.sources[0]!;
+        const checkup = { kind: 'checkup', values: { title: 'Cardiologia', date: '2031-01-15' }, quote: 'Cardiologia il 15 gennaio 2031' };
+        fs.writeFileSync(f.file, JSON.stringify({ ...f.extraction, sources: [{ ...source, facts: [...source.facts, checkup] }] }));
+        const plan = prepareAgentVisit(f.mandate.publicKey, f.principal.agentRef, f.mandate.id, f.file, cf);
+        assert.equal(plan.items.filter(item => item.kind === 'checkup').length, 1);
+    } finally { await f.cleanup(); }
+});
+
 test('Ambulatorio conserva Unicode nella nota PDF e nella citazione', { skip: process.platform === 'win32' }, async () => {
     const f = await ambulatorioFixture();
     try {

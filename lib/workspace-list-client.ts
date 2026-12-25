@@ -13,6 +13,7 @@ type Scope = {
     cookie: string | null;
     authorized: () => boolean;
     lists: Map<string, Map<string, Representation>>;
+    generations: Map<string, number>;
 };
 
 const WORKSPACE_LISTS = { '/api/patients': ['patients', 'patients_to_ambulatories'], '/api/checkups': ['checkups'], '/api/entries': ['entries'] };
@@ -25,7 +26,11 @@ function discard() {
 }
 
 subscribeClientAccountAuthority(discard);
-Object.entries(WORKSPACE_LISTS).forEach(([endpoint, tables]) => subscribeDbChange(() => active?.lists.get(endpoint)?.clear(), tables));
+Object.entries(WORKSPACE_LISTS).forEach(([endpoint, tables]) => subscribeDbChange(() => {
+    if (!active) return;
+    active.lists.get(endpoint)?.clear();
+    active.generations.set(endpoint, (active.generations.get(endpoint) ?? 0) + 1);
+}, tables));
 const cookieChanges = typeof window !== 'undefined' ? window.cookieStore : undefined;
 if (cookieChanges) {
     window.addEventListener(ARCHIVE_REPLACED_EVENT, discard);
@@ -48,7 +53,11 @@ export function captureWorkspaceList(endpoint: string, url: string, session: Abo
         discard();
         const authorized = captureClientAccountAuthority();
         if (!authorized()) return;
-        active = { session, cookie, authorized, lists: new Map(Object.keys(WORKSPACE_LISTS).map(list => [list, new Map()])) };
+        active = {
+            session, cookie, authorized,
+            lists: new Map(Object.keys(WORKSPACE_LISTS).map(list => [list, new Map()])),
+            generations: new Map(Object.keys(WORKSPACE_LISTS).map(list => [list, 0])),
+        };
         session.addEventListener('abort', discard, { once: true });
     }
     const scope = active;
@@ -61,6 +70,7 @@ export function captureWorkspaceList(endpoint: string, url: string, session: Abo
         assertCurrent,
         async fetch(signal: AbortSignal | undefined, decode: (response: Response) => Promise<unknown[]>): Promise<Response | unknown[]> {
             assertCurrent();
+            const generation = scope.generations.get(endpoint);
             const match = scope.lists.get(endpoint)?.get(url);
             const response = await fetch(url, { signal, cache: 'no-store',
                 headers: match ? { 'If-None-Match': match.tag } : undefined });
@@ -78,7 +88,7 @@ export function captureWorkspaceList(endpoint: string, url: string, session: Abo
             const rows = await decode(response);
             signal?.throwIfAborted();
             assertCurrent();
-            scope.lists.get(endpoint)?.set(url, { tag, rows: structuredClone(rows) });
+            if (scope.generations.get(endpoint) === generation) scope.lists.get(endpoint)?.set(url, { tag, rows: structuredClone(rows) });
             return rows;
         },
     };

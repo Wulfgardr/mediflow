@@ -100,6 +100,30 @@ export interface DocumentInsight {
     documentDate?: string;
 }
 
+export type PatientLookupRow = Readonly<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    taxCode: string;
+    isArchived: boolean;
+    deletedAt: Date | null;
+}>;
+
+const READ_ONLY_LOOKUP_ROW = '__mediflowReadOnlyLookupRow' as const;
+const textField = (value: unknown) => typeof value === 'string' ? value : '';
+const dateField = (value: unknown): Date | null => {
+    if (value instanceof Date) return value;
+    return typeof value === 'string' && value.length > 0 ? new Date(value) : null;
+};
+
+function toPatientLookupRow(raw: unknown): PatientLookupRow {
+    const row = isRecord(raw) ? raw : {};
+    return Object.freeze({
+        id: textField(row.id), firstName: textField(row.firstName), lastName: textField(row.lastName), taxCode: textField(row.taxCode),
+        isArchived: Boolean(row.isArchived), deletedAt: dateField(row.deletedAt), [READ_ONLY_LOOKUP_ROW]: true,
+    });
+}
+
 export interface Patient {
     id: string;
     firstName: string;
@@ -355,22 +379,24 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         return clone;
     }
 
-    async toArray(options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean }): Promise<T[]> {
+    async fetchList<R>(
+        url: string, decodeRow: (row: unknown) => Promise<R> | R, reviveCached: (row: unknown) => R,
+        options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean },
+    ): Promise<R[]> {
         const { signal, sessionSignal, assertCurrent } = captureApiReadSession(this.getReadSession, options?.signal);
         assertCurrent();
-        const url = this.buildListEndpoint();
-        const decode = async (response: Response): Promise<T[]> => {
+        const decode = async (response: Response): Promise<R[]> => {
             const rawJson: unknown[] = await response.json();
             assertCurrent();
-            const rows = await Promise.all(rawJson.map(item => this.decryptItem(this.reviveRow(item))));
+            const rows = await Promise.all(rawJson.map(decodeRow));
             assertCurrent();
             return rows;
         };
         const workspace = captureWorkspaceList(this.endpoint, url, sessionSignal);
         const res = workspace ? await workspace.fetch(signal, decode) : await fetch(url, { cache: 'no-store', signal });
         assertCurrent();
-        let data: T[];
-        if (Array.isArray(res)) data = res.map(row => this.reviveRow(row));
+        let data: R[];
+        if (Array.isArray(res)) data = res.map(reviveCached);
         else if (isApiTableAuthUnavailableStatus(res.status)) {
             notifyApiAuthUnavailable(res.status, sessionSignal);
             assertCurrent();
@@ -379,8 +405,12 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
         } else if (!res.ok) throw new Error(`Failed to fetch ${this.endpoint}`);
         else data = await decode(res);
         workspace?.assertCurrent();
-        if (this._filterFn) data = data.filter(this._filterFn);
         return data;
+    }
+
+    async toArray(options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean }): Promise<T[]> {
+        const data = await this.fetchList(this.buildListEndpoint(), item => this.decryptItem(this.reviveRow(item)), row => this.reviveRow(row), options);
+        return this._filterFn ? data.filter(this._filterFn) : data;
     }
 
     async count(): Promise<number> {
@@ -743,6 +773,7 @@ class ApiTable<T, AddOptions extends ApiAddOptions = ApiAddOptions> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async encryptItem(item: any, isPartial = false): Promise<any> {
         if (!item) return item;
+        if (item[READ_ONLY_LOOKUP_ROW] === true) throw new Error('Read-only lookup rows cannot be saved.');
 
         if (this.tableName === 'therapies' && /^(?:suspended|paused)$/iu.test(String(item.status).trim()) && typeof item.dosage === 'string'
             && /\bsospes[ao]\s+(?:in\s+\w+\s+)?(?:in attesa di (?:chiarimento|verifica(?:re)?|conferma)|per (?:riconciliazione|posologia incompleta))\b/iu.test(item.dosage)) {
@@ -884,6 +915,10 @@ class MedicalApiClient {
         this.attachments = new ApiTable<Attachment>('/api/attachments', 'attachments', getKey, getReadSession);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         this.settings = new ApiTable<any>('/api/settings', 'settings', getKey, getReadSession);
+    }
+
+    async listPatientLookup(options?: { signal?: AbortSignal; rejectAuthUnavailable?: boolean }): Promise<readonly PatientLookupRow[]> {
+        return this.patients.fetchList('/api/patients?lookup=true', toPatientLookupRow, toPatientLookupRow, options);
     }
 
     async correctDiaryEntry(entry: Pick<ClinicalEntry, 'id' | 'patientId'>, changes: {

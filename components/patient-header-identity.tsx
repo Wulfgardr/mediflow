@@ -39,7 +39,7 @@ export function PatientHeaderIdentity({name,details,titleRef}: {
             {details.exemptions?.length ? <span>Esenzioni <PrivacyBlur>{details.exemptions.join(', ')}</PrivacyBlur></span> : null}
         </p> : null}
         <div className={styles.alerts}><PatientHeaderAllergies details={details} />
-            {details.adi ? <span className={styles.adi}>ADI attiva</span> : null}
+            {details.adi ? <PrivacyBlur className={styles.adi}>ADI attiva</PrivacyBlur> : null}
         </div>
     </div>;
 }

@@ -11,6 +11,7 @@ import styles from '@/components/settings/maintenance-pages.module.css';
 import panel from '@/components/settings/retention-panel.module.css';
 import { SETTINGS_INPUT_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SECONDARY_BUTTON_CLASS } from '@/components/settings/settings-ui';
 import { ViewState } from '@/components/ui/view-state';
+import PrivacyBlur from '@/components/privacy-blur';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast-provider';
 import { db, type Attachment, type Patient } from '@/lib/db';
@@ -188,7 +189,7 @@ export function RetentionPanel() {
     const discard = async (item: FascicoloEvaluation) => {
         if (busy || !item.governing || item.expiresAt === null || !patients.has(item.patientId)) return;
         const { confirmed } = await confirm({
-            title: `Scartare il fascicolo di ${patientName(item.patientId)}?`,
+            title: <>Scartare il fascicolo di <PrivacyBlur>{patientName(item.patientId)}</PrivacyBlur>?</>,
             message: `Termine applicato: ${termCopy(item.governing.term)} dalla chiusura, ${RETENTION_CATEGORY_LABELS[item.governing.category].toLowerCase()}. `
                 + `Fonte: ${sourceLabel(item.governing.sourceId)}. Scheda, voci, terapie, prescrizioni e documenti vengono eliminati dall’archivio e non sono recuperabili da MediFlow. `
                 + 'I backup già prodotti non vengono modificati.',
@@ -268,7 +269,7 @@ export function RetentionPanel() {
                 {overview.review.length === 0 ? <ViewState state="empty" title="Nessun fascicolo con conservazione scaduta." /> : <ul className={panel.review}>
                     {overview.review.map(item => <li key={item.patientId} className={styles.siteRow} data-testid="retention-review-item" data-status={item.status}>
                         <div className={styles.siteIdentity}>
-                            <h3><Link {...tooltipProps("Apri la scheda interessata")} href={`/patients/${encodeURIComponent(item.patientId)}`}>{patientName(item.patientId)}</Link></h3>
+                            <h3><Link {...tooltipProps("Apri la scheda interessata")} href={`/patients/${encodeURIComponent(item.patientId)}`}><PrivacyBlur>{patientName(item.patientId)}</PrivacyBlur></Link></h3>
                             <p>{item.status === 'held' ? 'Sospeso da un blocco' : 'Conservazione scaduta'} · chiusura stimata {formatDate(item.closureEstimate)} · scadenza {formatDate(item.expiresAt)}</p>
                             {item.governing ? <p>Termine applicato: {termCopy(item.governing.term)}, {RETENTION_CATEGORY_LABELS[item.governing.category].toLowerCase()}. Fonte: {sourceLabel(item.governing.sourceId)}</p> : null}
                         </div>
@@ -290,7 +291,7 @@ export function RetentionPanel() {
                 {overview.holds.length === 0 ? <ViewState state="empty" title="Nessun blocco attivo." /> : <ul className={panel.review}>
                     {overview.holds.map(hold => <li key={hold.id} className={styles.siteRow}>
                         <div className={styles.siteIdentity}>
-                            <h3>{patientName(hold.patientId)}</h3>
+                            <h3><PrivacyBlur>{patientName(hold.patientId)}</PrivacyBlur></h3>
                             <p>{HOLD_REASON_LABELS[hold.reason]} · {hold.scope === 'document' ? 'documento' : 'intero fascicolo'} · dal {formatDate(hold.placedAt)}</p>
                         </div>
                         <div className={styles.siteActions}>
@@ -300,16 +301,16 @@ export function RetentionPanel() {
                 </ul>}
                 <div className={styles.fields}>
                     <label><span>Paziente</span>
-                        <select {...tooltipProps("Scegli la scheda da proteggere")} className={SETTINGS_INPUT_CLASS} value={holdPatientId} onChange={event => setHoldPatientId(event.target.value)} disabled={busy} data-testid="retention-hold-patient">
+                        <PrivacyBlur interactive><select {...tooltipProps("Scegli la scheda da proteggere")} className={SETTINGS_INPUT_CLASS} value={holdPatientId} onChange={event => setHoldPatientId(event.target.value)} disabled={busy} data-testid="retention-hold-patient">
                             <option value="">Scegli il paziente</option>
                             {sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patientDisplayName(patient)}</option>)}
-                        </select>
+                        </select></PrivacyBlur>
                     </label>
                     <label><span>Documento</span>
-                        <select {...tooltipProps("Limita il blocco a un documento o all’intera scheda")} className={SETTINGS_INPUT_CLASS} value={holdDocumentId} onChange={event => setHoldDocumentId(event.target.value)} disabled={busy || !holdPatientId}>
+                        <PrivacyBlur interactive><select {...tooltipProps("Limita il blocco a un documento o all’intera scheda")} className={SETTINGS_INPUT_CLASS} value={holdDocumentId} onChange={event => setHoldDocumentId(event.target.value)} disabled={busy || !holdPatientId}>
                             <option value="">Intero fascicolo</option>
                             {holdDocuments.map(document => <option key={document.id} value={document.id}>{document.name}</option>)}
-                        </select>
+                        </select></PrivacyBlur>
                     </label>
                     <label><span>Motivo</span>
                         <select {...tooltipProps("Indica il motivo del blocco")} className={SETTINGS_INPUT_CLASS} value={holdReason} onChange={event => setHoldReason(event.target.value as RetentionHoldReason)} disabled={busy}>

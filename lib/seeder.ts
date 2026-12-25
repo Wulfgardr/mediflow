@@ -84,11 +84,14 @@ function randomDate(start: Date, end: Date): Date {
     return new Date(start.getTime() + Math.random() * (end.getTime() - start.getTime()));
 }
 
+const TEST_TAX_CODE = /^TEST-[0-9]{5}-[0-9A-F]{5}$/;
+
 function generateTaxCode(): string {
     const hex = '0123456789ABCDEF';
     // Use timestamp + random for uniqueness
     let code = 'TEST-' + Date.now().toString().slice(-5) + '-';
     for (let i = 0; i < 5; i++) code += randomFrom(hex.split(''));
+    if (!TEST_TAX_CODE.test(code)) throw new Error('Codice di prova fuori formato.');
     return code;
 }
 
@@ -204,7 +207,7 @@ export class SeederIncompleteError extends Error {
     constructor(outcome: SeederOutcome, cause: unknown) {
         const description = outcome.operation === 'seed'
             ? `Generazione non completata. Salvataggi confermati: ${outcome.confirmedPatients} pazienti, ${outcome.confirmedRelatedRecords} dati collegati. Pazienti con generazione completata: ${outcome.completedPatients}. I dati già salvati restano presenti.`
-            : `Eliminazione non completata. Eliminazioni confermate: ${outcome.confirmedPatients} pazienti e ${outcome.confirmedRelatedRecords} dati collegati rimasti. Altri dati potrebbero essere già stati eliminati.`;
+            : `Eliminazione non completata. Eliminazioni confermate: ${outcome.confirmedPatients} pazienti e ${outcome.confirmedRelatedRecords} dati collegati. Altri dati potrebbero essere già stati eliminati.`;
         super(`${description} L’ultima operazione potrebbe essere stata applicata senza conferma. Ricarica l’elenco prima di decidere come proseguire.`, { cause });
         this.name = 'SeederIncompleteError';
         this.outcome = { ...outcome };
@@ -413,21 +416,17 @@ export async function nukeTestData(full: boolean = false): Promise<{ mode: 'full
             await db.messages.clear();
         } else {
             const allPatients = await db.patients.toArray({ rejectAuthUnavailable: true });
-            const testPatients = allPatients.filter(p => p.taxCode?.startsWith('TEST'));
+            const testPatients = allPatients.filter(p => TEST_TAX_CODE.test(p.taxCode ?? ''));
             const testPatientIds = new Set(testPatients.map(p => p.id));
 
             if (testPatientIds.size > 0) {
-                for (const p of testPatients) {
-                    await db.patients.delete(p.id, { version: p.version });
-                    outcome.confirmedPatients++;
-                }
-
                 const cleanupTable = async (table: typeof db.entries | typeof db.therapies | typeof db.checkups | typeof db.attachments | typeof db.conversations) => {
                     const items = await table.toArray({ rejectAuthUnavailable: true });
                     for (const item of items) {
                         if (!('patientId' in item) || !testPatientIds.has(item.patientId)) continue;
                         await table.delete(item.id, table === db.attachments
-                            ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Parameters<typeof captureAttachmentWritePrecondition>[0]) } : undefined);
+                            ? { attachmentPrecondition: captureAttachmentWritePrecondition(item as Parameters<typeof captureAttachmentWritePrecondition>[0]) }
+                            : 'version' in item ? { version: Number(item.version) } : {});
                         outcome.confirmedRelatedRecords++;
                     }
                 };
@@ -442,6 +441,11 @@ export async function nukeTestData(full: boolean = false): Promise<{ mode: 'full
                 ]);
                 const failure = results.find(result => result.status === 'rejected');
                 if (failure?.status === 'rejected') throw failure.reason;
+
+                for (const p of testPatients) {
+                    await db.patients.delete(p.id, { version: p.version });
+                    outcome.confirmedPatients++;
+                }
             }
         }
     } catch (error) {

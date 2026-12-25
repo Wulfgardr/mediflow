@@ -8,7 +8,6 @@ import { captureDocumentSynthesisSourceSet } from './document-synthesis-source-s
 import {
     createDocumentSynthesisSourceSetCurrentnessOwner,
     DocumentSynthesisSourceSetCurrentnessOwnerConfigurationError,
-    resolveDocumentSynthesisSourceSetCurrentnessAccessor,
     resolveDocumentSynthesisSourceSetExecutionInputAccessor,
     resolveDocumentSynthesisSourceSetValidation,
 } from './document-synthesis-source-set-currentness-owner.ts';
@@ -77,19 +76,16 @@ test('captures only host-minted C3c2 currentness under the live Document Synthes
 
 test('resolves only its branded same-owner capsule into one atomic execution-input accessor', () => {
     const first = ownerWithSelection(); const second = ownerWithSelection(); const capsule = createDocumentSynthesisSourceSetCurrentnessOwner(Object.freeze({ owner: first.owner, session: first.session, sourceSet: sourceSet() }));
-    const accessor = resolveDocumentSynthesisSourceSetCurrentnessAccessor(capsule, first.owner, first.session);
-    assert.ok(accessor); assert.equal(accessor instanceof Promise, false); assert.ok(accessor.snapshot());
     const executionInput = resolveDocumentSynthesisSourceSetExecutionInputAccessor(capsule, first.owner, first.session);
     assert.ok(executionInput); assert.equal(executionInput instanceof Promise, false); assert.deepEqual(Object.keys(executionInput), ['snapshotExecutionInput']); assert.equal(Object.getPrototypeOf(executionInput), null); assert.equal(Object.isFrozen(executionInput), true);
     const snapshot = executionInput.snapshotExecutionInput(); assert.ok(snapshot); assert.equal(Object.getPrototypeOf(snapshot), null); assert.equal(Object.isFrozen(snapshot), true); assert.deepEqual(Object.keys(snapshot), ['currentness', 'prompt', 'validationToken']); assert.equal(snapshot.prompt, prompt(sourceSet())); assert.equal(snapshot.currentness.sourceSetEpoch, n(3)); assert.equal(Object.getPrototypeOf(snapshot.validationToken), null); assert.equal(Object.isFrozen(snapshot.validationToken), true); assert.deepEqual(Object.keys(snapshot.validationToken), []);
-    assert.equal(resolveDocumentSynthesisSourceSetCurrentnessAccessor(capsule, second.owner, second.session), null);
     assert.equal(resolveDocumentSynthesisSourceSetExecutionInputAccessor(capsule, second.owner, second.session), null);
     let reads = 0; let traps = 0;
     const forged = Object.freeze({ snapshot() { reads += 1; return null; }, transition() { reads += 1; return false; }, revoke() { reads += 1; }, dispose() { reads += 1; } });
     const executionForged = Object.freeze({ snapshotExecutionInput() { reads += 1; return null; } });
     const proxied = new Proxy(capsule, { get() { traps += 1; throw new Error('trap'); } });
     const prior = Object.getOwnPropertyDescriptor(globalThis, 'WeakSet');
-    try { Object.defineProperty(globalThis, 'WeakSet', { configurable: true, value: class { } }); for (const value of [forged, executionForged, Object.freeze({ ...capsule }), Object.freeze({ ...executionInput }), proxied, Object.freeze({ then() {} })]) { assert.equal(resolveDocumentSynthesisSourceSetCurrentnessAccessor(value, first.owner, first.session), null); assert.equal(resolveDocumentSynthesisSourceSetExecutionInputAccessor(value, first.owner, first.session), null); } assert.ok(resolveDocumentSynthesisSourceSetCurrentnessAccessor(capsule, first.owner, first.session)); assert.ok(resolveDocumentSynthesisSourceSetExecutionInputAccessor(capsule, first.owner, first.session)); }
+    try { Object.defineProperty(globalThis, 'WeakSet', { configurable: true, value: class { } }); for (const value of [forged, executionForged, Object.freeze({ ...capsule }), Object.freeze({ ...executionInput }), proxied, Object.freeze({ then() {} })]) { assert.equal(resolveDocumentSynthesisSourceSetExecutionInputAccessor(value, first.owner, first.session), null); } assert.ok(resolveDocumentSynthesisSourceSetExecutionInputAccessor(capsule, first.owner, first.session)); }
     finally { Object.defineProperty(globalThis, 'WeakSet', prior!); }
     assert.equal(reads, 0); assert.equal(traps, 0);
 });

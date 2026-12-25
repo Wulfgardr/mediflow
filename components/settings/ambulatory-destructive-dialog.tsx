@@ -97,7 +97,7 @@ export function AmbulatoryDestructiveDialog({ plan: initialPlan, onClose, onAppl
         {readback ? <div className="grid gap-4" aria-busy={sending}>
             <p role="status">{readbackMessages[readback]}</p>
             <div className="flex justify-end gap-3">
-                {readback === 'unknown' && <Button {...tooltipProps("Controlla la disponibilità del catalogo")} variant="secondary" onClick={() => void verify()} disabled={sending}>Verifica</Button>}
+                {readback === 'unknown' && <Button {...tooltipProps("Rilegge la sede per sapere se l’operazione è riuscita")} variant="secondary" onClick={() => void verify()} disabled={sending}>Verifica</Button>}
                 <Button {...tooltipProps("Nascondi l’avviso")} variant="secondary" onClick={dismiss} disabled={sending}>Chiudi</Button>
             </div>
         </div> : <form onSubmit={submit} className="grid gap-4" aria-busy={sending}>

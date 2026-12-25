@@ -293,7 +293,7 @@ def build(folder, manifest, config, args):
             (stage / filename).write_bytes(data)
             documents[filename] = source(stage / filename, cf, None, [])
             texts[filename] = text
-        facts = []
+        facts, notices = [], []
         for fact in args['fatti']:
             filename = DICTATION_PDF if fact['file'] == NOTE_PDF else fact['file']
             quote = fact['quote']
@@ -301,6 +301,9 @@ def build(folder, manifest, config, args):
                 raise VisitError('CITAZIONE_NON_PRESENTE')
             if fact['kind'] == 'diagnosis' and fact['values'].get('code') and fact['values']['code'] not in transcript:
                 raise VisitError('CODICE_DIAGNOSI_NON_DETTATO')
+            if fact['kind'] == 'checkup':
+                notices.append('CONTROLLO_SOLO_IN_NOTA: ' + (fact['values'].get('title', '').strip() or f'senza titolo («{quote}»)'))
+                continue
             facts.append({**fact, 'file': filename})
         header = f'Codice fiscale paziente: {cf}\nData visita: {date}\n\n'
         text_pdf(stage / NOTE_PDF, header + note, config)
@@ -315,7 +318,7 @@ def build(folder, manifest, config, args):
             documents[fact['file']]['facts'].append({key: fact[key] for key in ('kind', 'values', 'quote')})
         extraction = dict(schema='mediflow.dossier_prepared_extraction.v1', preparedAt=stamp(), preparedBy='MediFlow Ambulatorio',
                           sources=list(documents.values()))
-        checked = verify(stage, cf, extraction, config, transcript)
+        checked = {**verify(stage, cf, extraction, config, transcript), 'avvisi': notices}
         (stage / 'trascrizione.txt').write_bytes(transcript.encode('utf-8'))
         save(stage / 'estrazione-preparata.json', extraction)
         save(stage / 'fatti-dossier.json', facts)
@@ -354,7 +357,8 @@ def prepare_deposit(folder, manifest, config):
     proposals = [{'tipo': PROPOSALS[fact['kind']], 'fonte': source['fileName']}
                  for source in extraction['sources'] for fact in source['facts'] if fact['kind'] in PROPOSALS]
     return dict(extraction=str(file), fiscalCode=manifest['cf'],
-                transcription=str(snapshot), proposals=proposals)
+                transcription=str(snapshot), proposals=proposals,
+                avvisi=read(stage / 'verifica.json').get('avvisi', []))
 
 
 RETENTION = 24 * 3600

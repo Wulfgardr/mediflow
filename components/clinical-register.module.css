@@ -2,7 +2,7 @@
 .toolbar { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
 .toolbar h2, .sectionHead h3 { margin: 0; font: var(--type-strong); }
 .sectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 16px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--lume-rule-strong); }
-.sectionHead span, .muted { color: var(--lume-ink-muted); font-size: 0.8125rem; }
+.sectionHead > span, .muted { color: var(--lume-ink-muted); font-size: 0.8125rem; }
 .table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .table th { padding: 8px; border-bottom: 1px solid var(--lume-rule-strong); color: var(--lume-ink-muted); font: 600 0.75rem/1.5 var(--lume-font-sans); text-align: left; }
 .table th.value { text-align: right; }

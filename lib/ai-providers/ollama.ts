@@ -23,14 +23,6 @@ export interface OllamaProviderAdapterOptions {
     chatTimeoutMs: number;
 }
 
-function normalizeOllamaImage(url: string): string {
-    if (url.startsWith('data:')) {
-        const [, data] = url.split(',', 2);
-        return data || url;
-    }
-    return url;
-}
-
 export function toOllamaMessages(messages: ChatMessage[]) {
     return messages.map((message) => {
         if (typeof message.content === 'string') {
@@ -41,20 +33,16 @@ export function toOllamaMessages(messages: ChatMessage[]) {
         }
 
         const textParts: string[] = [];
-        const images: string[] = [];
 
         for (const item of message.content) {
             if (item.type === 'text' && item.text) {
                 textParts.push(item.text);
-            } else if (item.type === 'image_url' && item.image_url?.url) {
-                images.push(normalizeOllamaImage(item.image_url.url));
             }
         }
 
         return {
             role: message.role,
             content: textParts.join('\n\n').trim(),
-            ...(images.length > 0 ? { images } : {}),
         };
     });
 }

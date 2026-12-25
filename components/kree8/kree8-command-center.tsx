@@ -26,8 +26,8 @@ import {
   X,
 } from 'lucide-react';
 
-import { db } from '@/lib/db';
-import { useLiveQuery } from '@/lib/live-query';
+import { db, type PatientLookupRow } from '@/lib/db';
+import { useLiveQueryState } from '@/lib/live-query';
 import { patientDisplayName } from '@/lib/patient-identity';
 import { beginPatientOpening } from '@/lib/patient-opening';
 import PrivacyBlur from '@/components/privacy-blur';
@@ -83,8 +83,39 @@ const CHART_SECTIONS = [
   ['scale', 'Scale', 'Scale cliniche somministrate'],
 ] as const;
 
+const PATIENT_LOOKUP_SCOPE = ['patients', 'patients_to_ambulatories'];
+
 function normalizeSearch(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/gu, '').toLocaleLowerCase('it-IT').trim();
+}
+
+export function matchCommandCenterPatients(
+  patients: readonly PatientLookupRow[], searchTokens: readonly string[], isPrivacyMode: boolean,
+): CommandItem[] {
+  if (searchTokens.length === 0) return [];
+  const results: CommandItem[] = [];
+  for (const patient of patients) {
+    if (patient.isArchived || patient.deletedAt) continue;
+    const fullName = patientDisplayName(patient);
+    const haystack = normalizeSearch(`${fullName} ${patient.firstName} ${patient.lastName} ${patient.taxCode}`);
+    if (!searchTokens.every(token => haystack.includes(token))) continue;
+    results.push({
+      id: `patient-${patient.id}`, label: fullName, icon: UserRound, href: `/patients/${patient.id}/modules`,
+      hint: isPrivacyMode ? 'Scheda paziente' : (patient.taxCode || 'Scheda paziente'), patientId: patient.id, privateLabel: true,
+    });
+    if (results.length >= 6) break;
+  }
+  return results;
+}
+
+export function commandCenterStatusMessage(state: {
+  loadPatients: boolean; loading: boolean; loaded: boolean; hasError: boolean; matchCount: number;
+}): { role?: 'status' | 'alert'; text: string } | null {
+  if (state.loadPatients) {
+    if (state.hasError) return { role: 'alert', text: 'Elenco pazienti non disponibile.' };
+    if (state.loading || !state.loaded) return { role: 'status', text: 'Ricerca in corso…' };
+  }
+  return state.matchCount === 0 ? { text: 'Nessun comando o paziente corrispondente.' } : null;
 }
 
 export function Kree8CommandCenter({
@@ -116,12 +147,7 @@ export function Kree8CommandCenter({
   const normalized = normalizeSearch(query);
   const searchTokens = useMemo(() => normalized.split(/\s+/u).filter(Boolean), [normalized]);
   const loadPatients = mode === 'commands' && normalized.length >= 2;
-  const patients = useLiveQuery(
-    async () => loadPatients ? db.patients.toArray() : [],
-    [loadPatients],
-    [],
-    ['patients'],
-  ) ?? [];
+  const patientsQuery = useLiveQueryState(async () => loadPatients ? db.listPatientLookup({ rejectAuthUnavailable: true }) : null, [loadPatients], null, PATIENT_LOOKUP_SCOPE);
 
   const commands = useMemo<CommandItem[]>(() => {
     const openArea = (area: AreaId) => {
@@ -182,27 +208,10 @@ export function Kree8CommandCenter({
     return base;
   }, [onClose, onOpenArea, onSearchRequest, onShowHelp, patientId, lombardy, launch]);
 
-  const patientMatches = useMemo<CommandItem[]>(() => {
-    if (!loadPatients || searchTokens.length === 0) return [];
-    const results: CommandItem[] = [];
-    for (const patient of patients) {
-      if (patient.isArchived || patient.deletedAt) continue;
-      const fullName = patientDisplayName(patient);
-      const haystack = normalizeSearch(`${fullName} ${patient.firstName ?? ''} ${patient.lastName ?? ''} ${patient.taxCode ?? ''}`);
-      if (!searchTokens.every(token => haystack.includes(token))) continue;
-      results.push({
-        id: `patient-${patient.id}`,
-        label: fullName,
-        hint: isPrivacyMode ? 'Scheda paziente' : (patient.taxCode || 'Scheda paziente'),
-        icon: UserRound,
-        href: `/patients/${patient.id}/modules`,
-        patientId: patient.id,
-        privateLabel: true,
-      });
-      if (results.length >= 6) break;
-    }
-    return results;
-  }, [isPrivacyMode, loadPatients, patients, searchTokens]);
+  const patientMatches = useMemo<CommandItem[]>(
+    () => (loadPatients && !patientsQuery.error && patientsQuery.data ? matchCommandCenterPatients(patientsQuery.data, searchTokens, isPrivacyMode) : []),
+    [isPrivacyMode, loadPatients, patientsQuery.data, patientsQuery.error, searchTokens],
+  );
 
   const matches = useMemo(() => {
     const commandMatches = searchTokens.length === 0
@@ -215,6 +224,10 @@ export function Kree8CommandCenter({
   }, [commands, patientMatches, searchTokens]);
 
   const activeCommand = matches.find(command => command.id === activeCommandId) ?? matches[0];
+  const statusMessage = commandCenterStatusMessage({
+    loadPatients, loading: patientsQuery.loading, loaded: patientsQuery.data !== null,
+    hasError: Boolean(patientsQuery.error), matchCount: matches.length,
+  });
 
   useLayoutEffect(() => {
     if (!mode) return;
@@ -379,7 +392,7 @@ export function Kree8CommandCenter({
                 );
               })}
             </ul>
-            {matches.length === 0 ? <p className={styles.empty}>Nessun comando o paziente corrispondente.</p> : null}
+            {statusMessage ? <p className={styles.empty} role={statusMessage.role}>{statusMessage.text}</p> : null}
           </>
         ) : (
           <dl className={styles.shortcuts}>

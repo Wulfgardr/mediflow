@@ -148,20 +148,24 @@ export function effectiveBirthDatePrecision(input: Pick<PatientIdentityInput, 'b
     return input.birthDate ? 'exact' : input.birthYear != null ? 'estimated' : 'unknown';
 }
 
+const OLDEST_PLAUSIBLE_AGE = 115;
+function completedYears(year: number, month: number, day: number, now: Date): number {
+    const beforeBirthday = now.getUTCMonth() + 1 < month || now.getUTCMonth() + 1 === month && now.getUTCDate() < day;
+    return now.getUTCFullYear() - year - Number(beforeBirthday);
+}
 export function patientAgeLabel(patient: PatientIdentityInput, now = new Date()): string | null {
     const precision = effectiveBirthDatePrecision(patient);
     if (precision === 'exact' && patient.birthDate) {
         const birth = new Date(patient.birthDate);
         if (!Number.isFinite(birth.getTime()) || birth > now) return null;
-        let age = now.getUTCFullYear() - birth.getUTCFullYear();
-        if (now.getUTCMonth() < birth.getUTCMonth() || now.getUTCMonth() === birth.getUTCMonth() && now.getUTCDate() < birth.getUTCDate()) age--;
+        const age = completedYears(birth.getUTCFullYear(), birth.getUTCMonth() + 1, birth.getUTCDate(), now);
         return `${age} ${age === 1 ? 'anno' : 'anni'}`;
     }
-    let year = precision === 'estimated' ? patient.birthYear : null;
-    if (!year && (patient.identifierType ?? inferIdentifierType(patient.taxCode)) === 'cf' && patient.taxCode && isValidItalianTaxCode(patient.taxCode)) {
-        const yy = Number(decodeTaxCodeDigits(patient.taxCode.toUpperCase().slice(6, 8)));
-        year = 2000 + yy;
-        if (year > now.getFullYear()) year -= 100;
+    const year = precision === 'estimated' ? patient.birthYear : null;
+    const code = !year && (patient.identifierType ?? inferIdentifierType(patient.taxCode)) === 'cf' ? taxCodeBirthDetails(patient.taxCode) : null;
+    if (code) {
+        const age = completedYears(2000 + code.yearSuffix, code.month, code.day, now);
+        return age < 0 ? `circa ${age + 100} anni` : age <= OLDEST_PLAUSIBLE_AGE - 100 ? `circa ${age} o ${age + 100} anni` : `circa ${age} anni`;
     }
-    return year && year <= now.getFullYear() ? `circa ${now.getFullYear() - year} anni` : null;
+    return year && year <= now.getUTCFullYear() ? `circa ${now.getUTCFullYear() - year} anni` : null;
 }

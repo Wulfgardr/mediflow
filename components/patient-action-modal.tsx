@@ -5,6 +5,7 @@ import { Trash2, Archive, AlertTriangle, Check } from 'lucide-react';
 
 import { Modal, type ModalAccent } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
+import PrivacyBlur from '@/components/privacy-blur';
 import { useToast } from '@/components/ui/toast-provider';
 
 type ActionType = 'delete' | 'archive' | 'export';
@@ -23,6 +24,12 @@ export interface ActionData {
     archiveReason?: ArchiveReason;
     archiveNote?: string;
 }
+
+const ACTION_META: Record<ActionType, { accent: ModalAccent; accentVar: string; title: string; submitLabel: string; Icon: typeof Trash2 }> = {
+    delete: { accent: 'critical', accentVar: 'var(--lume-signal-critical)', title: 'Elimina scheda', submitLabel: 'Sposta nel cestino', Icon: Trash2 },
+    export: { accent: 'primary', accentVar: 'var(--lume-accent)', title: 'Esporta FHIR con controllo FSE', submitLabel: 'Scarica FHIR JSON', Icon: Check },
+    archive: { accent: 'warning', accentVar: 'var(--lume-signal-warning)', title: 'Archivia scheda', submitLabel: 'Archivia', Icon: Archive },
+};
 
 export default function PatientActionModal({ isOpen, onClose, onConfirm, patientName, actionType }: PatientActionModalProps) {
     const [deletionReason, setDeletionReason] = useState('');
@@ -57,33 +64,18 @@ export default function PatientActionModal({ isOpen, onClose, onConfirm, patient
 
     const isDelete = actionType === 'delete';
     const isExport = actionType === 'export';
-
-    const accent: ModalAccent = isDelete ? 'critical' : isExport ? 'primary' : 'warning';
-    const accentVar = accent === 'critical'
-        ? 'var(--lume-signal-critical)'
-        : accent === 'warning'
-            ? 'var(--lume-signal-warning)'
-            : 'var(--lume-accent)';
-    const icon = isDelete ? <Trash2 className="h-5 w-5" /> : isExport ? <Check className="h-5 w-5" /> : <Archive className="h-5 w-5" />;
-    const title = isDelete ? 'Elimina scheda' : isExport ? 'Esporta FHIR con controllo FSE' : 'Archivia scheda';
+    const { accent, accentVar, title, submitLabel, Icon } = ACTION_META[actionType];
 
     return (
         // WUL-229: patient action modal aligned with the Lume overlay recipe.
-        <Modal
-            open={isOpen}
-            onClose={onClose}
-            title={title}
-            subtitle={patientName}
-            icon={icon}
-            accent={accent}
-        >
+        <Modal open={isOpen} onClose={onClose} title={title} subtitle={<PrivacyBlur>{patientName}</PrivacyBlur>} icon={<Icon className="h-5 w-5" />} accent={accent}>
             <form onSubmit={handleSubmit} className="space-y-4">
                 {isDelete ? (
                     <div className="space-y-3">
                         <div className="mf-alert mf-alert-critical">
                             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                             <p>
-                                Il paziente verrà spostato nel <strong>Cestino</strong> e potrà essere ripristinato da lì.
+                                Il paziente verrà spostato nel <strong>Cestino</strong> e si può ripristinare dall’app per iPhone e iPad.
                             </p>
                         </div>
                         <div>
@@ -156,18 +148,8 @@ export default function PatientActionModal({ isOpen, onClose, onConfirm, patient
                     <Button variant="secondary" onClick={onClose}>
                         Annulla
                     </Button>
-                    <Button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="inline-flex items-center gap-2"
-                        style={{ background: accentVar }}
-                    >
-                        {isSubmitting ? 'Elaborazione...' : (
-                            <>
-                                {isDelete ? <Trash2 className="w-4 h-4" /> : isExport ? <Check className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
-                                {isDelete ? 'Sposta nel cestino' : isExport ? 'Scarica FHIR JSON' : 'Archivia'}
-                            </>
-                        )}
+                    <Button type="submit" disabled={isSubmitting} className="inline-flex items-center gap-2" style={{ background: accentVar }}>
+                        {isSubmitting ? 'Elaborazione...' : <><Icon className="w-4 h-4" />{submitLabel}</>}
                     </Button>
                 </div>
             </form>

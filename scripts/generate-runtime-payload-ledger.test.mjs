@@ -509,3 +509,39 @@ test('sealed standalone serves the negotiated bytes only for immutable Next asse
   fs.appendFileSync(path.join(cache, index['/chunks/sample.js'].br + '.js'), 'changed');
   assert.throws(() => verifyPayloadLedger({ payloadRoot: web, ledger }), /roster/u);
 });
+
+for (const mutation of ['intermediate-dir-symlink', 'ancestor-dir-symlink', 'nested-file-symlink', 'altered', 'added', 'missing', 'mode']) {
+  test(`verifyPayloadLedger rejects ${mutation} in nested payload directories`, t => {
+    if ((mutation === 'nested-file-symlink' || mutation === 'mode') && process.platform === 'win32') {
+      t.skip('POSIX file symlink/mode check');
+      return;
+    }
+    const input = fixture(t, 'standalone');
+    input.put(input.payloadRoot, 'nested/inner/item.js', 'export const synthetic = 1;\n');
+    const ledger = generatePayloadLedger(input);
+    let payloadRoot = input.payloadRoot;
+    const item = path.join(input.payloadRoot, 'nested/inner/item.js');
+    if (mutation === 'intermediate-dir-symlink') {
+      const inner = path.join(input.payloadRoot, 'nested/inner');
+      const outside = path.join(input.directory, 'outside-inner');
+      fs.renameSync(inner, outside);
+      fs.symlinkSync(outside, inner, process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    if (mutation === 'ancestor-dir-symlink') {
+      const aliasParent = path.join(input.directory, 'alias-parent');
+      fs.symlinkSync(input.directory, aliasParent, process.platform === 'win32' ? 'junction' : 'dir');
+      payloadRoot = path.join(aliasParent, path.basename(input.payloadRoot));
+    }
+    if (mutation === 'nested-file-symlink') {
+      const outsideFile = path.join(input.directory, 'identical.js');
+      fs.renameSync(item, outsideFile);
+      fs.symlinkSync(outsideFile, item);
+    }
+    if (mutation === 'altered') fs.appendFileSync(item, '// altered\n');
+    if (mutation === 'added') input.put(input.payloadRoot, 'nested/inner/extra.js', 'extra\n');
+    if (mutation === 'missing') fs.unlinkSync(item);
+    if (mutation === 'mode') fs.chmodSync(item, 0o755);
+    const pattern = mutation.includes('symlink') ? /nonphysical/u : /roster|member/u;
+    assert.throws(() => verifyPayloadLedger({ payloadRoot, ledger }), pattern);
+  });
+}

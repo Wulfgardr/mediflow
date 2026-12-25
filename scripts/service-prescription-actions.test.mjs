@@ -49,6 +49,8 @@ function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [it
                 if (path === 'react') return hooks;
                 if (path === 'react/jsx-runtime') return { jsx, jsxs: jsx };
                 if (path === '@/lib/clinical-status-transitions') return transitions;
+                if (path === '@/components/privacy-blur') return { default: 'span' };
+                if (path === '@/components/privacy-provider') return { usePrivacyOptional: () => ({ isPrivacyMode: false }) };
                 if (path === './service-prescription-manager') return manager;
                 return { default: {}, db, Button: 'Button', useConfirm() {}, useRuntimeTwinPendingForm() {}, tooltipProps() {},
                     writeFailureMessage: (_, fallback) => fallback, formatCountLabel() {}, catalogMatchStatusSignal() {},

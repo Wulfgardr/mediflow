@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { openPatientDocumentFile, parseFileEnvelope, sealPatientDocumentFile } from './attachment-file-envelope';
+import { decodeBase64, encodeBase64, openPatientDocumentFile, parseFileEnvelope, sealPatientDocumentFile } from './attachment-file-envelope';
 import { verifyPatientDocumentFile } from '../patient-document-file-verification';
 import { assertBackupReadableWithKey } from '../backup-restore-key-check';
 import { isSealedAttachmentData, isSealedAttachmentValue } from '../attachment-payload';
@@ -63,4 +63,41 @@ test('Web attachment reader, locked ciphertext and restore key check handle ENC2
         await assert.rejects(assertBackupReadableWithKey(artifact, null, { attachments: ['data'] }));
         await assert.rejects(assertBackupReadableWithKey(artifact, await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']), { attachments: ['data'] }));
     } finally { db.setKey(null); }
+});
+test('chunked base64 matches canonical bytes across boundaries and rejects non-canonical or truncated envelopes', async () => {
+    const lengths = [
+        ...Array.from({ length: 65 }, (_, index) => index),
+        8191, 8192, 8193, 16383, 16384, 16385, 24575, 24576, 24577, 32767, 32768, 32769,
+    ];
+    for (const length of lengths) {
+        const bytes = new Uint8Array(length);
+        for (let i = 0; i < length; i++) bytes[i] = (i * 131 + 17) & 255;
+        const expected = Buffer.from(bytes).toString('base64');
+        assert.equal(encodeBase64(bytes), expected);
+        assert.deepEqual(decodeBase64(expected), bytes);
+    }
+    const backing = new Uint8Array(9000);
+    for (let i = 0; i < backing.length; i++) backing[i] = (i * 73 + 5) & 255;
+    const view = backing.subarray(7, 8250);
+    assert.equal(encodeBase64(view), Buffer.from(view).toString('base64'));
+    assert.deepEqual(decodeBase64(encodeBase64(view)), view);
+
+    for (const nonCanonical of ['YQ', 'YWI', 'YR==', 'YWJ=', ' YQ==', 'YQ== ', 'YQ\n==', 'YQ\t==', 'YQ===', 'YQ==!', 'YQ-_']) {
+        assert.throws(() => decodeBase64(nonCanonical));
+    }
+
+    const key = await master();
+    const parts = golden.data.split(':');
+    for (const mutated of [
+        [parts[0], ` ${parts[1]}`, parts[2], parts[3], parts[4]].join(':'),
+        [parts[0], parts[1], `${parts[2]}\n`, parts[3], parts[4]].join(':'),
+        [parts[0], parts[1], parts[2], parts[3], parts[4].replace(/=+$/u, '')].join(':'),
+        [parts[0], parts[1], parts[2], parts[3], parts[4].slice(0, 16)].join(':'),
+        [parts[0], parts[1].slice(0, -4), parts[2], parts[3], parts[4]].join(':'),
+        [parts[0], parts[1], parts[2], parts[3]].join(':'),
+    ]) {
+        assert.throws(() => parseFileEnvelope(mutated));
+        await assert.rejects(openPatientDocumentFile(mutated, key));
+    }
+    await assert.rejects(openPatientDocumentFile([parts[0], parts[1], parts[2], parts[3], parts[4].slice(0, -4)].join(':'), key));
 });

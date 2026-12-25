@@ -26,6 +26,10 @@ const PATIENT_SORT_COLUMNS = definePlaintextSortColumns('patients', {
     firstName: patients.firstName,
     birthDate: patients.birthDate,
 });
+const PATIENT_LOOKUP_COLUMNS = definePlaintextSortColumns('patients', {
+    id: patients.id, firstName: patients.firstName, lastName: patients.lastName,
+    taxCode: patients.taxCode, isArchived: patients.isArchived, deletedAt: patients.deletedAt,
+});
 const { documentInsights: _documentInsights, deletionReason: _deletionReason, archiveNote: _archiveNote, ...PATIENT_DIRECTORY_COLUMNS } = getTableColumns(patients);
 import { normalizePatientCreateInput } from '@/lib/patient-write-normalization';
 import {
@@ -48,17 +52,19 @@ export async function GET(request: Request) {
         defaultOrderBy: 'updatedAt',
         defaultOrderDir: 'desc',
         allowMetadataOnly: true,
+        allowLookup: true,
     });
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-    const { limit, offset, orderBy, orderDir, metadataOnly } = parsed.params;
+    const { limit, offset, orderBy, orderDir, metadataOnly, lookupOnly } = parsed.params;
 
     try {
         return workspaceListResponse(request, session, dbServer, selected, (tx, ambulatoryId) => {
             if (!ambulatoryId) return [];
             const sortColumn = PATIENT_SORT_COLUMNS[(orderBy ?? 'updatedAt') as keyof typeof PATIENT_SORT_COLUMNS];
             const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
+            const columns = lookupOnly ? PATIENT_LOOKUP_COLUMNS : metadataOnly ? PATIENT_DIRECTORY_COLUMNS : getTableColumns(patients);
 
-            let query = tx.select(metadataOnly ? PATIENT_DIRECTORY_COLUMNS : getTableColumns(patients))
+            let query = tx.select(columns)
                 .from(patients)
                 .innerJoin(patientsToAmbulatories, eq(patients.id, patientsToAmbulatories.patientId))
                 .where(and(eq(patientsToAmbulatories.ambulatoryId, ambulatoryId), activePatients()))

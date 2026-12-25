@@ -1,5 +1,6 @@
 'use client';
 
+import PrivacyBlur from '@/components/privacy-blur';
 import sectionRecipe from '@/components/ink-section.module.css';
 
 import dynamic from 'next/dynamic';
@@ -154,7 +155,7 @@ function AreaContent({
         ? <LiveHandoffArea patient={selectedPatient} onOpenArea={onOpenArea} commandTrigger={commandTrigger} />
         : <SchedaArea patient={selectedPatient} />;
     case 'governance':
-      return <LiveGovernanceArea patientCount={patientState.patients.length} commandTrigger={commandTrigger} />;
+      return <LiveGovernanceArea patientState={patientState} commandTrigger={commandTrigger} />;
   }
 }
 
@@ -439,7 +440,7 @@ export function Kree8ClinicalCockpit({
             {(area === 'scheda' || area === 'revisione' || area === 'handoff') ? (
               <nav className={styles.subareaTabs} aria-label="Sezioni del paziente">
                 {selectedPatient ? (
-                  <span className={styles.subareaPatient}>{selectedPatient.name}</span>
+                  <PrivacyBlur className={styles.subareaPatient}>{selectedPatient.name}</PrivacyBlur>
                 ) : null}
                 {([
                   { id: 'scheda' as AreaId, label: 'Quadro' },

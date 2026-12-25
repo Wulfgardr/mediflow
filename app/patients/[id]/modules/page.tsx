@@ -24,6 +24,7 @@ import { ExternalLink, Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Cloc
 import { PluginLocalUiNavigation, PluginPrescribingGuide } from '@/components/plugin-local-ui-navigation';
 import { AttentionGroup } from '@/components/attention-group';
 import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacy } from '@/components/privacy-provider';
 import { useLocalVoiceConfigured } from '@/components/local-voice-configured';
 import type { ClinicalEditorFocus } from '@/components/clinical-rich-text-editor';
 import { PatientSynopticSheet } from '@/components/patient-synoptic-sheet';
@@ -155,6 +156,7 @@ export default function PatientDetailPage() {
 }
 
 function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam: string | null; documentId: string | null }) {
+    const { isPrivacyMode } = usePrivacy();
     const requested = entryParam === 'nuova';
     const entryId = requested ? null : entryParam;
     const [draftOnOpen, setDraftOnOpen] = useEntryDraftOnOpen(id);
@@ -716,13 +718,13 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                                         key={`${loop.kind}:${loop.sourceRef.id ?? `${loop.sourceRef.codeSystem}:${loop.sourceRef.code}`}`}
                                         type="button"
                                         className={`${workspaceStyles.attentionRow} ${workspaceStyles.attentionRowButton}`}
-                                        aria-label={`${loop.label}: ${loop.kind === 'series_stalled' ? 'inserisci misura' : 'inserisci risultato'}`}
+                                        aria-label={isPrivacyMode ? (loop.kind === 'series_stalled' ? 'Inserisci misura' : 'Inserisci risultato') : `${loop.label}: ${loop.kind === 'series_stalled' ? 'inserisci misura' : 'inserisci risultato'}`}
                                         onClick={() => openObservationForm(loop)}
                                         data-lume-clinical-state="warning"
                                     >
                                         <span className={workspaceStyles.attentionMarker} aria-hidden="true" />
                                         <span>
-                                            <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
+                                            <span className={workspaceStyles.attentionTitle}><PrivacyBlur>{loop.label}</PrivacyBlur></span>
                                             {loop.kind === 'series_stalled' ? <span className={workspaceStyles.attentionNote}>serie interrotta</span> : null}
                                         </span>
                                         <span className={workspaceStyles.attentionStatus}>
@@ -931,9 +933,9 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                                     <div key={checkup.id} className={workspaceStyles.followupRow}>
                                         <div className={workspaceStyles.followupHeader}>
                                             <div>
-                                                <p className="text-sm font-semibold text-[color:var(--lume-ink)]">{checkup.title}</p>
+                                                <p className="text-sm font-semibold text-[color:var(--lume-ink)]"><PrivacyBlur>{checkup.title}</PrivacyBlur></p>
                                                 {checkup.notes ? (
-                                                    <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">{checkup.notes}</p>
+                                                    <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]"><PrivacyBlur>{checkup.notes}</PrivacyBlur></p>
                                                 ) : null}
                                             </div>
                                             <span className={`${workspaceStyles.followupDate} lume-registro`} data-testid="lume-register-value">{new Date(checkup.date).toLocaleDateString('it-IT')}</span>

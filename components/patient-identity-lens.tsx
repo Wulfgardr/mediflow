@@ -67,8 +67,8 @@ export function PatientIdentityLens({
                 <dl className={disclosure.facts}>
                     <div><dt>Nome e cognome</dt><dd><PrivacyBlur>{patientDisplayName(patient, 'given-first') || 'Da completare'}</PrivacyBlur></dd></div>
                     <div><dt>Codice fiscale</dt><dd><PrivacyBlur intensity="sm">{patient.taxCode || 'Non registrato'}</PrivacyBlur></dd></div>
-                    {birth && <div><dt>Sesso nel codice fiscale</dt><dd>{birth.sex}</dd></div>}
-                    <div><dt>Data di nascita</dt><dd>{birthDateLabel} · {ageLabel}</dd></div>
+                    {birth && <div><dt>Sesso nel codice fiscale</dt><dd><PrivacyBlur>{birth.sex}</PrivacyBlur></dd></div>}
+                    <div><dt>Data di nascita</dt><dd><PrivacyBlur>{birthDateLabel} · {ageLabel}</PrivacyBlur></dd></div>
                     <div><dt>Telefono</dt><dd><PrivacyBlur intensity="sm">{patient.phone || 'Non registrato'}</PrivacyBlur></dd></div>
                     <div><dt>Indirizzo</dt><dd><PrivacyBlur intensity="sm">{patient.address || 'Non registrato'}</PrivacyBlur></dd></div>
                 </dl>

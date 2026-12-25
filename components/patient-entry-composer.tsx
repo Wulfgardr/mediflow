@@ -179,14 +179,17 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
         ];
         return new Set(committed.items.map(item => item.id).filter(itemId => stored.includes(itemId)));
     };
-    const readBack = async (entryId: string, committed?: VisitReceipt, checkups: CommittedCheckup[] = []) => {
+    const committedReceipt = useRef<VisitReceipt | undefined>(undefined);
+    const committedCheckups = useRef<CommittedCheckup[]>([]);
+    const readBack = async (entryId: string) => {
+        const committed = committedReceipt.current;
         setReadbackFailed(false);
         try {
             const entry = await readSavedEntry(entryId);
             if (!entry) throw new Error('Entry reread unavailable');
             if (committed) {
                 const read = await readBackItems(committed);
-                setReceipt({ value: committed, read, checkups });
+                setReceipt({ value: committed, read, checkups: committedCheckups.current });
             }
             setRegistered(entry);
         } catch {
@@ -406,8 +409,6 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
             requestAnimationFrame(() => editorFocus.current?.resume());
         }} />;
 
-    const committedReceipt = useRef<VisitReceipt | undefined>(undefined);
-    const committedCheckups = useRef<CommittedCheckup[]>([]);
     const commitStructured = async (entryId: string, html: string, attachmentIds: string[]) => {
         if (typeof patient?.version !== 'number') {
             setCommitFailure('rejected');
@@ -551,7 +552,7 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                intercepted by the workspace's link guard. */
             setSavedId(entryId);
             await clearAfterCommit();
-            await readBack(entryId, committedReceipt.current, committedCheckups.current);
+            await readBack(entryId);
         } catch (error) {
             if (postedEntryId && await verifyAttempt(postedEntryId)) return;
             setWriteFailed(true);
@@ -988,12 +989,12 @@ export function PatientEntryComposer({ focusRef, seed = '', initialFinder, chat,
                     {receipt.value.items.map(saved => {
                         const item = elements.items.find(candidate => candidate.id === saved.id);
                         if (item) return <li key={saved.id} data-testid="entry-receipt-item">
-                            <b>{ITEM_TAG[item.kind]}</b> · {item.label} <span className="lume-code">{itemCode(item)}</span>
-                            <small>{receipt.read?.has(saved.id) ? `In ${ITEM_DESTINATION[item.kind]}` : `Da rileggere in ${ITEM_DESTINATION[item.kind]}`} · {itemDetail(item)}</small>
+                            <b>{ITEM_TAG[item.kind]}</b> · <PrivacyBlur>{item.label}</PrivacyBlur> <span className="lume-code"><PrivacyBlur>{itemCode(item)}</PrivacyBlur></span>
+                            <small>{receipt.read?.has(saved.id) ? `In ${ITEM_DESTINATION[item.kind]}` : `Da rileggere in ${ITEM_DESTINATION[item.kind]}`} · <PrivacyBlur>{itemDetail(item)}</PrivacyBlur></small>
                         </li>;
                         const checkup = receipt.checkups.find(candidate => candidate.id === saved.id);
                         return checkup ? <li key={saved.id} data-testid="entry-receipt-item">
-                            <b>Richiamo</b> · {checkup.vaccine}
+                            <b>Richiamo</b> · <PrivacyBlur>{checkup.vaccine}</PrivacyBlur>
                             <small>{receipt.read?.has(saved.id) ? 'In Oggi' : 'Da rileggere in Oggi'} · dal {formatItalianCalendarDate(checkup.followUpDate)}</small>
                         </li> : null;
                     })}

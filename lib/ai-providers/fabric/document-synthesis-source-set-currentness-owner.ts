@@ -19,7 +19,6 @@ export type DocumentSynthesisSourceSetCurrentness = Readonly<{
     sources: readonly Source[];
 }>;
 type Capsule = Readonly<{ snapshot(): DocumentSynthesisSourceSetCurrentness | null; transition(sourceSet: unknown): boolean; revoke(): void; dispose(): void }>;
-export type DocumentSynthesisSourceSetCurrentnessAccessor = Readonly<{ snapshot(): DocumentSynthesisSourceSetCurrentness | null }>;
 export type DocumentSynthesisSourceSetValidationToken = Readonly<Record<never, never>>;
 export type DocumentSynthesisSourceSetExecutionInput = Readonly<{ currentness: DocumentSynthesisSourceSetCurrentness; prompt: string; validationToken: DocumentSynthesisSourceSetValidationToken }>;
 export type DocumentSynthesisSourceSetExecutionInputAccessor = Readonly<{ snapshotExecutionInput(): DocumentSynthesisSourceSetExecutionInput | null }>;
@@ -29,7 +28,6 @@ type ProviderInput = Readonly<{ prompt: string }>;
 type CapsuleBinding = Readonly<{
     owner: ServerSessionProjectionOwner;
     session: unknown;
-    accessor: DocumentSynthesisSourceSetCurrentnessAccessor;
     executionInputAccessor: DocumentSynthesisSourceSetExecutionInputAccessor;
 }>;
 type ValidationEntry = Readonly<{ capsule: object; owner: ServerSessionProjectionOwner; session: unknown; validate(envelopeToken: object): DocumentSynthesisSourceSetValidationResult }>;
@@ -61,16 +59,6 @@ export class DocumentSynthesisSourceSetCurrentnessOwnerConfigurationError extend
         super('Document synthesis source-set currentness owner configuration rejected');
         this.name = 'DocumentSynthesisSourceSetCurrentnessOwnerConfigurationError';
     }
-}
-
-export function resolveDocumentSynthesisSourceSetCurrentnessAccessor(value: unknown, owner: unknown, session: unknown): DocumentSynthesisSourceSetCurrentnessAccessor | null {
-    if (typeof value !== 'object' || value === null || IsProxy(value)) return null;
-    try {
-        if (!ReflectApply(weakSetHas, authenticCapsules, [value])) return null;
-        const binding = ReflectApply(weakMapGet, capsuleBindings, [value]) as CapsuleBinding | undefined;
-        if (!binding || binding.owner !== owner || binding.session !== session) return null;
-        return binding.accessor;
-    } catch { return null; }
 }
 
 /** Resolves one atomic currentness-and-prompt snapshot for a branded owner/session capsule only. */
@@ -272,7 +260,6 @@ export function createDocumentSynthesisSourceSetCurrentnessOwner(value: unknown)
         revoke() { terminal = true; port.dispose(); },
         dispose() { terminal = true; port.dispose(); },
     }) as Capsule;
-    const accessor = sealed({ snapshot: capsule.snapshot }) as DocumentSynthesisSourceSetCurrentnessAccessor;
     const validationResult = (sourceSet: object, envelopeToken: object): DocumentSynthesisSourceSetValidationResult => {
         if (resolving) { reentered = true; return VALIDATION_DENIED; }
         resolving = true; reentered = false;
@@ -300,6 +287,6 @@ export function createDocumentSynthesisSourceSetCurrentnessOwner(value: unknown)
         },
     }) as DocumentSynthesisSourceSetExecutionInputAccessor;
     ReflectApply(weakSetAdd, authenticCapsules, [capsule]);
-    ReflectApply(weakMapSet, capsuleBindings, [capsule, sealed({ owner: input.owner, session: input.session, accessor, executionInputAccessor }) as CapsuleBinding]);
+    ReflectApply(weakMapSet, capsuleBindings, [capsule, sealed({ owner: input.owner, session: input.session, executionInputAccessor }) as CapsuleBinding]);
     return capsule;
 }

@@ -1,31 +1,16 @@
-import { negationCues } from './clinical-context-lexicon';
 import { splitDocumentIntoLines } from './document-excerpt';
 
 export type DocumentInputSourceKind = 'text' | 'ocr' | 'xml';
-
-export type DocumentNormalizationDateHint = {
-    raw: string;
-    iso: string;
-};
 
 export type DocumentNormalizationSection = {
     heading: string;
     content: string;
 };
 
-export type DocumentNormalizationHints = {
-    structuredNarrative: boolean;
-    detectedHeadings: string[];
-    normalizedDates: DocumentNormalizationDateHint[];
-    negationPhrases: string[];
-    temporalityPhrases: string[];
-};
-
 export type NormalizedDocumentInput = {
     sourceKind: DocumentInputSourceKind;
     normalizedText: string;
     sections: DocumentNormalizationSection[];
-    hints: DocumentNormalizationHints;
 };
 
 type NormalizeDocumentInputOptions = {
@@ -71,19 +56,6 @@ const HEADING_BOUNDARY_REGEX = new RegExp(
     'giu',
 );
 
-const TEMPORALITY_PATTERNS = [
-    /\banamnesi remota\b/giu,
-    /\bpregress\w*\b/giu,
-    /\bin passato\b/giu,
-    /\bstoric\w*\b/giu,
-    /\battual\w*\b/giu,
-    /\bcronich\w*\b/giu,
-    /\bfollow[\s-]?up\b/giu,
-    /\bcontroll\w*\b/giu,
-];
-
-const DATE_TOKEN_REGEX = /\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/g;
-
 function detectSourceKind(raw: string, requested: NormalizeDocumentInputOptions['sourceKind']): DocumentInputSourceKind {
     if (requested && requested !== 'auto') return requested;
 
@@ -106,15 +78,10 @@ function extractXmlTagContent(source: string, tagName: string): string {
 }
 
 function decodeXmlEntities(source: string): string {
-    return source.replace(/&(#x?[0-9A-Fa-f]+|[A-Za-z]+);/g, (_, entity: string) => {
-        if (entity.startsWith('#x') || entity.startsWith('#X')) {
-            const codePoint = Number.parseInt(entity.slice(2), 16);
-            return Number.isNaN(codePoint) ? '' : String.fromCodePoint(codePoint);
-        }
-
+    return source.replace(/&(#[xX][0-9A-Fa-f]+|#[0-9]+|[A-Za-z]+);/g, (_, entity: string) => {
         if (entity.startsWith('#')) {
-            const codePoint = Number.parseInt(entity.slice(1), 10);
-            return Number.isNaN(codePoint) ? '' : String.fromCodePoint(codePoint);
+            const codePoint = Number(entity.slice(1).replace(/^x/i, '0x'));
+            return codePoint > 0 && codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff) ? String.fromCodePoint(codePoint) : '';
         }
 
         return XML_ENTITY_MAP[entity] ?? '';
@@ -263,65 +230,6 @@ function normalizeFreeText(raw: string): { normalizedText: string; sections: Doc
     };
 }
 
-// Finestra pivot per anni a 2 cifre: l'anno di default e 20xx, ma se cadrebbe
-// nel futuro rispetto all'anno corrente si interpreta come 19xx. Necessario per
-// le date di nascita (es. 58 -> 1958, non 2058) senza rompere le date recenti.
-export function expandTwoDigitYear(twoDigitYear: string, currentYear: number): number {
-    const yy = Number.parseInt(twoDigitYear, 10);
-    if (Number.isNaN(yy)) return Number.NaN;
-    const candidate = 2000 + yy;
-    return candidate > currentYear ? 1900 + yy : candidate;
-}
-
-function collectNormalizedDates(text: string): DocumentNormalizationDateHint[] {
-    const seen = new Set<string>();
-    const dates: DocumentNormalizationDateHint[] = [];
-    const currentYear = new Date().getFullYear();
-
-    for (const match of text.matchAll(DATE_TOKEN_REGEX)) {
-        const [raw, dayValue, monthValue, yearValue] = match;
-        const day = Number.parseInt(dayValue, 10);
-        const month = Number.parseInt(monthValue, 10);
-        const year = yearValue.length === 2
-            ? expandTwoDigitYear(yearValue, currentYear)
-            : Number.parseInt(yearValue, 10);
-
-        if (
-            Number.isNaN(day)
-            || Number.isNaN(month)
-            || Number.isNaN(year)
-            || day < 1
-            || day > 31
-            || month < 1
-            || month > 12
-        ) {
-            continue;
-        }
-
-        const iso = `${year.toString().padStart(4, '0')}-${monthValue.padStart(2, '0')}-${dayValue.padStart(2, '0')}`;
-        const key = `${raw}|${iso}`;
-        if (seen.has(key)) continue;
-
-        seen.add(key);
-        dates.push({ raw, iso });
-    }
-
-    return dates;
-}
-
-function uniquePhraseHits(phrases: Iterable<string>): string[] {
-    const seen = new Set<string>();
-    const hits: string[] = [];
-    for (const phrase of phrases) {
-        const value = phrase.replace(/\s+/gu, ' ').trim();
-        const key = value.toLowerCase();
-        if (!value || seen.has(key)) continue;
-        seen.add(key);
-        hits.push(value);
-    }
-    return hits;
-}
-
 export function normalizeDocumentInput(
     raw: string,
     options: NormalizeDocumentInputOptions = {},
@@ -334,12 +242,5 @@ export function normalizeDocumentInput(
         sourceKind,
         normalizedText,
         sections: base.sections,
-        hints: {
-            structuredNarrative: sourceKind === 'xml' && base.sections.length > 0,
-            detectedHeadings: base.sections.map((section) => section.heading),
-            normalizedDates: collectNormalizedDates(normalizedText),
-            negationPhrases: uniquePhraseHits(Array.from(negationCues(normalizedText), ({ text }) => text)),
-            temporalityPhrases: uniquePhraseHits(TEMPORALITY_PATTERNS.flatMap((pattern) => Array.from(normalizedText.matchAll(pattern), ([text]) => text))),
-        },
     };
 }

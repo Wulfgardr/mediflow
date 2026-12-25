@@ -150,7 +150,7 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
             content: grouped => <ChangeRow name={<PrivacyBlur>{result.display}</PrivacyBlur>} detail={<PrivacyBlur>{result.value}</PrivacyBlur>} status={grouped ? undefined : outOfRange} tone="critical">
                 <Fact label="Prima">{result.previous ? <><PrivacyBlur>{result.previous.value}</PrivacyBlur> (<SheetDate date={result.previous.date} />)</> : 'Nessuna misura precedente nella stessa unità.'}</Fact>
                 <Fact label="Ora"><PrivacyBlur>{result.value}</PrivacyBlur> · Misura del <SheetDate date={result.observed} /></Fact>
-                <Fact label="Riferimento">{[result.low !== null ? `da ${result.low.toLocaleString('it-IT')}` : null, result.high !== null ? `fino a ${result.high.toLocaleString('it-IT')}` : null].filter(Boolean).join(' ')}</Fact>
+                <Fact label="Riferimento"><PrivacyBlur>{[result.low !== null ? `da ${result.low.toLocaleString('it-IT')}` : null, result.high !== null ? `fino a ${result.high.toLocaleString('it-IT')}` : null].filter(Boolean).join(' ')}</PrivacyBlur></Fact>
             </ChangeRow> }];
         if ((row.kind === 'new_value' || row.kind === 'service_report') && row.date) return [{ id: row.key, date: row.date, status: row.flag ? outOfRange : row.label, tone: row.flag ? 'critical' : 'neutral',
             content: () => <NewValue row={row} openSource={openSource} /> }];

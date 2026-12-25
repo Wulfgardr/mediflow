@@ -13,6 +13,7 @@ const birthDate = '1972-04-12T00:00:00.000Z';
 const patientLabel = (now: Date) => `Sintetica Qax, ${ageInYears(now, new Date(birthDate))} anni`;
 const threshold = (page: Page) => page.getByRole('region', { name: 'Cambio di stato della terapia', exact: true });
 const row = (page: Page, secondary = false) => page.locator('#terapie').getByRole('row').filter({ has: page.getByText(secondary ? 'Farmaco sintetico secondario' : 'Ramipril sintetico 5 mg', { exact: true }) });
+const paragraph = (page: Page, text: string) => threshold(page).locator('p').filter({ hasText: new RegExp(`^${text}$`) });
 const confirm = (page: Page) => threshold(page).getByRole('button', { name: /^(Sospendi|Concludi|Riattiva) (Ramipril sintetico 5 mg|Farmaco sintetico secondario)$/ });
 
 async function action(page: Page, name: string, secondary = false) {
@@ -35,7 +36,7 @@ async function expectConfirmation(page: Page, question: string, fromStatus = 'at
     await expect(title).toHaveClass(/\btype-threshold\b/);
     await expect(title).toHaveCSS('font-size', '15px');
     await expect(title).toHaveCSS('font-weight', '600');
-    await expect(region.getByText(patientLabel(new Date()), { exact: true })).toHaveClass('type-body');
+    await expect(paragraph(page, patientLabel(new Date()))).toHaveClass('type-body');
     await expect(region.getByText('Conferma il cambio di stato', { exact: true })).toHaveCount(0);
     await expect(region.locator('.lume-point')).toHaveCount(0);
 }
@@ -58,8 +59,8 @@ async function expectUncertainOutcome(page: Page, legacy = false) {
     await expect(title).toHaveCSS('color', warningColor);
     await expect(region.locator('.lume-point')).toHaveCount(0);
     await expect(region.getByText(legacy ? 'La registrazione può essere ancora in corso. Il nuovo invio resta bloccato finché la rilettura non ne chiarisce l’esito.' : 'La registrazione può essere ancora in corso. Il nuovo invio resta bloccato. Leggi la ricevuta oppure ritira esplicitamente la richiesta.', { exact: true })).toBeVisible();
-    await expect(region.getByText('Ramipril sintetico 5 mg · 1 cp al mattino', { exact: true })).toBeVisible();
-    await expect(region.getByText(patientLabel(new Date()), { exact: true })).toBeVisible();
+    await expect(paragraph(page, 'Ramipril sintetico 5 mg · 1 cp al mattino')).toBeVisible();
+    await expect(paragraph(page, patientLabel(new Date()))).toBeVisible();
 }
 
 async function fixture(page: Page): Promise<Fixture> {
@@ -347,6 +348,8 @@ test('an ambiguous command survives reload and unrelated advancement until expli
     await expect((await action(page, 'Concludi'))).toBeDisabled();
     await expect((await action(page, 'Modifica'))).toBeDisabled();
     await expect(confirm(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await threshold(page).getByRole('button', { name: 'Rileggi e verifica', exact: true }).click();
     await expectUncertainOutcome(page);
     expect(writes).toHaveLength(1);
