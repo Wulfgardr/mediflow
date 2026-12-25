@@ -649,20 +649,22 @@ test('registri della scheda: parametri, terapie, prestazioni, protesica, sintesi
     }
 });
 
+function isTestNode(node: unknown): node is TestNode {
+    return Boolean(node && typeof node === 'object' && 'type' in node && 'props' in node);
+}
+
 function expandTree(node: unknown): unknown {
     if (Array.isArray(node)) return node.map(expandTree);
-    if (!node || typeof node !== 'object' || !('type' in node)) return node;
-    const item = node as TestNode;
-    return typeof item.type === 'function' ? expandTree(item.type(item.props)) : { ...item, props: { ...item.props, children: expandTree(item.props.children) } };
+    if (!isTestNode(node)) return node;
+    return typeof node.type === 'function' ? expandTree(node.type(node.props)) : { ...node, props: { ...node.props, children: expandTree(node.props.children) } };
 }
 
 function unmaskedTreeText(node: unknown): string {
     if (Array.isArray(node)) return node.map(unmaskedTreeText).join(' ');
     if (node === null || node === undefined || typeof node === 'boolean') return '';
-    if (typeof node !== 'object' || !('type' in node)) return String(node);
-    const item = node as TestNode;
-    if (item.props['data-privacy-masked'] === 'true') return '';
-    return unmaskedTreeText(item.props.children);
+    if (!isTestNode(node)) return String(node);
+    if (node.props['data-privacy-masked'] === 'true') return '';
+    return unmaskedTreeText(node.props.children);
 }
 
 const contractPrivacyBlur = {
@@ -755,7 +757,8 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
     assert.equal(retentionClear.includes('Zero'), false, 'cognome paziente scoperto in Conservazione');
     assert.equal(retentionClear.includes('referto_conservazione_sintetico.pdf'), false, 'nome file scoperto nei blocchi');
     const discardBtn = find(retentionTree, node => node.props['data-testid'] === 'retention-discard');
-    await (discardBtn.props.onClick as () => Promise<void>)();
+    assert.equal(typeof discardBtn.props.onClick, 'function');
+    if (typeof discardBtn.props.onClick === 'function') await discardBtn.props.onClick();
     const discardConfirm = confirms.at(-1);
     assert.ok(discardConfirm?.title);
     assert.equal(unmaskedTreeText(expandTree(discardConfirm.title)).includes('Zero'), false, 'conferma scarto espone il nome del paziente');
@@ -764,7 +767,8 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
         fileName: 'app/patients/new/page.tsx',
         compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText;
-    const newMod = { exports: {} as { default?: () => unknown } };
+    const newExports: { default?: () => unknown } = {};
+    const newMod = { exports: newExports };
     const newImports: Record<string, unknown> = {
         'react': { createElement: (type: TestNode['type'], props: Record<string, unknown> | null, ...children: unknown[]) => element(type, { ...(props ?? {}), children }), Suspense: ({ children }: { children?: unknown }) => children, useCallback: (fn: unknown) => fn, useReducer: (_r: unknown, init: unknown) => [init, () => {}], useRef: (v: unknown) => ({ current: v }), useSyncExternalStore: (_s: unknown, g: () => unknown) => g() },
         'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: Symbol.for('f') },
@@ -790,7 +794,8 @@ test('proposta di controllo, conservazione, nuova scheda duplicata e modifica da
         window: { location: { hash: '' }, addEventListener() {}, removeEventListener() {} },
     });
     const newForm = find(expandTree(newMod.exports.default!()), node => node.type === 'form');
-    await (newForm.props.onSubmit as (data: Record<string, unknown>) => Promise<void>)({ taxCode: 'CF_TEST_00000140', identifierType: 'cf' });
+    assert.equal(typeof newForm.props.onSubmit, 'function');
+    if (typeof newForm.props.onSubmit === 'function') await newForm.props.onSubmit({ taxCode: 'CF_TEST_00000140', identifierType: 'cf' });
     const dupConfirm = confirms.at(-1);
     assert.ok(dupConfirm?.message);
     assert.equal(unmaskedTreeText(expandTree(dupConfirm.message)).includes('One'), false, 'conferma duplicato espone il nome del paziente');

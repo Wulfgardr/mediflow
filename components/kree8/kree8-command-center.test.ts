@@ -253,17 +253,19 @@ test('Cmd-K rejects 401/403 lookup, hides stale patients on refresh error while 
         { id: 'stale-1', firstName: 'Xdue', lastName: 'Zero', taxCode: 'SYNTH00000000011', isArchived: false, deletedAt: null },
     ];
     let captured: { querier: () => Promise<readonly PatientLookupRow[] | null>; tables: readonly string[] | undefined } | undefined;
-    const queryState = { data: sample as readonly PatientLookupRow[] | null, error: null as unknown, loading: false };
+    const queryState: { data: readonly PatientLookupRow[] | null; error: unknown; loading: boolean } = { data: sample, error: null, loading: false };
     const clicked: string[] = [];
     const compiled = ts.transpileModule(readFileSync('components/kree8/kree8-command-center.tsx', 'utf8'), {
         fileName: 'components/kree8/kree8-command-center.tsx',
         compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText;
+    const isTestNode = (node: unknown): node is TestNode => Boolean(node && typeof node === 'object' && 'type' in node && 'props' in node);
     const mount = (query: string) => {
         const states = new Map<number, unknown>([[0, query], [1, undefined]]);
         const refs: Array<{ current: unknown }> = [];
         let stateCursor = 0, refCursor = 0;
-        const mod = { exports: {} as { Kree8CommandCenter?: (props: Record<string, unknown>) => unknown } };
+        const exportsObj: { Kree8CommandCenter?: (props: Record<string, unknown>) => unknown } = {};
+        const mod = { exports: exportsObj };
         const req = (id: string): unknown => {
             if (id === 'react') return {
                 useState: (init: unknown) => { const i = stateCursor++; if (!states.has(i)) states.set(i, init); return [states.get(i), (v: unknown) => states.set(i, v)]; },
@@ -296,9 +298,8 @@ test('Cmd-K rejects 401/403 lookup, hides stale patients on refresh error while 
         runInNewContext(compiled, { module: mod, exports: mod.exports, require: req, CSS: { escape: (v: string) => v } });
         const expand = (node: unknown): unknown => {
             if (Array.isArray(node)) return node.map(expand);
-            if (!node || typeof node !== 'object' || !('type' in node)) return node;
-            const item = node as TestNode;
-            return typeof item.type === 'function' ? expand(item.type(item.props)) : { ...item, props: { ...item.props, children: expand(item.props.children) } };
+            if (!isTestNode(node)) return node;
+            return typeof node.type === 'function' ? expand(node.type(node.props)) : { ...node, props: { ...node.props, children: expand(node.props.children) } };
         };
         return {
             refs,
@@ -329,7 +330,8 @@ test('Cmd-K rejects 401/403 lookup, hides stale patients on refresh error while 
     assert.equal(text(alert), 'Elenco pazienti non disponibile.');
     const input = find(failedTree, node => node.type === 'input');
     assert.equal(input.props['aria-activedescendant'], undefined);
-    (input.props.onKeyDown as (event: { key: string; preventDefault: () => void }) => void)({ key: 'Enter', preventDefault: () => {} });
+    assert.equal(typeof input.props.onKeyDown, 'function');
+    if (typeof input.props.onKeyDown === 'function') input.props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
     assert.equal(clicked.length, 0);
 
     const commandsOnly = mount('impost');
@@ -338,6 +340,7 @@ test('Cmd-K rejects 401/403 lookup, hides stale patients on refresh error while 
     assert.ok(flatten(commandsTree).some(node => node.props.id === 'kree8-command-settings'));
     assert.equal(flatten(commandsTree).some(node => String(node.props.id ?? '').startsWith('kree8-command-patient-')), false);
     const commandInput = find(commandsTree, node => node.type === 'input');
-    (commandInput.props.onKeyDown as (event: { key: string; preventDefault: () => void }) => void)({ key: 'Enter', preventDefault: () => {} });
+    assert.equal(typeof commandInput.props.onKeyDown, 'function');
+    if (typeof commandInput.props.onKeyDown === 'function') commandInput.props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
     assert.deepEqual(clicked, ['#kree8-command-settings']);
 });
