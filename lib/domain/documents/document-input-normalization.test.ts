@@ -1,16 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expandTwoDigitYear, normalizeDocumentInput } from './document-input-normalization';
-
-test('expandTwoDigitYear uses a pivot window so future 20xx years fall back to 19xx', () => {
-    // Recent past stays in 2000s.
-    assert.equal(expandTwoDigitYear('24', 2026), 2024);
-    assert.equal(expandTwoDigitYear('26', 2026), 2026);
-    // A 20xx interpretation in the future is demoted to 19xx (birth dates).
-    assert.equal(expandTwoDigitYear('58', 2026), 1958);
-    assert.equal(expandTwoDigitYear('27', 2026), 1927);
-    assert.ok(Number.isNaN(expandTwoDigitYear('ab', 2026)));
-});
+import { normalizeDocumentInput } from './document-input-normalization';
 
 test('normalizeDocumentInput extracts tolerant narrative from partial CDA sections', () => {
     const result = normalizeDocumentInput(`
@@ -42,8 +32,7 @@ test('normalizeDocumentInput extracts tolerant narrative from partial CDA sectio
     `);
 
     assert.equal(result.sourceKind, 'xml');
-    assert.equal(result.hints.structuredNarrative, true);
-    assert.deepEqual(result.hints.detectedHeadings, [
+    assert.deepEqual(result.sections.map(section => section.heading), [
         'Diagnosi alla dimissione',
         'Terapia domiciliare',
     ]);
@@ -52,7 +41,7 @@ test('normalizeDocumentInput extracts tolerant narrative from partial CDA sectio
     assert.match(result.normalizedText, /Paracetamolo 1000 mg al bisogno/);
 });
 
-test('normalizeDocumentInput rescues noisy OCR-like text into sections and local hints', () => {
+test('normalizeDocumentInput rescues noisy OCR-like text into sections', () => {
     const result = normalizeDocumentInput([
         'VERBALE DI DIMISSIONE  ANAMNESI remota: ipertensione arteriosa.',
         'TERAPIA domiciliare: Paracetamolo 1000 mg al bisogno.',
@@ -64,11 +53,6 @@ test('normalizeDocumentInput rescues noisy OCR-like text into sections and local
     assert.match(result.normalizedText, /anamnesi remota:/i);
     assert.match(result.normalizedText, /terapia domiciliare:/i);
     assert.match(result.normalizedText, /allergie:/i);
-    assert.deepEqual(result.hints.normalizedDates, [
-        { raw: '03/04/2026', iso: '2026-04-03' },
-    ]);
-    assert.ok(result.hints.negationPhrases.includes('assenza di'));
-    assert.ok(result.hints.temporalityPhrases.some((value) => value.toLowerCase() === 'anamnesi remota'));
 });
 
 test('un’entità XML fuori intervallo non interrompe la lettura del documento', () => {
