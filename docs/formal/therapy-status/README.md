@@ -1387,3 +1387,9 @@ In `lib/db.ts` l'aggiunta di un allegato porta le attese scelte, la sua
 eliminazione porta le attese da riaprire ed entrambe distinguono il 409 di
 un'attesa cambiata. Le tabelle, le transizioni e i reinvii delle terapie
 restano invariati.
+
+`lib/db.ts` perde l'eliminazione in blocco, il limite lato client, l'invio in
+blocco dei farmaci e tre tabelle che nessuno richiamava. `ApiTable.add`,
+`update`, `delete` e le letture restano invariati. Transizioni, CAS, audit e
+ricevute del comando di stato terapia non cambiano; è aggiornato il solo digest
+di `lib/db.ts`.

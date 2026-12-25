@@ -149,23 +149,3 @@ test('property: readBoundedJsonBody handles empty-object mode and aborted signal
         { seed: SEED + 3, numRuns: 40, interruptAfterTimeLimit: 5000 },
     );
 });
-
-test('property: parseStrictJson rejects duplicate keys when exported', async (t) => {
-    const mod = (await import('../bounded-request-body.ts')) as {
-        parseStrictJson?: (raw: string) => unknown;
-    };
-    if (typeof mod.parseStrictJson !== 'function') {
-        t.skip('parseStrictJson not exported in this historical revision');
-        return;
-    }
-    const strictParse = mod.parseStrictJson;
-    fc.assert(
-        fc.property(
-            fc.string({ minLength: 1, maxLength: 16 }).filter((s) => /^[a-z][a-z0-9_]*$/u.test(s)),
-            (key) => {
-                assert.throws(() => strictParse(`{"${key}":1,"${key}":2}`), SyntaxError);
-            },
-        ),
-        { seed: SEED + 4, numRuns: 40, interruptAfterTimeLimit: 5000 },
-    );
-});

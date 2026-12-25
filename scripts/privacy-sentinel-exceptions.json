@@ -20,6 +20,16 @@
     "reason": "Il test verificava la proiezione delle sole date e degli stati nella chat GPUI. La rotta e la proiezione sono state rimosse insieme."
   },
   {
+    "file": "tools/code-explorer/extract-files.test.mjs",
+    "sentinel": "<script",
+    "reason": "La mappa del codice è stata tolta con le sue prove: la pagina generata non esiste più."
+  },
+  {
+    "file": "tools/code-explorer/generate.test.mjs",
+    "sentinel": "<script",
+    "reason": "La mappa del codice è stata tolta con le sue prove: la pagina generata non esiste più."
+  },
+  {
     "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/RIVALUTAZIONE DIABETOLOGICA/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
@@ -30,9 +40,84 @@
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
   },
   {
+    "file": "lib/domain/documents/document-source-provenance-audit.test.ts",
+    "sentinel": "/synthetic-secret/",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "Synthetic deleted diary content",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "Synthetic invalidated summary",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "synthetic-patient",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "Synthetic review planned",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
     "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/Metformina/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/Docker|127\\.0\\.0\\.1:8888|ICD_BASE_URL|API locale/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/\\/api\\/icd\\/proxy\\?q=|diabete|Docker|API locali/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/Docker|8888|\\?uri=|docker compose|env:\\s*['\"]docker['\"]/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/ICD-11 locale|porta 8888|gestito dal launcher/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/mediflow\\.reference-data\\.icd11-search-(?:response|receipt)\\.v1|destinationEntities|theCode/u",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/settings/chatgpt-synthesis-panel.test.ts",
+    "sentinel": "/\\b(?:createRequire|packageRequire)\\b/u",
+    "reason": "La prova leggeva il testo di un'altra prova nel browser; il caricamento ESM si verifica eseguendola."
+  },
+  {
+    "file": "lib/fabric-generative-production-boundary.test.ts",
+    "sentinel": "/refreshPatientSummaryIfEnabled|generatePatientTreatmentReasoningDraft|synthesizeDocument/u",
+    "reason": "Le tre funzioni cercate non esistono più nella repository, quindi il divieto non poteva fallire."
+  },
+  {
+    "file": "scripts/icd-docker-packaging-retirement.test.mjs",
+    "sentinel": "/docker run|127\\.0\\.0\\.1:8888/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "scripts/icd-docker-packaging-retirement.test.mjs",
+    "sentinel": "/docs\\/icd-local-setup\\.md/u",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "scripts/icd-docker-runtime-retirement.test.mjs",
+    "sentinel": "/command -v docker|docker-compose|ICD-11 API \\(Docker\\)/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
   },
   {
     "file": "lib/domain/documents/patient-document-review.test.ts",
@@ -78,6 +163,16 @@
     "file": "lib/document-router-control-flow-audit.test.ts",
     "sentinel": "/rawMarkdown|fileName|summary|Xdemo Zcase/i",
     "reason": "Rimosso insieme a lib/document-router-control-flow-audit.ts e alla rotta ai/document-router-audit senza client (WUL-1004): il registro ombra del router documentale non esiste più."
+  },
+  {
+    "file": "lib/security/application-lock-server.test.ts",
+    "sentinel": "/invalidateServerSessionForApplicationLock|evaluateApplicationLockAttempt|preserveApplicationLockReceipt/u",
+    "reason": "Due dei tre nomi non esistono più; il divieto sul terzo resta nella stessa prova."
+  },
+  {
+    "file": "lib/security/native-chat-access-confirmation.test.ts",
+    "sentinel": "/fetch\\(|updateModelContext|masterKey|Authorization|gestureProof|document\\.cookie/u",
+    "reason": "Il divieto passa identico a lib/chat-card/synthetic-card-broker.test.ts; la conferma provata qui non aveva più utilizzatori."
   },
   {
     "file": "lib/local-operation/journal-history.test.ts",
