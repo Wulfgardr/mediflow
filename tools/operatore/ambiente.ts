@@ -2,6 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+export function scriviFilePrivato(file: string, testo: string) {
+    const temporaneo = `${file}.${process.pid}.tmp`;
+    writeFileSync(temporaneo, testo, { mode: 0o600 });
+    chmodSync(temporaneo, 0o600);
+    renameSync(temporaneo, file);
+}
+
 class MemoriaStorage {
     protected valori = new Map<string, string>();
     get length() { return this.valori.size; }
@@ -23,10 +30,7 @@ class FileStorage extends MemoriaStorage {
     }
     protected override salva() {
         mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-        const temporaneo = `${this.file}.${process.pid}.tmp`;
-        writeFileSync(temporaneo, JSON.stringify(Object.fromEntries(this.valori)), { mode: 0o600 });
-        chmodSync(temporaneo, 0o600);
-        renameSync(temporaneo, this.file);
+        scriviFilePrivato(this.file, JSON.stringify(Object.fromEntries(this.valori)));
     }
 }
 

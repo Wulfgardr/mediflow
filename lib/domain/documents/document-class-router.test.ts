@@ -69,3 +69,9 @@ test('no usable signal falls back to unknown/low', () => {
     assert.equal(result.classification, 'unknown');
     assert.equal(result.confidence, 'low');
 });
+
+test('una data impossibile nel nome del file non diventa la data del documento', () => {
+    assert.equal(parseFileNameHints('2026-02-31__laboratorio__emocromo.pdf').documentDate, undefined);
+    assert.equal(parseFileNameHints('2026-13-01__laboratorio__emocromo.pdf').documentDate, undefined);
+    assert.equal(parseFileNameHints('2024-02-29__laboratorio__emocromo.pdf').documentDate, '2024-02-29');
+});

@@ -70,3 +70,10 @@ test('normalizeDocumentInput rescues noisy OCR-like text into sections and local
     assert.ok(result.hints.negationPhrases.includes('assenza di'));
     assert.ok(result.hints.temporalityPhrases.some((value) => value.toLowerCase() === 'anamnesi remota'));
 });
+
+test('un’entità XML fuori intervallo non interrompe la lettura del documento', () => {
+    const read = (entity: string) => normalizeDocumentInput(`<section><title>Diagnosi</title><text>Testo ${entity} sintetico</text></section>`, { sourceKind: 'xml' }).normalizedText;
+    for (const entity of ['&#1114112;', '&#x110000;', '&#99999999999;']) assert.match(read(entity), /Testo\s+sintetico/u);
+    assert.match(read('&#232;'), /Testo è sintetico/u);
+    assert.match(read('&#xE8;'), /Testo è sintetico/u);
+});

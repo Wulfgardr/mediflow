@@ -72,3 +72,11 @@ test('CF con prefisso STP o ENI resta CF in CSV, scritture, SISS e documenti', (
         assert.equal(resolveDocumentTaxCodeRoles({ text: `Assistito codice fiscale ${taxCode}` }).taxCodes[0]?.identifierType, 'cf');
     }
 });
+
+test('senza data di nascita il codice fiscale non distingue un centenario da un bambino', () => {
+    const now = new Date('2026-02-10T12:00:00Z');
+    const age = (taxCode: string) => patientAgeLabel({ identifierType: 'cf', taxCode }, now);
+    assert.equal(age('CF_TEST_00000116'), 'circa 1 o 101 anni');
+    assert.equal(age('CF_TEST_00000084'), 'circa 99 anni');
+    assert.equal(age('CF_TEST_00000080'), 'circa 16 anni');
+});

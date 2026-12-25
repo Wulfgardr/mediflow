@@ -107,14 +107,9 @@ function extractXmlTagContent(source: string, tagName: string): string {
 
 function decodeXmlEntities(source: string): string {
     return source.replace(/&(#x?[0-9A-Fa-f]+|[A-Za-z]+);/g, (_, entity: string) => {
-        if (entity.startsWith('#x') || entity.startsWith('#X')) {
-            const codePoint = Number.parseInt(entity.slice(2), 16);
-            return Number.isNaN(codePoint) ? '' : String.fromCodePoint(codePoint);
-        }
-
         if (entity.startsWith('#')) {
-            const codePoint = Number.parseInt(entity.slice(1), 10);
-            return Number.isNaN(codePoint) ? '' : String.fromCodePoint(codePoint);
+            const codePoint = Number(entity.slice(1).replace(/^x/i, '0x'));
+            return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : '';
         }
 
         return XML_ENTITY_MAP[entity] ?? '';

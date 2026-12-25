@@ -14,7 +14,7 @@ const patient = { id: 'synthetic', taxCode: 'TEST-synthetic', version: 1 };
 const attachment = { id: 'synthetic-attachment', patientId: patient.id, name: 'synthetic', path: 'synthetic',
     type: 'text/plain', size: 1, currentness: { sourceRef: 'a'.repeat(64), revision: 1, freshnessEpoch: 1 } };
 
-test('cleanup rejects a child-list failure after confirmed patient deletion and waits for pending cleanup', async t => {
+test('cleanup rejects a child-list failure before any patient deletion and waits for pending cleanup', async t => {
     await fixture(t);
     const deleted: string[] = [];
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
@@ -33,9 +33,9 @@ test('cleanup rejects a child-list failure after confirmed patient deletion and 
     });
     await assert.rejects(nukeTestData(false), error => {
         assert.ok(error instanceof SeederIncompleteError);
-        assert.equal(error.outcome.confirmedPatients, 1);
+        assert.equal(error.outcome.confirmedPatients, 0);
         assert.equal(error.outcome.confirmedRelatedRecords, 1);
-        assert.deepEqual(deleted, ['/api/patients/synthetic', '/api/attachments/synthetic-attachment']);
+        assert.deepEqual(deleted, ['/api/attachments/synthetic-attachment']);
         return true;
     });
 });
@@ -55,12 +55,12 @@ test('cleanup success reports patients, excludes other patients and preserves de
     assert.deepEqual(deletes, ['/api/patients/synthetic']);
 });
 
-test('cleanup first rejected deletion reports zero confirmations and does not retry or start child cleanup', async t => {
+test('cleanup first rejected patient deletion reports zero confirmations and does not retry', async t => {
     await fixture(t);
     const calls: string[] = [];
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
         calls.push(url);
-        return init?.method === 'DELETE' ? Response.json({}, { status: 409 }) : Response.json([patient]);
+        return init?.method === 'DELETE' ? Response.json({}, { status: 409 }) : Response.json(url === '/api/patients' ? [patient] : []);
     });
     await assert.rejects(nukeTestData(false), error => {
         assert.ok(error instanceof SeederIncompleteError);
@@ -68,7 +68,8 @@ test('cleanup first rejected deletion reports zero confirmations and does not re
         assert.match(error.message, /senza conferma/);
         return true;
     });
-    assert.deepEqual(calls, ['/api/patients', '/api/patients/synthetic']);
+    assert.deepEqual(calls.filter(url => url.startsWith('/api/patients')), ['/api/patients', '/api/patients/synthetic']);
+    assert.equal(calls.at(-1), '/api/patients/synthetic');
 });
 
 test('cleanup unavailable authenticated list cannot be mistaken for an empty successful cleanup', async t => {
@@ -136,4 +137,16 @@ test('full reset returns no inferred count and the UI selects its generic succes
     assert.deepEqual(await nukeTestData(true), { mode: 'full' });
     assert.deepEqual(calls, ['/api/entries', '/api/therapies', '/api/checkups', '/api/attachments',
         '/api/patients', '/api/conversations', '/api/messages']);
+});
+
+test('cleanup reads the linked records while the server still lists them, before their patient is deleted', async t => {
+    await fixture(t);
+    const deletes: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+        if (init?.method === 'DELETE') { deletes.push(url); return Response.json({ success: true }); }
+        if (deletes.includes('/api/patients/synthetic')) return Response.json([]);
+        return Response.json(url === '/api/patients' ? [patient] : url === '/api/attachments' ? [attachment] : []);
+    });
+    assert.deepEqual(await nukeTestData(false), { mode: 'test', deleted: 1 });
+    assert.deepEqual(deletes, ['/api/attachments/synthetic-attachment', '/api/patients/synthetic']);
 });
