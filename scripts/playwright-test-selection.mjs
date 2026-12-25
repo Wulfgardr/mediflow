@@ -25,7 +25,7 @@ export function collectPlaywrightTestFiles(root) {
   return files;
 }
 
-export const PLAYWRIGHT_SHARD_COUNT = 6;
+export const PLAYWRIGHT_SHARD_COUNT = 12;
 export const PLAYWRIGHT_SHARD_ENV = 'MEDIFLOW_E2E_SHARD';
 
 export const PLAYWRIGHT_UNMEASURED_ESTIMATE = Object.freeze({ baseSeconds: 1, bytesPerSecond: 380 });
