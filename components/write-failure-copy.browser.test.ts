@@ -225,6 +225,19 @@ test('scheda: PDF e contesto per Codex portano ciò che è stato registrato altr
     assert.equal(context.openCheckups[0].title, 'Controllo sintetico');
 });
 
+for (const field of ['allergies', 'diagnoses', 'exemptions']) {
+    test(`scheda: ${field} non leggibili, nessun contesto per Codex`, { timeout: 30_000 }, async t => {
+        const page = await browser.newPage();
+        t.after(() => page.close());
+        const sent: string[] = [];
+        page.on('request', request => { if (request.method() === 'POST') sent.push(new URL(request.url()).pathname); });
+        await open(page, 'sheet', () => false, { status: 500, body: {} }, { ...sheetPatient(), [field]: 'Contenuto cifrato non leggibile con la chiave di questa sessione.' }, SHEET_ROWS);
+        await chooseSheetAction(page, 'Invia a Codex');
+        await assertReadable(page, 'Contesto non inviato a Codex. Controlla che allergie, diagnosi ed esenzioni siano leggibili.');
+        assert.equal(sent.includes(CONTEXT_PATH), false);
+    });
+}
+
 test('scheda: controlli negati, nessun contesto per Codex', { timeout: 30_000 }, async t => {
     const page = await browser.newPage();
     t.after(() => page.close());

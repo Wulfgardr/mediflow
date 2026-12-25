@@ -595,10 +595,10 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
             const payload = buildAgentPatientContextPayload({
                 ...sheet,
                 checkups: openCheckups,
-                exemptionCodes: readEncryptedList<string>(sheet.patient.exemptions) ?? [],
+                exemptionCodes: readEncryptedList<string>(sheet.patient.exemptions),
             });
             if (!payload) {
-                showToast('Impossibile preparare il contesto del paziente per Codex.', 'error');
+                showToast('Contesto non inviato a Codex. Controlla che allergie, diagnosi ed esenzioni siano leggibili.', 'error');
                 return;
             }
             const result = await sendPatientContextToLocalKit(payload, sheet.patient);
