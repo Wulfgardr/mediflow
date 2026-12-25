@@ -1496,6 +1496,42 @@ extension MobileDictationTests {
         XCTAssertTrue(recordingFiles().isEmpty)
     }
 
+    func testDiscardedEntryIsRemovedUnreadWhenOnlyTheLedgerRemembersIt() async throws {
+        let discarded = try saved()
+        keys.blocked = discarded.id
+        XCTAssertThrowsError(try store.discard(discarded))
+        keys.blocked = nil
+        keys.unreadable = discarded.id
+        preferences.removeObject(forKey: "mobile-dictation-discard-v1")
+        store = fresh()
+        store.maintain()
+        XCTAssertNil(keys.secrets[discarded.id])
+    }
+
+    func testForeignEntryThatAppearsLaterLeavesTheNewNotesAlone() async throws {
+        for relaunched in [false, true] {
+            let old = try saved()
+            preferences.removePersistentDomain(forName: suite)
+            try FileManager.default.removeItem(at: directory)
+            keys.hidden = true
+            store = fresh()
+            try await store.unlock(context("second"))
+            let mine = try saved()
+            keys.hidden = false
+            if relaunched {
+                store = fresh()
+                try await store.unlock(context("second"))
+            }
+            XCTAssertEqual(try store.history(stop: stop).map(\.recording), [mine])
+            XCTAssertNil(keys.secrets[old.id])
+            XCTAssertEqual(try store.block(0, of: mine).pcm, pcm)
+            try await store.unlock(context("second"))
+            XCTAssertEqual(try store.block(0, of: mine).pcm, pcm)
+            try store.revoke()
+            try await store.unlock(context())
+        }
+    }
+
     func testLastFragmentWithoutSpaceIsDeclared() async throws {
         for stopped in [false, true] {
             let source = TestSource()

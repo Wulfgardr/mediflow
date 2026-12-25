@@ -191,7 +191,7 @@ final class MobileDictationStore {
                 unreadable.insert(id)
             }
         }
-        if let digest, indices.values.contains(where: { $0.authority != digest }) {
+        if let digest, defaults.data(forKey: owner) == nil, indices.values.contains(where: { $0.authority != digest }) {
             try revoke()
             return
         }
@@ -210,7 +210,7 @@ final class MobileDictationStore {
                 continue
             }
             let left = index.deadline.timeIntervalSince(instant)
-            if index.samples == 0 && writer != index.recording {
+            if index.authority != digest ?? authority ?? index.authority || (index.samples == 0 && writer != index.recording) {
                 ledger[id] = nil
                 remove.insert(id)
             } else if let receipt = ledger[id], receipt.outcome != .pending {
