@@ -17,7 +17,7 @@ import { publishAgentIncomingCount } from './agent-incoming-count';
 type BatchResult = { applied: number; remaining: number; reasons: Array<{ message: string; count: number }> };
 type BatchApplication = { processed: number; total: number; result?: never } | { result: BatchResult };
 type VisitDraft = { revision: number; decisions: DraftAgentVisitDecisions };
-type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean };
+type ApplicationError = { message: string; itemId?: string; fromBatch?: boolean; registered?: boolean };
 
 export type ListedPatient = Pick<Patient, 'id' | 'firstName' | 'lastName' | 'taxCode' | 'birthDate' | 'birthYear' | 'isArchived' | 'version'>;
 
@@ -186,7 +186,7 @@ async function readRegisteredVisits(ids: string[], patients: ListedPatient[], si
     const rows = await Promise.allSettled(ids.map(id => fetchIncoming<IncomingAgentCassette>('?visit=' + encodeURIComponent(id), signal)));
     return rows.filter(row => row.status === 'fulfilled').map(row => row.value).filter(row => row.appliedItemIds.length)
         .map(({ id, recipientIds }) => [id, { message: registered + patients.filter(patient => recipientIds?.includes(patient.id))
-            .map(patient => ' nella scheda di ' + patientDisplayName(patient)).join('') + '.' }]);
+            .map(patient => ' nella scheda di ' + patientDisplayName(patient)).join('') + '.', registered: true }]);
 }
 
 function publishIncomingVisits(visits: AgentVisitReview[], unreadableVisits: AgentCassetteIndexEntry[], patients: ListedPatient[], registeredVisits: Array<[string, ApplicationError]> = []) {

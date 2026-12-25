@@ -117,8 +117,8 @@ la schermata chiede prima di chi è.
 
 Se la persona non ha una scheda, il medico la crea dalla visita: nome, cognome e
 data di nascita, o l’anno stimato se la data non è nota. Un nome intero e una
-nascita letti nel testo si possono usare con un pulsante, se la loro frase non
-nomina un familiare. Le schede con un nome simile si vedono prima di creare. La
+nascita letti nel testo si possono usare con un pulsante, se la loro frase e
+quelle accanto non nominano un familiare o un accompagnatore. Le schede con un nome simile si vedono prima di creare. La
 scheda e la visita entrano insieme: se la registrazione non riesce, la scheda non
 resta.
 
@@ -141,6 +141,9 @@ Limiti da conoscere:
   corregge i campi.
 - La nascita si legge dopo «nato», «data di nascita» o «classe», con il giorno e
   l’anno in cifre. «Ha 78 anni» non dà un anno.
+- Se la frase dopo il nome cita un familiare («La figlia riferisce tosse»), il
+  pulsante manca anche per il paziente. Un accompagnatore nominato più lontano non
+  si riconosce.
 - Una persona già in archivio con un nome scritto in modo diverso non compare fra
   le schede simili.
 

@@ -244,8 +244,9 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         {notice && <p ref={node => { if (focusNotice.current) node?.focus(); focusNotice.current = false; }} tabIndex={-1} role={notice.role} className={css.notice}>
             <InkState state="dry">{notice.text}</InkState>
         </p>}
-        {Array.from(applicationErrors, ([id, { message }]) => listedIds.has(id) ? null :
-            <p key={id} role="alert" className={css.alert}>{message}</p>)}
+        {Array.from(applicationErrors, ([id, { message, registered }]) => listedIds.has(id) ? null : registered
+            ? <p key={id} role="status" className={css.notice}><InkState state="dry">{message}</InkState></p>
+            : <p key={id} role="alert" className={css.alert}>{message}</p>)}
         {pdfError && <p role="alert" className={css.alert}>{pdfError}</p>}
         {![displayed.length, unreadableVisits.length, busy, refreshing].some(Boolean) && (
             <section className={surface.tray} data-record-tray="in-arrivo" aria-labelledby="da-decidere-vuoto">

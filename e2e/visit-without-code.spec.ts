@@ -370,6 +370,8 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await expect(tourist.visit).toHaveCount(0, { timeout: 30000 });
         const settled = page.getByText('La visita è già registrata nella scheda di Zdemo Qax.', { exact: true });
         await expect(settled).toBeVisible();
+        await expect(page.getByRole('status').filter({ has: settled })).toHaveCount(1);
+        await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
         await expect(page.getByText(/non è stata applicata|MediFlow non ha risposto/u)).toHaveCount(0);
         await layoutsOf('nuova-7-gia-registrata', page.locator('main').first());
         expect(chart(second)).toEqual({ first_name: 'Qax', last_name: 'Zdemo', tax_code: '', identifier_type: 'none', birth_date: null, birth_date_precision: 'estimated', birth_year: 1960 });

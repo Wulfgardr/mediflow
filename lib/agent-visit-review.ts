@@ -52,7 +52,8 @@ export function newAgentPatientBlock(review: NewAgentPatientReview, identity: Ag
     const taxCode = identity.taxCode.trim().toUpperCase();
     if (review.otherTaxCodes && !newAgentPatientStarted(identity)) return 'Scegli la scheda del paziente.';
     const { birthDate = null, birthYear = null } = identity, uncoded = review.otherTaxCodes && !taxCode;
-    if (!uncoded && (taxCode === review.physicianTaxCode || review.otherTaxCodes?.includes(taxCode) || !isValidItalianTaxCode(taxCode))) return 'Controlla il codice fiscale della visita.';
+    const declared = review.otherTaxCodes && review.proposed.taxCode;
+    if ((declared && taxCode !== declared) || !uncoded && (taxCode === review.physicianTaxCode || review.otherTaxCodes?.includes(taxCode) || !isValidItalianTaxCode(taxCode))) return 'Controlla il codice fiscale della visita.';
     const block = review.pdfIdentities.map(pdf => pdfIdentityBlock(pdf, taxCode)).find(Boolean);
     if (block) return block;
     if (review.birthDate && !birthDateMatchesTaxCode(taxCode, review.birthDate)) return 'Controlla la data di nascita nei PDF.';

@@ -168,6 +168,15 @@ test('nome e cognome si propongono solo da un nome intero e mai da una frase con
     for (const text of ['Il signor Zcase ha tosse.', 'È qui la figlia, la signora Xdema Zcase.', 'Il signor Xdemo Zcase, accompagnato dalla badante.']) assert.deepEqual(read(text), [undefined], text);
 });
 
+test('chi accompagna si riconosce anche dalla frase dopo il nome, e un neonato resta il paziente della sua frase', () => {
+    const read = (text: string) => [findSpokenNames(dictated(text)).map(name => [name.name, Boolean(spokenPerson(name)), name.passage.text]), findSpokenBirths(dictated(text)).length];
+    for (const [text, name] of [['La signora Xone Casoy, nata il 3 marzo 1985. Porta il figlio Qaa di due mesi.', 'Xone Casoy'], ['Sono Xone Casoy, nata il 3 marzo 1985. Porto la bambina.', 'Xone Casoy'],
+        ['La signora Xone Casoy tiene in braccio il neonato.', 'Xone Casoy'], ['L’amministratore di sostegno, signor Qav Zrow.', 'Qav Zrow'],
+        ['Il signor Qav Zrow, nato il 3 marzo 1950. È l’amministratore di sostegno.', 'Qav Zrow']] as const) assert.deepEqual(read(text), [[[name, false, text]], 0], text);
+    for (const text of ['Neonato Qaa Casoy, nato il 3 dicembre 2026. Il neonato pesa tre chili.', 'Il bambino si chiama Qaa Casoy, nato il 3 marzo 2020. Il bambino ha tosse.', 'Paziente Qaa Casoy, nato il 3 marzo 1950. Tosse. La figlia chiama domani.'])
+        assert.deepEqual([read(text)[1], findSpokenNames(dictated(text)).map(spokenPerson)], [1, [{ firstName: 'Qaa', lastName: 'Casoy' }]], text);
+});
+
 test('la nascita dettata si legge con la sua frase, esatta o solo con l’anno, e mai quella di un familiare', () => {
     const read = (text: string) => findSpokenBirths(dictated(text)).map(({ birthDate, birthYear, passage }) => [birthDate ?? birthYear, passage.text]);
     for (const [text, value] of [['Paziente Xdemo Zcase, nato il 3 marzo 1950.', '1950-03-03'], ['Nata a Forlì il 07/12/1961.', '1961-12-07'], ['Data di nascita: 1-2-1980, tosse.', '1980-02-01'],

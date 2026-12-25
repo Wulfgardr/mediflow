@@ -442,6 +442,7 @@ test('senza codice la nuova scheda pretende la nascita, esatta o stimata, e un c
         for (const wrong of [{ birthDate: null, birthYear: undefined }, { birthDate: '1950-03-03', birthYear: 1950 }, { birthDate: '1950-02-31', birthYear: undefined }, { birthDate: '2999-01-01', birthYear: undefined },
             { birthDate: null, birthYear: 0 }, { birthDate: null, birthYear: 1500 }, { birthDate: null, birthYear: 2999 }, { taxCode: 'ZCSXDM' }, { taxCode: 'CF_TEST_00000006' }, { lastName: ' ' }])
             assert.throws(() => applyAgentVisit(request, fixture.session, plan(wrong), ambulatoryId), /AGENT_APPLICATION_DENIED/u, JSON.stringify(wrong));
+        assert.throws(() => applyAgentVisit(request, fixture.session, { ...plan({}), patientId: randomUUID() }, ambulatoryId), /AGENT_APPLICATION_DENIED/u);
         assert.deepEqual(snapshot(), before);
         const receipt = applyAgentVisit(request, fixture.session, plan({}), ambulatoryId);
         assert.equal(applyAgentVisit(request, fixture.session, plan({}), ambulatoryId).eventId, receipt.eventId);
