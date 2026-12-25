@@ -681,7 +681,10 @@ paths:
         stores neither audio nor text. No patient reference is accepted. Drug
         names and doses are returned as recognized, without corrections. One
         transcription runs at a time and one more waits. The request ends within
-        180 seconds of its admission. `Content-Length` is required.
+        180 seconds of its admission. If the transcription needs longer the
+        answer is `DICTATION_PENDING` and the work goes on: the same audio sent
+        again by the same client joins it instead of starting another one.
+        `Content-Length` is required.
       security:
         - pairedClientId: []
           pairedClientToken: []
@@ -6771,6 +6774,7 @@ components:
             - VOICE_RECORDING_OPEN
             - DICTATION_NO_WORDS
             - DICTATION_FAILED
+            - DICTATION_PENDING
             - VOICE_OFF
             - VOICE_MODEL_MISSING
             - DICTATION_QUEUE_FULL
