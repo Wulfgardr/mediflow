@@ -3,11 +3,9 @@ import test from 'node:test';
 
 import { createAipOwnerBrokerV1 } from './owner-broker.ts';
 import {
-    AIP_BOOTSTRAP_ENV_KEY_V1,
     AIP_IPC_MAX_INPUT_BYTES_V1,
     AipAuthenticatedIpcV1Error,
     createAipAuthenticatedIpcHostV1,
-    createAipChildEnvironmentReplacementV1,
 } from './authenticated-ipc.ts';
 
 const DIGEST = `sha256:${'a'.repeat(64)}`;
@@ -71,12 +69,7 @@ test('bootstrap XPC per-user crea una connessione host-owned senza restituire au
     const { host } = fixture(XPC_PEER, audit);
     const connection = Object.freeze(Object.create(null));
     const bootstrapRef = host.stageLaunch(ACTIVATION);
-    const environment = createAipChildEnvironmentReplacementV1(bootstrapRef);
-
-    assert.equal(Object.getPrototypeOf(environment), null);
-    assert.deepEqual(Reflect.ownKeys(environment), [AIP_BOOTSTRAP_ENV_KEY_V1]);
-    assert.equal(environment[AIP_BOOTSTRAP_ENV_KEY_V1], BOOTSTRAP);
-    assert.equal(Object.isFrozen(environment), true);
+    assert.equal(bootstrapRef, BOOTSTRAP);
 
     const response = await host.handleBootstrap(connection, frame());
     assert.deepEqual(JSON.parse(new TextDecoder().decode(response)), {

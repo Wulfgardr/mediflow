@@ -2,23 +2,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { approvedServicePackageSchema } from '../territorial/lombardia/service-packages';
 import {
-    PERSONAL_CANDIDATE_REVIEW_SCHEMA,
-    PERSONAL_SERVICE_CANDIDATE_KIND,
     correctCandidateDecision,
     deriveRecurringServiceCandidates,
     discardCandidateDecision,
     emptyPersonalCandidateReviewStore,
     findCandidateDecision,
     keepCandidateDecision,
-    parsePersonalCandidateReviewStore,
     parsePersonalCandidateReviewStoreStrict,
-    recurringServiceGroupCandidateSchema,
     restoreCandidateDecision,
     serializePersonalCandidateReviewStore,
+} from './index';
+import {
+    PERSONAL_CANDIDATE_REVIEW_SCHEMA,
+    PERSONAL_SERVICE_CANDIDATE_KIND,
+    recurringServiceGroupCandidateSchema,
     type CandidateHistoryPatientInput,
     type CandidateHistoryPrescriptionInput,
     type CandidateHistoryPrescriptionItemInput,
-} from './index';
+} from './contract';
 
 function buildSynthetic50PrescriptionsFixture() {
     const patients: CandidateHistoryPatientInput[] = [];
@@ -328,7 +329,9 @@ test('WUL-923: gesti di revisione, correzione, scarto, ripristino e minimizzazio
     assert.equal(serialized.includes('exemption'), false);
     assert.equal(serialized.includes('periodicity'), false);
 
-    const reparsed = parsePersonalCandidateReviewStore(serialized);
+    const parsed = parsePersonalCandidateReviewStoreStrict(serialized);
+    assert.ok(parsed.ok);
+    const reparsed = parsed.store;
     assert.equal(reparsed.schemaVersion, PERSONAL_CANDIDATE_REVIEW_SCHEMA);
     assert.equal(reparsed.decisions.length, 1);
     assert.equal(reparsed.decisions[0].title, 'Controllo metabolico personale');
