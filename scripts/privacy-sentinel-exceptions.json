@@ -70,6 +70,56 @@
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
   },
   {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/Docker|127\\.0\\.0\\.1:8888|ICD_BASE_URL|API locale/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/\\/api\\/icd\\/proxy\\?q=|diabete|Docker|API locali/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/Docker|8888|\\?uri=|docker compose|env:\\s*['\"]docker['\"]/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/ICD-11 locale|porta 8888|gestito dal launcher/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/icd-who-ui-retirement.test.ts",
+    "sentinel": "/mediflow\\.reference-data\\.icd11-search-(?:response|receipt)\\.v1|destinationEntities|theCode/u",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "components/settings/chatgpt-synthesis-panel.test.ts",
+    "sentinel": "/\\b(?:createRequire|packageRequire)\\b/u",
+    "reason": "La prova leggeva il testo di un'altra prova nel browser; il caricamento ESM si verifica eseguendola."
+  },
+  {
+    "file": "lib/fabric-generative-production-boundary.test.ts",
+    "sentinel": "/refreshPatientSummaryIfEnabled|generatePatientTreatmentReasoningDraft|synthesizeDocument/u",
+    "reason": "Le tre funzioni cercate non esistono più nella repository, quindi il divieto non poteva fallire."
+  },
+  {
+    "file": "scripts/icd-docker-packaging-retirement.test.mjs",
+    "sentinel": "/docker run|127\\.0\\.0\\.1:8888/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "scripts/icd-docker-packaging-retirement.test.mjs",
+    "sentinel": "/docs\\/icd-local-setup\\.md/u",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
+    "file": "scripts/icd-docker-runtime-retirement.test.mjs",
+    "sentinel": "/command -v docker|docker-compose|ICD-11 API \\(Docker\\)/iu",
+    "reason": "Il servizio ICD-11 su Docker non esiste più; la prova cercava solo l'assenza dei suoi nomi nel sorgente."
+  },
+  {
     "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/LIVIA ROBBIOLO/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
