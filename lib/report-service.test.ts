@@ -79,7 +79,6 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
     }));
 
     const diaryEntries = [
-        ...entries,
         {
             id: 'entry-scale',
             patientId: 'patient-1',
@@ -101,6 +100,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
             updatedAt: new Date('2025-03-10T00:00:00Z'),
             deletedAt: new Date('2025-03-13T00:00:00Z'),
         },
+        ...entries,
     ];
 
     const lastScales = [
@@ -165,7 +165,7 @@ test('generatePatientReport renders ICD, therapy, diary, observations and scales
         'Indirizzo: Via Demo 1', 'Profilo: Presa in Carico', 'Note Globali:', patient.notes.trim()]) {
         assert.ok(text.includes(field), field);
     }
-    const sections = ['Diagnosi ICD', 'Terapia Farmacologica Attiva', 'Diario Clinico (Ultime Attività)',
+    const sections = ['Esenzioni:', 'Allergie', 'Diagnosi ICD', 'Terapia Farmacologica Attiva', 'Diario Clinico (Ultime Attività)',
         'Osservazioni Codificate (LOINC + UCUM)', 'Valutazioni Recenti (Scale)'];
     const sectionPositions = sections.map((section) => text.indexOf(section));
     assert.ok(sectionPositions.every((position, index) => position > (sectionPositions[index - 1] ?? -1)), 'sections keep their order');
@@ -262,9 +262,76 @@ test('the report says the diagnoses cannot be read instead of reporting none', a
 test('Italian accents survive and symbols outside the PDF font become readable text instead of failing the report', async () => {
     const { text } = await renderReport(
         { firstName: 'Xalpphà', lastName: 'Città', taxCode: 'CF_TEST_00000073', diagnoses: [] },
-        [{ id: 'entry-1', date: new Date('2025-03-10T08:00:00Z'), type: 'note', content: 'PA ≥ 140 → ridurre, Kř ≤ 5, α più è già' }],
+        [{ id: 'entry-1', date: new Date('2025-03-10T08:00:00Z'), type: 'note', content: 'PA ≥ 140 → ridurre, Kř ≤ 5, β-bloccante 50 μg, ☃ più è già' }],
         [], [], [],
     );
     assert.ok(text.includes('Città Xalpphà'));
-    assert.ok(text.includes('PA >= 140 -> ridurre, Kr <= 5, ? più è già'));
+    assert.match(text, /PA >= 140 -> ridurre, Kr <= 5, beta-bloccante 50 [\u00b5\u03bc]g, \? più è già/u);
+});
+
+test('the report prints the allergies and tells apart present, none recorded and unreadable', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const render = async (allergies: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Allergy', taxCode: 'CF_TEST_00000138', allergies }, [], [], [], [])).text;
+    const none = 'Nessuna allergia registrata.';
+    const unreadable = 'Allergie non leggibili: elenco non riportato.';
+
+    const present = await render([
+        { substance: 'Penicillina', reaction: 'Orticaria', severity: 'severe', attestation: { status: 'reported', by: 'patient' } },
+        { substance: 'Lattice' },
+    ]);
+    assert.ok(present.includes('• Penicillina · Riferito · paziente · Orticaria · Grave'), present);
+    assert.ok(present.includes('Grave • Lattice Diagnosi ICD'));
+    assert.ok(present.indexOf('Penicillina') < present.indexOf('Diagnosi ICD'));
+    assert.ok(!present.includes(none) && !present.includes(unreadable));
+
+    const long = await render([{ substance: 'β-lattamici', reaction: 'reazione estesa '.repeat(28).trim(), severity: 'severe' }, { substance: 'Lattice' }]);
+    assert.ok(long.includes('• beta-lattamici · reazione estesa'), long);
+    assert.equal(count(long, '•'), 2);
+
+    const many = await render(Array.from({ length: 100 }, (_, index) => ({ substance: `Sostanza ${index} fine` })));
+    for (let index = 0; index < 100; index += 1) assert.ok(many.includes(`Sostanza ${index} fine`));
+
+    for (const empty of [undefined, null, []]) {
+        const text = await render(empty);
+        assert.ok(text.includes(none) && !text.includes(unreadable));
+    }
+    for (const locked of [LOCKED_DATA_PLACEHOLDER, [{ reaction: 'Senza sostanza' }]]) {
+        const text = await render(locked);
+        assert.ok(text.includes(unreadable) && !text.includes(none));
+    }
+});
+
+test('the report prints the exemptions and tells apart present, none recorded and unreadable', async () => {
+    const { LOCKED_DATA_PLACEHOLDER } = await import('./locked-field-guard');
+    const render = async (exemptions: unknown) => (await renderReport({ firstName: 'Synthetic', lastName: 'Exempt', taxCode: 'CF_TEST_00000068', exemptions }, [], [], [], [])).text;
+    const none = 'Esenzioni: Nessuna registrata';
+    const unreadable = 'Esenzioni: Non leggibili, elenco non riportato';
+
+    const present = await render(['013', 'E01']);
+    assert.ok(present.includes('Esenzioni: 013, E01'), present);
+    assert.ok(!present.includes(none) && !present.includes(unreadable));
+    for (const empty of [undefined, []]) {
+        const text = await render(empty);
+        assert.ok(text.includes(none) && !text.includes(unreadable));
+    }
+    const locked = await render(LOCKED_DATA_PLACEHOLDER);
+    assert.ok(locked.includes(unreadable) && !locked.includes(none));
+});
+
+test('the report names the identifier for what it is and does not fail without one', async () => {
+    const render = async (identity: Record<string, unknown>) =>
+        (await renderReport({ firstName: 'Synthetic', lastName: 'Identifier', ...identity }, [], [], [], [])).text;
+    for (const [identity, printed] of [
+        [{ taxCode: 'CF_TEST_00000085', identifierType: 'cf' }, 'Codice Fiscale: CF_TEST_00000085'],
+        [{ taxCode: 'STP_TEST_0000171', identifierType: 'stp' }, 'STP: STP_TEST_0000171'],
+        [{ taxCode: 'ENI_TEST_0000172' }, 'ENI: ENI_TEST_0000172'],
+        [{ taxCode: 'DOC_TEST3', identifierType: 'passport' }, 'Documento: DOC_TEST3'],
+        [{ taxCode: 'SYN-0001', identifierType: 'other' }, 'Identificativo: SYN-0001'],
+    ] as const) {
+        const text = await render(identity);
+        assert.ok(text.includes(printed), `${printed} in ${text}`);
+        assert.equal(text.includes('Codice Fiscale:'), printed.startsWith('Codice Fiscale:'));
+    }
+    assert.ok((await render({ taxCode: '' })).includes('Codice Fiscale: N/D'));
+    assert.ok((await render({ taxCode: null })).includes('Codice Fiscale: N/D'));
 });

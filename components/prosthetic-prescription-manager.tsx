@@ -15,6 +15,7 @@ import { LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import { db, type ProstheticPrescription, type ProstheticPrescriptionCategory, type ProstheticPrescriptionStatus } from '@/lib/db';
 import { writeFailureMessage } from '@/lib/write-failure-message';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useToast } from '@/components/ui/toast-provider';
 import { DocumentReferenceChip } from '@/components/document-reference-chip';
 import { ProstheticsOriginalLinks } from './prosthetics-source-documents';
 import type { ProstheticsCatalogSelection } from '@/lib/reference-data/prosthetics-catalog-contract';
@@ -134,6 +135,8 @@ function parseDocumentRefs(value: string | undefined): string[] {
 export default function ProstheticPrescriptionManager({ patientId, register, before, embedded = false, surfaceClassName = 'patient-detail-section' }: Props) {
     const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const confirm = useConfirm();
+    const { showToast } = useToast();
+    const showFailure = (fallback: string) => (failure: unknown) => showToast(writeFailureMessage(failure, fallback), 'error');
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -213,7 +216,7 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
             collaudoAt: item.collaudoAt ?? new Date(),
             version: item.version,
             updatedAt: new Date(),
-        });
+        }).catch(showFailure('Collaudo non registrato. Riprova.'));
     };
 
     const deleteItem = async (item: ProstheticPrescription) => {
@@ -224,7 +227,8 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
             tone: 'danger'
         });
         if (!confirmed) return;
-        await db.prostheticPrescriptions.delete(item.id, { version: item.version });
+        await db.prostheticPrescriptions.delete(item.id, { version: item.version })
+            .catch(showFailure('Voce protesica non eliminata. Riprova.'));
     };
 
     const count = prescriptions === undefined ? undefined : formatCountLabel(prescriptions.length, 'voce', 'voci');
