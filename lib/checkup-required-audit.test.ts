@@ -61,13 +61,10 @@ const webItem = load('../app/api/checkups/[id]/route.ts') as typeof import('../a
 const networkCreate = load('../app/api/v1/network/patients/[id]/checkups/route.ts') as typeof import('../app/api/v1/network/patients/[id]/checkups/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/checkups/[checkupId]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-const records: Record<string, unknown>[] = [];
 let serial = 0;
 const nextId = (name: string) => `c05-checkup-${++serial}-${name}`;
 
 test.after(() => {
-    const report = process.env.MEDIFLOW_CHECKUP_CANDIDATE_REPORT;
-    if (report) writeFileSync(report, `${JSON.stringify({ records }, null, 2)}\n`);
     clearAllSessions(); cleanupCookies(); sql.close(); dbServer.$client.close(); hooks.deregister();
     delete (globalThis as unknown as Record<symbol, typeof state>)[stateKey];
     rmSync(dataDir, { recursive: true, force: true });
@@ -164,7 +161,6 @@ async function capture(name: string, surface: Surface, operation: Operation, opt
         changed: JSON.stringify(after) !== JSON.stringify(before),
         checkupChanged: JSON.stringify(after.allPatientCheckups) !== JSON.stringify(before.allPatientCheckups),
         auditDelta: after.auditAll.length - before.auditAll.length, before, after };
-    records.push(result);
     return { ...result, ids };
 }
 

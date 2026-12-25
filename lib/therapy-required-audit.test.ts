@@ -70,13 +70,10 @@ const webItem = load('../app/api/therapies/[id]/route.ts') as typeof import('../
 const networkCreate = load('../app/api/v1/network/patients/[id]/therapies/route.ts') as typeof import('../app/api/v1/network/patients/[id]/therapies/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/therapies/[therapyId]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-const observations: Record<string, unknown>[] = [];
 let serial = 0;
 const nextId = (name: string) => `c05-therapy-${++serial}-${name}`;
 
 test.after(() => {
-    const report = process.env.MEDIFLOW_THERAPY_CANDIDATE_REPORT;
-    if (report) writeFileSync(report, `${JSON.stringify({ observations }, null, 2)}\n`);
     sql.close(); dbServer.$client.close(); hooks.deregister(); cleanupCookies();
     delete (globalThis as unknown as Record<symbol, typeof state>)[stateKey];
     rmSync(dataDir, { recursive: true, force: true });
@@ -169,7 +166,6 @@ async function capture(name: string, surface: Surface, operation: Operation, opt
         changed: JSON.stringify(after) !== JSON.stringify(before),
         therapyChanged: JSON.stringify(after.allPatientTherapies) !== JSON.stringify(before.allPatientTherapies),
         auditDelta: after.auditAll.length - before.auditAll.length, before, after };
-    observations.push(result);
     return { ...result, ids };
 }
 
@@ -305,7 +301,6 @@ test('duplicate create with changed content is 409 and Web exact duplicates stil
         const second = await invoke(surface, 'POST', ids, duplicate);
         assert.equal(second.status, 409);
         assert.deepEqual(readBack(ids.patientId, ids.therapyId), afterFirst);
-        observations.push({ name: `${surface}-duplicate`, status: second.status, afterFirst });
     }
 });
 

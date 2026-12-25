@@ -39,10 +39,7 @@ const { ambulatories, patients, patientsToAmbulatories, checkups } = load('./sch
 const webCreate = load('../app/api/checkups/route.ts') as typeof import('../app/api/checkups/route.ts');
 const webItem = load('../app/api/checkups/[id]/route.ts') as typeof import('../app/api/checkups/[id]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-const records: { name: string; status: number; unchanged: boolean }[] = [];
 test.after(() => {
-    if (process.env.MEDIFLOW_CHECKUP_ENVELOPE_REPORT) writeFileSync(process.env.MEDIFLOW_CHECKUP_ENVELOPE_REPORT,
-        `${JSON.stringify({ cap: CAP, records }, null, 2)}\n`);
     sql.close(); dbServer.$client.close(); hooks.deregister();
     delete (globalThis as unknown as Record<symbol, typeof state>)[Symbol.for(stateKey)];
     rmSync(dataDir, { recursive: true, force: true });
@@ -92,7 +89,6 @@ async function denied(surface: Surface, operation: Operation, name: string, req:
     assert.equal(response.status, status, name);
     assert.deepEqual(await response.json(), status === 413 ? largeResponse : invalidResponse, name);
     assert.deepEqual(snapshot(), before, `${name}: row/version/parent/membership/audit must be unchanged`);
-    records.push({ name: `${surface}-${operation}-${name}`, status, unchanged: true });
 }
 function chunked(bytes: Uint8Array, chunkSize = 16381) {
     let offset = 0, pulls = 0, cancels = 0;
@@ -147,7 +143,6 @@ for (const surface of ['web'] as const) for (const operation of ['POST', 'PUT', 
         }
         assert.deepEqual(after.patients, before.patients); assert.deepEqual(after.patients_to_ambulatories, before.patients_to_ambulatories);
         assert.equal(stream.body.locked, false); assert.equal(stream.counts().cancels, 0);
-        records.push({ name: `${surface}-${operation}-${size}-${multibyte}`, status: response.status, unchanged: false });
     });
     for (const header of [undefined, '0', 'invalid', '-1', '4194305']) test(`${surface} ${operation}: over cap with Content-Length ${header} denies without effects`, async () => {
         reset(operation);

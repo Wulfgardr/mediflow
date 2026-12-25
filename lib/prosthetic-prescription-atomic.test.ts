@@ -5,7 +5,7 @@ import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* real SQLite regression oracle for the five ordinary prosthetic writes. */
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
@@ -26,8 +26,6 @@ const cookieState = { cookies: new Map<string, string>() };
 const cleanupCookies = installNetworkPatientCookieFixture(dir, cookieState);
 const writer = await import('./prosthetic-prescription-write.ts');
 const sql = new Database(join(dir, 'medical.db'));
-const baseline = process.env.MEDIFLOW_PROSTHETIC_BASELINE === '1';
-const observations: unknown[] = [];
 let n = 0;
 const next = (name: string) => `synthetic-prosthetic-${++n}-${name}`;
 const session: ServerSession = { id: 'synthetic-session', userId: 'synthetic-user', username: next('username'), role: 'admin', authChannel: 'web', createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
@@ -43,7 +41,7 @@ const request = new Request('http://localhost/test', { headers: requestHeaders }
 Object.defineProperty(request, 'headers', { get: () => new Headers({ ...requestHeaders, 'x-mediflow-read-proofs': storedReadProofs(dbServer.$client, 'prosthetic_prescriptions') }) });
 cookieState.cookies.set('ambulatory_id', ambulatoryId);
 dbServer.insert(ambulatories).values({ id: ambulatoryId, name: 'Synthetic ambulatory', type: 'live' }).run();
-test.after(() => { if (process.env.MEDIFLOW_PROSTHETIC_REPORT) writeFileSync(process.env.MEDIFLOW_PROSTHETIC_REPORT, JSON.stringify(observations, null, 2)); clearAllSessions(); cleanupCookies(); sql.close(); dbServer.$client.close(); });
+test.after(() => { clearAllSessions(); cleanupCookies(); sql.close(); dbServer.$client.close(); });
 function seed(kind: 'active' | 'deleted' | 'archived' = 'active', inScope = true) {
     const patientId = next('patient'); const id = next('prescription');
     dbServer.insert(patients).values({ id: patientId, firstName: 'Synthetic', lastName: 'Patient', taxCode: next('tax'), deletedAt: kind === 'deleted' ? new Date('2026-01-01') : null, isArchived: kind === 'archived' }).run();
@@ -73,7 +71,7 @@ async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = 
     let result: Awaited<ReturnType<typeof invoke>> | null = null; let error: string | null = null;
     try { result = await invoke(op, ids); } catch (cause) { error = String(cause); }
     finally { if (fault) sql.exec('DROP TRIGGER synthetic_audit_fault'); if (domainIgnore) sql.exec('DROP TRIGGER synthetic_domain_ignore'); }
-    const after = read(ids.id); observations.push({ op, fault, domainIgnore, result, error, before, after });
+    const after = read(ids.id);
     return { ids, before, after, result, error };
 }
 
@@ -136,16 +134,22 @@ test('a declared catalog admits every ordinary prosthetic mutation in every pres
 test('audit FAIL and IGNORE roll back every ordinary mutation', async () => {
     for (const op of operations) for (const [timing, fault] of auditInsertFaults) {
         const x = await capture(op, fault, false, timing);
-        if (!baseline) { assert.ok(x.error, `${op}/${fault} must throw`); assert.deepEqual(x.after, x.before, `${op}/${fault} must roll back`); }
+        assert.ok(x.error, `${op}/${fault} must throw`);
+        assert.deepEqual(x.after, x.before, `${op}/${fault} must roll back`);
     }
 });
 
 test('DML IGNORE after admission never succeeds', async () => {
-    for (const op of operations) { const x = await capture(op, undefined, true); if (!baseline) { assert.ok(x.error, `${op} must throw`); assert.deepEqual(x.after, x.before); } }
+    for (const op of operations) {
+        const x = await capture(op, undefined, true);
+        assert.ok(x.error, `${op} must throw`);
+        assert.deepEqual(x.after, x.before);
+    }
 });
 
 test('five ordinary mutations write one row and one minimal audit event', async () => {
-    for (const op of operations) { const x = await capture(op); if (baseline) continue;
+    for (const op of operations) {
+        const x = await capture(op);
         assert.equal(x.error, null); assert.equal(x.result?.status, op.includes('create') ? 201 : 200);
         assert.equal(x.after.audit.length - x.before.audit.length, 1);
         const event = x.after.audit.at(-1) as Record<string, unknown>;
@@ -170,7 +174,6 @@ test('five ordinary mutations write one row and one minimal audit event', async 
 });
 
 test('parent and paired scope admission, stale retry and archived parent', async () => {
-    if (baseline) return;
     for (const op of operations) for (const kind of ['deleted', 'archived'] as const) {
         const ids = seed(kind); if (!op.includes('create')) insert(ids); const before = read(ids.id);
         const response = await invoke(op, ids); const after = read(ids.id);
@@ -231,7 +234,6 @@ async function runChild(mode: 'update' | 'tombstone', ids: { patientId: string; 
     return child.result;
 }
 test('two SQLite processes contend for one version; a later process sees tombstoned parent', async () => {
-    if (baseline) return;
     const ids = seed(); insert(ids);
     const contenders = [launchChild('update', ids), launchChild('update', ids)];
     await Promise.all(contenders.map(child => child.ready));
@@ -248,7 +250,6 @@ test('two SQLite processes contend for one version; a later process sees tombsto
 
 /* host actor attribution follows the admitted session, not a spoofed header. */
 test('host system session retains its audit actor classification', async () => {
-    if (baseline) return;
     const ids = seed();
     const systemSession = { ...session, id: 'local-api', authChannel: 'system' as const,
         archiveGeneration: (sql.prepare('SELECT generation FROM archive_generation WHERE id=1').get() as { generation: string }).generation };
@@ -263,7 +264,6 @@ test('host system session retains its audit actor classification', async () => {
 
 /* a paired body cannot select another patient or actor. */
 test('paired create uses admitted patient and session identity', async () => {
-    if (baseline) return;
     const ids = seed(); const other = seed();
     const context = { request, session: pairedSession, pairedClient, scopeAmbulatoryId: ambulatoryId, patientId: ids.patientId };
     const response = await writer.createNetworkScopedProstheticPrescription(context, {

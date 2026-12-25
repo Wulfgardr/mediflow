@@ -5,7 +5,7 @@ import { clearAllSessions } from './security/server-session';
 import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
 /* synthetic real-SQLite oracle for the ten ordinary service writes. */
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
@@ -22,8 +22,6 @@ const cookieState = { cookies: new Map<string, string>() };
 const cleanupCookies = installNetworkPatientCookieFixture(dir, cookieState);
 const writer = await import('./service-prescription-write.ts');
 const sql = new Database(join(dir, 'medical.db'));
-const baseline = process.env.MEDIFLOW_SERVICE_BASELINE === '1';
-const observations: unknown[] = [];
 let n = 0;
 const next = (name: string) => `synthetic-service-${++n}-${name}`;
 const session: ServerSession = {
@@ -43,9 +41,6 @@ Object.defineProperty(request, 'headers', { get: () => new Headers({ ...requestH
 cookieState.cookies.set('ambulatory_id', ambulatoryId);
 dbServer.insert(ambulatories).values({ id: ambulatoryId, name: 'Synthetic ambulatory', type: 'live' }).run();
 test.after(() => {
-    if (process.env.MEDIFLOW_SERVICE_REPORT) {
-        writeFileSync(process.env.MEDIFLOW_SERVICE_REPORT, JSON.stringify(observations, null, 2));
-    }
     clearAllSessions(); cleanupCookies(); sql.close();
     dbServer.$client.close();
 });
@@ -127,13 +122,11 @@ async function capture(op: Operation, fault?: 'FAIL' | 'IGNORE', domainIgnore = 
         if (domainIgnore) sql.exec('DROP TRIGGER synthetic_dml_ignore');
     }
     const after = snapshot(ids);
-    observations.push({ op, fault, domainIgnore, result, error, before, after });
     return { ids, result, error, before, after };
 }
 test('twenty audit faults roll back domain and audit', async () => {
     for (const op of operations) for (const [timing, fault] of auditInsertFaults) {
         const result = await capture(op, fault, false, timing);
-        if (baseline) continue;
         assert.ok(result.error, `${op}/${fault}`);
         assert.deepEqual(result.after, result.before, `${op}/${fault}`);
     }
@@ -142,7 +135,6 @@ test('twenty audit faults roll back domain and audit', async () => {
 test('ten ignored DML writes cannot succeed', async () => {
     for (const op of operations) {
         const result = await capture(op, undefined, true);
-        if (baseline) continue;
         assert.ok(result.error, op);
         assert.deepEqual(result.after, result.before, op);
     }
@@ -151,7 +143,6 @@ test('ten ignored DML writes cannot succeed', async () => {
 test('ten successful writes persist one minimal event', async () => {
     for (const op of operations) {
         const result = await capture(op);
-        if (baseline) continue;
         assert.equal(result.error, null, op);
         assert.equal(result.result?.status, op.includes('create') ? 201 : 200, op);
         assert.equal(result.after.audit.length - result.before.audit.length, 1, op);
@@ -181,12 +172,11 @@ test('parent hard delete rolls back if one child DELETE is ignored', async () =>
     let error: unknown;
     try { await invoke('host-parent-delete', ids); } catch (cause) { error = cause; }
     finally { sql.exec('DROP TRIGGER synthetic_child_ignore'); }
-    if (!baseline) { assert.ok(error); assert.deepEqual(snapshot(ids), before); }
+    assert.ok(error); assert.deepEqual(snapshot(ids), before);
 });
 
 /* admission, scope, and version precedence use the current transaction state. */
 test('patient, parent, paired scope, stale version and retry', async () => {
-    if (baseline) return;
     for (const op of operations) for (const kind of ['deleted', 'archived'] as const) {
         const ids = seed(kind); if (op.includes('item') || !op.includes('create')) insertParent(ids); if (op.includes('item') && !op.includes('create')) insertItem(ids);
         const before = snapshot(ids); const result = await invoke(op, ids);
@@ -236,7 +226,6 @@ function launchChild(mode: 'update' | 'receive' | 'tombstone', ids: ReturnType<t
     return { ready, release: () => child.stdin.end('GO\n'), result };
 }
 test('independent SQLite writers serialize a version and observe parent tombstone after restart', async () => {
-    if (baseline) return;
     const ids = seed(); insertParent(ids);
     const contenders = [launchChild('update', ids), launchChild('update', ids)];
     await Promise.all(contenders.map(child => child.ready)); contenders.forEach(child => child.release());
@@ -251,7 +240,6 @@ test('independent SQLite writers serialize a version and observe parent tombston
 
 /* identity and actor are admitted by the host, not selected by body or headers. */
 test('host system actor and paired patient identity survive body spoofing', async () => {
-    if (baseline) return;
     const ids = seed(); const other = seed();
     const system: ServerSession = { ...session, id: 'synthetic-local-api', authChannel: 'system' };
     const host = await writer.createHostServicePrescription({ request, session: system },
