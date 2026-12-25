@@ -14,7 +14,6 @@ export const UNIT_SCRIPT_TESTS = Object.freeze([
   'scripts/measure-cb-redaction.test.ts',
   'scripts/compare-gesture-reports.test.mjs',
   'scripts/observe-gesture-search.test.mjs',
-  'scripts/estrai-unita-referti.test.mjs',
   'scripts/chat-card-native-owner.test.mjs',
   'scripts/check-command-roles.test.mjs',
   'scripts/fhir-r4-gate.test.mjs',

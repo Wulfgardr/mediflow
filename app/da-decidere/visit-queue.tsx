@@ -7,8 +7,8 @@ import { patientDisplayName } from '@/lib/patient-identity';
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { CircleDashed, FileText, Inbox, NotebookPen } from 'lucide-react';
-import { refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, chooseAgentRecipient, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
-import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, depositedWithoutCode, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
+import { AGENT_UNANSWERED, refreshAgentIncoming, applyReviewedAgentVisitAndCreatePatient, applyReviewedAgentVisits, canDiscardIncomingAgentVisit, chooseAgentRecipient, decideAgentVisitItem, discardIncomingAgentVisit, keepNewPatientIdentity, readIncomingAgentPdf, stageNewAgentVisitItem, type agentIncomingSnapshot } from '@/lib/agent-incoming';
+import { agentFields, visitTherapy, agentVisitSources, AGENT_CORRECTABLE_FIELDS, AGENT_THERAPY_STATUSES, AGENT_THERAPY_STATUS_NEEDED, MODEL_HYPOTHESIS_NEEDS_DECISION, agentCorrectionDropsDrugCodes, depositedWithoutCode, desktopProposalOrigin, agentItemAwaitsDecision, agentItemCanWrite, agentItemListUnreadable, agentItemDiscardAdmitted, agentItemCorrectable, clearVisitItems, agentVisitAwaitsReview, newAgentPatientBlock, newAgentPatientStarted, type AgentPatientIdentity, type AgentPhysicianChoices, type AgentVisitReview, type DraftAgentItemDecision } from '@/lib/agent-visit-review';
 import { agentProfileFields, isProfileKind, agentStructuredKind, type AgentCassetteIndexEntry, type AgentItemDecision } from '@/lib/agent-visit-application-contract';
 import { AGENT_DOSAGE_NOT_STATED, agentReviewDay, agentReviewDisplayValue, agentReviewDocumentLabel, agentReviewFieldLabels as fieldLabels,
     agentReviewItemLabels, agentReviewShownFields } from '@/lib/agent-visit-review-labels';
@@ -25,7 +25,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import css from './da-decidere.module.css';
 import { decisionBusy } from './decision-busy';
 import { FromChart } from './from-chart';
-import { ChartChoice, ChartDetails, namesakeBlock, NewPatient } from './new-patient';
+import { ChartChoice, ChartDetails, namesakeBlock, NewChartDetails, NewPatient } from './new-patient';
 import { UNREADABLE_LIST } from '@/lib/encrypted-list';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
@@ -223,7 +223,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         const applied = await (identity ? applyReviewedAgentVisitAndCreatePatient({ visitId, revision, identity }, choices) : applyReviewedAgentVisits([visitId], choices)).catch(() => 0);
         setApplying(null);
         focusNotice.current = Boolean(applied);
-        setNotice(applied ? { role: 'status', text: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' } : { role: 'alert', text: 'La visita non è stata applicata.' });
+        setNotice(applied ? { role: 'status', text: clearVisitItems(review, drafts[visitId]?.decisions, choices).deferredItemIds.length ? 'Voci registrate. La visita resta aperta.' : 'Visita applicata e tolta dalla coda.' } : null);
     };
     const discardVisit = async (cassette: AgentCassetteIndexEntry, partlyApplied = false) => {
         const { confirmed } = await confirm({
@@ -244,8 +244,9 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
         {notice && <p ref={node => { if (focusNotice.current) node?.focus(); focusNotice.current = false; }} tabIndex={-1} role={notice.role} className={css.notice}>
             <InkState state="dry">{notice.text}</InkState>
         </p>}
-        {Array.from(applicationErrors, ([id, { message }]) => listedIds.has(id) ? null :
-            <p key={id} role="alert" className={css.alert}>{message}</p>)}
+        {Array.from(applicationErrors, ([id, { message, registered }]) => listedIds.has(id) ? null : registered
+            ? <p key={id} role="status" className={css.notice}><InkState state="dry">{message}</InkState></p>
+            : <p key={id} role="alert" className={css.alert}>{message}</p>)}
         {pdfError && <p role="alert" className={css.alert}>{pdfError}</p>}
         {![displayed.length, unreadableVisits.length, busy, refreshing].some(Boolean) && (
             <section className={surface.tray} data-record-tray="in-arrivo" aria-labelledby="da-decidere-vuoto">
@@ -284,7 +285,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             const applicationError = applicationErrors.get(id), draft = drafts[id];
             const batchError = applicationError?.fromBatch ? applicationError.message : null;
             const itemError = applicationError?.itemId ? applicationError : null;
-            const visitError = itemError || batchError ? null : applicationError?.message;
+            const visitError = itemError || batchError ? null : applicationError?.message, retry = visitError === AGENT_UNANSWERED;
             const decisions = draft?.revision === revision ? draft.decisions : {};
             const identityKey = id + ':' + revision, identity = newPatient && (identities[identityKey] ?? newPatient.proposed);
             const identityBlock = newPatient && identity ? newAgentPatientBlock(newPatient, identity) ?? namesakeBlock(patients, identity) : undefined;
@@ -303,7 +304,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
             const isApplicable = !identityBlock && agentVisitAwaitsReview(selected, identity ?? undefined, decisions, physicianChoices);
             const deposited = agentFields(visit.anchor), restored = !canDiscardIncomingAgentVisit(visit.cassette);
             const fiscalCode = restored || review.appliedItemIds.length ? chart?.taxCode : deposited.fiscalCode;
-            const visitDay = unnamed && agentFields(visit.items[0]?.value).date, creating = recipient ? identity?.taxCode : identity;
+            const visitDay = unnamed && agentFields(visit.items[0]?.value).date, creating = identity && (!recipient || newAgentPatientStarted(identity)) ? identity : undefined;
             const status = visit.cassette.status !== 'closed' ? { label: 'Deposito in corso', pill: surface.pillNeutral }
                 : isApplicable && !deferredItemIds.length ? { label: decided.length ? 'Decisa in parte' : identity ? 'Da confermare' : 'Pronta da applicare', pill: surface.pillSuccess }
                 : { label: 'Da verificare', pill: surface.pillWarning };
@@ -339,7 +340,7 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                 </div>
                 {batchError && <p id={batchErrorId} role="alert" className={css.alert}>{batchError}</p>}
                 {alerts(visitBlockersId, review.blockers)}
-                {recipient && <ChartChoice id={`visita-${id}-scelta`} recipient={recipient} patients={patients} identity={identities[identityKey]} disabled={busy} documentLabel={pdfLabel}
+                {recipient && <ChartChoice id={`visita-${id}-scelta`} recipient={recipient} patients={patients} identity={identities[identityKey]} canCreate={Boolean(newPatient)} disabled={busy} documentLabel={pdfLabel}
                     onIdentity={value => keepNewPatientIdentity(identityKey, value)} onChoose={choice => { void chooseAgentRecipient(identityKey, choice); }} />}
                 {review.patient && <FromChart patientId={review.patient.id} visitId={visit.cassette.id} open={chartVisit === visit.cassette.id}
                     onOpenChange={open => setOpenVisit(open ? visit.cassette.id : null)} />}
@@ -519,10 +520,11 @@ export function VisitQueue({ visits, unreadableVisits, patients, busy: storeBusy
                         <Button {...tooltipProps('Toglie la visita dalla coda; le voci già applicate restano in cartella')} variant="text" disabled={busy || restored}
                             onClick={() => { void discardVisit(visit.cassette, review.appliedItemIds.length > 0); }}>Scarta la visita</Button>
                         {unnamed && patient && <ChartDetails id={chartId} patient={patient} patients={patients} />}
-                        {visit.cassette.status === 'closed' && <button {...tooltipProps('Registra le voci confermate e lascia aperte quelle da verificare')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
+                        {unnamed && creating && !identityBlock && <NewChartDetails id={chartId} identity={creating} />}
+                        {visit.cassette.status === 'closed' && <button {...tooltipProps(retry ? 'Manda di nuovo la visita. Se è già registrata non la ripete' : 'Registra le voci confermate e lascia aperte quelle da verificare')} type="button" className={isApplicable ? 'mf-button-primary' : 'mf-button-secondary'} disabled={busy || !isApplicable}
                             aria-describedby={actionDescriptions || undefined}
                             onClick={() => { void applyVisit(review, identity, physicianChoices); }}>
-                            {applying === visit.cassette.id ? 'Applicazione in corso…' : deferredItemIds.length ? creating ? 'Crea scheda e applica le voci chiare' : 'Applica le voci chiare' : creating ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}
+                            {applying === visit.cassette.id ? 'Applicazione in corso…' : retry ? 'Riprova' : deferredItemIds.length ? creating ? 'Crea scheda e applica le voci chiare' : 'Applica le voci chiare' : creating ? 'Crea scheda e applica la visita' : decided.length ? 'Applica le voci rimaste' : 'Applica la visita'}
                         </button>}
                     </div>
                 </footer>
