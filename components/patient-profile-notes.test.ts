@@ -119,7 +119,7 @@ test('le note rimandano al modulo che le salva, non alla revisione che nessuna a
     const signal = new AbortController().signal;
     const tree = mountContract('components/patient-profile-notes.tsx', 'PatientProfileNotes', {
         states: { 0: { reset: () => undefined } }, props: { patientId: 'synthetic-A', patientVersion: 7 },
-        imports: { './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'synthetic-user' } }) },
+        imports: { './privacy-blur': privacy, './security-provider': { useSecurity: () => ({ isLocked: false, isAuthenticated: true, user: { id: 'synthetic-user' } }) },
             '@/lib/db': { db: { getSessionReadSignal: () => signal } }, '@/lib/patient-profile-scoped-browser-adapter': {} },
     }).render();
     const link = find(tree, node => node.type === 'a');

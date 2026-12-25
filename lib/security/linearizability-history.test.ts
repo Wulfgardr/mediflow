@@ -17,21 +17,34 @@ async function responseValue(response: Response) {
     return { status: response.status, value: await response.json() };
 }
 
-async function validator(list: typeof lists[number], previous?: string) {
-    const response = await f.list(list, previous);
+type Listed = { tag: string; rows: { id: string; version: number; diagnoses?: string; content?: string }[] };
+
+async function validator(list: typeof lists[number], previous?: Listed): Promise<Listed> {
+    const response = await f.list(list, previous?.tag);
     const tag = response.headers.get('etag');
+    assert.ok(tag, list);
+    if (previous && response.status === 304) {
+        assert.equal(tag, previous.tag, list);
+        assert.equal(await response.text(), '');
+        const current = await validator(list);
+        assert.deepEqual(current, previous, list);
+        return current;
+    }
     assert.equal(response.status, 200, list);
-    assert.ok(tag && tag !== previous, list);
-    const rows: { id: string; version: number; diagnoses?: string; content?: string }[] = await response.json();
+    const rows = await response.json();
+    if (previous) {
+        assert.notEqual(tag, previous.tag, list);
+        assert.notDeepEqual(rows, previous.rows, list);
+    }
     return { tag, rows };
 }
 
-test('ciascuna mutazione confermata invalida le tre liste e si rilegge dalla risorsa interessata', async t => {
+test('ciascuna mutazione confermata invalida solo le liste di cui cambia il contenuto e si rilegge dalla risorsa interessata', async t => {
     const id = randomUUID(), therapyId = randomUUID();
     let baseline = await Promise.all(lists.map(list => validator(list)));
     const write = async (action: Promise<Response>, status: number) => {
         assert.equal((await action).status, status);
-        baseline = await Promise.all(lists.map((list, i) => validator(list, baseline[i].tag)));
+        baseline = await Promise.all(lists.map((list, i) => validator(list, baseline[i])));
         for (const [i, list] of lists.entries()) {
             const hit = await f.list(list, baseline[i].tag);
             assert.equal(hit.status, 304, list);
@@ -142,8 +155,7 @@ for (const schedule of ['sqlite-first', 'profile-first', 'race'] as const) {
             const row = (await response.json()).find((p: { id: string }) => p.id === id);
             return { status: response.status, tag, version: row?.version, diagnoses: row?.diagnoses };
         }, (s, r) => {
-            const unchanged = s.version === 1 && s.dosage === 'prima';
-            if (unchanged) return r.status === 304 && r.empty && r.tag === before.tag ? s : null;
+            if (s.version === 1) return r.status === 304 && r.empty && r.tag === before.tag ? s : null;
             return r.status === 200 && !!r.tag && r.tag !== before.tag && r.version === s.version && r.diagnoses === s.diagnoses ? s : null;
         });
         const snapshot = () => history.run('snapshot SQLite', async () => f.sqlite.transaction(() => ({
@@ -164,7 +176,7 @@ for (const schedule of ['sqlite-first', 'profile-first', 'race'] as const) {
         await snapshot();
         if (schedule === 'sqlite-first') {
             assert.equal((await sqliteCommit()).status, 200);
-            assert.deepEqual((await validator('checkups', checkups.tag)).rows, checkups.rows);
+            assert.deepEqual((await validator('checkups', checkups)).rows, checkups.rows);
             await read();
             gate.release();
             await Promise.all([pending, editProfile(), editTherapy(), snapshot()]);
@@ -237,8 +249,8 @@ for (const fence of ['revoca', 'blocco'] as const) {
         const command = await f.prepare(id);
         const representations = await Promise.all(lists.map(list => validator(list)));
         const visitBody = pausedJson(command), agentBody = pausedJson(held);
-        const history = recordHistory<{ web: boolean; agent: boolean; changed: boolean; visit: boolean }>();
-        const initial = { web: true, agent: true, changed: false, visit: false };
+        const history = recordHistory<{ web: boolean; agent: boolean; visit: boolean }>();
+        const initial = { web: true, agent: true, visit: false };
         const readAgent = () => history.run('GET contesto MCP', async () => {
             const r = await context.GET(syntheticLoopbackRequest('http://127.0.0.1/api/agent/v1/context',
                 { headers: { ...bearer, 'If-None-Match': representations[0].tag } }));
@@ -249,20 +261,20 @@ for (const fence of ['revoca', 'blocco'] as const) {
             return { status: r.status, tag: r.headers.get('etag'), body: await r.text() };
         }, (s, r) => {
             if (!s.web) return r.status === 401 && !r.tag ? s : null;
-            if (!s.changed) return r.status === 304 && r.tag === representations[i].tag && r.body === '' ? s : null;
+            if (!s.visit || lists[i] === 'checkups') return r.status === 304 && r.tag === representations[i].tag && r.body === '' ? s : null;
             if (r.status !== 200 || !r.tag || r.tag === representations[i].tag) return null;
             const rows = JSON.parse(r.body) as { id: string; version: number }[];
-            if (lists[i] === 'patients' && rows.find(row => row.id === id)?.version !== (s.visit ? 2 : 1)) return null;
-            if (lists[i] === 'entries' && rows.some(row => row.id === command.entryAttempt) !== s.visit) return null;
+            if (lists[i] === 'patients' && rows.find(row => row.id === id)?.version !== 2) return null;
+            if (lists[i] === 'entries' && !rows.some(row => row.id === command.entryAttempt)) return null;
             return s;
         });
         const writeAgent = (input: typeof held, body?: ReadableStream<Uint8Array>) => history.run('deposita MCP', async () =>
             responseValue(await deposit(input, body)), (s, r) => s.agent
-                ? r.status === 201 && r.value.receipt.visitId === input.visitId ? { ...s, changed: true } : null
+                ? r.status === 201 && r.value.receipt.visitId === input.visitId ? s : null
                 : r.status === 401 && r.value.code === 'AGENT_CHANNEL_DENIED' ? s : null);
         const writeWeb = (body?: ReadableStream<Uint8Array>) => history.run('salva visita', async () => responseValue(await f.visit(id, command, body)), (s, r) => {
             if (!s.web) return [401, 403].includes(r.status) ? s : null;
-            return r.status === 200 && r.value.entryId === command.entryAttempt ? { ...s, visit: true, changed: true } : null;
+            return r.status === 200 && r.value.entryId === command.entryAttempt ? { ...s, visit: true } : null;
         });
         await readAgent();
         await readWeb(0);
@@ -272,7 +284,7 @@ for (const fence of ['revoca', 'blocco'] as const) {
             await history.run(fence, async () => responseValue(await (fence === 'blocco' ? f.lock()
                 : f.web(mandates.DELETE, '/api/agent-mandates', { method: 'DELETE', json: { id: mandate.id } }))), (s, r) => {
                 const confirmed = fence === 'blocco' ? r.value.state === 'server_invalidation_confirmed' : r.value.status === 'revoked';
-                return r.status === 200 && confirmed ? { ...s, web: fence === 'revoca', agent: false, changed: true } : null;
+                return r.status === 200 && confirmed ? { ...s, web: fence === 'revoca', agent: false } : null;
             });
             await Promise.all([readAgent(), ...lists.map((_, i) => readWeb(i)), writeAgent(late)]);
         } finally { agentBody.release(); visitBody.release(); }

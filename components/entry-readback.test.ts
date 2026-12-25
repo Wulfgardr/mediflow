@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { sourceVariableDeclaration } from '../scripts/test-support/source-structure.mjs';
 
@@ -17,6 +18,6 @@ test('«Rileggi voce» rilegge anche gli elementi registrati con la voce', async
         setRegistered: () => undefined, setReadbackFailed: () => undefined,
     };
     const code = ts.transpileModule(`const ${sourceVariableDeclaration(source, 'readBack').replace(/^const /u, '')};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-    await new Function(...Object.keys(scope), `${code}\nreturn ${retry};`)(...Object.values(scope));
+    await runInNewContext(`(async () => { ${code}\nawait ${retry}; })()`, scope);
     assert.deepEqual(shown, [['synthetic-item']]);
 });
