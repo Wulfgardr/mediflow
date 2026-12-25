@@ -74,7 +74,7 @@ async function runConsumer(consumer: 'modules' | 'editor' | 'share', input: Fhir
         },
     });
     const names = consumer === 'editor' ? ['handleAction']
-        : ['prepareFhirExport', 'handleExportConfirm', 'handleShareFhir'];
+        : ['prepareFhirExport', 'showFhirFailure', 'handleExportConfirm', 'handleShareFhir'];
     const context = vm.createContext({
         id: input.patient.id, patient: { ...input.patient, version: 1 }, actionType: 'export', db,
         FhirExportPrecheckError, buildFhirExportBlockingToast, patientDisplayName,

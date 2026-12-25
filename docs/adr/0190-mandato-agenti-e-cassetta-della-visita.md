@@ -171,7 +171,8 @@ depositato è un modo di proporlo, il gesto del medico è l'altro.
   una versione precedente la mostrerebbe senza modo di completarla.
 - Il server non distingue questi depositi, perché l'àncora è cifrata. Restano
   suoi i controlli su scheda attiva, versione, destinatario unico della visita e
-  sessione. La scelta della scheda e i suoi controlli stanno nel browser
+  sessione, e la nascita obbligatoria se la nuova scheda non ha un codice. La
+  scelta della scheda e i suoi controlli stanno nel browser
   sbloccato ([ADR 0202](0202-da-decidere-e-decisione-voce-per-voce.md)).
 - La conferma nativa è esclusa. Una richiesta occupa comunque il posto per 60
   secondi, come ogni richiesta che il browser non prepara.
