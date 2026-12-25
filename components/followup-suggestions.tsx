@@ -81,14 +81,14 @@ export default function FollowupSuggestions({ patientId, suggestions, existingTi
                 >
                     <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <p className="text-sm font-medium text-[color:var(--lume-ink)]">{suggestion.label}</p>
+                            <p className="text-sm font-medium text-[color:var(--lume-ink)]"><PrivacyBlur>{suggestion.label}</PrivacyBlur></p>
                             {suggestion.excerpt ? (
                                 <p className="mt-1 text-xs leading-5 text-[color:var(--lume-ink-muted)]">
                                     <PrivacyBlur intensity="sm">{suggestion.excerpt}</PrivacyBlur>
                                 </p>
                             ) : null}
                             <p className="mt-1.5 text-xs text-[color:var(--lume-ink-muted)]">
-                                Trovato in {suggestion.citation.fileName}
+                                Trovato in <PrivacyBlur>{suggestion.citation.fileName}</PrivacyBlur>
                                 {suggestion.citation.documentDate ? ` · ${new Date(suggestion.citation.documentDate).toLocaleDateString('it-IT')}` : ''}
                             </p>
                         </div>

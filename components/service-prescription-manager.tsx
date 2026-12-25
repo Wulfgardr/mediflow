@@ -1,6 +1,8 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 import { PatientSheetMenu } from '@/components/patient-sheet-menu';
 import { CollapsibleSection } from '@/components/kree8/collapsible-section';
 import { ViewState } from '@/components/ui/view-state';
@@ -138,11 +140,11 @@ function optionLabel<T extends string>(options: Array<{ value: T; label: string 
     return options.find((item) => item.value === value)?.label ?? value;
 }
 
-function serviceStatusSignal(value: ServicePrescriptionStatus): SemanticSignal {
-    return value === 'performed' || value === 'report_received' ? 'success' : 'neutral';
-}
-
 const CLOSED_STATUSES: readonly ServicePrescriptionStatus[] = ['performed', 'report_received', 'cancelled'];
+const COMPLETED_SERVICE_STATUSES = new Set<ServicePrescriptionStatus>(['performed', 'report_received']);
+function serviceStatusSignal(value: ServicePrescriptionStatus): SemanticSignal {
+    return COMPLETED_SERVICE_STATUSES.has(value) ? 'success' : 'neutral';
+}
 
 const STEP_DATES = { booked: 'scheduledAt', performed: 'performedAt', report_received: 'reportReceivedAt' } as const;
 
@@ -259,7 +261,7 @@ export function useReportFeedback(items: ReadonlyMap<string, ServicePrescription
     const active = Boolean(register.error || alerts.length || received);
     const content = <>
         <ReportConfirmation item={received} notice={received && notice} {...feedback} />
-        {alerts.map(item => <div role="alert" key={item.id}>{item.serviceName}. {issues[item.id]?.error}</div>)}
+        {alerts.map(item => <div role="alert" key={item.id}><PrivacyBlur>{item.serviceName}</PrivacyBlur>. {issues[item.id]?.error}</div>)}
         {Boolean(register.error) && <div role="alert">Impossibile aggiornare gli esami. <Button variant="text" onClick={register.refresh}>Riprova</Button></div>}
     </>;
     return { feedback, active, content };
@@ -278,7 +280,7 @@ function pastLabel({ status, reportReceivedAt }: ReportPast, pasts: readonly Rep
 
 export function ReportConfirmation({ item, notice, ...feedback }: ReportFeedback & { item?: ServicePrescriptionItem | undefined; notice?: ReportNotice | undefined }) {
     return <div role="status">{notice?.message ?? (item?.status === 'report_received' && <>
-        <span key={item.id} tabIndex={-1} ref={focusText}>Referto ricevuto per {item.serviceName}, voce {notice?.position}</span>
+        <span key={item.id} tabIndex={-1} ref={focusText}>Referto ricevuto per <PrivacyBlur>{item.serviceName}</PrivacyBlur>, voce {notice?.position}</span>
         <ReportAction key={item.id + '-undo'} item={item} position={notice?.position} prescribedAt={notice?.prescribedAt} {...feedback} />
     </>)}</div>;
 }
@@ -286,6 +288,7 @@ export function ReportConfirmation({ item, notice, ...feedback }: ReportFeedback
 export function ReportAction({ item, onNotice, onIssue, clearIssue, position, prescribedAt }: ReportFeedback & {
     item: ServicePrescriptionItem; position?: number | undefined; prescribedAt?: Date | undefined;
 }) {
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const [attempt, setAttempt] = useState<{ id: string; version?: number; issue?: ReportIssue; message?: string; question?: ReportQuestion }>();
     const groupId = useId();
     const current = attempt?.id === item.id ? attempt : undefined;
@@ -295,7 +298,7 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
     const error = pendingIssue(item, current?.issue);
     if (current?.issue && !error) setAttempt(undefined);
     const messageVisible = current?.version !== undefined && item.version <= current.version + 1;
-    const name = item.serviceName + (position ? `, voce ${position}` : '') + (prescribedAt ? `, ricetta del ${formatDate(prescribedAt)}` : '');
+    const name = (isPrivacyMode ? 'prestazione' : item.serviceName) + (position ? `, voce ${position}` : '') + (prescribedAt ? `, ricetta del ${formatDate(prescribedAt)}` : '');
     const label = saving ? 'Salvataggio…' : reopen ? 'Riapri' : 'Referto ricevuto';
     function fail(error: string) {
         const issue = { error, reopen };
@@ -350,6 +353,7 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
 }
 
 export default function ServicePrescriptionManager({ patientId, register, clearIssue, embedded = false, surfaceClassName = 'patient-detail-section', before }: Props) {
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const confirm = useConfirm();
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -728,21 +732,22 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                         const primaryAction = canBook ? { label: 'Segna prenotata', run: () => markStep(item, 'booked') }
                             : canPerform ? { label: 'Segna eseguita', run: () => markStep(item, 'performed') }
                                 : canReceiveReport ? { label: 'Referto ricevuto', run: () => markStep(item, 'report_received') } : null;
+                        const menuLabel = isPrivacyMode ? 'Azioni prestazione' : `Azioni prestazione ${item.serviceName}`;
                         return <tr key={item.id}>
-                            <td><strong>{item.serviceName}</strong><small>{optionLabel(CATEGORY_OPTIONS, item.category)}{childItems.length > 0 ? ` · ${formatCountLabel(childItems.length, 'voce', 'voci')}` : ''}</small>
-                                {item.serviceCode ? <small className="lume-code">{item.serviceCode}{item.codeSystem ? ` · ${item.codeSystem}` : ''}</small> : null}
+                            <td><strong><PrivacyBlur>{item.serviceName}</PrivacyBlur></strong><small>{optionLabel(CATEGORY_OPTIONS, item.category)}{childItems.length > 0 ? ` · ${formatCountLabel(childItems.length, 'voce', 'voci')}` : ''}</small>
+                                {item.serviceCode ? <small className="lume-code"><PrivacyBlur>{item.serviceCode}{item.codeSystem ? ` · ${item.codeSystem}` : ''}</PrivacyBlur></small> : null}
                                 {item.provider || item.requestReference || item.scheduledAt || item.performedAt || item.reportReceivedAt
                                     || item.clinicalQuestion || item.outcomeNote || childItems.length || refs.length || item.notes
                                     ? <Disclosure className={styles.recordDetails} title="Dettagli, referti e documenti">
                                         <div className="mt-2 grid gap-2 text-sm text-[color:var(--lume-ink-muted)] md:grid-cols-2">
                                             {item.provider && (
                                                 <p>
-                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Erogatore:</span> {item.provider}
+                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Erogatore:</span> <PrivacyBlur>{item.provider}</PrivacyBlur>
                                                 </p>
                                             )}
                                             {item.requestReference && (
                                                 <p>
-                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Ricetta:</span> {item.requestReference}
+                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Ricetta:</span> <PrivacyBlur>{item.requestReference}</PrivacyBlur>
                                                 </p>
                                             )}
                                             {([['Prenotazione', item.scheduledAt], ['Esecuzione', item.performedAt], ['Referto', item.reportReceivedAt]] as const).map(([label, date]) => date && (
@@ -753,12 +758,12 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                                             ))}
                                             {item.clinicalQuestion && (
                                                 <p className="md:col-span-2">
-                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Quesito:</span> {item.clinicalQuestion}
+                                                    <span className="font-semibold text-[color:var(--lume-ink)]">Quesito:</span> <PrivacyBlur>{item.clinicalQuestion}</PrivacyBlur>
                                                 </p>
                                             )}
                                         </div>
                                         {item.outcomeNote && (
-                                            <p className="mt-2 text-sm leading-6 text-[color:var(--lume-ink-muted)]">{item.outcomeNote}</p>
+                                            <p className="mt-2 text-sm leading-6 text-[color:var(--lume-ink-muted)]"><PrivacyBlur>{item.outcomeNote}</PrivacyBlur></p>
                                         )}
                                         {childItems.length > 0 && (
                                             <div className="mt-3 border-t border-[color:color-mix(in_srgb,var(--lume-ink)_12%,transparent)] pt-3">
@@ -771,11 +776,10 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                                                                 className="flex flex-col gap-1 py-1.5 text-sm md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3"
                                                             >
                                                                 <div className="min-w-0 flex-1 md:basis-40">
-                                                                    <span className="font-medium text-[color:var(--lume-ink)]">{child.serviceName}</span>
+                                                                    <span className="font-medium text-[color:var(--lume-ink)]"><PrivacyBlur>{child.serviceName}</PrivacyBlur></span>
                                                                     {child.serviceCode && (
                                                                         <span className="lume-code ml-2 text-[color:var(--lume-ink-muted)]">
-                                                                            {child.serviceCode}
-                                                                            {child.codeSystem ? ` · ${child.codeSystem}` : ''}
+                                                                            <PrivacyBlur>{child.serviceCode}{child.codeSystem ? ` · ${child.codeSystem}` : ''}</PrivacyBlur>
                                                                         </span>
                                                                     )}
                                                                     <small>{optionLabel(STATUS_OPTIONS, child.status)} {formatDate(child.reportReceivedAt)}</small>
@@ -790,7 +794,7 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                                         )}
                                         <DocumentReferenceChip references={refs} />
                                         {item.notes && (
-                                            <p className="mt-3 text-sm leading-6 text-[color:var(--lume-ink-muted)]">{item.notes}</p>
+                                            <p className="mt-3 text-sm leading-6 text-[color:var(--lume-ink-muted)]"><PrivacyBlur>{item.notes}</PrivacyBlur></p>
                                         )}
 
                                 </Disclosure> : null}
@@ -803,8 +807,8 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                             <td>
                                 <div className={styles.therapyActions}>
                                     {primaryAction ? <Button {...tooltipProps('Aggiorna lo stato della prestazione al passo successivo')} variant="text" onClick={singleClick(primaryAction.run)}>{primaryAction.label}</Button> : null}
-                                    <PatientSheetMenu label={`Azioni prestazione ${item.serviceName}`}
-                                        trigger={props => <Button {...tooltipProps('Altre azioni sulla prestazione')} {...props} variant="icon" aria-label={`Azioni prestazione ${item.serviceName}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                                    <PatientSheetMenu label={menuLabel}
+                                        trigger={props => <Button {...tooltipProps('Altre azioni sulla prestazione')} {...props} variant="icon" aria-label={menuLabel}><MoreHorizontal size={16} aria-hidden /></Button>}>
                                         {canPerform && canBook ? <button {...tooltipProps('Registra che la prestazione è stata eseguita')} type="button" role="menuitem" onClick={singleClick(() => markStep(item, 'performed'))}>Segna eseguita</button> : null}
                                         {canReceiveReport && (canBook || canPerform) ? <button {...tooltipProps('Registra l’arrivo del referto')} type="button" role="menuitem" onClick={singleClick(() => markStep(item, 'report_received'))}>Referto ricevuto</button> : null}
                                         {canCancel ? <button {...tooltipProps('Segna la prestazione come annullata; resta nello storico')} type="button" role="menuitem" onClick={singleClick(() => void updatePrescriptionAndItems(item, { status: 'cancelled' }))}>Annulla prestazione</button> : null}

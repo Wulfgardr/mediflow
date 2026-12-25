@@ -136,7 +136,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
                         <DisclosureControl expanded={expandedId === insight.id} controls={`document-insight-${insight.id}`}
                             onToggle={() => setExpandedId(expandedId === insight.id ? null : insight.id)}>
                             <span className={disclosure.archiveLabel}>
-                                <span className={styles.documentName}>{insight.fileName}</span>
+                                <span className={styles.documentName}><PrivacyBlur>{insight.fileName}</PrivacyBlur></span>
                                 <span className={disclosure.hint}>{insight.date ? `Archiviata il ${formatDate(insight.date)}` : 'Data di archiviazione sconosciuta'}</span>
                                 <span className={disclosure.archiveMetadata}>
                                     {insight.quality?.level && (
@@ -171,7 +171,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
                                     <div className="flex flex-wrap gap-2">
                                         {insight.extractedData.diagnoses.map((diagnosis) => (
                                             <span key={`${diagnosis.system}-${diagnosis.code}`} className="text-sm text-[color:var(--lume-ink)]">
-                                                {diagnosis.system} {diagnosis.code} · {diagnosis.description}
+                                                <PrivacyBlur>{diagnosis.system} {diagnosis.code} · {diagnosis.description}</PrivacyBlur>
                                             </span>
                                         ))}
                                     </div>
@@ -179,13 +179,13 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
                                 {Array.isArray(insight.extractedData?.medications) && insight.extractedData.medications.length > 0 && (
                                     <div className="flex flex-wrap gap-2">
                                         {insight.extractedData.medications.map((medication) => (
-                                            <span key={`${insight.id}:${medication}`} className="text-sm text-[color:var(--lume-ink)]">Terapia · {medication}</span>
+                                            <span key={`${insight.id}:${medication}`} className="text-sm text-[color:var(--lume-ink)]">Terapia · <PrivacyBlur>{medication}</PrivacyBlur></span>
                                         ))}
                                     </div>
                                 )}
                                 {insight.quality?.reason && <p className={disclosure.hint}>Qualità documento: {insight.quality.reason}</p>}
                                 {insight.autofill?.appliedDiagnoses && insight.autofill.appliedDiagnoses.length > 0 && (
-                                    <p className="text-sm font-medium text-[color:var(--lume-ink)]">Diagnosi aggiunte alla scheda: {insight.autofill.appliedDiagnoses.join(', ')}</p>
+                                    <p className="text-sm font-medium text-[color:var(--lume-ink)]">Diagnosi aggiunte alla scheda: <PrivacyBlur>{insight.autofill.appliedDiagnoses.join(', ')}</PrivacyBlur></p>
                                 )}
                                 <div className="prose prose-sm max-w-none text-[color:var(--lume-ink-muted)] prose-headings:text-[color:var(--lume-ink)] prose-strong:text-[color:var(--lume-ink)]">
                                     <PrivacyBlur><ReactMarkdown>{insight.summary}</ReactMarkdown></PrivacyBlur>

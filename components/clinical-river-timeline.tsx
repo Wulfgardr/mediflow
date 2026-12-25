@@ -5,6 +5,8 @@ import { compactClinicalRichText } from '@/lib/clinical-rich-text';
 import type { Checkup, ClinicalEntry, DocumentInsight } from '@/lib/db';
 import { patientDiarySource } from '@/lib/patient-diary-metadata';
 import { InkState } from '@/components/ui/ink-state';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 import styles from './clinical-river-timeline.module.css';
 import { tooltipProps } from '@/lib/ui/tooltip';
 
@@ -128,6 +130,7 @@ export function ClinicalRiverTimeline({
     entriesUnavailable = false,
     documentInsights,
 }: ClinicalRiverTimelineProps) {
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     if (checkupsUnavailable) {
         return <div className={styles.timeline}><HistoryAccess /><p className={styles.notice} role="alert">Impossibile leggere i controlli: timeline non disponibile.</p></div>;
     }
@@ -162,10 +165,10 @@ export function ClinicalRiverTimeline({
                                                 : <span>{presentation.label}{item.typeLabel ? ` · ${item.typeLabel}` : ''}</span>}
                                         </div>
                                         <h3 className={styles.title}>
-                                            <a {...tooltipProps('Apre questo evento nella sua sezione')} href={presentation.href} aria-label={`Apri ${item.title} · ${presentation.label}`}>{item.title}</a>
+                                            <a {...tooltipProps('Apre questo evento nella sua sezione')} href={presentation.href} aria-label={isPrivacyMode ? `Apri evento · ${presentation.label}` : `Apri ${item.title} · ${presentation.label}`}><PrivacyBlur>{item.title}</PrivacyBlur></a>
                                         </h3>
-                                        {item.source ? <p className={styles.origin}>Fonte: {item.source}</p> : null}
-                                        {item.kind !== 'entry' && item.summary ? <p className={styles.summary}>{item.summary}</p> : null}
+                                        {item.source ? <p className={styles.origin}>Fonte: <PrivacyBlur>{item.source}</PrivacyBlur></p> : null}
+                                        {item.kind !== 'entry' && item.summary ? <p className={styles.summary}><PrivacyBlur>{item.summary}</PrivacyBlur></p> : null}
                                     </div>
                                 </article>
                             );

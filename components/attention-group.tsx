@@ -2,6 +2,8 @@
 import Link from 'next/link';
 import type { ServicePrescriptionItem } from '@/lib/db';
 import { Button } from '@/components/ui/button';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 import { ReportAction, type ReportFeedback } from './service-prescription-manager';
 
 import type { OpenLoopGroup, ResultsPendingOpenLoop } from '@/lib/patient-open-loops';
@@ -16,6 +18,7 @@ type AttentionGroupProps = ReportFeedback & {
 };
 
 export function AttentionGroup({ group, items, onInsertResult, ...feedback }: AttentionGroupProps) {
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const children = Array.from(items.values()).filter(item => item.prescriptionId === group.prescriptionId).sort((a, b) => a.ordinal - b.ordinal);
     const visibleLoops = group.loops.slice(0, ATTENTION_GROUP_CAP);
     const remaining = group.loops.length - visibleLoops.length;
@@ -34,12 +37,12 @@ export function AttentionGroup({ group, items, onInsertResult, ...feedback }: At
                     return <div key={loop.sourceRef.id} className={workspaceStyles.attentionRow} data-lume-clinical-state="warning">
                         <span className={workspaceStyles.attentionMarker} aria-hidden="true" />
                         <div>
-                            <span className={workspaceStyles.attentionTitle}>{loop.label}</span>
+                            <PrivacyBlur className={workspaceStyles.attentionTitle}>{loop.label}</PrivacyBlur>
                             <span className={workspaceStyles.attentionNote}>atteso da {loop.status.elapsedDays} giorni</span>
                         </div>
                         {item && <div className={workspaceStyles.attentionStatus}>
                             <Button variant="text" onClick={() => onInsertResult(loop)}
-                                aria-label={`Inserisci risultato per ${loop.label}, voce ${position}, ricetta del ${prescribedAt}`}>Inserisci risultato</Button>
+                                aria-label={isPrivacyMode ? `Inserisci risultato, voce ${position}, ricetta del ${prescribedAt}` : `Inserisci risultato per ${loop.label}, voce ${position}, ricetta del ${prescribedAt}`}>Inserisci risultato</Button>
                             <ReportAction item={item} position={position} prescribedAt={group.prescribedAt} {...feedback} />
                         </div>}
                     </div>;

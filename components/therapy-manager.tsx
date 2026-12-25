@@ -30,6 +30,8 @@ import { requestTherapyStatusCommand } from '@/lib/therapy-status-command-client
 import { AifaDrug, type Patient } from '@/lib/db';
 import { readEncryptedList } from '@/lib/encrypted-list';
 import { ProtectedValue } from '@/components/protected-value';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 
 import { useToast } from '@/components/ui/toast-provider';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -102,6 +104,7 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
     useEffect(() => () => { activeDraft.current = null; }, []);
     useEffect(() => { if (recovery) recoveryRef.current?.focus(); }, [recovery]);
     const { showToast } = useToast();
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const confirm = useConfirm();
     const [deleteState, setDeleteState] = useState<{
         owner: ReturnType<typeof createTherapyDeleteRecovery<Therapy>>;
@@ -725,11 +728,11 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                     <header className={styles.sectionHead}><h3>{group.title}</h3><span>{formatCountLabel(group.rows.length, 'terapia', 'terapie')}</span></header>
                     <table className={`${styles.table} ${styles.therapyTable} ${styles.therapyRegister}`}><thead><tr><th>Farmaco</th><th>Posologia</th><th>Indicazione</th><th>Periodo</th><th>Azioni</th></tr></thead><tbody>
                         {group.rows.map(t => <tr key={t.id}>
-                            <td><strong>{t.drugName}</strong>{t.activePrinciple && <small>{t.activePrinciple}</small>}
-                                {(t.atc || t.aic) && <small className="lume-code">{[t.atc && `ATC ${t.atc}`, t.aic && `AIC ${t.aic}`].filter(Boolean).join(' · ')}</small>}
+                            <td><strong><PrivacyBlur>{t.drugName}</PrivacyBlur></strong>{t.activePrinciple && <small><PrivacyBlur>{t.activePrinciple}</PrivacyBlur></small>}
+                                {(t.atc || t.aic) && <small className="lume-code"><PrivacyBlur>{[t.atc && `ATC ${t.atc}`, t.aic && `AIC ${t.aic}`].filter(Boolean).join(' · ')}</PrivacyBlur></small>}
                             </td>
-                            <td className="lume-registro">{t.dosage}</td>
-                            <td data-therapy-cell="indication" data-empty={!t.motivation && !t.diagnosisCode}>{t.motivation && <span>{t.motivation}</span>}{t.diagnosisCode && <small><span className="lume-code">{t.diagnosisCode}</span> {t.diagnosisName}</small>}{!t.motivation && !t.diagnosisCode && <span className={styles.muted}>–</span>}</td>
+                            <td className="lume-registro"><PrivacyBlur>{t.dosage}</PrivacyBlur></td>
+                            <td data-therapy-cell="indication" data-empty={!t.motivation && !t.diagnosisCode}>{t.motivation && <span><PrivacyBlur>{t.motivation}</PrivacyBlur></span>}{t.diagnosisCode && <small><PrivacyBlur><span className="lume-code">{t.diagnosisCode}</span> {t.diagnosisName}</PrivacyBlur></small>}{!t.motivation && !t.diagnosisCode && <span className={styles.muted}>–</span>}</td>
                             <td data-therapy-cell="period" className={styles.muted}>
                                 {t.startDate && <div>{group.status === 'unverified' ? 'Data registrata' : 'Dal'} {formatCalendarDate(new Date(t.startDate), 'dd/MM/yyyy')}</div>}
                                 {group.status === 'completed' && <div>Conclusa il {formatCalendarDate(new Date(t.endDate || t.updatedAt || t.createdAt), 'dd/MM/yyyy')}</div>}
@@ -740,8 +743,8 @@ export default function TherapyManager({ prefill, patientId, patient, register: 
                                 {group.status === 'active' ? <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>
                                     : <Button {...tooltipProps('Riporta la terapia tra quelle attive')} variant="text" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'active')}>{group.status === 'unverified' ? 'Conferma assunzione' : 'Riattiva'}</Button>}
                                 {group.status === 'unverified' && <Button {...tooltipProps('Apre la terapia nel modulo per correggerla')} variant="text" disabled={actionsDisabled} onClick={() => startEditing(t)}>Modifica</Button>}
-                                {group.status !== 'completed' && <PatientSheetMenu label={`Azioni terapia ${t.drugName}`}
-                                    trigger={props => <Button {...tooltipProps('Sospendi, concludi o elimina')} {...props} variant="icon" aria-label={`Altre azioni per ${t.drugName}`}>⋯</Button>}>
+                                {group.status !== 'completed' && <PatientSheetMenu label={isPrivacyMode ? 'Azioni terapia' : `Azioni terapia ${t.drugName}`}
+                                    trigger={props => <Button {...tooltipProps('Sospendi, concludi o elimina')} {...props} variant="icon" aria-label={isPrivacyMode ? 'Altre azioni terapia' : `Altre azioni per ${t.drugName}`}>⋯</Button>}>
                                     {(group.status === 'active' || group.status === 'unverified') && <button {...tooltipProps('Sospende la terapia; resta nello storico')} type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'suspended')}>{group.status === 'unverified' ? 'Conferma sospensione' : 'Sospendi'}</button>}
                                     <button {...tooltipProps('Segna la terapia come conclusa; resta nello storico')} type="button" role="menuitem" disabled={actionsDisabled} onClick={() => updateStatus(t.id, 'completed')}>Concludi</button>
                                     {['active', 'unverified'].includes(group.status) && <button {...tooltipProps('Sposta nel cestino una terapia registrata per errore')} type="button" role="menuitem" disabled={actionsDisabled || isAdding} onClick={() => handleSoftDelete(t.id)}>Elimina (inserita per errore)</button>}

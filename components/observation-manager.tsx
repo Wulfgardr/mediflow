@@ -1,6 +1,8 @@
 'use client';
 
 import { DisclosureControl } from '@/components/disclosure';
+import PrivacyBlur from '@/components/privacy-blur';
+import { usePrivacyOptional } from '@/components/privacy-provider';
 import styles from './clinical-register.module.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Observation } from '@/lib/db';
@@ -104,6 +106,7 @@ export default function ObservationManager({
     surfaceClassName?: string;
 }) {
     const { showToast } = useToast();
+    const isPrivacyMode = usePrivacyOptional()?.isPrivacyMode;
     const confirm = useConfirm();
     const [code, setCode] = useState(DEFAULT_OBSERVATION_CODE);
     const [unitCode, setUnitCode] = useState(DEFAULT_OBSERVATION_UNIT);
@@ -362,7 +365,10 @@ export default function ObservationManager({
             if (formOpen) closeForm();
             else { setFormOpen(true); setFormFocusRequest(request => request + 1); }
         }}>Nuova misura</Button>;
-    const failed = observationsError !== null && observationsError !== undefined;
+    const failed = observationsError != null;
+    const trendIcon = (Icon: typeof TrendingUp, label: string) => (
+        <Icon size={14} aria-label={isPrivacyMode ? undefined : label} aria-hidden={isPrivacyMode || undefined} />
+    );
     const unavailable = observationsError instanceof Error && observationsError.message === 'Authenticated list unavailable.';
     const readable = !failed && !observationsLoading && observations !== undefined;
     const count = readable ? formatCountLabel(observations.length, 'misura', 'misure') : undefined;
@@ -499,10 +505,10 @@ export default function ObservationManager({
                     <table className={`${styles.table} ${styles.observationDayTable}`}>
                         <thead><tr><th scope="col">Misura</th><th scope="col">Valore</th><th scope="col">Data</th><th scope="col">Variazione</th></tr></thead>
                         <tbody>{outOfRangeRows.map(row => <tr key={row.id}>
-                            <td>{row.display}</td>
-                            <td className={styles.critical}>{row.valueLabel}<small>{row.outOfRange === 'alto' ? '▲ Alto' : '▼ Basso'}</small></td>
+                            <td><PrivacyBlur>{row.display}</PrivacyBlur></td>
+                            <td className={styles.critical}><PrivacyBlur>{row.valueLabel}<small>{row.outOfRange === 'alto' ? '▲ Alto' : '▼ Basso'}</small></PrivacyBlur></td>
                             <td className={styles.muted}><time>{new Date(row.date).toLocaleDateString('it-IT')}</time></td>
-                            <td>{row.delta ?? '–'}</td>
+                            <td>{row.delta ? <PrivacyBlur>{row.delta}</PrivacyBlur> : '–'}</td>
                         </tr>)}</tbody>
                     </table>
             )
@@ -510,9 +516,9 @@ export default function ObservationManager({
                 <header className={styles.sectionHead}><h3>Misure del {day.date.toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' })}</h3><span>{day.items.length} misure</span></header>
                 <table className={`${styles.table} ${styles.observationDayTable}`}><thead><tr><th>Misura</th><th className={styles.value}>Valore</th><th>Riferimento</th></tr></thead><tbody>
                     {day.items.map(item => { const flag = classifyObservationRange(item.value, item.refLow, item.refHigh); return <tr key={item.id}>
-                        <td>{italianLoincLabel(item.code, item.display)}</td>
-                        <td className={`${styles.value} ${flag ? styles.critical : ''}`}>{formatMeasureValue(item.value, item.unitCode)}{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</td>
-                        <td className={styles.muted}>{formatReferenceRange(item.refLow, item.refHigh, item.refText) || '–'}</td>
+                        <td><PrivacyBlur>{italianLoincLabel(item.code, item.display)}</PrivacyBlur></td>
+                        <td className={`${styles.value} ${flag ? styles.critical : ''}`}><PrivacyBlur>{formatMeasureValue(item.value, item.unitCode)}{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</PrivacyBlur></td>
+                        <td className={styles.muted}><PrivacyBlur>{formatReferenceRange(item.refLow, item.refHigh, item.refText) || '–'}</PrivacyBlur></td>
                     </tr>; })}
                 </tbody></table>
             </section>) : <div className={styles.split}>
@@ -525,11 +531,11 @@ export default function ObservationManager({
                         const flag = classifyObservationRange(latest.value, latest.refLow, latest.refHigh);
                         return <tr key={group.key} className={openGroups.has(group.key) ? styles.selected : undefined}>
                             <td><DisclosureControl onToggle={() => toggleGroup(group.key)} expanded={openGroups.has(group.key)} controls={group.regionId}>
-                                {italianLoincLabel(group.code, group.display)}
+                                <PrivacyBlur>{italianLoincLabel(group.code, group.display)}</PrivacyBlur>
                             </DisclosureControl></td>
-                            <td className={`${styles.value} ${flag ? styles.critical : ''}`}>{formatMeasureValue(latest.value, null)} <span className={styles.muted}>{formatUnitForDisplay(group.unitCode)}</span>{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</td>
+                            <td className={`${styles.value} ${flag ? styles.critical : ''}`}><PrivacyBlur>{formatMeasureValue(latest.value, null)} <span className={styles.muted}>{formatUnitForDisplay(group.unitCode)}</span>{flag && <small>{flag === 'alto' ? '▲ Alto' : '▼ Basso'}</small>}</PrivacyBlur></td>
                             <td className={styles.muted}><time>{new Date(latest.observedAt).toLocaleDateString('it-IT')}</time></td>
-                            <td className={styles.secondaryColumn}>{delta === null ? '–' : <span className="inline-flex items-center gap-1">{delta > 0 ? <TrendingUp size={14} aria-label="in aumento" /> : delta < 0 ? <TrendingDown size={14} aria-label="in calo" /> : <Minus size={14} aria-label="stabile" />}{delta > 0 ? '+' : ''}{delta.toLocaleString('it-IT')}</span>}</td>
+                            <td className={styles.secondaryColumn}>{delta === null ? '–' : <PrivacyBlur className="inline-flex items-center gap-1">{delta > 0 ? trendIcon(TrendingUp, 'in aumento') : delta < 0 ? trendIcon(TrendingDown, 'in calo') : trendIcon(Minus, 'stabile')}{delta > 0 ? '+' : ''}{delta.toLocaleString('it-IT')}</PrivacyBlur>}</td>
                         </tr>;
                     })}
                 </tbody></table></div>
@@ -542,15 +548,16 @@ export default function ObservationManager({
                         const visibleItems = isFull ? group.items : group.items.slice(0,5);
                         return <section key={group.key} id={group.regionId} hidden={!isOpen}>
                             {isOpen && <>
-                                <header className={styles.sectionHead}><h3>{label}</h3><span>{formatUnitForDisplay(group.unitCode)}</span></header>
-                                <p className={`${styles.muted} lume-code`}>{group.codeSystem} {group.code}</p>
-                                <div className={styles.trend}><Sparkline values={chartValues} /></div>
+                                <header className={styles.sectionHead}><h3><PrivacyBlur>{label}</PrivacyBlur></h3><span><PrivacyBlur>{formatUnitForDisplay(group.unitCode)}</PrivacyBlur></span></header>
+                                <p className={`${styles.muted} lume-code`}><PrivacyBlur>{group.codeSystem} {group.code}</PrivacyBlur></p>
+                                <div className={styles.trend}><PrivacyBlur className="block"><Sparkline values={chartValues} /></PrivacyBlur></div>
                                 <table className={`${styles.table} ${styles.observationHistory}`}><thead><tr><th>Data</th><th>Valore</th><th aria-label="Azioni" /></tr></thead><tbody>{visibleItems.map(item => {
                                     const flag = classifyObservationRange(item.value, item.refLow, item.refHigh); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
+                                    const menuLabel = `Azioni misura${isPrivacyMode ? '' : ` ${label}`} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`;
                                     return <tr key={item.id}><td className={styles.muted}><time dateTime={new Date(item.observedAt).toISOString()}>{new Date(item.observedAt).toLocaleDateString('it-IT')}</time></td>
-                                        <td><strong className={flag ? styles.critical : undefined}>{formatMeasureValue(item.value, null)}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</td>
-                                        <td><PatientSheetMenu label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}
-                                            trigger={props => <Button {...tooltipProps('Azioni sulla misura')} {...props} variant="icon" aria-label={`Azioni misura ${label} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`}><MoreHorizontal size={16} aria-hidden /></Button>}>
+                                        <td><PrivacyBlur><strong className={flag ? styles.critical : undefined}>{formatMeasureValue(item.value, null)}</strong> <span className={styles.muted}>{formatUnitForDisplay(item.unitCode)}</span>{flag && <span className={styles.critical}> {flag === 'alto' ? '▲ Alto' : '▼ Basso'}</span>}{range && <small>rif {range}</small>}{item.notes && <small>{item.notes}</small>}</PrivacyBlur></td>
+                                        <td><PatientSheetMenu label={menuLabel}
+                                            trigger={props => <Button {...tooltipProps('Azioni sulla misura')} {...props} variant="icon" aria-label={menuLabel}><MoreHorizontal size={16} aria-hidden /></Button>}>
                                             <button {...tooltipProps('Sposta nel cestino questa misura')} type="button" role="menuitem" onClick={() => deleteObservation(item.id)}>Elimina misura</button>
                                         </PatientSheetMenu></td>
                                     </tr>;
