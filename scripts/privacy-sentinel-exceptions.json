@@ -40,6 +40,31 @@
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
   },
   {
+    "file": "lib/domain/documents/document-source-provenance-audit.test.ts",
+    "sentinel": "/synthetic-secret/",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "Synthetic deleted diary content",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "Synthetic invalidated summary",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "synthetic-patient",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
+    "file": "lib/local-absorption-telemetry.test.ts",
+    "sentinel": "Synthetic review planned",
+    "reason": "Il rapporto da riga di comando non partiva e nessuno produceva il suo ingresso: è stato tolto con la sua prova."
+  },
+  {
     "file": "lib/domain/documents/patient-document-review.test.ts",
     "sentinel": "/Metformina/i",
     "reason": "buildPatientDocumentReviewDraft e il suo suggerimento di note sono stati rimossi come codice senza chiamanti in produzione; il test che li proteggeva non ha più un percorso da verificare."
