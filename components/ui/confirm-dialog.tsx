@@ -11,7 +11,7 @@ import { AlertTriangle, X } from 'lucide-react';
 import { useDialogA11y } from './use-dialog-a11y';
 
 export interface ConfirmOptions {
-    title: string;
+    title: ReactNode;
     message?: ReactNode;
     confirmLabel?: string;
     cancelLabel?: string;

@@ -46,7 +46,7 @@ export function VisitCoverage({ patient, sources, refresh, slot }: { patient: Pa
         {mentions.map((m, i) => <article className="my-3" key={i}>
             <strong>{destinations[m.kind]} · {reasons[m.reason]}</strong>
             {m.references.map(r => <p key={r.sourceId + ':' + r.start}><PrivacyBlur>{r.title}</PrivacyBlur> · {day(r.date)} · «<PrivacyBlur>{r.quote}</PrivacyBlur>»</p>)}
-            {m.therapyId && <a className="mf-button-text" href={refresh ? `/patients/${encodeURIComponent(patient.id)}/modules#terapie` : '#terapie'}>Apri terapie · <PrivacyBlur>{m.label}</PrivacyBlur></a>}
+            {m.therapyId && <a className="mf-button-text" href={refresh ? `/patients/${encodeURIComponent(patient.id)}/modules#terapie` : '#terapie'}><span>Apri terapie · <PrivacyBlur>{m.label}</PrivacyBlur></span></a>}
             {!m.therapyId && m.label && m.kind in actions && m.reason !== 'unreadable' && !m.suspended && m.reason !== 'different' && !selected &&
                 <button {...tooltipProps('Apre il modulo con i dati della visita')} className="mf-button-text" type="button" onClick={() => select(m)}>{actions[m.kind]}</button>}
         </article>)}

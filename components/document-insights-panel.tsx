@@ -91,7 +91,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
     const handleRemoveInsight = async (insightId: string, fileName: string) => {
         const { confirmed } = await confirm({
             title: 'Rimuovere la sintesi archiviata?',
-            message: `La sintesi di "${fileName}" verrà rimossa e non si potrà ricreare dalla scheda. Gli allegati della cartella restano disponibili.`,
+            message: <>La sintesi di &quot;<PrivacyBlur>{fileName}</PrivacyBlur>&quot; verrà rimossa e non si potrà ricreare dalla scheda. Gli allegati della cartella restano disponibili.</>,
             tone: 'danger',
             confirmLabel: 'Rimuovi'
         });
@@ -183,7 +183,7 @@ export default function DocumentInsightsPanel({ patient }: DocumentInsightsPanel
                                         ))}
                                     </div>
                                 )}
-                                {insight.quality?.reason && <p className={disclosure.hint}>Qualità documento: {insight.quality.reason}</p>}
+                                {insight.quality?.reason && <p className={disclosure.hint}>Qualità documento: <PrivacyBlur>{insight.quality.reason}</PrivacyBlur></p>}
                                 {insight.autofill?.appliedDiagnoses && insight.autofill.appliedDiagnoses.length > 0 && (
                                     <p className="text-sm font-medium text-[color:var(--lume-ink)]">Diagnosi aggiunte alla scheda: <PrivacyBlur>{insight.autofill.appliedDiagnoses.join(', ')}</PrivacyBlur></p>
                                 )}

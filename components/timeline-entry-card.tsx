@@ -196,7 +196,7 @@ export function TimelineEntryCard({
                                 {!patientDiary ? <span className="lume-registro">{formatCalendarDate(moment.day, moment.timed ? 'dd MMMM yyyy HH:mm' : 'dd MMMM yyyy')}</span> : null}
                                 {patientDiary && !reading ? <span>{settingLabel ?? 'Luogo non registrato'}</span> : null}
                                 {reading && settingLabel ? <span>{settingLabel}</span> : null}
-                                {!patientDiary || (presentation.source !== settingLabel && presentation.source !== 'Diario locale') ? <span>{!patientDiary ? '' : 'Fonte: '}{presentation.source}</span> : null}
+                                {!patientDiary || (presentation.source !== settingLabel && presentation.source !== 'Diario locale') ? <span>{!patientDiary ? '' : 'Fonte: '}<PrivacyBlur>{presentation.source}</PrivacyBlur></span> : null}
                                 {presentation.author && !patientDiary ? <span>Autore: <PrivacyBlur>{presentation.author}</PrivacyBlur></span> : null}
                             </div>
                         </div>

@@ -467,7 +467,7 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
         setError(null);
         const reviewed = (itemsByPrescription.get(item.id) ?? []).map(({ id, version }) => ({ id, version }));
         const { confirmed } = await confirm({
-            title: `Eliminare la prestazione "${item.serviceName}"?`,
+            title: <>Eliminare la prestazione &quot;<PrivacyBlur>{item.serviceName}</PrivacyBlur>&quot;?</>,
             message: 'La prestazione e le sue voci verranno rimosse dalla cartella del paziente.',
             confirmLabel: 'Elimina',
             tone: 'danger'

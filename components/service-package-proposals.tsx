@@ -50,8 +50,8 @@ function PackageProposal({ patientId, proposal, prescribedOn }: { patientId: str
     const [unconfirmed, setUnconfirmed] = useState<readonly PackagePrescriptionDraft[] | null>(null);
     const [outcome, setOutcome] = useState<ServicePrescriptionSetOutcome | null>(null);
     if (!proposal.outcome.ok) {
-        return <section className={styles.package} aria-label={proposal.title}>
-            <h3>{proposal.title}</h3>
+        return <section className={styles.package} aria-labelledby={`pacchetto-${proposal.packageId}`}>
+            <h3 id={`pacchetto-${proposal.packageId}`}><PrivacyBlur>{proposal.title}</PrivacyBlur></h3>
             <p role="alert">{proposal.outcome.message}</p>
         </section>;
     }
@@ -88,7 +88,7 @@ function PackageProposal({ patientId, proposal, prescribedOn }: { patientId: str
     return <section className={styles.package} aria-labelledby={`pacchetto-${proposal.packageId}`} data-testid="service-package-proposal">
         <header className={styles.head}>
             <h3 id={`pacchetto-${proposal.packageId}`}><PrivacyBlur>{proposal.title}</PrivacyBlur></h3>
-            <p>{proposal.approvalLabel}{proposal.modules.map((module) => ` · con ${module.title.toLowerCase()}`).join('')}</p>
+            <p>{proposal.approvalLabel}{proposal.modules.map((module) => <span key={module.id}> · con <PrivacyBlur>{module.title.toLowerCase()}</PrivacyBlur></span>)}</p>
         </header>
         {requests.length === 0
             ? <p className={styles.muted}>Nulla da prescrivere: le prestazioni del pacchetto sono in corso di validità o già prescritte.</p>
@@ -109,11 +109,11 @@ function PackageProposal({ patientId, proposal, prescribedOn }: { patientId: str
                             {exemption ? <> · <PrivacyBlur>{exemption}</PrivacyBlur></> : ''}
                         </p>
                         <label className={styles.question} htmlFor={questionId}>Quesito</label>
-                        <input id={questionId} className={styles.questionInput} value={choice.clinicalQuestion} disabled={locked || !choice.selected}
+                        <PrivacyBlur interactive className="grid"><input id={questionId} className={styles.questionInput} value={choice.clinicalQuestion} disabled={locked || !choice.selected}
                             onBlur={event => { if (!event.currentTarget.value.trim()) update(request, { clinicalQuestion: request.clinicalQuestion }); }}
-                            onChange={(event) => update(request, { clinicalQuestion: event.target.value })} />
+                            onChange={(event) => update(request, { clinicalQuestion: event.target.value })} /></PrivacyBlur>
                         {request.appropriatenessConditions.length > 0 && <ul className={styles.conditions}>
-                            {request.appropriatenessConditions.map((condition) => <li key={condition}>{condition}</li>)}
+                            {request.appropriatenessConditions.map((condition) => <li key={condition}><PrivacyBlur>{condition}</PrivacyBlur></li>)}
                         </ul>}
                     </li>;
                 })}
