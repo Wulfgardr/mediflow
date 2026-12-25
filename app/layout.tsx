@@ -9,7 +9,6 @@ import './lume-motion.css';
 import './runtime-twin.css';
 import { getAppFingerprint } from '@/lib/app-revision';
 import { RootRuntimeShell } from '@/components/root-runtime-shell';
-import { RuntimeTwinToolbar } from '@/components/runtime-twin-toolbar';
 import { RuntimeTwinDesignProvider } from '@/components/runtime-twin-design';
 import {
   UI_REDUCE_MOTION_STORAGE_KEY,
@@ -86,11 +85,9 @@ export default function RootLayout({
 }) {
   /* expose a stable revision fingerprint so stale browser tabs can self-heal after branch/server changes */
   const appFingerprint = getAppFingerprint();
-  /* ADR 0123: the flag controls comparison chrome, not the official UI. */
-  const runtimeTwin = process.env.MEDIFLOW_RUNTIME_TWIN === '1';
 
   return (
-    <html lang="it" className={`${voceLatina.variable} ${voceEstesa.variable} ${registro.variable}`} data-ui-style="redesign" data-lume="true" data-runtime-twin={runtimeTwin ? 'true' : undefined} data-runtime-twin-design="proposal" data-twin-composition="stream" suppressHydrationWarning>
+    <html lang="it" className={`${voceLatina.variable} ${voceEstesa.variable} ${registro.variable}`} data-ui-style="redesign" data-lume="true" data-runtime-twin-design="proposal" data-twin-composition="stream" suppressHydrationWarning>
       <head>
         <meta name="mediflow-app-fingerprint" content={appFingerprint} />
         <Script id="ui-style-bootstrap" strategy="beforeInteractive">
@@ -105,7 +102,6 @@ export default function RootLayout({
           <RootRuntimeShell fingerprint={appFingerprint}>
             {children}
           </RootRuntimeShell>
-          {runtimeTwin ? <RuntimeTwinToolbar /> : null}
         </RuntimeTwinDesignProvider>
       </body>
     </html>

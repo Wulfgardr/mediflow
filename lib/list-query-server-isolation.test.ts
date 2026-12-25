@@ -1,189 +1,256 @@
-// STREAM B privacy + shape properties for the server-side list data plane.
-//
-// The list GET handlers now filter/sort/paginate server-side. This test exercises
-// the SAME drizzle query construction the handlers use and inspects the generated
-// SQL + bound parameters (drizzle .toSQL(), which needs no native driver, so it
-// runs even where the better-sqlite3 native binding ABI is mismatched with the
-// current node). We assert:
-//   - PRIVACY (load-bearing): a patientId-scoped query binds patientId into the
-//     WHERE clause, so patient A's query can never widen to patient B's rows.
-//   - orderBy is restricted to whitelisted plaintext columns.
-//   - limit/offset are pushed into the SQL.
-//   - the attachments metadata projection selects every column EXCEPT `data`.
-
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QueryBuilder } from 'drizzle-orm/sqlite-core';
-import { and, asc, desc, eq, isNull, type SQL } from 'drizzle-orm';
-import { entries, attachments, observations } from './schema';
-import { parseListParams } from './list-query-params';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { installNetworkPatientCookieFixture } from './network-patient-authority-test-fixture';
+import { syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 
-// A driver-less query builder: builds SQL (.toSQL()) without opening a native
-// driver, so it runs even where the better-sqlite3 binary ABI is mismatched.
-const qb = new QueryBuilder();
+const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-list-isolation-'));
+process.env.MEDIFLOW_DATA_DIR = dataDir;
+process.env.MEDIFLOW_E2E_DISABLE_LEGACY_COPY = '1';
 
-const ENTRY_SORT = { date: entries.date, createdAt: entries.createdAt, updatedAt: entries.updatedAt } as const;
+const authHeaders = syntheticWebClientRequest('http://127.0.0.1').headers;
+const cookieState = { cookies: new Map<string, string>(), headers: authHeaders };
+const cleanupCookies = installNetworkPatientCookieFixture(dataDir, cookieState);
 
-// Mirrors app/api/entries/route.ts GET query construction exactly.
-function buildEntriesQuery(search: string) {
-    const searchParams = new URLSearchParams(search);
-    const params = parseListParams(searchParams, {
-        sortableColumns: Object.keys(ENTRY_SORT),
-        defaultOrderBy: 'date',
-        defaultOrderDir: 'desc',
-    });
-    if (!params.ok) return { error: params.error };
-    const patientId = searchParams.get('patientId');
-    const includeDeleted = searchParams.get('includeDeleted') === 'true';
-    const { limit, offset, orderBy, orderDir } = params.params;
+const { dbServer, openDbServer } = await import('./db-server.ts');
+openDbServer();
+const {
+    ambulatories,
+    attachments,
+    checkups,
+    entries,
+    observations,
+    patients,
+    patientsToAmbulatories,
+    prostheticPrescriptions,
+    servicePrescriptions,
+    therapies,
+    users,
+} = await import('./schema.ts');
+const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('./security/web-auth-lifecycle-owner-test-fixture.ts');
 
-    const filters: SQL[] = [];
-    if (patientId) filters.push(eq(entries.patientId, patientId));
-    if (!includeDeleted) filters.push(isNull(entries.deletedAt));
-    const whereClause = filters.length > 0 ? and(...filters) : undefined;
+const user = { id: 'syn-list-user', username: ['syn', 'list', 'operator'].join('-'), role: 'admin' };
+dbServer.insert(users).values({
+    ...user,
+    passwordHash: 'synthetic-unusable',
+    encryptedMasterKey: 'synthetic-unusable',
+    salt: 'synthetic-unusable',
+}).run();
 
-    const sortColumn = ENTRY_SORT[(orderBy ?? 'date') as keyof typeof ENTRY_SORT];
-    const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
+const webContext = issueSyntheticWebSessionContext(user, 'list-query-isolation');
+cookieState.cookies.set('mediflow_session', webContext.session.id);
+cookieState.cookies.set('mediflow_auth_control', webContext.controlId);
 
-    let query = qb.select().from(entries).where(whereClause).orderBy(orderExpr).$dynamic();
-    if (typeof limit === 'number') query = query.limit(limit);
-    if (typeof offset === 'number') query = query.offset(offset);
-    return query.toSQL();
+const AMB_A = 'syn-amb-alpha';
+const AMB_B = 'syn-amb-beta';
+const PAT_A = 'pat-A';
+const PAT_B = 'pat-B';
+
+const t1 = new Date('2026-05-01T10:00:00.000Z');
+const t2 = new Date('2026-05-02T10:00:00.000Z');
+const t3 = new Date('2026-05-03T10:00:00.000Z');
+
+dbServer.insert(ambulatories).values([
+    { id: AMB_A, name: 'Unit Alpha', type: 'live', isDefault: true },
+    { id: AMB_B, name: 'Unit Beta', type: 'live', isDefault: false },
+]).run();
+
+dbServer.insert(patients).values([
+    { id: PAT_A, firstName: 'Alpha', lastName: 'CaseOne', taxCode: 'SYNALPHA00000001', ambulatoryId: AMB_A, createdAt: t1, updatedAt: t2 },
+    { id: PAT_B, firstName: 'Beta', lastName: 'CaseTwo', taxCode: 'SYNBETA000000002', ambulatoryId: AMB_B, createdAt: t2, updatedAt: t3 },
+]).run();
+
+dbServer.insert(patientsToAmbulatories).values([
+    { patientId: PAT_A, ambulatoryId: AMB_A },
+    { patientId: PAT_B, ambulatoryId: AMB_B },
+]).run();
+
+dbServer.insert(entries).values([
+    { id: 'ent-a-1', patientId: PAT_A, type: 'visit', date: t1, title: 'ENC:syn:a1', content: 'ENC:syn:body-a1', createdAt: t1, updatedAt: t1 },
+    { id: 'ent-a-2', patientId: PAT_A, type: 'visit', date: t2, title: 'ENC:syn:a2', content: 'ENC:syn:body-a2', createdAt: t2, updatedAt: t2 },
+    { id: 'ent-a-del', patientId: PAT_A, type: 'note', date: t3, title: 'ENC:syn:adel', content: 'ENC:syn:body-adel', createdAt: t3, updatedAt: t3, deletedAt: t3 },
+    { id: 'ent-b-1', patientId: PAT_B, type: 'visit', date: t2, title: 'ENC:syn:b1', content: 'ENC:syn:body-b1', createdAt: t2, updatedAt: t2 },
+]).run();
+
+dbServer.insert(observations).values([
+    { id: 'obs-a-1', patientId: PAT_A, codeSystem: 'LOINC', code: '8867-4', display: 'HR', unitSystem: 'UCUM', unitCode: '/min', value: '70', observedAt: t1, createdAt: t1, updatedAt: t1 },
+    { id: 'obs-a-del', patientId: PAT_A, codeSystem: 'LOINC', code: '8867-4', display: 'HR', unitSystem: 'UCUM', unitCode: '/min', value: '75', observedAt: t2, createdAt: t2, updatedAt: t2, deletedAt: t3 },
+    { id: 'obs-b-1', patientId: PAT_B, codeSystem: 'LOINC', code: '8867-4', display: 'HR', unitSystem: 'UCUM', unitCode: '/min', value: '82', observedAt: t2, createdAt: t2, updatedAt: t2 },
+]).run();
+
+dbServer.insert(attachments).values([
+    {
+        id: 'att-a-1', patientId: PAT_A, name: 'ENC:syn:att-a', type: 'application/pdf', size: 12,
+        path: 'uploads/att-a-1', data: 'ENC:syn:blob-a',
+        documentSourceRef: 'a'.repeat(64), documentRevision: 1, documentFreshnessEpoch: 1, createdAt: t1,
+    },
+    {
+        id: 'att-b-1', patientId: PAT_B, name: 'ENC:syn:att-b', type: 'application/pdf', size: 14,
+        path: 'uploads/att-b-1', data: 'ENC:syn:blob-b',
+        documentSourceRef: 'b'.repeat(64), documentRevision: 1, documentFreshnessEpoch: 1, createdAt: t2,
+    },
+]).run();
+
+dbServer.insert(therapies).values([
+    { id: 'th-a-1', patientId: PAT_A, drugName: 'DrugAlpha', dosage: '10 mg', status: 'active', startDate: t1, createdAt: t1, updatedAt: t1 },
+    { id: 'th-a-del', patientId: PAT_A, drugName: 'DrugAlphaDel', dosage: '5 mg', status: 'active', startDate: t2, createdAt: t2, updatedAt: t2, deletedAt: t3 },
+    { id: 'th-b-1', patientId: PAT_B, drugName: 'DrugBeta', dosage: '20 mg', status: 'active', startDate: t2, createdAt: t2, updatedAt: t2 },
+]).run();
+
+dbServer.insert(checkups).values([
+    { id: 'chk-a-1', patientId: PAT_A, date: t1, title: 'ENC:syn:chk-a', status: 'pending', createdAt: t1, updatedAt: t1 },
+    { id: 'chk-a-del', patientId: PAT_A, date: t2, title: 'ENC:syn:chk-adel', status: 'pending', createdAt: t2, updatedAt: t2, deletedAt: t3 },
+    { id: 'chk-b-1', patientId: PAT_B, date: t2, title: 'ENC:syn:chk-b', status: 'pending', createdAt: t2, updatedAt: t2 },
+]).run();
+
+dbServer.insert(servicePrescriptions).values([
+    { id: 'srv-a-1', patientId: PAT_A, prescribedAt: t1, serviceName: 'ENC:syn:srv-a', status: 'prescribed', createdAt: t1, updatedAt: t1 },
+    { id: 'srv-b-1', patientId: PAT_B, prescribedAt: t2, serviceName: 'ENC:syn:srv-b', status: 'prescribed', createdAt: t2, updatedAt: t2 },
+]).run();
+
+dbServer.insert(prostheticPrescriptions).values([
+    { id: 'prs-a-1', patientId: PAT_A, prescribedAt: t1, description: 'ENC:syn:prs-a', status: 'prescribed', createdAt: t1, updatedAt: t1 },
+    { id: 'prs-b-1', patientId: PAT_B, prescribedAt: t2, description: 'ENC:syn:prs-b', status: 'prescribed', createdAt: t2, updatedAt: t2 },
+]).run();
+
+const patientsRoute = await import('../app/api/patients/route.ts');
+const entriesRoute = await import('../app/api/entries/route.ts');
+const observationsRoute = await import('../app/api/observations/route.ts');
+const attachmentsRoute = await import('../app/api/attachments/route.ts');
+const therapiesRoute = await import('../app/api/therapies/route.ts');
+const checkupsRoute = await import('../app/api/checkups/route.ts');
+const servicePrescriptionsRoute = await import('../app/api/service-prescriptions/route.ts');
+const prostheticPrescriptionsRoute = await import('../app/api/prosthetic-prescriptions/route.ts');
+
+test.after(() => {
+    retireSyntheticWebSession(webContext.session);
+    cleanupCookies();
+    dbServer.$client.close();
+    rmSync(dataDir, { recursive: true, force: true });
+});
+
+async function readRows(response: Response): Promise<Array<Record<string, unknown>>> {
+    assert.equal(response.status, 200);
+    const body: unknown = await response.json();
+    assert.ok(Array.isArray(body));
+    return body.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null);
 }
 
-test('PRIVACY: a patientId-scoped query binds patientId into the WHERE clause', () => {
-    const built = buildEntriesQuery('patientId=pat-A');
-    assert.ok(!('error' in built));
-    // The exact patient id must appear as a bound parameter (not string-concatenated).
-    assert.ok(built.params.includes('pat-A'), 'patientId must be a bound parameter');
-    // The SQL must filter on patient_id, so results cannot span patients.
-    assert.match(built.sql, /"patient_id"\s*=\s*\?/);
-    // deleted_at guard is still present.
-    assert.match(built.sql, /"deleted_at"\s+is\s+null/i);
+test('patients route isolates patients across the two ambulatories and rejects non-whitelisted orderBy', async () => {
+    cookieState.cookies.set('ambulatory_id', AMB_A);
+    const rowsA = await readRows(await patientsRoute.GET(new Request('http://127.0.0.1/api/patients')));
+    assert.deepEqual(rowsA.map(row => row.id), [PAT_A]);
+
+    cookieState.cookies.set('ambulatory_id', AMB_B);
+    const rowsB = await readRows(await patientsRoute.GET(new Request('http://127.0.0.1/api/patients')));
+    assert.deepEqual(rowsB.map(row => row.id), [PAT_B]);
+
+    const rejected = await patientsRoute.GET(new Request('http://127.0.0.1/api/patients?orderBy=notes'));
+    assert.equal(rejected.status, 400);
 });
 
-test('PRIVACY: patient A and patient B queries bind different ids', () => {
-    const a = buildEntriesQuery('patientId=pat-A');
-    const b = buildEntriesQuery('patientId=pat-B');
-    assert.ok(!('error' in a) && !('error' in b));
-    assert.ok(a.params.includes('pat-A') && !a.params.includes('pat-B'));
-    assert.ok(b.params.includes('pat-B') && !b.params.includes('pat-A'));
+test('entries route isolates patient A from patient B, excludes soft-deleted rows, orders, paginates, and rejects encrypted sort', async () => {
+    cookieState.cookies.set('ambulatory_id', AMB_A);
+    const rowsA = await readRows(await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}`)));
+    assert.deepEqual(rowsA.map(row => row.id), ['ent-a-2', 'ent-a-1']);
+    assert.ok(!rowsA.map(row => row.patientId).includes('pat-B'));
+
+    const rowsB = await readRows(await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_B}`)));
+    assert.deepEqual(rowsB.map(row => row.id), ['ent-b-1']);
+    assert.ok(!rowsB.map(row => row.patientId).includes('pat-A'));
+
+    const ascRows = await readRows(await entriesRoute.GET(
+        new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&orderBy=createdAt&orderDir=asc`),
+    ));
+    assert.deepEqual(ascRows.map(row => row.id), ['ent-a-1', 'ent-a-2']);
+
+    const paged = await readRows(await entriesRoute.GET(
+        new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&orderBy=date&orderDir=desc&limit=1&offset=1`),
+    ));
+    assert.deepEqual(paged.map(row => row.id), ['ent-a-1']);
+
+    const withDeleted = await readRows(await entriesRoute.GET(
+        new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&includeDeleted=true`),
+    ));
+    assert.deepEqual(withDeleted.map(row => row.id), ['ent-a-del', 'ent-a-2', 'ent-a-1']);
+
+    const badSort = await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&orderBy=content`));
+    assert.equal(badSort.status, 400);
 });
 
-test('unscoped list still filters out soft-deleted rows and does not bind a patient id', () => {
-    const built = buildEntriesQuery('');
-    assert.ok(!('error' in built));
-    assert.match(built.sql, /"deleted_at"\s+is null/i);
-    assert.equal(built.params.length, 0);
+test('observations route isolates patients and hides tombstones unless includeDeleted=true', async () => {
+    const rowsA = await readRows(await observationsRoute.GET(new Request(`http://127.0.0.1/api/observations?patientId=${PAT_A}`)));
+    assert.deepEqual(rowsA.map(row => row.id), ['obs-a-1']);
+
+    const rowsB = await readRows(await observationsRoute.GET(new Request(`http://127.0.0.1/api/observations?patientId=${PAT_B}`)));
+    assert.deepEqual(rowsB.map(row => row.id), ['obs-b-1']);
+
+    const unscoped = await readRows(await observationsRoute.GET(new Request('http://127.0.0.1/api/observations')));
+    assert.deepEqual(unscoped.map(row => row.id).sort(), ['obs-a-1', 'obs-b-1']);
+
+    const withDeleted = await readRows(await observationsRoute.GET(
+        new Request(`http://127.0.0.1/api/observations?patientId=${PAT_A}&includeDeleted=true`),
+    ));
+    assert.deepEqual(withDeleted.map(row => row.id), ['obs-a-del', 'obs-a-1']);
 });
 
-test('whitelisted orderBy + orderDir shape the ORDER BY clause', () => {
-    const asc = buildEntriesQuery('orderBy=createdAt&orderDir=asc');
-    assert.ok(!('error' in asc));
-    assert.match(asc.sql, /order by[\s\S]*"created_at"\s+asc/i);
+test('attachments route isolates patients and omits data blob when metadata=true', async () => {
+    const metaA = await readRows(await attachmentsRoute.GET(
+        new Request(`http://127.0.0.1/api/attachments?patientId=${PAT_A}&metadata=true`),
+    ));
+    assert.deepEqual(metaA.map(row => row.id), ['att-a-1']);
+    assert.equal(metaA.every(row => !('data' in row)), true);
 
-    const desc = buildEntriesQuery('orderBy=date&orderDir=desc');
-    assert.ok(!('error' in desc));
-    assert.match(desc.sql, /order by[\s\S]*"date"\s+desc/i);
+    const metaB = await readRows(await attachmentsRoute.GET(
+        new Request(`http://127.0.0.1/api/attachments?patientId=${PAT_B}&metadata=true`),
+    ));
+    assert.deepEqual(metaB.map(row => row.id), ['att-b-1']);
+    assert.equal(metaB.every(row => !('data' in row)), true);
+
+    const fullA = await readRows(await attachmentsRoute.GET(
+        new Request(`http://127.0.0.1/api/attachments?patientId=${PAT_A}`),
+    ));
+    assert.deepEqual(fullA.map(row => row.id), ['att-a-1']);
+    assert.deepEqual(fullA.map(row => row.data), ['ENC:syn:blob-a']);
 });
 
-test('non-whitelisted orderBy is rejected before any SQL is built', () => {
-    const built = buildEntriesQuery('orderBy=content');
-    assert.ok('error' in built, 'ENC: column sort must be rejected');
-});
+test('therapies, checkups, service prescriptions, and prosthetic prescriptions routes isolate patient A from patient B', async () => {
+    cookieState.cookies.set('ambulatory_id', AMB_A);
+    assert.deepEqual(
+        (await readRows(await therapiesRoute.GET(new Request(`http://127.0.0.1/api/therapies?patientId=${PAT_A}`)))).map(row => row.id),
+        ['th-a-1'],
+    );
+    assert.deepEqual(
+        (await readRows(await therapiesRoute.GET(new Request(`http://127.0.0.1/api/therapies?patientId=${PAT_B}`)))).map(row => row.id),
+        ['th-b-1'],
+    );
 
-test('limit and offset are pushed into the SQL', () => {
-    const built = buildEntriesQuery('patientId=pat-A&limit=25&offset=5');
-    assert.ok(!('error' in built));
-    assert.match(built.sql, /limit\s+\?/i);
-    assert.match(built.sql, /offset\s+\?/i);
-    assert.ok(built.params.includes(25));
-    assert.ok(built.params.includes(5));
-});
+    assert.deepEqual(
+        (await readRows(await checkupsRoute.GET(new Request(`http://127.0.0.1/api/checkups?patientId=${PAT_A}`)))).map(row => row.id),
+        ['chk-a-1'],
+    );
+    assert.deepEqual(
+        (await readRows(await checkupsRoute.GET(new Request(`http://127.0.0.1/api/checkups?patientId=${PAT_B}`)))).map(row => row.id),
+        ['chk-b-1'],
+    );
 
-// WUL-308: the legacy /api/observations list once returned soft-deleted rows, so a
-// paired-client v1 deletion still bled into the web Parameters cell, synoptic latest
-// card, workspace summary and PDF report. The list now hides tombstones by default
-// with an includeDeleted opt-out, exactly like entries.
-const OBSERVATION_SORT = {
-    observedAt: observations.observedAt,
-    createdAt: observations.createdAt,
-    updatedAt: observations.updatedAt,
-} as const;
+    assert.deepEqual(
+        (await readRows(await servicePrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/service-prescriptions?patientId=${PAT_A}`)))).map(row => row.id),
+        ['srv-a-1'],
+    );
+    assert.deepEqual(
+        (await readRows(await servicePrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/service-prescriptions?patientId=${PAT_B}`)))).map(row => row.id),
+        ['srv-b-1'],
+    );
 
-// Mirrors app/api/observations/route.ts GET query construction exactly.
-function buildObservationsQuery(search: string) {
-    const searchParams = new URLSearchParams(search);
-    const params = parseListParams(searchParams, {
-        sortableColumns: Object.keys(OBSERVATION_SORT),
-        defaultOrderBy: 'observedAt',
-        defaultOrderDir: 'desc',
-    });
-    if (!params.ok) return { error: params.error };
-    const patientId = searchParams.get('patientId');
-    const includeDeleted = searchParams.get('includeDeleted') === 'true';
-    const { limit, offset, orderBy, orderDir } = params.params;
-
-    const filters: SQL[] = [];
-    if (patientId) filters.push(eq(observations.patientId, patientId));
-    if (!includeDeleted) filters.push(isNull(observations.deletedAt));
-    const whereClause = filters.length > 0 ? and(...filters) : undefined;
-
-    const sortColumn = OBSERVATION_SORT[(orderBy ?? 'observedAt') as keyof typeof OBSERVATION_SORT];
-    const orderExpr = orderDir === 'asc' ? asc(sortColumn) : desc(sortColumn);
-
-    let query = qb.select().from(observations).where(whereClause).orderBy(orderExpr).$dynamic();
-    if (typeof limit === 'number') query = query.limit(limit);
-    if (typeof offset === 'number') query = query.offset(offset);
-    return query.toSQL();
-}
-
-test('observations: a patientId-scoped list excludes soft-deleted rows by default', () => {
-    const built = buildObservationsQuery('patientId=pat-A');
-    assert.ok(!('error' in built));
-    // patient scoping is still a bound parameter, never string-concatenated.
-    assert.ok(built.params.includes('pat-A'), 'patientId must be a bound parameter');
-    assert.match(built.sql, /"patient_id"\s*=\s*\?/);
-    // the tombstone guard is the fix: soft-deleted observations must not surface.
-    assert.match(built.sql, /"deleted_at"\s+is\s+null/i);
-});
-
-test('observations: unscoped list still filters out soft-deleted rows', () => {
-    const built = buildObservationsQuery('');
-    assert.ok(!('error' in built));
-    assert.match(built.sql, /"deleted_at"\s+is null/i);
-    assert.equal(built.params.length, 0);
-});
-
-test('observations: includeDeleted=true drops the tombstone guard', () => {
-    const built = buildObservationsQuery('patientId=pat-A&includeDeleted=true');
-    assert.ok(!('error' in built));
-    assert.ok(built.params.includes('pat-A'));
-    // With the explicit opt-out the deleted_at guard is absent.
-    assert.ok(!/"deleted_at"\s+is\s+null/i.test(built.sql), 'includeDeleted must not add the deleted_at guard');
-});
-
-// Attachments metadata-only projection (mirrors app/api/attachments/route.ts).
-const ATTACHMENT_METADATA_COLUMNS = {
-    id: attachments.id, patientId: attachments.patientId, name: attachments.name,
-    type: attachments.type, size: attachments.size, path: attachments.path,
-    summarySnapshot: attachments.summarySnapshot,
-    parseEvidenceArtifactSnapshot: attachments.parseEvidenceArtifactSnapshot,
-    ocrQueueState: attachments.ocrQueueState, ocrQueueReason: attachments.ocrQueueReason,
-    ocrQueueUpdatedAt: attachments.ocrQueueUpdatedAt,
-    ocrReplayArtifactSnapshot: attachments.ocrReplayArtifactSnapshot,
-    createdAt: attachments.createdAt,
-} as const;
-
-test('attachments metadata mode never selects the base64 data blob', () => {
-    const metaSql = qb.select(ATTACHMENT_METADATA_COLUMNS).from(attachments)
-        .where(eq(attachments.patientId, 'pat-A')).toSQL();
-    // The heavy `data` column must be absent from the projected SELECT list.
-    assert.ok(!/select[\s\S]*"data"[\s\S]*from/i.test(metaSql.sql), 'metadata SELECT must omit data column');
-    // The metadata mode still filters by patient for isolation.
-    assert.ok(metaSql.params.includes('pat-A'));
-
-    // The full (by-id) retrieval path DOES select data.
-    const fullSql = qb.select().from(attachments).where(eq(attachments.id, 'att-A1')).toSQL();
-    assert.match(fullSql.sql, /"data"/);
+    assert.deepEqual(
+        (await readRows(await prostheticPrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/prosthetic-prescriptions?patientId=${PAT_A}`)))).map(row => row.id),
+        ['prs-a-1'],
+    );
+    assert.deepEqual(
+        (await readRows(await prostheticPrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/prosthetic-prescriptions?patientId=${PAT_B}`)))).map(row => row.id),
+        ['prs-b-1'],
+    );
 });

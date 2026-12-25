@@ -62,13 +62,10 @@ const webItem = load('../app/api/observations/[id]/route.ts') as typeof import('
 const networkCreate = load('../app/api/v1/network/patients/[id]/observations/route.ts') as typeof import('../app/api/v1/network/patients/[id]/observations/route.ts');
 const networkItem = load('../app/api/v1/network/patients/[id]/observations/[observationId]/route.ts') as typeof import('../app/api/v1/network/patients/[id]/observations/[observationId]/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-const records: Record<string, unknown>[] = [];
 let serial = 0;
 const nextId = (name: string) => `c05-observation-${++serial}-${name}`;
 
 test.after(() => {
-    const report = process.env.MEDIFLOW_OBSERVATION_CANDIDATE_REPORT;
-    if (report) writeFileSync(report, `${JSON.stringify({ records }, null, 2)}\n`);
     clearAllSessions(); cleanupCookies(); sql.close(); dbServer.$client.close(); hooks.deregister();
     delete (globalThis as unknown as Record<symbol, typeof state>)[stateKey];
     rmSync(dataDir, { recursive: true, force: true });
@@ -189,7 +186,6 @@ async function capture(name: string, surface: Surface, operation: Operation, opt
         changed: JSON.stringify(after) !== JSON.stringify(before),
         observationChanged: JSON.stringify(after.allPatientObservations) !== JSON.stringify(before.allPatientObservations),
         auditDelta: after.auditAll.length - before.auditAll.length, before, after };
-    records.push(result);
     return { ...result, ids };
 }
 
@@ -410,16 +406,12 @@ test('duplicate create is 409 only after admissible parent and never replays a w
         const before = readBack(ids.patientId, ids.observationId);
         const first = await invoke(surface, 'POST', ids, body);
         assert.equal(first.status, 201);
-        const firstJson = await first.json();
         const afterFirst = readBack(ids.patientId, ids.observationId);
         const second = await invoke(surface, 'POST', ids, body);
         assert.equal(second.status, 409);
-        const secondJson = await second.json();
         const afterSecond = readBack(ids.patientId, ids.observationId);
         assert.deepEqual(afterSecond, afterFirst);
         assert.equal(afterFirst.auditAll.length - before.auditAll.length, 1);
-        records.push({ name: `${surface}-duplicate-candidate`, firstStatus: first.status,
-            firstJson, secondStatus: second.status, secondJson, before, afterFirst, afterSecond });
         if (surface === 'network') {
             const denied = await capture('network-duplicate-out-of-scope', 'network', 'POST',
                 { wrongScope: true, change: (newBody) => ({ ...newBody, id: ids.observationId }) });
@@ -523,7 +515,5 @@ test('Web mutations reject over 4 MiB after auth without row or audit effects', 
         const response = await invoke(surface, operation, ids, null, oversized);
         assert.equal(response.status, 413);
         assert.deepEqual(readBack(ids.patientId, ids.observationId), before);
-        records.push({ name: `${surface}-${operation}-oversized`, status: response.status,
-            json: await response.json(), before, after: readBack(ids.patientId, ids.observationId) });
     }
 });

@@ -57,11 +57,8 @@ const web = load('../app/api/patients/route.ts') as typeof import('../app/api/pa
 const { patientCreateContexts, PATIENT_CREATE_HEADERS } = load('./security/patient-create-context.ts') as typeof import('./security/patient-create-context.ts');
 const physicalOwner = load('@mediflow/web-auth-lifecycle-owner') as typeof import('@mediflow/web-auth-lifecycle-owner');
 const sql = new Database(join(dataDir, 'medical.db'));
-const observations: Array<Record<string, unknown>> = [];
 
 test.after(() => {
-    const report = process.env.MEDIFLOW_CREATE_CANDIDATE_REPORT;
-    if (report) writeFileSync(report, `${JSON.stringify({ cases: observations }, null, 2)}\n`);
     sql.close(); dbServer.$client.close(); hooks.deregister();
     if (state.session) physicalOwner.retire(state.session, 'dispose');
     if (previousToken === undefined) delete process.env.MEDIFLOW_LOCAL_API_TOKEN;
@@ -198,11 +195,6 @@ for (const surface of ['web-legacy', 'web-fixed-preview-v1'] as const) {
             sql.exec(`CREATE TRIGGER c05_create_audit_fault ${timing} INSERT ON audit_events BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic audit fault'" : ''}); END`);
             const response = await create(surface, id);
             const snapshot = readBack(id);
-            observations.push({ surface, fault, status: response.status, patient: Boolean(snapshot.patient),
-                version: (snapshot.patient as Record<string, unknown> | null)?.version ?? null,
-                ambulatoryId: (snapshot.patient as Record<string, unknown> | null)?.ambulatory_id ?? null,
-                membershipTargets: snapshot.memberships.map(row => (row as Record<string, unknown>).ambulatory_id),
-                auditCount: snapshot.audit.length });
             assert.equal(response.status, 500);
             assert.equal(snapshot.patient, null);
             assert.equal(snapshot.memberships.length, 0);
@@ -243,8 +235,6 @@ for (const surface of ['web-legacy', 'web-fixed-preview-v1'] as const) {
         assert.equal(JSON.stringify(metadata).includes('CLINICAL_SENTINEL'), false);
         assert.equal(JSON.stringify(metadata).includes('ENC:synthetic:sealed'), false);
         assert.equal(JSON.stringify(metadata).includes('spoofed-actor'), false);
-        observations.push({ surface, case: 'success', status: response.status, auditCount: snapshot.audit.length,
-            actorType: event.actor_type, actorRef: event.actor_ref, sourceSurface: event.source_surface });
 
         const repeat = await create(surface, id);
         assert.equal(repeat.status, 409);
@@ -270,8 +260,6 @@ test('physical owner final veto after audit INSERT rolls back all three fenced w
     assert.equal(vetoObserved, true);
     assert.equal(response.status, 409);
     assert.deepEqual(snapshot, { patient: null, memberships: [], audit: [] });
-    observations.push({ surface: 'web-fixed-preview-v1', case: 'physical-final-veto', status: response.status,
-        patient: false, membershipCount: 0, auditCount: 0 });
 });
 
 test('fixed-preview rejects retired and different-generation preconditions without writes', async () => {

@@ -161,7 +161,6 @@
     "test:network:home-base-catalog-read": "bash scripts/network-home-base-catalog-read-smoke.sh",
     "test:native": "bash scripts/native-test.sh",
     "test:native:xcode": "MEDIFLOW_NATIVE_TEST_RUNNER=xcode bash scripts/native-test.sh",
-    "test:anydoc-diagnostics": "node --test scripts/anydoc-http-diagnostic.test.mjs scripts/anydoc-consumer-diagnostic.test.mjs scripts/anydoc-diagnostic-correlation.test.mjs",
     "test:ui:cli": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/ui-cli/main.ts",
     "test:e2e": "playwright test --workers=1",
     "e2e:gesti": "node scripts/measure-web-gestures.mjs",

@@ -3,32 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import Database from 'better-sqlite3';
-
-const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-
-function bootstrapDatabaseFile(dataDir: string): void {
-    fs.mkdirSync(dataDir, { recursive: true });
-    const sqlite = new Database(path.join(dataDir, 'medical.db'));
-    try {
-        const migrationsDir = path.join(ROOT_DIR, 'drizzle');
-        const migrationFiles = fs
-            .readdirSync(migrationsDir)
-            .filter((file) => file.endsWith('.sql'))
-            .sort((left, right) => left.localeCompare(right));
-        for (const fileName of migrationFiles) {
-            const sql = fs
-                .readFileSync(path.join(migrationsDir, fileName), 'utf8')
-                .replace(/^-->\s+statement-breakpoint\s*$/gm, '');
-            if (sql.trim().length > 0) sqlite.exec(sql);
-        }
-    } finally {
-        sqlite.close();
-    }
-}
+import { bootstrapMigratedSqlite } from './test-fixtures/sqlite-migrations';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-fse-validate-'));
-bootstrapDatabaseFile(dataDir);
+bootstrapMigratedSqlite(dataDir);
 process.env.MEDIFLOW_DATA_DIR = dataDir;
 
 const [{ dbServer }, schema, { validatePatientExport }] = await Promise.all([

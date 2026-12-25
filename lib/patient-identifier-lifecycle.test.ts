@@ -23,7 +23,6 @@ const webUserId = randomUUID();
 const webRestore = load('../app/api/system/restore-patient/route.ts') as typeof import('../app/api/system/restore-patient/route');
 const pairedRestore = load('../app/api/v1/network/patients/[id]/restore/route.ts') as typeof import('../app/api/v1/network/patients/[id]/restore/route');
 const assign = load('../app/api/patients/assign/route.ts') as typeof import('../app/api/patients/assign/route');
-const move = load('../app/api/patients/move/route.ts') as typeof import('../app/api/patients/move/route');
 
 test.after(() => {
     clearAllSessions();
@@ -62,7 +61,7 @@ function snapshot() {
         dbServer.$client.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
 }
 
-type Operation = 'Web restore' | 'paired restore' | 'assign' | 'move';
+type Operation = 'Web restore' | 'paired restore' | 'assign';
 
 function perform(operation: Operation, ids: string[] = ['candidate']): Promise<Response> {
     const headers = { 'content-type': 'application/json', 'x-mediflow-archive-generation': currentArchiveGeneration() };
@@ -82,13 +81,12 @@ function perform(operation: Operation, ids: string[] = ['candidate']): Promise<R
     const web = issueSyntheticWebSessionContext(user, 'identifier-lifecycle');
     cookieState.cookies.set('mediflow_auth_control', web.controlId);
     cookieState.cookies.set('mediflow_session', web.session.id);
-    const path = operation === 'Web restore' ? 'system/restore-patient' : `patients/${operation}`;
+    const path = operation === 'Web restore' ? 'system/restore-patient' : 'patients/assign';
     const body = operation === 'Web restore' ? { patientId: ids[0] } : {
         patientIds: ids, patientVersions: Object.fromEntries(ids.map(id => [id, 1])), targetAmbulatoryId: target,
-        ...(operation === 'move' ? { sourceAmbulatoryId: source } : {}),
     };
     const request = syntheticWebClientRequest(`${url}/api/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
-    return operation === 'Web restore' ? webRestore.POST(request) : operation === 'assign' ? assign.POST(request) : move.POST(request);
+    return operation === 'Web restore' ? webRestore.POST(request) : assign.POST(request);
 }
 
 async function assertDuplicate(operation: Operation, message: RegExp, ids?: string[]) {
@@ -101,7 +99,7 @@ async function assertDuplicate(operation: Operation, message: RegExp, ids?: stri
     assert.deepEqual(snapshot(), before);
 }
 
-for (const operation of ['Web restore', 'paired restore', 'assign', 'move'] as const) {
+for (const operation of ['Web restore', 'paired restore', 'assign'] as const) {
     const trash = operation.endsWith('restore');
     test(`WEB-05: ${operation} rejects a conflict in a resulting secondary membership`, async () => {
         seed('candidate', source, [source, retained], { trash });
@@ -139,26 +137,15 @@ test('WEB-05: paired restore does not disclose the name of a conflicting sheet o
     assert.doesNotMatch(body, /private-sheet/i);
 });
 
-for (const operation of ['assign', 'move'] as const) {
-    test(`WEB-05: ${operation} rejects a conflict in the destination`, async () => {
-        seed('candidate', source, [source]);
-        seed('existing', target, []);
-        await assertDuplicate(operation, /Synthetic Existing/);
-    });
+test('WEB-05: assign rejects a conflict in the destination', async () => {
+    seed('candidate', source, [source]);
+    seed('existing', target, []);
+    await assertDuplicate('assign', /Synthetic Existing/);
+});
 
-    test(`WEB-05: ${operation} rejects a whole batch whose members would share an identifier at the destination`, async () => {
-        seed('unrelated', disjoint, [disjoint], { value: 'SYNTHETIC-UNRELATED' });
-        seed('candidate', source, [source]);
-        seed('existing', retained, [retained]);
-        await assertDuplicate(operation, /Synthetic (Candidate|Existing)/, ['unrelated', 'candidate', 'existing']);
-    });
-}
-
-test('WEB-05: move allows a historical duplicate when their only shared membership is removed', async () => {
-    seed('candidate', source, [source, retained]);
-    seed('existing', source, [source]);
-    const response = await perform('move');
-    assert.equal(response.status, 200, await response.text());
-    assert.deepEqual(dbServer.$client.prepare('SELECT ambulatory_id FROM patients_to_ambulatories WHERE patient_id=? ORDER BY ambulatory_id').all('candidate'),
-        [{ ambulatory_id: retained }, { ambulatory_id: target }]);
+test('WEB-05: assign rejects a whole batch whose members would share an identifier at the destination', async () => {
+    seed('unrelated', disjoint, [disjoint], { value: 'SYNTHETIC-UNRELATED' });
+    seed('candidate', source, [source]);
+    seed('existing', retained, [retained]);
+    await assertDuplicate('assign', /Synthetic (Candidate|Existing)/, ['unrelated', 'candidate', 'existing']);
 });

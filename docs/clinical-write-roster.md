@@ -130,30 +130,18 @@ Clear incrementa anche i pazienti che perdono soltanto la membership test, senza
 
 ### B — Bulk paziente
 
-Sorgenti: [lib/api-schemas/patient-bulk.ts](../lib/api-schemas/patient-bulk.ts).
+Sorgenti: [lib/api-schemas/patient-bulk.ts](../lib/api-schemas/patient-bulk.ts), [lib/patient-membership-route.ts](../lib/patient-membership-route.ts).
 
-Schema array ID e ambulatorio; lookup pazienti attivi/target. Move richiede mappa patientVersions esatta, CAS e preflight dell’incrementabilità dell’intero batch prima delle membership; duplicate genera UUID e copia le righe nella transazione batch. Assign/unassign richiedono la mappa patientVersions esatta e verificano tutto il batch prima degli effetti. Ogni modifica effettiva aggiorna versione/updatedAt e audit nella stessa transazione immediata; primary resta invariato. No-op con versione corrente non modifica dati né audit; richieste stale e replay di mutazioni restituiscono 409. Anche move e duplicate inseriscono gli eventi obbligatori nella propria transazione immediata e limitano il JSON a 256 KiB. Duplicate include i lookup nello stesso snapshot e conserva campi e versione degli originali nei nuovi cloni.
+Schema array ID e ambulatorio; lookup pazienti attivi/target. Assign richiede la mappa patientVersions esatta e verifica tutto il batch prima degli effetti. Ogni modifica effettiva aggiorna versione/updatedAt e audit nella stessa transazione immediata; primary resta invariato. No-op con versione corrente non modifica dati né audit; richieste stale e replay di mutazioni restituiscono 409. Le rotte `patients/duplicate`, `patients/move` e `patients/unassign`, prive di chiamanti, sono state rimosse in WUL-766; la tabella `patient_duplicate_intents` resta nello schema per compatibilità con gli archivi esistenti.
 
-Prove di riferimento: [lib/patient-ambulatory-membership.test.ts](../lib/patient-ambulatory-membership.test.ts). È un riferimento adiacente, non una prova completa dei quattro endpoint. Duplicate richiede sourceAmbulatoryId, patientVersions esatta e duplicateIntentId UUID; verifica appartenenza sorgente e versioni del batch prima degli effetti. Il token viene consumato nella stessa transazione di cloni e audit: qualunque riuso restituisce 409 anche dopo la rimozione dei cloni. Assign/unassign respingono versioni superate anche da fix-orphans, migrate-m2m e clear. Export/restore in un nuovo archivio resta C15; il retirement degli ID impedisce la ricreazione dopo purge nell’archivio attivo.
+Prove di riferimento: [lib/patient-ambulatory-membership.test.ts](../lib/patient-ambulatory-membership.test.ts). Assign respinge versioni superate anche da fix-orphans, migrate-m2m e clear. Export/restore in un nuovo archivio resta C15; il retirement degli ID impedisce la ricreazione dopo purge nell’archivio attivo.
 
 La [suite SQLite delle membership](../lib/patient-membership-required-audit.test.ts),
 selezionata dal profilo unit richiesto, verifica successo con identità host,
-rollback di tutto il batch al secondo audit, replay/no-op e 4xx senza effetti, compresi relink e clear interposti. Il clipboard copy invia la mappa versioni catturata; nessun nuovo writer nella facade.
+rollback di tutto il batch al secondo audit, replay/no-op e 4xx senza effetti, compresi relink e clear interposti.
 Lo smoke [patient-concurrency](../scripts/patient-concurrency.test.mjs) usa
 l'origine e i metadati di trasporto richiesti dal client Web. I suoi tre
-scenari verificano conflitti fra due sessioni Web e contesa del move; la prova specifica
-di assign/unassign resta nella suite SQLite delle membership.
-
-La [suite SQLite del trasferimento](../lib/patient-move-required-audit.test.ts)
-è selezionata dal profilo unit richiesto: audit del batch, rollback sul secondo
-evento, CAS/replay e input/scope negati senza effetti. Il trasferimento conserva
-la semantica del filtro opzionale `sourceAmbulatoryId` e le altre membership.
-
-Le [prove SQLite di duplicate](../lib/patient-duplicate-required-audit.test.ts),
-selezionate dalla suite unit, verificano due cloni con eventi attribuiti all’host,
-rollback di cloni/membership/eventi al guasto del secondo audit e dinieghi senza
-effetti. UUID nuovi, campi e versione copiati, ambulatorio primario e count sono
-preservati. La suite verifica CAS, sorgente errata, replay con body/target cambiato o cloni rimossi e rollback del token al guasto audit; il retry dopo rollback può completare. La snapshot e l’intento del clipboard restano stabili sugli errori. Non risultano consumatori UI del hook nella base esaminata: le prove del helper non attestano un percorso grafico operativo. Il registro è locale: restore nello stesso DB conserva i token, export/restore in un nuovo DB perde quelli storici; questo limite resta in WUL-730/C15.
+scenari verificano conflitti fra due sessioni Web e contesa di assign.
 
 ### D — Allegati
 

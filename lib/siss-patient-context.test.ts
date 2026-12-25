@@ -107,3 +107,30 @@ test('createSissPatientContextHandoff rejects patients without tax code', async 
         },
     );
 });
+
+test('createSissPatientContextHandoff maps adapter errors to API-safe failures', async () => {
+    await assert.rejects(
+        createSissPatientContextHandoff(
+            {
+                patientId: 'patient-ctx-4',
+                patientTaxCode: 'CF_TEST_00000011',
+                action: 'prescription.create',
+            },
+            {
+                transport: async () => ({
+                    ok: false,
+                    status: 401,
+                }),
+            },
+        ),
+        (error: unknown) => {
+            if (!(error instanceof SissPatientContextError)) {
+                return false;
+            }
+            assert.equal(error.code, 'SISS_HANDOFF_FAILED');
+            assert.equal(error.status, 401);
+            assert.match(error.correlationId ?? '', /^siss-/);
+            return true;
+        },
+    );
+});
