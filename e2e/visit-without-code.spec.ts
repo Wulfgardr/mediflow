@@ -306,27 +306,41 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await twin.year.fill('1948');
         await twin.chooser.getByRole('checkbox', { name: 'È un’altra persona', exact: true }).check();
         await expect(twin.create).toBeEnabled();
-        await window.route(address => address.pathname === '/api/agent-mandates/incoming', route => route.request().method() === 'GET' ? route.abort() : route.fallback());
-
-        let answers = 0;
-        await page.route(address => address.pathname === '/api/agent-mandates/incoming', async route => {
-            if (route.request().method() !== 'POST' || answers++) return route.fallback();
-            await route.fetch();
-            await route.abort('connectionreset');
+        const inbox = (address: URL) => address.pathname === '/api/agent-mandates/incoming', denied = /non è stata applicata/u;
+        await window.route(inbox, route => route.request().method() === 'GET' ? route.abort() : route.fallback());
+        const answers: unknown[] = [];
+        let losing = 1;
+        await page.exposeFunction('syntheticAnswer', (status: number, id: string) => {
+            answers.push([status, charts(), entries(id).length]);
+            return losing-- > 0;
+        });
+        await page.evaluate(() => {
+            const send = globalThis.fetch;
+            globalThis.fetch = async (input, init) => {
+                const response = await send(input, init);
+                if (init?.method !== 'POST' || input !== '/api/agent-mandates/incoming') return response;
+                const { visitId }: { visitId: string } = JSON.parse(String(init.body));
+                const answer: unknown = Reflect.get(globalThis, 'syntheticAnswer');
+                if (typeof answer === 'function' && await answer(response.status, visitId)) throw new TypeError('SYNTHETIC_ANSWER_LOST');
+                return response;
+            };
         });
         await create.dblclick();
         await expect(visit).toHaveCount(0);
         await expect(page.getByText('Visita applicata e tolta dalla coda.', { exact: true })).toBeVisible();
         await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
-        expect(answers).toBe(2);
+        expect(answers).toEqual([[200, 3, 2], [200, 3, 2]]);
         const created = { first_name: 'Otto', last_name: 'Keller', tax_code: '', identifier_type: 'none', birth_date: Date.UTC(1948, 2, 3) / 1000, birth_date_precision: 'exact', birth_year: null };
         const done = () => { expect([charts(), chart(first), entries(first), entries(known)]).toEqual([3, created, [Date.parse('2026-12-07') / 1000, Date.parse('2026-12-07') / 1000], []]); };
         done();
 
         await twin.create.click();
-        await expect(window.getByText('La visita non è stata applicata.', { exact: true })).toBeVisible();
+        await expect(twin.visit.getByText('Cassetta non disponibile. Riprova.', { exact: true })).toBeVisible();
+        await expect(window.getByText(denied)).toHaveCount(0);
         await window.unrouteAll();
         await expect(twin.visit).toHaveCount(0, { timeout: 30000 });
+        await expect(window.getByText('La visita è già registrata nella scheda di Keller Otto.', { exact: true })).toBeVisible();
+        await expect(window.getByText(denied)).toHaveCount(0);
         done();
         await window.close();
 
@@ -344,8 +358,20 @@ test('WUL-852: da una visita senza codice il medico crea la scheda e ci registra
         await tourist.code.fill('');
         await expect(tourist.create).toHaveAccessibleDescription('Klein Ada anno stimato 1960 · senza codice fiscale');
         await layoutsOf('nuova-3-anno-stimato', tourist.visit);
+        losing = 2;
+        answers.length = 0;
+        await page.route(inbox, route => answers.length && route.request().method() === 'GET' ? route.abort() : route.fallback());
         await tourist.create.click();
-        await expect(tourist.visit).toHaveCount(0);
+        await expect(tourist.visit.getByText('MediFlow non ha risposto. Se la visita non è più in coda, è già registrata.', { exact: true })).toBeVisible();
+        await expect(page.getByText(denied)).toHaveCount(0);
+        expect(answers).toEqual([[200, 4, 1], [200, 4, 1]]);
+        await layoutsOf('nuova-6-esito-incerto', tourist.visit);
+        await page.unroute(inbox);
+        await expect(tourist.visit).toHaveCount(0, { timeout: 30000 });
+        const settled = page.getByText('La visita è già registrata nella scheda di Klein Ada.', { exact: true });
+        await expect(settled).toBeVisible();
+        await expect(page.getByText(/non è stata applicata|MediFlow non ha risposto/u)).toHaveCount(0);
+        await layoutsOf('nuova-7-gia-registrata', page.locator('main').first());
         expect(chart(second)).toEqual({ first_name: 'Ada', last_name: 'Klein', tax_code: '', identifier_type: 'none', birth_date: null, birth_date_precision: 'estimated', birth_year: 1960 });
 
         await expect(newborn.form).toHaveCount(0);

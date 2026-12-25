@@ -241,8 +241,13 @@ entra solo nella scheda che il medico indica.
   scheda già creata. Se la registrazione non riesce, la scheda non resta. Se
   alcune voci restano da decidere, la visita resta legata alla scheda creata.
 - Senza risposta il browser ripete una volta la stessa richiesta, e il server
-  restituisce la stessa ricevuta. Se manca ancora, la schermata dice come capire
-  se la visita è già registrata. Vale per ogni visita.
+  restituisce la stessa ricevuta. Se neanche la seconda riesce, per qualunque
+  motivo, la schermata dice che l’esito è incerto e non che la visita non è stata
+  applicata. Vale per ogni visita.
+- Quando una visita con un messaggio aperto esce dalla coda, il browser rilegge
+  quella cassetta. Se ha voci registrate il messaggio diventa «La visita è già
+  registrata nella scheda di …», anche in una finestra che non l’ha registrata.
+  Se è stata scartata o sostituita il messaggio resta com’era.
 
 ## Limiti
 
