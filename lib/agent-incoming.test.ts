@@ -1575,21 +1575,22 @@ function fromPreviousArchive(visitId: string, status = {}) {
     assert.deepEqual(agentCassetteReviewStatus(database, readAgentCassette(database, visitId, actor)!), status);
 }
 const previousArchive = 'Visita da un archivio precedente. Apri i PDF per recuperarla nella scheda.';
+const previousArchiveWithoutPdf = 'Visita da un archivio precedente. Controlla che cosa è già in cartella.';
 const unknownPerson = 'Visita da un archivio precedente. Cerca la persona e controlla che cosa è già in cartella.';
 const unverifiedDeposit = 'Non è stato possibile verificare l’autorizzazione al deposito.';
 
 const correctedCode = 'CF_TEST_00000011';
-async function partialVisit(t: TestContext, beforeFirst = () => {}) {
+async function partialVisit(t: TestContext, beforeFirst = () => {}, withPdf = true) {
     const ambulatoryId = randomUUID(), signal = db.getSessionReadSignal();
     database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, 'Sede ' + ambulatoryId);
     selectedAmbulatory = ambulatoryId;
     t.after(() => { selectedAmbulatory = undefined; });
     const line = 'FARMACO SINTETICO 150MG 28 compresse';
     const pdf = syntheticPdf('Paziente CF ' + correctedCode + '\nData Prescrizione: 23/11/2026\nRp/\n' + line);
-    const f = await depositCassette('local', false, [
+    const f = await depositCassette('local', false, withPdf ? [
         { kind: 'pdf', value: { name: 'ricetta.pdf' }, pdf },
         { kind: 'therapy', value: { values: { drugName: 'FARMACO SINTETICO 150MG' }, quote: line, source: { sha256: pdfHash(pdf), fileName: 'ricetta.pdf' } } },
-    ]);
+    ] : [{ kind: 'note', value: { text: soap } }, { kind: 'therapy', value: { values: { drugName: 'FARMACO SINTETICO 150MG' } } }]);
     const { visitId, ids: [pdfId, therapyId] } = f;
     assert.ok(pdfId && therapyId);
     const original = readAgentCassette(database, visitId, actor)!;
@@ -1789,6 +1790,17 @@ test('in un archivio precedente la visita parziale resta sulla scheda registrata
     const unverified = await inspectAgentVisit({ ...f.original, ...incomingVisitDecisions(f.visitId), reviewBlock: 'deposit_unverified' }, f.directory, null, f.signal, contentReadPdf);
     assert.equal(unverified.patient?.id, f.visitId);
     assert.deepEqual(unverified.blockers, [unverifiedDeposit]);
+});
+
+test('in un archivio precedente una visita senza PDF non invita ad aprirli', async t => {
+    const f = await partialVisit(t, () => {}, false);
+    fromPreviousArchive(f.visitId);
+    await reread();
+    assert.equal(f.shown().patient?.id, f.visitId);
+    assert.deepEqual(f.shown().blockers, [previousArchiveWithoutPdf]);
+    const { html } = await drawnVisit(f.visitId);
+    assert.ok(html.includes(previousArchiveWithoutPdf));
+    assert.doesNotMatch(html, /Apri i PDF/u);
 });
 
 const missing = (...types: string[]) => (rows: BackupAuditRow[]) => rows.filter(({ eventType }) => !types.includes(eventType));

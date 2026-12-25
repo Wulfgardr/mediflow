@@ -5,8 +5,7 @@ import { identifierError, inferIdentifierType, patientAgeLabel } from './patient
 import { evaluateEgress } from './ai-egress-gate';
 import { createRedactionSession } from './ai-redaction-session';
 import { parsePatientCsv, PATIENT_CSV_IDENTITY_HEADERS } from './patient-bulk-import';
-import { buildSissPatientContextSummary } from './siss-patient-context-shared';
-import { SISS_ACTION_LIST } from './siss-catalog';
+import { normalizeSissPatientTaxCode } from './siss-patient-context-shared';
 import { resolveDocumentTaxCodeRoles } from './domain/documents/document-identity-resolution';
 
 test('nascita esatta considera compleanno, stime restano esplicite', () => {
@@ -48,10 +47,8 @@ test('redazione copre STP ENI e documenti noti, con gate ancora chiuso', () => {
     } finally { session.close(); }
 });
 test('SISS rifiuta documento e altro anche se sembrano CF', () => {
-    for (const identifierType of ['passport', 'other', 'none'] as const) assert.equal(buildSissPatientContextSummary({ identifierType, patientTaxCode: 'CF_TEST_00000001' }).patientFiscalCodeReady, false);
-    for (const [identifierType, patientTaxCode] of [['cf', 'CF_TEST_00000001'], ['stp', 'STP_TEST_0000169'], ['eni', 'ENI_TEST_0000170']] as const) assert.equal(buildSissPatientContextSummary({ identifierType, patientTaxCode }).patientFiscalCodeReady, true);
-    const blocked = buildSissPatientContextSummary({ identifierType: 'passport', patientTaxCode: 'CF_TEST_00000001' }).actionStates.filter(state => !state.available);
-    assert.deepEqual(blocked.map(state => state.action).sort(), SISS_ACTION_LIST.filter(item => item.requiresFiscalCode).map(item => item.action).sort());
+    for (const identifierType of ['passport', 'other', 'none'] as const) assert.equal(normalizeSissPatientTaxCode('CF_TEST_00000001', identifierType), null);
+    for (const [identifierType, patientTaxCode] of [['cf', 'CF_TEST_00000001'], ['stp', 'STP_TEST_0000169'], ['eni', 'ENI_TEST_0000170']] as const) assert.equal(normalizeSissPatientTaxCode(patientTaxCode, identifierType), patientTaxCode);
 });
 test('documenti mantengono il tipo', () => {
     const roles = resolveDocumentTaxCodeRoles({ text: 'Assistito codice STP STP_TEST_0000169' });
@@ -71,7 +68,7 @@ test('CF con prefisso STP o ENI resta CF in CSV, scritture, SISS e documenti', (
         assert.equal(normalized.ok, true);
         if (!normalized.ok) return;
         assert.equal(normalized.values.identifierType, 'cf');
-        assert.equal(buildSissPatientContextSummary({ patientTaxCode: taxCode }).patientFiscalCodeReady, true);
+        assert.equal(normalizeSissPatientTaxCode(taxCode), taxCode);
         assert.equal(resolveDocumentTaxCodeRoles({ text: `Assistito codice fiscale ${taxCode}` }).taxCodes[0]?.identifierType, 'cf');
     }
 });

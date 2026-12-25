@@ -64,6 +64,28 @@ export async function assertNotClippedInViewport(locator: Locator, label: string
   expect(box.right, `${label}: bordo destro fuori viewport`).toBeLessThanOrEqual(box.viewportWidth + 1);
 }
 
+export async function assertSummaryLabelColumn(page: Page, scope: Locator): Promise<void> {
+  for (const [fontSize, sameLine] of [['', true], ['200%', false]] as const) {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, fontSize);
+    const rows = await scope.getByRole('listitem').filter({ visible: true }).evaluateAll(items => items.map(item => {
+      const label = item.firstElementChild!.firstElementChild!, list = item.closest('ul')!.getBoundingClientRect();
+      const words = document.createRange();
+      words.selectNodeContents(label);
+      const box = label.getBoundingClientRect(), text = words.getBoundingClientRect(), name = item.querySelector('strong')!.getBoundingClientRect();
+      const framed = getComputedStyle(label).borderStyle === 'dashed' || getComputedStyle(label).backgroundColor !== 'rgba(0, 0, 0, 0)';
+      return { label: label.textContent, start: Math.round((framed ? box : text).left - list.left), name: Math.round(name.left - list.left),
+        whole: text.left >= box.left - 1 && text.right <= box.right + 1 && box.right <= list.right + 1 && words.getClientRects().length === 1,
+        apart: box.right <= name.left || box.bottom <= name.top + 1, inside: item.scrollWidth <= item.clientWidth + 1 };
+    }));
+    expect(rows.length).toBeGreaterThan(4);
+    for (const row of rows) expect(row, `${row.label} a ${fontSize || '100%'}`).toMatchObject({ start: 0, whole: true, apart: true, inside: true });
+    expect(new Set(rows.map(row => row.name)).size, 'I nomi partono dalla stessa verticale').toBe(1);
+    if (sameLine) expect(rows[0]!.name).toBeGreaterThan(0);
+    await assertNoHorizontalOverflow(page, [{ label: 'pagina', selector: 'document' }]);
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+}
+
 export async function assertKeyboardFocusProgresses(page: Page, origin: Locator, label: string): Promise<void> {
   await origin.focus();
   await expect(origin, `${label}: focus iniziale`).toBeFocused();

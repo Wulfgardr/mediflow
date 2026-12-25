@@ -79,12 +79,57 @@ Il client rifiuta file SQLite, link simbolici e PDF con hash diversi.
 La ricevuta `closed` conferma che la visita è stata depositata nella cassetta
 cifrata. Quando la scheda è sbloccata, MediFlow controlla le visite in attesa
 e verifica che il codice fiscale dei PDF coincida con un’unica scheda.
-I CF discordanti, mancanti o ambigui bloccano la visita.
+Nei depositi con codice, CF discordanti, mancanti o ambigui bloccano la visita.
 
 In «In arrivo» puoi leggere nota e trascrizione, aprire i PDF, confrontare i
 dati della scheda con le proposte e applicare una visita o tutte quelle senza
 dubbi. Nulla della visita entra in cartella prima di questo gesto o della
 conferma nativa.
+
+## Depositare senza codice fiscale
+
+Se il codice manca o non è certo, la visita si deposita lo stesso e la scheda la
+sceglie il medico.
+
+```sh
+npm run agent:visita -- deposita-senza-codice --agente UUID-AGENTE --visita UUID-VISITA --data 2026-12-07 --nota /visita/nota.txt --trascrizione /visita/trascrizione.txt
+```
+
+- `--data` è il giorno della visita, obbligatorio e non futuro. È la data con cui
+  nota e trascrizione entrano in scheda, anche se il deposito avviene dopo.
+- Serve almeno uno fra `--nota` e `--trascrizione`: file `.txt` in UTF-8, non
+  vuoti. PDF e proposte strutturate non si depositano con questo comando.
+- `--sostituisce UUID` ritira un deposito in attesa. Una visita senza codice si
+  può sostituire con una che ha il codice, e viceversa.
+- `riprendi` vale come per gli altri depositi. Data o testi diversi con lo stesso
+  UUID sono rifiutati.
+
+MediFlow annuncia nel contesto dell’agente `identityTypes: ["cf", "none"]`. Se
+l’annuncio manca, il comando non apre la visita e risponde
+`AGENT_READER_OUTDATED` con «Aggiorna MediFlow».
+
+In «Da decidere» la visita si chiama «Paziente senza codice fiscale». La
+schermata mostra i nomi letti nella trascrizione, o nella nota se la
+trascrizione manca, ciascuno con la sua frase. Il medico cerca fra le schede
+dell’ambulatorio attivo e indica quella giusta: nessuna è proposta, neanche
+quando il nome corrisponde a una sola. Se nel testo c’è un codice fiscale valido
+la schermata chiede prima di chi è.
+
+Limiti da conoscere:
+
+- Una visita entrata nella scheda sbagliata non si sposta con un comando.
+- La conferma nativa non si apre per queste visite. Se un agente la chiede lo
+  stesso, la richiesta occupa il posto per 60 secondi e nel frattempo le altre
+  visite ricevono `unavailable`.
+- La scelta della scheda resta in memoria: il blocco e la chiusura la cancellano.
+- Un nome si trova solo dopo parole come «signor», «paziente», «visito» o «si
+  chiama», e solo con le maiuscole. Per esempio «Visita a Xdemo Zcase» non dà
+  nomi: il medico lo scrive nella ricerca.
+- Un codice si riconosce intero, minuscolo, con le cifre in parole o diviso da
+  spazi, trattini semplici, punti e virgole. Con altri segni, compitato lettera
+  per lettera o con numeri come «duecentocinque» non si riconosce: la schermata
+  non fa la domanda.
+- Una nuova scheda si crea da qui solo con un codice fiscale valido.
 
 ## Leggere l’esito nella chat
 

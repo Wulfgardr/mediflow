@@ -5,7 +5,7 @@ import { VISIT_OPERATIONS, MANDATE_OPERATIONS, MANDATE_MAX_DURATION_MS, type Age
 import { isAgentId } from '../../../lib/agent-cassette-crypto';
 
 export class AgentClientError extends Error {
-    constructor(readonly code: 'AGENT_INPUT_INVALID' | 'AGENT_FILE_INVALID' | 'AGENT_HTTP_UNAVAILABLE' | 'AGENT_ACCESS_DENIED' | 'AGENT_STATE_INVALID' | 'AGENT_REPLACEMENT_CONFLICT' | 'AGENT_CANCELLED', readonly status?: number, readonly visitId?: string) { super(code); }
+    constructor(readonly code: 'AGENT_INPUT_INVALID' | 'AGENT_FILE_INVALID' | 'AGENT_HTTP_UNAVAILABLE' | 'AGENT_ACCESS_DENIED' | 'AGENT_STATE_INVALID' | 'AGENT_REPLACEMENT_CONFLICT' | 'AGENT_READER_OUTDATED' | 'AGENT_CANCELLED', readonly status?: number, readonly visitId?: string) { super(code); }
 }
 export const invalid = () => new AgentClientError('AGENT_INPUT_INVALID');
 export const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -136,6 +136,6 @@ export async function loadAgentVisitContext(directory: string, agentRef: string,
     const { access, result: context } = await withCurrentAgentCredential(directory, agentRef, signal, origin,
         current => agentRequest(current.origin, '/api/agent/v1/context', 'Bearer ' + current.token, undefined, signal));
     if (context.agentRef !== agentRef || context.mandateRef !== access.mandateRef || typeof context.publicKey !== 'string' || !Array.isArray(context.operations)) throw new AgentClientError('AGENT_HTTP_UNAVAILABLE');
-    return { access, publicKey: context.publicKey, operations: context.operations as unknown[],
+    return { access, publicKey: context.publicKey, operations: context.operations as unknown[], identityTypes: [context.identityTypes].flat(),
         modelProvider: context.modelProvider, allowsClinicalEgress: context.allowsClinicalEgress };
 }

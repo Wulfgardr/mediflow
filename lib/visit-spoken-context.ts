@@ -1,6 +1,6 @@
 import lexicon from '../native/contracts/clinical-context-lexicon.json' with { type: 'json' };
 import { ANY_RELATIVE, clinicalTokens, hasNegation, hasSuspension, headingQualifiers, negationCues, visitNegation } from './domain/documents/clinical-context-lexicon';
-import { therapyEvidence } from './domain/documents/therapy-evidence';
+import { dictatedTherapy, therapyEvidence } from './domain/documents/therapy-evidence';
 import { doubtfulDiagnosis } from './domain/documents/dossier-import';
 import { isDictation } from './clinical-attestation';
 import { comparable, literalQuote, normalized, reviewAgentFact } from './agent-visit-facts';
@@ -197,8 +197,8 @@ export function reviewVisitFact(kind: Parameters<typeof reviewAgentFact>[0], inp
         const prefix = [anyPerson.test(title), spokenDenial.test(title), hasNegation(title), hasSuspension(title)].some(Boolean) ? title + ' / ' : '';
         const sentence = prefix + phrase.trim().replaceAll('\t', ' '), [match] = literalQuote(sentence, quote);
         if (!match) continue;
-        const { index, 0: hit } = match, end = index + hit.length;
-        const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(sentence.slice(0, index), hit, sentence.slice(end), next.trimStart(), voice, name, reading!.contexts);
+        const { index, 0: hit } = match, end = index + hit.length, said = base.values.status === 'suspended' ? dictatedTherapy(kind, fileName, input, sentence, index, end) : sentence;
+        const { replaced, family, negation, denied: denial, withdrawn, changed, suspended } = spokenContext(said.slice(0, index), said.slice(index, end), said.slice(end), next.trimStart(), voice, name, reading!.contexts);
         if (note && input.subject !== 'familiare') excluded &&= family || negation === 'denied';
         const whole = [legible, heading + ' / ' + legible][Number([prefix, !legible.includes(heading)].every(Boolean))]!, inNote = reading === written && fileName === 'nota-visita.pdf';
         heard.set(whole, inNote ? 'Nella nota' : 'Nel dettato');

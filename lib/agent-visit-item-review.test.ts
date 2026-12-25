@@ -40,6 +40,8 @@ async function fixture(proposalInput: Proposal = { kind: 'observation', values: 
     };
     return { row, pdfId, proposalId, opened, close() { db.setKey(null); f.database.close(); } };
 }
+const inspectText = (f: Awaited<ReturnType<typeof fixture>>, signal: AbortSignal, text: string) =>
+    inspectAgentVisit(f.row(), [patient()], null, signal, pdfText('Paziente CF ' + cf + '\n' + text));
 
 test('one proposal of a visit is prepared alone, with the chart version the physician saw', async () => {
     const f = await fixture();
@@ -94,7 +96,7 @@ test('a correction that changes the drug drops the deposited AIC and ATC codes; 
     const get = mock.method(db.patients, 'get', async () => patient());
     try {
         const signal = new AbortController().signal;
-        const review = await inspectAgentVisit(f.row(), [patient()], null, signal, pdfText('Paziente CF ' + cf + '\nData Prescrizione: 17/11/2026\n' + therapyQuote));
+        const review = await inspectText(f, signal, 'Data Prescrizione: 17/11/2026\n' + therapyQuote);
         const codes = (input: Awaited<ReturnType<typeof prepareAgentItemDecision>>) => {
             assert.ok(input && input.decision !== 'discard' && input.item.kind === 'therapy');
             return { aic: input.item.values.aic ?? null, atc: input.item.values.atc ?? null };
@@ -208,4 +210,23 @@ test('the first visit uses only the chosen therapy status and still requires the
             [f.proposalId]: { decision: 'correct', correction: { status: 'active' } },
         }), null);
     } finally { f.close(); }
+});
+
+test('una dose in grammi insolita si corregge o si conferma solo sulla singola voce', async () => {
+    const said = 'Prosegue ramipril 5.000 grammi al mattino.', dosage = '5.000 grammi al mattino';
+    const f = await fixture({ kind: 'therapy', values: { drugName: 'ramipril', dosage, status: 'active' }, quote: said });
+    const query = mock.method(db.therapies, 'query', () => ({ toArray: async () => [] }));
+    const get = mock.method(db.patients, 'get', async () => patient());
+    try {
+        const signal = new AbortController().signal;
+        const review = await inspectText(f, signal, 'Data visita: 17/11/2026\n\n' + said);
+        assert.deepEqual(review.itemBlockers.get(f.proposalId), ['Dose in grammi insolita: controlla se erano milligrammi.']);
+        assert.deepEqual(clearVisitItems(review).deferredItemIds, [f.proposalId]);
+        assert.equal(await prepareAgentItemDecision(review, f.proposalId, 'keep', signal), null);
+        for (const chosen of ['5 mg al mattino', dosage]) {
+            const decided = await prepareAgentItemDecision(review, f.proposalId, 'correct', signal, { dosage: chosen });
+            assert.ok(decided && decided.decision === 'correct' && decided.item.kind === 'therapy');
+            assert.equal(decided.item.values.dosage, chosen);
+        }
+    } finally { get.mock.restore(); query.mock.restore(); f.close(); }
 });

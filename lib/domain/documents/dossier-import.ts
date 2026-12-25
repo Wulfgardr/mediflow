@@ -29,7 +29,7 @@ import {
     REPORT_UNITS, SOURCE_DOUBT, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
     legacyQualifiersOf, parseMedicationItem, prostheticStatusOf, qualifiersOf, reportedObservationCode, segmentDossierSections, splitSectionItems, type DossierSection,
 } from './dossier-sections';
-import { clinicalDay, identityName, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './dossier-clinical-equality';
+import { clinicalDay, hasUnusualGrams, identityName, sameClinicalText, sameClinicalValue, sameDay, sameDosage, sameOptional, sameUnit } from './dossier-clinical-equality';
 import {
     DOCUMENT_PARSE_EVIDENCE_ARTIFACT_SCHEMA_VERSION,
     buildDocumentParseEvidenceArtifact,
@@ -958,10 +958,12 @@ export const DOSSIER_REQUIRED_FIELDS: Record<DossierFactKind, readonly string[]>
 
 const DATE_FIELDS = new Set(['date', 'startDate', 'endDate', 'observedAt', 'prescribedAt']);
 
+export const UNUSUAL_GRAMS = 'Dose in grammi insolita: controlla se erano milligrammi.';
+
 /** Motivi che impediscono di applicare un fatto accettato. Vuoto = applicabile. */
 export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes?: ReadonlySet<string>; askPhysician?: readonly string[];
     phrase?: { missing: (field: string) => string; invalidDate: (field: string) => string } } = {}): string[] {
-    const asked = new Set(context.askPhysician ?? []);
+    const asked = new Set(context.askPhysician);
     if (fact.kind === 'therapy' && !fact.decidedBy && fact.values.status === 'active' && !fact.values.startDate
         && !fact.values.endDate && validIsoDate(fact.values.confirmedWithoutStartOn)) asked.add('startDate');
     const blockers: string[] = [];
@@ -970,9 +972,10 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
         if (fact.values.contextReview || (fact.kind === 'therapy' && fact.values.documentedSuspension && !isHistoricalTherapy(fact.values.status)))
             blockers.push('Rileggi il passaggio e aggiungi il dato a mano se pertinente.');
     }
-    if (fact.kind === 'therapy' && fact.values.status === 'suspended' && fact.values.documentedSuspension !== 'true' && !fact.decidedBy) {
+    if (fact.kind === 'therapy' && fact.values.status === 'suspended' && fact.values.documentedSuspension !== 'true' && !fact.decidedBy)
         blockers.push('Il documento non conferma la sospensione. Verifica lo stato della terapia.');
-    }
+    if (fact.kind === 'therapy' && (fact.decision !== 'accepted' || fact.decidedBy)
+        && hasUnusualGrams([fact.values.drugName, fact.values.activePrinciple, fact.values.dosage].join('; '))) blockers.push(UNUSUAL_GRAMS);
     if (fact.negated) blockers.push('Il testo nega questa informazione: correggi il fatto o rifiutalo.');
     for (const field of DOSSIER_REQUIRED_FIELDS[fact.kind]) {
         if (asked.has(field) || (field === 'text' && fact.values.textSource === 'document')) continue;
@@ -986,11 +989,9 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
     }
     if (fact.kind === 'diagnosis') {
         const cleaned = diagnosisName(fact.values.description);
-        if (!sameClinicalText(cleaned, fact.values.description)) {
-            blockers.push(cleaned
-                ? `Indica solo la diagnosi («${cleaned}»). Inserisci la data nel campo dedicato.`
-                : 'Indica solo la diagnosi. Inserisci la data nel campo dedicato.');
-        }
+        if (!sameClinicalText(cleaned, fact.values.description)) blockers.push(cleaned
+            ? `Indica solo la diagnosi («${cleaned}»). Inserisci la data nel campo dedicato.`
+            : 'Indica solo la diagnosi. Inserisci la data nel campo dedicato.');
         if (fact.values.code) {
             const { code, system, codeSelection, documentCode, documentSystem, proposedCode } = fact.values;
             if (!new Set<string | undefined>(['ICD-9', 'ICD-10', 'ICD-11']).has(system)) blockers.push('Un codice di diagnosi richiede il sistema di codifica.');
@@ -998,15 +999,11 @@ export function dossierFactBlockers(fact: DossierFact, context: { exemptionCodes
             if (proposedCode && (!validSelection || fact.decidedBy === 'accept_verified')) blockers.push('Scegli il codice nel singolo fatto.');
         }
     }
-    if (fact.kind === 'exemption' && context.exemptionCodes && !context.exemptionCodes.has((fact.values.code ?? '').toUpperCase())) {
+    if (fact.kind === 'exemption' && context.exemptionCodes && !context.exemptionCodes.has(String(fact.values.code).toUpperCase()))
         blockers.push('Codice di esenzione assente dal catalogo locale.');
-    }
-    if (fact.kind === 'therapy' && !asked.has('status') && !['active', 'suspended', 'completed'].includes(fact.values.status ?? '')) {
-        blockers.push('Stato della terapia non valido.');
-    }
-    if (fact.kind === 'reported_scale' && !/^-?\d+(?:[.,]\d+)?$/u.test((fact.values.scaleTotal ?? '').trim())) {
+    if (fact.kind === 'therapy' && !asked.has('status') && !['active', 'suspended', 'completed'].includes(String(fact.values.status))) blockers.push('Stato della terapia non valido.');
+    if (fact.kind === 'reported_scale' && !/^-?\d+(?:[.,]\d+)?$/u.test(String(fact.values.scaleTotal).trim()))
         blockers.push('Il totale della scala deve essere un numero trascritto dal documento.');
-    }
     return [...new Set(blockers)];
 }
 
