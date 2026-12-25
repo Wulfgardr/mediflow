@@ -9,13 +9,13 @@ export function isNetworkDenial(code, host, platform = process.platform) {
     || (platform === 'linux' && host === '::1' && code === 'EADDRNOTAVAIL');
 }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-function groupExists(pid) {
-  try { process.kill(-pid, 0); return true; }
-  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
-}
-function signalGroup(pid, signal) {
-  try { process.kill(-pid, signal); }
-  catch (error) { if (error.code !== 'ESRCH') throw error; }
+export function signalGroup(pid, signal) {
+  try { process.kill(-pid, signal); return true; }
+  catch (error) {
+    if (error.code === 'ESRCH') return false;
+    if (process.platform === 'darwin' && error.code === 'EPERM') return true;
+    throw error;
+  }
 }
 export async function runValidatorProcess(config, signal) {
   const child = spawn(config.javaExecutable, config.javaArgs, {
@@ -39,17 +39,19 @@ export async function runValidatorProcess(config, signal) {
   let escalated = false;
   try {
     await Promise.race([exited, stopped]);
-    if (child.pid && (!closed || groupExists(child.pid))) {
+    if (child.pid && (!closed || signalGroup(child.pid, 0))) {
       terminated = true;
       signalGroup(child.pid, 'SIGTERM');
       const deadline = Date.now() + (config.graceMs ?? 2000);
-      while (groupExists(child.pid) && Date.now() < deadline) await delay(10);
-      if (groupExists(child.pid)) {
+      while (signalGroup(child.pid, 0) && Date.now() < deadline) await delay(10);
+      if (signalGroup(child.pid, 0)) {
         escalated = true;
         signalGroup(child.pid, 'SIGKILL');
       }
       await exited;
-      while (groupExists(child.pid)) await delay(10);
+      for (const limit = Date.now() + 10_000; signalGroup(child.pid, 0); await delay(10)) {
+        if (Date.now() > limit) throw new Error('VALIDATOR_GROUP_NOT_REAPED');
+      }
     }
     await exited;
     if (error) throw error;

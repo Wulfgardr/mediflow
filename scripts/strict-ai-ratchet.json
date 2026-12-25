@@ -148,15 +148,6 @@
   "app/api/patients/document-create/route.ts": {
     "type-assertion": 2
   },
-  "app/api/patients/duplicate/route.ts": {
-    "eslint-disable-without-reason": 1,
-    "exact-optional-property-types": 1,
-    "no-unchecked-indexed-access": 1
-  },
-  "app/api/patients/move/route.ts": {
-    "exact-optional-property-types": 2,
-    "no-unchecked-indexed-access": 2
-  },
   "app/api/patients/route.test.ts": {
     "no-unchecked-indexed-access": 9,
     "type-assertion": 11
@@ -196,10 +187,6 @@
     "type-assertion": 2
   },
   "app/api/siss/context/route.ts": {
-    "await-thenable": 1,
-    "type-assertion": 1
-  },
-  "app/api/siss/prescription/route.ts": {
     "await-thenable": 1,
     "type-assertion": 1
   },
@@ -3330,9 +3317,6 @@
     "exact-optional-property-types": 1,
     "no-unchecked-indexed-access": 21
   },
-  "lib/domain/documents/patient-review-queue-summary.ts": {
-    "exact-optional-property-types": 1
-  },
   "lib/domain/documents/patient-smart-import-capability-contract.test.ts": {
     "type-assertion": 1
   },
@@ -3660,9 +3644,6 @@
   },
   "lib/intelligence-overview.ts": {
     "type-assertion": 1
-  },
-  "lib/legacy-smart-import-apply-retired-route.test.ts": {
-    "type-assertion": 4
   },
   "lib/list-query-params.ts": {
     "exact-optional-property-types": 1,
@@ -4022,10 +4003,6 @@
   "lib/patient-document-image-geometry.test.ts": {
     "type-assertion": 6
   },
-  "lib/patient-duplicate-required-audit.test.ts": {
-    "no-unchecked-indexed-access": 17,
-    "type-assertion": 13
-  },
   "lib/patient-edit-session-schema.test.ts": {
     "exact-optional-property-types": 13,
     "no-unchecked-indexed-access": 26,
@@ -4050,7 +4027,7 @@
   },
   "lib/patient-identifier-lifecycle.test.ts": {
     "exact-optional-property-types": 1,
-    "type-assertion": 5
+    "type-assertion": 4
   },
   "lib/patient-identity-compatibility.test.ts": {
     "exact-optional-property-types": 2,
@@ -4096,7 +4073,7 @@
   },
   "lib/patient-membership-required-audit.test.ts": {
     "no-unchecked-indexed-access": 20,
-    "type-assertion": 20
+    "type-assertion": 19
   },
   "lib/patient-membership-route.ts": {
     "exact-optional-property-types": 1,
@@ -4111,10 +4088,6 @@
   "lib/patient-module-rail-mapping.ts": {
     "no-unchecked-indexed-access": 10,
     "type-assertion": 5
-  },
-  "lib/patient-move-required-audit.test.ts": {
-    "no-unchecked-indexed-access": 9,
-    "type-assertion": 8
   },
   "lib/patient-open-loops.test.ts": {
     "no-unchecked-indexed-access": 24
@@ -5284,9 +5257,6 @@
     "no-unchecked-indexed-access": 1,
     "type-assertion": 26
   },
-  "lib/siss-prescription.ts": {
-    "exact-optional-property-types": 1
-  },
   "lib/siss-prescriptive-context-projection.test.ts": {
     "no-explicit-any": 2,
     "no-unchecked-indexed-access": 1
@@ -6127,9 +6097,6 @@
   },
   "scripts/entry-required-audit-http.test.mjs": {
     "empty-catch": 1
-  },
-  "scripts/estrai-unita-referti.mjs": {
-    "catch-discards-error": 1
   },
   "scripts/fixtures/ambulatory-atomic-process.ts": {
     "no-unchecked-indexed-access": 1

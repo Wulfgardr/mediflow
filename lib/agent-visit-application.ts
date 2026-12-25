@@ -9,7 +9,7 @@ import { dbServer } from './db-server';
 import { agentCassettes, patients, auditEvents, therapies, observations, servicePrescriptions, ambulatories, patientsToAmbulatories, patientRetiredIds } from './schema';
 import { activePatients } from './patient-lifecycle';
 import { findPatientNamesakes, hasPatientIdentifierConflict } from './patient-identifier-conflict';
-import { formatPatientNamePart, birthDateMatchesTaxCode, isValidItalianTaxCode, PATIENT_NAMESAKE_REVIEW, seenChart } from './patient-identity';
+import { formatPatientNamePart, birthDateMatchesTaxCode, birthError, identifierError, PATIENT_NAMESAKE_REVIEW, seenChart } from './patient-identity';
 import { createAgentMandateStore } from './agent-mandate-store';
 import { AGENT_CASSETTE_COMPLETE, agentCassetteEvent, agentCassetteReviewStatus, readAgentCassette, readDepositedCassette } from './agent-cassette-store';
 import { superseded, visitDiscarded } from './agent-cassette-queue';
@@ -270,21 +270,23 @@ function commitAgentVisit(request: Request, session: ServerSession, value: unkno
         requireRegisteredRecipient(cassette.id, input.patientId);
         const baseFlags = [input.phase, ...confirmationFlags], audit = decisionAudit(session, cassette, generation, baseFlags);
         if (input.newPatient) {
-            const { taxCode, firstName, lastName, birthDate, ambulatoryId, namesakes: declared = [] } = input.newPatient;
+            const { taxCode, firstName, lastName, birthDate, birthYear = null, ambulatoryId, namesakes: declared = [] } = input.newPatient;
+            const identifierType = taxCode ? 'cf' : 'none', birthDatePrecision = birthDate ? 'exact' : birthYear ? 'estimated' : 'unknown';
             const target = tx.select({ id: ambulatories.id }).from(ambulatories)
                 .where(selectedAmbulatoryId ? eq(ambulatories.id, selectedAmbulatoryId) : eq(ambulatories.isDefault, true)).get();
             const id = input.patientId;
             if (selectedAmbulatoryId === undefined || target?.id !== ambulatoryId || id !== cassette.id || input.expectedVersion !== 1
-                || appliedIds.length || discardedIds.length || !selected.some(item => item.kind === 'pdf' || item.kind === 'note' || item.kind === 'transcription') || !isValidItalianTaxCode(taxCode)
-                || (birthDate && !birthDateMatchesTaxCode(taxCode, birthDate))
+                || appliedIds.length || discardedIds.length || !selected.some(item => item.kind === 'pdf' || item.kind === 'note' || item.kind === 'transcription') || identifierError(identifierType, taxCode)
+                || birthError({ identifierType, birthDate, birthDatePrecision, birthYear })
+                || (taxCode && birthDate && !birthDateMatchesTaxCode(taxCode, birthDate))
                 || tx.select({ id: patientRetiredIds.id }).from(patientRetiredIds).where(eq(patientRetiredIds.id, id)).get()
                 || tx.select({ id: patients.id }).from(patients).where(eq(patients.id, id)).get()
-                || hasPatientIdentifierConflict(tx, { id, ambulatoryId, taxCode, identifierType: 'cf' })) throw new AgentApplicationDenied(409);
+                || hasPatientIdentifierConflict(tx, { id, ambulatoryId, taxCode, identifierType })) throw new AgentApplicationDenied(409);
             const namesakes = findPatientNamesakes(tx, input.newPatient, ambulatoryId).filter(patient => !declared.includes(seenChart(patient)));
             if (namesakes.length) throw new AgentApplicationDenied(409, { ...PATIENT_NAMESAKE_REVIEW, namesakes });
             tx.insert(patients).values({ id, firstName: formatPatientNamePart(firstName), lastName: formatPatientNamePart(lastName),
-                taxCode, identifierType: 'cf', ambulatoryId,
-                birthDate: birthDate ? new Date(birthDate) : null, birthDatePrecision: birthDate ? 'exact' : 'unknown' }).run();
+                taxCode, identifierType, ambulatoryId,
+                birthDate: birthDate ? new Date(birthDate) : null, birthDatePrecision, birthYear }).run();
             tx.insert(patientsToAmbulatories).values({ patientId: id, ambulatoryId }).run();
             writeAuditEventInTransaction(tx, { ...audit, eventType: 'patient.created', outcome: 'success', subjectType: 'patient', subjectRef: id,
                 redactedMetadata: { flags: audit.flags, resourceVersion: 1 } });

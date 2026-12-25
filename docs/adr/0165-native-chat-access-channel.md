@@ -124,8 +124,7 @@ chat_access::owner::tests -- --include-ignored`. Verificano il peer reale, mentr
 l'esito di presenza dei casi di grant rimane dichiaratamente sintetico.
 La conferma con PIN dedicata alla chat è stata tolta insieme alla sua route. Il
 verificatore condiviso resta coperto da `lib/security/host-credential-verification.test.ts`.
-`npx playwright test --config e2e/native-chat-access-frame.config.ts` prova
-il frame con un host di test a 390 e 1440 px, senza attestare R su un host desktop.
+Il frame nativo della chat GPUI e la sua prova dedicata sono stati tolti con il ritiro del client GPUI (ADR 0207).
 
 Rilevazione del 26 ottobre: macOS `27.2 (26B118)`, Codex `26.1021.31345`
 build `21828` e Claude `3.6556.2`. La rilevazione identifica installazioni e

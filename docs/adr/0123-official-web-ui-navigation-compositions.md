@@ -86,3 +86,13 @@ prodotto e il flag di confronto restano nel perimetro della decisione originale.
 Si ritira il confronto grafico con «Originale». Punto d’inchiostro resta
 l’unico design. Le composizioni Diario (`stream`, predefinita) e Postazione
 (`workbench`) restano selezionabili e sincronizzate tra schede del browser.
+
+## Emendamento del 25 dicembre 2026
+
+La barra temporanea di confronto (`RuntimeTwinToolbar`), il flag
+`MEDIFLOW_RUNTIME_TWIN` in `app/layout.tsx` e le prove sempre saltate del
+prototipo (`e2e/runtime-twin.spec.ts`, `e2e/runtime-workbench.spec.ts`,
+`e2e/fixtures/runtime-twin.ts`) sono rimossi. Primo avvio, kit di recupero e
+bozza di terapia restano coperti dalle prove attive `e2e/ui-cli/web-091.jsonl`
+ed `e2e/official-ui.spec.ts`. Le due composizioni ufficiali (`stream` e
+`workbench`) restano invariate.

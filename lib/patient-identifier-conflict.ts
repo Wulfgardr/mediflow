@@ -13,9 +13,7 @@ type PatientIdentifier = {
     taxCode: string;
     ambulatoryId?: string | null;
 };
-type MembershipChange =
-    | { operation: 'assign'; targetAmbulatoryId: string }
-    | { operation: 'move'; targetAmbulatoryId: string; sourceAmbulatoryId?: string };
+type MembershipChange = { operation: 'assign'; targetAmbulatoryId: string };
 
 function identifierKey(patient: PatientIdentifier): string {
     return JSON.stringify([patient.identifierType, normalizeIdentifierValue(patient.identifierType, patient.taxCode)]);
@@ -47,9 +45,7 @@ export function findPatientIdentifierConflict(
         if (cached) return cached;
         const result = readMemberships(tx, patient.id);
         const change = changedIds.has(patient.id) ? membershipChange : undefined;
-        if (change?.operation === 'move') {
-            if (change.sourceAmbulatoryId) result.delete(change.sourceAmbulatoryId);
-        } else if (patient.ambulatoryId) {
+        if (patient.ambulatoryId) {
             result.add(patient.ambulatoryId);
         }
         if (change) result.add(change.targetAmbulatoryId);

@@ -55,9 +55,11 @@ protesica. Ora:
   l'azione «Prepara SISS» compaiono solo con `core+it+lom`. La lettura
   avviene da `GET /api/system/territorial-packs`; finché non è letta o se non
   è valida, le funzioni restano nascoste.
-- Host: `POST /api/siss-handoffs`, `PUT` e `DELETE /api/siss-handoffs/:id`,
-  `POST /api/siss/context` e `POST /api/siss/prescription` rispondono 403
-  `TERRITORIAL_PACK_DISABLED` senza scrivere né preparare aperture di portale.
+- Host: `POST /api/siss-handoffs`, `PUT` e `DELETE /api/siss-handoffs/:id`
+  e `POST /api/siss/context` rispondono 403 `TERRITORIAL_PACK_DISABLED` senza
+  scrivere né preparare aperture di portale (il doppio ingresso
+  `POST /api/siss/prescription`, privo di chiamanti, è stato rimosso in
+  WUL-766; `prescription.create` passa da `POST /api/siss/context`).
   La lettura del diario dei passaggi resta disponibile come storico.
 - L'esportazione FHIR R4 resta nelle azioni della scheda: non è una funzione
   regionale.

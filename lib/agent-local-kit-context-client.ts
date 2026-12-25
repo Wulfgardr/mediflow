@@ -1,4 +1,5 @@
-import type { Checkup, ClinicalEntry, Observation, Patient, Therapy } from './db';
+import type { Checkup, ClinicalEntry, Diagnosis, Observation, Patient, Therapy } from './db';
+import { readEncryptedList } from './encrypted-list';
 import { clinicalRichTextToPlainText } from './clinical-rich-text';
 import { attestationLabel, therapyLabel } from './clinical-attestation';
 import { patientAllergiesSchema } from './patient-allergies';
@@ -24,12 +25,14 @@ export function buildAgentPatientContextPayload(input: {
     therapies: readonly Therapy[];
     observations: readonly Observation[];
     checkups: readonly Checkup[];
-    exemptionCodes: readonly string[];
+    exemptionCodes: readonly string[] | null;
 }): AgentPatientContextDraft | null {
     const normalizedTaxCode = normalizeAgentPatientTaxCode(input.patient.taxCode ?? '');
-    if (normalizedTaxCode.length < 4) return null;
+    const patientDiagnoses = readEncryptedList<Diagnosis>(input.patient.diagnoses);
+    const parsedAllergies = patientAllergiesSchema.safeParse(input.patient.allergies ?? []);
+    if (normalizedTaxCode.length < 4 || !patientDiagnoses || !parsedAllergies.success || !input.exemptionCodes) return null;
 
-    const diagnoses = (Array.isArray(input.patient.diagnoses) ? input.patient.diagnoses : [])
+    const diagnoses = patientDiagnoses
         .filter(item => Boolean(item?.description?.trim()))
         .slice(0, 50)
         .map(item => ({
@@ -65,15 +68,12 @@ export function buildAgentPatientContextPayload(input: {
             .filter(Boolean),
     )].slice(0, 30).map(code => ({ code: code.slice(0, 40) }));
 
-    const parsedAllergies = patientAllergiesSchema.safeParse(input.patient.allergies ?? []);
-    const allergies = parsedAllergies.success
-        ? parsedAllergies.data.slice(0, 30).map(item => ({
-            ...(item.attestation ? { attestation: attestationLabel(item.attestation) } : {}),
-            substance: item.substance.trim().slice(0, 200),
-            ...(item.reaction?.trim() ? { reaction: item.reaction.trim().slice(0, 200) } : {}),
-            ...(item.severity ? { severity: item.severity } : {}),
-        }))
-        : [];
+    const allergies = parsedAllergies.data.slice(0, 30).map(item => ({
+        ...(item.attestation ? { attestation: attestationLabel(item.attestation) } : {}),
+        substance: item.substance.trim().slice(0, 200),
+        ...(item.reaction?.trim() ? { reaction: item.reaction.trim().slice(0, 200) } : {}),
+        ...(item.severity ? { severity: item.severity } : {}),
+    }));
 
     const observations = input.observations
         .filter(item => !item.deletedAt && Boolean(item.display?.trim()) && Boolean(item.unitCode?.trim()) && String(item.value ?? '').trim().length > 0)

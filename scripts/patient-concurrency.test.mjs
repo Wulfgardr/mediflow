@@ -115,7 +115,7 @@ test('a web session update wins over another web session stale delete', async ()
     });
 });
 
-test('bulk move waits for a concurrent writer and preserves unrelated memberships', async () => {
+test('bulk assign waits for a concurrent writer and preserves unrelated memberships', async () => {
     const context = await authContextPromise;
     const dataDir = process.env.MEDIFLOW_DATA_DIR || process.env.MEDIFLOW_E2E_DATA_DIR;
     assert.ok(dataDir, 'patient concurrency test requires a dedicated data directory');
@@ -130,7 +130,7 @@ test('bulk move waits for a concurrent writer and preserves unrelated membership
 
     let patientId = null;
     let transactionOpen = false;
-    let movePromise = null;
+    let assignPromise = null;
     try {
         const insertAmbulatory = writer.prepare(`
             INSERT INTO ambulatories (id, name, type, is_default, version, created_at)
@@ -138,11 +138,11 @@ test('bulk move waits for a concurrent writer and preserves unrelated membership
         `);
         const createdAt = Math.floor(Date.now() / 1000);
         for (const [index, ambulatoryId] of ambulatoryIds.entries()) {
-            insertAmbulatory.run(ambulatoryId, `Bulk move ${index + 1}`, createdAt);
+            insertAmbulatory.run(ambulatoryId, `Bulk assign ${index + 1}`, createdAt);
         }
 
         patientId = await context.web.createPatient({
-            ...buildPatientPayload('bulk move concurrency'),
+            ...buildPatientPayload('bulk assign concurrency'),
             ambulatoryId: sourceAmbulatoryId,
         });
         writer.prepare('UPDATE patients SET ambulatory_id = ? WHERE id = ?')
@@ -156,11 +156,11 @@ test('bulk move waits for a concurrent writer and preserves unrelated membership
         insertMembership.run(patientId, sourceAmbulatoryId, createdAt);
         insertMembership.run(patientId, preservedAmbulatoryId, createdAt);
 
-        const invalid = await context.web.request('POST', '/move', {
+        const invalid = await context.web.request('POST', '/assign', {
             patientIds: [patientId],
             targetAmbulatoryId,
         });
-        assert.equal(invalid.response.status, 400, 'move should require the exact version map');
+        assert.equal(invalid.response.status, 400, 'assign should require the exact version map');
 
         writer.exec('BEGIN IMMEDIATE');
         transactionOpen = true;
@@ -170,22 +170,21 @@ test('bulk move waits for a concurrent writer and preserves unrelated membership
         assert.equal(competingWrite.changes, 1);
 
         let requestSettled = false;
-        movePromise = context.web.request('POST', '/move', {
+        assignPromise = context.web.request('POST', '/assign', {
             patientIds: [patientId],
             patientVersions: { [patientId]: 1 },
             targetAmbulatoryId,
-            sourceAmbulatoryId,
         }).finally(() => {
             requestSettled = true;
         });
 
         await delay(500);
-        assert.equal(requestSettled, false, 'move should wait before taking its read snapshot');
+        assert.equal(requestSettled, false, 'assign should wait before taking its read snapshot');
 
         writer.exec('COMMIT');
         transactionOpen = false;
 
-        const conflict = await movePromise;
+        const conflict = await assignPromise;
         assert.equal(conflict.response.status, 409);
         assert.equal(conflict.json?.code, 'VERSION_CONFLICT');
         assert.equal(conflict.json?.recordId, patientId);
@@ -201,34 +200,32 @@ test('bulk move waits for a concurrent writer and preserves unrelated membership
             [preservedAmbulatoryId, sourceAmbulatoryId].sort(),
         );
 
-        const retry = await context.web.request('POST', '/move', {
+        const retry = await context.web.request('POST', '/assign', {
             patientIds: [patientId],
             patientVersions: { [patientId]: 2 },
             targetAmbulatoryId,
-            sourceAmbulatoryId,
         });
         assert.equal(retry.response.status, 200);
-        assert.equal(retry.json?.patientVersions?.[patientId], 3);
         assert.deepEqual(readPatient(writer, patientId), {
-            ambulatoryId: targetAmbulatoryId,
+            ambulatoryId: sourceAmbulatoryId,
             version: 3,
         });
         assert.deepEqual(
             readMemberships(writer, patientId),
-            [preservedAmbulatoryId, targetAmbulatoryId].sort(),
+            [preservedAmbulatoryId, sourceAmbulatoryId, targetAmbulatoryId].sort(),
         );
 
         scenarioResults.push({
-            name: 'bulk move waits for a concurrent writer',
+            name: 'bulk assign waits for a concurrent writer',
             winner: 'concurrent-writer',
-            loser: 'bulk-move',
-            loserOperation: 'move',
+            loser: 'bulk-assign',
+            loserOperation: 'assign',
             conflictStatus: conflict.response.status,
             currentVersion: conflict.json?.currentVersion,
         });
     } finally {
         if (transactionOpen) writer.exec('ROLLBACK');
-        if (movePromise) await movePromise.catch(() => undefined);
+        if (assignPromise) await assignPromise.catch(() => undefined);
         if (patientId) {
             writer.prepare('DELETE FROM patients_to_ambulatories WHERE patient_id = ?').run(patientId);
             writer.prepare('DELETE FROM patients WHERE id = ?').run(patientId);
