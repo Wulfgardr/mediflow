@@ -8,6 +8,7 @@ import { NextResponse } from 'next/server';
 import { ofActivePatient } from '@/lib/patient-lifecycle';
 import { dbServer } from '@/lib/db-server';
 import { attachments } from '@/lib/schema';
+import { ReportWaitRefused, settleReportWaits } from '@/lib/service-prescription-write';
 import { assertAttachmentNotHeld } from '@/lib/retention-store';
 import { RetentionError } from '@/lib/retention-policy';
 import { and, eq } from 'drizzle-orm';
@@ -160,12 +161,13 @@ export async function DELETE(
         if (!body.ok) return NextResponse.json({ error: body.status === 413 ? 'JSON payload too large' : 'Invalid payload' }, { status: body.status });
         const parsed = parseApiBody(attachmentDeleteSchema, body.value);
         if (!parsed.ok) return parsed.response;
-        const { patientId, expected, expectedCollection } = parsed.data;
+        const { patientId, expected, expectedCollection, reopens = [] } = parsed.data;
         const deleted = dbServer.transaction((tx): 'deleted' | 'stale' | 'referenced' => {
             assertAttachmentExpected(tx, id, patientId, expected);
             if (!attachmentCollectionMatches(tx, patientId, expectedCollection)) return 'stale';
             assertAttachmentNotHeld(tx, patientId, id);
             if (hasActiveDossierAcquisition(tx, patientId, id)) return 'referenced';
+            settleReportWaits(tx, { request, session }, 'reopen', { id, patientId }, reopens);
             const result = tx.delete(attachments).where(and(eq(attachments.id, id),
                 eq(attachments.patientId, patientId), eq(attachments.documentSourceRef, expected.sourceRef),
                 eq(attachments.documentRevision, expected.revision), eq(attachments.documentFreshnessEpoch, expected.freshnessEpoch))).run();
@@ -180,6 +182,7 @@ export async function DELETE(
         const replacement = archiveReplacementResponse(error);
         if (replacement) return replacement;
         if (error instanceof AttachmentPreconditionError) return error.response();
+        if (error instanceof ReportWaitRefused) return NextResponse.json(error.response.value, { status: error.response.status });
         if (error instanceof RetentionError && error.code === 'legal_hold') {
             return NextResponse.json({ error: 'Legal hold active', code: 'legal_hold' }, { status: 409 });
         }

@@ -18,7 +18,7 @@ const button = tree => nodes(tree).find(node => node.type === 'Button');
 const statusText = tree => nodes(tree).find(node => node.props.role === 'status')?.props.children;
 const alert = tree => nodes(tree).find(node => node.props.role === 'alert')?.props.children;
 
-function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [item], parent = 'booked', retainedIds = items.slice(0, retained).map(row => row.id), reopenedAs = 'prescribed' } = {}) {
+function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [item], parent = 'booked', retainedIds = items.slice(0, retained).map(row => row.id), reopenedAs = 'prescribed', answers = [] } = {}) {
     let cursor = 0;
     const calls = [], changes = [], state = [], inserted = [], refreshed = [], notices = [];
     const hooks = {
@@ -56,7 +56,8 @@ function fixture({ ok = true, status = ok ? 200 : 409, retained = 1, items = [it
             },
             fetch: async (url, request) => {
                 calls.push({ url, method: request.method, ...JSON.parse(request.body) });
-                return { status, ok, json: async () => ({ success: true, retained, retainedIds, reopenedAs }) };
+                const [answerStatus, answer] = answers.shift() ?? [status, { success: true, retained, retainedIds, reopenedAs }];
+                return { status: answerStatus, ok: answerStatus === 200, json: async () => answer };
             },
         });
         return exports;
@@ -263,6 +264,59 @@ test('undo without an old date does not invent one', async () => {
     button(view.action(next)).props.onClick({ detail: 1 });
     await flush();
     assert.equal(statusText(view.action({ ...item, version: 3 })).props.children, 'Riaperta come Prescritta.');
+});
+
+const past = (status, reportReceivedAt = null) => ({ status, reportReceivedAt });
+const uncertain = alternatives => [409, { code: 'report_reopen_uncertain', error: 'x', alternatives }];
+const radios = tree => nodes(tree).filter(node => node.type === 'label').map(({ props: { children: [input, text] } }) => ({ ...input.props, text: text.props.children }));
+
+test('dopo un ripristino la domanda non sceglie da sola e riporta la versione scelta', async () => {
+    const [performed, booked] = [past('performed', '2026-03-02T09:00:00.000Z'), past('booked')];
+    const view = fixture({ answers: [uncertain([performed, booked]), uncertain([booked, performed]), [200, { success: true, reopenedAs: 'performed', reportReceivedAt: performed.reportReceivedAt }]] });
+    const row = { ...next, reportReceivedAt: new Date(2026, 9, 15) };
+    const press = async () => { button(view.action(row)).props.onClick({ detail: 1 }); await flush(); };
+    await press();
+    assert.equal(alert(view.action(row)), undefined);
+    const question = nodes(view.action(row)).find(node => node.type === 'legend');
+    assert.equal(question.props.children, 'Dopo un ripristino ci sono più versioni di questa voce. Com’era prima del referto?');
+    assert.equal(question.props.tabIndex, -1);
+    assert.deepEqual(radios(view.action(row)).map(({ text, checked }) => [text, checked]), [['Eseguita, data del referto 02/03/2026', false], ['Prenotata', false]]);
+    assert.equal(button(view.action(row)).props.disabled, true);
+    assert.equal(button(view.action(row)).props.children, 'Riapri');
+    radios(view.action(row))[1].onChange();
+    assert.deepEqual(radios(view.action(row)).map(({ checked }) => checked), [false, true]);
+    assert.equal(button(view.action(row)).props.disabled, false);
+    await press();
+    assert.deepEqual(radios(view.action(row)).map(({ checked }) => checked), [false, false]);
+    assert.equal(button(view.action(row)).props.disabled, true);
+    radios(view.action(row))[1].onChange();
+    await press();
+    assert.deepEqual(view.calls.map(call => call.reopenAs), [undefined, booked, performed]);
+    assert.deepEqual(radios(view.action(row)), []);
+    assert.equal(statusText(view.action({ ...item, version: 3 })).props.children, 'Riaperta come Eseguita. Data del referto: 02/03/2026.');
+});
+
+test('la domanda vale solo per la versione letta e distingue due date dello stesso giorno', async () => {
+    const view = fixture({ answers: [uncertain([past('booked', '2026-03-02T09:00:00.000Z'), past('booked', '2026-03-02T10:30:00.000Z')])] });
+    button(view.action(next)).props.onClick({ detail: 1 });
+    await flush();
+    const labels = radios(view.action(next)).map(({ text }) => text);
+    assert.equal(new Set(labels).size, 2);
+    for (const label of labels) assert.match(label, /^Prenotata, data del referto 02\/03\/2026, \d\d:\d\d:00$/u);
+    for (const other of [{ ...next, version: 3 }, { ...next, id: 'other' }, { ...item, version: 2 }]) {
+        assert.deepEqual(radios(view.action(other)), []);
+        assert.equal(button(view.action(other)).props.disabled, false);
+    }
+});
+
+test('la riapertura dice la data solo quando cambia', async () => {
+    const at = '2026-10-15T09:00:00.000Z';
+    for (const [shown, restored, notice] of [[at, at, ''], [at, '2026-03-02T09:00:00.000Z', ' Data del referto: 02/03/2026.'], [at, undefined, ' Tolta la data del referto 15/10/2026.'], [undefined, at, ' Data del referto: 15/10/2026.']]) {
+        const view = fixture({ answers: [[200, { success: true, reopenedAs: 'booked', reportReceivedAt: restored }]] });
+        button(view.action({ ...next, reportReceivedAt: shown && new Date(shown) })).props.onClick({ detail: 1 });
+        await flush();
+        assert.equal(statusText(view.action({ ...item, version: 3 })).props.children, 'Riaperta come Prenotata.' + notice);
+    }
 });
 
 const reportButton = tree => nodes(tree).find(node => node.type?.name === 'ReportAction');
