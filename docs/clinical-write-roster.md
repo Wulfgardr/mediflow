@@ -23,9 +23,8 @@ correlazione, non una chiave generale di idempotenza.
   non trasferire automaticamente i risultati alla revisione corrente.
 - [Matrice Apple](./apple-parity-matrix.json) e [parity](./parity-matrix.md): capacità
   ed esclusioni delle superfici; non dimostrano atomicità o uso reale corrente.
-- [Route della capability map](./capability-mapping/sources/web-http-routes.v1.json)
-  e [code explorer](../tools/code-explorer/curated-map.json): indici di sorgenti
-  su baseline precedenti. L'explorer copre due esempi, non tutti i writer.
+- [Route della capability map](https://github.com/Wulfgardr/mediflow/blob/673566af876dfc816d79587caecb8ec1496298eb/docs/capability-mapping/sources/web-http-routes.v1.json):
+  indice di sorgenti su una baseline precedente.
 - [Selezione dei test](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/test-selection.md):
   distingue presenza e selezione dall'esecuzione. Le prove sotto sono riferimenti,
   non nuovi PASS. La classificazione degli obblighi è nell’[elenco audit C04](https://github.com/Wulfgardr/mediflow/blob/cd20934e20afaf37c283a18966ac5ea72b8d1a31/docs/audit-writers.md).

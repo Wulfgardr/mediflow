@@ -36,9 +36,7 @@
     "local:test:sqlite-repair",
     "local:scripts/stage-chatgpt-execution-mac-assets.test.mjs",
     "local:test:terminology-registry",
-    "ui06:domain:local",
-    "local:tools/code-explorer/extract-files.test.mjs",
-    "local:tools/code-explorer/generate.test.mjs"
+    "ui06:domain:local"
   ],
   "coveredSuites": {
     "local:test:patient-soft-delete": [
