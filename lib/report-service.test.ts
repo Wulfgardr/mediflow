@@ -279,10 +279,13 @@ test('the report prints the allergies and tells apart present, none recorded and
         { substance: 'Penicillina', reaction: 'Orticaria', severity: 'severe', attestation: { status: 'reported', by: 'patient' } },
         { substance: 'Lattice' },
     ]);
-    assert.ok(present.includes('Penicillina Riferito · paziente · Orticaria · Grave'), present);
-    assert.ok(present.includes('Lattice -'));
+    assert.ok(present.includes('Penicillina · Riferito · paziente · Orticaria · Grave'), present);
+    assert.ok(present.includes('Grave Lattice Diagnosi ICD'));
     assert.ok(present.indexOf('Penicillina') < present.indexOf('Diagnosi ICD'));
     assert.ok(!present.includes(none) && !present.includes(unreadable));
+
+    const many = await render(Array.from({ length: 100 }, (_, index) => ({ substance: `Sostanza ${index} fine` })));
+    for (let index = 0; index < 100; index += 1) assert.ok(many.includes(`Sostanza ${index} fine`));
 
     for (const empty of [undefined, null, []]) {
         const text = await render(empty);
