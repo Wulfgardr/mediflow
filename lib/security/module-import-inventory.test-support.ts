@@ -528,7 +528,7 @@ export function inventoryModuleImports(options: Options): ModuleImportUse[] {
 export const repositoryTypeScriptSources = (root: string): Record<string, string> => {
     const files = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
         const absolute = path.join(directory, entry.name);
-        if (entry.isDirectory() && !['.git', '.next', 'node_modules'].includes(entry.name)) return files(absolute);
+        if (entry.isDirectory() && !['.git', '.next', '.next-e2e', 'node_modules'].includes(entry.name)) return files(absolute);
         return entry.isFile() && /\.[cm]?tsx?$/u.test(entry.name) ? [absolute] : [];
     });
     return Object.fromEntries(files(root).map((absolute) => [path.relative(root, absolute), readFileSync(absolute, 'utf8')]));

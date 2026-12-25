@@ -33,37 +33,42 @@ permissions:
 
 jobs:
   e2e-shard:
-    name: e2e shard ${{ matrix.shard }}/6
+    name: e2e shard ${{ matrix.shard }}/12
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
+    env: &e2e_env
       E2E_BASE_URL: http://127.0.0.1:3123
       E2E_PIN: "1234"
       MEDIFLOW_NEXT_DIST_DIR: .next-e2e
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - name: Verify full production source identity
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - &identity
+        name: Verify full production source identity
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=normal)"
           test "$(git config --get core.sparseCheckout || echo false)" != true
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
           cache: npm
 
       # npm ci rebuilds better-sqlite3 for the Node 24 ABI so the server can boot.
-      - run: npm ci && npm run prepare:dependencies
+      - &dependencies
+        run: npm ci && npm run prepare:dependencies
 
       # The dossier scan uses real local OCR on Linux. These optional artifacts
       # are not npm dependencies; provision them explicitly before tracing the
       # standalone bundle. The runtime never downloads an engine or language.
-      - name: Provision pinned local OCR artifacts
+      - &ocr
+        name: Provision pinned local OCR artifacts
         timeout-minutes: 10
         run: |
           node --input-type=module <<'NODE'
@@ -114,26 +119,31 @@ jobs:
       - name: Test AnyDoc diagnostic artifact boundary
         run: npm run test:anydoc-diagnostics
 
-      - name: Read locked Playwright version
+      - &playwright_version
+        name: Read locked Playwright version
         id: playwright_version
         run: node -e 'const fs = require("node:fs"); const version = require("./package-lock.json").packages["node_modules/@playwright/test"].version; if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid locked Playwright version"); fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);'
 
-      - name: Cache Playwright browsers
+      - &playwright_cache
+        name: Cache Playwright browsers
         id: playwright_cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}
 
-      - name: Install Playwright system dependencies
+      - &playwright_deps
+        name: Install Playwright system dependencies
         timeout-minutes: 15
         run: bash scripts/ci-install-playwright-deps.sh
 
-      - name: Install Playwright chromium
+      - &chromium
+        name: Install Playwright chromium
         if: steps.playwright_cache.outputs.cache-hit != 'true'
         run: npx --no-install playwright install chromium
 
-      - name: Verify locked Chromium identity
+      - &chromium_identity
+        name: Verify locked Chromium identity
         run: |
           node --input-type=module <<'NODE'
           import { createRequire } from 'node:module';
@@ -150,7 +160,8 @@ jobs:
 
       # @Codex: build once, then keep an immutable copy outside the dev dist directory.
       # The reset test must never reset the suite's shared account or database.
-      - name: Prepare standalone bundle for isolated auth lifecycle
+      - &bundle
+        name: Prepare standalone bundle for isolated auth lifecycle
         run: |
           test -z "$(git status --porcelain)"
           export MEDIFLOW_APP_REVISION="$(git rev-parse --short=12 HEAD)"
@@ -182,18 +193,8 @@ jobs:
           })) console.log(`${key}=${value}`);
           NODE
 
-      - name: Run Web UI CLI script
-        if: matrix.shard == 1 || matrix.shard == 3
-        env:
-          UI_CLI_SCRIPT: ${{ matrix.shard == 1 && 'e2e/ui-cli/web-diary-revisions.jsonl' || 'e2e/ui-cli/web-091.jsonl' }}
-        run: |
-          cli_temp="$(mktemp -d "${RUNNER_TEMP}/mediflow-ui-cli.XXXXXX")"
-          trap 'rm -rf -- "$cli_temp"' EXIT
-          export TMPDIR="$cli_temp"
-          npm run test:ui:cli -- --build "$E2E_ISOLATED_STANDALONE_DIR" --revision "$GITHUB_SHA" \
-            --out "$cli_temp" --file "$UI_CLI_SCRIPT"
-
-      - name: Seed ephemeral e2e database
+      - &seed
+        name: Seed ephemeral e2e database
         run: |
           # @Codex: satisfy the canonical synthetic-fixture preconditions before seeding.
           E2E_DATA_DIR="$(node -e 'const fs = require("node:fs"), os = require("node:os"), path = require("node:path"); process.stdout.write(fs.mkdtempSync(path.join(os.tmpdir(), "mediflow-e2e-")))')"
@@ -248,17 +249,85 @@ jobs:
           # clinical-scales-validation scrive scale vere: gira solo su questo
           # archivio sintetico isolato e su loopback.
           E2E_SCALES_SYNTHETIC_ONLY: "1"
-          MEDIFLOW_E2E_SHARD: ${{ matrix.shard }}/6
+          MEDIFLOW_E2E_SHARD: ${{ matrix.shard }}/12
         run: npm run test:e2e
 
+      - name: Stop Next.js standalone server
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/next-standalone.pid" ]; then
+            SERVER_PID="$(cat "${RUNNER_TEMP}/next-standalone.pid")"
+            kill "${SERVER_PID}" 2>/dev/null || true
+            for i in $(seq 1 10); do
+              if ! kill -0 "${SERVER_PID}" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            if kill -0 "${SERVER_PID}" 2>/dev/null; then
+              echo "Standalone teardown incomplete; diagnostic collection may be unsealed."
+              exit 1
+            fi
+          fi
+
+      - name: Export AnyDoc diagnostic metadata
+        id: anydoc_diagnostic_export
+        if: always()
+        run: node scripts/anydoc-http-diagnostic.cjs --export "${RUNNER_TEMP}/anydoc-http-diagnostic.jsonl"
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: playwright-report-shard-${{ matrix.shard }}
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload AnyDoc diagnostic metadata
+        if: always() && steps.anydoc_diagnostic_export.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: anydoc-http-diagnostic-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/anydoc-http-diagnostic.jsonl
+          if-no-files-found: error
+          retention-days: 7
+
+  e2e-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: *e2e_env
+    steps:
+      - *checkout
+      - *identity
+      - *node
+      - *dependencies
+      - *ocr
+      - *playwright_version
+      - *playwright_cache
+      - *playwright_deps
+      - *chromium
+      - *chromium_identity
+      - *bundle
+
+      - name: Run Web UI CLI scripts
+        run: |
+          cli_temp="$(mktemp -d "${RUNNER_TEMP}/mediflow-ui-cli.XXXXXX")"
+          trap 'rm -rf -- "$cli_temp"' EXIT
+          export TMPDIR="$cli_temp"
+          for script in web-diary-revisions web-091; do
+            npm run test:ui:cli -- --build "$E2E_ISOLATED_STANDALONE_DIR" --revision "$GITHUB_SHA" --out "$cli_temp" --file "e2e/ui-cli/$script.jsonl"
+          done
+
+      - *seed
+
       - name: Synthetic Web gesture ratchet
-        if: matrix.shard == 2
         env:
           GESTURE_OUTPUT_DIR: ${{ runner.temp }}/web-gestures
         run: nice -n 10 npm run e2e:gesti
 
       - name: Upload Web gesture measurements
-        if: always() && matrix.shard == 2
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-gesture-measurements
@@ -317,56 +386,25 @@ jobs:
           E2E_BASE_URL: http://127.0.0.1:3200
         run: npm run test:network:home-base-catalog-read
 
-      - name: Stop Next.js standalone server
-        if: always()
-        run: |
-          if [ -f "${RUNNER_TEMP}/next-standalone.pid" ]; then
-            SERVER_PID="$(cat "${RUNNER_TEMP}/next-standalone.pid")"
-            kill "${SERVER_PID}" 2>/dev/null || true
-            # Let the existing application shutdown finish and seal the collector.
-            # This is bounded teardown, not an extension of any test timeout.
-            for i in $(seq 1 10); do
-              if ! kill -0 "${SERVER_PID}" 2>/dev/null; then break; fi
-              sleep 1
-            done
-            if kill -0 "${SERVER_PID}" 2>/dev/null; then
-              echo "Standalone teardown incomplete; diagnostic collection may be unsealed."
-              exit 1
-            fi
-          fi
-
-      - name: Export AnyDoc diagnostic metadata
-        id: anydoc_diagnostic_export
-        if: always()
-        run: node scripts/anydoc-http-diagnostic.cjs --export "${RUNNER_TEMP}/anydoc-http-diagnostic.jsonl"
-
-      - name: Upload Playwright report
+      - name: Upload acceptance report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-report-shard-${{ matrix.shard }}
+          name: playwright-report-acceptance
           path: |
             playwright-report
             test-results
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload AnyDoc diagnostic metadata
-        if: always() && steps.anydoc_diagnostic_export.outcome == 'success'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: anydoc-http-diagnostic-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/anydoc-http-diagnostic.jsonl
-          if-no-files-found: error
-          retention-days: 7
-
   e2e:
     if: always()
-    needs: [e2e-shard]
+    needs: [e2e-shard, e2e-acceptance]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every shard to succeed
+      - name: Require every E2E job to succeed
         env:
           SHARD_RESULT: ${{ needs.e2e-shard.result }}
-        run: test "$SHARD_RESULT" = success
+          ACCEPTANCE_RESULT: ${{ needs.e2e-acceptance.result }}
+        run: test "$SHARD_RESULT" = success && test "$ACCEPTANCE_RESULT" = success
