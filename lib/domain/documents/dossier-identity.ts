@@ -23,6 +23,7 @@ function birthReader(article: string) {
 }
 const spokenBirth = birthReader("(?:il|l['’])");
 export const documentBirth = birthReader('il');
+const writtenBirth = birthReader(String.raw`(?:ad?\s+\p{L}[\p{L}\s'’]{1,40}?\s+)?(?:il|l['’])`);
 
 const SPOKEN_CUE = String.raw`(?:\s*[:,]\s*|\s+(?:è|fa)\s+|\s+)`;
 const SPOKEN_SURNAME = new RegExp(String.raw`\b[Cc]ognome${SPOKEN_CUE}(${NAME_TOKEN})`, 'u');
@@ -204,6 +205,30 @@ export function findSpokenNames(sources: readonly IdentitySource[]): SpokenName[
         }
     }
     return [...found.values()];
+}
+
+const PARTICLE = /^(?:de|di|da|del|della|dello|dei|degli|dal|dalla|la|lo|li)$/iu;
+export function spokenPerson({ name, passage }: SpokenName): { firstName: string; lastName: string } | undefined {
+    const words = name.split(' ');
+    if (passage.relative || words.length < 2) return;
+    let family = words.length - 1;
+    while (family > 1 && PARTICLE.test(words[family - 1]!)) family--;
+    return { firstName: words.slice(0, family).join(' '), lastName: words.slice(family).join(' ') };
+}
+
+export type SpokenBirth = ({ birthDate: string; birthYear?: undefined } | { birthYear: number; birthDate?: undefined }) & { passage: IdentityPassage };
+export function findSpokenBirths(sources: readonly IdentitySource[]): SpokenBirth[] {
+    const found = new Map<string, SpokenBirth>();
+    for (const source of sources) {
+        for (const { index } of source.text.matchAll(/\b(?:nat[oa]|data\s+di\s+nascita|classe)\b/giu)) {
+            const text = source.text.slice(index, index + 90), read = writtenBirth(text), year = /^(?:nat[oa]\s+nel|classe)\s+(\d{4})\b/iu.exec(text);
+            const excerpt = read && text.startsWith(read.excerpt) ? read.excerpt : year?.[0];
+            if (!excerpt) continue;
+            const value = excerpt === read?.excerpt ? { birthDate: read.value } : { birthYear: Number(year![1]) };
+            preferRelative(found, JSON.stringify(value), { ...value, passage: identityPassage(source, index, index + excerpt.length) });
+        }
+    }
+    return [...found.values()].filter(({ passage }) => !passage.relative);
 }
 
 const NUMBER_WORDS = [...DIGIT_WORDS, 'dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove',

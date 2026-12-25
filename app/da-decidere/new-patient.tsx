@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { UserPlus, UserRoundSearch } from 'lucide-react';
 import type { ListedPatient } from '@/lib/agent-incoming';
 import type { AgentPatientIdentity, AgentRecipientChoice, AgentVisitRecipient, NewAgentPatientReview } from '@/lib/agent-visit-review';
-import { findTaxCodeNames, findTaxCodePassage, type IdentityPassage, type WrittenTaxCode } from '@/lib/domain/documents/dossier-identity';
+import { findSpokenBirths, findTaxCodeNames, findTaxCodePassage, spokenPerson, type IdentityPassage, type WrittenTaxCode } from '@/lib/domain/documents/dossier-identity';
 import { foldPatientName, isPatientNamesake, nameMatchesTaxCode, patientDisplayName, seenChart, taxCodeBirthDetails } from '@/lib/patient-identity';
 import surface from '@/components/record-surface.module.css';
 import { Button } from '@/components/ui/button';
@@ -59,7 +59,7 @@ function TaxCodeReading({ id, code, birth, sources, identity, onName, disabled, 
     </>;
 }
 
-const birthDay = ({ birthDate }: ListedPatient) => birthDate && new Date(birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' });
+const birthDay = ({ birthDate }: Pick<ListedPatient, 'birthDate'>) => birthDate && new Date(birthDate).toLocaleDateString('it-IT', { timeZone: 'UTC' });
 
 const visibleData = (patient: ListedPatient) => JSON.stringify([patientDisplayName(patient), birthDay(patient), patient.birthYear, Boolean(patient.isArchived)]);
 const looksLike = (patient: ListedPatient) => (other: ListedPatient) => other.id !== patient.id && other.taxCode === patient.taxCode && visibleData(other) === visibleData(patient);
@@ -71,6 +71,30 @@ export function ChartDetails({ id, patient, patients }: { id: string; patient: L
             patient.taxCode || 'senza codice fiscale', patient.isArchived && 'archiviata'].filter(Boolean).join(' · ')}</span>
         {patients.some(looksLike(patient)) && <span className={css.itemBlocker}>Un’altra scheda ha gli stessi dati. Aprile entrambe per distinguerle.</span>}
     </div>;
+}
+
+export function NewChartDetails({ id, identity: { birthDate, ...identity } }: { id: string; identity: AgentPatientIdentity }) {
+    return <ChartDetails id={id} patients={[]} patient={{ ...identity, id: '', version: 0, birthDate: birthDate ? new Date(birthDate) : undefined }} />;
+}
+
+function BirthFields({ id, sources, identity, onBirth, documentLabel }: {
+    id: string; sources: NewAgentPatientReview['sources']; identity: AgentPatientIdentity; onBirth(birth: Pick<AgentPatientIdentity, 'birthDate' | 'birthYear'>): void; documentLabel(name: string): string;
+}) {
+    const births = useMemo(() => findSpokenBirths(sources), [sources]);
+    return <>
+        <label>Data di nascita
+            <input type="date" className="mf-input" value={identity.birthDate ?? ''} onChange={event => onBirth({ birthDate: event.target.value, birthYear: undefined })} />
+        </label>
+        <label>Oppure anno stimato
+            <input inputMode="numeric" className="mf-input" maxLength={4} value={identity.birthYear ?? ''} onChange={event => onBirth({ birthDate: undefined, birthYear: Number(event.target.value) || undefined })} />
+        </label>
+        <ul className={css.identityOptions} aria-label="Nascite lette">{births.map(({ passage, birthDate, birthYear }, index) => <li key={index}>
+            <Button {...tooltipProps('Scrive questa nascita nella nuova scheda')} variant="secondary" aria-describedby={`${id}-nascita-${index}`}
+                aria-pressed={identity.birthDate === birthDate && identity.birthYear === birthYear} onClick={() => onBirth({ birthDate, birthYear })}>
+                {birthDate ? birthDay({ birthDate: new Date(birthDate) }) : `Anno ${birthYear}`}</Button>
+            <Passage id={`${id}-nascita-${index}`} passage={passage} label={documentLabel} />
+        </li>)}</ul>
+    </>;
 }
 
 function ChartRow({ id, patient, patients, identity, onChange, children }: {
@@ -122,8 +146,8 @@ export function ChartOwner({ id, code: { taxCode, passage }, choice, onChoose, d
 }
 
 const NOBODY: AgentPatientIdentity = { taxCode: '', firstName: '', lastName: '' };
-export function ChartChoice({ id, recipient: { choice, codes, names }, patients, identity = NOBODY, onIdentity, onChoose, disabled, documentLabel }: {
-    id: string; recipient: AgentVisitRecipient; patients: readonly ListedPatient[]; identity: AgentPatientIdentity | undefined; disabled: boolean;
+export function ChartChoice({ id, recipient: { choice, codes, names }, patients, identity = NOBODY, canCreate, onIdentity, onChoose, disabled, documentLabel }: {
+    id: string; recipient: AgentVisitRecipient; patients: readonly ListedPatient[]; identity: AgentPatientIdentity | undefined; canCreate: boolean; disabled: boolean;
     onIdentity(identity: AgentPatientIdentity): void; onChoose(choice: AgentRecipientChoice): void; documentLabel(name: string): string;
 }) {
     const [query, setQuery] = useState('');
@@ -142,11 +166,13 @@ export function ChartChoice({ id, recipient: { choice, codes, names }, patients,
                 <ChartDetails id={`${id}-scelta`} patient={chosen} patients={patients} />
                 <Button {...tooltipProps('Torna all’elenco delle schede')} autoFocus={moved} onFocus={() => setMoved(false)} variant="secondary" onClick={() => choose('')}>Cambia scheda</Button>
             </div> : <>
-                <ul className={css.identityOptions} aria-label="Nomi letti">{names.map(({ name, passage }, index) => <li key={name}>
+                <ul className={css.identityOptions} aria-label="Nomi letti">{names.map(({ name, passage }, index) => { const person = canCreate && spokenPerson({ name, passage }); return <li key={name}>
                     <Button {...tooltipProps('Cerca questo nome fra le schede')} variant="secondary" aria-describedby={`${id}-nome-${index}`} aria-pressed={query === name}
                         onClick={() => setQuery(name)}>{name}</Button>
                     <Passage id={`${id}-nome-${index}`} passage={passage} label={documentLabel} />
-                </li>)}</ul>
+                    {person && <Button {...tooltipProps('Scrive nome e cognome nella nuova scheda')} variant="text" aria-describedby={`${id}-nome-${index}`}
+                        onClick={() => { setQuery(name); onIdentity({ ...identity, ...person, namesakes: undefined }); }}>Usa per una nuova scheda</Button>}
+                </li>; })}</ul>
                 <label>Cerca fra le schede
                     <input autoFocus={moved} onFocus={() => setMoved(false)} type="search" className="mf-input" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
                 </label>
@@ -183,6 +209,8 @@ export function NewPatient({ id, review, patients, identity, onChange, disabled,
             {([['taxCode', 'Codice fiscale', 16], ['firstName', 'Nome', 120], ['lastName', 'Cognome', 120]] as const).map(([field, label, maxLength]) => <label key={field}>{label}
                 <input className="mf-input" value={identity[field]} maxLength={maxLength} onChange={event => change({ [field]: event.target.value })} />
             </label>)}
+            {review.otherTaxCodes && (!birth || identity.birthDate || identity.birthYear) && <BirthFields id={id} sources={review.sources} identity={identity}
+                onBirth={value => onChange({ ...identity, ...value })} documentLabel={documentLabel} />}
         </fieldset>
         {birth && <TaxCodeReading id={id} code={code} birth={birth} sources={review.sources} identity={identity} onName={change} disabled={disabled} documentLabel={documentLabel} />}
         {charts.length > 0 && <fieldset className={css.namesakes} disabled={disabled}>

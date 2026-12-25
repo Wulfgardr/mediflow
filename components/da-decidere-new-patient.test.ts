@@ -92,8 +92,8 @@ test('la schermata non nega ciò che non sa riconoscere: tace sul codice e non e
 const nobody: AgentPatientIdentity = { ...unnamed, taxCode: '' };
 const recipient = (fields: Partial<AgentVisitRecipient> = {}): AgentVisitRecipient =>
     ({ choice: { chartId: '', owners: {} }, codes: [], names: [], sources: [], own: '', others: [], block: undefined, ...fields });
-const drawChoice = async (given: AgentVisitRecipient, patients: ListedPatient[], identity = nobody) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).ChartChoice, {
-    id: 'scelta', recipient: given, patients, identity, disabled: false, onIdentity: () => {}, onChoose: () => {}, documentLabel: (name: string) => name }));
+const drawChoice = async (given: AgentVisitRecipient, patients: ListedPatient[], identity = nobody, canCreate = false) => renderToStaticMarkup(createElement((await import('@/app/da-decidere/new-patient')).ChartChoice, {
+    id: 'scelta', recipient: given, patients, identity, canCreate, disabled: false, onIdentity: () => {}, onChoose: () => {}, documentLabel: (name: string) => name }));
 const rows = (html: string) => html.split('<li>').slice(1).map(row => row.replace(/<[^>]+>/gu, '|').replace(/\|+/gu, '|'));
 const codeOf = (taxCode: string, text: string, relative = false) => ({ taxCode, passage: { document: null, text, relative } });
 
@@ -105,6 +105,32 @@ test('i nomi letti si vedono con la loro frase, e finché il medico non cerca ne
         '|Maria Rossi|È qui la figlia, la signora Maria Rossi.|Nota|La frase nomina un familiare o un accompagnatore.|Cerca fra le schede|']);
     assert.match(html, /<input type="search"[^>]*value=""/u);
     assert.doesNotMatch(html, /È questa persona|anno stimato/u);
+});
+
+test('un nome intero si può usare per una nuova scheda, quello di un familiare no', async () => {
+    const names = [{ name: 'Mario Rossi', passage: { document: null, text: 'Paziente Mario Rossi.', relative: false } },
+        { name: 'Maria Rossi', passage: { document: null, text: 'È qui la figlia Maria Rossi.', relative: true } }, { name: 'Bianchi', passage: { document: null, text: 'Signor Bianchi.', relative: false } }];
+    const html = await drawChoice(recipient({ names }), [chart('uno', { birthYear: 1950 })], nobody, true);
+    assert.deepEqual(rows(html).map(row => row.includes('Usa per una nuova scheda')), [true, false, false]);
+    assert.match(html, /aria-describedby="scelta-nome-0"[^>]*>Usa per una nuova scheda</u);
+    assert.doesNotMatch(await drawChoice(recipient({ names }), []), /Usa per una nuova scheda/u);
+});
+
+test('senza codice la nuova scheda chiede la nascita e propone quella letta, senza riempirla', async () => {
+    const { NewPatient } = await import('@/app/da-decidere/new-patient');
+    const drawNew = (identity: AgentPatientIdentity, otherTaxCodes?: string[]) => {
+        const given = form(identity, [], 'Paziente Mario Rossi, nato il 3 marzo 1950.');
+        return renderToStaticMarkup(createElement(NewPatient, { ...given, review: { ...given.review, otherTaxCodes } }));
+    };
+    const html = await drawNew(nobody, []);
+    assert.match(html, /Data di nascita<input type="date"[^>]*value=""/u);
+    assert.match(html, /Oppure anno stimato<input inputMode="numeric"[^>]*value=""/u);
+    assert.deepEqual(rows(html), ['|03/03/1950|Paziente Mario Rossi, nato il 3 marzo 1950.|Trascrizione|']);
+    assert.match(html, /aria-pressed="false"[^>]*>03\/03\/1950</u);
+    assert.match(drawNew({ ...nobody, birthDate: '1950-03-03' }, []), /aria-pressed="true"[^>]*>03\/03\/1950</u);
+    assert.doesNotMatch(drawNew(nobody), /Data di nascita|anno stimato/u);
+    assert.doesNotMatch(drawNew({ ...nobody, taxCode: deposited }, []), /anno stimato/u);
+    assert.match(drawNew({ ...nobody, taxCode: deposited, birthYear: 1980 }, []), /anno stimato<input[^>]*value="1980"/u);
 });
 
 test('ogni riga dell’elenco distingue gli omonimi, e un’archiviata si vede ma non si sceglie', async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isValidItalianTaxCode } from '../../patient-identity';
-import { findSpokenNames, findTaxCodeNames, findTaxCodePassage, findWrittenTaxCodes, proposeSpokenIdentityFields } from './dossier-identity';
+import { findSpokenBirths, findSpokenNames, findTaxCodeNames, findTaxCodePassage, findWrittenTaxCodes, proposeSpokenIdentityFields, spokenPerson } from './dossier-identity';
 
 const mario = 'RSSMRA80A01F205X';
 const dictated = (text: string) => [{ document: null, text }];
@@ -158,6 +158,23 @@ test('senza codice il nome dettato si legge dalla sua frase e dice se c’è un 
     assert.deepEqual(read('Il signor Rossi Nato a Milano.'), [['Rossi', 'Il signor Rossi Nato a Milano.', false]]);
     assert.deepEqual(read('Paziente Mario Rossi. Il signor Mario Rossi è con la moglie.').map(([name, , relative]) => [name, relative]), [['Mario Rossi', true]]);
     assert.deepEqual(findSpokenNames([{ document: 'Nota', text: 'Assistita Anna Bianchi.' }]).map(({ passage }) => passage.document), ['Nota']);
+});
+
+test('nome e cognome si propongono solo da un nome intero e mai da una frase con un familiare', () => {
+    const read = (text: string) => findSpokenNames(dictated(text)).map(spokenPerson);
+    for (const [text, firstName, lastName] of [['Paziente Mario Rossi.', 'Mario', 'Rossi'], ['La signora Anna Maria D’Amico ha tosse.', 'Anna Maria', 'D’Amico'],
+        ['Visito Carlo De Luca.', 'Carlo', 'De Luca'], ['Paziente Rosa Di San Marzano.', 'Rosa Di San', 'Marzano'], ['Paziente Di Rossi.', 'Di', 'Rossi']] as const)
+        assert.deepEqual(read(text), [{ firstName, lastName }], text);
+    for (const text of ['Il signor Rossi ha tosse.', 'È qui la figlia, la signora Maria Rossi.', 'Il signor Mario Rossi, accompagnato dalla badante.']) assert.deepEqual(read(text), [undefined], text);
+});
+
+test('la nascita dettata si legge con la sua frase, esatta o solo con l’anno, e mai quella di un familiare', () => {
+    const read = (text: string) => findSpokenBirths(dictated(text)).map(({ birthDate, birthYear, passage }) => [birthDate ?? birthYear, passage.text]);
+    for (const [text, value] of [['Paziente Mario Rossi, nato il 3 marzo 1950.', '1950-03-03'], ['Nata a Forlì il 07/12/1961.', '1961-12-07'], ['Data di nascita: 1-2-1980, tosse.', '1980-02-01'],
+        ['Nato nel 1948 in Svizzera.', 1948], ['Signora Bianchi, classe 1939.', 1939]] as const) assert.deepEqual(read(text), [[value, text]], text);
+    for (const text of ['La figlia è nata il 3 marzo 1950.', 'È qui la mamma. Nata il 3 marzo 1950.', 'Nato il 31/02/1950.', 'È nato a Milano, visto il 3 marzo 1950.', 'Classe NYHA 2.', 'Visita del 3 marzo 2026.']) assert.deepEqual(read(text), [], text);
+    assert.deepEqual(read('Nato il 3 marzo 1950. Tosse. Febbre. Data di nascita 03/03/1950.').length, 1);
+    assert.deepEqual(read('Nato il 3 marzo 1950. Tosse. Febbre. La figlia, nata il 3 marzo 1950.'), []);
 });
 
 test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, con la sua frase', () => {

@@ -16,7 +16,7 @@ import { collectDossierTaxCodes, diagnosisName, excludedProfessionalCode } from 
 import { findSpokenNames, findWrittenTaxCodes, type IdentitySource, type SpokenName, type WrittenTaxCode } from './domain/documents/dossier-identity';
 import { prepareTranscript, reviewVisitFact } from './visit-spoken-context';
 import { servicePrescriptionCreateSchema } from './api-schemas/prescriptions';
-import { birthDateMatchesTaxCode, isValidItalianTaxCode } from './patient-identity';
+import { birthDateMatchesTaxCode, birthError, isValidItalianTaxCode, taxCodeBirthDetails } from './patient-identity';
 import { agentReviewDisplayValue } from './agent-visit-review-labels';
 import { PreviewError } from '../components/document-viewer-policy';
 import { agentVisitPdfText, type AgentVisitPdf } from './agent-visit-pdf-text';
@@ -30,7 +30,7 @@ export type AgentVisitReview = AgentCassetteReviewStatus & { visit: Omit<OpenedA
     documents: AgentVisitDocument[]; appliedItemIds: string[]; discardedItemIds: string[]; correctedItemIds: string[]; currentSummary: Map<string, string>; blockers: string[]; proposalBlockers: string[];
     itemBlockers: Map<string, string[]>; itemNeeds: Map<string, AgentPhysicianField[]>; inRecordItemIds: string[] };
 type PdfIdentity = { name: string; codes: string[] };
-export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName' | 'namesakes'>;
+export type AgentPatientIdentity = Pick<NewAgentPatient, 'taxCode' | 'firstName' | 'lastName' | 'namesakes' | 'birthYear'> & { birthDate?: string };
 export type NewAgentPatientReview = {
     proposed: AgentPatientIdentity; ambulatoryId: string; birthDate: string | null;
     physicianTaxCode: string | undefined; pdfIdentities: PdfIdentity[]; sources: IdentitySource[]; otherTaxCodes?: string[] | undefined;
@@ -45,16 +45,23 @@ function pdfIdentityBlock({ name, codes }: PdfIdentity, taxCode: string): string
     return 'Identità da verificare nel PDF ' + name + (codes.length ? ': ' + codes.join(', ') : '.');
 }
 
+export const newAgentPatientStarted = ({ taxCode, firstName, lastName, birthDate, birthYear }: AgentPatientIdentity) =>
+    Boolean([taxCode, firstName, lastName, birthDate].join('').trim() || birthYear);
+
 export function newAgentPatientBlock(review: NewAgentPatientReview, identity: AgentPatientIdentity): string | undefined {
     const taxCode = identity.taxCode.trim().toUpperCase();
-    if (review.otherTaxCodes && !taxCode) return 'Scegli la scheda del paziente.';
-    if (taxCode === review.physicianTaxCode || review.otherTaxCodes?.includes(taxCode) || !isValidItalianTaxCode(taxCode)) return 'Controlla il codice fiscale della visita.';
+    if (review.otherTaxCodes && !newAgentPatientStarted(identity)) return 'Scegli la scheda del paziente.';
+    const { birthDate, birthYear } = identity, uncoded = review.otherTaxCodes && !taxCode;
+    if (!uncoded && (taxCode === review.physicianTaxCode || review.otherTaxCodes?.includes(taxCode) || !isValidItalianTaxCode(taxCode))) return 'Controlla il codice fiscale della visita.';
     const block = review.pdfIdentities.map(pdf => pdfIdentityBlock(pdf, taxCode)).find(Boolean);
     if (block) return block;
     if (review.birthDate && !birthDateMatchesTaxCode(taxCode, review.birthDate)) return 'Controlla la data di nascita nei PDF.';
     const lengths = [identity.firstName, identity.lastName].map(name => name.trim().length);
     if (Math.min(...lengths) === 0) return 'Inserisci nome e cognome per creare la scheda.';
-    return Math.max(...lengths) > 120 ? 'Accorcia nome o cognome: al massimo 120 caratteri.' : undefined;
+    if (Math.max(...lengths) > 120) return 'Accorcia nome o cognome: al massimo 120 caratteri.';
+    if (uncoded && !birthDate && !birthYear) return 'Inserisci la data di nascita o l’anno stimato.';
+    const differs = birthDate ? !birthDateMatchesTaxCode(taxCode, birthDate) : birthYear && taxCodeBirthDetails(taxCode)?.yearSuffix !== birthYear % 100;
+    return birthError({ identifierType: uncoded ? 'none' : 'cf', birthDate, birthYear }) ?? (!uncoded && differs ? 'Nascita e codice fiscale non coincidono: controlla.' : undefined);
 }
 
 export const AGENT_THERAPY_STATUSES = ['active', 'suspended', 'completed', 'unverified'] as const;
@@ -374,7 +381,7 @@ export async function prepareAgentApplication(review: AgentVisitReview, signal: 
     if (allowGroups && deferredItemIds.length) review = group;
     if (!agentVisitAwaitsReview(review, identity, drafts, choices)) return null;
     const newPatient = identity && review.newPatient && newAgentPatientSchema.parse({ ...identity,
-        ambulatoryId: review.newPatient.ambulatoryId, birthDate: review.newPatient.birthDate });
+        ambulatoryId: review.newPatient.ambulatoryId, birthDate: identity.birthDate || review.newPatient.birthDate });
     const patient = await currentPatient(review, signal, 'Rileggi le differenze prima di applicare la visita.');
     if (review.patient && !patient) return null;
     const selected: Array<{ item: ReviewItem; corrected: boolean; needs: readonly AgentPhysicianField[] }> = [];

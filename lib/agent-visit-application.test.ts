@@ -14,7 +14,7 @@ import { agentBase64 } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { encryptData, generateMasterKey } from './security/security';
 import { sealPatientDocumentFile } from './security/attachment-file-envelope';
-import { AGENT_PLAN_VERSION, agentApplicationSchema, type AgentApplicationInput } from './agent-visit-application-contract';
+import { AGENT_PLAN_VERSION, agentApplicationSchema, newAgentPatientSchema, type AgentApplicationInput } from './agent-visit-application-contract';
 
 const directory = mkdtempSync(join(tmpdir(), 'mediflow-agent-application-'));
 process.env.MEDIFLOW_DATA_DIR = directory;
@@ -430,6 +430,27 @@ test('a note-only visit and the named new chart commit together within the revie
         error: 'C’è già una scheda con un nome simile. Controllala prima di crearne una nuova.', namesakes: [namesake(f.id)] } });
     assert.deepEqual(snapshot(), beforeDuplicate);
     assert.equal(applyAgentVisit(request, fixture.session, { ...namesakePlan, newPatient: { ...namesakePlan.newPatient, namesakes: [f.id + ':' + namesake(f.id)?.version] } }, ambulatoryId).status, 'applied');
+});
+
+test('senza codice la nuova scheda pretende la nascita, esatta o stimata, e un codice scritto a metà non diventa «senza codice»', async () => {
+    const ambulatoryId = 'synthetic-uncoded-clinic';
+    database.prepare('INSERT INTO ambulatories (id, name) VALUES (?, ?)').run(ambulatoryId, ambulatoryId);
+    const base = { ambulatoryId, taxCode: '', firstName: 'Hans', lastName: 'Müller', birthDate: null as string | null, birthYear: undefined as number | undefined };
+    for (const [fields, stored] of [[{ birthDate: '1950-03-03' }, [Date.UTC(1950, 2, 3) / 1000, 'exact', null]], [{ lastName: 'Weber', birthYear: 1950 }, [null, 'estimated', 1950]]] as const) {
+        const f = await visit('local', false, 'note'), plan = (newPatient: object) => ({ ...f.whole(), patientId: f.id, expectedVersion: 1, newPatient: { ...base, ...fields, ...newPatient } });
+        const before = snapshot();
+        for (const wrong of [{ birthDate: null, birthYear: undefined }, { birthDate: '1950-03-03', birthYear: 1950 }, { birthDate: '1950-02-31', birthYear: undefined }, { birthDate: '2999-01-01', birthYear: undefined },
+            { birthDate: null, birthYear: 0 }, { birthDate: null, birthYear: 1500 }, { birthDate: null, birthYear: 2999 }, { taxCode: 'RSSMRA' }, { taxCode: 'RSSMRA80A01F205Y' }, { lastName: ' ' }])
+            assert.throws(() => applyAgentVisit(request, fixture.session, plan(wrong), ambulatoryId), /AGENT_APPLICATION_DENIED/u, JSON.stringify(wrong));
+        assert.deepEqual(snapshot(), before);
+        const receipt = applyAgentVisit(request, fixture.session, plan({}), ambulatoryId);
+        assert.equal(applyAgentVisit(request, fixture.session, plan({}), ambulatoryId).eventId, receipt.eventId);
+        const chart = dbServer.select().from(patients).where(eq(patients.id, f.id)).get()!;
+        assert.deepEqual([chart.taxCode, chart.identifierType, chart.birthDate && chart.birthDate.getTime() / 1000, chart.birthDatePrecision, chart.birthYear], ['', 'none', ...stored]);
+        assert.deepEqual(added(snapshot(), before), [1, 0, 0, 0, 0, 0]);
+    }
+    const coded = { ambulatoryId, firstName: 'Ada', lastName: 'Sintetica', taxCode: 'RSSMRA80A01F205X', birthDate: null };
+    assert.equal(JSON.stringify(newAgentPatientSchema.parse(coded)), JSON.stringify(coded));
 });
 
 function namesake(id: string) {
