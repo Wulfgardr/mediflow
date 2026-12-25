@@ -125,8 +125,8 @@ export async function syntheticPdf(directory: string, name: string, lines: strin
     fs.writeFileSync(path.join(directory, name), await document.save());
 }
 
-export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv> = {}, scopes?: readonly AgentOperation[]) {
-    const f = await fixture('openai', scopes && [...scopes]);
+export async function ambulatorioFixture(environment: Partial<NodeJS.ProcessEnv> = {}) {
+    const f = await fixture('openai');
     const home = path.join(f.root, 'ambulatorio');
     const files = path.join(f.root, 'downloads');
     fs.mkdirSync(files);
