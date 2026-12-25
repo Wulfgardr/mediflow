@@ -1,4 +1,5 @@
 import { formatPatientNamePart, patientDisplayName } from './patient-identity';
+import { patientIdentifierLabel } from './patient-identifier-label';
 import { readPatientDatedRecords } from './patient-structured-fields';
 import { readEncryptedList, UNREADABLE_LIST_SUMMARY } from './encrypted-list';
 import { allergyDetail, patientAllergiesSchema } from './patient-allergies';
@@ -319,7 +320,8 @@ export async function buildPatientReport(
         drawText(value, x + valueOffset, currentY, 'normal', 10, COLORS.black);
     };
 
-    field('Codice Fiscale:', patient.taxCode, leftColX, 30);
+    const identifier = patientIdentifierLabel(patient.taxCode, patient.identifierType);
+    field(`${identifier === 'CF' ? 'Codice Fiscale' : identifier}:`, patient.taxCode || 'N/D', leftColX, 30);
     field('Telefono:', patient.phone || 'N/D', rightColX, 25);
     currentY += lineHeight;
     field('Data di Nascita:', patient.birthDate ? new Date(patient.birthDate).toLocaleDateString('it-IT') : 'N/D', leftColX, 30);

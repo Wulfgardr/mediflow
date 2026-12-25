@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { chromium, expect, type Browser, type Page, type Route } from '@playwright/test';
 import { build } from 'esbuild';
 import { secureLaunch } from '../e2e/fixtures/secure-browser';
 import { LOCKED_FIELD_WRITE_MESSAGE } from '../lib/locked-field-write-admission';
+import { WRITE_CONFLICT_MESSAGE } from '../lib/write-failure-message';
 import { PROSTHETICS_WRITE_REFUSALS } from '../lib/reference-data/prosthetics-catalog-contract';
 
 const PATIENT_ID = 'synthetic-patient';
@@ -23,11 +25,13 @@ import ProstheticPrescriptionManager from './components/prosthetic-prescription-
 import ServicePrescriptionManager from './components/service-prescription-manager';
 import SissHandoffDiary from './components/siss-handoff-diary';
 import EditPatientPage from './app/patients/[id]/edit/page';
+import PatientSheetPage from './app/patients/[id]/modules/page';
 const modules = {
   prosthetic: () => <ProstheticPrescriptionManager register={useProstheticRegister("${PATIENT_ID}")} patientId="${PATIENT_ID}" />,
   service: () => <ServicePrescriptionManager register={useServiceRegister("${PATIENT_ID}")} patientId="${PATIENT_ID}" />,
   siss: () => <SissHandoffDiary patientId="${PATIENT_ID}" />,
   edit: () => <EditPatientPage />,
+  sheet: () => <PatientSheetPage />,
 };
 const Module = modules[new URLSearchParams(location.search).get('module')];
 crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']).then(key => {
@@ -45,14 +49,14 @@ crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', '
 after(async () => { await browser?.close(); });
 
 type Failure = { status: number; body: unknown };
-type ModuleName = 'prosthetic' | 'service' | 'siss' | 'edit';
+type ModuleName = 'prosthetic' | 'service' | 'siss' | 'edit' | 'sheet';
 
 const patient = (overrides: Record<string, unknown> = {}) => ({
     id: PATIENT_ID, firstName: 'Paziente', lastName: 'Sintetico', version: 3, isArchived: false,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...overrides,
 });
 
-async function open(page: Page, module: ModuleName, failing: (route: Route) => boolean, failure: Failure, record = patient()) {
+async function open(page: Page, module: ModuleName, failing: (route: Route) => boolean, failure: Failure, record = patient(), rows: Record<string, unknown[]> = {}) {
     await page.route('http://127.0.0.1/**', async route => {
         const url = new URL(route.request().url());
         if (!url.pathname.startsWith('/api/')) {
@@ -62,7 +66,7 @@ async function open(page: Page, module: ModuleName, failing: (route: Route) => b
         if (route.request().method() !== 'GET') return route.fulfill({ json: { id: 'created' } });
         if (url.pathname === `/api/patients/${PATIENT_ID}`) return route.fulfill({ json: record });
         if (url.pathname === '/api/prosthetics/catalog/sources') return route.fulfill({ json: { sources: [] } });
-        return route.fulfill({ json: [] });
+        return route.fulfill({ json: rows[url.pathname] ?? [] });
     });
     await page.goto(`http://127.0.0.1/?module=${module}`);
 }
@@ -119,6 +123,92 @@ test('protesica: il campo illeggibile rifiutato dal server resta leggibile', { t
         { status: 400, body: { code: 'LOCKED_FIELD_PLACEHOLDER_REJECTED', error: LOCKED_FIELD_WRITE_MESSAGE, field: 'notes' } });
     await addProsthetic(page);
     await assertReadable(page, LOCKED_FIELD_WRITE_MESSAGE);
+});
+
+const PRESCRIPTION = { id: 'synthetic-prosthetic', patientId: PATIENT_ID, description: 'Deambulatore sintetico', category: 'standard',
+    status: 'delivered', source: 'manual', prescribedAt: '2026-01-01T00:00:00.000Z', version: 2 };
+const CONFLICT: Failure = { status: 409, body: { code: 'VERSION_CONFLICT', entity: 'prosthetic_prescription', recordId: PRESCRIPTION.id, expectedVersion: 2, currentVersion: 3 } };
+
+for (const [action, method, fallback] of [
+    ['collaudo', 'PUT', 'Collaudo non registrato. Riprova.'],
+    ['eliminazione', 'DELETE', 'Voce protesica non eliminata. Riprova.'],
+] as const) {
+    for (const [label, failure, expected] of [
+        [...SERVER_ERROR, fallback],
+        ['409 di versione', CONFLICT, WRITE_CONFLICT_MESSAGE],
+    ] as Array<[string, Failure, string]>) {
+        test(`protesica: ${action} con ${label} mostra il motivo`, { timeout: 30_000 }, async t => {
+            const page = await browser.newPage();
+            t.after(() => page.close());
+            await open(page, 'prosthetic', writeTo(method, `/api/prosthetic-prescriptions/${PRESCRIPTION.id}`), failure, patient(),
+                { '/api/prosthetic-prescriptions': [PRESCRIPTION] });
+            if (action === 'collaudo') await page.getByRole('button', { name: 'Collaudo', exact: true }).click();
+            else {
+                await page.getByRole('button', { name: `Azioni voce protesica ${PRESCRIPTION.description}` }).click();
+                await page.getByRole('menuitem', { name: 'Elimina voce protesica' }).click();
+                await page.getByRole('dialog').getByRole('button', { name: 'Elimina', exact: true }).click();
+            }
+            await assertReadable(page, expected);
+        });
+    }
+}
+
+const DIARY = [{ id: 'synthetic-visit', patientId: PATIENT_ID, type: 'visit', title: 'Visita sintetica', content: 'Visita inventata',
+    date: '2026-01-02T09:00:00.000Z', attachments: [], version: 1 }];
+const SHEET_ROWS = { '/api/entries': DIARY };
+const sheetPatient = () => patient({ taxCode: 'SYNSHT80A01H501U' });
+const CONTEXT_PATH = '/api/agent-mandates/local-kit/context';
+
+async function chooseSheetAction(page: Page, name: string) {
+    await page.getByRole('button', { name: 'Azioni', exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
+for (const [label, pathname, status] of [
+    ['diario non letto', '/api/entries', 500],
+    ['diario negato', '/api/entries', 401],
+    ['terapie negate', '/api/therapies', 401],
+] as const) {
+    test(`scheda: ${label}, nessun PDF e nessun contesto per Codex`, { timeout: 30_000 }, async t => {
+        const page = await browser.newPage();
+        t.after(() => page.close());
+        const downloads: string[] = [];
+        const sent: string[] = [];
+        page.on('download', download => downloads.push(download.suggestedFilename()));
+        page.on('request', request => { if (request.method() === 'POST') sent.push(new URL(request.url()).pathname); });
+        await open(page, 'sheet', writeTo('GET', pathname), { status, body: { error: SERVER_DETAIL } }, sheetPatient(), SHEET_ROWS);
+        await chooseSheetAction(page, 'Report PDF');
+        await assertReadable(page, 'Report PDF non creato. Riprova.');
+        await chooseSheetAction(page, 'Invia a Codex');
+        await assertReadable(page, 'Impossibile inviare il contesto a Codex.');
+        assert.deepEqual(downloads, []);
+        assert.equal(sent.includes(CONTEXT_PATH), false);
+    });
+}
+
+test('scheda: con il diario ancora in lettura, PDF e contesto per Codex aspettano le visite', { timeout: 30_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    let release = () => {};
+    const reading = new Promise<void>(resolve => { release = resolve; });
+    await open(page, 'sheet', () => false, { status: 500, body: {} }, sheetPatient(), SHEET_ROWS);
+    await page.route('**/api/entries?**', async route => { await reading; await route.fulfill({ json: DIARY }); });
+    await page.reload();
+    const downloads: string[] = [];
+    page.on('download', download => downloads.push(download.suggestedFilename()));
+    await chooseSheetAction(page, 'Report PDF');
+    await chooseSheetAction(page, 'Invia a Codex');
+    await page.waitForTimeout(500);
+    assert.deepEqual(downloads, []);
+    const context = page.waitForRequest(request => new URL(request.url()).pathname === CONTEXT_PATH);
+    const download = page.waitForEvent('download');
+    release();
+    assert.equal((await context).postDataJSON().context.recentNotes[0].text, 'Visita inventata');
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const pdf = await getDocument({ data: new Uint8Array(await readFile(await (await download).path())), verbosity: 0 }).promise;
+    const printed = (await (await pdf.getPage(1)).getTextContent()).items.map((item: { str?: string }) => item.str ?? '').join(' ');
+    await pdf.destroy();
+    assert.ok(printed.includes('Visita inventata'), printed);
 });
 
 async function addService(page: Page, items = '') {

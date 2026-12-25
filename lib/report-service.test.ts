@@ -310,3 +310,21 @@ test('the report prints the exemptions and tells apart present, none recorded an
     const locked = await render(LOCKED_DATA_PLACEHOLDER);
     assert.ok(locked.includes(unreadable) && !locked.includes(none));
 });
+
+test('the report names the identifier for what it is and does not fail without one', async () => {
+    const render = async (identity: Record<string, unknown>) =>
+        (await renderReport({ firstName: 'Synthetic', lastName: 'Identifier', ...identity }, [], [], [], [])).text;
+    for (const [identity, printed] of [
+        [{ taxCode: 'SYNDNT80A01H501U', identifierType: 'cf' }, 'Codice Fiscale: SYNDNT80A01H501U'],
+        [{ taxCode: 'STP1234567890123', identifierType: 'stp' }, 'STP: STP1234567890123'],
+        [{ taxCode: 'ENI1234567890123' }, 'ENI: ENI1234567890123'],
+        [{ taxCode: 'YA0000000', identifierType: 'passport' }, 'Documento: YA0000000'],
+        [{ taxCode: 'SYN-0001', identifierType: 'other' }, 'Identificativo: SYN-0001'],
+    ] as const) {
+        const text = await render(identity);
+        assert.ok(text.includes(printed), `${printed} in ${text}`);
+        assert.equal(text.includes('Codice Fiscale:'), printed.startsWith('Codice Fiscale:'));
+    }
+    assert.ok((await render({ taxCode: '' })).includes('Codice Fiscale: N/D'));
+    assert.ok((await render({ taxCode: null })).includes('Codice Fiscale: N/D'));
+});
