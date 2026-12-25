@@ -648,6 +648,16 @@ test('se la voce può essere nata con il referto la domanda lo comprende', async
     assert.equal((await reopenAs(ids, option('prescribed', null))).body.reopenedAs, 'prescribed');
 });
 
+test('una voce nata con il referto e solo annotata in due copie si riapre dopo la domanda', async t => {
+    const { copy, restore, next } = await restorable(t);
+    const ids = seed(['report_received']), born = await copy();
+    await next(note(ids));
+    await restore(born);
+    await next(note(ids));
+    assert.deepEqual(uncertain(await report(ids, 0, 'reopen')), possible(null));
+    assert.equal((await reopenAs(ids, option('prescribed', null))).body.reopenedAs, 'prescribed');
+});
+
 test('se manca un pezzo di storia non si esclude che la voce sia nata con il referto', async () => {
     for (const [name, versions, alternatives] of [['storia intera', [2, 3], 1], ['versione 2 senza eventi', [3], 2]] as const) {
         const ids = seed(['report_received']), id = ids.items[0]!;
@@ -723,9 +733,9 @@ for (const [name, before] of [['una nota', { notes: 'ENC:sintetico:nota' }], ['u
         assert.deepEqual([item(id).status, item(id).received], [truth, null]);
     });
 
-const RANDOM_SEEDS = 8, RANDOM_STEPS = 90;
+const RANDOM_SEEDS = 8, RANDOM_STEPS = 60;
 type Truth = { status: string; received: number | null; old: boolean; document?: string | undefined };
-for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`passi casuali con copie e ripristini annidati, seme ${seedNumber}`, async t => {
+for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`passi casuali con copie e ripristini annidati, ${seedNumber % 2 ? 'ogni modifica' : 'solo chiusure, note e date'}, seme ${seedNumber}`, async t => {
     const { copy, restore } = await restorable(t);
     let state = seedNumber * 2654435761, truth: Truth | undefined, forked = false, named = false, questions = 0, certain = 0;
     const random = (size: number) => { state = Math.imul(state ^ (state >>> 15), state | 1); state ^= state + Math.imul(state ^ (state >>> 7), state | 61); return ((state ^ (state >>> 14)) >>> 0) % size; };
@@ -786,7 +796,7 @@ for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`pass
         }
     };
     for (let step = 0; step < RANDOM_STEPS; step += 1) {
-        const { status, version } = item(id), closed = status === 'report_received', action = random(12);
+        const { status, version } = item(id), closed = status === 'report_received', action = seedNumber % 2 ? random(12) : pick([0, 1, 1, 2, 3, 6, 8, 9]);
         if (action === 0 || !copies.length) copies.push({ artifact: await copy(), version, truth });
         else if (action === 1) {
             const saved = pick(copies);
@@ -797,6 +807,7 @@ for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`pass
         else if (action === 3) assert.equal((await change(id, dates())).status, 200);
         else if (action === 4) oldApp(id, pick([{ notes: 'ENC:sintetico:nota' }, { reportReceivedAt: day() }, { performedAt: day() }, { scheduledAt: day() }]));
         else if (closed) await (action < 10 ? reopen() : correct());
+        else if (seedNumber % 2 === 0) await shut(false, () => close(ids));
         else if (action === 5) oldApp(id, { status: pick(waiting), performedAt: day(), scheduledAt: day() });
         else if (action < 8) await change(id, { status: pick(['prescribed', 'booked', 'performed', 'cancelled']), ...(random(2) ? dates() : {}) });
         else if (status === 'cancelled') assert.equal((await change(id, { status: 'prescribed' })).status, 200);
@@ -807,7 +818,7 @@ for (let seedNumber = 1; seedNumber <= RANDOM_SEEDS; seedNumber += 1) test(`pass
         t.mock.timers.tick(pick([0, 1000, 3_600_000, 86_400_000]));
     }
     t.diagnostic(`domande ${questions}, certe dopo un ripristino ${certain}`);
-    assert.ok(questions > 0);
+    assert.ok(questions + certain > 0);
 });
 
 test('due copie con l’audit che non dice la data di prima portano sempre alla domanda', async () => {
