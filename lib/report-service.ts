@@ -30,7 +30,8 @@ const TABLE_MARGIN = 40 / POINTS_PER_MM;
 const TABLE_LEFT = 14;
 const TABLE_WIDTH = PAGE_WIDTH - 28;
 const AUTO_COLUMN_MIN_WIDTH = 10 / POINTS_PER_MM;
-const TEXT_SUBSTITUTES: Readonly<Record<string, string>> = { '≥': '>=', '≤': '<=', '→': '->', '←': '<-', '\t': ' ' };
+const TEXT_SUBSTITUTES: Readonly<Record<string, string>> = { '≥': '>=', '≤': '<=', '→': '->', '←': '<-', '\t': ' ',
+    'α': 'alfa', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'μ': 'µ' };
 
 const COLORS = {
     primary: [66, 133, 244],
@@ -360,7 +361,10 @@ export async function buildPatientReport(
         renderEmptyState('Allergie non leggibili: elenco non riportato.');
     } else if (allergies.data.length > 0) {
         currentY += 5;
-        const lines = allergies.data.flatMap((allergy) => wrap([allergy.substance, allergyDetail(allergy)].filter(Boolean).join(' · '), 'bold', 10, TABLE_WIDTH));
+        const lines = allergies.data.flatMap((allergy) => {
+            const [first, ...rest] = wrap([allergy.substance, allergyDetail(allergy)].filter(Boolean).join(' · '), 'bold', 10, TABLE_WIDTH - 4);
+            return [`• ${first}`, ...rest.map((line) => `   ${line}`)];
+        });
         for (const line of lines) {
             ensureSpace(5);
             drawText(line, TABLE_LEFT, currentY, 'bold', 10, COLORS.black);

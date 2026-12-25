@@ -95,9 +95,22 @@ function localCalendarDay(timestampMs: number): string {
     return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 }
 
+const CODEX_REFUSALS = new Map([
+    ['LOCAL_KIT_INACTIVE', 'Collega e attiva Codex in Impostazioni · Agenti.'],
+    ['LOCAL_KIT_RECONNECT', 'Impossibile scrivere nella cartella del kit di Codex.'],
+]);
+
 async function readDiary(id: string) {
     const items = await readPatientSection(id, 'diary');
     return items.sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime());
+}
+
+async function readCurrentSheet(id: string) {
+    const [patient, diary, therapies, observations] = await Promise.all([
+        readPatientSection(id, 'patient'), readDiary(id), readPatientSection(id, 'therapies'), readPatientSection(id, 'observations'),
+    ]);
+    if (!patient) throw new Error('Patient unavailable');
+    return { patient, entries: diary.filter((entry) => !entry.deletedAt), therapies, observations };
 }
 
 async function readOpenCheckups(id: string) {
@@ -566,11 +579,9 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
 
     const handleReportPdf = async () => {
         try {
-            const [diary, reportTherapies, reportObservations, reportService] = await Promise.all([
-                readDiary(id), readPatientSection(id, 'therapies'), readPatientSection(id, 'observations'), import('@/lib/report-service'),
-            ]);
-            const scales = diary.filter((entry) => entry.type === 'scale' && !entry.deletedAt);
-            await reportService.generatePatientReport(patient, diary, scales, reportTherapies, reportObservations);
+            const [sheet, { generatePatientReport }] = await Promise.all([readCurrentSheet(id), import('@/lib/report-service')]);
+            const scales = sheet.entries.filter((entry) => entry.type === 'scale');
+            await generatePatientReport(sheet.patient, sheet.entries, scales, sheet.therapies, sheet.observations);
         } catch (error) {
             console.error('Report PDF failed', error);
             showToast('Report PDF non creato. Riprova.', 'error');
@@ -578,38 +589,26 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     };
 
     const handleSendToCodex = async () => {
-        if (!patient.taxCode?.trim()) {
-            showToast('Codice fiscale mancante: completa anagrafica prima di inviare a Codex.', 'error');
-            return;
-        }
         try {
-            const { buildAgentPatientContextPayload, sendPatientContextToLocalKit } = await import('@/lib/agent-local-kit-context-client');
-            const [diary, contextTherapies, contextObservations, contextCheckups] = await Promise.all([
-                readDiary(id), readPatientSection(id, 'therapies'), readPatientSection(id, 'observations'), readOpenCheckups(id),
+            const [sheet, openCheckups, { buildAgentPatientContextPayload, sendPatientContextToLocalKit }] = await Promise.all([
+                readCurrentSheet(id), readOpenCheckups(id), import('@/lib/agent-local-kit-context-client'),
             ]);
+            if (!sheet.patient.taxCode?.trim()) {
+                showToast('Codice fiscale mancante: completa anagrafica prima di inviare a Codex.', 'error');
+                return;
+            }
             const payload = buildAgentPatientContextPayload({
-                patient,
-                entries: diary,
-                therapies: contextTherapies,
-                observations: contextObservations,
-                checkups: contextCheckups,
-                exemptionCodes,
+                ...sheet,
+                checkups: openCheckups,
+                exemptionCodes: readEncryptedList<string>(sheet.patient.exemptions) ?? [],
             });
             if (!payload) {
                 showToast('Impossibile preparare il contesto del paziente per Codex.', 'error');
                 return;
             }
-            const result = await sendPatientContextToLocalKit(payload, patient);
+            const result = await sendPatientContextToLocalKit(payload, sheet.patient);
             if (!result.ok) {
-                if (result.code === 'LOCAL_KIT_INACTIVE') {
-                    showToast('Collega e attiva Codex in Impostazioni · Agenti.', 'error');
-                    return;
-                }
-                if (result.code === 'LOCAL_KIT_RECONNECT') {
-                    showToast('Impossibile scrivere nella cartella del kit di Codex.', 'error');
-                    return;
-                }
-                showToast('Impossibile inviare il contesto a Codex.', 'error');
+                showToast(CODEX_REFUSALS.get(result.code) ?? 'Impossibile inviare il contesto a Codex.', 'error');
                 return;
             }
             showToast('Contesto pronto in Codex per 24 ore. Nelle note restano i nomi di chi non è in anagrafica.', 'success');
