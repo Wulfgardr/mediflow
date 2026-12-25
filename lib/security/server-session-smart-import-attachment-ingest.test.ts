@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
 import {
-    ingestServerSessionSmartImportAttachment,
+    ingestServerSessionSmartImportAttachmentWithOwner,
     ServerSessionSmartImportAttachmentIngestError,
 } from './server-session-smart-import-attachment-ingest.ts';
 import type { ServerSession } from './server-session.ts';
@@ -47,8 +47,8 @@ function input(lease: ReturnType<typeof setup>['lease'], requestId = 'request.sy
 }
 
 test('attaches an authority-free attachment and returns only an opaque handle', () => {
-    const { registry, session, owner, lease } = setup();
-    const handle = ingestServerSessionSmartImportAttachment(session, registry, input(lease));
+    const { session, owner, lease } = setup();
+    const handle = ingestServerSessionSmartImportAttachmentWithOwner(session, owner, input(lease));
 
     assert.match(handle, /^prj_[0-9a-f]{32}$/u);
     assert.doesNotMatch(handle, /patient|Fonte|Contenuto/u);
@@ -57,39 +57,39 @@ test('attaches an authority-free attachment and returns only an opaque handle', 
 });
 
 test('maps hostile caller input to a fixed typed error', () => {
-    const { registry, session } = setup();
+    const { session, owner } = setup();
     const hostile = new Proxy({}, { getPrototypeOf() { throw new Error('synthetic raw detail'); } });
 
-    assert.throws(() => ingestServerSessionSmartImportAttachment(session, registry, hostile),
+    assert.throws(() => ingestServerSessionSmartImportAttachmentWithOwner(session, owner, hostile),
         (error) => error instanceof ServerSessionSmartImportAttachmentIngestError && error.code === 'input_invalid'
             && !/synthetic raw/u.test(error.message));
 });
 
 test('keeps broker replay, selection replacement, and session revocation fail closed', () => {
     const first = setup(); const payload = input(first.lease);
-    assert.match(ingestServerSessionSmartImportAttachment(first.session, first.registry, payload), /^prj_[0-9a-f]{32}$/u);
-    assert.throws(() => ingestServerSessionSmartImportAttachment(first.session, first.registry, payload),
+    assert.match(ingestServerSessionSmartImportAttachmentWithOwner(first.session, first.owner, payload), /^prj_[0-9a-f]{32}$/u);
+    assert.throws(() => ingestServerSessionSmartImportAttachmentWithOwner(first.session, first.owner, payload),
         (error) => error instanceof ProjectionBrokerError && error.code === 'request_replayed');
 
     const replaced = setup(); const stale = input(replaced.lease);
     replaced.owner.issueSelection({ expectedEpoch: 1, ...PAIR });
-    assert.throws(() => ingestServerSessionSmartImportAttachment(replaced.session, replaced.registry, stale),
+    assert.throws(() => ingestServerSessionSmartImportAttachmentWithOwner(replaced.session, replaced.owner, stale),
         (error) => error instanceof ServerSessionProjectionOwnerError && error.code === 'stale_selection');
 
     const revoked = setup(); retireSyntheticWebSession(revoked.session);
-    assert.throws(() => ingestServerSessionSmartImportAttachment(revoked.session, revoked.registry, input(revoked.lease)),
+    assert.throws(() => ingestServerSessionSmartImportAttachmentWithOwner(revoked.session, revoked.owner, input(revoked.lease)),
         (error) => error instanceof ServerSessionSmartImportAttachmentIngestError && error.code === 'session_unavailable');
 });
 
 test('rejects extra, accessor, prototype, authority, and request inputs without raw errors', () => {
-    const { registry, session, lease } = setup();
+    const { session, owner, lease } = setup();
     const accessor = input(lease); Object.defineProperty(accessor.tuple, 'patientRef', { get() { return lease.patientRef; } });
     const prototype = { tuple: Object.create(input(lease).tuple), attachment: attachment(), requestId: 'request.synthetic.0002' };
     for (const value of [{ ...input(lease), extra: true }, accessor, prototype, { ...input(lease), requestId: 'short' }]) {
-        assert.throws(() => ingestServerSessionSmartImportAttachment(session, registry, value),
+        assert.throws(() => ingestServerSessionSmartImportAttachmentWithOwner(session, owner, value),
             (error) => error instanceof ServerSessionSmartImportAttachmentIngestError && error.code === 'input_invalid');
     }
-    assert.throws(() => ingestServerSessionSmartImportAttachment(session, registry,
+    assert.throws(() => ingestServerSessionSmartImportAttachmentWithOwner(session, owner,
         { ...input(lease), attachment: { ...attachment(), patientRef: lease.patientRef } }),
     (error) => error instanceof SmartImportProjectionError && error.code === 'projection_invalid');
 });

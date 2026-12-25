@@ -4,14 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import type { ServerSession } from './security/server-session.ts';
 import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture.ts';
 import { NETWORK_PAIRING_STATE_KEY, serializeNetworkPairingState } from './network-pairing-model.ts';
 import { currentArchiveGeneration } from './security/archive-session-generation.ts';
-
-const ROOT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+import { bootstrapMigratedSqlite } from './test-fixtures/sqlite-migrations';
 
 type LoadedModules = {
     dbServer: typeof import('./db-server.ts').dbServer;
@@ -29,15 +27,7 @@ let cleanupCookies: (() => void) | null = null;
 const cookieState = { cookies: new Map<string, string>() };
 
 function bootstrapDatabaseFile(dataDir: string): void {
-    fs.mkdirSync(dataDir, { recursive: true });
-    const sqlite = new Database(path.join(dataDir, 'medical.db'));
-    try {
-        for (const fileName of fs.readdirSync(path.join(ROOT_DIR, 'drizzle')).filter((file) => file.endsWith('.sql')).sort()) {
-            sqlite.exec(fs.readFileSync(path.join(ROOT_DIR, 'drizzle', fileName), 'utf8').replace(/^-->\s+statement-breakpoint\s*$/gm, ''));
-        }
-    } finally {
-        sqlite.close();
-    }
+    bootstrapMigratedSqlite(dataDir);
 }
 
 async function loadModules(): Promise<LoadedModules> {

@@ -13,31 +13,13 @@ import { spawn } from 'node:child_process';
 import { and, eq } from 'drizzle-orm';
 
 import { ambulatories, attachments, auditEvents, patients, patientsToAmbulatories } from './schema';
+import { bootstrapMigratedSqlite } from './test-fixtures/sqlite-migrations';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mediflow-network-attachment-write-'));
 process.env.MEDIFLOW_DATA_DIR = DATA_DIR;
 
-function bootstrapDatabase(): void {
-    const sqlite = new Database(path.join(DATA_DIR, 'medical.db'));
-    try {
-        const migrationsDir = path.join(ROOT_DIR, 'drizzle');
-        const migrationFiles = fs
-            .readdirSync(migrationsDir)
-            .filter((file) => file.endsWith('.sql'))
-            .sort((left, right) => left.localeCompare(right));
-        for (const fileName of migrationFiles) {
-            const sql = fs
-                .readFileSync(path.join(migrationsDir, fileName), 'utf8')
-                .replace(/^-->\s+statement-breakpoint\s*$/gm, '');
-            if (sql.trim().length > 0) sqlite.exec(sql);
-        }
-    } finally {
-        sqlite.close();
-    }
-}
-
-bootstrapDatabase();
+bootstrapMigratedSqlite(DATA_DIR);
 
 const { dbServer } = await import('./db-server.ts');
 bindSyntheticArchiveSessions('synthetic-network-attachment');
