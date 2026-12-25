@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
 import { generateMasterKey } from '@/lib/security/security';
 import type { PatientLookupRow } from '@/lib/db';
+import { patientDisplayName } from '@/lib/patient-identity';
+import { shouldReactToChange } from '@/lib/live-query-scope';
+import * as tooltip from '@/lib/ui/tooltip';
+import { element, find, flatten, text, type TestNode } from '../settings/settings-presentation.test-support.ts';
 
 const privacyState = { isPrivacyMode: false };
 const liveQueryState: { data: readonly PatientLookupRow[] | null; error: unknown; loading: boolean } = {
@@ -217,4 +223,121 @@ test('dossier matching stays on full patient reads', () => {
     const source = readFileSync('lib/document-dossier-ports.ts', 'utf8');
     assert.match(source, /db\.patients\.toArray\(/u);
     assert.doesNotMatch(source, /listPatientLookup/u);
+});
+
+test('Cmd-K rejects 401/403 lookup, hides stale patients on refresh error while keeping commands, and subscribes to patient tables', async t => {
+    const cookieStore = new EventTarget();
+    const browser = Object.assign(new EventTarget(), { cookieStore });
+    Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+    Object.defineProperty(globalThis, 'document', { value: { cookie: 'ambulatory_id=unit-a' }, configurable: true });
+    const { db } = await import('@/lib/db');
+    const { checkAuthHealthRequest } = await import('@/lib/security/client-auth-api');
+    t.after(() => {
+        db.setKey(null);
+        Reflect.deleteProperty(globalThis, 'document');
+        Reflect.deleteProperty(globalThis, 'window');
+    });
+
+    let lookupStatus = 401;
+    t.mock.method(globalThis, 'fetch', (url: string) => {
+        if (url === '/api/auth/check') {
+            return Response.json({ status: 'ok', archiveGeneration: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, { headers: { ETag: '"session-cmdk-auth"' } });
+        }
+        return new Response(JSON.stringify({ error: 'Denied' }), { status: lookupStatus });
+    });
+
+    db.setKey(await generateMasterKey());
+    await checkAuthHealthRequest();
+
+    const sample: PatientLookupRow[] = [
+        { id: 'stale-1', firstName: 'Alex', lastName: 'Zero', taxCode: 'SYNTH00000000011', isArchived: false, deletedAt: null },
+    ];
+    let captured: { querier: () => Promise<readonly PatientLookupRow[] | null>; tables?: readonly string[] } | undefined;
+    const queryState = { data: sample as readonly PatientLookupRow[] | null, error: null as unknown, loading: false };
+    const clicked: string[] = [];
+    const compiled = ts.transpileModule(readFileSync('components/kree8/kree8-command-center.tsx', 'utf8'), {
+        fileName: 'components/kree8/kree8-command-center.tsx',
+        compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const mount = (query: string) => {
+        const states = new Map<number, unknown>([[0, query], [1, undefined]]);
+        const refs: Array<{ current: unknown }> = [];
+        let stateCursor = 0, refCursor = 0;
+        const mod = { exports: {} as { Kree8CommandCenter?: (props: Record<string, unknown>) => unknown } };
+        const req = (id: string): unknown => {
+            if (id === 'react') return {
+                useState: (init: unknown) => { const i = stateCursor++; if (!states.has(i)) states.set(i, init); return [states.get(i), (v: unknown) => states.set(i, v)]; },
+                useMemo: (fn: () => unknown) => fn(),
+                useLayoutEffect: () => {},
+                useRef: (init: unknown) => { const i = refCursor++; if (!refs[i]) refs[i] = { current: init }; return refs[i]; },
+            };
+            if (id === 'react/jsx-runtime') return { jsx: element, jsxs: element, Fragment: Symbol.for('f') };
+            if (id === 'next/link') return { __esModule: true, default: (props: Record<string, unknown>) => element('a', props) };
+            if (id === 'next/navigation') return { useRouter: () => ({ prefetch() {}, push() {} }) };
+            if (id === 'lucide-react') return new Proxy({}, { get: () => () => element('svg', {}) });
+            if (id.endsWith('.module.css')) return { __esModule: true, default: {} };
+            if (id === '@/lib/db') return { db };
+            if (id === '@/lib/siss-catalog') return { SISS_ACTION_LIST: [] };
+            if (id === '@/lib/patient-identity') return { patientDisplayName };
+            if (id === '@/lib/territorial-pack-client') return { useTerritorialPacks: () => ({ lombardy: false }) };
+            if (id === '@/hooks/use-siss-handoff') return { useSissHandoff: () => ({ launch: async () => {} }) };
+            if (id === '@/components/privacy-provider') return { usePrivacy: () => privacyState, usePrivacyOptional: () => privacyState };
+            if (id === '@/components/privacy-blur') return { __esModule: true, default: 'span' };
+            if (id === '@/lib/patient-opening') return { beginPatientOpening: () => {} };
+            if (id === '@/lib/ui/tooltip') return tooltip;
+            if (id === '@/lib/live-query') return {
+                useLiveQueryState: (querier: () => Promise<readonly PatientLookupRow[] | null>, _deps: unknown, _def: unknown, tables?: readonly string[]) => {
+                    captured = { querier, tables };
+                    return queryState;
+                },
+            };
+            throw new Error(`Unexpected import: ${id}`);
+        };
+        runInNewContext(compiled, { module: mod, exports: mod.exports, require: req, CSS: { escape: (v: string) => v } });
+        const expand = (node: unknown): unknown => {
+            if (Array.isArray(node)) return node.map(expand);
+            if (!node || typeof node !== 'object' || !('type' in node)) return node;
+            const item = node as TestNode;
+            return typeof item.type === 'function' ? expand(item.type(item.props)) : { ...item, props: { ...item.props, children: expand(item.props.children) } };
+        };
+        return {
+            refs,
+            render: () => { stateCursor = 0; refCursor = 0; return expand(mod.exports.Kree8CommandCenter!({ mode: 'commands', onClose: () => {}, onShowHelp: () => {} })); },
+        };
+    };
+
+    const first = mount('alex');
+    const okTree = first.render();
+    assert.ok(captured);
+    assert.deepEqual(Array.from(captured.tables ?? []), ['patients', 'patients_to_ambulatories']);
+    assert.equal(shouldReactToChange(captured.tables, 'patients'), true);
+    assert.equal(shouldReactToChange(captured.tables, 'patients_to_ambulatories'), true);
+    assert.equal(shouldReactToChange(captured.tables, 'entries'), false);
+    assert.ok(flatten(okTree).some(node => node.props.id === 'kree8-command-patient-stale-1'));
+
+    for (const code of [401, 403]) {
+        lookupStatus = code;
+        await assert.rejects(() => captured!.querier(), /Authenticated list unavailable/u);
+    }
+
+    queryState.error = new Error('refresh failed');
+    const failed = mount('alex');
+    failed.refs[0] = { current: { querySelector: (selector: string) => ({ click: () => clicked.push(selector) }) } };
+    const failedTree = failed.render();
+    assert.equal(flatten(failedTree).some(node => node.props.id === 'kree8-command-patient-stale-1'), false);
+    const alert = find(failedTree, node => node.props.role === 'alert');
+    assert.equal(text(alert), 'Elenco pazienti non disponibile.');
+    const input = find(failedTree, node => node.type === 'input');
+    assert.equal(input.props['aria-activedescendant'], undefined);
+    (input.props.onKeyDown as (event: { key: string; preventDefault: () => void }) => void)({ key: 'Enter', preventDefault: () => {} });
+    assert.deepEqual(clicked, []);
+
+    const commandsOnly = mount('impost');
+    commandsOnly.refs[0] = { current: { querySelector: (selector: string) => ({ click: () => clicked.push(selector) }) } };
+    const commandsTree = commandsOnly.render();
+    assert.ok(flatten(commandsTree).some(node => node.props.id === 'kree8-command-settings'));
+    assert.equal(flatten(commandsTree).some(node => String(node.props.id ?? '').startsWith('kree8-command-patient-')), false);
+    const commandInput = find(commandsTree, node => node.type === 'input');
+    (commandInput.props.onKeyDown as (event: { key: string; preventDefault: () => void }) => void)({ key: 'Enter', preventDefault: () => {} });
+    assert.deepEqual(clicked, ['#kree8-command-settings']);
 });
