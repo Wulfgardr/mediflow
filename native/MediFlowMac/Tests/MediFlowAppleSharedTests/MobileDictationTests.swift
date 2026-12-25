@@ -1434,20 +1434,20 @@ extension MobileDictationTests {
     }
 
     func testUnreadableEntryOfAnUnknownOwnerBlocksTheFirstUnlockUntilItIsRead() async throws {
-        for ledgerSurvives in [false, true] {
+        for (ledgerSurvives, next) in [(false, "second"), (true, "third")] {
             let old = try saved()
             preferences.removePersistentDomain(forName: suite)
             if !ledgerSurvives { try FileManager.default.removeItem(at: directory) }
             keys.unreadable = old.id
             store = fresh()
-            do { try await store.unlock(context("other")); XCTFail() } catch { XCTAssertEqual(error as? MobileDictationError, .locked) }
+            do { try await store.unlock(context(next)); XCTFail() } catch { XCTAssertEqual(error as? MobileDictationError, .locked) }
             XCTAssertThrowsError(try store.begin(stop: stop))
             XCTAssertNotNil(keys.secrets[old.id])
             keys.unreadable = nil
-            try await store.unlock(context("other"))
+            try await store.unlock(context(next))
             XCTAssertTrue(keys.secrets.isEmpty)
             let mine = try saved()
-            try await store.unlock(context("other"))
+            try await store.unlock(context(next))
             XCTAssertEqual(try store.block(0, of: mine).pcm, pcm)
         }
     }
