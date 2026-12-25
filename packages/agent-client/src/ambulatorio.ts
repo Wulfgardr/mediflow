@@ -56,13 +56,13 @@ const nextProposals = z.object({
     stato: z.literal('da_verificare_in_mediflow'),
     elementi: z.array(z.object({ tipo: z.enum(['nota', 'terapia', 'prestazione', 'diagnosi', 'esenzione', 'allergia', 'controllo']), fonte: z.string() })),
 });
-const proposalTypes = new Map([['therapy', 'terapia'], ['service', 'prestazione'], ['diagnosis', 'diagnosi'], ['exemption', 'esenzione'], ['allergy', 'allergia'], ['checkup', 'controllo']]);
+const proposalTypes = new Map([['therapy', 'terapia'], ['service', 'prestazione'], ['diagnosis', 'diagnosi'], ['exemption', 'esenzione'], ['allergy', 'allergia']]);
 const depositResult = z.object({
     ...visit, mandateRef: z.string().uuid(), agentRef: z.string().uuid(),
     status: z.literal('closed'), revision: z.number(), itemCount: z.number(),
     modelProvider: z.literal('openai'), allowsClinicalEgress: z.literal(true),
     skipped: z.array(z.object({ kind: z.string(), position: z.int().positive(), operation: z.string() })).optional(),
-    proposteInArrivo: nextProposals,
+    proposteInArrivo: nextProposals, avvisi: z.array(z.string()),
     copieLocali: z.object({ stato: z.literal('senza_scadenza'), motivo: z.enum(['RICEVUTA_NON_VALIDA', 'PROMEMORIA_NON_REGISTRATO']) }).optional(),
 });
 
@@ -154,10 +154,10 @@ export function createAmbulatorioServer(home: string, value: unknown, plugin: st
         const agentRef = resumeAgentReference(credentials, visitId);
         if (resumeOnly && !agentRef) throw new AmbulatorioError('DEPOSITO_NON_AVVIATO');
         const context = await active(signal, agentRef);
-        const prepared = z.object({ extraction: z.string(), fiscalCode: z.string(), transcription: z.string(), proposals: nextProposals.shape.elementi }).parse(await worker('deposit', { visitId }, signal));
+        const prepared = z.object({ extraction: z.string(), fiscalCode: z.string(), transcription: z.string(), proposals: nextProposals.shape.elementi, avvisi: depositResult.shape.avvisi }).parse(await worker('deposit', { visitId }, signal));
         const receipt = resumeOnly ? await resumeAgentVisit(credentials, context, visitId, signal)
             : await depositPreparedAgentVisit(credentials, context, prepared.extraction, prepared.fiscalCode, prepared.transcription, visitId, signal);
-        const result = depositResult.parse({ ...receipt, proposteInArrivo: { stato: 'da_verificare_in_mediflow', elementi: prepared.proposals } });
+        const result = depositResult.parse({ ...receipt, avvisi: prepared.avvisi, proposteInArrivo: { stato: 'da_verificare_in_mediflow', elementi: prepared.proposals } });
         const omitted = new Set(result.skipped?.map(({ kind }) => proposalTypes.get(kind)));
         result.proposteInArrivo.elementi = result.proposteInArrivo.elementi.filter(({ tipo }) => !omitted.has(tipo));
         const copie = await worker('receipt', { visitId, revisione: result.revision, stato: result.status }, signal).catch(() => ({ copieLocali: { stato: 'senza_scadenza', motivo: 'PROMEMORIA_NON_REGISTRATO' } }));
