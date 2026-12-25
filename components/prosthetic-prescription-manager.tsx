@@ -218,7 +218,7 @@ export default function ProstheticPrescriptionManager({ patientId, register, bef
 
     const deleteItem = async (item: ProstheticPrescription) => {
         const { confirmed } = await confirm({
-            title: `Eliminare la voce protesica "${item.description}"?`,
+            title: <>Eliminare la voce protesica &quot;<PrivacyBlur>{item.description}</PrivacyBlur>&quot;?</>,
             message: 'La voce protesica verrà rimossa dalla cartella del paziente.',
             confirmLabel: 'Elimina',
             tone: 'danger'

@@ -337,7 +337,7 @@ export default function ObservationManager({
             return;
         }
         const { confirmed } = await confirm({
-            title: `Eliminare la misura «${observation.display}»?`,
+            title: <>Eliminare la misura «<PrivacyBlur>{observation.display}</PrivacyBlur>»?</>,
             message: 'La misura verrà rimossa dai parametri clinici del paziente.',
             confirmLabel: 'Elimina',
             tone: 'danger',
@@ -383,7 +383,7 @@ export default function ObservationManager({
                 {servicePrescriptionItemId && servicePrescriptionItem ? (
                     <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm text-[color:var(--lume-ink)]">
-                            Collegata a: <strong>{servicePrescriptionItem.serviceName}</strong> (prescrizione del {new Date(servicePrescriptionItem.prescriptionDate).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })})
+                            Collegata a: <strong><PrivacyBlur>{servicePrescriptionItem.serviceName}</PrivacyBlur></strong> (prescrizione del {new Date(servicePrescriptionItem.prescriptionDate).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })})
                         </span>
                         <button {...tooltipProps('Scollega la misura dalla prestazione')}
                             type="button"
