@@ -1380,3 +1380,10 @@ invariati. Le prove su creazione e fonte sono in
 [`lib/therapy-required-audit.test.ts`](../../../lib/therapy-required-audit.test.ts)
 e [`e2e/operatore-locale.spec.ts`](../../../e2e/operatore-locale.spec.ts).
 Il modello riguarda i cambi di stato successivi alla creazione.
+
+## Referto che chiude un'attesa (WUL-741)
+
+In `lib/db.ts` l'aggiunta di un allegato porta le attese scelte, la sua
+eliminazione porta le attese da riaprire ed entrambe distinguono il 409 di
+un'attesa cambiata. Le tabelle, le transizioni e i reinvii delle terapie
+restano invariati.
