@@ -220,6 +220,30 @@ entra solo nella scheda che il medico indica.
   non cambia la versione della scheda. Prima della prima voce li rifiuta.
 - «Applica tutte» prende queste visite solo dopo la scelta.
 
+## Nuova scheda da una visita senza codice
+
+- Passa dalla creazione che esiste già: `applyReviewedAgentVisitAndCreatePatient`
+  nel browser e `commitAgentVisit` nel server. `newPatient` ammette il codice
+  vuoto e un `birthYear` facoltativo. I piani con codice conservano contenuto e
+  impronta.
+- Senza codice serve la data di nascita o l’anno stimato (`birthError`). La scheda
+  nasce con `identifierType: "none"`. Un codice scritto a metà è un errore, non
+  una scheda senza codice. Nascita e codice scritti insieme devono coincidere.
+- Il server non sa se la visita è stata depositata con un codice, perché l’àncora
+  è cifrata: è il browser che riserva questa strada alle visite senza codice.
+- Un nome intero letto nel testo ha il pulsante «Usa per una nuova scheda», una
+  nascita ha il suo. Se la frase nomina un familiare o un accompagnatore il
+  pulsante manca e il medico scrive a mano. Nulla riempie i campi da solo.
+- Le schede simili compaiono nella lista della scelta, senza preselezione, e
+  fermano la creazione finché il medico non dichiara che è un’altra persona.
+- La scheda ha l’identificativo della visita e nasce nella stessa transazione che
+  registra le voci. Un doppio tocco, una seconda finestra o una ripresa trovano la
+  scheda già creata. Se la registrazione non riesce, la scheda non resta. Se
+  alcune voci restano da decidere, la visita resta legata alla scheda creata.
+- Senza risposta il browser ripete una volta la stessa richiesta, e il server
+  restituisce la stessa ricevuta. Se manca ancora, la schermata dice come capire
+  se la visita è già registrata. Vale per ogni visita.
+
 ## Limiti
 
 - Una visita entrata nella scheda sbagliata non si sposta con un comando.
