@@ -45,13 +45,6 @@ const ALLOWLIST = [
             + "d'errore autoriale sul flusso SISS, non il testo di un'eccezione di sistema, e serve "
             + 'al supporto per correlare il fallimento. Il ramo generico sottostante non lo espone.',
     },
-    {
-        file: 'app/api/siss/prescription/route.ts',
-        motivo:
-            "Stesso caso di siss/context, con SissPrescriptionError: errore di dominio tipizzato con "
-            + '`code` e `correlationId`, restituito deliberatamente. Il ramo generico sottostante non '
-            + 'espone il messaggio grezzo.',
-    },
 ];
 
 const RISPOSTA = /\b(?:NextResponse|Response)\s*\.\s*json\s*\(/g;

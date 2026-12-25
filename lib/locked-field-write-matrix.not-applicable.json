@@ -30,7 +30,6 @@
         "POST local-voice",
         "POST proxy/ollama/chat",
         "POST siss/context",
-        "POST siss/prescription",
         "POST v1/network/ai/authority-retirement",
         "POST v1/network/ai/chatgpt/ordinary/cancel",
         "POST v1/network/ai/chatgpt/ordinary/consent",
