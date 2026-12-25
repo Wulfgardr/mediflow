@@ -148,7 +148,7 @@ Limiti da conoscere:
   propone.
 - Chi accompagna, nominato in altri modi o più lontano, può essere proposto senza
   avviso: «Visito un neonato. La signora Xone Casoy lo tiene in braccio.» o «Porto
-  la bambina. Sono Xone Casoy.».
+  la bambina. Sono Xone Casoy.». Anche «L’accompagno io» non dà avviso.
 - Una persona già in archivio con un nome scritto in modo diverso non compare fra
   le schede simili.
 

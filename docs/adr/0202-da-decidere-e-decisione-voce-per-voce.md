@@ -247,10 +247,12 @@ entra solo nella scheda che il medico indica.
   e il cognome D’Ztest.
 - Se la nascita è detta nella frase dopo il nome, l’avviso del nome guarda anche la
   frase che la segue: «Sono Xone Casoy. Nata il 3 marzo 1985. Porto la bambina.».
+  Vale anche per «Sono nata il…».
 - Una nascita con un anno prima del 1850 non si propone. Il controllo sulla scheda
   (`birthError`) non cambia.
 - Chi accompagna, nominato in altri modi o più lontano, può essere proposto senza
-  avviso: «Visito un neonato. La signora Xone Casoy lo tiene in braccio.».
+  avviso: «Visito un neonato. La signora Xone Casoy lo tiene in braccio.». Anche
+  «L’accompagno io» non dà avviso, perché si scrive come l’indennità.
 - Le schede simili compaiono nella lista della scelta, senza preselezione, e
   fermano la creazione finché il medico non dichiara che è un’altra persona. In
   ogni riga «È questa persona» precede «Apri scheda» e «È un’altra persona» la

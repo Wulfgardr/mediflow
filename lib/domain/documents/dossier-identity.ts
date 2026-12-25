@@ -110,7 +110,7 @@ interface NameWord { text: string; start: number; end: number }
 const OTHER_PERSON = new RegExp(String.raw`(?<!\bd['’ʼ])(?:${RELATIVE.source})|\b(?:accompagnat[oaei]|(?<!\bsi\s)accompagna|(?<!\b(?:di|con)\s|l['’ʼ])accompagno|assisto|curator[ei]|curatric[ei]|assistent[ei]\s+social[ei]|tutore|tutrice|amministrat(?:ore|rice)\s+di\s+sostegno)\b`, 'u');
 const CHILD = /\b(?:(?:bambin|bimb|neonat)[oaie]|port(?:o|a|iamo|at[oa])\s+(?:\p{L}+\s+){1,3}gemell[oaie])\b/iu;
 const BIRTH_CUE = String.raw`\b(?:nat[oa]|data\s+di\s+nascita|classe)\b`;
-const BIRTH_SENTENCE = new RegExp(`^${BIRTH_CUE}`, 'iu');
+const BIRTH_SENTENCE = new RegExp(String.raw`^(?:(?:sono|è)\s+)?${BIRTH_CUE}`, 'iu');
 const SENTENCE_START = /(?<=(?<!\b(?:sig|dott|dr|prof))[.!?]\s|\n)(?=\S)/iu;
 const DIGIT_WORDS = ['zero', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'];
 const ANY_DIGIT = `(?:\\d|${DIGIT_WORDS.join('|')})`;
