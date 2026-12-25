@@ -56,12 +56,6 @@ export function parsePersonalCandidateReviewStoreStrict(raw: unknown): ParseRevi
     return { ok: true, store: parsed.data };
 }
 
-export function parsePersonalCandidateReviewStore(raw: unknown): PersonalCandidateReviewStore {
-    if (raw === '') return emptyPersonalCandidateReviewStore();
-    const parsed = parsePersonalCandidateReviewStoreStrict(raw);
-    return parsed.ok ? parsed.store : emptyPersonalCandidateReviewStore();
-}
-
 export function serializePersonalCandidateReviewStore(store: PersonalCandidateReviewStore): string {
     const validated = personalCandidateReviewStoreSchema.parse(store);
     return JSON.stringify(validated);

@@ -261,10 +261,6 @@ export const boundOperationsSchema = z.array(rpcOperationSchema).max(32)
   .refine(rows => new Set(rows.map(row => row.operationId)).size === rows.length)
   .transform(rows => Object.freeze(OPERATION_DESCRIPTORS.filter(expected => rows.some(row => matchesOperation(row, expected)))));
 
-export function selectBoundOperations(value: unknown): readonly OperationDescriptor[] {
-  return boundOperationsSchema.safeParse(value).data ?? Object.freeze([]);
-}
-
 export function publicCatalog(operations: readonly OperationDescriptor[]) {
   return Object.freeze({ schemaVersion: 'mediflow.system.capabilities.v1' as const,
     operations: Object.freeze(operations.map(({ operationId, capabilityId, maximumStage, inputSchema, outputSchema }) =>

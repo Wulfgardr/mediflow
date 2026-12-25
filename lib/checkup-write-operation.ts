@@ -2,6 +2,7 @@ import { rejectLockedFieldWrite } from './locked-field-write-admission';
 import { rejectUnreadFieldWrite } from './locked-field-read-proof';
 import type { NetworkPatientCommitGuard } from './network-patient-commit-authority';
 /* one ordinary checkup create/update authority; no generic clinical CRUD or headless path. */
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq } from 'drizzle-orm';
 import { dbServer } from './db-server';
 import { activePatients } from './patient-lifecycle';
@@ -12,9 +13,9 @@ import { isCheckupTransitionAllowed, statusTransitionDenial } from './clinical-s
 import { parseCheckupStatus } from './status-normalization';
 
 type Tx = Parameters<Parameters<typeof dbServer.transaction>[0]>[0];
-type Mode = 'web' | 'v1' | 'network';
+type Mode = 'web' | 'network';
 type Result = { status: 200 | 201 | 400 | 401 | 403 | 404 | 409; value: Record<string, unknown> };
-type CreateInput = {
+export type CheckupCreateInput = {
     patientId: string; checkupId: string; values: typeof checkups.$inferInsert; changedFields: string[];
     mode: Mode; scopeAmbulatoryId?: string; audit: RequiredAuditContext; authorizeCommit?: NetworkPatientCommitGuard;
 };
@@ -35,12 +36,16 @@ function activeParentExists(tx: Tx, patientId: string): boolean {
         .where(and(eq(patients.id, patientId), activePatients())).get());
 }
 
+function createdContent({ patientId, title, date, notes, status, source, deletedAt }: typeof checkups.$inferInsert) {
+    return [patientId, title, Math.floor(date.getTime() / 1000), notes, status, source, deletedAt];
+}
+
 /* IMMEDIATE serializes the admission, row insert and required audit. */
-export function createCheckupOperation(input: CreateInput): Result {
+export function createCheckupOperation(input: CheckupCreateInput): Result {
     return dbServer.transaction((tx) => createCheckupOperationInTransaction(tx, input), { behavior: 'immediate' });
 }
 
-export function createCheckupOperationInTransaction(tx: Tx, input: CreateInput): Result {
+export function createCheckupOperationInTransaction(tx: Tx, input: CheckupCreateInput): Result {
     const denial = input.authorizeCommit?.(tx);
     if (denial) return denial;
     const refused = input.mode === 'web' ? rejectLockedFieldWrite('checkups', input.values) : null;
@@ -51,9 +56,10 @@ export function createCheckupOperationInTransaction(tx: Tx, input: CreateInput):
         : activeParentExists(tx, input.patientId);
     if (!admitted) return { status: 404, value: { error: input.mode === 'network' ? 'Not found' : 'Patient not found' } };
 
-    if (tx.select({ id: checkups.id }).from(checkups).where(eq(checkups.id, input.checkupId)).get()) {
-        return { status: 409, value: { error: 'Checkup already exists' } };
-    }
+    const existing = tx.select().from(checkups).where(eq(checkups.id, input.checkupId)).get();
+    if (existing) return input.mode === 'network' && isDeepStrictEqual(createdContent(existing), createdContent(input.values))
+        ? { status: 200, value: { id: existing.id, version: existing.version, idempotent: true } }
+        : { status: 409, value: { error: 'Checkup already exists' } };
 
     const inserted = tx.insert(checkups).values({ ...input.values, id: input.checkupId,
         patientId: input.patientId, version: 1 }).run();
@@ -80,9 +86,7 @@ export function updateCheckupOperation(input: UpdateInput): Result {
                 .innerJoin(patientsToAmbulatories, eq(checkups.patientId, patientsToAmbulatories.patientId))
                 .where(and(eq(checkups.id, input.checkupId), eq(checkups.patientId, input.patientId!),
                     eq(patientsToAmbulatories.ambulatoryId, input.scopeAmbulatoryId!))).get()?.checkup
-            : tx.select().from(checkups).where(input.mode === 'v1'
-                ? and(eq(checkups.id, input.checkupId), eq(checkups.patientId, input.patientId!))
-                : eq(checkups.id, input.checkupId)).get();
+            : tx.select().from(checkups).where(eq(checkups.id, input.checkupId)).get();
         if (!existing) return { status: 404, value: { error: 'Not found' } };
         if (!activeParentExists(tx, existing.patientId)) return { status: 404, value: { error: 'Not found' } };
         if (existing.version !== input.expectedVersion || existing.version >= Number.MAX_SAFE_INTEGER) return { status: 409,

@@ -124,9 +124,4 @@ export function parseAttachmentExpectedCurrentness(value: unknown): AttachmentEx
     return objectFreeze({ sourceRef, revision, freshnessEpoch });
 }
 
-export const attachmentOcrReplaySchema = z.object({
-    ocrText: z.string(),
-    documentSha256: requiredTextSchema,
-});
-
 export type AttachmentCreatePayload = z.infer<typeof attachmentCreateSchema>;
