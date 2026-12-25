@@ -77,3 +77,7 @@ Il rifiuto per un omonimo non dichiarato precede l’inserimento della scheda e 
 ## Raccordo WUL-852: soli scarti dopo una voce registrata
 
 `commitAgentVisit` accetta un piano senza voci da scrivere quando la visita ha già una voce registrata e ogni voce del piano è uno scarto. Per il modello equivale a scartare le voci una alla volta: decide solo quelle ancora aperte, nella stessa transazione, e la richiesta ripetuta restituisce la stessa ricevuta. La scheda e la sua versione non cambiano.
+
+## Raccordo WUL-852: nuova scheda senza codice
+
+`commitAgentVisit` ammette una nuova scheda senza codice fiscale solo con la nascita, esatta o stimata. Il rifiuto precede ogni scrittura, nella stessa transazione. La ripetizione dopo una risposta persa è la richiesta duplicata del modello: stessa impronta, stessa ricevuta, nessuna scrittura.

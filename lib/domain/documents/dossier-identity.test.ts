@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isValidItalianTaxCode } from '../../patient-identity';
-import { findSpokenNames, findTaxCodeNames, findTaxCodePassage, findWrittenTaxCodes, proposeSpokenIdentityFields } from './dossier-identity';
+import { findSpokenBirths, findSpokenNames, findTaxCodeNames, findTaxCodePassage, findWrittenTaxCodes, proposeSpokenIdentityFields, spokenPerson } from './dossier-identity';
 
 const mario = 'RSSMRA80A01F205X';
 const dictated = (text: string) => [{ document: null, text }];
@@ -156,8 +156,66 @@ test('senza codice il nome dettato si legge dalla sua frase e dice se c’è un 
     assert.deepEqual(read('Paziente: Buongiorno dottore. Ho la tosse. La paziente sta meglio. Visita di controllo.'), []);
     for (const doctor of ['Dottor', 'Dottore', 'Dottoressa', 'Dott.', 'Dott.ssa']) assert.deepEqual(read(`Buongiorno, sono ${doctor} Bianchi.`), [], doctor);
     assert.deepEqual(read('Il signor Rossi Nato a Milano.'), [['Rossi', 'Il signor Rossi Nato a Milano.', false]]);
-    assert.deepEqual(read('Paziente Mario Rossi. Il signor Mario Rossi è con la moglie.').map(([name, , relative]) => [name, relative]), [['Mario Rossi', true]]);
+    for (const next of ['', ' La figlia riferisce tosse. Torace libero.']) assert.deepEqual(read(`Paziente Mario Rossi.${next} Il signor Mario Rossi è con la moglie.`).map(([name, , relative]) => [name, relative]), [['Mario Rossi', true]]);
     assert.deepEqual(findSpokenNames([{ document: 'Nota', text: 'Assistita Anna Bianchi.' }]).map(({ passage }) => passage.document), ['Nota']);
+});
+
+test('nome e cognome si propongono solo da un nome intero e mai da una frase con un familiare', () => {
+    const read = (text: string) => findSpokenNames(dictated(text)).map(spokenPerson);
+    for (const [text, firstName, lastName] of [['Paziente Mario Rossi.', 'Mario', 'Rossi'], ['La signora Anna Maria D’Amico ha tosse.', 'Anna Maria', 'D’Amico'],
+        ['Visito Carlo De Luca.', 'Carlo', 'De Luca'], ['Paziente Rosa Di San Marzano.', 'Rosa Di San', 'Marzano'], ['Paziente Di Rossi.', 'Di', 'Rossi']] as const)
+        assert.deepEqual(read(text), [{ firstName, lastName }], text);
+    for (const text of ['Il signor Rossi ha tosse.', 'È qui la figlia, la signora Maria Rossi.', 'Il signor Mario Rossi, accompagnato dalla badante.']) assert.deepEqual(read(text), [undefined], text);
+});
+
+test('chi accompagna toglie il nome e la nascita solo dalla stessa frase o da quella prima, e un neonato resta il paziente della sua frase', () => {
+    const read = (text: string) => [findSpokenNames(dictated(text)).map(name => [name.name, Boolean(spokenPerson(name)), name.passage.relative, name.passage.text]), findSpokenBirths(dictated(text)).length];
+    for (const [text, name, relative] of [['Paziente Mario Rossi, nato il 3 marzo 1950. La figlia riferisce tosse.', 'Mario Rossi', 'after'], ['Sono Anna Verdi, nata il 3 marzo 1985. Porto la bambina.', 'Anna Verdi', 'after'],
+        ['La signora Anna Verdi, nata il 3 marzo 1985, tiene in braccio il neonato.', 'Anna Verdi', true], ['È l’amministratore di sostegno. Il signor Ivo Neri, nato il 3 marzo 1950.', 'Ivo Neri', true],
+        ['Il signor Ivo Neri, nato il 3 marzo 1950. È l’amministratore di sostegno.', 'Ivo Neri', 'after']] as const) assert.deepEqual(read(text), [[[name, relative === 'after', relative, text]], Number(relative === 'after')], text);
+    for (const text of ['Neonato Leo Verdi, nato il 3 dicembre 2026. Il neonato pesa tre chili.', 'Il bambino si chiama Leo Verdi, nato il 3 marzo 2020. Il bambino ha tosse.', 'Paziente Leo Verdi, nato il 3 marzo 1950. Tosse. La figlia chiama domani.'])
+        assert.deepEqual([read(text)[1], findSpokenNames(dictated(text)).map(spokenPerson)], [1, [{ firstName: 'Leo', lastName: 'Verdi' }]], text);
+});
+
+test('chi parla o viene nominato come accompagnatore porta sempre l’avviso, il linguaggio del referto no', () => {
+    const read = (text: string) => findSpokenNames(dictated(text))[0]?.passage.relative;
+    for (const [text, relative] of [['Accompagno il signor Alfa Prova.', true], ['Sono Alfa Prova. Accompagno il signor Beta Prova.', 'after'], ['La signora Alfa Prova accompagna Beta.', true], ['Sono Alfa Prova. Lo assisto da un anno.', 'after'],
+        ['Sono Alfa Prova, curatore.', true], ['Sono Alfa Prova, la curatrice.', true], ['La signora Alfa Prova, assistente sociale, riferisce tosse.', true], ['Sono Alfa Prova. Porto i bambini.', 'after'], ['Sono Alfa Prova. Porto la bimba.', 'after'],
+        ['Sono Alfa Prova. Porto i gemelli.', 'after'], ['Sono Alfa Prova. Ho portato i miei due gemelli.', 'after'], ['Sono Alfa Prova. Porto i neonati.', 'after'],
+        ['Paziente Alfa Prova. Dolore che si accompagna a nausea.', false], ['Paziente Alfa Prova. Ha l’accompagno.', false], ['Paziente Alfa Prova. Domanda di accompagno.', false], ['Paziente Alfa Prova. Indennità di accompagnamento.', false],
+        ['Paziente Alfa Prova. Dolore ai gemelli.', false], ['Paziente Alfa Prova. Un piccolo nodulo.', false]] as const) assert.equal(read(text), relative, text);
+});
+
+test('se la nascita detta nella frase dopo il nome ha l’avviso, lo ha anche il nome', () => {
+    const read = (text: string) => [findSpokenNames(dictated(text)), findSpokenBirths(dictated(text))].map(found => found.map(({ passage }) => passage.relative));
+    for (const birth of ['Nata il 3 marzo 1985', 'Sono nata il 3 marzo 1985', 'È nata nel 1985', 'Data di nascita 03/03/1985', 'Classe 1985']) {
+        assert.deepEqual(read(`Sono Alfa Prova. ${birth}. Porto la bambina.`), [['after'], ['after']], birth);
+        assert.deepEqual(read(`Sono Alfa Prova. ${birth}. Tosse. La figlia chiama domani.`), [[false], [false]], birth);
+    }
+    assert.equal(findSpokenNames(dictated('Sono Alfa Prova. Nata il 3 marzo 1985. Porto la bambina.'))[0]?.passage.text, 'Sono Alfa Prova. Nata il 3 marzo 1985. Porto la bambina.');
+});
+
+test('il cognome D’Amico non è un amico, l’amico sì', () => {
+    const read = (text: string) => findSpokenNames(dictated(text)).map(({ passage }) => passage.relative);
+    for (const apostrophe of ["'", '’', 'ʼ']) {
+        assert.deepEqual(read(`Paziente Nicolò D${apostrophe}Amico. Il signor D${apostrophe}Amico ha tosse.`), [false, false], apostrophe);
+        for (const article of ['L', 'Un', 'Dell']) assert.deepEqual(read(`Paziente Alfa Prova. ${article}${apostrophe}amica riferisce tosse.`), ['after'], article + apostrophe);
+    }
+});
+
+test('una nascita detta con un anno prima del 1850 non si propone', () => {
+    const read = (text: string) => findSpokenBirths(dictated(text)).map(({ birthDate, birthYear }) => birthDate ?? birthYear);
+    for (const text of ['Nato il 3 marzo 1050.', 'Nato nel 1050.', 'Classe 1849.', 'Data di nascita 31/12/1849.']) assert.deepEqual(read(text), [], text);
+    assert.deepEqual(read('Nato il 1 gennaio 1850. Nato nel 1850.'), ['1850-01-01', 1850]);
+});
+
+test('la nascita dettata si legge con la sua frase, esatta o solo con l’anno, e mai quella di un familiare', () => {
+    const read = (text: string) => findSpokenBirths(dictated(text)).map(({ birthDate, birthYear, passage }) => [birthDate ?? birthYear, passage.text]);
+    for (const [text, value] of [['Paziente Mario Rossi, nato il 3 marzo 1950.', '1950-03-03'], ['Nata a Forlì il 07/12/1961.', '1961-12-07'], ['Data di nascita: 1-2-1980, tosse.', '1980-02-01'],
+        ['Nato nel 1948 in Svizzera.', 1948], ['Signora Bianchi, classe 1939.', 1939]] as const) assert.deepEqual(read(text), [[value, text]], text);
+    for (const text of ['La figlia è nata il 3 marzo 1950.', 'È qui la mamma. Nata il 3 marzo 1950.', 'Nato il 31/02/1950.', 'È nato a Milano, visto il 3 marzo 1950.', 'Classe NYHA 2.', 'Visita del 3 marzo 2026.']) assert.deepEqual(read(text), [], text);
+    assert.deepEqual(read('Nato il 3 marzo 1950. Tosse. Febbre. Data di nascita 03/03/1950.').length, 1);
+    for (const next of ['Tosse', 'La figlia riferisce tosse']) assert.deepEqual(read(`Nato il 3 marzo 1950. ${next}. Febbre. La figlia, nata il 3 marzo 1950.`), [], next);
 });
 
 test('un codice valido si riconosce contiguo, a gruppi o con le cifre a parole, con la sua frase', () => {
