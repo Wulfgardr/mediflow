@@ -67,7 +67,7 @@ test('document delete wiring captures before confirmation and provides explicit 
     const handler = sourceVariableDeclaration(source, 'handleDelete');
     assert.ok(handler.indexOf('captureAttachmentWritePrecondition(file)') < handler.indexOf('await confirm('));
     assert.ok(handler.indexOf('AttachmentCollectionView.capture(patientId, currentAttachments)') < handler.indexOf('await confirm('));
-    assert.match(handler, /db\.attachments\.delete\(file\.id, \{ attachmentPrecondition, attachmentCollection \}\)/);
+    assert.match(handler, /db\.attachments\.delete\(file\.id, \{ attachmentPrecondition, attachmentCollection, reopens \}\)/);
     assert.doesNotMatch(handler, /db\.attachments\.get|fetch\(/);
 });
 

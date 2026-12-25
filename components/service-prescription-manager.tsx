@@ -165,7 +165,7 @@ function parseDocumentRefs(value: string | undefined): string[] {
     }
 }
 
-function formatDate(value: Date | string | undefined): string | null {
+function formatDate(value: Date | string | null | undefined): string | null {
     if (!value) return null;
     const parsed = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(parsed.getTime())) return null;
@@ -265,7 +265,16 @@ export function useReportFeedback(items: ReadonlyMap<string, ServicePrescription
     return { feedback, active, content };
 }
 
-function focusText(node: HTMLSpanElement | null) { node?.focus(); }
+function focusText(node: HTMLElement | null) { node?.focus(); }
+
+type ReportPast = { status: ServicePrescriptionStatus; reportReceivedAt: string | null };
+type ReportQuestion = { version: number; pasts: ReportPast[]; chosen: ReportPast | null };
+
+function pastLabel({ status, reportReceivedAt }: ReportPast, pasts: readonly ReportPast[]) {
+    const day = formatDate(reportReceivedAt);
+    const twins = pasts.filter(past => past.status === status && formatDate(past.reportReceivedAt) === day).length > 1;
+    return optionLabel(STATUS_OPTIONS, status) + (day ? `, data del referto ${twins ? new Date(reportReceivedAt!).toLocaleString('it-IT') : day}` : '');
+}
 
 export function ReportConfirmation({ item, notice, ...feedback }: ReportFeedback & { item?: ServicePrescriptionItem | undefined; notice?: ReportNotice | undefined }) {
     return <div role="status">{notice?.message ?? (item?.status === 'report_received' && <>
@@ -277,10 +286,12 @@ export function ReportConfirmation({ item, notice, ...feedback }: ReportFeedback
 export function ReportAction({ item, onNotice, onIssue, clearIssue, position, prescribedAt }: ReportFeedback & {
     item: ServicePrescriptionItem; position?: number | undefined; prescribedAt?: Date | undefined;
 }) {
-    const [attempt, setAttempt] = useState<{ id: string; version?: number; issue?: ReportIssue; message?: string }>();
+    const [attempt, setAttempt] = useState<{ id: string; version?: number; issue?: ReportIssue; message?: string; question?: ReportQuestion }>();
+    const groupId = useId();
     const current = attempt?.id === item.id ? attempt : undefined;
     const saving = current?.version === item.version;
     const reopen = item.status === 'report_received';
+    const question = reopen && current?.question?.version === item.version ? current.question : undefined;
     const error = pendingIssue(item, current?.issue);
     if (current?.issue && !error) setAttempt(undefined);
     const messageVisible = current?.version !== undefined && item.version <= current.version + 1;
@@ -297,17 +308,21 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
         try {
             const response = await fetch(`/api/service-prescription-items/${encodeURIComponent(item.id)}`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ version: item.version, patientId: item.patientId, reportAction: reopen ? 'reopen' : 'receive' }),
+                body: JSON.stringify({ version: item.version, patientId: item.patientId, reportAction: reopen ? 'reopen' : 'receive', reopenAs: question?.chosen }),
             });
-            if (response.status === 409) return fail('Questa attesa è cambiata. Rileggi la prescrizione.');
+            if (response.status === 409) {
+                const refused = await response.json();
+                if (refused.code !== 'report_reopen_uncertain') return fail('Questa attesa è cambiata. Rileggi la prescrizione.');
+                return setAttempt({ id: item.id, question: { version: item.version, pasts: refused.alternatives, chosen: null } });
+            }
             const result = response.ok && await response.json();
             if (result.success !== true) throw new Error('report_unconfirmed');
             let message;
             if (reopen) {
                 const status = STATUS_OPTIONS.find(option => option.value === result.reopenedAs);
                 if (!status) throw new Error('reopen_unconfirmed');
-                const date = formatDate(item.reportReceivedAt);
-                message = `Riaperta come ${status.label}.` + (date ? ` Tolta la data del referto ${date}.` : '');
+                const date = formatDate(item.reportReceivedAt), restored = formatDate(result.reportReceivedAt);
+                message = `Riaperta come ${status.label}.` + (restored === date ? '' : restored ? ` Data del referto: ${restored}.` : ` Tolta la data del referto ${date}.`);
             }
             setAttempt({ id: item.id, version: item.version, message: message ?? `Referto ricevuto per ${name}.` });
             onNotice?.({ id: item.id, prescribedAt, position, message });
@@ -318,13 +333,20 @@ export function ReportAction({ item, onNotice, onIssue, clearIssue, position, pr
             notifyDbChange('service_prescription_items');
         }
     }
-    return <span>
-        {item.status !== 'cancelled' && <Button variant="text" disabled={saving}
+    return <div className="inline has-[fieldset]:order-last has-[fieldset]:w-full">
+        {question && <fieldset className="mx-0 mb-0 mt-2 grid min-w-0 border-0 p-0">
+            <legend className="mb-1 font-medium" tabIndex={-1} ref={focusText}>Dopo un ripristino ci sono più versioni di questa voce. Com’era prima del referto?</legend>
+            {question.pasts.map(past => <label key={`${past.status} ${past.reportReceivedAt}`} className={styles.choice}>
+                <input {...tooltipProps('Scegli com’era la voce prima del referto')} type="radio" name={groupId} checked={question.chosen === past}
+                    onChange={() => setAttempt({ id: item.id, question: { ...question, chosen: past } })} />
+                <span>{pastLabel(past, question.pasts)}</span></label>)}
+        </fieldset>}
+        {item.status !== 'cancelled' && <Button variant="text" disabled={saving || question?.chosen === null}
             onClick={singleClick(() => void submit())}
             aria-label={`${label}${!saving && !reopen ? ' per' : ''} ${name}`}>{label}</Button>}
         {!onIssue && error && <span role="alert">{error}</span>}
         {!onNotice && <span role="status">{messageVisible && current?.message && <span ref={focusText} tabIndex={-1}>{current.message}</span>}</span>}
-    </span>;
+    </div>;
 }
 
 export default function ServicePrescriptionManager({ patientId, register, clearIssue, embedded = false, surfaceClassName = 'patient-detail-section', before }: Props) {
@@ -746,9 +768,9 @@ export default function ServicePrescriptionManager({ patientId, register, clearI
                                                         return (
                                                             <li
                                                                 key={child.id}
-                                                                className="flex flex-col gap-1 py-1.5 text-sm md:flex-row md:items-center md:justify-between md:gap-3"
+                                                                className="flex flex-col gap-1 py-1.5 text-sm md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3"
                                                             >
-                                                                <div className="min-w-0 flex-1">
+                                                                <div className="min-w-0 flex-1 md:basis-40">
                                                                     <span className="font-medium text-[color:var(--lume-ink)]">{child.serviceName}</span>
                                                                     {child.serviceCode && (
                                                                         <span className="lume-code ml-2 text-[color:var(--lume-ink-muted)]">

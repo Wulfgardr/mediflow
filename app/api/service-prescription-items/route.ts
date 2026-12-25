@@ -5,7 +5,7 @@ import { readPrescriptionJsonObject } from '@/lib/prescription-json-body';
 import { NextResponse } from 'next/server';
 import {
     createHostServicePrescriptionItem,
-    listServicePrescriptionItems,
+    listHostServicePrescriptionItems,
 } from '@/lib/service-prescription-write';
 import { requireSession, unauthorizedResponse } from '@/lib/security/server-auth';
 
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 
     try {
         const { searchParams } = new URL(request.url);
-        const data = await listServicePrescriptionItems({
+        const data = await listHostServicePrescriptionItems({
             patientId: searchParams.get('patientId')?.trim(),
             prescriptionId: searchParams.get('prescriptionId')?.trim(),
         });
