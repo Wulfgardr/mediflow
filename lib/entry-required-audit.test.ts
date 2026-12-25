@@ -75,13 +75,10 @@ const { readEntryRevisionPage } = load('./entry-revision-read.ts') as typeof imp
 const historyRoute = load('../app/api/patients/[id]/entry-revisions/[entryId]/route.ts') as typeof import('../app/api/patients/[id]/entry-revisions/[entryId]/route.ts');
 const nativeHistoryRoute = load('../app/api/v1/network/patients/[id]/entries/[entryId]/revisions/route.ts') as typeof import('../app/api/v1/network/patients/[id]/entries/[entryId]/revisions/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-const observations: Record<string, unknown>[] = [];
 let serial = 0;
 const nextId = (name: string) => `c05-diary-${++serial}-${name}`;
 
 test.after(() => {
-    const report = process.env.MEDIFLOW_DIARY_CANDIDATE_REPORT;
-    if (report) writeFileSync(report, `${JSON.stringify({ observations }, null, 2)}\n`);
     clearAllSessions(); cleanupCookies(); sql.close(); dbServer.$client.close(); hooks.deregister();
     delete (globalThis as unknown as Record<symbol, typeof state>)[stateKey];
     rmSync(dataDir, { recursive: true, force: true });
@@ -161,12 +158,8 @@ async function capture(name: string, surface: Surface, operation: Operation, opt
     const body = options.body ?? options.mutateBody?.(validBody(surface, operation, ids)) ?? validBody(surface, operation, ids);
     const response = await invoke(surface, operation, routeIds, body, options.raw, options.headers);
     const after = readBack(ids.patientId, ids.entryId);
-    const rowChanged = JSON.stringify(after.allPatientEntries) !== JSON.stringify(before.allPatientEntries);
     const restUnchanged = JSON.stringify(after.patient) === JSON.stringify(before.patient)
         && JSON.stringify(after.memberships) === JSON.stringify(before.memberships);
-    observations.push({ name, surface, operation, status: response.status,
-        entryChanged: rowChanged, patientAndMembershipUnchanged: restUnchanged,
-        auditCount: after.audit.length, before, after });
     assert.equal(restUnchanged, true);
     return { response, before, after, ids };
 }
@@ -246,7 +239,6 @@ for (const surface of ['web', 'network'] as const) {
     test(`${surface} POST replay same explicit ID candidate`, async () => {
         const ids = seed(`${surface}-replay`, false);
         const body = validBody(surface, 'POST', ids);
-        const before = readBack(ids.patientId, ids.entryId);
         const first = await invoke(surface, 'POST', ids, body);
         const afterFirst = readBack(ids.patientId, ids.entryId);
         const second = await invoke(surface, 'POST', ids, body);
@@ -255,8 +247,6 @@ for (const surface of ['web', 'network'] as const) {
         assert.equal(second.status, surface === 'network' ? 200 : 409);
         assert.deepEqual(afterSecond, afterFirst);
         assert.equal(afterSecond.audit.length, 1);
-        observations.push({ name: 'same-id-replay', surface, operation: 'POST',
-            firstStatus: first.status, secondStatus: second.status, before, afterFirst, afterSecond });
     });
     test(`${surface} PUT stale version candidate`, async () => {
         const result = await capture(`${surface}-PUT-stale`, surface, 'PUT',

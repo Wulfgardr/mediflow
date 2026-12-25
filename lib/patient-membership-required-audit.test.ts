@@ -33,16 +33,12 @@ const { dbServer, openDbServer } = load('./db-server.ts') as typeof import('./db
 const archiveGeneration = bindSyntheticArchiveSessions('synthetic-session');
 openDbServer();
 const { ambulatories, patients, patientsToAmbulatories } = load('./schema.ts') as typeof import('./schema.ts');
-const routes = {
-    assign: load('../app/api/patients/assign/route.ts') as typeof import('../app/api/patients/assign/route.ts'),
-    unassign: load('../app/api/patients/unassign/route.ts') as typeof import('../app/api/patients/unassign/route.ts'),
-};
+const assignRoute = load('../app/api/patients/assign/route.ts') as typeof import('../app/api/patients/assign/route.ts');
 const sql = new Database(join(dataDir, 'medical.db'));
-type Operation = keyof typeof routes;
 let sequence = 0;
 let ids: string[];
 let requestId: string;
-function reset(operation: Operation) {
+function reset(withTargetMembership = false) {
     Object.assign(authState, { role: 'admin', authChannel: 'web', authenticated: true });
     sql.exec('DROP TRIGGER IF EXISTS membership_audit_fault');
     dbServer.delete(patientsToAmbulatories).run();
@@ -57,7 +53,7 @@ function reset(operation: Operation) {
     dbServer.insert(patients).values(ids.map(id => ({ id, firstName: 'Ada', lastName: 'Synthetic', taxCode: id,
         ambulatoryId: 'primary', version: 1, updatedAt: new Date('2020-01-01') }))).run();
     dbServer.insert(patientsToAmbulatories).values(ids.map(patientId => ({ patientId, ambulatoryId: 'primary' }))).run();
-    if (operation === 'unassign') dbServer.insert(patientsToAmbulatories)
+    if (withTargetMembership) dbServer.insert(patientsToAmbulatories)
         .values(ids.map(patientId => ({ patientId, ambulatoryId: 'target' }))).run();
 }
 function snapshot() {
@@ -70,11 +66,11 @@ function snapshot() {
         };
     } finally { reopened.close(); }
 }
-function payload(operation: Operation, values: Record<string, unknown> = {}) {
-    return { patientIds: ids, patientVersions: Object.fromEntries(ids.map(id => [id, 1])), [operation === 'assign' ? 'targetAmbulatoryId' : 'ambulatoryId']: 'target', ...values };
+function payload(values: Record<string, unknown> = {}) {
+    return { patientIds: ids, patientVersions: Object.fromEntries(ids.map(id => [id, 1])), targetAmbulatoryId: 'target', ...values };
 }
-function request(operation: Operation, body = JSON.stringify(payload(operation))) {
-    return routes[operation].POST(new Request(`http://127.0.0.1/api/patients/${operation}`, {
+function request(body = JSON.stringify(payload())) {
+    return assignRoute.POST(new Request('http://127.0.0.1/api/patients/assign', {
         method: 'POST', headers: { 'x-mediflow-archive-generation': archiveGeneration, 'content-type': 'application/json', 'x-request-id': requestId,
             'x-mediflow-source-surface': 'job', 'x-actor-ref': 'spoofed' }, body,
     }));
@@ -93,91 +89,84 @@ test.after(() => {
     delete (globalThis as unknown as Record<symbol, typeof authState>)[authKey];
     rmSync(dataDir, { recursive: true, force: true });
 });
-for (const operation of ['assign', 'unassign'] as const) {
-    for (const [timing, fault] of auditInsertFaults) {
-        test(`${operation}: second audit ${timing} ${fault} rolls back the whole batch`, async () => {
-            reset(operation);
-            const before = snapshot();
-            sql.exec(`CREATE TRIGGER membership_audit_fault ${timing} INSERT ON audit_events
-                WHEN NEW.subject_ref = '${ids[1]}' BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic second audit fault'" : ''}); END`);
-            const response = await request(operation);
-            const after = snapshot();
-            assert.deepEqual(after, before, 'no partial membership change or orphan first audit after reopening');
-            assert.equal(response.status, 500);
-        });
-    }
-    test(`${operation}: actual changes audit host identity; mixed no-op and replay preserve primary`, async () => {
-        reset(operation);
-        // First patient already has the requested state; only the second changes.
-        if (operation === 'assign') sql.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(ids[0], 'target');
-        else sql.prepare('DELETE FROM patients_to_ambulatories WHERE patient_id=? AND ambulatory_id=?').run(ids[0], 'target');
+for (const [timing, fault] of auditInsertFaults) {
+    test(`assign: second audit ${timing} ${fault} rolls back the whole batch`, async () => {
+        reset();
         const before = snapshot();
-        const response = await request(operation, JSON.stringify(payload(operation, { patientIds: [...ids, ids[1]],
-            actorRef: 'spoofed', notes: 'CLINICAL_SENTINEL' })));
-        assert.equal(response.status, 200);
-        assert.deepEqual(await response.json(), { success: true, count: 2, ...(operation === 'unassign' ? { ambulatoryId: 'target' } : {}) });
+        sql.exec(`CREATE TRIGGER membership_audit_fault ${timing} INSERT ON audit_events
+            WHEN NEW.subject_ref = '${ids[1]}' BEGIN SELECT RAISE(${fault}${fault === 'FAIL' ? ", 'synthetic second audit fault'" : ''}); END`);
+        const response = await request();
         const after = snapshot();
-        assert.deepEqual(after.patients[0], before.patients[0], 'current no-op changes nothing');
-        assert.deepEqual(after.patients[1], { ...before.patients[1], version: 2, updated_at: after.patients[1].updated_at }, 'only version and timestamp change');
-        assert.notEqual(after.patients[1].updated_at, before.patients[1].updated_at);
-        const events = after.events.slice(before.events.length);
-        assert.equal(events.length, 1);
-        const event = events[0];
-        assert.equal(event.event_type, 'patient.updated');
-        assert.equal(event.outcome, 'success');
-        assert.equal(event.subject_type, 'patient');
-        assert.equal(event.subject_ref, ids[1]);
-        assert.equal(event.actor_type, 'user');
-        assert.equal(event.actor_ref, 'synthetic-member-user');
-        assert.equal(event.source_surface, 'web');
-        assert.equal(event.request_id, requestId);
-        assert.deepEqual(JSON.parse(event.redacted_metadata as string), {
-            changedFields: ['ambulatoryMemberships'], resourceVersion: 2, flags: [`membership:${operation}ed`, 'auth:session'],
-        });
-        assert.equal((sql.prepare('SELECT count(*) AS n FROM patients_to_ambulatories WHERE ambulatory_id=?').get('target') as { n: number }).n,
-            operation === 'assign' ? 2 : 0);
-        assert.equal((await request(operation)).status, 409);
-        assert.equal((await request(operation, JSON.stringify(payload(operation, { patientVersions: { [ids[0]]: 1, [ids[1]]: 2 } })))).status, 200);
-        assert.deepEqual(snapshot(), after, 'replay has no mutation or false audit');
-    });
-    test(`${operation}: missing target or mixed missing/deleted patient rejects without effects`, async () => {
-        reset(operation);
-        for (const body of [
-            payload(operation, { [operation === 'assign' ? 'targetAmbulatoryId' : 'ambulatoryId']: 'missing' }),
-            payload(operation, { patientIds: [ids[0], 'missing'], patientVersions: { [ids[0]]: 1, missing: 1 } }),
-        ]) {
-            const before = snapshot();
-            assert.equal((await request(operation, JSON.stringify(body))).status, 404);
-            assert.deepEqual(snapshot(), before);
-        }
-        sql.prepare('UPDATE patients SET deleted_at=1 WHERE id=?').run(ids[1]);
-        const before = snapshot();
-        assert.equal((await request(operation)).status, 404);
-        assert.deepEqual(snapshot(), before);
+        assert.deepEqual(after, before, 'no partial membership change or orphan first audit after reopening');
+        assert.equal(response.status, 500);
     });
 }
-test('membership input: malformed/object/schema and byte-limit errors precede mutations', async () => {
-    reset('assign');
+test('assign: actual changes audit host identity; mixed no-op and replay preserve primary', async () => {
+    reset();
+    sql.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(ids[0], 'target');
     const before = snapshot();
-    for (const body of ['{', 'null', '[]', JSON.stringify(payload('assign', { patientIds: [1] })),
-        JSON.stringify(payload('assign', { targetAmbulatoryId: '' })),
+    const response = await request(JSON.stringify(payload({ patientIds: [...ids, ids[1]],
+        actorRef: 'spoofed', notes: 'CLINICAL_SENTINEL' })));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { success: true, count: 2 });
+    const after = snapshot();
+    assert.deepEqual(after.patients[0], before.patients[0], 'current no-op changes nothing');
+    assert.deepEqual(after.patients[1], { ...before.patients[1], version: 2, updated_at: after.patients[1].updated_at }, 'only version and timestamp change');
+    assert.notEqual(after.patients[1].updated_at, before.patients[1].updated_at);
+    const events = after.events.slice(before.events.length);
+    assert.equal(events.length, 1);
+    const event = events[0];
+    assert.equal(event.event_type, 'patient.updated');
+    assert.equal(event.outcome, 'success');
+    assert.equal(event.subject_type, 'patient');
+    assert.equal(event.subject_ref, ids[1]);
+    assert.equal(event.actor_type, 'user');
+    assert.equal(event.actor_ref, 'synthetic-member-user');
+    assert.equal(event.source_surface, 'web');
+    assert.equal(event.request_id, requestId);
+    assert.deepEqual(JSON.parse(event.redacted_metadata as string), {
+        changedFields: ['ambulatoryMemberships'], resourceVersion: 2, flags: ['membership:assigned', 'auth:session'],
+    });
+    assert.equal((sql.prepare('SELECT count(*) AS n FROM patients_to_ambulatories WHERE ambulatory_id=?').get('target') as { n: number }).n, 2);
+    assert.equal((await request()).status, 409);
+    assert.equal((await request(JSON.stringify(payload({ patientVersions: { [ids[0]]: 1, [ids[1]]: 2 } })))).status, 200);
+    assert.deepEqual(snapshot(), after, 'replay has no mutation or false audit');
+});
+test('assign: missing target or mixed missing/deleted patient rejects without effects', async () => {
+    reset();
+    for (const body of [
+        payload({ targetAmbulatoryId: 'missing' }),
+        payload({ patientIds: [ids[0], 'missing'], patientVersions: { [ids[0]]: 1, missing: 1 } }),
+    ]) {
+        const before = snapshot();
+        assert.equal((await request(JSON.stringify(body))).status, 404);
+        assert.deepEqual(snapshot(), before);
+    }
+    sql.prepare('UPDATE patients SET deleted_at=1 WHERE id=?').run(ids[1]);
+    const before = snapshot();
+    assert.equal((await request()).status, 404);
+    assert.deepEqual(snapshot(), before);
+});
+test('membership input: malformed/object/schema and byte-limit errors precede mutations', async () => {
+    reset();
+    const before = snapshot();
+    for (const body of ['{', 'null', '[]', JSON.stringify(payload({ patientIds: [1] })),
+        JSON.stringify(payload({ targetAmbulatoryId: '' })),
         ...[undefined, {}, { [ids[0]]: 1 }, { [ids[0]]: 1, [ids[1]]: 1, extra: 1 }, { [ids[0]]: 1, [ids[1]]: 0 }]
-            .map(patientVersions => JSON.stringify(payload('assign', { patientVersions })))]) {
-        assert.equal((await request('assign', body)).status, 400);
+            .map(patientVersions => JSON.stringify(payload({ patientVersions })))]) {
+        assert.equal((await request(body)).status, 400);
         assert.deepEqual(snapshot(), before);
     }
-    for (const operation of ['assign', 'unassign'] as const) {
-        assert.equal((await request(operation, ' '.repeat(262_145))).status, 413);
-        assert.deepEqual(snapshot(), before);
-    }
+    assert.equal((await request(' '.repeat(262_145))).status, 413);
+    assert.deepEqual(snapshot(), before);
 });
 
 for (const repair of ['fix-orphans', 'migrate-m2m'] as const) {
-    test(`version fence: no-op unassign then ${repair} rejects stale replay`, async () => {
-        reset('assign');
+    test(`version fence: ${repair} rejects stale assign replay`, async () => {
+        reset();
         sql.exec("DELETE FROM patients_to_ambulatories; UPDATE ambulatories SET is_default=1 WHERE id='primary'");
-        const body = JSON.stringify(payload('unassign', { ambulatoryId: 'primary' }));
-        assert.equal((await request('unassign', body)).status, 200);
+        const staleTarget = JSON.stringify(payload({ targetAmbulatoryId: 'target' }));
+        const stalePrimary = JSON.stringify(payload({ targetAmbulatoryId: 'primary' }));
         const before = snapshot();
         const route: { GET: () => Promise<Response>; POST: (request: Request) => Promise<Response> } = repair === 'fix-orphans'
             ? load('../app/api/system/fix-orphans/route.ts')
@@ -196,17 +185,18 @@ for (const repair of ['fix-orphans', 'migrate-m2m'] as const) {
         assert.equal(repeated.status, 200);
         if (repair === 'migrate-m2m') assert.deepEqual(await repeated.json(), { success: true, migrated: 0, total: 2 });
         assert.deepEqual(snapshot(), repaired, 'empty repair has no effects');
-        assert.equal((await request('unassign', body)).status, 409);
-        assert.deepEqual(snapshot(), repaired, 'replay cannot remove the repaired membership');
+        assert.equal((await request(staleTarget)).status, 409);
+        assert.equal((await request(stalePrimary)).status, 409);
+        assert.deepEqual(snapshot(), repaired, 'stale assign replay cannot mutate the repaired membership');
     });
 }
 
 test('stale batch precheck precedes every membership effect, including a stale no-op', async () => {
-    reset('assign');
+    reset();
     sql.prepare('INSERT INTO patients_to_ambulatories (patient_id, ambulatory_id) VALUES (?, ?)').run(ids[1], 'target');
     sql.prepare('UPDATE patients SET version=2 WHERE id=?').run(ids[1]);
     const before = snapshot();
-    const response = await request('assign');
+    const response = await request();
     assert.equal(response.status, 409);
     const conflict = await response.json();
     assert.equal(conflict.code, 'VERSION_CONFLICT');
@@ -218,7 +208,7 @@ test('stale batch precheck precedes every membership effect, including a stale n
 });
 
 test('migration: second required audit failure rolls back links, versions and events', async () => {
-    reset('assign');
+    reset();
     sql.exec('DELETE FROM patients_to_ambulatories');
     const before = snapshot();
     sql.exec(`CREATE TRIGGER membership_audit_fault BEFORE INSERT ON audit_events
@@ -229,12 +219,12 @@ test('migration: second required audit failure rolls back links, versions and ev
 });
 
 test('shared patient: current no-op assign then clear rejects replay; clear audit failure rolls back', async () => {
-    reset('unassign');
+    reset(true);
     sql.exec("UPDATE ambulatories SET type='test' WHERE id='target'");
     const { clearAmbulatory } = load('./ambulatory-host-destructive-test-fixture.ts') as typeof import('./ambulatory-host-destructive-test-fixture.ts');
     const context = { request: new Request('http://127.0.0.1/api/ambulatories/target/clear'),
         session: { id: 'synthetic-session', userId: 'synthetic-member-user', role: 'admin', authChannel: 'web' } } as Parameters<typeof clearAmbulatory>[0];
-    assert.equal((await request('assign')).status, 200);
+    assert.equal((await request()).status, 200);
     const before = snapshot();
     sql.exec(`CREATE TRIGGER membership_audit_fault BEFORE INSERT ON audit_events
         WHEN NEW.subject_ref = '${ids[1]}' BEGIN SELECT RAISE(IGNORE); END`);
@@ -250,13 +240,13 @@ test('shared patient: current no-op assign then clear rejects replay; clear audi
     const events = after.events.slice(before.events.length).filter(e => e.event_type === 'patient.updated');
     assert.equal(events.length, 2);
     assert.ok(events.every(e => JSON.parse(String(e.redacted_metadata)).resourceVersion === 2));
-    assert.equal((await request('assign')).status, 409);
+    assert.equal((await request()).status, 409);
     assert.deepEqual(snapshot(), after);
 });
 
 
 test('migration snapshot rejects replay after interposed membership removal', async () => {
-    reset('assign');
+    reset();
     sql.exec('DELETE FROM patients_to_ambulatories');
     const body = JSON.stringify({ candidates: ids.map(patientId => ({ patientId, patientVersion: 1,
         primaryAmbulatoryId: 'primary', ambulatoryVersion: 1 })) });
@@ -272,7 +262,7 @@ test('migration snapshot rejects replay after interposed membership removal', as
 
 test('migration preview binds the exact candidate set, versions and primary targets before effects', async () => {
     for (const change of ['version', 'primary', 'target-version', 'new-patient', 'linked', 'missing-target', 'exhausted'] as const) {
-        reset('assign');
+        reset();
         sql.exec('DELETE FROM patients_to_ambulatories');
         const expected = await migrationSnapshot();
         assert.equal(expected.candidates.length, 2);
@@ -293,7 +283,7 @@ test('migration preview binds the exact candidate set, versions and primary targ
     }
 });
 test('migration rejects malformed snapshots and requires identical Web admin admission for preview and execute', async () => {
-    reset('assign');
+    reset();
     sql.exec('DELETE FROM patients_to_ambulatories');
     const expected = await migrationSnapshot();
     const row = expected.candidates[0];
@@ -322,7 +312,7 @@ test('migration rejects malformed snapshots and requires identical Web admin adm
     Object.assign(authState, { role: 'admin', authChannel: 'web', authenticated: true });
 });
 test('migration preview refuses a snapshot larger than the execution byte limit without truncation', async () => {
-    reset('assign');
+    reset();
     sql.exec('DELETE FROM patients_to_ambulatories');
     dbServer.insert(patients).values({ id: '界'.repeat(22000), firstName: 'Synthetic', lastName: 'Patient', taxCode: 'LARGE', ambulatoryId: 'primary' }).run();
     const before = snapshot();
@@ -336,7 +326,7 @@ test('migration preview refuses a snapshot larger than the execution byte limit 
 
 
 test('migration executes the complete preview including tombstones and the last safe increment; stale identity fails', async () => {
-    reset('assign');
+    reset();
     sql.exec('DELETE FROM patients_to_ambulatories');
     sql.prepare('UPDATE patients SET version=?, deleted_at=1 WHERE id=?').run(Number.MAX_SAFE_INTEGER - 1, ids[0]);
     const expected = await migrationSnapshot();

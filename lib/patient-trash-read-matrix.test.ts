@@ -215,13 +215,11 @@ test('every GET route is either executed by the trash matrix or declared not pat
     for (const route of Object.keys(NOT_PATIENT_BOUND)) assert.ok(!executed.has(route) && getRoutes().includes(route), `Stale or duplicate classification: ${route}`);
 });
 
-const results: Array<{ cell: string; verdict: string; status: number }> = [];
 for (const cell of CELLS) {
     const name = `${cell.channel} GET /api/${cell.route}${cell.global ? ' (elenco generale)' : ''}`;
     test(`${name} excludes a patient in the trash and still serves an active one`, async () => {
         const trashed = await call(cell, 'cestino');
         const active = await call(cell, 'attiva');
-        results.push({ cell: name, verdict: verdict(trashed.body, cell.count), status: trashed.status });
         assert.equal(active.status, 200);
         assert.ok(cell.count ? cell.count.read(active.body) === 1 : active.body.includes(cell.control ?? 'attiva-'), `${name}: control did not return the active patient (${active.status} ${active.body.slice(0, 200)})`);
         assert.equal(verdict(trashed.body, cell.count), 'esclude', `${name}: ${trashed.status} ${trashed.body.slice(0, 300)}`);
@@ -258,5 +256,3 @@ test('after restore the ordinary reads serve the patient and its records again',
         else assert.ok(restored.body.includes(cell.control?.replace(/a/g, 'c') ?? 'cestino-'), `${cell.channel} ${cell.route}: ${restored.status} ${restored.body.slice(0, 200)}`);
     }
 });
-
-test.after(() => { if (process.env.TRASH_READ_MATRIX_OUT) writeFileSync(process.env.TRASH_READ_MATRIX_OUT, JSON.stringify(results, null, 2)); });

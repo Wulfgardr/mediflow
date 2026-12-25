@@ -211,7 +211,7 @@ for (const fence of ['revoca', 'blocco'] as const) {
     test('letture, depositi e visite attraverso la conferma di ' + fence, { timeout: 15_000 }, async t => {
         const { createAgentMandateStore } = await import('../agent-mandate-store.ts');
         const { createAgentPairingStore } = await import('../agent-pairing-store.ts');
-        const { sealAgentItem } = await import('../agent-cassette-crypto.ts');
+        const { sealAgentItemNode } = await import('../../packages/agent-client/src/cassette-crypto.ts');
         const { syntheticLoopbackRequest } = await import('./loopback-ingress-test-fixture.ts');
         const context = await import('../../app/api/agent/v1/context/route.ts');
         const cassettes = await import('../../app/api/agent/v1/visits/route.ts');
@@ -226,7 +226,7 @@ for (const fence of ['revoca', 'blocco'] as const) {
         const bearer = { authorization: 'Bearer ' + credential.token, 'content-type': 'application/json' };
         const envelope = async () => {
             const visitId = randomUUID();
-            return { visitId, operation: 'visita.apri', anchor: await sealAgentItem(publicKey,
+            return { visitId, operation: 'visita.apri', anchor: sealAgentItemNode(publicKey,
                 { mandateRef: mandate.id, visitId, itemId: visitId, kind: 'anchor' }, new TextEncoder().encode('Sintetico')) };
         };
         const deposit = (json: Awaited<ReturnType<typeof envelope>>, body?: ReadableStream<Uint8Array>) => cassettes.POST(syntheticLoopbackRequest(
