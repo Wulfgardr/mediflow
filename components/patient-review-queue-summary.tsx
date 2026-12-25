@@ -1,9 +1,5 @@
 'use client';
 
-/* WUL-262 compact "cosa rivedere adesso" summary for patient detail.
-   Thin renderer over lib/domain/documents/patient-review-queue-summary: every row anchors to an
-   existing panel without duplicating panel content. */
-
 import { Disclosure } from '@/components/disclosure';
 
 import type {
