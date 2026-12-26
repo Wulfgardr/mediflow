@@ -516,11 +516,8 @@ final class MobileVisitTests: XCTestCase {
     }
 
     private func visits() -> (PairedPatientsWorkspaceModel, MobileVisitProductCoordinator) {
-        let suite = "MobileVisitTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let workspace = PairedPatientsWorkspaceModel(
-            pairedStore: HomeBasePairedStore(userDefaults: defaults,
+            pairedStore: HomeBasePairedStore(userDefaults: InMemoryUserDefaults.make(),
                 keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
                 keychainDeleter: { _, _ in .success(()) }),
             cacheStore: HomeBasePatientCacheStore(cacheDirectory: directory.appendingPathComponent("cache"),

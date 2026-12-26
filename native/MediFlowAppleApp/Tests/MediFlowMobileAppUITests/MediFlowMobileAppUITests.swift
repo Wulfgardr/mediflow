@@ -174,7 +174,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(patientActionsButton.isHittable)
         XCTAssertTrue(app.staticTexts["patient-detail-metadata"].label.contains("Nascita 20/07/1951"))
         let code = app.buttons["patient-copy-identifier"]
-        XCTAssertEqual(code.value as? String, "DEMOFER0000X")
+        XCTAssertEqual(code.value as? String, "DEMOCAS0000X")
         let write = app.buttons["homebase-open-new-entry-button"]
         XCTAssertTrue(write.isHittable)
         XCTAssertLessThan(code.frame.maxY, write.frame.minY)
