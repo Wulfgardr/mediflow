@@ -157,13 +157,13 @@ test('blocco su documento dal browser: il documento resta finché il blocco non 
     const setting = db.prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
     setting.run('territorial.packs', JSON.stringify({ schemaVersion: 'mediflow.territorial-packs.v1', revision: 1, preset: 'core+it+lom' }));
     setting.run('territorial.packs.initialization', 'synthetic');
-    const patientId = await page.evaluate(async () => {
+    const patientId = await page.evaluate(async taxCode => {
       const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ firstName: 'Documento', lastName: 'Bloccato', taxCode: demoIdentifier(101),
+        body: JSON.stringify({ firstName: 'Documento', lastName: 'Bloccato', taxCode,
           birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
       if (!response.ok) throw new Error(`Synthetic patient: HTTP ${response.status}`);
       return (await response.json() as { id: string }).id;
-    });
+    }, demoIdentifier(101));
     const name = 'Referto sintetico sotto blocco.txt';
     const openDocuments = async () => {
       await page.goto(`/patients/${patientId}/modules`);

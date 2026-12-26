@@ -49,12 +49,12 @@ pinAccount('renewing tab B preserves tab A authority and transfers the key witho
         expect((await authority.json()).hasSession).toBe(true);
         expect(locks).toEqual([]);
         await expect(page.getByRole('navigation', { name: 'Navigazione principale', exact: true })).toBeVisible();
-        const patientId = await page.evaluate(async () => {
+        const patientId = await page.evaluate(async taxCode => {
             const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ firstName: 'Persona', lastName: 'SinteticaSchede', taxCode: demoIdentifier(7), birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
+                body: JSON.stringify({ firstName: 'Persona', lastName: 'SinteticaSchede', taxCode, birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
             if (!response.ok) throw new Error('SYNTHETIC_PATIENT_FAILED');
             return (await response.json()).id as string;
-        });
+        }, demoIdentifier(7));
         await page.getByRole('navigation', { name: 'Navigazione principale', exact: true }).getByRole('link', { name: 'Pazienti', exact: true }).click();
         await page.getByRole('option', { name: /SinteticaSchede/ }).press('Enter');
         await expect(page).toHaveURL(new RegExp(`/patients/${patientId}/modules$`));
@@ -89,12 +89,12 @@ pinAccount('renewing tab B preserves tab A authority and transfers the key witho
 
 for (const donor of ['fresh', 'restored', 'legacy'] as const) pinAccount('a renewed tab can rotate the PIN and recover the same note with a ' + donor + ' donor session', async ({ page, context, isolatedRuntime }) => {
     await bootstrapUnlockedSession(page, agentVisitPin);
-    const patientId = await page.evaluate(async () => {
+    const patientId = await page.evaluate(async taxCode => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Persona', lastName: 'Sintetica PIN', taxCode: demoIdentifier(7), birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Persona', lastName: 'Sintetica PIN', taxCode, birthDate: '1980-01-01T00:00:00.000Z', address: '', phone: '', diagnoses: [] }) });
         if (!response.ok) throw new Error('SYNTHETIC_PATIENT_FAILED');
         return (await response.json()).id as string;
-    });
+    }, demoIdentifier(7));
     await openUnlockedDocument(page, `/patients/${patientId}/modules`, agentVisitPin);
     await startEntry(page);
     const note = 'SYNTHETIC_PIN_ROTATION_NOTE';

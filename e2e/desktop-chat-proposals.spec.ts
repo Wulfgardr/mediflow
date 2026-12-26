@@ -32,12 +32,12 @@ test('the chat deposits a note, a therapy, a new checkup and a diagnosis; the ch
             revision, () => undefined, 'synthetic-e2e');
         catalog.activate(preview.previewId, revision, () => undefined, 'synthetic-e2e');
     } finally { catalog.close(); }
-    const id = await page.evaluate(async () => {
+    const id = await page.evaluate(async taxCode => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode: demoIdentifier(7), birthDate: '1980-01-01', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode, birthDate: '1980-01-01', diagnoses: [] }) });
         if (!response.ok) throw new Error('synthetic_patient_unavailable');
         return (await response.json()).id as string;
-    });
+    }, demoIdentifier(7));
     await openSyntheticPatient(page, 'Sintetica', 'Sintetica', id);
     const database = new Database(archive, { readonly: true, fileMustExist: true });
     const chart = () => ({

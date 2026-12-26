@@ -537,7 +537,7 @@ test('il conteggio per impronta include le due voci CDA una sola volta', async (
     await bootstrapUnlockedSession(page, PIN);
     const root = mkdtempSync(path.join(tmpdir(), 'mf-cda-'));
     try {
-        const { code, iso } = syntheticPerson('SNTXQA');
+        const { code, iso } = syntheticPerson('SNTQXA');
         const paziente = { nome: 'Qax', cognome: 'Sintetica', cf: code, nascita: iso };
         await page.evaluate(async p => {
             const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -59,12 +59,12 @@ test('J-3: catalogo di un’altra agenzia con fonte, colonne, anteprima e confer
   const evidence = process.env.DRUG_CATALOG_EVIDENCE_DIR || info.outputPath('catalogo-farmaci');
   mkdirSync(evidence, { recursive: true });
   await bootstrapUnlockedSession(page, SYNTHETIC_PIN);
-  const patientId = await page.evaluate(async () => {
+  const patientId = await page.evaluate(async taxCode => {
     const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ firstName: 'Catalogo', lastName: 'Agenzia', taxCode: demoIdentifier(74), birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
+      body: JSON.stringify({ firstName: 'Catalogo', lastName: 'Agenzia', taxCode, birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
     if (!response.ok) throw new Error(`Synthetic patient: HTTP ${response.status}`);
     return (await response.json() as { id: string }).id;
-  });
+  }, demoIdentifier(74));
   const status = async () => {
     const response = await documentRequests(page).get('/api/drugs?count=1');
     expect(response.status()).toBe(200);

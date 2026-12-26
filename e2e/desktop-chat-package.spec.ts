@@ -85,12 +85,12 @@ for (const recipient of ['chatgpt_codex_local', 'claude_desktop'] as const) test
     await guide.getByRole('link', { name: 'Richieste di abbinamento' }).click();
     await page.getByRole('button', { name: 'Aggiorna richieste', exact: true }).click();
     await page.getByRole('button', { name: 'Approva ' + code, exact: true }).click();
-    const id = await page.evaluate(async () => {
+    const id = await page.evaluate(async taxCode => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode: demoIdentifier(7), birthDate: '1980-01-01', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Enote', lastName: 'Sintetica', taxCode, birthDate: '1980-01-01', diagnoses: [] }) });
         if (!response.ok) throw new Error('synthetic_patient_unavailable');
         return (await response.json()).id as string;
-    });
+    }, demoIdentifier(7));
     await openSyntheticPatient(page, 'Sintetica', 'Sintetica', id);
     const database = new Database(path.join(data, 'medical.db'), { readonly: true, fileMustExist: true });
     const cassettes = () => database.prepare('SELECT COUNT(*) FROM agent_cassettes').pluck().get();

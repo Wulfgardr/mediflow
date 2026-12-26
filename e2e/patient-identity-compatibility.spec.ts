@@ -5,12 +5,12 @@ import { bootstrapUnlockedSession, openUnlockedDocument } from './utils';
 
 test('modifica note con CF storico invalido, mantenendo il rifiuto dei cambi invalidi', async ({ page }) => {
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const id = await page.evaluate(async () => {
+    const id = await page.evaluate(async taxCode => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Qax', lastName: 'Compatibilità Sintetica', taxCode: demoIdentifier(5) }) });
+            body: JSON.stringify({ firstName: 'Qax', lastName: 'Compatibilità Sintetica', taxCode }) });
         if (response.status !== 201) throw new Error(`Creazione legacy: HTTP ${response.status}`);
         return (await response.json()).id as string;
-    });
+    }, demoIdentifier(5));
     await openUnlockedDocument(page, `/patients/${id}/edit`);
     const code = page.getByLabel('Codice fiscale', { exact: true });
     await expect(code).toHaveValue(demoIdentifier(5));

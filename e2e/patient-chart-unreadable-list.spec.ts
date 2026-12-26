@@ -14,12 +14,12 @@ test('saving a therapy from the ICD catalog preserves the chart’s unreadable d
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await bootstrapUnlockedSession(page, pin);
-    const patientId = await page.evaluate(async () => {
+    const patientId = await page.evaluate(async taxCode => {
         const response = await fetch('/api/patients', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ firstName: 'Scheda', lastName: 'Protetta', taxCode: demoIdentifier(130), birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
+            body: JSON.stringify({ firstName: 'Scheda', lastName: 'Protetta', taxCode, birthDate: '1980-01-01T00:00:00.000Z', diagnoses: [] }) });
         if (!response.ok) throw new Error(`Synthetic patient: HTTP ${response.status}`);
         return (await response.json() as { id: string }).id;
-    });
+    }, demoIdentifier(130));
     const file = path.join(isolatedRuntime.dataDirectory, 'medical.db');
     const otherKey = await webcrypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']) as CryptoKey;
     const sealed = await encryptData([{ code: '1A00', description: 'Diagnosi sintetica', system: 'ICD-11', date: '2026-01-01T00:00:00.000Z' }], otherKey);
