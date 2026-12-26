@@ -218,8 +218,13 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
     const retry = readTray.getByRole('button', { name: 'Riprova', exact: true });
     f.state.hold = new Promise<void>(resolve => release = resolve); f.state[endpoint] = 503;
     const failed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/' + endpoint && response.status() === 503);
-    await refresh.click(); await expect(refresh).toBeDisabled(); await expect(readTray.getByText(content, { exact: true })).toBeVisible();
-    await shot('refresh-last-good', readTray.locator('[data-view-state="loading"]'));
+    const firstRow = readTray.getByText(content, { exact: true });
+    const rowTop = () => firstRow.evaluate(element => element.getBoundingClientRect().top + window.scrollY);
+    const settledTop = await rowTop();
+    await refresh.click(); await expect(refresh).toBeDisabled(); await expect(firstRow).toBeVisible();
+    const refreshNote = readTray.getByRole('status').filter({ hasText: /^Aggiornamento/u });
+    await expect(refreshNote).toBeVisible(); expect(await rowTop()).toBe(settledTop);
+    await shot('refresh-last-good', refreshNote);
     release(); f.state.hold = null; await failed;
     await expect(readTray.getByRole('alert')).toContainText(errorText);
     await expect(readTray.getByText(content, { exact: true })).toBeVisible(); await expect(refresh).toHaveCount(0);
@@ -249,6 +254,10 @@ for (const area of ['turno', 'diario'] as const) test(`Agenda and global diary: 
     await shot('page-restore-pending', readTray.locator('[data-view-state="loading"]'));
     release(); f.state.hold = null; await ready();
     await scope(null); await page.reload(); await unlockIfNeeded(page, '1234'); await ready();
+    const implicitTop = await rowTop();
+    f.state.hold = new Promise<void>(resolve => release = resolve);
+    await refresh.click(); await expect(refreshNote).toBeVisible(); expect(await rowTop()).toBe(implicitTop);
+    release(); f.state.hold = null; await ready();
     f.state[endpoint] = 503; await refresh.click(); await expect(readTray.getByRole('alert')).toContainText(errorText);
     await expect(readTray.getByText(content, { exact: true })).toHaveCount(0);
     await expect(readTray).not.toContainText('Inventata Agenda');

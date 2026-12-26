@@ -101,6 +101,8 @@ test('nota, diagnosi, terapia ed esenzione: chip, bozza conservata, deselezione 
     await editor.fill(NOTE);
     await expect(page.getByTestId('entry-chip').filter({ hasText: 'Barthel' })).toContainText('non nel catalogo delle scale');
     await expect(chip(page, /^Barthel: non nel catalogo delle scale$/u)).toHaveAttribute('aria-disabled', 'true');
+    const chipColor = (state: string) => page.locator(`[data-testid="entry-chip"][data-state="${state}"]`).first().evaluate(element => getComputedStyle(element).color);
+    expect(await chipColor('missing')).not.toBe(await chipColor('proposal'));
     await acceptElements(page);
     await expect(chip(page, /^Proposta: Broncopneumopatia cronica ostruttiva, ICD-11 CA22, nella bozza$/u)).toBeVisible();
 

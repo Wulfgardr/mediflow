@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   Database,
   FileText,
-  Inbox,
   Sparkles,
   UserSquare2,
 } from 'lucide-react';
@@ -31,13 +30,12 @@ function LiveDocumentReviewArea({
   onOpenArea,
   commandTrigger,
 }: {
-  patient?: Kree8Patient | null;
+  patient: Kree8Patient;
   onOpenArea: (area: AreaId) => void;
   commandTrigger?: ReactNode;
 }) {
-  const liveWorkspace = useLiveQuery<ReviewWorkspace | null>(
+  const liveWorkspace = useLiveQuery<ReviewWorkspace>(
     async () => {
-      if (!patient) return null;
       const patientId = patient.id;
       const [entries, therapies, checkups, observations, attachments, record] = await Promise.all([
         db.entries.query({ patientId }).toArray(),
@@ -51,11 +49,11 @@ function LiveDocumentReviewArea({
       const built = buildPatientWorkspace({ patient, entries, therapies, checkups, observations, attachments });
       return { ...built, patientId, documentInsightCount: readDocumentInsightCount(record) };
     },
-    [patient?.id],
+    [patient.id],
     undefined,
     ['patients', 'entries', 'therapies', 'checkups', 'observations', 'attachments'],
   );
-  const workspace = liveWorkspace?.patientId === patient?.id ? liveWorkspace : undefined;
+  const workspace = liveWorkspace?.patientId === patient.id ? liveWorkspace : undefined;
   const isWorkspaceLoading = workspace === undefined;
   const codingHints = workspace?.codingHints ?? [];
   const documentNames = workspace?.recentAttachmentNames ?? [];
@@ -77,9 +75,7 @@ function LiveDocumentReviewArea({
           <p className={styles.caption}>Revisione documentale</p>
           <h1 className={styles.title}>Evidenza, decisione e prossimo passo</h1>
           <p className={styles.subtitle}>
-            {patient
-              ? <>Un solo flusso di revisione per <PrivacyBlur>{patient.name}</PrivacyBlur>, con provenienza e responsabilità leggibili.</>
-              : 'Seleziona un paziente per aprire il suo flusso di revisione documentale.'}
+            Un solo flusso di revisione per <PrivacyBlur>{patient.name}</PrivacyBlur>, con provenienza e responsabilità leggibili.
           </p>
         </div>
         {commandTrigger}
@@ -94,7 +90,7 @@ function LiveDocumentReviewArea({
         <div className={styles.section}>
           <p className={styles.sectionLabel}>Evidenza</p>
           <h2 id="lume-review-case-title" className={styles.sectionHeading}>
-            {patient ? <PrivacyBlur>{patient.name}</PrivacyBlur> : 'Caso non selezionato'}
+            <PrivacyBlur>{patient.name}</PrivacyBlur>
           </h2>
           <p className={styles.register} data-lume-register="true">
             Provenienza: archivio locale · Stato: {isWorkspaceLoading ? 'caricamento' : 'da rivedere'} · Sintesi: {insightsNote ?? documentInsightCount}
@@ -179,32 +175,18 @@ function LiveDocumentReviewArea({
               <Database size={12} aria-hidden="true" />
               Repertori
             </button>
-            {patient ? (
-              <>
-                <button {...tooltipProps('Torna al quadro clinico del paziente')} type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
-                  <UserSquare2 size={12} aria-hidden="true" />
-                  Torna al quadro
-                </button>
-                <Link {...tooltipProps('Apre l’archivio documenti nella scheda del paziente')}
-                  href={`${patient.modulesHref}#documenti`}
-                  className={styles.primaryAction}
-                  data-lume-primary="true"
-                >
-                  <ArrowUpRight size={13} aria-hidden="true" />
-                  Apri documenti
-                </Link>
-              </>
-            ) : (
-              <button {...tooltipProps('Torna all’elenco dei pazienti per sceglierne uno')}
-                type="button"
-                className={styles.primaryAction}
-                data-lume-primary="true"
-                onClick={() => onOpenArea('incarico')}
-              >
-                <Inbox size={13} aria-hidden="true" />
-                Scegli paziente
-              </button>
-            )}
+            <button {...tooltipProps('Torna al quadro clinico del paziente')} type="button" className={styles.quietAction} onClick={() => onOpenArea('scheda')}>
+              <UserSquare2 size={12} aria-hidden="true" />
+              Torna al quadro
+            </button>
+            <Link {...tooltipProps('Apre l’archivio documenti nella scheda del paziente')}
+              href={`${patient.modulesHref}#documenti`}
+              className={styles.primaryAction}
+              data-lume-primary="true"
+            >
+              <ArrowUpRight size={13} aria-hidden="true" />
+              Apri documenti
+            </Link>
           </div>
         </div>
       </section>

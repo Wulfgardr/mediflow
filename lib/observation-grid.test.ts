@@ -74,7 +74,7 @@ test('nessuna grafia dà un’indicazione, una variazione o un punto diversi dal
                 if (signal !== report.flag) assert.equal(signal, 'da verificare', context);
                 const [measure] = projectQuadroMeasures([previous, current]);
                 const point = measureSeries([previous, current], current.id).find(({ time }) => time === REPORTED.getTime());
-                if (point) assert.equal(point.value, report.number, context);
+                if (point && point.value !== null) assert.equal(point.value, report.number, context);
                 const change = measuredChange(current, previous);
                 if (change !== null) assert.equal(change, report.number - 7, context);
                 assert.equal(measure?.delta === undefined, change === null, context);

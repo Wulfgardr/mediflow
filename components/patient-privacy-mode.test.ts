@@ -708,6 +708,8 @@ test('intestazione scheda: copre ADI attiva e sostanza allergia, lascia visibile
     assert.equal(onText.includes('ADI attiva'), false, 'ADI attiva deve essere coperta in modalità riservata');
     assert.equal(onText.includes('Penicillina sintetica'), false);
     assert.equal(onText.includes('Allergia:'), true, 'la pillola Allergia: resta visibile');
+    const unread = renderToStaticMarkup(createElement(PrivacyProvider, null, createElement(PatientHeaderIdentity, { name: 'Caso Uno', details: { exemptions: null } })));
+    assert.match(unread, /Esenzioni non leggibili/u);
 });
 
 test('proposta di controllo, conservazione, nuova scheda duplicata e modifica dati archiviati coprono i dati in modalità riservata', async context => {

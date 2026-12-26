@@ -1,6 +1,7 @@
 'use client';
 
 import { DisclosureControl } from '@/components/disclosure';
+import { MeasureTrend, measureSeries } from '@/components/measure-trend';
 import PrivacyBlur from '@/components/privacy-blur';
 import { usePrivacyOptional } from '@/components/privacy-provider';
 import styles from './clinical-register.module.css';
@@ -17,7 +18,7 @@ import { Activity, Minus, MoreHorizontal, Plus, TrendingDown, TrendingUp } from 
 import { ApiConflictError, db } from '@/lib/db';
 import { notifyDbChange } from '@/lib/live-query';
 import { formatMeasureValue, formatUnitForDisplay, searchStaticTerminology } from '@/lib/terminology';
-import { classifyObservationRange, formatReferenceRange, measuredChange, measuredNumber, SIGNAL_LABELS, storedNumber, typedNumberProblem } from '@/lib/observation-range';
+import { classifyObservationRange, formatReferenceRange, measuredChange, SIGNAL_LABELS, storedNumber, typedNumberProblem } from '@/lib/observation-range';
 import { observationSeriesKey, projectQuadroMeasures } from '@/lib/patient-quadro';
 import {
     applyObservationPrefill,
@@ -40,42 +41,6 @@ const DEFAULT_OBSERVATION_UNIT = 'mm[Hg]';
 const storedBound = (typed: string) => storedNumber(typed)?.toString() ?? (typed.trim() || undefined);
 
 const signalStyle: Record<string, string | undefined> = { alto: styles.critical, basso: styles.critical, 'da verificare': styles.statusWarning };
-
-function Sparkline({ values }: { values: number[] }) {
-    if (values.length < 2) return null;
-    const width = 56;
-    const height = 18;
-    const pad = 2;
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const span = max - min || 1;
-    const points = values
-        .map((value, index) => {
-            const x = pad + (index / (values.length - 1)) * (width - pad * 2);
-            const y = height - pad - ((value - min) / span) * (height - pad * 2);
-            return `${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' ');
-    return (
-        <svg
-            width={width}
-            height={height}
-            viewBox={`0 0 ${width} ${height}`}
-            aria-hidden="true"
-            className="text-[color:var(--lume-ink-muted)]"
-        >
-            <polyline
-                points={points}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-            />
-        </svg>
-    );
-}
 
 export type { ObservationPrefill } from '@/lib/observation-prefill';
 
@@ -181,25 +146,18 @@ export default function ObservationManager({
 
     const groups = useMemo(() => {
         if (!observations) return undefined;
-        const bySeries = new Map<string, Observation[]>();
+        const bySeries = new Map<string, Pick<Observation, 'code' | 'display' | 'unitCode' | 'codeSystem'> & { key: string; regionId: string; latest: Observation; items: Observation[] }>();
         for (const observation of observations) {
             const key = observationSeriesKey(observation);
-            const bucket = bySeries.get(key);
-            if (bucket) {
-                bucket.push(observation);
+            const group = bySeries.get(key);
+            if (group) {
+                group.items.push(observation);
             } else {
-                bySeries.set(key, [observation]);
+                const { code, display, unitCode, codeSystem } = observation;
+                bySeries.set(key, { key, regionId: `param-region-${encodeURIComponent(key)}`, code, display, unitCode, codeSystem, latest: observation, items: [observation] });
             }
         }
-        return Array.from(bySeries, ([key, items]) => ({
-            key,
-            regionId: `param-region-${encodeURIComponent(key)}`,
-            code: items[0].code,
-            display: items[0].display,
-            unitCode: items[0].unitCode,
-            codeSystem: items[0].codeSystem,
-            items,
-        }));
+        return Array.from(bySeries.values());
     }, [observations]);
 
     useEffect(() => {
@@ -346,7 +304,8 @@ export default function ObservationManager({
         <Icon size={14} aria-label={isPrivacyMode ? undefined : label} aria-hidden={isPrivacyMode || undefined} />
     );
     const unavailable = observationsError instanceof Error && observationsError.message === 'Authenticated list unavailable.';
-    const readable = !failed && !observationsLoading && observations !== undefined;
+    const waiting = observationsLoading && !observations?.some(item => item.patientId === patientId);
+    const readable = !failed && !waiting && observations !== undefined;
     const count = readable ? formatCountLabel(observations.length, 'misura', 'misure') : undefined;
     const content = (
         <div className={styles.register} data-clinical-register="observations">
@@ -430,11 +389,13 @@ export default function ObservationManager({
                     <button {...tooltipProps('Ordina le misure per data')} type="button" aria-pressed={!onlyOutOfRange && viewMode === 'data'} onClick={() => selectView('data')}>Per data</button>
                     <button {...tooltipProps('Mostra solo le misure fuori dall’intervallo di riferimento')} type="button" aria-pressed={onlyOutOfRange} onClick={() => setOnlyOutOfRange(active => !active)}>Solo fuori intervallo</button>
                 </div>
+                <p role="status" className={styles.muted}>{observationsLoading && 'Lettura delle misure in corso…'}</p>
             </div>}
+            <div aria-busy={observationsLoading}>
             {failed ? <ViewState state={unavailable ? 'unavailable' : 'error'}
                 title={unavailable ? 'La lettura delle misure non è disponibile.' : 'Impossibile leggere le misure.'}
                 action={unavailable ? undefined : { label: 'Riprova la lettura', onClick: refresh }} />
-            : observationsLoading ? <ViewState state="loading" title="Lettura delle misure in corso…" />
+            : waiting ? <ViewState state="loading" title="Lettura delle misure in corso…" />
             : groups === undefined ? <ViewState state="unavailable" title="La lettura delle misure non è disponibile." />
             : groups.length === 0 ? <ViewState state="empty" title="Nessuna misura registrata." />
             : onlyOutOfRange ? (
@@ -461,7 +422,7 @@ export default function ObservationManager({
             </section>) : <div className={styles.split}>
                 <div><table className={`${styles.table} ${styles.observationTable}`}><thead><tr><th>Misura</th><th className={styles.value}>Valore</th><th>Data</th><th className={styles.secondaryColumn}>Variazione</th></tr></thead><tbody>
                     {groups.map(group => {
-                        const latest = group.items[0];
+                        const { latest } = group;
                         const previous = group.items.find(item => new Date(item.observedAt).getTime() < new Date(latest.observedAt).getTime());
                         const delta = measuredChange(latest, previous);
                         const flag = classifyObservationRange(latest);
@@ -480,13 +441,14 @@ export default function ObservationManager({
                     {groups.map(group => {
                         const isOpen = openGroups.has(group.key); const isFull = fullGroups.has(group.key);
                         const label = italianLoincLabel(group.code, group.display);
-                        const chartValues = group.items.slice(0,12).reverse().map(item => measuredNumber(item)).filter((n): n is number => n !== null);
+                        const series = measureSeries(group.items, group.latest.id);
+                        const signal = signalStyle[String(classifyObservationRange(group.latest))];
                         const visibleItems = isFull ? group.items : group.items.slice(0,5);
                         return <section key={group.key} id={group.regionId} hidden={!isOpen}>
                             {isOpen && <>
                                 <header className={styles.sectionHead}><h3><PrivacyBlur>{label}</PrivacyBlur></h3><span><PrivacyBlur>{formatUnitForDisplay(group.unitCode)}</PrivacyBlur></span></header>
                                 <p className={`${styles.muted} lume-code`}><PrivacyBlur>{group.codeSystem} {group.code}</PrivacyBlur></p>
-                                <div className={styles.trend}><PrivacyBlur className="block"><Sparkline values={chartValues} /></PrivacyBlur></div>
+                                {series.length > 1 && <div className={styles.trend}><PrivacyBlur className="block"><MeasureTrend series={series} critical={signal === styles.critical} width={320} height={96} /></PrivacyBlur></div>}
                                 <table className={`${styles.table} ${styles.observationHistory}`}><thead><tr><th>Data</th><th>Valore</th><th aria-label="Azioni" /></tr></thead><tbody>{visibleItems.map(item => {
                                     const flag = classifyObservationRange(item); const range = formatReferenceRange(item.refLow, item.refHigh, item.refText);
                                     const menuLabel = `Azioni misura${isPrivacyMode ? '' : ` ${label}`} del ${new Date(item.observedAt).toLocaleDateString('it-IT')}`;
@@ -504,6 +466,7 @@ export default function ObservationManager({
                     })}
                 </aside>
             </div>}
+            </div>
         </div>
     );
     return <CollapsibleSection id="parametri" title="Parametri" icon={Activity} count={count} defaultOpen={formOpen}
