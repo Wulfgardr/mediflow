@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import test, { after } from 'node:test';
 import { z } from 'zod';
 import { bindSyntheticArchiveSessions, issueSyntheticWebSession, retireSyntheticWebSession } from './security/web-auth-lifecycle-owner-test-fixture';
+import { retire } from './security/web-auth-lifecycle-owner-adapter';
 import { startFakeLocalVoice } from './local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge } from './local-voice/web-bridge';
 
@@ -234,7 +235,7 @@ test('il blocco ritira solo la registrazione di quella sessione anche senza DELE
     const read = () => item.GET(page(`/api/local-voice/${id}?subject=${PATIENT_A}`), params(id));
     retireSyntheticWebSession(other);
     assert.equal((await as(active, read)).status, 200);
-    retireSyntheticWebSession(active);
+    assert.equal(retire(active, 'dispose').outcome, 'completed');
     assert.equal((await as(active, read)).status, 404);
     for (let i = 0; i < 100 && fake.state.session; i++) await new Promise(resolve => setImmediate(resolve));
     assert.equal(fake.state.session, null);
@@ -245,6 +246,18 @@ test('il blocco ritira solo la registrazione di quella sessione anche senza DELE
     assert.notEqual(nextId, id);
     const discard = () => item.DELETE(page(`/api/local-voice/${nextId}?subject=${PATIENT_A}`, { method: 'DELETE' }), params(nextId));
     assert.equal((await as(USER_B, discard)).status, 204);
+});
+
+test('se l’orologio arretra la scadenza lontana non interrompe la visita appena aperta', async t => {
+    const active = newSession('voice-long');
+    t.mock.method(Date, 'now', () => active.expiresAt - 3_000_000_000);
+    const start = () => root.POST(page('/api/local-voice', { method: 'POST', json: { subject: PATIENT_A, mode: 'visit' } }));
+    assert.equal((await as(active, start)).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(fake.state.session);
+    assert.equal(retire(active, 'dispose').outcome, 'completed');
+    for (let i = 0; i < 100 && fake.state.session; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fake.state.session, null);
 });
 
 test('la scadenza libera il servizio senza richieste dalla pagina o un nuovo accesso', async t => {

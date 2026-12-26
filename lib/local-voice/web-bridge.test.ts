@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { localVoiceClient } from './client.mjs';
-import { startFakeLocalVoice } from './fake-service.test-support.ts';
+import { startFakeLocalVoice, type FakeLocalVoiceState } from './fake-service.test-support.ts';
 import { createLocalVoiceBridge } from './web-bridge.ts';
 
 const first = { session: 'first-session', visit: 'first-visit' };
@@ -30,13 +30,16 @@ function webSession() {
     };
 }
 
-test('la chiusura mentre il servizio apre una visita impedisce anche il comando di avvio', async t => {
-    const session = webSession();
+async function recording(t: TestContext, lines: FakeLocalVoiceState['lines'] = []) {
     const secret = randomBytes(32).toString('hex');
-    const service = await startFakeLocalVoice({ secret });
+    const service = await startFakeLocalVoice({ secret, lines });
     t.after(service.close);
     const endpoint = { url: service.url, secret };
-    const client = localVoiceClient(endpoint);
+    return { session: webSession(), service, endpoint, client: localVoiceClient(endpoint) };
+}
+
+test('la chiusura mentre il servizio apre una visita impedisce anche il comando di avvio', async t => {
+    const { session, service, endpoint, client } = await recording(t);
     const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
         ...client,
         async create(input) {
@@ -52,12 +55,7 @@ test('la chiusura mentre il servizio apre una visita impedisce anche il comando 
 });
 
 test('al blocco si azzera anche l’audio in transito o in coda, senza accettare una conferma tardiva', { timeout: 10_000 }, async t => {
-    const session = webSession();
-    const secret = randomBytes(32).toString('hex');
-    const service = await startFakeLocalVoice({ secret });
-    t.after(service.close);
-    const endpoint = { url: service.url, secret };
-    const client = localVoiceClient(endpoint);
+    const { session, service, endpoint, client } = await recording(t);
     const captured = Promise.withResolvers<void>();
     const deliver = Promise.withResolvers<void>();
     const cleared = Promise.withResolvers<void>();
@@ -80,6 +78,7 @@ test('al blocco si azzera anche l’audio in transito o in coda, senza accettare
     assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 200);
     const blocks = [Uint8Array.of(15, 16), Uint8Array.of(17, 18)];
     const pending = blocks.map((pcm, index) => bridge.audio(first, id, firstInput.subject, String(index), pcm));
+    const stop = bridge.command(first, id, firstInput.subject, 'stop');
     try {
         await Promise.race([captured.promise, pending[0]!.then(reply => assert.fail(JSON.stringify(reply)))]);
         session.lock();
@@ -90,16 +89,13 @@ test('al blocco si azzera anche l’audio in transito o in coda, senza accettare
         assert.deepEqual(service.state.blocks, []);
     } finally { deliver.resolve(); }
     assert.deepEqual((await Promise.all(pending)).map(reply => reply.status), [404, 404]);
+    assert.equal((await stop).status, 404);
+    assert.equal(service.state.requests.filter(request => request.path.endsWith('/commands')).length, 1);
     assert.equal(service.state.requests.filter(request => request.path.endsWith('/audio')).length, 1);
 });
 
 test('un DELETE fallito dopo il blocco non restituisce la revisione e non tocca la visita successiva', { timeout: 10_000 }, async t => {
-    const session = webSession();
-    const secret = randomBytes(32).toString('hex');
-    const service = await startFakeLocalVoice({ secret, lines: [{ speaker: 'doctor', text: 'Visita sintetica.' }] });
-    t.after(service.close);
-    const endpoint = { url: service.url, secret };
-    const client = localVoiceClient(endpoint);
+    const { session, service, endpoint, client } = await recording(t, [{ speaker: 'doctor', text: 'Visita sintetica.' }]);
     const fail = Promise.withResolvers<void>();
     const cleared = Promise.withResolvers<void>();
     let firstAttempt = true;
@@ -140,13 +136,59 @@ test('un DELETE fallito dopo il blocco non restituisce la revisione e non tocca 
     assert.equal(retired, 1);
 });
 
+test('con il servizio irraggiungibile la risposta tardiva allo scarto non riapre la visita bloccata', { timeout: 10_000 }, async t => {
+    const { session, service, endpoint, client } = await recording(t);
+    const pending = Promise.withResolvers<void>();
+    const retried = Promise.withResolvers<void>();
+    let attempts = 0;
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async discard(id) {
+            const attempt = ++attempts;
+            if (attempt === 1) await pending.promise;
+            if (attempt === 3) retried.resolve();
+            if (attempt <= 3) throw new Error('Service unavailable');
+            return client.discard(id);
+        },
+    }) });
+    assert.equal((await bridge.create(session.caller, firstInput)).status, 200);
+    const id = service.state.session!.id;
+    const removal = bridge.discard(first, id, firstInput.subject);
+    try {
+        session.lock();
+        await retried.promise;
+    } finally { pending.resolve(); }
+    assert.equal((await removal).status, 502);
+    assert.equal(service.state.session?.id, id);
+    assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 404);
+    assert.equal((await bridge.create(second, secondInput)).status, 200);
+    assert.notEqual(service.state.session?.id, id);
+    assert.equal((await bridge.discard(second, service.state.session!.id, secondInput.subject)).status, 204);
+});
+
+test('un avvio fallito libera la sessione anche se il primo scarto non arriva', { timeout: 10_000 }, async t => {
+    const { session, service, endpoint, client } = await recording(t);
+    const cleared = Promise.withResolvers<void>();
+    let attempts = 0;
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async command() { throw new Error('Service unavailable'); },
+        async discard(id) {
+            if (++attempts === 1) throw new Error('Service unavailable');
+            const result = await client.discard(id);
+            cleared.resolve();
+            return result;
+        },
+    }) });
+    assert.equal((await bridge.create(session.caller, firstInput)).status, 502);
+    assert.equal(session.count(), 0);
+    await cleared.promise;
+    assert.equal(service.state.session, null);
+    assert.equal(attempts, 2);
+});
+
 test('se lo scarto fallisce, l’audio già accettato non si registra due volte', { timeout: 10_000 }, async t => {
-    const session = webSession();
-    const secret = randomBytes(32).toString('hex');
-    const service = await startFakeLocalVoice({ secret });
-    t.after(service.close);
-    const endpoint = { url: service.url, secret };
-    const client = localVoiceClient(endpoint);
+    const { session, service, endpoint, client } = await recording(t);
     let refuse = true;
     const received = Promise.withResolvers<void>();
     const deliver = Promise.withResolvers<void>();
@@ -181,12 +223,7 @@ test('se lo scarto fallisce, l’audio già accettato non si registra due volte'
 });
 
 test('se il servizio non risponde al blocco si ritenta solo lo scarto di quella registrazione', { timeout: 10_000 }, async t => {
-    const session = webSession();
-    const secret = randomBytes(32).toString('hex');
-    const service = await startFakeLocalVoice({ secret });
-    t.after(service.close);
-    const endpoint = { url: service.url, secret };
-    const client = localVoiceClient(endpoint);
+    const { session, service, endpoint, client } = await recording(t);
     const attempts: string[] = [];
     const cleared = Promise.withResolvers<void>();
     const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
