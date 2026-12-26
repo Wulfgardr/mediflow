@@ -8,15 +8,8 @@ import { scaleInterpretationVersionLabel } from './scale-history';
 import { clinicalRichTextToPlainText } from './clinical-rich-text';
 import type { Patient, Diagnosis, ClinicalEntry, Therapy, Observation } from './db';
 
-/* WUL-327: lo zero è un punteggio valido e non deve degradare al
-   segnaposto. Solo i numeri non finiti diventano '-'; le stringhe conservano
-   il comportamento attuale e non vengono mai coerte a numero. */
-const formatScaleScore = (score: unknown): string => {
-    if (typeof score === 'number') {
-        return Number.isFinite(score) ? String(score) : '-';
-    }
-    return typeof score === 'string' && score ? score : '-';
-};
+const formatScaleScore = (score: unknown): string =>
+    Number.isFinite(score) || (typeof score === 'string' && score) ? String(score) : '-';
 
 type Color = readonly [number, number, number];
 type FontStyle = 'normal' | 'bold' | 'italic';
@@ -85,8 +78,7 @@ const plainTheme = (fontSize: number, tableBorder: boolean): TableTheme => ({
 });
 
 const formatDate = (value: Date | string | null | undefined) => {
-    if (!value) return 'N/D';
-    const date = value instanceof Date ? value : new Date(value);
+    const date = new Date(value || Number.NaN);
     return Number.isNaN(date.getTime()) ? 'N/D' : date.toLocaleDateString('it-IT');
 };
 
@@ -113,11 +105,11 @@ export async function buildPatientReport(
         return TEXT_SUBSTITUTES[character] ?? '?';
     }).join('');
     const widthOf = (text: string, style: FontStyle, fontSize: number) =>
-        fonts[style].widthOfTextAtSize(printable(text), fontSize) / POINTS_PER_MM;
+        Array.from(printable(text)).reduce((width, character) => width + fonts[style].widthOfTextAtSize(character, fontSize), 0) / POINTS_PER_MM;
     const lineHeightOf = (fontSize: number) => fontSize / POINTS_PER_MM * LINE_HEIGHT_FACTOR;
 
     const wrap = (text: string, style: FontStyle, fontSize: number, maxWidth: number) =>
-        text.split(/\r\n|\r|\n/).flatMap((paragraph) => {
+        text.normalize('NFC').split(/\r\n|\r|\n/).flatMap((paragraph) => {
             const lines: string[] = [];
             let line = '';
             for (const word of paragraph.split(' ')) {
@@ -153,12 +145,11 @@ export async function buildPatientReport(
     const drawLines = (lines: string[], x: number, y: number, style: FontStyle, fontSize: number, textColor: Color) => {
         lines.forEach((line, index) => drawText(line, x, y + index * lineHeightOf(fontSize), style, fontSize, textColor));
     };
-    const drawRect = (x: number, y: number, width: number, height: number, style: { fill?: Color; border?: Color; borderWidth?: number }) => {
+    const drawRect = (x: number, y: number, width: number, height: number, fill: Color | null, bordered = false) => {
         page.drawRectangle({
             x: x * POINTS_PER_MM, y: pdfY(y + height), width: width * POINTS_PER_MM, height: height * POINTS_PER_MM,
-            color: style.fill ? color(style.fill) : undefined,
-            borderColor: style.border ? color(style.border) : undefined,
-            borderWidth: (style.borderWidth ?? 0) * POINTS_PER_MM,
+            color: fill ? color(fill) : undefined,
+            ...(bordered && { borderColor: color(COLORS.tableLine), borderWidth: 0.1 * POINTS_PER_MM }),
         });
     };
 
@@ -166,24 +157,32 @@ export async function buildPatientReport(
     const bottomMargin = 18;
     const generatedAt = new Date();
 
-    drawRect(0, 0, PAGE_WIDTH, 5, { fill: COLORS.primary });
-    drawText('Scheda Clinica', 14, 20, 'bold', 22, COLORS.text);
-    drawText(patientDisplayName(patient), 14, 27, 'normal', 14, COLORS.lightText);
-    const generatedLabel = `Generato il: ${generatedAt.toLocaleDateString('it-IT')} alle ${generatedAt.toLocaleTimeString('it-IT')}`;
-    drawText(generatedLabel, PAGE_WIDTH - 14 - widthOf(generatedLabel, 'normal', 8), 20, 'normal', 8, COLORS.lightText);
-    page.drawLine({
-        start: { x: 14 * POINTS_PER_MM, y: pdfY(32) }, end: { x: (PAGE_WIDTH - 14) * POINTS_PER_MM, y: pdfY(32) },
-        thickness: 0.2 * POINTS_PER_MM, color: color(COLORS.rule),
-    });
-
-    let currentY = 40;
-
+    let currentY = 27;
     const ensureSpace = (minimumHeight: number) => {
         if (currentY + minimumHeight > PAGE_HEIGHT - bottomMargin) {
             addPage();
             currentY = topMargin;
         }
     };
+    const flowLines = (lines: string[], x: number, style: FontStyle, fontSize: number, textColor: Color, step = lineHeightOf(fontSize)) => {
+        for (const line of lines) {
+            ensureSpace(step);
+            drawText(line, x, currentY, style, fontSize, textColor);
+            currentY += step;
+        }
+    };
+
+    drawRect(0, 0, PAGE_WIDTH, 5, COLORS.primary);
+    drawText('Scheda Clinica', 14, 20, 'bold', 22, COLORS.text);
+    const generatedLabel = `Generato il: ${generatedAt.toLocaleDateString('it-IT')} alle ${generatedAt.toLocaleTimeString('it-IT')}`;
+    drawText(generatedLabel, PAGE_WIDTH - 14 - widthOf(generatedLabel, 'normal', 8), 20, 'normal', 8, COLORS.lightText);
+    flowLines(wrap(patientDisplayName(patient), 'normal', 14, TABLE_WIDTH), 14, 'normal', 14, COLORS.lightText);
+    currentY += 5 - lineHeightOf(14);
+    page.drawLine({
+        start: { x: 14 * POINTS_PER_MM, y: pdfY(currentY) }, end: { x: (PAGE_WIDTH - 14) * POINTS_PER_MM, y: pdfY(currentY) },
+        thickness: 0.2 * POINTS_PER_MM, color: color(COLORS.rule),
+    });
+    currentY += 8;
 
     const startSection = (title: string, minimumHeight: number) => {
         ensureSpace(minimumHeight);
@@ -213,10 +212,10 @@ export async function buildPatientReport(
                     readable: Math.max(...words.map((word) => widthOf(word, style(columnIndex), fontSize))) + 2 * padding,
                 };
             });
+            const wrapped = Math.max(AUTO_COLUMN_MIN_WIDTH, ...measured.map((cell) => cell.content));
             return {
-                fixed: column.width,
-                width: column.width ?? Math.max(AUTO_COLUMN_MIN_WIDTH, ...measured.map((cell) => cell.content)),
-                wrapped: Math.max(AUTO_COLUMN_MIN_WIDTH, ...measured.map((cell) => cell.content)),
+                width: column.width ?? wrapped,
+                wrapped,
                 readable: Math.max(...measured.map((cell) => cell.readable)),
             };
         });
@@ -232,7 +231,7 @@ export async function buildPatientReport(
             const stillResizable = resizable.filter((column) => remaining > 0 || column.width > minimumOf(column));
             return remaining && stillResizable.length ? resize(stillResizable, remaining, minimumOf) : remaining;
         };
-        const resizable = sizing.filter((column) => column.fixed === undefined);
+        const resizable = sizing.filter((_, columnIndex) => columns[columnIndex]?.width === undefined);
         const missing = TABLE_WIDTH - sizing.reduce((sum, column) => sum + column.width, 0);
         const afterReadable = missing ? resize(resizable, missing, (column) => Math.max(column.readable, AUTO_COLUMN_MIN_WIDTH)) : 0;
         if (afterReadable) resize(resizable, afterReadable, () => AUTO_COLUMN_MIN_WIDTH);
@@ -249,13 +248,7 @@ export async function buildPatientReport(
         const drawRow = (lines: string[][], height: number, style: (columnIndex: number) => FontStyle, fill: Color | null, textColor: Color, bordered: boolean) => {
             let x = TABLE_LEFT;
             lines.forEach((cellLines, columnIndex) => {
-                if (fill || bordered) {
-                    drawRect(x, y, widths[columnIndex], height, {
-                        fill: fill ?? undefined,
-                        border: bordered ? COLORS.tableLine : undefined,
-                        borderWidth: bordered ? 0.1 : 0,
-                    });
-                }
+                if (fill || bordered) drawRect(x, y, widths[columnIndex], height, fill, bordered);
                 drawLines(cellLines, x + padding, y + padding + fontSize / POINTS_PER_MM * (2 - LINE_HEIGHT_FACTOR), style(columnIndex), fontSize, textColor);
                 x += widths[columnIndex];
             });
@@ -263,21 +256,20 @@ export async function buildPatientReport(
         };
         const drawHead = () => drawRow(headLines, headHeight, headStyle, theme.headFill, theme.headText, false);
         const closeTablePage = () => {
-            if (theme.tableBorder) drawRect(TABLE_LEFT, tableTop, TABLE_WIDTH, y - tableTop, { border: COLORS.tableLine, borderWidth: 0.1 });
+            if (theme.tableBorder) drawRect(TABLE_LEFT, tableTop, TABLE_WIDTH, y - tableTop, null, true);
+        };
+        const startTablePage = () => {
+            addPage();
+            tableTop = TABLE_MARGIN;
+            y = TABLE_MARGIN;
         };
         const continueOnNextPage = () => {
             closeTablePage();
-            addPage();
-            tableTop = TABLE_MARGIN;
-            y = TABLE_MARGIN;
+            startTablePage();
             drawHead();
         };
 
-        if (y + TABLE_MARGIN + headHeight > PAGE_HEIGHT) {
-            addPage();
-            tableTop = TABLE_MARGIN;
-            y = TABLE_MARGIN;
-        }
+        if (y + TABLE_MARGIN + headHeight > PAGE_HEIGHT) startTablePage();
         drawHead();
 
         const maxBodyHeight = PAGE_HEIGHT - 2 * TABLE_MARGIN - headHeight;
@@ -307,45 +299,50 @@ export async function buildPatientReport(
         currentY = y + 8;
     };
 
-    const leftColX = 14;
-    const rightColX = PAGE_WIDTH / 2 + 10;
-    const lineHeight = 6;
-    const field = (label: string, value: string, x: number, valueOffset: number) => {
-        drawText(label, x, currentY, 'bold', 10, COLORS.black);
-        drawText(value, x + valueOffset, currentY, 'normal', 10, COLORS.black);
+    const bodyLine = lineHeightOf(10);
+    const left = { x: 14, offset: 30, width: PAGE_WIDTH / 2 - 38 };
+    const right = { x: PAGE_WIDTH / 2 + 10, offset: 25, width: PAGE_WIDTH / 2 - 49 };
+    const fieldRow = (...fields: { label: string; value: string; column: typeof left }[]) => {
+        const columns = fields.map(({ label, value, column }) => ({ label, column, lines: wrap(value, 'normal', 10, column.width) }));
+        for (let index = 0; index < Math.max(...columns.map(({ lines }) => lines.length)); index += 1) {
+            ensureSpace(bodyLine);
+            for (const { label, column, lines } of columns) {
+                drawLines([label].slice(index), column.x, currentY, 'bold', 10, COLORS.black);
+                drawLines(lines.slice(index, index + 1), column.x + column.offset, currentY, 'normal', 10, COLORS.black);
+            }
+            currentY += bodyLine;
+        }
+        currentY += 6 - bodyLine;
     };
 
     const identifier = patientIdentifierLabel(patient.taxCode, patient.identifierType);
-    field(`${identifier === 'CF' ? 'Codice Fiscale' : identifier}:`, patient.taxCode || 'N/D', leftColX, 30);
-    field('Telefono:', patient.phone || 'N/D', rightColX, 25);
-    currentY += lineHeight;
-    field('Data di Nascita:', patient.birthDate ? new Date(patient.birthDate).toLocaleDateString('it-IT') : 'N/D', leftColX, 30);
-    field('Caregiver:', patient.caregiver || 'N/D', rightColX, 25);
-    currentY += lineHeight;
-    field('Indirizzo:', patient.address || 'N/D', leftColX, 30);
-    field('Profilo:', patient.monitoringProfile === 'taken_in_charge' ? 'Presa in Carico' : 'Estemporanea', rightColX, 25);
-    currentY += lineHeight;
+    fieldRow({ label: `${identifier === 'CF' ? 'Codice Fiscale' : identifier}:`, value: patient.taxCode || 'N/D', column: left },
+        { label: 'Telefono:', value: patient.phone || 'N/D', column: right });
+    fieldRow({ label: 'Data di Nascita:', value: formatDate(patient.birthDate), column: left },
+        { label: 'Caregiver:', value: patient.caregiver || 'N/D', column: right });
+    fieldRow({ label: 'Indirizzo:', value: patient.address || 'N/D', column: left },
+        { label: 'Profilo:', value: patient.monitoringProfile === 'taken_in_charge' ? 'Presa in Carico' : 'Estemporanea', column: right });
     const exemptions = readEncryptedList<string>(patient.exemptions);
-    const exemptionLines = wrap(exemptions ? exemptions.join(', ') || 'Nessuna registrata' : 'Non leggibili, elenco non riportato', 'normal', 10, PAGE_WIDTH - 58);
-    drawText('Esenzioni:', leftColX, currentY, 'bold', 10, COLORS.black);
-    drawLines(exemptionLines, leftColX + 30, currentY, 'normal', 10, COLORS.black);
-    currentY += exemptionLines.length * lineHeight + 4;
+    fieldRow({ label: 'Esenzioni:', value: exemptions ? exemptions.join(', ') || 'Nessuna registrata' : 'Non leggibili, elenco non riportato', column: { ...left, width: PAGE_WIDTH - 58 } });
+    currentY += 4;
 
-    if (patient.notes) {
-        const noteLines = wrap(patient.notes, 'normal', 10, PAGE_WIDTH - 36);
-        const noteHeight = Math.max(16, 10 + (noteLines.length * 5));
-
-        ensureSpace(noteHeight + 10);
-        page.drawSvgPath(roundedRectPath((PAGE_WIDTH - 28) * POINTS_PER_MM, noteHeight * POINTS_PER_MM, 2 * POINTS_PER_MM), {
+    let noteLines = patient.notes ? wrap(patient.notes, 'normal', 10, PAGE_WIDTH - 36) : [];
+    let noteLabel = 'Note Globali:';
+    while (noteLines.length > 0) {
+        ensureSpace(16);
+        const textTop = noteLabel ? 11 : 6;
+        const fitting = noteLines.slice(0, Math.floor((PAGE_HEIGHT - bottomMargin - currentY - textTop) / bodyLine));
+        const noteHeight = Math.max(16, textTop + fitting.length * bodyLine);
+        page.drawSvgPath(roundedRectPath(TABLE_WIDTH * POINTS_PER_MM, noteHeight * POINTS_PER_MM, 2 * POINTS_PER_MM), {
             x: 14 * POINTS_PER_MM, y: pdfY(currentY), color: color(COLORS.noteBackground),
         });
-        drawText('Note Globali:', 18, currentY + 6, 'bold', 10, COLORS.accent);
-        drawLines(noteLines, 18, currentY + 11, 'normal', 10, COLORS.noteText);
-
-        currentY += noteHeight + 6;
-    } else {
-        currentY += 2;
+        drawText(noteLabel, 18, currentY + 6, 'bold', 10, COLORS.accent);
+        drawLines(fitting, 18, currentY + textTop, 'normal', 10, COLORS.noteText);
+        noteLines = noteLines.slice(fitting.length);
+        noteLabel = '';
+        currentY += noteHeight + 4;
     }
+    currentY += 2;
 
     const allergies = patientAllergiesSchema.safeParse(patient.allergies ?? []);
 
@@ -359,11 +356,7 @@ export async function buildPatientReport(
             const [first, ...rest] = wrap([allergy.substance, allergyDetail(allergy)].filter(Boolean).join(' · '), 'bold', 10, TABLE_WIDTH - 4);
             return [`• ${first}`, ...rest.map((line) => `   ${line}`)];
         });
-        for (const line of lines) {
-            ensureSpace(5);
-            drawText(line, TABLE_LEFT, currentY, 'bold', 10, COLORS.black);
-            currentY += 5;
-        }
+        flowLines(lines, TABLE_LEFT, 'bold', 10, COLORS.black, 5);
         currentY += 5;
     } else {
         renderEmptyState('Nessuna allergia registrata.');
