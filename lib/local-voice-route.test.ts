@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test, { after } from 'node:test';
+import { z } from 'zod';
 import { bindSyntheticArchiveSessions, issueSyntheticWebSession, retireSyntheticWebSession } from './security/web-auth-lifecycle-owner-test-fixture';
 import { startFakeLocalVoice } from './local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge } from './local-voice/web-bridge';
@@ -228,7 +229,8 @@ test('il blocco ritira solo la registrazione di quella sessione anche senza DELE
     const start = () => root.POST(page('/api/local-voice', { method: 'POST', json: { subject: PATIENT_A, mode: 'visit' } }));
     const response = await as(active, start);
     assert.equal(response.status, 200);
-    const { id } = await response.json() as { id: string };
+    const recording = z.object({ id: z.string().regex(/^[a-f0-9]{32}$/u) });
+    const { id } = recording.parse(await response.json());
     const read = () => item.GET(page(`/api/local-voice/${id}?subject=${PATIENT_A}`), params(id));
     retireSyntheticWebSession(other);
     assert.equal((await as(active, read)).status, 200);
@@ -239,7 +241,7 @@ test('il blocco ritira solo la registrazione di quella sessione anche senza DELE
     assert.equal((await as(active, start)).status, 401);
     const next = await as(USER_B, start);
     assert.equal(next.status, 200);
-    const nextId = (await next.json() as { id: string }).id;
+    const { id: nextId } = recording.parse(await next.json());
     assert.notEqual(nextId, id);
     const discard = () => item.DELETE(page(`/api/local-voice/${nextId}?subject=${PATIENT_A}`, { method: 'DELETE' }), params(nextId));
     assert.equal((await as(USER_B, discard)).status, 204);
