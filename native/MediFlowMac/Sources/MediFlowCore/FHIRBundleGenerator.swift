@@ -489,7 +489,8 @@ private extension FHIRJSONValue {
         case .number(let value):
             return value
         case .string(let value):
-            return Double(value)
+            let hasTwoReadings = value.range(of: #"^\s*[+-]?[1-9]\d{0,2}\.\d{3}\s*$"#, options: .regularExpression) != nil
+            return hasTwoReadings ? nil : Double(value.replacingOccurrences(of: ",", with: "."))
         default:
             return nil
         }

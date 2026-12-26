@@ -16,6 +16,7 @@ import { readNativeNetworkJson } from '@/lib/native-network-json-body';
 export const runtime = 'nodejs';
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const extension = z.strictObject({ id: z.string().refine(isAgentId), operations: z.custom<AgentOperation[]>(validAgentOperations), pin: z.string() });
+const removal = extension.pick({ id: true }).extend({ pendingVisits: z.number().int().nonnegative().optional() });
 
 export async function GET(request: Request): Promise<Response> {
     try {
@@ -48,22 +49,34 @@ export async function POST(request: Request): Promise<Response> {
     } catch (error) { return reply({ code: 'AGENT_REGISTRATION_DENIED' }, error instanceof AgentMandateDenied ? 403 : 503); }
 }
 
+export async function PATCH(request: Request): Promise<Response> {
+    try {
+        const access = await requireAgentSettingsSession(request, true);
+        const controlId = webAuthControlIdFromRequest(request);
+        if (!access || !controlId) return reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
+        const body = extension.pick({ id: true }).safeParse(await readNativeNetworkJson(request, 128, { signal: request.signal, deadline: performance.now() + 2000 }));
+        if (!body.success) return reply({ code: 'INVALID_INPUT' }, 400);
+        const { session, generation } = access;
+        const renewed = await isCurrentAgentSettingsSession(request, access) && confirmDirectAgentRenewal(session.id, controlId, session.userId,
+            unlockRef => createAgentRegistrationStore(openDbServer()).extend(body.data.id, session.userId, generation, unlockRef));
+        return renewed ? reply({ status: 'renewed' }) : reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
+    } catch (error) { return reply({ code: 'AGENT_REGISTRATION_DENIED' }, error instanceof AgentMandateDenied ? 403 : 503); }
+}
+
 export async function DELETE(request: Request): Promise<Response> {
     try {
-        const body = await readNativeNetworkJson(request, 128, { signal: request.signal, deadline: performance.now() + 2000 }) as Record<string, unknown>;
-        if (!body || !isAgentId(body.id) || Object.keys(body).some(key => key !== 'id' && key !== 'pendingVisits')
-            || (body.pendingVisits !== undefined && (typeof body.pendingVisits !== 'number' || !Number.isSafeInteger(body.pendingVisits) || body.pendingVisits < 0))) {
-            return reply({ code: 'INVALID_INPUT' }, 400);
-        }
+        const body = removal.safeParse(await readNativeNetworkJson(request, 128, { signal: request.signal, deadline: performance.now() + 2000 }));
+        if (!body.success) return reply({ code: 'INVALID_INPUT' }, 400);
+        const { id, pendingVisits } = body.data;
         const access = await requireAgentSettingsSession(request, true);
         if (!access) return reply({ code: 'AGENT_REGISTRATION_DENIED' }, 403);
         const database = openDbServer();
         const kit = createAgentLocalKitStore(database);
-        if (kit.status(access.session.userId).agentRef === body.id) {
-            const complete = disconnectLocalKit(kit, access.session.userId, access.generation, body.id, body.pendingVisits);
+        if (kit.status(access.session.userId).agentRef === id) {
+            const complete = disconnectLocalKit(kit, access.session.userId, access.generation, id, pendingVisits);
             return reply(complete ? { status: 'revoked' } : { status: 'revoked', cleanupPending: true });
         }
-        createAgentRegistrationStore(database).revoke(body.id, access.session.userId, access.generation, body.pendingVisits);
+        createAgentRegistrationStore(database).revoke(id, access.session.userId, access.generation, pendingVisits);
         return reply({ status: 'revoked' });
     } catch (error) {
         if (error instanceof PendingAgentVisitsChanged) return reply({ code: 'PENDING_VISITS_CHANGED' }, 409);

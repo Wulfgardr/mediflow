@@ -4,6 +4,7 @@ import { Fragment, type ReactNode, type Ref } from 'react';
 import { Activity, Heart, Pill, type LucideIcon } from 'lucide-react';
 import type { Checkup, Diagnosis, Observation, Therapy } from '@/lib/db';
 import { formatCountLabel } from '@/lib/format-count';
+import { UNCERTAIN_NUMBER } from '@/lib/observation-range';
 import { projectQuadroMeasures } from '@/lib/patient-quadro';
 import PrivacyBlur from './privacy-blur';
 import { DrugLabel } from './drug-label';
@@ -74,7 +75,11 @@ function DateCell({ date, prefix = '', missing = null }: { date?: Date | null; p
     return <time dateTime={value.toISOString()}>{prefix}{value.toLocaleDateString('it-IT')}</time>;
 }
 
-const rangeArrow = { alto: '↑', basso: '↓' } as const;
+const outOfRange = { tone: register.critical, spoken: reading.visuallyHidden };
+const rangeSignal: Record<string, { arrow: string; label: string; tone: string | undefined; spoken?: string | undefined } | undefined> = {
+    alto: { ...outOfRange, arrow: '↑', label: 'alto' }, basso: { ...outOfRange, arrow: '↓', label: 'basso' },
+    'da verificare': { arrow: '', label: UNCERTAIN_NUMBER, tone: register.statusWarning },
+};
 type SheetPart = 'problemi' | 'terapie' | 'parametri' | 'controlli' | 'allergie' | 'esenzioni' | 'ausili';
 const SHEET_LAYOUT: Record<VisitContext, Record<'primo' | 'stabile' | 'contesto', readonly SheetPart[]>> = {
     territorio: { primo: [], stabile: ['problemi', 'terapie', 'esenzioni', 'ausili'], contesto: ['parametri', 'controlli'] },
@@ -126,17 +131,18 @@ export function PatientSynopticSheet({ clinicalSupport, notesContent, problems, 
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Nome</th><th role="columnheader" scope="col" className={reading.value}>Valore</th><th role="columnheader" scope="col">Data</th><th role="columnheader" scope="col" className={secondary}>Variazione</th></tr></thead>
                 <tbody role="rowgroup">{measureRows.map(measure => {
                     const series = overview ? measureSeries(measures.data ?? [], measure.id) : [];
+                    const signal = rangeSignal[String(measure.outOfRange)];
                     return <tr role="row" key={measure.id} data-trend={series.length > 1 ? 'true' : undefined}>
                     <td role="cell"><PrivacyBlur>{measure.display}</PrivacyBlur></td>
-                    <td role="cell" className={`${reading.value} ${measure.outOfRange ? register.critical : ''}`}>
+                    <td role="cell" className={`${reading.value} ${signal?.tone ?? ''}`}>
                         <PrivacyBlur>
-                            {overview && measure.outOfRange ? <span aria-hidden="true" className={reading.rangeArrow}>{rangeArrow[measure.outOfRange]}</span> : null}
-                            {measure.valueLabel}{measure.outOfRange ? <span className={overview ? reading.visuallyHidden : undefined}>{` · ${measure.outOfRange}`}</span> : null}
+                            {overview && signal ? <span aria-hidden="true" className={reading.rangeArrow}>{signal.arrow}</span> : null}
+                            {measure.valueLabel}{signal ? <span className={overview ? signal.spoken : undefined}>{` · ${signal.label}`}</span> : null}
                             {overview && measure.delta ? <small>{measure.delta}</small> : null}
                         </PrivacyBlur>
                     </td>
                     <td role="cell"><DateCell date={measure.date} /></td><td role="cell" className={secondary}>{measure.delta ? <PrivacyBlur>{measure.delta}</PrivacyBlur> : null}</td>
-                    {series.length > 1 ? <td role="presentation" className={reading.trendCell}><PrivacyBlur className="block"><MeasureTrend series={series} critical={Boolean(measure.outOfRange)} /></PrivacyBlur></td> : null}
+                    {series.length > 1 ? <td role="presentation" className={reading.trendCell}><PrivacyBlur className="block"><MeasureTrend series={series} critical={signal?.tone === register.critical} /></PrivacyBlur></td> : null}
                 </tr>;
                 })}</tbody>
             </table>

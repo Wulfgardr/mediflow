@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 
 // WUL-297: Privacy Mode is always reachable from the workspace header.
 import PrivacyBlur from '@/components/privacy-blur';
@@ -43,23 +43,21 @@ export type Kree8WorkspaceNavGroups = readonly [
 ];
 
 type Kree8WorkspaceShellProps = {
-  variant?: 'default' | 'clinical' | 'overview';
   writing?: boolean;
-  eyebrow?: string;
   title: string;
   parent?: { href: string; label: string };
   patientLabel?: string;
-  patientAtoms?: string[];
-  patientDetails?: PatientHeaderDetails;
   recordVisit?: { id: string; reference?: { date: Date; author?: string }; today: Date };
   prescriptionAction?: ReactNode;
   navItems?: Kree8WorkspaceNavItem[];
-  navigationClassName?: string;
   navGroups?: Kree8WorkspaceNavGroups;
   primaryAction?: { href: string; label: string; icon: LucideIcon };
   headerActions?: ReactNode;
   children: ReactNode;
-};
+} & (
+  | { variant: 'clinical'; patientDetails: PatientHeaderDetails }
+  | { variant?: 'default' | 'overview'; patientDetails?: PatientHeaderDetails }
+);
 
 function samePageLinkHash(event: MouseEvent): string | null {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
@@ -76,12 +74,10 @@ export function Kree8WorkspaceShell({
   title,
   parent,
   patientLabel,
-  patientAtoms = [],
   patientDetails,
   recordVisit,
   prescriptionAction,
   navItems = [],
-  navigationClassName,
   navGroups,
   primaryAction,
   headerActions,
@@ -99,10 +95,6 @@ export function Kree8WorkspaceShell({
   const patientTitleRef = useRef<HTMLHeadingElement>(null);
   const patientFocusPathRef = useRef<string | null>(null);
   const pathname = usePathname();
-  const railId = useId();
-  const [openGroups, setOpenGroups] = useState<Partial<Record<Kree8ClinicalRailDefinition[number]['id'], boolean>>>({
-    'quadro-decisioni': true,
-  });
   const renderedNavItems = navGroups ? navGroups.flatMap((group) => group.items) : navItems;
   const navKey = renderedNavItems.map((item) => item.href).join('|');
   const PrimaryActionIcon = primaryAction?.icon;
@@ -438,10 +430,7 @@ export function Kree8WorkspaceShell({
           className={`${layout.plane} ${twin.patientHeader}`}
           data-testid="lume-scheda-header"
         >
-          {patientDetails ? <PatientHeaderIdentity name={title} details={patientDetails} titleRef={patientTitleRef} /> : <div className={twin.identity}>
-            <h1 ref={patientTitleRef} tabIndex={-1} className="type-person"><PrivacyBlur>{title}</PrivacyBlur></h1>
-            <p>{patientAtoms.slice(0, 2).map((atom, index) => <span key={atom}>{index > 0 ? ' · ' : ''}<PrivacyBlur>{atom}</PrivacyBlur></span>)}</p>
-          </div>}
+          {patientDetails && <PatientHeaderIdentity name={title} details={patientDetails} titleRef={patientTitleRef} />}
           <RecordToolbar label="Comandi della scheda" className={twin.actions}>
             {prescriptionAction}
             {primaryAction && PrimaryActionIcon ? <Link {...tooltipProps('Esegue l’azione principale della scheda')} href={primaryAction.href} className={pendingForms ? 'mf-button-secondary' : 'mf-button-primary'}><PrimaryActionIcon size={16} aria-hidden />{primaryAction.label}</Link> : null}
@@ -461,51 +450,11 @@ export function Kree8WorkspaceShell({
 
         {isClinical ? <RuntimeTwinPatientNavigation items={renderedNavItems} active={folderSection} lastVisit={visit} today={recordVisit?.today} /> : renderedNavItems.length > Number(overviewMode) ? (
           <nav
-            id={`${railId}-nav`}
-            className={`${layout.plane} ${styles.sectionRail} ${navGroups ? styles.groupedSectionRail : ''} ${navigationClassName ?? ''}`}
+            className={`${layout.plane} ${styles.sectionRail}`}
             aria-label="Sezioni della vista"
-            data-rail-mode={navGroups ? 'grouped' : 'unmapped'}
           >
             {overviewMode ? <span className={styles.indexLabel}>In questa pagina</span> : null}
-            {navGroups ? navGroups.map((group) => {
-              const activeItem = group.items.find((item) => item.href === activeHref);
-              const expanded = openGroups[group.id] === true;
-              const panelId = `${railId}-${group.id}`;
-              return (
-                <div className={styles.sectionGroup} key={group.id}>
-                  <button {...tooltipProps('Apre o chiude l’elenco delle sezioni del gruppo')}
-                    type="button"
-                    className={styles.sectionGroupButton}
-                    aria-controls={panelId}
-                    aria-expanded={expanded}
-                    onClick={() => setOpenGroups((current) => ({ ...current, [group.id]: !expanded }))}
-                  >
-                    <span>{group.label}</span>
-                    <ChevronRight className={styles.sectionGroupChevron} size={14} aria-hidden="true" />
-                  </button>
-                  <ul id={panelId} className={styles.sectionGroupItems} hidden={!expanded}>
-                    {group.items.map((item) => (
-                      <li key={item.href}>
-                        <a {...tooltipProps('Porta la vista a questa sezione')}
-                          href={item.href}
-                          className={styles.sectionLink}
-                          aria-current={expanded && item.href === activeHref ? 'location' : undefined}
-                        >
-                          <span>{item.label}</span>
-                          {item.meta ? <small>{item.meta}</small> : null}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                  {!expanded && activeItem ? (
-                    <a {...tooltipProps('Torna alla sezione in cui ti trovi')} href={activeItem.href} className={`${styles.sectionLink} ${styles.sectionActivePeek}`} aria-current="location">
-                      <span>{activeItem.label}</span>
-                      {activeItem.meta ? <small>{activeItem.meta}</small> : null}
-                    </a>
-                  ) : null}
-                </div>
-              );
-            }) : navItems.map((item) => (
+            {navItems.map((item) => (
               <a {...tooltipProps('Porta la vista a questa sezione')}
                 key={item.href}
                 href={item.href}

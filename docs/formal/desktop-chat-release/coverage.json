@@ -8,8 +8,8 @@
     "lib/desktop-chat/release-owner.ts": "96710c9b056dbc6973efb41fea914bcd887167b2f6cc14d142655a85875c0a50",
     "lib/desktop-chat/return-references.ts": "761c709d07ac93f657b7356a045ce3a47253bcdc76cfff6742f904bb9dcde861",
     "lib/security/web-auth-lifecycle-owner-adapter.ts": "19fd8d0e78fb809887454d159ee66c6daf4c9547ddfd7d4a52adacd41ab30eb3",
-    "lib/terminology.ts": "c5c486db15d977e8d3662dfbc45b34c348c4ed5dfde335b297d6dff46c672d20",
+    "lib/terminology.ts": "83eb61e45f69e9ea6aaacbd0c67dfc1fa24700074c7245013054c7cce3d774a0",
     "packages/aip/src/desktop-chat-channel.ts": "b69ef4f602847bc645a7930407e627e1844950c012785908255750ed0dca2030"
   },
-  "filesSha256": "120225e58892a490f4c46a51ff8698760e4a9a967acf9a1da74a84d6c6325355"
+  "filesSha256": "fe1328fce6836f73a0910d7e05e6f3d5950a02372ad322f22095dba955aba3fd"
 }

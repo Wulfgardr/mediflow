@@ -1,256 +1,133 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { installNetworkPatientCookieFixture } from './network-patient-authority-test-fixture';
-import { syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
+import { installNetworkPatientCookieFixture, syntheticNetworkPatientAuthority } from './network-patient-authority-test-fixture';
+import { issueSyntheticWebSessionContext } from './security/web-auth-lifecycle-owner-test-fixture';
+import { syntheticLoopbackRequest, syntheticWebClientRequest } from './security/loopback-ingress-test-fixture';
 
+const root = resolve(import.meta.dirname, '..');
 const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-list-isolation-'));
 process.env.MEDIFLOW_DATA_DIR = dataDir;
 process.env.MEDIFLOW_E2E_DISABLE_LEGACY_COPY = '1';
-
-const authHeaders = syntheticWebClientRequest('http://127.0.0.1').headers;
-const cookieState = { cookies: new Map<string, string>(), headers: authHeaders };
-const cleanupCookies = installNetworkPatientCookieFixture(dataDir, cookieState);
-
 const { dbServer, openDbServer } = await import('./db-server.ts');
-openDbServer();
-const {
-    ambulatories,
-    attachments,
-    checkups,
-    entries,
-    observations,
-    patients,
-    patientsToAmbulatories,
-    prostheticPrescriptions,
-    servicePrescriptions,
-    therapies,
-    users,
-} = await import('./schema.ts');
-const { issueSyntheticWebSessionContext, retireSyntheticWebSession } = await import('./security/web-auth-lifecycle-owner-test-fixture.ts');
+const sql = openDbServer();
+const AMBULATORY = 'sede-sintetica';
+const OPERATOR = 'operatore-sintetico';
+sql.prepare("INSERT INTO ambulatories(id,name,type) VALUES (?,'Sede sintetica','live')").run(AMBULATORY);
+const network = syntheticNetworkPatientAuthority(dbServer, AMBULATORY, { userId: OPERATOR, clientId: 'dispositivo-sintetico',
+    capabilities: ['clinical-diary', 'checkups', 'observations', 'therapies', 'documents', 'prosthetic-prescriptions', 'service-prescriptions'].map(name => `network.replica.readonly-${name}`) });
+assert.ok(network.session);
+const web = issueSyntheticWebSessionContext({ id: OPERATOR, username: ['synthetic', 'patient', 'operator'].join('-'), role: 'admin' }, 'list-isolation');
+const cookies = new Map([['ambulatory_id', AMBULATORY], ['mediflow_auth_control', web.controlId]]);
+const removeCookies = installNetworkPatientCookieFixture(dataDir, { cookies, headers: syntheticWebClientRequest('http://127.0.0.1').headers });
+test.after(() => { removeCookies(); sql.close(); rmSync(dataDir, { recursive: true, force: true }); });
 
-const user = { id: 'syn-list-user', username: ['syn', 'list', 'operator'].join('-'), role: 'admin' };
-dbServer.insert(users).values({
-    ...user,
-    passwordHash: 'synthetic-unusable',
-    encryptedMasterKey: 'synthetic-unusable',
-    salt: 'synthetic-unusable',
-}).run();
-
-const webContext = issueSyntheticWebSessionContext(user, 'list-query-isolation');
-cookieState.cookies.set('mediflow_session', webContext.session.id);
-cookieState.cookies.set('mediflow_auth_control', webContext.controlId);
-
-const AMB_A = 'syn-amb-alpha';
-const AMB_B = 'syn-amb-beta';
-const PAT_A = 'pat-A';
-const PAT_B = 'pat-B';
-
-const t1 = new Date('2026-05-01T10:00:00.000Z');
-const t2 = new Date('2026-05-02T10:00:00.000Z');
-const t3 = new Date('2026-05-03T10:00:00.000Z');
-
-dbServer.insert(ambulatories).values([
-    { id: AMB_A, name: 'Unit Alpha', type: 'live', isDefault: true },
-    { id: AMB_B, name: 'Unit Beta', type: 'live', isDefault: false },
-]).run();
-
-dbServer.insert(patients).values([
-    { id: PAT_A, firstName: 'Alpha', lastName: 'CaseOne', taxCode: 'SYNALPHA00000001', ambulatoryId: AMB_A, createdAt: t1, updatedAt: t2 },
-    { id: PAT_B, firstName: 'Beta', lastName: 'CaseTwo', taxCode: 'SYNBETA000000002', ambulatoryId: AMB_B, createdAt: t2, updatedAt: t3 },
-]).run();
-
-dbServer.insert(patientsToAmbulatories).values([
-    { patientId: PAT_A, ambulatoryId: AMB_A },
-    { patientId: PAT_B, ambulatoryId: AMB_B },
-]).run();
-
-dbServer.insert(entries).values([
-    { id: 'ent-a-1', patientId: PAT_A, type: 'visit', date: t1, title: 'ENC:syn:a1', content: 'ENC:syn:body-a1', createdAt: t1, updatedAt: t1 },
-    { id: 'ent-a-2', patientId: PAT_A, type: 'visit', date: t2, title: 'ENC:syn:a2', content: 'ENC:syn:body-a2', createdAt: t2, updatedAt: t2 },
-    { id: 'ent-a-del', patientId: PAT_A, type: 'note', date: t3, title: 'ENC:syn:adel', content: 'ENC:syn:body-adel', createdAt: t3, updatedAt: t3, deletedAt: t3 },
-    { id: 'ent-b-1', patientId: PAT_B, type: 'visit', date: t2, title: 'ENC:syn:b1', content: 'ENC:syn:body-b1', createdAt: t2, updatedAt: t2 },
-]).run();
-
-dbServer.insert(observations).values([
-    { id: 'obs-a-1', patientId: PAT_A, codeSystem: 'LOINC', code: '8867-4', display: 'HR', unitSystem: 'UCUM', unitCode: '/min', value: '70', observedAt: t1, createdAt: t1, updatedAt: t1 },
-    { id: 'obs-a-del', patientId: PAT_A, codeSystem: 'LOINC', code: '8867-4', display: 'HR', unitSystem: 'UCUM', unitCode: '/min', value: '75', observedAt: t2, createdAt: t2, updatedAt: t2, deletedAt: t3 },
-    { id: 'obs-b-1', patientId: PAT_B, codeSystem: 'LOINC', code: '8867-4', display: 'HR', unitSystem: 'UCUM', unitCode: '/min', value: '82', observedAt: t2, createdAt: t2, updatedAt: t2 },
-]).run();
-
-dbServer.insert(attachments).values([
-    {
-        id: 'att-a-1', patientId: PAT_A, name: 'ENC:syn:att-a', type: 'application/pdf', size: 12,
-        path: 'uploads/att-a-1', data: 'ENC:syn:blob-a',
-        documentSourceRef: 'a'.repeat(64), documentRevision: 1, documentFreshnessEpoch: 1, createdAt: t1,
-    },
-    {
-        id: 'att-b-1', patientId: PAT_B, name: 'ENC:syn:att-b', type: 'application/pdf', size: 14,
-        path: 'uploads/att-b-1', data: 'ENC:syn:blob-b',
-        documentSourceRef: 'b'.repeat(64), documentRevision: 1, documentFreshnessEpoch: 1, createdAt: t2,
-    },
-]).run();
-
-dbServer.insert(therapies).values([
-    { id: 'th-a-1', patientId: PAT_A, drugName: 'DrugAlpha', dosage: '10 mg', status: 'active', startDate: t1, createdAt: t1, updatedAt: t1 },
-    { id: 'th-a-del', patientId: PAT_A, drugName: 'DrugAlphaDel', dosage: '5 mg', status: 'active', startDate: t2, createdAt: t2, updatedAt: t2, deletedAt: t3 },
-    { id: 'th-b-1', patientId: PAT_B, drugName: 'DrugBeta', dosage: '20 mg', status: 'active', startDate: t2, createdAt: t2, updatedAt: t2 },
-]).run();
-
-dbServer.insert(checkups).values([
-    { id: 'chk-a-1', patientId: PAT_A, date: t1, title: 'ENC:syn:chk-a', status: 'pending', createdAt: t1, updatedAt: t1 },
-    { id: 'chk-a-del', patientId: PAT_A, date: t2, title: 'ENC:syn:chk-adel', status: 'pending', createdAt: t2, updatedAt: t2, deletedAt: t3 },
-    { id: 'chk-b-1', patientId: PAT_B, date: t2, title: 'ENC:syn:chk-b', status: 'pending', createdAt: t2, updatedAt: t2 },
-]).run();
-
-dbServer.insert(servicePrescriptions).values([
-    { id: 'srv-a-1', patientId: PAT_A, prescribedAt: t1, serviceName: 'ENC:syn:srv-a', status: 'prescribed', createdAt: t1, updatedAt: t1 },
-    { id: 'srv-b-1', patientId: PAT_B, prescribedAt: t2, serviceName: 'ENC:syn:srv-b', status: 'prescribed', createdAt: t2, updatedAt: t2 },
-]).run();
-
-dbServer.insert(prostheticPrescriptions).values([
-    { id: 'prs-a-1', patientId: PAT_A, prescribedAt: t1, description: 'ENC:syn:prs-a', status: 'prescribed', createdAt: t1, updatedAt: t1 },
-    { id: 'prs-b-1', patientId: PAT_B, prescribedAt: t2, description: 'ENC:syn:prs-b', status: 'prescribed', createdAt: t2, updatedAt: t2 },
-]).run();
-
-const patientsRoute = await import('../app/api/patients/route.ts');
-const entriesRoute = await import('../app/api/entries/route.ts');
-const observationsRoute = await import('../app/api/observations/route.ts');
-const attachmentsRoute = await import('../app/api/attachments/route.ts');
-const therapiesRoute = await import('../app/api/therapies/route.ts');
-const checkupsRoute = await import('../app/api/checkups/route.ts');
-const servicePrescriptionsRoute = await import('../app/api/service-prescriptions/route.ts');
-const prostheticPrescriptionsRoute = await import('../app/api/prosthetic-prescriptions/route.ts');
-
-test.after(() => {
-    retireSyntheticWebSession(webContext.session);
-    cleanupCookies();
-    dbServer.$client.close();
-    rmSync(dataDir, { recursive: true, force: true });
-});
-
-async function readRows(response: Response): Promise<Array<Record<string, unknown>>> {
-    assert.equal(response.status, 200);
-    const body: unknown = await response.json();
-    assert.ok(Array.isArray(body));
-    return body.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null);
+const TABLES: Record<string, [columns: string, values: string]> = {
+    entries: ['type,title,content,date', "'note','Voce sintetica','Testo sintetico',?"],
+    checkups: ['title,status,date', "'Controllo sintetico','pending',?"],
+    observations: ['code_system,code,display,unit_system,unit_code,value,observed_at', "'LOINC','8867-4','Misura sintetica','UCUM','/min','72',?"],
+    therapies: ['drug_name,dosage,status,start_date', "'Farmaco sintetico','1 cp','active',?"],
+    attachments: ['name,type,size,path,data,document_source_ref,document_revision,document_freshness_epoch,created_at', "'Allegato sintetico','text/plain',5,'sintetico.txt','CONTENUTO-SINTETICO',lower(hex(randomblob(32))),1,1,?"],
+    prosthetic_prescriptions: ['description,prescribed_at', "'Ausilio sintetico',?"],
+    service_prescriptions: ['service_name,prescribed_at', "'Prestazione sintetica',?"],
+    siss_handoff_events: ['action,module_label,started_at', "'open','Modulo sintetico',?"],
+};
+for (const patient of ['pat-A', 'pat-B']) {
+    sql.prepare("INSERT INTO patients(id,first_name,last_name,tax_code,birth_date) VALUES (?,'Persona','Sintetica',?,-315619200)").run(patient, `SYN-${patient}`);
+    sql.prepare('INSERT INTO patients_to_ambulatories(patient_id,ambulatory_id) VALUES (?,?)').run(patient, AMBULATORY);
+    for (const [table, [columns, values]] of Object.entries(TABLES)) for (const row of [1, 2]) {
+        sql.prepare(`INSERT INTO ${table}(id,patient_id,${columns}) VALUES (?,?,${values})`).run(`${patient}-${row}`, patient, 1_790_000_000 + row);
+    }
+    for (const row of [1, 2]) sql.prepare("INSERT INTO service_prescription_items(id,patient_id,prescription_id,service_name) VALUES (?,?,?,'Voce sintetica')")
+        .run(`${patient}-${row}`, patient, `${patient}-${row}`);
 }
 
-test('patients route isolates patients across the two ambulatories and rejects non-whitelisted orderBy', async () => {
-    cookieState.cookies.set('ambulatory_id', AMB_A);
-    const rowsA = await readRows(await patientsRoute.GET(new Request('http://127.0.0.1/api/patients')));
-    assert.deepEqual(rowsA.map(row => row.id), [PAT_A]);
+type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
+const BY_QUERY: Record<string, () => Promise<{ GET: Handler }>> = {
+    entries: () => import('../app/api/entries/route.ts'),
+    checkups: () => import('../app/api/checkups/route.ts'),
+    observations: () => import('../app/api/observations/route.ts'),
+    therapies: () => import('../app/api/therapies/route.ts'),
+    attachments: () => import('../app/api/attachments/route.ts'),
+    'prosthetic-prescriptions': () => import('../app/api/prosthetic-prescriptions/route.ts'),
+    'service-prescriptions': () => import('../app/api/service-prescriptions/route.ts'),
+    'service-prescription-items': () => import('../app/api/service-prescription-items/route.ts'),
+    'siss-handoffs': () => import('../app/api/siss-handoffs/route.ts'),
+    'v1/network/prosthetic-prescriptions': () => import('../app/api/v1/network/prosthetic-prescriptions/route.ts'),
+    'v1/network/service-prescriptions': () => import('../app/api/v1/network/service-prescriptions/route.ts'),
+    'v1/network/service-prescription-items': () => import('../app/api/v1/network/service-prescription-items/route.ts'),
+};
+const BY_PATH: typeof BY_QUERY = {
+    'v1/network/patients/[id]/entries': () => import('../app/api/v1/network/patients/[id]/entries/route.ts'),
+    'v1/network/patients/[id]/checkups': () => import('../app/api/v1/network/patients/[id]/checkups/route.ts'),
+    'v1/network/patients/[id]/observations': () => import('../app/api/v1/network/patients/[id]/observations/route.ts'),
+    'v1/network/patients/[id]/therapies': () => import('../app/api/v1/network/patients/[id]/therapies/route.ts'),
+    'v1/network/patients/[id]/attachments': () => import('../app/api/v1/network/patients/[id]/attachments/route.ts'),
+};
+const BY_AMBULATORY: typeof BY_QUERY = { patients: () => import('../app/api/patients/route.ts') };
+const READS_ONE_PATIENT = ['system/purge-patient', 'v1/network/patients'];
 
-    cookieState.cookies.set('ambulatory_id', AMB_B);
-    const rowsB = await readRows(await patientsRoute.GET(new Request('http://127.0.0.1/api/patients')));
-    assert.deepEqual(rowsB.map(row => row.id), [PAT_B]);
+async function read(route: string, query: Record<string, string>, id = '') {
+    const { GET } = await (BY_QUERY[route] ?? BY_PATH[route] ?? BY_AMBULATORY[route])!();
+    cookies.set('mediflow_session', route.startsWith('v1/') ? network.session!.id : web.session.id);
+    const url = `http://127.0.0.1/api/${route.replace('[id]', id)}?${new URLSearchParams(query)}`;
+    const response = await GET(syntheticLoopbackRequest(url, { headers: route.startsWith('v1/') ? network.request.headers : {} }), { params: Promise.resolve({ id }) });
+    return { status: response.status, body: await response.text() };
+}
+async function rows(route: string, query: Record<string, string>, id?: string): Promise<Array<Record<string, unknown>>> {
+    const { status, body } = await read(route, query, id);
+    assert.equal(status, 200, `${route}: ${body}`);
+    return JSON.parse(body);
+}
+const ids = (list: Array<Record<string, unknown>>) => list.map(row => row.id);
 
-    const rejected = await patientsRoute.GET(new Request('http://127.0.0.1/api/patients?orderBy=notes'));
-    assert.equal(rejected.status, 400);
+test('every list route that takes a patient is checked here', () => {
+    const found = readdirSync(join(root, 'app/api'), { recursive: true, encoding: 'utf8' }).filter(path => path.endsWith('/route.ts'))
+        .filter(path => /searchParams\.get\('patientId'\)/.test(readFileSync(join(root, 'app/api', path), 'utf8'))).map(path => path.slice(0, -'/route.ts'.length));
+    assert.deepEqual(found.sort(), [...Object.keys(BY_QUERY), ...READS_ONE_PATIENT].sort());
 });
 
-test('entries route isolates patient A from patient B, excludes soft-deleted rows, orders, paginates, and rejects encrypted sort', async () => {
-    cookieState.cookies.set('ambulatory_id', AMB_A);
-    const rowsA = await readRows(await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}`)));
-    assert.deepEqual(rowsA.map(row => row.id), ['ent-a-2', 'ent-a-1']);
-    assert.ok(!rowsA.map(row => row.patientId).includes('pat-B'));
-
-    const rowsB = await readRows(await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_B}`)));
-    assert.deepEqual(rowsB.map(row => row.id), ['ent-b-1']);
-    assert.ok(!rowsB.map(row => row.patientId).includes('pat-A'));
-
-    const ascRows = await readRows(await entriesRoute.GET(
-        new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&orderBy=createdAt&orderDir=asc`),
-    ));
-    assert.deepEqual(ascRows.map(row => row.id), ['ent-a-1', 'ent-a-2']);
-
-    const paged = await readRows(await entriesRoute.GET(
-        new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&orderBy=date&orderDir=desc&limit=1&offset=1`),
-    ));
-    assert.deepEqual(paged.map(row => row.id), ['ent-a-1']);
-
-    const withDeleted = await readRows(await entriesRoute.GET(
-        new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&includeDeleted=true`),
-    ));
-    assert.deepEqual(withDeleted.map(row => row.id), ['ent-a-del', 'ent-a-2', 'ent-a-1']);
-
-    const badSort = await entriesRoute.GET(new Request(`http://127.0.0.1/api/entries?patientId=${PAT_A}&orderBy=content`));
-    assert.equal(badSort.status, 400);
+for (const route of [...Object.keys(BY_QUERY), ...Object.keys(BY_PATH)]) test(`GET /api/${route} returns only the requested patient`, async () => {
+    const list = (patient: string) => route in BY_QUERY ? rows(route, { patientId: patient }) : rows(route, {}, patient);
+    const [a, b] = [await list('pat-A'), await list('pat-B')];
+    assert.deepEqual([ids(a).sort(), ids(b).sort()], [['pat-A-1', 'pat-A-2'], ['pat-B-1', 'pat-B-2']]);
+    assert.ok(!JSON.stringify(a).includes('pat-B') && !JSON.stringify(b).includes('pat-A'));
 });
 
-test('observations route isolates patients and hides tombstones unless includeDeleted=true', async () => {
-    const rowsA = await readRows(await observationsRoute.GET(new Request(`http://127.0.0.1/api/observations?patientId=${PAT_A}`)));
-    assert.deepEqual(rowsA.map(row => row.id), ['obs-a-1']);
-
-    const rowsB = await readRows(await observationsRoute.GET(new Request(`http://127.0.0.1/api/observations?patientId=${PAT_B}`)));
-    assert.deepEqual(rowsB.map(row => row.id), ['obs-b-1']);
-
-    const unscoped = await readRows(await observationsRoute.GET(new Request('http://127.0.0.1/api/observations')));
-    assert.deepEqual(unscoped.map(row => row.id).sort(), ['obs-a-1', 'obs-b-1']);
-
-    const withDeleted = await readRows(await observationsRoute.GET(
-        new Request(`http://127.0.0.1/api/observations?patientId=${PAT_A}&includeDeleted=true`),
-    ));
-    assert.deepEqual(withDeleted.map(row => row.id), ['obs-a-del', 'obs-a-1']);
+test('GET /api/patients returns only the patients of the selected ambulatory', async () => {
+    sql.prepare("INSERT INTO ambulatories(id,name,type) VALUES ('altra-sede','Altra sede sintetica','live')").run();
+    sql.prepare("INSERT INTO patients(id,first_name,last_name,tax_code) VALUES ('pat-C','Persona','Sintetica','SYN-pat-C')").run();
+    sql.prepare("INSERT INTO patients_to_ambulatories(patient_id,ambulatory_id) VALUES ('pat-C','altra-sede')").run();
+    assert.deepEqual(ids(await rows('patients', {})).sort(), ['pat-A', 'pat-B']);
+    cookies.set('ambulatory_id', 'altra-sede');
+    try { assert.deepEqual(ids(await rows('patients', {})), ['pat-C']); } finally { cookies.set('ambulatory_id', AMBULATORY); }
+    assert.equal((await read('patients', { orderBy: 'notes' })).status, 400);
 });
 
-test('attachments route isolates patients and omits data blob when metadata=true', async () => {
-    const metaA = await readRows(await attachmentsRoute.GET(
-        new Request(`http://127.0.0.1/api/attachments?patientId=${PAT_A}&metadata=true`),
-    ));
-    assert.deepEqual(metaA.map(row => row.id), ['att-a-1']);
-    assert.equal(metaA.every(row => !('data' in row)), true);
-
-    const metaB = await readRows(await attachmentsRoute.GET(
-        new Request(`http://127.0.0.1/api/attachments?patientId=${PAT_B}&metadata=true`),
-    ));
-    assert.deepEqual(metaB.map(row => row.id), ['att-b-1']);
-    assert.equal(metaB.every(row => !('data' in row)), true);
-
-    const fullA = await readRows(await attachmentsRoute.GET(
-        new Request(`http://127.0.0.1/api/attachments?patientId=${PAT_A}`),
-    ));
-    assert.deepEqual(fullA.map(row => row.id), ['att-a-1']);
-    assert.deepEqual(fullA.map(row => row.data), ['ENC:syn:blob-a']);
+for (const route of ['entries', 'checkups', 'observations', 'therapies', 'attachments']) test(`GET /api/${route} sorts and pages inside the patient and refuses other columns`, async () => {
+    const order = { patientId: 'pat-A', orderBy: route === 'therapies' ? 'startDate' : route === 'observations' ? 'observedAt' : route === 'attachments' ? 'createdAt' : 'date' };
+    assert.deepEqual(ids(await rows(route, { ...order, orderDir: 'asc' })), ['pat-A-1', 'pat-A-2']);
+    assert.deepEqual(ids(await rows(route, { ...order, orderDir: 'desc' })), ['pat-A-2', 'pat-A-1']);
+    assert.deepEqual(ids(await rows(route, { ...order, orderDir: 'asc', limit: '1', offset: '1' })), ['pat-A-2']);
+    assert.equal((await read(route, { patientId: 'pat-A', orderBy: 'patientId' })).status, 400);
 });
 
-test('therapies, checkups, service prescriptions, and prosthetic prescriptions routes isolate patient A from patient B', async () => {
-    cookieState.cookies.set('ambulatory_id', AMB_A);
-    assert.deepEqual(
-        (await readRows(await therapiesRoute.GET(new Request(`http://127.0.0.1/api/therapies?patientId=${PAT_A}`)))).map(row => row.id),
-        ['th-a-1'],
-    );
-    assert.deepEqual(
-        (await readRows(await therapiesRoute.GET(new Request(`http://127.0.0.1/api/therapies?patientId=${PAT_B}`)))).map(row => row.id),
-        ['th-b-1'],
-    );
+test('the attachment list in metadata mode leaves the content out', async () => {
+    const [metadata] = await rows('attachments', { patientId: 'pat-A', metadata: 'true' });
+    const [full] = await rows('attachments', { patientId: 'pat-A' });
+    assert.ok(metadata && !('data' in metadata));
+    assert.equal(full?.data, 'CONTENUTO-SINTETICO');
+});
 
-    assert.deepEqual(
-        (await readRows(await checkupsRoute.GET(new Request(`http://127.0.0.1/api/checkups?patientId=${PAT_A}`)))).map(row => row.id),
-        ['chk-a-1'],
-    );
-    assert.deepEqual(
-        (await readRows(await checkupsRoute.GET(new Request(`http://127.0.0.1/api/checkups?patientId=${PAT_B}`)))).map(row => row.id),
-        ['chk-b-1'],
-    );
-
-    assert.deepEqual(
-        (await readRows(await servicePrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/service-prescriptions?patientId=${PAT_A}`)))).map(row => row.id),
-        ['srv-a-1'],
-    );
-    assert.deepEqual(
-        (await readRows(await servicePrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/service-prescriptions?patientId=${PAT_B}`)))).map(row => row.id),
-        ['srv-b-1'],
-    );
-
-    assert.deepEqual(
-        (await readRows(await prostheticPrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/prosthetic-prescriptions?patientId=${PAT_A}`)))).map(row => row.id),
-        ['prs-a-1'],
-    );
-    assert.deepEqual(
-        (await readRows(await prostheticPrescriptionsRoute.GET(new Request(`http://127.0.0.1/api/prosthetic-prescriptions?patientId=${PAT_B}`)))).map(row => row.id),
-        ['prs-b-1'],
-    );
+test('a deleted row leaves the list and returns only on request', async () => {
+    for (const route of ['entries', 'checkups', 'observations']) {
+        sql.prepare(`UPDATE ${route} SET deleted_at=1790000009 WHERE id='pat-A-1'`).run();
+        assert.deepEqual(ids(await rows(route, { patientId: 'pat-A' })), ['pat-A-2']);
+        assert.deepEqual(ids(await rows(route, { patientId: 'pat-A', includeDeleted: 'true' })).sort(), ['pat-A-1', 'pat-A-2']);
+        assert.equal((await rows(route, {})).length, 3);
+    }
+    sql.prepare("UPDATE therapies SET deleted_at=1790000009 WHERE id='pat-A-1'").run();
+    assert.deepEqual(ids(await rows('therapies', { patientId: 'pat-A' })), ['pat-A-2']);
 });

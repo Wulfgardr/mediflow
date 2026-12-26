@@ -51,6 +51,24 @@ test('unapproved pairing never returns a token; approved polling survives retrie
     } finally { f.database.close(); }
 });
 
+for (const provider of ['openai', 'anthropic'] as const) test(`senza il consenso all’invio il collegamento con ${provider} non nasce, neanche rinnovabile`, () => {
+    const f = fixture();
+    try {
+        const { publicKey, wrappedPrivateKey, operations } = f.mandate;
+        const mandate = (allowsClinicalEgress: boolean) => f.mandates.create({ id: randomUUID(), durationMs: 43200000, operations, provider,
+            allowsClinicalEgress, publicKey, wrappedPrivateKey }, f.actor, f.generation).id;
+        const { id, code } = f.requested.request, refused = mandate(false);
+        for (const renewOnUnlock of [false, true]) {
+            assert.throws(() => f.pairings.approve(id, code, refused, f.actor, f.generation, renewOnUnlock), /AGENT_MANDATE_DENIED/);
+        }
+        assert.equal(f.pairings.pending().length, 1);
+        assert.equal(f.database.prepare('SELECT count(*) FROM agent_registrations').pluck().get(), 0);
+        assert.equal(f.poll().credential, null);
+        assert.equal(f.pairings.approve(id, code, mandate(true), f.actor, f.generation).status, 'approved');
+        assert.ok(f.poll().credential);
+    } finally { f.database.close(); }
+});
+
 for (const failure of ['wrong-code', 'wrong-actor', 'foreign-mandate', 'wider-scope', 'expired-pairing', 'revoked-mandate', 'expired-mandate', 'archive'] as const) test(`approval ${failure} cannot mint a credential or success audit`, () => {
     const f = fixture();
     try {

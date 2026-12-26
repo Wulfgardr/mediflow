@@ -5,6 +5,7 @@ import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { withdrawConsent } from './test-fixtures/agent-consent';
 import { VISIT_OPERATIONS } from './agent-mandate-contract';
 import { agentBase64, type AgentItemKind } from './agent-cassette-crypto';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
@@ -116,10 +117,11 @@ async function depositCassette(provider: 'openai' | 'local', allowsClinicalEgres
     const wrapped = await encryptData(agentBase64(raw), masterKey); raw.fill(0);
     const publicKey = agentBase64(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)));
     const mandates = createAgentMandateStore(database), pairings = createAgentPairingStore(database), store = createAgentCassetteStore(database);
-    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...VISIT_OPERATIONS], provider, allowsClinicalEgress,
+    const mandate = mandates.create({ id: randomUUID(), durationMs: 43200000, operations: [...VISIT_OPERATIONS], provider, allowsClinicalEgress: provider !== 'local',
         publicKey, wrappedPrivateKey: `ENC:${wrapped.iv}:${wrapped.data}` }, actor, generation);
     const pairing = pairings.request('Synthetic incoming agent', [...VISIT_OPERATIONS]);
     pairings.approve(pairing.request.id, pairing.request.code, mandate.id, actor, generation);
+    if (!allowsClinicalEgress) withdrawConsent(database, mandate.id);
     const { token } = pairings.poll(pairing.request.id, pairing.claim).credential ?? assert.fail('missing credential');
     const principal = database.transaction(() => pairings.principal(token)!).immediate();
     const visitId = randomUUID();

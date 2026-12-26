@@ -65,6 +65,15 @@ export function mountContract(file: string, name: string, options: {
             return [values.get(index), (next: unknown) => values.set(index, typeof next === 'function' ? (next as (previous: unknown) => unknown)(values.get(index)) : next)];
         },
         useEffect(callback: () => unknown) { effects.push(callback); },
+        useLayoutEffect(callback: () => unknown) { effects.push(callback); },
+        useReducer(reducer: (state: unknown, action: unknown) => unknown, initial: unknown) {
+            const index = cursor++;
+            if (!values.has(index)) values.set(index, initial);
+            return [values.get(index), (action: unknown) => values.set(index, reducer(values.get(index), action))];
+        },
+        useImperativeHandle() {},
+        Suspense: Symbol.for('test-suspense'),
+        createElement: (type: TestNode['type'], props: Record<string, unknown>, ...children: unknown[]) => element(type, children.length ? { ...props, children } : props),
         useId() { return `synthetic-id-${idCursor++}`; },
         useCallback(callback: unknown) { return callback; },
         useMemo(callback: () => unknown) { return callback(); },

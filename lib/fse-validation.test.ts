@@ -105,3 +105,13 @@ test('validateProfileDocumentWithLookup returns null for unsupported profiles', 
 
     assert.equal(result, null);
 });
+
+test('validateObservationDocument refuses an observation without a value', () => {
+    const codes = (value: unknown) => validateObservationDocument({
+        codeSystem: 'LOINC', code: '8867-4', unitSystem: 'UCUM', unitCode: '/min', value,
+    }).errors.map((issue) => issue.code);
+
+    for (const missing of [undefined, null, '', '   ', false, []]) assert.deepEqual(codes(missing), ['NUMERIC_REQUIRED'], JSON.stringify(missing));
+    for (const present of [0, '0', 72, ' 72.5 ', '1,875']) assert.deepEqual(codes(present), [], JSON.stringify(present));
+    assert.deepEqual(codes('4.853'), ['NUMERIC_REQUIRED']);
+});

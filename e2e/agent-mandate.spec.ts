@@ -60,9 +60,12 @@ test('doctor creates, reloads and revokes a mandate; inactivity preserves it and
     await page.getByRole('button', { name: 'Revoca', exact: true }).click();
     await page.getByRole('button', { name: 'Conferma revoca', exact: true }).click();
     expect((await revocation).status()).toBe(200);
-    await expect(page.getByText('openai · Revocato', { exact: true })).toBeVisible();
+    await expect(page.getByText('OpenAI · Revocato', { exact: true })).toBeVisible();
     expect(read().revoked_at).not.toBeNull();
     await page.getByLabel('PIN di conferma', { exact: true }).fill(pin);
+    await expect(page.getByRole('button', { name: 'Crea mandato', exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true })).not.toBeChecked();
+    await page.getByLabel('Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto', { exact: true }).check();
     const nextCreation = page.waitForResponse(response => response.url().endsWith('/api/agent-mandates') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Crea mandato', exact: true }).click();
     const nextResponse = await nextCreation; expect(nextResponse.status()).toBe(201);

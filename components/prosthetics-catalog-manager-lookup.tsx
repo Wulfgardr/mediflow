@@ -2,13 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProstheticsOriginalLinks, type SourceWithDocuments } from './prosthetics-source-documents';
 import { prostheticsRequest } from '@/lib/reference-data/prosthetics-catalog-client';
-import { prostheticsSelection, type ProstheticsEntry, type ProstheticsSelection } from '@/lib/reference-data/prosthetics-catalog-contract';
+import { prostheticsSelection, type ProstheticsEntry } from '@/lib/reference-data/prosthetics-catalog-contract';
 
 const control = { minHeight: 'var(--lume-control-height, 44px)', borderRadius: 'var(--lume-control-radius, 10px)' };
-/** The callback receives description + namespaced view data, never a prescription patch. */
-export function ProstheticsCatalogLookup({ onCopyDescription, onSelect }: {
+export function ProstheticsCatalogLookup({ onSelect }: {
     onSelect?: (entry: ProstheticsEntry, revision: string) => void;
-    onCopyDescription?: (description: string, viewData: ProstheticsSelection) => void;
 }) {
     const [sourceId, setSourceId] = useState('');
     const [sources, setSources] = useState<SourceWithDocuments[]>([]);
@@ -34,16 +32,15 @@ export function ProstheticsCatalogLookup({ onCopyDescription, onSelect }: {
         const selection = prostheticsSelection(row);
         try {
             if (onSelect && result) onSelect(row, result.revision);
-            else if (onCopyDescription) onCopyDescription(selection.description, selection);
             else await navigator.clipboard.writeText(selection.description);
-            if (mounted.current) setMessage(onCopyDescription || onSelect
+            if (mounted.current) setMessage(onSelect
                 ? 'Descrizione inserita nella bozza.'
                 : 'Sola descrizione copiata. Il codice non è stato applicato alla prescrizione.');
         } catch { if (mounted.current) setMessage('Copia non disponibile: seleziona la descrizione e copiala manualmente.'); }
     }
     return <section aria-label="Consulta repertorio protesica" className="space-y-3">
         <h3 className="font-semibold">Consulta il repertorio</h3>
-        <p className="text-sm leading-6">{onCopyDescription || onSelect
+        <p className="text-sm leading-6">{onSelect
             ? 'Scegli una voce da usare nella bozza con la sua fonte. Il codice ISO si compila separatamente.'
             : 'Il codice conserva la codifica dichiarata dalla fonte. Puoi copiare la sola descrizione; MediFlow non lo converte in codice ISO.'}</p>
         <div role="search" className="flex flex-wrap gap-2" onKeyDown={event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); event.stopPropagation(); void search(); } }}>
@@ -65,7 +62,7 @@ export function ProstheticsCatalogLookup({ onCopyDescription, onSelect }: {
                     {(row.startDate || row.endDate) && <p>Date dichiarate: {row.startDate ?? 'inizio non indicato'} / {row.endDate ?? 'fine non indicata'}</p>}
                     <ProstheticsOriginalLinks documents={sources.find(source => source.id === row.sourceId)?.documents ?? []} />
                     <details><summary className="cursor-pointer" style={{ minHeight: 'var(--lume-control-height, 44px)', alignContent: 'center' }}>Provenienza del file</summary><p>Importato: {row.importedAt}</p><p className="break-all">SHA-256: {row.sourceSha256}</p></details>
-                    <button type="button" className="border px-4 font-semibold" style={control} onClick={() => void copy(row)}>{onSelect ? 'Usa voce nella bozza' : onCopyDescription ? 'Usa descrizione nella bozza' : 'Copia solo descrizione'}</button>
+                    <button type="button" className="border px-4 font-semibold" style={control} onClick={() => void copy(row)}>{onSelect ? 'Usa voce nella bozza' : 'Copia solo descrizione'}</button>
                 </li>)}
             </ul>
         </>}

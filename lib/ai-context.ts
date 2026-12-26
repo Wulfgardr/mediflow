@@ -23,7 +23,9 @@ import {
 } from '@/lib/domain/documents/evidence-queue-contract';
 import { clinicalRichTextToPlainText } from '@/lib/clinical-rich-text';
 import { scaleInterpretationVersionLabel } from '@/lib/scale-history';
-import { classifyObservationRange, formatReferenceRange } from '@/lib/observation-range';
+import { classifyObservationRange, formatReferenceRange, UNCERTAIN_NUMBER } from '@/lib/observation-range';
+
+const FLAG_WORDS = { alto: 'sopra range', basso: 'sotto range', 'da verificare': `${UNCERTAIN_NUMBER},` };
 
 export interface PatientInsightSourceRef {
     id: string;
@@ -797,9 +799,9 @@ export async function buildPatientInsightContext(
         .slice(0, MAX_OBSERVATIONS)
         .map((observation) => {
             const note = observation.notes ? `; note ${compactText(observation.notes, 90)}` : '';
-            const flag = classifyObservationRange(observation.value, observation.refLow, observation.refHigh);
+            const flag = classifyObservationRange(observation);
             const outOfRange = flag
-                ? ` (${flag === 'alto' ? 'sopra' : 'sotto'} range rif ${formatReferenceRange(observation.refLow, observation.refHigh, observation.refText)})`
+                ? ` (${FLAG_WORDS[flag]} rif ${formatReferenceRange(observation.refLow, observation.refHigh, observation.refText)})`
                 : '';
             return {
                 promptLine: `- ${compactText(observation.display, 90)} (${observation.code}) = ${observation.value} ${observation.unitCode}${outOfRange} [${formatDate(observation.observedAt)}]${note}`,

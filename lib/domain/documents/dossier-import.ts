@@ -24,7 +24,8 @@ import { routeDocumentClass, parseFileNameHints } from './document-class-router'
 import type { DocumentDecisionClassification } from './document-decision';
 import { hasPhysicianTaxCodeStamp, isValidItalianTaxCodeChecksum, prescriptionRoleEvidence, resolveDocumentTaxCodeRoles } from './document-identity-resolution';
 import { cdaFactEvidenceSchema, dossierCdaSchema, type CdaFactEvidence, type DossierCda } from './pdf-cda-source';
-import { parseItalianLabReport } from './lab-report-parser';
+import { reportedFlag } from '../../observation-range';
+import { looksLikeLabResult, parseItalianLabReport } from './lab-report-parser';
 import {
     REPORT_UNITS, SOURCE_DOUBT, findInvalidityMentions, findIsoCode, findPrescriptionReference, findPriority, findScaleMentions, invalidityDetails,
     legacyQualifiersOf, parseMedicationItem, prostheticStatusOf, qualifiersOf, reportedObservationCode, segmentDossierSections, splitSectionItems, type DossierSection,
@@ -652,6 +653,8 @@ export function findExplicitDocumentDate(text: string, fileName: string): { date
 
 const LAB_RANGE = /-?\d+(?:[.,]\d+)?\s*[-–]\s*-?\d+(?:[.,]\d+)?/gu;
 const LAB_ROW_BREAK = /-?\d+(?:[.,]\d+)?\s*[-–]\s*-?\d+(?:[.,]\d+)?(?:\s+(?:H|L|ALTO|BASSO|\*{1,2}|↑|↓))?\s(?=\p{Lu})/gu;
+const separateLabRows = (text: string) => text.split('\n')
+    .map(line => (line.match(LAB_RANGE) ?? []).length < 2 ? line : line.replace(LAB_ROW_BREAK, match => `${match.slice(0, -1)}\n`)).join('\n');
 
 const EXEMPTION_LINE = /\besen(?:zione|zioni|te)\b/iu;
 const CODE_TOKEN = /\b[A-Z0-9]{1,6}(?:\.[A-Z0-9]{1,4})?\b/giu;
@@ -690,16 +693,7 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
         const text = unitText(input.text, unit);
         const unitFactStart = facts.length;
         const unmarked = text.replace(/^([ \t]*)(#{1,6}|[-*+>])(?=[ \t])/gmu, (_match, lead: string, mark: string) => lead + ' '.repeat(mark.length));
-        const rebuilt = new Set<number>();
-        const plain = unmarked.split('\n').map((line, index, all) => {
-            if ((line.match(LAB_RANGE) ?? []).length < 2) return line;
-            const offset = all.slice(0, index).reduce((sum, item) => sum + item.length + 1, 0);
-            return line.replace(LAB_ROW_BREAK, (match, ...rest) => {
-                const at = rest[rest.length - 2] as number;
-                rebuilt.add(offset + at + match.length);
-                return `${match.slice(0, -1)}\n`;
-            });
-        }).join('\n');
+        const plain = separateLabRows(unmarked);
         const lines = plain.split('\n');
         const offsets: number[] = [];
         let cursor = 0;
@@ -708,8 +702,10 @@ export function extractDossierCandidates(input: DossierCandidateInput): { facts:
             const start = offsets[result.lineNumber - 1];
             const line = lines[result.lineNumber - 1];
             const end = start + line.replace(/\r$/u, '').length;
+            const stated = reportedFlag(`${result.referenceRange.text} ${/^[^\S\n]+(\S+)/u.exec(text.slice(end))?.[1]}`);
+            if (stated && result.flag && ![stated, 'da verificare'].includes(result.flag)) continue;
             const coded = reportedObservationCode(result.analyte, result.unit, result.value);
-            const fromParagraph = rebuilt.has(start);
+            const fromParagraph = /[^\n]/.test(unmarked.charAt(start - 1));
             const values: DossierFactValues = {
                 display: result.analyte, value: result.value, unit: result.unit, code: coded?.code ?? '', unitCode: coded?.unitCode ?? '',
                 ...(coded ? { codeSource: 'catalogo locale: nome e unità coincidenti' } : {}),
@@ -902,7 +898,7 @@ function sectionCandidates(text: string, unit: number, date: string, classificat
     return facts;
 }
 
-export interface DossierResidualSegment { unit: number; start: number; end: number; excerpt: string }
+export interface DossierResidualSegment { unit: number; start: number; end: number; excerpt: string; unreadRow: boolean }
 
 /**
  * Testo che nessuna proposta con evidenza copre: resta visibile come residuo da rivedere.
@@ -912,14 +908,23 @@ export function dossierResidualSegments(text: string, units: readonly DossierUni
     const residual: DossierResidualSegment[] = [];
     for (const unit of units) {
         const body = unitText(text, unit);
-        const covered = [...facts.filter((fact) => fact.evidence?.unit === unit.index).map((fact) => [fact.evidence!.start, fact.evidence!.end] as const),
+        const rows = separateLabRows(body);
+        const covered = [...facts.filter((fact) => fact.evidence?.unit === unit.index
+            && !(['service_prescription', 'diagnosis'].includes(fact.kind) && looksLikeLabResult(fact.evidence.excerpt, REPORT_UNITS))).map((fact) => [fact.evidence!.start, fact.evidence!.end] as const),
             ...segmentDossierSections(body, true).map((section) => [section.labelStart, section.start] as const)].sort((a, b) => a[0] - b[0]);
         let cursor = 0;
-        const push = (from: number, to: number) => {
+        const push = (from: number, to: number): void => {
+            const [row] = [...rows.slice(from, to).matchAll(/[^\r\n]+/gu)].filter(([line]) => looksLikeLabResult(line, REPORT_UNITS));
+            if (row) {
+                const start = from + row.index, end = start + row[0].length;
+                push(from, start);
+                residual.push({ unit: unit.index, start, end, excerpt: row[0].replace(/\s+/gu, ' ').trim(), unreadRow: true });
+                return push(end, to);
+            }
             const raw = body.slice(from, to).replace(/^## Pagina \d+$/gmu, '').replace(/^-{3,}$/gmu, '');
             if (raw.replace(/[^\p{L}\p{N}]/gu, '').length >= 3) {
                 const lead = body.slice(from, to).length - body.slice(from, to).trimStart().length;
-                residual.push({ unit: unit.index, start: from + lead, end: to, excerpt: raw.replace(/\s+/gu, ' ').trim() });
+                residual.push({ unit: unit.index, start: from + lead, end: to, excerpt: raw.replace(/\s+/gu, ' ').trim(), unreadRow: false });
             }
         };
         for (const [start, end] of covered) {

@@ -164,3 +164,13 @@ test('cockpit: un aiSummary markdown legacy leggibile resta visibile', async () 
 
   assert.match(summary, /paziente in follow-up territoriale/);
 });
+
+test('cockpit: una nota che inizia con una parentesi quadra resta nel riepilogo', async () => {
+  const { buildPatientPreviewSummary } = await loadCockpitShared();
+  const preview = (notes: string) => buildPatientPreviewSummary({ id: 'patient-c1', notes }, false, false);
+
+  for (const note of ['[12/03] Controllo della pressione.', '[da rivedere] Terapia: metà dose', '[1] Prima nota', '[ ] Richiamare a casa']) assert.equal(preview(note), note);
+  for (const technical of ['["troncato', '[{"id": 1', '[[1, 2', '{"payload": ', '[LOCKED] testo', '{chiave: 1']) {
+    assert.equal(preview(technical), 'Nessuna sintesi clinica disponibile.', technical);
+  }
+});

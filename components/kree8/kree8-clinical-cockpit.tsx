@@ -162,7 +162,6 @@ function AreaContent({
 type Kree8ClinicalCockpitProps = {
   initialArea?: AreaId;
   initialPatientId?: string;
-  operatorName?: string;
 };
 
 export function Kree8ClinicalCockpit({

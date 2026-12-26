@@ -1,4 +1,5 @@
 import { LOINC_LAB_TABLE, LOINC_LAB_UNITS, LOINC_LAB_VERSION } from './generated-loinc-lab-catalog';
+import { hasTwoReadings } from './observation-range';
 
 export type TerminologySystemCode = 'AIC' | 'ATC' | 'ICD-11' | 'LOINC' | 'UCUM' | 'SNOMED-CT' | 'CND';
 
@@ -180,7 +181,7 @@ export function formatMeasureValue(value: number | string | null | undefined, un
     const text = String(value).trim();
     if (typeof value === 'number' && !Number.isFinite(value)) return text;
     if (!/\d/.test(text)) return String(value);
-    const number = /^-?\d+(?:[.,]\d+)?$/.test(text) ? text.replace('.', ',') : text;
+    const number = /^-?\d+\.\d+$/.test(text) && !hasTwoReadings(text) ? text.replace('.', ',') : text;
     const unit = formatUnitForDisplay(unitCode);
     return unit ? `${number} ${unit}` : number;
 }

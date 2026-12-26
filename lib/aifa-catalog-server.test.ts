@@ -26,6 +26,7 @@ type CatalogModules = {
     seedLegacyCatalog: (items: { aic: string; name: string; [field: string]: unknown }[]) => void;
     readDrugCatalog: typeof import('./network-catalog-read.ts').readDrugCatalog;
     searchAifaCatalog: typeof import('./aifa-catalog-server.ts').searchAifaCatalog;
+    searchAtcTerminology: typeof import('./network-catalog-read.ts').searchAtcTerminology;
 };
 
 let modulesPromise: Promise<CatalogModules> | null = null;
@@ -54,7 +55,7 @@ async function loadCatalogModules(): Promise<CatalogModules> {
             import('./db-server.ts'),
             import('./schema.ts'),
             import('drizzle-orm'),
-        ]).then(([catalog, network, { dbServer }, { drugs, settings }, { eq }]) => ({ ...catalog, readDrugCatalog: network.readDrugCatalog,
+        ]).then(([catalog, network, { dbServer }, { drugs, settings }, { eq }]) => ({ ...catalog, readDrugCatalog: network.readDrugCatalog, searchAtcTerminology: network.searchAtcTerminology,
             resetCatalog: () => dbServer.transaction(tx => {
                 tx.delete(drugs).run();
                 tx.delete(settings).where(eq(settings.key, 'aifaCatalogManifest')).run();
@@ -843,5 +844,16 @@ test('un catalogo di un’altra agenzia passa da anteprima e conferma, dichiara 
     assert.equal(status.source, undefined);
     assert.equal(status.manifest?.version, 'synthetic');
     assert.equal(dbServer.select().from(settings).where(eq(settings.key, 'drugCatalogSource')).get(), undefined);
+    catalog.resetCatalog();
+});
+
+test('the ATC search finds a drug after many matching rows without an ATC code', async () => {
+    const catalog = await loadCatalogModules();
+    const withoutCode = Array.from({ length: 9 }, (_, index) => ({ aic: `00000080${index}`, name: `FARMACO SINTETICO ${index}`, activePrinciple: 'Principio sintetico' }));
+    catalog.seedLegacyCatalog([...withoutCode, { aic: '000000809', name: 'FARMACO SINTETICO CON CODICE', activePrinciple: 'Principio sintetico', atc: 'A01AA01' }]);
+
+    for (const query of ['farmaco sintetico', 'principio', 'A01AA01']) {
+        assert.deepEqual((await catalog.searchAtcTerminology(query, 1)).map(item => item.code), ['A01AA01'], query);
+    }
     catalog.resetCatalog();
 });

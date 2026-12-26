@@ -66,7 +66,7 @@ const DISCLOSURE_SUMMARY_CLASS = styles.disclosure;
 
 export default function AiRolloutReadinessPanel() {
     const [state, setState] = useState<{
-        status: 'idle' | 'loading' | 'ready' | 'missing' | 'error';
+        status: 'idle' | 'loading' | 'ready' | 'error';
         payload: RolloutArtifactPayload | null;
         message: string;
     }>({
@@ -135,12 +135,6 @@ export default function AiRolloutReadinessPanel() {
 
             {state.status === 'idle' || state.status === 'loading' ? (
                 <p role="status" className={styles.muted}>Lettura delle verifiche salvate…</p>
-            ) : null}
-            {state.status === 'missing' ? (
-                <div className={styles.row}>
-                    <p>{state.message}</p>
-                    <MissingReportHelp />
-                </div>
             ) : null}
             {state.status === 'error' ? (
                 <div role="alert" className={cn(styles.notice, styles.critical)}>

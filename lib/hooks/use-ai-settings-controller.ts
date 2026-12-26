@@ -13,7 +13,6 @@ import {
     resolveTextModel,
 } from '@/lib/ai-models';
 import {
-    AI_INSIGHT_MODE_OPTIONS,
     DEFAULT_AI_INSIGHT_MANUAL_CONFIG,
     loadAIInsightStoredSettings,
     sanitizeAIInsightManualConfig,
@@ -50,21 +49,6 @@ type AIConfigState = {
     model_reasoning: string;
     url: string;
 };
-
-type AISettingsStore = Pick<typeof db.settings, 'put'>;
-
-/* the ordinary clinical-functions save persists the fixed local binding required by ADR 0136. */
-export async function saveLocalOllamaBinding(
-    configuration: Pick<AIConfigState, 'model_clinical' | 'model_reasoning' | 'url'>,
-    settings: AISettingsStore = db.settings,
-) {
-    await settings.put({ key: 'aiProvider', value: 'ollama' });
-    await settings.put({ key: 'aiModel_clinical', value: configuration.model_clinical });
-    await settings.put({ key: 'aiModel_reasoning', value: configuration.model_reasoning });
-    await settings.put({ key: 'aiModel', value: configuration.model_clinical });
-    await settings.put({ key: 'aiUrl', value: configuration.url });
-    await settings.put({ key: 'ollamaUrl', value: configuration.url });
-}
 
 type AIHealthState = {
     status: 'ok' | 'error';
@@ -352,9 +336,6 @@ export function useAiSettingsController() {
         }
     };
 
-    const selectedInsightMode =
-        AI_INSIGHT_MODE_OPTIONS.find((option) => option.value === aiInsightSettings.mode) ?? AI_INSIGHT_MODE_OPTIONS[0];
-
     const insightRuntimePreview = aiInsightSettings.mode === 'manual'
         ? `${aiInsightSettings.manualConfig.outputMaxTokens} token`
         : aiInsightSettings.mode === 'balanced'
@@ -377,15 +358,8 @@ export function useAiSettingsController() {
         syncFunctionPreferences,
         aiTestStatus,
         aiHealth,
-        patientInsightEnabled,
-        setPatientInsightEnabled,
-        documentSynthesisEnabled,
-        setDocumentSynthesisEnabled,
-        smartImportEnabled,
-        setSmartImportEnabled,
         documentRouterControlFlowMode,
         setDocumentRouterControlFlowMode,
-        selectedInsightMode,
         insightRuntimePreview,
         applyHardwareProfile,
         updateManualInsightConfig,

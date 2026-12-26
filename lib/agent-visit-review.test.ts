@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import { agentCassetteFixture } from './test-fixtures/agent-cassette';
+import { withdrawConsent } from './test-fixtures/agent-consent';
 import { sealAgentItemNode } from '../packages/agent-client/src/cassette-crypto';
 import { db, type Patient } from './db';
 import { clearVisitItems, agentItemDiscardAdmitted, agentItemListUnreadable, agentVisitAwaitsReview, inspectAgentVisit, prepareAgentApplication, prepareAgentItemDecision,
@@ -23,7 +24,8 @@ function patient(cf: string): Patient { return { id: 'synthetic-' + cf, taxCode:
     address: '', phone: '', updatedAt: new Date(), createdAt: new Date(), version: 1 }; }
 async function fixture(cf = cfA, wrongHash = false, proposal?: { kind: 'service' | 'observation' | 'therapy' | 'diagnosis' | 'exemption' | 'allergy'; values: Record<string, string>; quote: string },
     provider: AgentMandateInput['provider'] = 'local', allowsClinicalEgress = provider !== 'local') {
-    const f = await agentCassetteFixture(proposal?.kind === 'allergy' ? [...AGENT_OPERATIONS, 'visita.proponi.allergia'] : undefined, provider, allowsClinicalEgress);
+    const f = await agentCassetteFixture(proposal?.kind === 'allergy' ? [...AGENT_OPERATIONS, 'visita.proponi.allergia'] : undefined, provider);
+    if (!allowsClinicalEgress) withdrawConsent(f.database, f.mandate.id);
     db.setKey(f.masterKey);
     const visitId = randomUUID();
     const seal = (id: string, kind: AgentItemKind, value: unknown) => {
@@ -154,6 +156,7 @@ for (const [prefix, suffix, blocked] of [
 for (const [provider, allowsClinicalEgress] of [['openai', false], ['anthropic', false], ['openai', true], ['local', false]] as const) {
     test(`L2: the ${provider} cassette with egress ${allowsClinicalEgress} brings its PDF to the doctor`, async () => {
         const f = await fixture(cfA, false, undefined, provider, allowsClinicalEgress);
+        assert.equal(Boolean(f.row.allowsClinicalEgress), allowsClinicalEgress);
         const get = mock.method(db.patients, 'get', async () => patient(cfA));
         try {
             const signal = new AbortController().signal;

@@ -1,5 +1,5 @@
 import type { ClinicalEntry, Observation } from '@/lib/db';
-import { classifyObservationRange, toNumericValue } from './observation-range';
+import { classifyObservationRange, rowReadings } from './observation-range';
 import { observationSeriesKey } from './patient-quadro';
 import { recordDate } from './patient-therapy-changes';
 import { formatMeasureValue, resolveStaticTerminology } from './terminology';
@@ -46,19 +46,19 @@ export function outOfRangeAfter(observations: readonly Observation[], reference:
         return rows.flatMap((observation, index) => {
             const date = recordDate(observation.createdAt);
             const observed = recordDate(observation.observedAt);
-            const signal = classifyObservationRange(observation.value, observation.refLow, observation.refHigh);
+            const signal = classifyObservationRange(observation);
             if (!date || date <= reference || date > readAt || !observed || !signal) return [];
             const previous = rows.slice(0, index).findLast(item => {
                 const when = recordDate(item.observedAt);
-                return when && when < observed && toNumericValue(item.value) !== null;
+                return when && when < observed && rowReadings(item).length > 0;
             });
             return [{
                 id: observation.id,
                 display: resolveStaticTerminology(observation.codeSystem, observation.code)?.displayIt ?? observation.display,
                 date, observed, signal,
                 value: formatMeasureValue(observation.value, observation.unitCode),
-                low: toNumericValue(observation.refLow),
-                high: toNumericValue(observation.refHigh),
+                low: formatMeasureValue(observation.refLow, null),
+                high: formatMeasureValue(observation.refHigh, null),
                 previous: previous ? { date: new Date(previous.observedAt), value: formatMeasureValue(previous.value, previous.unitCode) } : undefined,
             }];
         });

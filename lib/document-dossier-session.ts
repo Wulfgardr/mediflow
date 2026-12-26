@@ -1544,8 +1544,10 @@ export async function acceptVerifiedAndApply(
             return false;
         }
     };
-    const reviewed = (record: DossierRecord, decision: Pick<ReturnType<typeof preparedBulkDecisions>, 'facts' | 'acknowledgeResidual'>, note: string): DossierRecord =>
-        ({ ...record, facts: decision.facts, residualReview: decision.acknowledgeResidual && record.residualReview.state !== 'acknowledged'
+    const mayAcknowledge = (document: DossierDocumentView, decision: { acknowledgeResidual: boolean }) =>
+        decision.acknowledgeResidual && document.record.residualReview.state !== 'acknowledged' && !document.residual.some(segment => segment.unreadRow);
+    const reviewed = (document: DossierDocumentView, record: DossierRecord, decision: Pick<ReturnType<typeof preparedBulkDecisions>, 'facts' | 'acknowledgeResidual'>, note: string): DossierRecord =>
+        ({ ...record, facts: decision.facts, residualReview: mayAcknowledge(document, decision) && record.residualReview.state !== 'acknowledged'
             ? { state: 'acknowledged', at: ports.now().toISOString(), note } : record.residualReview });
     for (const document of selectedDocuments(view)) {
         if (document.coverage.gaps.includes('identity_conflict') || !document.preservationCurrent || !document.attachment.currentness) { result.skipped += 1; continue; }
@@ -1553,7 +1555,7 @@ export async function acceptVerifiedAndApply(
             record: recheckUnwrittenPreparedFacts(record, document.textVerified ? document.text : null, context.exemptionCodes),
             documentKey: document.attachment.id, acceptedElsewhere, setAsideElsewhere, includeSummaries });
         const preview = decide(document.record);
-        const acknowledge = preview.acknowledgeResidual && document.record.residualReview.state !== 'acknowledged';
+        const acknowledge = mayAcknowledge(document, preview);
         result.documents += 1;
         if (!acknowledge && ![preview.counts.accepted, preview.counts.alreadyPresent, preview.counts.superseded, preview.counts.setAside].some(Boolean)) {
             result.leftPending += preview.counts.leftPending;
@@ -1562,7 +1564,7 @@ export async function acceptVerifiedAndApply(
         let decided = preview;
         if (!await save(document, fresh => {
             decided = decide(fresh);
-            return reviewed(fresh, decided, 'Sintesi accettata; pagine dichiarate lette coerenti con il testo conservato.');
+            return reviewed(document, fresh, decided, 'Sintesi accettata; pagine dichiarate lette coerenti con il testo conservato.');
         })) continue;
         for (const ref of decided.accepted) acceptedElsewhere.add(ref);
         for (const ref of decided.setAside) setAsideElsewhere.add(ref);
@@ -1592,9 +1594,9 @@ export async function acceptVerifiedAndApply(
     for (const document of selectedDocuments(after)) {
         if (!hasPrepared(document.record) || !document.attachment.currentness) continue;
         const final = supersededAfterWrite(document.record, document.attachment.id);
-        const acknowledge = final.acknowledgeResidual && document.record.residualReview.state !== 'acknowledged';
+        const acknowledge = mayAcknowledge(document, final);
         if (!final.superseded && !acknowledge) continue;
-        if (!await save(document, record => reviewed(record, supersededAfterWrite(record, document.attachment.id),
+        if (!await save(document, record => reviewed(document, record, supersededAfterWrite(record, document.attachment.id),
             'Sintesi scritta e riletta; pagine dichiarate lette coerenti con il testo conservato.'))) continue;
         result.superseded += final.superseded;
         result.leftPending = Math.max(0, result.leftPending - final.superseded);

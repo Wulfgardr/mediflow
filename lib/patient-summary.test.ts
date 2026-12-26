@@ -229,6 +229,13 @@ test('il contesto numera le righe, lega le voci ricavate al documento e conserva
     assert.match(context.text, new RegExp(`\\[${children[0].number}\\] \\(da \\[${document.number}\\]\\) Farmaco: Farmaco dal documento`));
 });
 
+test('il testo del riferimento chiarisce un valore del riepilogo', () => {
+    const flags = (refText: string) => allRows(projectPatientSummary(baseInput({
+        observations: [observation('valore-virgola', 20, { value: '11.5', refLow: '4.000', refHigh: '10.000', refText })],
+    }))).filter(row => row.key.includes('valore-virgola') && row.kind === 'new_value').map(row => row.flag);
+    assert.deepEqual([flags('4,000 - 10,000'), flags('4.000 - 10.000')], [['alto'], ['da verificare']]);
+});
+
 test('I riferimenti espliciti ignorano elementi illeggibili senza scartare quelli validi', async () => {
     const { readDocumentRefs } = await import('./patient-summary-provenance.ts');
     for (const raw of [null, undefined, '', '{', '{}', 'null']) assert.deepEqual(readDocumentRefs(raw), []);

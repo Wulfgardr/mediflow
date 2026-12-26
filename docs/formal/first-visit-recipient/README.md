@@ -86,6 +86,8 @@ Le prove in `lib/agent-incoming.test.ts` coprono il riuso della revisione, il ri
 
 `lib/agent-incoming.test.ts` non simula più una tabella di esenzioni che il client non espone. Le prove restano le stesse; è aggiornato il solo digest del file.
 
+Nella stessa prova il mandato senza consenso nasce ora con il consenso, che viene tolto dopo l’approvazione: un collegamento senza consenso non si approva più. Il deposito parte dallo stesso stato di prima. Destinatario, versione, sessione e generazione non cambiano.
+
 ## Raccordo WUL-1018: visita con richiamo inviata dalla rete
 
 `createEntryWithFollowUpOperation` riguarda solo la voce inviata da un dispositivo abbinato, che non passa da `commitAgentVisit`. La prima nota della visita continua a usare `createEntryOperationInTransaction` in modalità Web, con lo stesso rifiuto se l’identificativo esiste già. Il confronto per la ripetizione di rete e delle scale considera gli stessi campi. L’impronta del richiamo nell’evento di creazione serve solo a riconoscere quella ripetizione. Destinatario, versione, sessione e generazione non cambiano.

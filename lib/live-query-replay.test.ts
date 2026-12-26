@@ -77,4 +77,6 @@ test('measureSeries indexes a snapshot once and separates patients, codes and un
     assert.deepEqual(measureSeries(snapshot, 'missing'), []);
     assert.equal(visits, 1);
     assert.equal(measureSeries([...items, point(17)], '10').at(-1)?.value, 17);
+    const stored = ['1,250', '4.853', '2,341', '9,340'].map((value, index) => point(index + 1, { value, refLow: '0.270', refHigh: '4.200' }));
+    assert.deepEqual(measureSeries(stored, '3').map(p => p.value), [1.25, 2.341, 9.34]);
 });

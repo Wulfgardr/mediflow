@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { compatibleMandate, validAgentOperations, type AgentOperation } from './agent-mandate-contract';
+import { clinicalContentAllowed, compatibleMandate, validAgentOperations, type AgentOperation } from './agent-mandate-contract';
 import { AgentMandateDenied, createAgentMandateStore } from './agent-mandate-store';
 import { createAgentRegistrationStore } from './agent-registration-store';
 import { readSqliteArchiveGeneration } from './archive-generation';
@@ -58,10 +58,11 @@ export function createAgentPairingStore(database: Database.Database, now = Date.
                 if (!request || request.status !== 'pending' || request.code !== code || request.expiresAt <= now()
                     || request.createdAt > now() || generation !== readSqliteArchiveGeneration(database)) throw new AgentMandateDenied();
                 const mandate = mandates.admit(mandateRef, request.operations[0]!);
-                if (mandate.actorRef !== actorRef || !compatibleMandate(mandate, request.operations)) throw new AgentMandateDenied();
+                if (mandate.actorRef !== actorRef || !compatibleMandate(mandate, request.operations)
+                    || !clinicalContentAllowed(mandate.provider, mandate.allowsClinicalEgress)) throw new AgentMandateDenied();
                 const approved = database.prepare("UPDATE agent_pairing_requests SET status='approved',mandate_ref=? WHERE id=? AND status='pending'").run(mandate.id, request.id);
                 if (approved.changes !== 1) throw new AgentMandateDenied();
-                if (renewOnUnlock) createAgentRegistrationStore(database, now).register(request, mandate);
+                if (renewOnUnlock) createAgentRegistrationStore(database, now).register(request.id, mandate);
                 else audit(database, actorRef, request.id, 'agent.client.approved', now());
                 return { requestId: request.id, agentRef: request.id, mandateRef: mandate.id, status: 'approved' as const, expiresAt: mandate.expiresAt };
             }).immediate();

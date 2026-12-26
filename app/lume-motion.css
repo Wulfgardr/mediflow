@@ -162,16 +162,6 @@
   stroke-dasharray: none;
 }
 
-.lume-filo-spina {
-  transform: scaleY(var(--lume-spina-scale, 0));
-  transform-origin: 50% 0;
-  transition: transform var(--lume-dur-firma) var(--lume-ease);
-}
-
-.lume-filo-spina[data-lume-filo-static='true'] {
-  transition: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   :root {
     --lume-motion-factor: 0;
@@ -203,11 +193,6 @@
     stroke-dashoffset: 0 !important;
     transition: none;
   }
-
-  .lume-filo-spina {
-    --lume-spina-scale: 1 !important;
-    transition: none !important;
-  }
 }
 
 :root[data-ui-reduce-motion='true'] {
@@ -223,9 +208,4 @@
   --lume-filo-fill: 100%;
   stroke-dashoffset: 0 !important;
   transition: none;
-}
-
-:root[data-ui-reduce-motion='true'] .lume-filo-spina {
-  --lume-spina-scale: 1 !important;
-  transition: none !important;
 }

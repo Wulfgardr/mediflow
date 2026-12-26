@@ -67,9 +67,11 @@ export function SummaryRowDates({ row, omit = [], inline = false }: { row: Summa
     </>;
 }
 
+const FLAG_CHIPS = { alto: styles.chipCritical, basso: styles.chipCritical, 'da verificare': styles.chipChange };
+
 function RowBody({ row }: { row: SummaryRow }) {
     return <>
-        <span className={row.flag ? styles.chipCritical : row.kind === 'missing' ? styles.summaryMissingMark : styles.chipNeutralStatic}>{row.label}</span>
+        <span className={row.flag ? FLAG_CHIPS[row.flag] : row.kind === 'missing' ? styles.summaryMissingMark : styles.chipNeutralStatic}>{row.label}</span>
         <span className={styles.summaryText}>
             <strong><PrivacyBlur>{row.title}</PrivacyBlur></strong>
             {row.detail ? <span><PrivacyBlur>{row.detail}</PrivacyBlur></span> : null}

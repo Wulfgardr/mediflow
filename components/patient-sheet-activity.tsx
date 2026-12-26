@@ -4,6 +4,8 @@ import type { ClinicalEntry, Observation, Therapy } from '@/lib/db';
 import { diaryContactsAfter, diaryTypeLabel, outOfRangeAfter } from '@/lib/patient-sheet-activity';
 import { projectTherapyRecordUpdates, type projectVisitReference, recordDate, therapyRecordDate } from '@/lib/patient-therapy-changes';
 import { summarySection, therapySummaryKey, type PatientSummary, type SummaryRow } from '@/lib/patient-summary';
+import { formatCountLabel } from '@/lib/format-count';
+import { UNCERTAIN_NUMBER } from '@/lib/observation-range';
 import { DerivedRows, summarySourceAnchor, SummaryRowDates, type SummarySourceOpener } from './patient-summary-rows';
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, History } from 'lucide-react';
@@ -38,7 +40,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ChangeRow({ name, detail, status, tone, children }: {
-    name: ReactNode; detail?: ReactNode; status?: string; tone?: 'change' | 'critical'; children: ReactNode;
+    name: ReactNode; detail?: ReactNode; status?: string; tone?: ActivityRow['tone']; children: ReactNode;
 }) {
     return <details className={styles.changeDetails}>
         <summary>
@@ -81,7 +83,9 @@ function TherapyDetails({ update, entries, openDiary, grouped, started }: {
     </ChangeRow>;
 }
 
-const statusRank: Record<string, number> = { Sospesa: 0, Conclusa: 1, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, Registrata: 4, 'Valore nuovo': 5, Documenti: 6 };
+const statusRank: Record<string, number> = { Sospesa: 0, Conclusa: 1, [UNCERTAIN_NUMBER]: 2, 'Fuori intervallo': 2, Aggiornata: 3, Avviata: 4, Registrata: 4, 'Valore nuovo': 5, Documenti: 6 };
+
+const FLAG_TONES: Record<string, 'change' | 'critical' | undefined> = { alto: 'critical', basso: 'critical', 'da verificare': 'change' };
 
 type ActivityRow = { id: string; date: Date; status: string; tone: 'change' | 'critical' | 'neutral'; content: (grouped: boolean) => ReactNode };
 
@@ -99,10 +103,8 @@ function groupActivity(rows: ActivityRow[]) {
 }
 
 const statusWords: Record<string, string> = {
-    Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi', Refertata: 'Refertate', Eseguita: 'Eseguite', Prenotata: 'Prenotate', Richiesta: 'Richieste',
+    Avviata: 'Avviate', Registrata: 'Registrate', Aggiornata: 'Aggiornate', Sospesa: 'Sospese', Conclusa: 'Concluse', 'Valore nuovo': 'Valori nuovi', [UNCERTAIN_NUMBER]: 'Numeri da verificare', Refertata: 'Refertate', Eseguita: 'Eseguite', Prenotata: 'Prenotate', Richiesta: 'Richieste',
 };
-
-const outOfRange = 'Fuori intervallo';
 
 function NewValue({ row, openSource }: { row: SummaryRow; openSource: SummarySourceOpener }) {
     const document = row.sources.find(source => source.kind === 'document');
@@ -140,19 +142,21 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
     const recent = projectTherapyRecordUpdates(patientId, therapies ?? [], now);
     const changed = visit ? recent.filter(row => row.date > visit.date) : [];
     const results = visit ? outOfRangeAfter((measures ?? []).filter(item => item.patientId === patientId), visit.date, now) : [];
+    const uncertain = results.filter(item => item.signal === 'da verificare').length;
     const contacts = visit ? diaryContactsAfter(patientEntries, visit.date) : [];
     const summaryRows = visit && summary ? summarySection(summary, 'cambiato').rows : [];
     const projected = summaryRows.flatMap((row): ActivityRow[] => {
         const update = row.kind === 'therapy_change' ? changed.find(item => `therapy_change:${item.therapy.id}` === row.key) : undefined;
         if (update) return [{ id: row.key, date: update.date, status: update.label, tone: 'change', content: grouped => detail(update, grouped) }];
         const result = row.kind === 'new_value' && row.flag ? results.find(item => `new_value:${item.id}` === row.key) : undefined;
-        if (result) return [{ id: row.key, date: result.date, status: outOfRange, tone: 'critical',
-            content: grouped => <ChangeRow name={<PrivacyBlur>{result.display}</PrivacyBlur>} detail={<PrivacyBlur>{result.value}</PrivacyBlur>} status={grouped ? undefined : outOfRange} tone="critical">
+        const tone = FLAG_TONES[String(row.flag)] ?? 'neutral';
+        if (result) return [{ id: row.key, date: result.date, status: row.label, tone,
+            content: grouped => <ChangeRow name={<PrivacyBlur>{result.display}</PrivacyBlur>} detail={<PrivacyBlur>{result.value}</PrivacyBlur>} status={grouped ? undefined : row.label} tone={tone}>
                 <Fact label="Prima">{result.previous ? <><PrivacyBlur>{result.previous.value}</PrivacyBlur> (<SheetDate date={result.previous.date} />)</> : 'Nessuna misura precedente nella stessa unità.'}</Fact>
                 <Fact label="Ora"><PrivacyBlur>{result.value}</PrivacyBlur> · Misura del <SheetDate date={result.observed} /></Fact>
-                <Fact label="Riferimento"><PrivacyBlur>{[result.low !== null ? `da ${result.low.toLocaleString('it-IT')}` : null, result.high !== null ? `fino a ${result.high.toLocaleString('it-IT')}` : null].filter(Boolean).join(' ')}</PrivacyBlur></Fact>
+                <Fact label="Riferimento"><PrivacyBlur>{[result.low && `da ${result.low}`, result.high && `fino a ${result.high}`].filter(Boolean).join(' ')}</PrivacyBlur></Fact>
             </ChangeRow> }];
-        if ((row.kind === 'new_value' || row.kind === 'service_report') && row.date) return [{ id: row.key, date: row.date, status: row.flag ? outOfRange : row.label, tone: row.flag ? 'critical' : 'neutral',
+        if ((row.kind === 'new_value' || row.kind === 'service_report') && row.date) return [{ id: row.key, date: row.date, status: row.label, tone,
             content: () => <NewValue row={row} openSource={openSource} /> }];
         if (row.kind === 'document' && row.date) return [{ id: row.key, date: row.date, status: 'Documenti', tone: 'neutral',
             content: () => <ArrivedDocument row={row} openSource={openSource} /> }];
@@ -177,7 +181,8 @@ export function PatientSheetActivity({ patientId, reference, now, entries, thera
             </header>
             {therapyCount || results.length || contacts.length || documentCount ? <p className={styles.chips}>
                 {therapyCount ? <span className={styles.chipChange}>{therapyCount} {therapyCount === 1 ? 'terapia' : 'terapie'}</span> : null}
-                {results.length ? <span className={styles.chipCritical}>{results.length} {results.length === 1 ? 'valore fuori intervallo' : 'valori fuori intervallo'}</span> : null}
+                {results.length > uncertain ? <span className={styles.chipCritical}>{formatCountLabel(results.length - uncertain, 'valore fuori intervallo', 'valori fuori intervallo')}</span> : null}
+                {uncertain ? <span className={styles.chipChange}>{formatCountLabel(uncertain, 'numero da verificare', 'numeri da verificare')}</span> : null}
                 {documentCount ? <span className={styles.chipNeutralStatic}>{documentCount} {documentCount === 1 ? 'documento' : 'documenti'}</span> : null}
                 {contacts.length ? <a href="#diario" className={styles.chipNeutral} onClick={showFullDiary ? event => {
                     event.preventDefault();

@@ -1,6 +1,7 @@
 import { demoIdentifier } from './fixtures/demo-identifiers.mjs';
 import { eq } from 'drizzle-orm';
 import Database from 'better-sqlite3';
+import { withdrawConsent } from './test-fixtures/agent-consent';
 import { LOCKED_DATA_PLACEHOLDER, LEGACY_LOCKED_DATA_PLACEHOLDER } from './locked-field-guard';
 import encryptedFields from './backup-encrypted-fields.json' with { type: 'json' };
 import assert from 'node:assert/strict';
@@ -56,7 +57,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
     const now = () => depositTime;
     const mandates = createAgentMandateStore(database, now), pairings = createAgentPairingStore(database, now), store = createAgentCassetteStore(database, now);
     const generation = archiveGenerationForSession(fixture.session)!;
-    const mandateInput = { id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider, allowsClinicalEgress,
+    const mandateInput = { id: randomUUID(), durationMs: 43200000, operations: [...AGENT_OPERATIONS], provider, allowsClinicalEgress: provider !== 'local',
         publicKey, wrappedPrivateKey: 'ENC:' + 'A'.repeat(16) + ':' + 'A'.repeat(64) };
     const kit = createAgentLocalKitStore(database, now);
     const registrations = createAgentRegistrationStore(database, now);
@@ -70,6 +71,7 @@ async function visit(provider: AgentMandateInput['provider'] = 'local', allowsCl
         const mandate = mandates.create(mandateInput, fixture.session.userId, generation);
         const pairing = pairings.request('Synthetic apply agent', [...AGENT_OPERATIONS]);
         pairings.approve(pairing.request.id, pairing.request.code, mandate.id, fixture.session.userId, generation);
+        if (!allowsClinicalEgress) withdrawConsent(database, mandate.id);
         return pairings.poll(pairing.request.id, pairing.claim).credential!.token;
     }
     const token = credential();

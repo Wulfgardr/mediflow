@@ -39,6 +39,12 @@ function inputInsideLabel(tree: unknown, labelPrefix: string): TestNode {
     return find(label, node => node.type === 'input');
 }
 
+function fire(node: TestNode, handler: string, event: unknown): void {
+    const callback = node.props[handler];
+    assert.ok(typeof callback === 'function');
+    Reflect.apply(callback, null, [event]);
+}
+
 function press(button: TestNode): void {
     const handler = button.props.onClick;
     assert.ok(typeof handler === 'function');
@@ -93,6 +99,36 @@ test('Agenti mandate PIN blocks a pasted passphrase with the passphrase message,
     assert.equal(inputInsideLabel(tree, 'PIN di conferma').props.value, '2468');
     assert.equal(text(tree).includes(EXPECTED_PASSPHRASE_MESSAGE), false);
     assert.equal(text(tree).includes(EXPECTED_DIGITS_MESSAGE), false);
+    const createButton = () => find(tree, node => node.type === 'button' && text(node).includes('Crea mandato'));
+    const consent = () => inputInsideLabel(tree, 'Autorizzo il passaggio di documenti e trascrizioni al fornitore scelto');
+    const submit = () => fire(find(tree, node => node.type === 'form' && node.props.id === 'mandato-nuovo'), 'onSubmit', { preventDefault() {} });
+    assert.equal(consent().props.checked, false);
+    assert.equal(createButton().props.disabled, true);
+    submit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sent.length, 0);
+    const choose = (provider: string) => {
+        fire(find(tree, node => node.type === 'select' && node.props.value !== undefined && text(node).includes('Anthropic')), 'onChange', { target: { value: provider } });
+        tree = mounted.render();
+    };
+    const allow = () => { fire(consent(), 'onChange', { target: { checked: true } }); tree = mounted.render(); };
+    allow();
+    choose('anthropic');
+    assert.equal(consent().props.checked, false);
+    assert.equal(createButton().props.disabled, true);
+    allow();
+    choose('local');
+    assert.equal(createButton().props.disabled, false);
+    submit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(sent.splice(0).map(({ body }) => { const { provider, allowsClinicalEgress } = Object(body.mandate); return { provider, allowsClinicalEgress }; }),
+        [{ provider: 'local', allowsClinicalEgress: false }]);
+    tree = mounted.render();
+    choose('openai');
+    change(inputInsideLabel(tree, 'PIN di conferma'), '2468');
+    tree = mounted.render();
+    assert.equal(createButton().props.disabled, true);
+    allow();
     assert.equal(find(tree, node => node.type === 'button' && text(node).includes('Crea mandato')).props.disabled, false);
     const validForm = find(tree, node => node.type === 'form' && node.props.id === 'mandato-nuovo');
     (validForm.props.onSubmit as (event: { preventDefault(): void }) => void)({ preventDefault() {} });
@@ -100,6 +136,11 @@ test('Agenti mandate PIN blocks a pasted passphrase with the passphrase message,
     assert.equal(sent.length, 1);
     assert.equal(sent[0].url, '/api/agent-mandates');
     assert.equal(sent[0].body.pin, '2468');
+    tree = mounted.render();
+    change(inputInsideLabel(tree, 'PIN di conferma'), '2468');
+    tree = mounted.render();
+    assert.equal(consent().props.checked, false);
+    assert.equal(createButton().props.disabled, true);
 });
 
 test('Agenti initial settings load does not clear a PIN entered before the refresh resolves', async () => {
@@ -134,7 +175,7 @@ test('Agenti initial settings load does not clear a PIN entered before the refre
     await pendingLoad;
     tree = mounted.render();
     assert.equal(inputInsideLabel(tree, 'PIN di conferma').props.value, '2468');
-    assert.equal(find(tree, node => node.type === 'button' && text(node).includes('Crea mandato')).props.disabled, false);
+    assert.equal(find(tree, node => node.type === 'button' && text(node).includes('Crea mandato')).props.disabled, true);
 });
 
 test('Agenti renewal approval PIN blocks a pasted passphrase with the passphrase message and accepts valid digits', async () => {
@@ -142,7 +183,7 @@ test('Agenti renewal approval PIN blocks a pasted passphrase with the passphrase
     const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
     const mounted = mountContract('app/settings/agenti/page.tsx', 'default', {
         states: {
-            0: [{ id: 'm1', provider: 'openai', operations: [...mandateContract.AGENT_OPERATIONS], revokedAt: null, expiresAt: Date.now() + 60_000 }],
+            0: [{ id: 'm1', provider: 'openai', allowsClinicalEgress: true, operations: [...mandateContract.AGENT_OPERATIONS], revokedAt: null, expiresAt: Date.now() + 60_000 }],
             1: [{ id: 'p1', name: 'Client sintetico', code: 'ABCD1234', operations: ['visita.apri'] }],
             4: 'p1',
         },
@@ -480,7 +521,7 @@ test('IntelligentHostCheckupAction confirmation PIN blocks a pasted passphrase a
     };
     const proposal = { proposalRef: 'hcsp_' + 'b'.repeat(64), targetStatus: 'completed', expectedRevision: 1, expiresAt: Date.now() + 60_000, resourceTitle: 'Checkup', resourceRevision: 1 };
     const mounted = mountContract('components/intelligent-host-checkup-action.tsx', 'IntelligentHostCheckupAction', {
-        states: { 0: client, 1: true, 7: proposal },
+        states: { 0: client, 6: proposal },
         props: { patientId: 'p1', ambulatoryId: 'a1', checkups: [{ id: 'c1', title: 'Checkup', status: 'pending', version: 1 }] },
         imports: {
             '@/components/privacy-blur': { __esModule: true, default: 'span' },

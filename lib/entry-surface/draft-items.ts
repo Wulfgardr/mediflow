@@ -90,18 +90,18 @@ export type SurfaceChip = {
     start: number;
     candidates: ClinicalCandidate[];
 };
-export type ExistingRecords = { diagnosisCodes: ReadonlySet<string> | null; therapyAtc: ReadonlySet<string>; exemptionCodes: ReadonlySet<string> | null };
+export type ExistingRecords = { diagnosisCodes: ReadonlySet<string> | null; therapyAtc: ReadonlySet<string> | null; exemptionCodes: ReadonlySet<string> | null };
 
-function codesOf<T>(list: T[] | null, code: (item: T) => string | undefined): ReadonlySet<string> | null {
+function codesOf<T>(list: readonly T[] | null, code: (item: T) => string | undefined): ReadonlySet<string> | null {
     return list && new Set(list.flatMap(item => { const value = code(item); return value ? [value] : []; }));
 }
 
 export function existingRecordsOf(patient: { diagnoses?: unknown; exemptions?: unknown } | undefined,
-    activeTherapies: readonly { atc?: string }[]): ExistingRecords {
+    activeTherapies: readonly { atc?: string }[] | undefined): ExistingRecords {
     return {
-        diagnosisCodes: codesOf(readEncryptedList<{ code?: string }>(patient?.diagnoses), diagnosis => diagnosis.code),
-        therapyAtc: new Set(activeTherapies.flatMap(therapy => therapy.atc ? [therapy.atc] : [])),
-        exemptionCodes: codesOf(readEncryptedList<unknown>(patient?.exemptions), code => typeof code === 'string' ? code : undefined),
+        diagnosisCodes: codesOf(patient ? readEncryptedList<{ code?: string }>(patient.diagnoses) : null, diagnosis => diagnosis.code),
+        therapyAtc: codesOf(activeTherapies ?? null, therapy => therapy.atc),
+        exemptionCodes: codesOf(patient ? readEncryptedList<unknown>(patient.exemptions) : null, code => typeof code === 'string' ? code : undefined),
     };
 }
 
@@ -151,7 +151,7 @@ export function projectChips(text: string, matches: { candidates: ClinicalCandid
                     : candidate.category === 'diagnosis' ? proposal ? 'add-diagnosis' : 'find-diagnosis'
                         : proposal ? 'add-exemption' : 'find-exemption';
         const destination = CATEGORY_DESTINATION[candidate.category];
-        const note = state === 'accepted' ? 'nella bozza' : state === 'present' ? 'già nella scheda' : state === 'unreadable' ? 'scheda non leggibile'
+        const note = state === 'accepted' ? 'nella bozza' : state === 'present' ? 'già nella scheda' : state === 'unreadable' ? candidate.category === 'drug' ? 'elenco delle terapie non letto' : 'scheda non leggibile'
             : state === 'negated' ? 'esclusa nel testo' : state === 'suspected' ? 'sospetta nel testo' : `→ ${destination}`;
         const verb = action === 'open-scale' ? 'apri la scala' : action === 'find-drug' ? 'scegli la confezione'
             : action === 'none' ? note : action.startsWith('find') ? 'cerca nel catalogo' : `aggiungi a ${destination}`;
@@ -181,8 +181,8 @@ export function includedItems(items: readonly SurfaceItem[]) {
     return items.filter(item => item.included);
 }
 
-export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem[]): VisitDraft {
-    const draftItems: VisitDraft['items'] = includedItems(items).map(item => {
+export function visitDraftItems(items: readonly SurfaceItem[]): VisitDraft['items'] {
+    return includedItems(items).map(item => {
         switch (item.kind) {
             case 'diagnosis':
                 return { id: item.id, kind: item.kind, code: item.code, description: item.description, canonicalUri: item.canonicalUri, datasetSnapshotId: item.datasetSnapshotId };
@@ -194,8 +194,11 @@ export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem
                 return { id: item.id, kind: item.kind, selection: item.selection, catalogDescription: item.catalogDescription, clinicalReason: item.clinicalReason.trim() };
         }
     });
+}
+
+export function toVisitDraft(input: VisitEntryInput, items: readonly SurfaceItem[]): VisitDraft {
     const { attachmentIds, ...draft } = input;
-    return { ...draft, ...(attachmentIds?.length ? { attachmentIds: [...attachmentIds] } : {}), items: draftItems };
+    return { ...draft, ...(attachmentIds?.length ? { attachmentIds: [...attachmentIds] } : {}), items: visitDraftItems(items) };
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;

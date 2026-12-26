@@ -913,6 +913,7 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
         units, cdaReferences.sections, cdaReferences.documentDate);
     const acceptedReady = record.facts.filter((fact) => visibleFact(fact) && fact.decision === 'accepted' && !written(fact) && supported(fact)
         && !dossierFactBlockers(fact, { exemptionCodes: view.exemptionCodes }).length).length;
+    const unreadRows = document.residual.filter(segment => segment.unreadRow).length;
     const textUnits = units.map((unit) => ({ unit, text: unitText(document.text ?? '', unit) }));
     const unitTexts = new Map<number, string | null>();
     for (const { unit, text } of textUnits) {
@@ -1062,10 +1063,10 @@ function DossierDocument({ document, view, busy, result, onSave, onApply, onRetr
                     </tr>;
                 })}</tbody>
             </table> : null}
-            {document.residual.length ? <details className={styles.disclosure} data-testid="dossier-residual">
-                <summary>Testo non strutturato: {formatCountLabel(document.residual.length, 'segmento', 'segmenti')} senza proposta</summary>
+            {document.residual.length ? <details className={styles.disclosure} data-testid="dossier-residual" open={unreadRows > 0}>
+                <summary>{unreadRows ? `${formatCountLabel(unreadRows, 'riga di esame non letta', 'righe di esame non lette')} · ` : ''}Testo non strutturato: {formatCountLabel(document.residual.length, 'segmento', 'segmenti')} senza proposta</summary>
                 {!record.cda ? <p className={styles.muted}>Questi passaggi restano nel testo conservato. Aggiungi un’informazione se contengono dati utili, poi conferma il residuo.</p> : null}
-                <dl>{document.residual.map((segment) => <div key={`${segment.unit}-${segment.start}`}><dt>Unità {segment.unit}</dt>
+                <dl>{[...document.residual].sort((left, right) => Number(right.unreadRow) - Number(left.unreadRow)).map((segment) => <div key={`${segment.unit}-${segment.start}`}><dt>{segment.unreadRow ? 'Riga non letta' : `Unità ${segment.unit}`}</dt>
                     <dd><PrivacyBlur>{segment.excerpt}</PrivacyBlur></dd></div>)}</dl>
             </details> : null}
             {!record.cda ? <div className={styles.actions}>

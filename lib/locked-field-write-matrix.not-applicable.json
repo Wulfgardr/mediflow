@@ -10,6 +10,7 @@
         "POST agent-mandates/desktop-chat",
         "POST agent-mandates/pairings",
         "POST agent-mandates/registrations",
+        "PATCH agent-mandates/registrations",
         "DELETE agent-mandates/registrations",
         "POST agent-mandates/unlock"
       ]

@@ -37,6 +37,15 @@ test('untouched editor and default-date-only editor never create a draft', async
     await owner.save({ ...empty, editState: 'dirty' });
     assert.equal(f.values.size, 0);
 });
+test('an unconfirmed attempt survives an emptied text and a reload', async () => {
+    const f = await fixture(), owner = f.create(); await owner.read();
+    const entryAttempt = '3f1c2b4a-1d2e-4f30-9a1b-2c3d4e5f6a7b';
+    const empty = { ...draft, type: 'visit' as const, setting: 'ambulatory' as const, content: '', dictatedDraft: '', dateSource: 'default' as const, entryAttempt };
+    for (const editState of ['dirty', 'pristine'] as const) {
+        await owner.save({ ...empty, editState });
+        assert.equal((await f.create().read())?.entryAttempt, entryAttempt, editState);
+    }
+});
 test('text recovers without freezing the default date; explicit date survives', async () => {
     const f = await fixture(), owner = f.create(); await owner.read();
     await owner.save({ ...draft, editState: 'dirty', dateSource: 'default' });

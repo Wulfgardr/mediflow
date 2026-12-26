@@ -253,6 +253,10 @@ test('nuova voce Lume espone stato, focus, errori e salvataggio senza affidarsi 
 
     await forceSyntheticDraftError(page);
     await editor.fill(SYNTHETIC_ENTRY);
+    await page.getByRole('button', { name: 'Rivedi', exact: true }).click();
+    const transcript = page.getByRole('textbox', { name: 'Bozza o trascrizione', exact: true });
+    await expect(transcript).toBeFocused();
+    await transcript.clear();
     await registerEntry(page);
     await expect(page).toHaveURL(new RegExp(`/patients/${patient.id}/modules$`));
     await openPatientSection(page, 'diario');

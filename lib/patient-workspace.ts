@@ -27,7 +27,6 @@ export type Kree8Patient = {
   id: string;
   name: string;
   code: string;
-  scope: 'ambulatorio' | 'network';
   list: InboxList;
   status: SemanticSignal;
   statusLabel: string;

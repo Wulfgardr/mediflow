@@ -39,6 +39,12 @@ test('stdio pairs both recipients on loopback and deposits only approved patient
         { kind: 'therapy', atc: 'A10BA02', status: 'stopped', dose: 500, unit: 'mg' }]);
     assert.deepEqual(clinical('history').segments.map(row => row.kind === 'patient_fact' ? row.value.kind : row.kind),
         ['diagnosis', 'therapy', 'checkup', 'measurement', 'measurement', 'unrepresented']);
+    for (const [value, sent] of [['4.853', undefined], ['250,000', undefined], ['4,853', 4.853], ['4,8530', 4.853], ['7.2', 7.2]] as const) {
+        database.prepare("INSERT INTO observations(id,patient_id,code_system,code,display,unit_system,unit_code,value,ref_low,ref_high,observed_at) VALUES ('letture',?,'LOINC','8480-6','PrivateLabel','UCUM','mm[Hg]',?,'150000','400000',unixepoch())").run(patientId, value);
+        const row = clinical('measurements').segments.find(item => item.kind === 'patient_fact' && item.factId === 'measurements-letture');
+        assert.equal(row?.kind === 'patient_fact' && row.value.kind === 'measurement' ? row.value.value : undefined, sent, value);
+        database.prepare("DELETE FROM observations WHERE id='letture'").run();
+    }
     assert.throws(() => clinical('diagnoses', { ...source, patientVersion: 2 }));
     const midnight = Date.parse('2026-07-20') / 86_400_000;
     const dates = ['2026-07-19T23:59:59+02:00', '2026-07-19T22:00:00Z', '2026-07-20', '2026-02-31', null];

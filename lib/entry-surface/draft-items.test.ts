@@ -94,13 +94,21 @@ test('una scheda con diagnosi o esenzioni illeggibili non fa proporre come nuova
     const { LOCKED_DATA_PLACEHOLDER } = await import('../locked-field-guard');
     const readable = existingRecordsOf({ diagnoses: [{ code: 'CA22' }], exemptions: ['048'] }, [{ atc: 'C09AA05' }, {}]);
     assert.deepEqual([readable.diagnosisCodes, readable.exemptionCodes, readable.therapyAtc].map(set => set && [...set]), [['CA22'], ['048'], ['C09AA05']]);
-    assert.deepEqual(existingRecordsOf(undefined, []).diagnosisCodes, new Set());
+    assert.deepEqual(existingRecordsOf({}, []).diagnosisCodes, new Set());
+    assert.equal(existingRecordsOf(undefined, []).diagnosisCodes, null);
     const locked = existingRecordsOf({ diagnoses: LOCKED_DATA_PLACEHOLDER, exemptions: LOCKED_DATA_PLACEHOLDER }, []);
     assert.equal(locked.diagnosisCodes, null);
     assert.equal(locked.exemptionCodes, null);
     const chip = projectChips(note, matchClinicalEntry(note, catalog.index), empty, locked).find(item => item.code === 'CA22');
     assert.deepEqual(chip && [chip.state, chip.action, chip.note], ['unreadable', 'none', 'scheda non leggibile']);
     assert.match(chip?.accessibleName ?? '', /scheda non leggibile$/u);
+});
+
+test('con le terapie non lette un farmaco citato non si propone: si dice che l’elenco non è stato letto', () => {
+    const existing = existingRecordsOf({}, undefined);
+    const chip = projectChips(note, matchClinicalEntry(note, catalog.index), empty, existing).find(item => item.code === 'C09AA05');
+    assert.deepEqual(chip && [chip.state, chip.action, chip.note], ['unreadable', 'none', 'elenco delle terapie non letto']);
+    assert.match(chip?.accessibleName ?? '', /elenco delle terapie non letto$/u);
 });
 
 function diagnosis(): SurfaceItem {

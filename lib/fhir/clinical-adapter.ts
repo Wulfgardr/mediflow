@@ -1,5 +1,6 @@
 import { Condition, Encounter, MedicationStatement, Observation } from 'fhir/r4';
 import { parseClinicalDate } from '../clinical-date';
+import { measuredNumber } from '../observation-range';
 import { FhirExportPrecheckError } from './export-precheck-error';
 import { toFhirDerivedId, toFhirId } from './id';
 import { validateFhirScaleEntry } from './scale-validation';
@@ -136,8 +137,7 @@ export function toFhirMedicationStatement(therapy: FhirTherapyInput, patientRefe
 }
 
 export function toFhirStructuredObservation(observation: FhirObservationInput, patientReference: string): Observation {
-    const numericValue = Number(observation.value);
-    const isNumeric = Number.isFinite(numericValue);
+    const numericValue = measuredNumber(observation);
 
     return {
         resourceType: "Observation",
@@ -155,7 +155,7 @@ export function toFhirStructuredObservation(observation: FhirObservationInput, p
         },
         subject: { reference: patientReference },
         effectiveDateTime: new Date(observation.observedAt).toISOString(),
-        valueQuantity: isNumeric
+        valueQuantity: numericValue !== null
             ? {
                 value: numericValue,
                 system: "http://unitsofmeasure.org",
@@ -163,7 +163,7 @@ export function toFhirStructuredObservation(observation: FhirObservationInput, p
                 unit: observation.unitCode,
             }
             : undefined,
-        valueString: isNumeric ? undefined : String(observation.value),
+        valueString: numericValue !== null ? undefined : String(observation.value),
         note: observation.notes ? [{ text: observation.notes }] : undefined,
     };
 }

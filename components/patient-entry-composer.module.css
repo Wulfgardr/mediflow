@@ -122,6 +122,7 @@
 .sessionBody input[type="checkbox"] { flex: none; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; }
+.actions[hidden] { display: none; }
 .actions > p { max-width: 36ch; margin: 0; color: var(--lume-ink-muted); font-size: 0.75rem; line-height: 1.5; }
 .saveButton { margin-left: auto; min-height: 42px; padding: 10px 16px; border-radius: var(--lume-radius-control); font-size: 0.875rem; }
 
