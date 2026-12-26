@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { VoiceVisit } from './visit';
 import { LocalVoiceError, localVoiceClient, localVoiceEndpointFromEnv, type LocalVoiceEndpoint, type LocalVoiceSnapshot } from './client.mjs';
 
@@ -66,10 +67,7 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
     const owners = new Map<string, Owner>();
     let creationQueue = Promise.resolve();
     const done = () => undefined;
-    const connect = () => {
-        const target = endpoint();
-        return target ? client(target) : null;
-    };
+    const connect = (target = endpoint()) => target ? client(target) : null;
     const missing: LocalVoiceReply = { status: 404, body: { error: 'session-not-found' } };
     const access = async (caller: VoiceVisit, id: unknown, subject: unknown,
         run: (voice: Client, id: string, owner: Owner) => Promise<LocalVoiceReply>, foreignFirstVisit = false): Promise<LocalVoiceReply> => {
@@ -83,7 +81,8 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
         try { return await run(voice, id, owner); } catch (error) { return failure(error); }
     };
     const revoke = (id: string, owner: Owner, deleting = false) => {
-        if (owners.get(id) === owner) owners.delete(id);
+        if (owners.get(id) !== owner) return;
+        owners.delete(id);
         if (!deleting) {
             clearTimeout(owner.lease);
             owner.release();
@@ -131,16 +130,18 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
                     await voice.discard(orphan);
                     return voice.create(request);
                 });
+                const discard = () => voice.discard(created.id);
+                const forget = () => discard().catch(() => wait(150).then(discard)).catch(done);
                 const expire = () => {
                     const current = owners.get(created.id);
                     if (current?.lease !== lease) return;
                     revoke(created.id, current);
-                    void voice.discard(created.id).catch(done);
+                    void forget();
                 };
                 const release = onRetire(expire);
                 if (!release || created.subject !== subject) {
                     release?.();
-                    await voice.discard(created.id).catch(done);
+                    await forget();
                     throw release ? new LocalVoiceError('subject-mismatch', 409) : new LocalVoiceError('unauthorized', 401);
                 }
                 const lease = setTimeout(expire, leaseMs).unref();
@@ -151,15 +152,10 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
             creationQueue = registered.then(done, done);
             return registered.then(async ({ voice, id, owner, expire }) => {
                 if (owners.get(id) !== owner) return missing;
-                try {
-                    const reply = matching(id, owner, await voice.command(id, 'start'));
-                    if (reply.status !== 200) expire();
-                    return reply;
-                } catch (error) {
-                    expire();
-                    throw error;
-                }
-            }).catch(failure);
+                const reply = await voice.command(id, 'start').then(snapshot => matching(id, owner, snapshot), failure);
+                if (reply.status !== 200) expire();
+                return reply;
+            }, failure);
         },
 
         snapshot(caller: VoiceVisit, id: unknown, subject: unknown) {
@@ -191,7 +187,7 @@ export function createLocalVoiceBridge({ endpoint = localVoiceEndpointFromEnv, p
                     if (seq < owner.next) return { status: 202, body: { sequence: seq, repeated: true, expected: owner.next,
                         confirmed: seq === owner.next - 1 && owner.lastBlock === digest ? true : undefined } };
                     await voice.audio(key, pcm);
-                    if (owners.get(key) !== owner) return missing;
+                    if (owners.get(key)?.lease !== owner.lease) return missing;
                     owner.lastBlock = digest;
                     owner.next += 1;
                     return { status: 202, body: { sequence: seq } };
@@ -237,6 +233,5 @@ export type LocalVoiceBridge = ReturnType<typeof createLocalVoiceBridge>;
 const shared = globalThis as typeof globalThis & { mediflowLocalVoiceBridge?: LocalVoiceBridge };
 
 export function localVoiceBridge(): LocalVoiceBridge {
-    shared.mediflowLocalVoiceBridge ??= createLocalVoiceBridge();
-    return shared.mediflowLocalVoiceBridge;
+    return shared.mediflowLocalVoiceBridge ??= createLocalVoiceBridge();
 }

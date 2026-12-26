@@ -140,6 +140,77 @@ test('un DELETE fallito dopo il blocco non restituisce la revisione e non tocca 
     assert.equal(retired, 1);
 });
 
+test('se lo scarto fallisce, l’audio già accettato non si registra due volte', { timeout: 10_000 }, async t => {
+    const session = webSession();
+    const secret = randomBytes(32).toString('hex');
+    const service = await startFakeLocalVoice({ secret });
+    t.after(service.close);
+    const endpoint = { url: service.url, secret };
+    const client = localVoiceClient(endpoint);
+    let refuse = true;
+    const received = Promise.withResolvers<void>();
+    const deliver = Promise.withResolvers<void>();
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async audio(id, pcm) {
+            const reply = await client.audio(id, pcm);
+            received.resolve();
+            await deliver.promise;
+            return reply;
+        },
+        async discard(id) {
+            if (refuse) { refuse = false; throw new Error('Temporary service failure'); }
+            return client.discard(id);
+        },
+    }) });
+    assert.equal((await bridge.create(session.caller, firstInput)).status, 200);
+    const id = service.state.session!.id;
+    await bridge.snapshot(first, id, firstInput.subject);
+    const send = () => bridge.audio(first, id, firstInput.subject, '0', Uint8Array.of(24, 26));
+    const sending = send();
+    await received.promise;
+    const removing = bridge.discard(first, id, firstInput.subject);
+    deliver.resolve();
+    assert.equal((await removing).status, 502);
+    assert.equal((await sending).status, 202);
+    assert.deepEqual((await send()).body, { sequence: 0, repeated: true, expected: 1, confirmed: true });
+    assert.equal(service.state.blocks.length, 1);
+    assert.equal(session.count(), 1);
+    assert.equal((await bridge.discard(first, id, firstInput.subject)).status, 204);
+    assert.equal(session.count(), 0);
+});
+
+test('se il servizio non risponde al blocco si ritenta solo lo scarto di quella registrazione', { timeout: 10_000 }, async t => {
+    const session = webSession();
+    const secret = randomBytes(32).toString('hex');
+    const service = await startFakeLocalVoice({ secret });
+    t.after(service.close);
+    const endpoint = { url: service.url, secret };
+    const client = localVoiceClient(endpoint);
+    const attempts: string[] = [];
+    const cleared = Promise.withResolvers<void>();
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async discard(id) {
+            if (attempts.push(id) === 1) throw new Error('Temporary service failure');
+            const result = await client.discard(id);
+            cleared.resolve();
+            return result;
+        },
+    }) });
+    await bridge.create(session.caller, firstInput);
+    const id = service.state.session!.id;
+    await bridge.snapshot(first, id, firstInput.subject);
+    await bridge.audio(first, id, firstInput.subject, '0', Uint8Array.of(12, 34));
+    assert.equal(service.state.blocks.length, 1);
+    session.lock();
+    assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 404);
+    await cleared.promise;
+    assert.deepEqual(attempts, [id, id]);
+    assert.equal(service.state.session, null);
+    assert.deepEqual(service.state.blocks, []);
+});
+
 test('a competing start cannot discard a session whose create response is still pending', async (t) => {
     const secret = randomBytes(32).toString('hex');
     const service = await startFakeLocalVoice({ secret });

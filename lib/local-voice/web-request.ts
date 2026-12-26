@@ -20,9 +20,7 @@ function localPageRequest(request: Request, mutation: boolean): boolean {
         if (!localVoiceHost(url.hostname) || !localVoiceHost(visible.hostname) || (host !== null && visible.host !== host)) return false;
         if (request.headers.get('sec-fetch-site') !== 'same-origin') return false;
         return !mutation || request.headers.get('origin') === visible.origin;
-    } catch {
-        return false;
-    }
+    } catch { return false; }
 }
 
 export async function localVoiceCaller(request: Request): Promise<{ session: string; onRetire: VoiceRegistration } | Response> {
@@ -30,16 +28,21 @@ export async function localVoiceCaller(request: Request): Promise<{ session: str
     const session = await requireSession().catch(() => null);
     if (!session) return voiceReply({ status: 401, body: { error: 'unauthorized' } });
     if (session.authChannel !== 'web' || !localPageRequest(request, mutation)) return voiceReply({ status: 403, body: { error: 'denied' } });
-    if (mutation) {
-        const denial = archiveWriteRequestDenial(request, session);
-        if (denial) return denial;
-    }
+    const denial = mutation && archiveWriteRequestDenial(request, session);
+    if (denial) return denial;
     const onRetire: VoiceRegistration = dispose => {
         const port = mintResourcePort(session);
         if (!port) return null;
-        if (registerPrivateResource(port, dispose)) return () => queueMicrotask(() => releaseResourcePort(port));
-        releaseResourcePort(port);
-        return null;
+        if (!registerPrivateResource(port, dispose)) {
+            releaseResourcePort(port);
+            return null;
+        }
+        const remaining = session.expiresAt - Date.now();
+        const expiry = remaining <= 2_147_483_647 ? setTimeout(dispose, remaining).unref() : undefined;
+        return () => {
+            clearTimeout(expiry);
+            queueMicrotask(() => releaseResourcePort(port));
+        };
     };
     return { session: session.id, onRetire };
 }

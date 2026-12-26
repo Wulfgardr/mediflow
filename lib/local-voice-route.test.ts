@@ -49,7 +49,7 @@ process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
 after(async () => {
     hooks.deregister();
     await fake.close();
-    rmSync(dataDir, { recursive: true, force: true });
+    process.once('exit', () => rmSync(dataDir, { recursive: true, force: true }));
 });
 
 const PATIENT_A = 'paziente:11111111-1111-4111-8111-111111111111';
@@ -245,6 +245,18 @@ test('il blocco ritira solo la registrazione di quella sessione anche senza DELE
     assert.notEqual(nextId, id);
     const discard = () => item.DELETE(page(`/api/local-voice/${nextId}?subject=${PATIENT_A}`, { method: 'DELETE' }), params(nextId));
     assert.equal((await as(USER_B, discard)).status, 204);
+});
+
+test('la scadenza libera il servizio senza richieste dalla pagina o un nuovo accesso', async t => {
+    const active = newSession('voice-expiring');
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: active.expiresAt - 2_000 });
+    const start = () => root.POST(page('/api/local-voice', { method: 'POST', json: { subject: PATIENT_A, mode: 'visit' } }));
+    assert.equal((await as(active, start)).status, 200);
+    t.mock.timers.tick(1_999);
+    assert.ok(fake.state.session);
+    t.mock.timers.tick(2);
+    for (let i = 0; i < 100 && fake.state.session; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fake.state.session, null);
 });
 
 test('a service that answers for another subject at creation is told to forget it', async () => {
