@@ -11,6 +11,135 @@ const second = { session: 'second-session', visit: 'second-visit' };
 const firstInput = { mode: 'visit', subject: 'paziente:synthetic-first' } as const;
 const secondInput = { mode: 'visit', subject: 'paziente:synthetic-second' } as const;
 
+function webSession() {
+    let active = true;
+    const callbacks = new Set<() => void>();
+    const onRetire = (dispose: () => void) => {
+        if (!active) return null;
+        callbacks.add(dispose);
+        return () => { callbacks.delete(dispose); };
+    };
+    return {
+        caller: { ...first, onRetire },
+        count: () => callbacks.size,
+        lock() {
+            active = false;
+            for (const dispose of callbacks) dispose();
+            callbacks.clear();
+        },
+    };
+}
+
+test('la chiusura mentre il servizio apre una visita impedisce anche il comando di avvio', async t => {
+    const session = webSession();
+    const secret = randomBytes(32).toString('hex');
+    const service = await startFakeLocalVoice({ secret });
+    t.after(service.close);
+    const endpoint = { url: service.url, secret };
+    const client = localVoiceClient(endpoint);
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async create(input) {
+            const created = await client.create(input);
+            session.lock();
+            return created;
+        },
+    }) });
+    assert.equal((await bridge.create(session.caller, firstInput)).status, 401);
+    assert.equal(service.state.requests.some(request => request.path.endsWith('/commands')), false);
+    assert.equal(service.state.session, null);
+    assert.equal(session.count(), 0);
+});
+
+test('al blocco si azzera anche l’audio in transito o in coda, senza accettare una conferma tardiva', { timeout: 10_000 }, async t => {
+    const session = webSession();
+    const secret = randomBytes(32).toString('hex');
+    const service = await startFakeLocalVoice({ secret });
+    t.after(service.close);
+    const endpoint = { url: service.url, secret };
+    const client = localVoiceClient(endpoint);
+    const captured = Promise.withResolvers<void>();
+    const deliver = Promise.withResolvers<void>();
+    const cleared = Promise.withResolvers<void>();
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async audio(id, pcm) {
+            const reply = await client.audio(id, pcm);
+            captured.resolve();
+            await deliver.promise;
+            return reply;
+        },
+        async discard(id) {
+            const deleted = await client.discard(id);
+            cleared.resolve();
+            return deleted;
+        },
+    }) });
+    assert.equal((await bridge.create(session.caller, firstInput)).status, 200);
+    const id = service.state.session!.id;
+    assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 200);
+    const blocks = [Uint8Array.of(15, 16), Uint8Array.of(17, 18)];
+    const pending = blocks.map((pcm, index) => bridge.audio(first, id, firstInput.subject, String(index), pcm));
+    try {
+        await Promise.race([captured.promise, pending[0]!.then(reply => assert.fail(JSON.stringify(reply)))]);
+        session.lock();
+        assert.deepEqual(blocks, [new Uint8Array(2), new Uint8Array(2)]);
+        assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 404);
+        await cleared.promise;
+        assert.equal(service.state.session, null);
+        assert.deepEqual(service.state.blocks, []);
+    } finally { deliver.resolve(); }
+    assert.deepEqual((await Promise.all(pending)).map(reply => reply.status), [404, 404]);
+    assert.equal(service.state.requests.filter(request => request.path.endsWith('/audio')).length, 1);
+});
+
+test('un DELETE fallito dopo il blocco non restituisce la revisione e non tocca la visita successiva', { timeout: 10_000 }, async t => {
+    const session = webSession();
+    const secret = randomBytes(32).toString('hex');
+    const service = await startFakeLocalVoice({ secret, lines: [{ speaker: 'doctor', text: 'Visita sintetica.' }] });
+    t.after(service.close);
+    const endpoint = { url: service.url, secret };
+    const client = localVoiceClient(endpoint);
+    const fail = Promise.withResolvers<void>();
+    const cleared = Promise.withResolvers<void>();
+    let firstAttempt = true;
+    const bridge = createLocalVoiceBridge({ endpoint: () => endpoint, client: () => ({
+        ...client,
+        async discard(id) {
+            if (firstAttempt) {
+                firstAttempt = false;
+                await fail.promise;
+                throw new Error('Temporary service failure');
+            }
+            const deleted = await client.discard(id);
+            cleared.resolve();
+            return deleted;
+        },
+    }) });
+    assert.equal((await bridge.create(session.caller, firstInput)).status, 200);
+    const id = service.state.session!.id;
+    assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 200);
+    assert.equal((await bridge.command(first, id, firstInput.subject, 'stop')).status, 200);
+    let retired = 0;
+    assert.equal((await bridge.reviewed(first, id, firstInput.subject, () => { retired++; })).status, 200);
+    const removing = bridge.discard(first, id, firstInput.subject);
+    try {
+        assert.equal(session.count(), 1);
+        session.lock();
+        assert.equal(retired, 1);
+        await cleared.promise;
+        assert.equal(service.state.session?.id, undefined);
+        assert.equal((await bridge.create(second, secondInput)).status, 200);
+    } finally { fail.resolve(); }
+    assert.equal((await removing).status, 502);
+    assert.equal((await bridge.snapshot(first, id, firstInput.subject)).status, 404);
+    const current = service.state.session;
+    assert.ok(current);
+    assert.equal((await bridge.snapshot(second, current.id, secondInput.subject)).status, 200);
+    assert.equal((await bridge.discard(second, current.id, secondInput.subject)).status, 204);
+    assert.equal(retired, 1);
+});
+
 test('a competing start cannot discard a session whose create response is still pending', async (t) => {
     const secret = randomBytes(32).toString('hex');
     const service = await startFakeLocalVoice({ secret });

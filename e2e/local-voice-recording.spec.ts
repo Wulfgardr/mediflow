@@ -423,9 +423,11 @@ test('il testo di un altro paziente o di un’altra prima visita non viene prepa
 
     await openUnlockedDocument(page, '/patients/new#registrazione', pin);
     await recordUntilReview(page, recorder, false);
+    await page.route('**/api/local-voice/**', route => route.request().method() === 'DELETE' ? route.abort() : route.fallback());
     await lockAllTabsAndSignIn(page, pin);
-    await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
     await expect.poll(() => service().state.session).toBeNull();
+    await expect.poll(() => service().state.blocks.length).toBe(0);
+    await expect(recorder.getByRole('button', { name: 'Ascolta la visita' })).toBeVisible();
     await expect(recorder.getByTestId('local-voice-review')).toHaveCount(0);
     await capture(info, page, '12-blocco-sessione.png');
 });
