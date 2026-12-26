@@ -33,9 +33,9 @@ final class NativeFabricVenuePresentationTests: XCTestCase {
                                      ordinary: NativeOrdinaryModel.Services? = nil,
                                      _ action: (NSView, Capture) async throws -> Void) async throws {
         let suite = "FabricVenue.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = InMemoryUserDefaults.make()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+        defer { try? FileManager.default.removeItem(at: directory) }
         let store = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(nil) },
             keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
         let workspace = PairedPatientsWorkspaceModel(pairedStore: store,
@@ -109,9 +109,9 @@ final class NativeFabricVenuePresentationTests: XCTestCase {
     func testWorkspaceOwnerRecoversAfterSessionAndClinicalSelectionDisappearWithoutMountingAView() async throws {
         for useChatGPT in [false, true] {
             let suite = "FabricAuthority.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suite)!
+            let defaults = InMemoryUserDefaults.make()
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-            defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+            defer { try? FileManager.default.removeItem(at: directory) }
             let store = HomeBasePairedStore(userDefaults: defaults, keychainReader: { _, _ in .success(nil) },
                 keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })
             let workspace = PairedPatientsWorkspaceModel(pairedStore: store,

@@ -220,7 +220,7 @@ final class PairedPatientsWorkspaceLockTests: XCTestCase {
         configuration.protocolClasses = [LockReadURLProtocol.self]
         let session = URLSession(configuration: configuration)
         let source = HomeBasePatientsClient(configuration: HomeBaseConnectionConfiguration(serverURLString: context.serverURL), session: session)
-        let defaults = UserDefaults(suiteName: id)!
+        let defaults = InMemoryUserDefaults.make()
         let pairedStore = HomeBasePairedStore(userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
             keychainDeleter: { _, _ in .success(()) })
@@ -237,7 +237,6 @@ final class PairedPatientsWorkspaceLockTests: XCTestCase {
         test.addTeardownBlock {
             session.invalidateAndCancel()
             LockReadURLProtocol.remove(host: fixtureID)
-            defaults.removePersistentDomain(forName: id)
             if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         }
     }

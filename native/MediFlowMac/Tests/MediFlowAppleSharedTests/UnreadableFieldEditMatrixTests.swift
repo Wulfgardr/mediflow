@@ -171,7 +171,7 @@ final class UnreadableFieldEditMatrixTests: XCTestCase {
         configuration.protocolClasses = [MatrixURLProtocol.self]
         let session = URLSession(configuration: configuration)
         let source = HomeBasePatientsClient(configuration: .init(serverURLString: endpoint.absoluteString), session: session)
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "UnreadableFieldEditMatrix.\(id)"))
+        let defaults = InMemoryUserDefaults.make()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("UnreadableFieldEditMatrix-\(id)")
         let store = HomeBasePairedStore(userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
@@ -188,7 +188,6 @@ final class UnreadableFieldEditMatrixTests: XCTestCase {
         addTeardownBlock {
             session.invalidateAndCancel()
             MatrixURLProtocol.remove(endpoint: endpoint)
-            defaults.removePersistentDomain(forName: "UnreadableFieldEditMatrix.\(id)")
             if FileManager.default.fileExists(atPath: directory.path) { try? FileManager.default.removeItem(at: directory) }
         }
         return (model, transport)

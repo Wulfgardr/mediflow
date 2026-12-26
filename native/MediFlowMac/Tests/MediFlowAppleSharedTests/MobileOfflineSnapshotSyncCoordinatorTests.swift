@@ -8,7 +8,6 @@ final class MobileOfflineSnapshotSyncCoordinatorTests: XCTestCase {
     private var time: Date!
     private var directory: URL!
     private var defaults: UserDefaults!
-    private var suite: String!
     private var device: SnapshotTestDevice!
     private var host: SnapshotTestHost!
     private var model: MobileOfflineSnapshotSyncCoordinator!
@@ -17,8 +16,7 @@ final class MobileOfflineSnapshotSyncCoordinatorTests: XCTestCase {
     override func setUp() async throws {
         time = origin
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        suite = "snapshot-test-" + UUID().uuidString
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults = InMemoryUserDefaults.make()
         device = SnapshotTestDevice()
         host = SnapshotTestHost(time: origin)
         model = coordinator()
@@ -26,7 +24,6 @@ final class MobileOfflineSnapshotSyncCoordinatorTests: XCTestCase {
 
     override func tearDown() async throws {
         model.lock()
-        defaults.removePersistentDomain(forName: suite)
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
     }
 

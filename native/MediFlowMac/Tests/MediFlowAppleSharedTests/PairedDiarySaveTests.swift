@@ -2111,7 +2111,7 @@ final class PairedDiarySaveTests: XCTestCase {
         configuration.protocolClasses = [DiarySaveURLProtocol.self]
         let session = URLSession(configuration: configuration)
         let source = HomeBasePatientsClient(configuration: .init(serverURLString: endpoint.absoluteString), session: session)
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "DiarySaveTests.\(id)"))
+        let defaults = InMemoryUserDefaults.make()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DiarySaveTests-\(id)")
         let store = HomeBasePairedStore(userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
@@ -2138,7 +2138,6 @@ final class PairedDiarySaveTests: XCTestCase {
             transport.release()
             session.invalidateAndCancel()
             DiarySaveURLProtocol.remove(endpoint: endpoint)
-            defaults.removePersistentDomain(forName: "DiarySaveTests.\(id)")
             if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         }
         return (model, transport)

@@ -171,7 +171,7 @@ final class PairedPatientsWorkspaceSelectionTests: XCTestCase {
     }
 
     @MainActor private func makeModel(source: (any HomeBasePatientsDataSource)? = nil) -> PairedPatientsWorkspaceModel {
-        let defaults = UserDefaults(suiteName: "PairedPatientsWorkspaceSelectionTests.\(UUID().uuidString)")!
+        let defaults = InMemoryUserDefaults.make()
         let pairedStore = HomeBasePairedStore(
             userDefaults: defaults, keychainReader: { _, _ in .success(nil) },
             keychainWriter: { _, _, _ in .success(()) }, keychainDeleter: { _, _ in .success(()) })

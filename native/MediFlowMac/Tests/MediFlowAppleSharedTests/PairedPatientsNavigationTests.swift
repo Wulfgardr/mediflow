@@ -385,7 +385,7 @@ final class PairedPatientsNavigationTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         let source = HomeBasePatientsClient(
             configuration: HomeBaseConnectionConfiguration(serverURLString: endpoint.absoluteString), session: session)
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "NavigationTests.\(id)"))
+        let defaults = InMemoryUserDefaults.make()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NavigationTests-\(id)")
         let store = HomeBasePairedStore(userDefaults: defaults,
             keychainReader: { _, _ in .success(nil) }, keychainWriter: { _, _, _ in .success(()) },
@@ -407,7 +407,6 @@ final class PairedPatientsNavigationTests: XCTestCase {
         addTeardownBlock {
             session.invalidateAndCancel()
             NavigationURLProtocol.remove(endpoint: endpoint)
-            defaults.removePersistentDomain(forName: "NavigationTests.\(id)")
             if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
         }
         return (model, transport)

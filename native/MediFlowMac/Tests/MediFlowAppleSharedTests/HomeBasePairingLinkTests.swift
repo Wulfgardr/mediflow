@@ -60,8 +60,7 @@ final class HomeBasePairingLinkTests: XCTestCase {
     @MainActor
     func testReplacementRequiresCurrentConfirmationAndSavesOnlyDeviceCredentials() async throws {
         let name = "HomeBasePairingLinkTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = InMemoryUserDefaults.make()
         var keychainToken: String? = nil
         var writesFail = false
         let store = HomeBasePairedStore(userDefaults: defaults,
