@@ -55,7 +55,7 @@
 }
 
 .hint { margin: 0; color: var(--lume-ink-muted); font: var(--type-meta); }
-.error { margin: 6px 0 0; color: var(--lume-critical, var(--lume-ink)); font: var(--type-meta); }
+.error { margin: 6px 0 0; color: var(--lume-signal-critical); font: var(--type-meta); }
 
 .chipsBlock { display: grid; gap: 6px; min-width: 0; }
 
@@ -82,7 +82,7 @@
 .chip[data-state='suspected'] { border-style: dotted; opacity: 0.8; }
 .chip[data-state='negated'] b { text-decoration: line-through; }
 .chip[data-state='missing'],
-.chip[data-state='unreadable'] { border-color: var(--lume-warning, var(--lume-ink-pencil)); color: var(--lume-warning, var(--lume-ink-pencil)); }
+.chip[data-state='unreadable'] { border-color: var(--lume-signal-warning); color: var(--lume-signal-warning); }
 .chip[data-state='accepted'],
 .chip[data-state='present'] { border-style: solid; border-color: var(--lume-rule-strong); color: var(--lume-ink-muted); }
 
@@ -203,7 +203,7 @@
 .vaccinationWarning {
     margin: 8px 0 0;
     padding: 8px 10px;
-    border: 1px solid var(--lume-warning, var(--lume-rule-strong));
+    border: 1px solid var(--lume-signal-warning);
     border-radius: var(--lume-radius-control);
     background: var(--lume-surface-field);
     color: var(--lume-ink);

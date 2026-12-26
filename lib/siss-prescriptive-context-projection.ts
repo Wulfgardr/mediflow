@@ -8,7 +8,8 @@
 
 import type { Diagnosis, ServicePrescription, Therapy } from '@/lib/db';
 import { compareClinicalDatesDesc } from './clinical-date';
-import { parsePatientDatedRecords } from '@/lib/patient-structured-fields';
+import { readEncryptedList } from './encrypted-list';
+import { readPatientDatedRecords } from '@/lib/patient-structured-fields';
 
 /* Stesso limite di lib/ai-context.ts MAX_DIAGNOSES: le diagnosi principali
    mostrate nel contesto prescrittivo restano allineate a quelle usate altrove. */
@@ -76,26 +77,24 @@ export function selectRecentServicePrescriptions(
 export function selectPrincipalDiagnoses(
     diagnoses: unknown,
     options: { max?: number } = {},
-): Diagnosis[] {
+): Diagnosis[] | null {
     const max = options.max ?? MAX_PRINCIPAL_DIAGNOSES;
 
-    return parsePatientDatedRecords<Diagnosis>(diagnoses)
-        .sort((left, right) => compareClinicalDatesDesc(left.date, right.date))
-        .slice(0, Math.max(0, max));
+    return readPatientDatedRecords<Diagnosis>(diagnoses)
+        ?.sort((left, right) => compareClinicalDatesDesc(left.date, right.date))
+        .slice(0, Math.max(0, max)) ?? null;
 }
 
 /**
  * Codici esenzione normalizzati: trim, maiuscolo, deduplicati, non vuoti.
- * Stesso pattern gia' inline in app/patients/[id]/modules/page.tsx.
  */
-export function normalizeExemptionCodes(exemptions: unknown): string[] {
-    const list = Array.isArray(exemptions) ? exemptions : [];
-    const normalized = list
-        .filter((code): code is string => typeof code === 'string')
+export function normalizeExemptionCodes(exemptions: unknown): string[] | null {
+    const normalized = readEncryptedList(exemptions)
+        ?.filter((code): code is string => typeof code === 'string')
         .map((code) => code.trim().toUpperCase())
         .filter(Boolean);
 
-    return [...new Set(normalized)];
+    return normalized ? [...new Set(normalized)] : null;
 }
 
 /** Valori copiabili per una terapia: farmaco e, se presenti, AIC e ATC. */

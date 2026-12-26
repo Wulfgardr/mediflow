@@ -27,6 +27,7 @@ import { resolveSemanticSignal, type SemanticSignal } from '@/lib/ui-semantic-si
 import { ViewState } from '@/components/ui/view-state';
 import { tooltipProps } from '@/lib/ui/tooltip';
 import agendaStyles from './turno-area.module.css';
+import styles from '../kree8-clinical-cockpit-foundation.module.css';
 
 const SIGNAL_PILL: Record<SemanticSignal, string> = {
   neutral: surface.pillNeutral,
@@ -113,8 +114,8 @@ function OggiAppuntamenti({
   return (
     <section className={surface.tray} data-record-tray="appuntamenti" aria-labelledby={AGENDA_HEADING_ID} aria-busy={pending}>
       <h2 id={AGENDA_HEADING_ID} tabIndex={-1} className={surface.zoneTitle}>Appuntamenti</h2>
-      {pending && <ViewState state="loading" title="Caricamento appuntamenti…"
-        {...(hasSnapshot ? { detail: 'Aggiornamento in corso. Sono mostrati gli ultimi appuntamenti letti.' } : {})} />}
+      {pending && (hasSnapshot ? <p role="status" className={styles.refreshNote}>Aggiornamento in corso. Sono mostrati gli ultimi appuntamenti letti.</p>
+        : <ViewState state="loading" title="Caricamento appuntamenti…" />)}
       {agendaState.status === 'error' && <ViewState state="error" title="Agenda non disponibile."
         {...(errorDetail ? { detail: errorDetail } : {})}
         action={{ label: 'Riprova', onClick: onRetry }} />}
@@ -186,8 +187,8 @@ function OggiDiarioRecente({
   return (
     <section className={surface.tray} data-record-tray="diario-recente" aria-labelledby="oggi-diario-heading" aria-busy={pending}>
       <h2 id="oggi-diario-heading" className={surface.zoneTitle}>Ultime voci del diario</h2>
-      {pending && <ViewState state="loading" title="Caricamento diario…"
-        {...(hasSnapshot ? { detail: 'Aggiornamento in corso. Sono mostrate le ultime voci lette.' } : {})} />}
+      {pending && (hasSnapshot ? <p role="status" className={styles.refreshNote}>Aggiornamento in corso. Sono mostrate le ultime voci lette.</p>
+        : <ViewState state="loading" title="Caricamento diario…" />)}
       {diaryState.status === 'error' && <ViewState state="error" title="Diario non disponibile."
         {...(errorDetail ? { detail: errorDetail } : {})}
         action={{ label: 'Riprova', onClick: onRetry }} />}

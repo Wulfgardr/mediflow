@@ -316,7 +316,7 @@ function IncaricoArea({
           <div className={classNames(surface.island, patientStyles.listIsland)}>
             <div className={patientStyles.columnHeadings} aria-hidden="true"><span data-worklist-column>Paziente</span><span data-worklist-column>Età</span><span data-worklist-column>Problema principale</span><span data-worklist-column>Aggiornato</span><span data-worklist-column>Da fare</span></div>
             {patientStatus === 'ready' && todos.status !== 'ready' ? (
-              <div className={patientStyles.todoReadState} role={todos.status === 'loading' ? 'status' : 'alert'}>
+              <div className={todos.status === 'loading' ? 'sr-only' : patientStyles.todoReadState} role={todos.status === 'loading' ? 'status' : 'alert'}>
                 <span>{todos.status === 'loading' ? 'Lettura dei controlli in corso…' : todos.status === 'error' ? '◆ Impossibile leggere i controlli.' : '▲ La lettura dei controlli non è disponibile.'}</span>
                 {todos.status === 'error' && onRetryTodos ? <button type="button" className={patientStyles.directoryAction} onClick={onRetryTodos}>Riprova controlli</button> : null}
               </div>

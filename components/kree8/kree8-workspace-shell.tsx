@@ -22,7 +22,7 @@ import { tooltipProps } from '@/lib/ui/tooltip';
 export type Kree8WorkspaceNavItem = {
   href: string;
   label: string;
-  meta?: string;
+  meta?: string | undefined;
 };
 
 /* WUL-560 L7A: the group vocabulary is closed here; callers may only

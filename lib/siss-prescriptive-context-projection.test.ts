@@ -93,13 +93,13 @@ test('selectPrincipalDiagnoses: riusa il parser dei record datati, piu recenti p
         { code: 'I10', description: 'Ipertensione', system: 'ICD-10', date: '2026-06-01' },
     ]);
     const result = selectPrincipalDiagnoses(raw, { max: 1 });
-    assert.equal(result.length, 1);
-    assert.equal(result[0].code, 'I10');
+    assert.deepEqual(result?.map(diagnosis => diagnosis.code), ['I10']);
 });
 
-test('selectPrincipalDiagnoses: input assente o malformato torna vuoto', () => {
+test('selectPrincipalDiagnoses: input assente torna vuoto, non decifrato torna null', () => {
     assert.deepEqual(selectPrincipalDiagnoses(undefined), []);
-    assert.deepEqual(selectPrincipalDiagnoses('{"broken"'), []);
+    assert.equal(selectPrincipalDiagnoses('ENC:x:y'), null);
+    assert.equal(selectPrincipalDiagnoses('{"broken"'), null);
 });
 
 test('normalizeExemptionCodes: trim, maiuscolo, dedup, non vuoti', () => {
@@ -109,7 +109,8 @@ test('normalizeExemptionCodes: trim, maiuscolo, dedup, non vuoti', () => {
     );
 });
 
-test('normalizeExemptionCodes: input non array torna vuoto', () => {
+test('normalizeExemptionCodes: input assente torna vuoto, non decifrato torna null', () => {
+    assert.equal(normalizeExemptionCodes('ENC:x:y'), null);
     assert.deepEqual(normalizeExemptionCodes(undefined), []);
     assert.deepEqual(normalizeExemptionCodes(null), []);
 });

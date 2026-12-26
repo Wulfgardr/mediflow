@@ -10,9 +10,9 @@ const register = (page: Page) => page.locator('[data-clinical-register="observat
 const creation = (page: Page) => section(page).getByRole('button', { name: 'Nuova misura', exact: true });
 const history = (page: Page) => page.getByRole('complementary', { name: 'Andamento e storia delle misure' });
 
-async function fixture(page: Page, count = 1) {
+async function fixture(page: Page, count = 1, uncertain?: number) {
     await bootstrapUnlockedSession(page, process.env.E2E_PIN || '1234');
-    const id = await page.evaluate(async count => {
+    const id = await page.evaluate(async ({ count, uncertain }) => {
         const post = async (route: string, body: unknown) => {
             const response = await fetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
             if (!response.ok) throw new Error(`${route}: ${response.status} ${await response.text()}`);
@@ -21,11 +21,11 @@ async function fixture(page: Page, count = 1) {
         const patient = await post('/api/patients', { firstName: 'Qax sintetica', lastName: 'Misure W11', taxCode: `SYN${crypto.randomUUID()}`, birthDate: '1972-04-12' });
         for (let index = 0; index < count; index++) await post('/api/observations', {
             patientId: patient.id, codeSystem: 'LOINC', code: '8480-6', display: 'Pressione sistolica',
-            unitSystem: 'UCUM', unitCode: 'mm[Hg]', value: 120 + index, observedAt: `2026-10-${String(index + 1).padStart(2, '0')}T08:00:00.000Z`,
+            unitSystem: 'UCUM', unitCode: 'mm[Hg]', value: index === uncertain ? '4.853' : 120 + index, observedAt: `2026-10-${String(index + 1).padStart(2, '0')}T08:00:00.000Z`,
             refLow: '90', refHigh: '140', notes: `Registrazione sintetica ${index + 1}`, source: 'manual',
         });
         return patient.id as string;
-    }, count);
+    }, { count, uncertain });
     await openUnlockedDocument(page, `/patients/${id}/modules`);
     await openPatientSection(page, 'parametri');
     return id;
@@ -184,6 +184,29 @@ test('Misure: chiusura e ripresa conservano bozza, select e data; invio usa il p
     await register(page).getByRole('button', { name: 'Glicemia su sangue intero', exact: true }).click();
     await expect(history(page)).toContainText('95,5');
     await expect(form.getByLabel('Valore', { exact: true })).toHaveValue('');
+});
+
+for (const width of [1440, 1024]) test(`Misure: rilettura e valore da verificare a ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await fixture(page, 4, 2);
+    await expect(history(page).locator('svg polyline')).toHaveCount(1);
+    await expect(history(page).locator('svg path[d*="h0M"]')).toHaveCount(1);
+    await expect(page.locator('table[aria-label="Parametri recenti"] svg polyline')).toHaveCount(1);
+
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await creation(page).click();
+    await register(page).getByLabel('Valore', { exact: true }).fill('127');
+    await page.route('**/api/observations?**', async route => { await pending; await route.continue(); });
+    try {
+        await register(page).getByRole('button', { name: 'Registra parametro', exact: true }).click();
+        await expect(register(page).getByRole('status')).toHaveText('Lettura delle misure in corso…');
+        await expect(register(page).getByRole('group', { name: 'Vista parametri', exact: true })).toBeVisible();
+        await expect(history(page).locator('tbody tr')).toHaveCount(4);
+        release();
+        await expect(history(page).locator('tbody tr')).toHaveCount(5);
+        await expect(register(page).getByRole('status')).toBeEmpty();
+    } finally { release(); }
 });
 
 test('Misure: menu tastiera e conferma annullata non eliminano record', async ({ page }) => {

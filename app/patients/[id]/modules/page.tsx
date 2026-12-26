@@ -23,6 +23,7 @@ import { ExternalLink, Activity, ArrowLeft, ChevronRight, ClipboardPenLine, Cloc
 
 import { PluginLocalUiNavigation, PluginPrescribingGuide } from '@/components/plugin-local-ui-navigation';
 import { AttentionGroup } from '@/components/attention-group';
+import { Button } from '@/components/ui/button';
 import PrivacyBlur from '@/components/privacy-blur';
 import { usePrivacy } from '@/components/privacy-provider';
 import { useLocalVoiceConfigured } from '@/components/local-voice-configured';
@@ -100,6 +101,9 @@ const CODEX_REFUSALS = new Map([
     ['LOCAL_KIT_INACTIVE', 'Collega e attiva Codex in Impostazioni · Agenti.'],
     ['LOCAL_KIT_RECONNECT', 'Impossibile scrivere nella cartella del kit di Codex.'],
 ]);
+
+const countWhenRead = (count: number | undefined, singular: string, plural: string) =>
+    count === undefined ? undefined : formatCountLabel(count, singular, plural);
 
 async function readDiary(id: string) {
     const items = await readPatientSection(id, 'diary');
@@ -292,7 +296,8 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
         () => territorialPacks.lombardy ? db.sissHandoffs.query({ patientId: id }).count() : undefined,
         [id, territorialPacks.lombardy], undefined, ['siss_handoff_events'],
     );
-    const exemptionCodes = Array.isArray(patient?.exemptions) ? patient.exemptions : [];
+    const exemptionList = readEncryptedList<string>(patient?.exemptions);
+    const exemptionCodes = exemptionList ?? [];
     const exemptionDetails = useLiveQuery(
         async () => [...(await readExemptionDescriptions(exemptionCodes))].map(([code, description]) => ({ code, description })),
         [exemptionCodes.join('|')], undefined, ['exemptions'],
@@ -327,16 +332,17 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     };
     const itemsById = useMemo(() => new Map(servicePrescriptionItems?.filter(item => item.patientId === id).map(item => [item.id, item])), [servicePrescriptionItems, id]);
     const reports = useReportFeedback(itemsById, serviceRegister);
+    const services = useMemo(() => servicePrescriptions && servicePrescriptionItems && { items: servicePrescriptionItems, prescriptions: servicePrescriptions },
+        [servicePrescriptions, servicePrescriptionItems]);
     const openLoopProjection = useMemo(
-        () => servicePrescriptionItems && servicePrescriptions && observations
+        () => observations
             ? deriveOpenLoopProjection({
-                items: servicePrescriptionItems,
-                prescriptions: servicePrescriptions,
+                ...(services ?? { items: [], prescriptions: [] }),
                 observations,
                 now: new Date(),
             })
             : { groups: [], standaloneLoops: [] },
-        [observations, servicePrescriptionItems, servicePrescriptions],
+        [observations, services],
     );
     const serviceCatalogById = useMemo(
         () => new Map((linkedServiceCatalogEntries ?? []).map((entry) => [entry.id, entry])),
@@ -353,8 +359,10 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
         );
     }
 
-    const diagnosisItems = Array.isArray(patient.diagnoses) ? patient.diagnoses : [];
-    const documentInsights = Array.isArray(patient.documentInsights) ? patient.documentInsights : [];
+    const diagnosisList = readEncryptedList<NonNullable<typeof patient.diagnoses>[number]>(patient.diagnoses);
+    const diagnosisItems = diagnosisList ?? [];
+    const insightList = readEncryptedList<NonNullable<typeof patient.documentInsights>[number]>(patient.documentInsights);
+    const documentInsights = insightList ?? [];
     const birthDateLabel = patient.birthDate && patient.birthDatePrecision !== 'unknown'
         ? new Date(patient.birthDate).toLocaleDateString('it-IT')
         : patient.birthYear ? `Anno stimato: ${patient.birthYear}` : 'Non disponibile';
@@ -444,20 +452,30 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
     );
     const openLoopCount = openLoopProjection.groups.reduce((total, group) => total + group.loops.length, 0)
         + openLoopProjection.standaloneLoops.length;
+    const attentionTotal = reviewQueueSummary.attentionCount + openLoopCount;
+    const attentionReads = [
+        { unread: 'prestazioni non lette', data: services, error: serviceError },
+        { unread: 'parametri non letti', data: observations, error: observationsError, refresh: refreshObservations },
+        { unread: 'documenti non letti', data: attachments, error: attachmentsError, refresh: refreshAttachments },
+        { unread: 'sintesi documentali non leggibili', data: documentInsights, error: insightList === null },
+    ];
+    const unreadAttention = attentionReads.filter((read) => read.error);
+    const attentionRead = attentionReads.every((read) => read.data && !read.error);
+    const attentionCount = attentionRead ? formatCountLabel(attentionTotal, 'elemento', 'elementi') : undefined;
     const scaleCount = entries !== undefined ? formatCountLabel(scaleEntries.length, 'valutazione', 'valutazioni') : undefined;
     const sissCount = sissHandoffCount !== undefined && sissHandoffCount > 0 ? formatCountLabel(sissHandoffCount, 'passaggio registrato', 'passaggi registrati') : undefined;
-    const eventCount = entries !== undefined && checkups !== undefined ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined;
+    const eventCount = entries !== undefined && checkups !== undefined && insightList ? formatCountLabel(nonScaleEntries.length + checkups.length + documentInsights.length, 'evento', 'eventi') : undefined;
     const diaryCount = entries !== undefined ? formatCountLabel(nonScaleEntries.length, 'voce', 'voci') : undefined;
     const workspaceNavItems: Kree8WorkspaceNavItem[] = [
         { href: '#quadro', label: 'Quadro' },
-        { href: '#attenzione', label: 'Attenzione', meta: formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount, 'elemento', 'elementi') },
+        { href: '#attenzione', label: 'Attenzione', meta: attentionCount },
         { href: '#identita', label: 'Anagrafica' },
-        { href: '#clinica', label: 'Clinica', meta: formatCountLabel(diagnosisItems.length, 'diagnosi', 'diagnosi') },
-        { href: '#amministrazione', label: 'Amministrazione', meta: formatCountLabel(exemptionCodes.length, 'esenzione', 'esenzioni') },
+        { href: '#clinica', label: 'Clinica', meta: countWhenRead(diagnosisList?.length, 'diagnosi', 'diagnosi') },
+        { href: '#amministrazione', label: 'Amministrazione', meta: countWhenRead(exemptionList?.length, 'esenzione', 'esenzioni') },
         { href: '#parametri', label: 'Parametri', meta: observations?.length.toString() },
         { href: '#terapie', label: 'Terapie', meta: therapies?.filter(therapy => therapy.status === 'active').length.toString() },
-        { href: '#prestazioni', label: 'Prestazioni', meta: prestazioniCount !== undefined ? formatCountLabel(prestazioniCount, 'prestazione totale', 'prestazioni totali') : undefined },
-        { href: '#protesica', label: 'Protesica', meta: protesicaCount !== undefined ? formatCountLabel(protesicaCount, 'prescrizione', 'prescrizioni') : undefined },
+        { href: '#prestazioni', label: 'Prestazioni', meta: countWhenRead(prestazioniCount, 'prestazione totale', 'prestazioni totali') },
+        { href: '#protesica', label: 'Protesica', meta: countWhenRead(protesicaCount, 'prescrizione', 'prescrizioni') },
         { href: '#scale', label: 'Scale', meta: scaleCount },
         { href: '#documenti', label: 'Documenti', meta: attachments === undefined || attachmentsError ? undefined : String(attachmentItems.length) },
         { href: '#siss', label: 'SISS e FSE', meta: sissCount },
@@ -627,7 +645,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                 birthDateLabel: patient.birthDate ? birthDateLabel : patient.birthYear ? `anno stimato ${patient.birthYear}` : undefined,
                 ageLabel: patientAgeLabel(patient, new Date(currentTimestampMs)) ?? undefined,
                 taxCode: patient.taxCode || undefined,
-                exemptions: exemptionCodes,
+                exemptions: exemptionList,
                 adi: patient.isAdi === true,
                 identifierLabel: patientIdentifierLabel(patient.taxCode, patient.identifierType),
                 identifierAbsent: !patient.taxCode,
@@ -675,14 +693,14 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                     sources={loadingSource ? undefined : sourceSelection} entries={entriesError ? undefined : entries}
                     chat={<DesktopChatConsent key={patient.id} patient={patient} documents={[]} paged={false} />} />
                 <FolderTray kind="attenzione">
-                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={reviewQueueSummary.attentionCount + openLoopCount > 0 || reports.active} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
+                <section id="attenzione" className={workspaceStyles.attentionBand} data-has-attention={attentionTotal > 0 || unreadAttention.length > 0 || reports.active} aria-labelledby="attention-title" data-testid="lume-scheda-attention">
                     <div className={workspaceStyles.attentionHead}>
                         <div className={disclosure.attentionHeading}>
 
                             <span className={`${surface.islandIcon} ${disclosure.folderOnly}`} aria-hidden="true"><Activity size={16} /></span>
                             <h2 id="attention-title" className={workspaceStyles.sectionTitle}>{'Da rivedere'}</h2>
                             <span className={disclosure.folderOnly}>
-                                {formatCountLabel(reviewQueueSummary.attentionCount + openLoopCount, 'elemento', 'elementi')}
+                                {attentionCount}
                             </span>
                         </div>
                     </div>
@@ -730,11 +748,14 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                                     </button>
                                 );
                             })}
-                            {reviewQueueSummary.attentionCount === 0
-                                && openLoopProjection.groups.length === 0
-                                && openLoopProjection.standaloneLoops.length === 0 ? (
-                                <p className={workspaceStyles.mutedText}>Nessuna decisione o attesa aperta al momento.</p>
-                            ) : null}
+                            {unreadAttention.length > 0 ? (
+                                <div role="alert">
+                                    Elenco incompleto: {unreadAttention.map((read) => read.unread).join(', ')}.{' '}
+                                    {unreadAttention.some((read) => read.refresh)
+                                        ? <Button variant="text" onClick={() => unreadAttention.forEach((read) => read.refresh?.())}>Riprova</Button> : null}
+                                </div>
+                            ) : !attentionRead ? <p className={workspaceStyles.mutedText}>Lettura in corso…</p>
+                                : attentionTotal === 0 ? <p className={workspaceStyles.mutedText}>Nessuna decisione o attesa aperta al momento.</p> : null}
                         </div>
                     </div>
                 </section>
@@ -747,7 +768,7 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
                     clinicalSupport={<div ref={setCoverageSlot} />}
                     therapyChanges={therapyChangesSinceVisit(id, therapiesError ? undefined : therapies, visitReference, comparisonReadAt)}
                     notesContent={<PatientProfileNotes patientId={id} patientVersion={patient.version} />}
-                    problems={{ data: diagnosisItems, loading: patientLoading, error: patientError ?? (readEncryptedList(patient.diagnoses) ? null : UNREADABLE_LIST.diagnoses) }}
+                    problems={{ data: diagnosisItems, loading: patientLoading, error: patientError ?? (diagnosisList ? null : UNREADABLE_LIST.diagnoses) }}
                     therapies={{ data: activeTherapies, loading: therapiesLoading, error: therapiesError }}
                     diary={<Timeline documents={timelineDocuments} entries={timelineEntries} readFailed={Boolean(entriesError)} onRetry={refreshEntries} patientDiary section={{
                         id: 'diario',
@@ -808,10 +829,10 @@ function PatientDetail({ id, entryParam, documentId }: { id: string; entryParam:
 
                     <ServicePrescriptionManager patientId={id} register={serviceRegister} clearIssue={reports.feedback.clearIssue} embedded surfaceClassName={workspaceStyles.clinicalSection}
                         before={territorialPacks.lombardy ? <>{portalStrip('prescription.create', 'Prescrivi su PRREG (CF copiato)', 'Registro locale di richieste, prenotazioni e referti. La ricetta si emette sul Prescrittivo Regionale.')}
-                            <MountOnSectionOpen><ServicePackageProposals patientId={id}
+                            {diagnosisList && exemptionList && <MountOnSectionOpen><ServicePackageProposals patientId={id}
                             territorialCapability={territorialPacks.capability} diagnoses={diagnosisItems}
                             exemptionCodes={exemptionCodes} prescriptions={servicePrescriptions} items={servicePrescriptionItems}
-                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen></> : null} />
+                            observations={observations} asOf={localCalendarDay(currentTimestampMs)} /></MountOnSectionOpen>}</> : null} />
 
                     <ObservationManager patientId={id} records={observations} observationsLoading={observationsLoading} observationsError={observationsError} refresh={refreshObservations} prefill={observationPrefill}
                         surfaceClassName={workspaceStyles.clinicalSection} />
