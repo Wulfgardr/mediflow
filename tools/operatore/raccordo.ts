@@ -1,6 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
-import type { Patient } from '@/lib/db';
+import type { ClinicalEntry, Patient } from '@/lib/db';
+import { clinicalDayInRome } from '@/lib/clinical-date';
+import { patientDiaryWorkflowState, readPatientDiaryMetadata } from '@/lib/patient-diary-metadata';
+import { assessment } from '@/lib/visit-assessment';
 import { IDENTIFIER_TYPES, effectiveBirthDatePrecision, identifierError, inferIdentifierType, normalizeIdentifierValue } from '@/lib/patient-identity';
 import { getLockedFields, isEncryptedFieldValue, isLockedDataPlaceholder } from '@/lib/locked-field-guard';
 import { isAgentId } from '@/lib/agent-cassette-crypto';
@@ -22,6 +25,8 @@ export const richiestaRaccordo = z.discriminatedUnion('op', [
     base.extend({ op: z.literal('resolve'), identity: persona }),
     lettura.extend({ op: z.literal('summary'), fields: z.array(campi).min(1).max(7).refine(a => new Set(a).size === a.length) }),
     lettura.extend({ op: z.literal('documents'), dal: z.iso.date(), al: z.iso.date() }).refine(r => r.dal <= r.al),
+    lettura.extend({ op: z.literal('visits'), dal: z.iso.date(), al: z.iso.date() })
+        .refine(r => r.dal <= r.al && Date.parse(r.al) - Date.parse(r.dal) < 31 * 86_400_000),
     lettura.extend({ op: z.literal('outcome'), visit_id: z.string().refine(isAgentId) }),
 ]);
 type Richiesta = z.output<typeof richiestaRaccordo>;
@@ -33,6 +38,7 @@ export type Fonti = {
     patients(): Promise<Patient[]>;
     patient(id: string): Promise<Patient | undefined>;
     summary(p: Patient, fields: Campo[]): Promise<Partial<Record<Campo, unknown>>>;
+    entries(id: string): Promise<ClinicalEntry[]>;
     documents(id: string): Promise<{ rows: Documento[]; excluded: number }>;
     outcome(p: Patient, id: string): Promise<EsitoVisita>;
 };
@@ -40,6 +46,36 @@ export type Fonti = {
 export function leggibile(value: unknown): void {
     if (isEncryptedFieldValue(value) || isLockedDataPlaceholder(value) || getLockedFields(value).length) throw new Error('locked');
     if (value && typeof value === 'object') Object.values(value).forEach(leggibile);
+}
+
+const luogo = z.enum(['home', 'ambulatory', 'hospital']).nullable();
+const deposito = z.object({ visitId: z.string().refine(isAgentId) });
+
+function origine(entry: ClinicalEntry): 'clinician' | 'agent' | 'document' {
+    const meta = readPatientDiaryMetadata(entry.metadata);
+    const data = meta.value;
+    const state = patientDiaryWorkflowState(data);
+    if (meta.state === 'unreadable' || (state !== 'recorded' && state !== 'signed')) throw new Error('unavailable');
+    if (data?.dossier !== undefined || data?.dossierAcquisition !== undefined) return 'document';
+    const mode = assessment.optional().parse(data?.assessment)?.mode;
+    if (mode === 'per_atti') return 'document';
+    if (mode === 'remoto' || (mode === 'presenza' && (!entry.setting || entry.setting === 'home'))) throw new Error('unavailable');
+    if (data?.provenance !== undefined) {
+        deposito.parse(data.provenance);
+        return 'agent';
+    }
+    if (!entry.setting && !mode) throw new Error('unavailable');
+    return 'clinician';
+}
+
+function visite(rows: ClinicalEntry[], patientId: string, dal: string, al: string) {
+    return rows.flatMap(entry => {
+        if (entry.patientId !== patientId || entry.deletedAt || entry.type !== 'visit') return [];
+        const day = clinicalDayInRome(z.date().parse(entry.date));
+        if (day < dal || day > al) return [];
+        leggibile(entry);
+        return [{ day, setting: luogo.parse(entry.setting ?? null), origin: origine(entry) }];
+    }).sort((a, b) => a.day.localeCompare(b.day));
 }
 
 function anagrafica(p: Patient) {
@@ -86,7 +122,7 @@ export async function raccordo(input: Richiesta, f: Fonti) {
             return p;
         };
         const read = async () => {
-            if (input.op === 'capabilities') return { ...info, revision: f.revision, capabilities: ['resolve', 'summary', 'documents', 'outcome'], identifier_types: IDENTIFIER_TYPES };
+            if (input.op === 'capabilities') return { ...info, revision: f.revision, capabilities: ['resolve', 'summary', 'documents', 'visits', 'outcome'], identifier_types: IDENTIFIER_TYPES };
             const p = await resolve(input);
             if (typeof p === 'string') return { ...info, status: p };
             const identifier_type = anagrafica(p).identifier_type;
@@ -96,6 +132,10 @@ export async function raccordo(input: Richiesta, f: Fonti) {
             const project = async (patient: Patient) => {
                 if (input.op === 'resolve') return { ...subject, status: 'matched' };
                 if (input.op === 'outcome') return { ...metadata, ...await f.outcome(patient, input.visit_id) };
+                if (input.op === 'visits') {
+                    const visits = visite(await f.entries(patient.id), patient.id, input.dal, input.al);
+                    return { ...metadata, visits, period_applied: true, coverage: ['visits'], as_of: new Date().toISOString() };
+                }
                 if (input.op === 'documents') {
                     const { rows, excluded } = await f.documents(patient.id);
                     const documents = rows.filter(d => d.date >= input.dal && d.date <= input.al);
