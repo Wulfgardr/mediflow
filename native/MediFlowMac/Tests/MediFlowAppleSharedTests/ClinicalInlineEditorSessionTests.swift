@@ -105,12 +105,14 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
             surface.attributedContent = NSAttributedString(string: "Tardivo")
             session.textChanged()
             XCTAssertEqual(box.document.renderedHTML, "<p>Inizio</p>")
+            XCTAssertEqual(surface.attributedContent.string, "Inizio")
             session.synchronize(document: box.binding, enabled: reenable)
             await withCheckedContinuation { continuation in
                 DispatchQueue.main.async { continuation.resume() }
             }
             XCTAssertEqual(surface.isEditable, reenable)
             XCTAssertEqual(surface.isEditorFocused, reenable)
+            XCTAssertEqual(surface.attributedContent.string, "Inizio")
         }
         session.synchronize(document: box.binding, enabled: true)
         surface.isEditorFocused = true
@@ -119,8 +121,32 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         XCTAssertTrue(surface.isEditorFocused)
         XCTAssertTrue(surface.isEditable)
         XCTAssertEqual(surface.attributedContent.string, "")
+        surface.attributedContent = NSAttributedString(string: "Modifica della scheda precedente")
+        session.textChanged()
+        XCTAssertEqual(surface.attributedContent.string, "")
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
         XCTAssertFalse(surface.isEditable)
+    }
+
+    func testNextEditDoesNotBringBackTextRejectedWhileDisabled() throws {
+        let box = Box("<p><strong>Oggi</strong></p>")
+        let id = try XCTUnwrap(box.document.blocks.first?.id)
+        let session = ClinicalInlineEditorSession(document: box.binding, blockID: id, controller: ClinicalInlineEditorController())
+        let surface = CompositionSurface()
+        session.attach(surface)
+        surface.isEditorFocused = true
+        session.synchronize(document: box.binding, enabled: false)
+        surface.isComposing = true
+        surface.attributedContent = NSAttributedString(string: "Tardivo")
+        surface.selection = NSRange(location: 7, length: 0)
+        session.textChanged()
+        XCTAssertFalse(surface.isComposing)
+        XCTAssertEqual(surface.selection, NSRange(location: 0, length: 0))
+        session.synchronize(document: box.binding, enabled: true)
+        surface.attributedContent = NSAttributedString(string: surface.attributedContent.string + "!", attributes: surface.typingStyle)
+        session.textChanged()
+        XCTAssertEqual(box.document.renderedHTML, "<p><strong>Oggi!</strong></p>")
+        session.detach()
     }
 
     func testPublishingInputCannotReenterWithThePreviousDraftAndEraseNativeText() throws {
@@ -165,6 +191,7 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         surface.attributedContent = NSAttributedString(string: "Tentativo disabilitato")
         session.textChanged()
         XCTAssertEqual(box.document.renderedHTML, "<p>Aé</p>")
+        XCTAssertEqual(surface.attributedContent.string, "Aé")
         session.detach()
     }
 

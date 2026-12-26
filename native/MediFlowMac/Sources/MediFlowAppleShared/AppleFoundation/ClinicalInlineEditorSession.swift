@@ -218,11 +218,11 @@ final class ClinicalInlineEditorSession {
     }
 
     func textChanged() {
-        guard editingEnabled, !applying, let surface, surface.isEditable else { return }
-        let runs = ClinicalInlineAttributedText.runs(surface.attributedContent)
+        guard !applying, !publishing, let surface else { return }
         // A removed/replaced document or external edit wins over a retained delegate.
-        guard publish(runs) else {
-            synchronize(document: document, enabled: surface.isEditable)
+        guard editingEnabled, surface.isEditable, publish(ClinicalInlineAttributedText.runs(surface.attributedContent)) else {
+            snapshot = nil
+            synchronize(document: document, enabled: editingEnabled && surface.isEditable)
             return
         }
         // Publishing marked text does not rewrite the native text storage. Echo
