@@ -23,7 +23,7 @@ struct PairedAttachmentDetailView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(title)
-                            .font(.headline).fixedSize(horizontal: false, vertical: true)
+                            .lumeRole(.recordIsland, mac: .headline).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Button("Chiudi", systemImage: "xmark", action: onClose)
                             .labelStyle(.iconOnly)
@@ -38,7 +38,7 @@ struct PairedAttachmentDetailView: View {
                         .navigationTitle(title)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Chiudi", action: onClose)
+                                BarCommand("Chiudi", symbol: "xmark", action: onClose)
                             }
                         }
                 }
@@ -58,7 +58,7 @@ struct PairedAttachmentDetailView: View {
             }
             .padding(20)
         } else {
-            Text("Documento non disponibile.").foregroundStyle(.secondary).padding(20)
+            Text("Documento non disponibile.").foregroundStyle(.recordSecondary).padding(20)
         }
     }
 
@@ -69,7 +69,7 @@ struct PairedAttachmentDetailView: View {
 
                 if let summarySnapshot = cleanedPatientWorkspaceValue(detail.summarySnapshot) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Sintesi").font(.headline)
+                        Text("Sintesi").lumeRole(.recordIsland, mac: .headline)
                         Text(summarySnapshot).chartProse()
                     }
                 }
@@ -88,7 +88,7 @@ struct PairedAttachmentDetailView: View {
                     }
                     .padding(.top, 12)
                 } label: {
-                    Text("Informazioni sul file").font(.headline)
+                    Text("Informazioni sul file").lumeRole(.recordIsland, mac: .headline)
                 }
 
                 if let shareURL = model.attachmentShareURL {

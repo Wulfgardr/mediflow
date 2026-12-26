@@ -3,6 +3,27 @@
 import Foundation
 import SwiftUI
 
+public enum LumeRecordColorRole: String, CaseIterable, Sendable {
+    case canvas
+    case ink
+    case accent
+    case warningFill = "warning-fill"
+    case criticalFill = "critical-fill"
+    case successFill = "success-fill"
+    case panel
+    case rail
+    case tray
+    case trayRule = "tray-rule"
+    case trayLight = "tray-light"
+    case trayShadow = "tray-shadow"
+    case island
+    case compactIsland = "compact-island"
+    case islandRule = "island-rule"
+    case change
+    case changeRule = "change-rule"
+    case proposalRule = "proposal-rule"
+}
+
 public enum LumeTone: CaseIterable, Hashable, Sendable {
     case neutral
     case info
@@ -134,6 +155,30 @@ public enum LumePalette {
 
     public static func tint(for tone: LumeTone, using palette: LumeRegisterPalette) -> Color {
         Color(lumeHex: resolvedHex(for: tone, using: palette))
+    }
+
+    public static func recordHex(for role: LumeRecordColorRole, using palette: LumeRegisterPalette) -> String {
+        let register = palette.isDark ? "grafite" : "giorno"
+        guard let hex = recordHexValues[register]?[role.rawValue] else {
+            preconditionFailure("Missing Lume record color \(register).\(role.rawValue)")
+        }
+        return hex
+    }
+
+    public static func recordColor(_ role: LumeRecordColorRole, using palette: LumeRegisterPalette) -> Color {
+        Color(lumeHex: recordHex(for: role, using: palette))
+    }
+
+    public static func field(for tone: LumeTone, using palette: LumeRegisterPalette) -> Color {
+        let role: String? = switch tone {
+        case .attention: "warning-fill"
+        case .critical: "critical-fill"
+        case .positive: "success-fill"
+        case .neutral, .info: nil
+        }
+        let register = palette.isDark ? "grafite" : "giorno"
+        guard let role, let hex = recordHexValues[register]?[role] else { return palette.field }
+        return Color(lumeHex: hex)
     }
 
     /// Retains the historical signal derivation for Guardia alone.
@@ -343,6 +388,8 @@ public struct LumeCard<Content: View>: View {
 /// viene da qui; `AppleRadiusScaleTests` rifiuta un numero scritto a mano.
 public enum LumeGeometry {
     public static let rowRadius: CGFloat = 0
+    public static let badgeRadius: CGFloat = 8
+    public static let segmentedItemRadius: CGFloat = 10
     /// La voce in scrittura ha lo stesso raggio su ogni piattaforma.
     public static let writingRadius: CGFloat = 12
     #if os(macOS)
@@ -369,7 +416,13 @@ public extension View {
     func registro() -> some View { monospacedDigit() }
 
     /// Only identifiers and classification codes use the bundled monospaced face.
-    func codice() -> some View { font(LumeTypography.code) }
+    func codice() -> some View {
+        #if os(macOS)
+        font(LumeTypography.code)
+        #else
+        font(LumeTypography.code).monospacedDigit()
+        #endif
+    }
 }
 
 public struct LumePrimaryButtonStyle: ButtonStyle {
@@ -380,12 +433,49 @@ public struct LumePrimaryButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         let palette = LumePalette.palette(for: colorScheme, isGuardia: false)
+        #if os(macOS)
         configuration.label
             .font(.body.weight(.semibold))
             .padding(.horizontal, 16)
             .frame(minHeight: LumeGeometry.rowHeight)
             .foregroundStyle(palette.field)
             .background(palette.minerale, in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+        #else
+        configuration.label
+            .lumeRole(.recordRow)
+            .padding(.horizontal, 16)
+            .frame(minHeight: LumeGeometry.rowHeight)
+            .foregroundStyle(palette.thresholdInk)
+            .background(
+                LumePalette.recordColor(.accent, using: palette),
+                in: RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
+            )
+            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+        #endif
+    }
+}
+
+public struct LumeSecondaryButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        let palette = LumePalette.palette(for: colorScheme, isGuardia: false)
+        let shape = RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
+        let foreground = configuration.role == .destructive
+            ? LumePalette.tint(for: .critical, using: palette)
+            : palette.inkPrimary
+        configuration.label
+            .lumeRole(.recordData)
+            .fontWeight(.semibold)
+            .padding(.horizontal, 14)
+            .frame(minHeight: LumeGeometry.rowHeight)
+            .foregroundStyle(foreground)
+            .background(palette.field, in: shape)
+            .overlay(shape.strokeBorder(palette.strongRule, lineWidth: 1))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
     }
 }
@@ -396,7 +486,7 @@ struct PatientAllergyPill: View {
     var body: some View {
         ForEach(allergies.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, id: \.self) { allergy in
             Label(allergy, systemImage: "exclamationmark.triangle.fill")
-                .font(.footnote.weight(.semibold))
+                .lumeRole(.recordLabel, mac: .footnote.weight(.semibold))
                 .foregroundStyle(LumePalette.warning)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -532,8 +622,18 @@ public struct RigaLista<Content: View>: View {
         content
             .inkRegister()
             .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight, alignment: .leading)
+            #if os(macOS)
             .padding(.horizontal, 12)
             .background(isSelected ? palette.selection : Color.clear)
+            #else
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: LumeGeometry.badgeRadius, style: .continuous)
+                        .fill(palette.selection)
+                        .padding(.horizontal, -8)
+                }
+            }
+            #endif
             .contentShape(Rectangle())
     }
 }
@@ -635,7 +735,7 @@ private struct LumeKitPreview: View {
                     .frame(width: 100, height: 8)
                 Text("Provenienza")
                     .lumeInchiostro(bozza: true)
-                Text("Bozza").font(.caption)
+                Text("Bozza").lumeRole(.recordMeta, mac: .caption)
             }
         }
         .padding(24)

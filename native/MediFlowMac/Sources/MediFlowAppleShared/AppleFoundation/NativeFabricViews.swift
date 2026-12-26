@@ -8,15 +8,15 @@ struct NativeFabricLocalExperience: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(function.title).chartGroupHeading()
-            Text(model.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(model.message).lumeRole(.recordText, mac: .callout).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-fabric-status")
             if let selection = model.selection {
-                Text("\(selection.model) · \(selection.provider) · locale sul computer").font(.caption)
+                Text("\(selection.model) · \(selection.provider) · locale sul computer").lumeRole(.recordMeta, mac: .caption)
                 DisclosureGroup("Dettagli tecnici") {
                     Text(selection.source == "saved_preference" ? "Preferenza salvata sul computer" : "Configurazione del computer")
                     Text("Opzione: \(selection.modelOptionId)")
                     Text("Catalogo: \(selection.catalogRevision)")
-                }.font(.caption).textSelection(.enabled)
+                }.lumeRole(.recordMeta, mac: .caption).textSelection(.enabled)
             }
             if model.isWorking { ProgressView("Verifica sul computer…") }
             if model.phase == .idle {
@@ -36,7 +36,13 @@ struct NativeFabricLocalExperience: View {
                 NativeOrdinaryProposalView(function: function, result: proposal)
                     .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-fabric-proposal")
             }
-        }.buttonStyle(.bordered).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        #if os(iOS)
+        .buttonStyle(LumeSecondaryButtonStyle())
+        #else
+        .buttonStyle(.bordered)
+        #endif
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("clinical-workspace-\(function.rawValue)-fabric")
         .onAppear { model.observe(workspaceModel) }
         .onDisappear { model.invalidate() }

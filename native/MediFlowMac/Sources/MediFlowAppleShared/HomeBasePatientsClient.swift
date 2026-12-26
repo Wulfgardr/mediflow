@@ -1045,6 +1045,18 @@ public actor HomeBasePatientsClient {
         ambulatoryId: String?,
         limit: Int = HomeBaseClinicalListLimit.boundaryMaximum
     ) async throws -> [HomeBaseCheckupSummary] {
+        try await fetchCheckups(patientId: patientId, credentials: credentials, sessionCookie: sessionCookie,
+                                ambulatoryId: ambulatoryId, limit: limit, fresh: false)
+    }
+
+    public func fetchCheckups(
+        patientId: String,
+        credentials: HomeBasePairedCredentials,
+        sessionCookie: String,
+        ambulatoryId: String?,
+        limit: Int = HomeBaseClinicalListLimit.boundaryMaximum,
+        fresh: Bool
+    ) async throws -> [HomeBaseCheckupSummary] {
         let url = try configuration.apiBaseURL()
             .appendingPathComponent("network")
             .appendingPathComponent("patients")
@@ -1055,7 +1067,7 @@ public actor HomeBasePatientsClient {
             ])
         let (data, _) = try await send(
             to: url,
-            headers: pairedHeaders(credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: ambulatoryId)
+            headers: pairedHeaders(credentials: credentials, sessionCookie: sessionCookie, ambulatoryId: ambulatoryId).merging(fresh ? ["Cache-Control": "no-store"] : [:]) { _, new in new }
         )
         return try decode([HomeBaseCheckupSummary].self, from: data)
     }

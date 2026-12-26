@@ -11,10 +11,10 @@ import SwiftUI
 final class PairedPatientsNavigationTests: XCTestCase {
     #if canImport(AppKit)
     @MainActor
-    func testMobileVisitSheetBlocksNewLinksUntilItsOwnerDisappears() async throws {
+    func testOpenMobileVisitBlocksNewLinksUntilItDisappears() async throws {
         let (model, transport) = try harness()
         let router = ClinicalNavigationRouter()
-        let host = await mountedVisitWorklist(model: model, router: router)
+        let host = await mountedVisit(model: model, router: router)
         defer { host.rootView = AnyView(EmptyView()); host.layoutSubtreeIfNeeded() }
         var areas: [ClinicalNavigationArea] = []
         let link = URL(string: "mediflow://navigate?area=patients&paziente=patient-b&section=documents")!
@@ -35,7 +35,7 @@ final class PairedPatientsNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testMobileVisitSheetBlocksAPatientLinkAlreadyWaitingForItsRead() async throws {
+    func testOpenMobileVisitBlocksAPatientLinkAlreadyWaitingForItsRead() async throws {
         let (model, transport) = try harness()
         let router = ClinicalNavigationRouter()
         var areas: [ClinicalNavigationArea] = []
@@ -43,7 +43,7 @@ final class PairedPatientsNavigationTests: XCTestCase {
         let link = URL(string: "mediflow://navigate?area=patients&paziente=patient-b&section=documents")!
         let read = router.open(link, platform: .mobile, workspace: model) { areas.append($0) }
         await fulfillment(of: [started], timeout: 3)
-        let host = await mountedVisitWorklist(model: model, router: router)
+        let host = await mountedVisit(model: model, router: router)
         defer { host.rootView = AnyView(EmptyView()); host.layoutSubtreeIfNeeded() }
         transport.releasePatient()
         await read.value
@@ -54,14 +54,11 @@ final class PairedPatientsNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func mountedVisitWorklist(
+    private func mountedVisit(
         model: PairedPatientsWorkspaceModel, router: ClinicalNavigationRouter
     ) async -> NSHostingView<AnyView> {
-        let appeared = expectation(description: "Worklist with visit sheet mounted")
-        let content = PairedPatientsWorklistView(
-            showingMobileVisit: true, model: model,
-            patientQuery: .constant(""), patientViewMode: .constant(.active), patientSortMode: .constant(.recent)
-        )
+        let appeared = expectation(description: "Visit mounted")
+        let content = MobileVisitNavigation(model: model, close: {})
         .environment(\.clinicalNavigationInteraction, router.interactionScope)
         .onAppear { appeared.fulfill() }
         let host = NSHostingView(rootView: AnyView(content))

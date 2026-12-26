@@ -18,8 +18,8 @@ struct ClinicalRichTextEditorView: View {
         VStack(alignment: .leading, spacing: 8) {
             if document.blocks.isEmpty {
                 Text("Nessun contenuto. Aggiungi un blocco dalla barra sotto.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
                     .accessibilityIdentifier("\(accessibilityPrefix)-empty-state")
             } else {
                 ForEach(document.blocks) { block in
@@ -38,7 +38,7 @@ struct ClinicalRichTextEditorView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Label("Contenuto preservato", systemImage: "lock.doc")
-                    .font(.caption2.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption2.weight(.semibold))
                     .foregroundStyle(LumePalette.warning)
                 Spacer(minLength: 8)
                 Button(role: .destructive) {
@@ -51,12 +51,12 @@ struct ClinicalRichTextEditorView: View {
                 .accessibilityIdentifier("\(accessibilityPrefix)-preserved-remove-\(block.id.uuidString)")
             }
             Text(block.preservedPreviewText ?? "")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .caption)
+                .foregroundStyle(.recordSecondary)
                 .textSelection(.enabled)
             Text("Struttura non modificabile qui: resta invariata finché non la rimuovi.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .caption2)
+                .foregroundStyle(.recordSecondary)
         }
         .padding(8)
         .background(PlatformColors.cardBackground, in: RoundedRectangle(cornerRadius: ClinicalChartMetrics.fieldRadius))
@@ -155,7 +155,7 @@ struct ClinicalRichTextEditorView: View {
             .overlay(alignment: .topLeading) {
                 if let writingSurface, isFirst, document.isEffectivelyEmpty, document.blocks.count == 1 {
                     Text(writingSurface.prompt)
-                        .font(.body)
+                        .lumeRole(.recordText, mac: .body)
                         .foregroundStyle(PlatformColors.secondaryInk)
                         .padding(.top, WritingSurface.textInset)
                         .allowsHitTesting(false)
@@ -183,7 +183,7 @@ struct ClinicalRichTextEditorView: View {
             }
         } label: {
             Label(Self.label(for: currentKind), systemImage: "textformat")
-                .font(.caption)
+                .lumeRole(.recordMeta, mac: .caption)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityIdentifier("\(accessibilityPrefix)-kind-\(block.id.uuidString)")
@@ -235,7 +235,7 @@ struct ClinicalRichTextEditorView: View {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.vertical, 2)
         }
-        .font(.caption)
+        .lumeRole(.recordMeta, mac: .caption)
     }
 
     private func addBlockButton(kind: ClinicalRichTextEditorBlock.EditableKind, label: String, systemImage: String) -> some View {
@@ -245,7 +245,11 @@ struct ClinicalRichTextEditorView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minHeight: 44)
         }
+        #if os(iOS)
+        .buttonStyle(LumeSecondaryButtonStyle())
+        #else
         .buttonStyle(.bordered)
+        #endif
         .accessibilityIdentifier("\(accessibilityPrefix)-add-\(Self.identifierSuffix(for: kind))")
     }
 
@@ -283,18 +287,18 @@ struct EntryAttachmentReferencePicker: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Label("Allegati", systemImage: "paperclip")
-                    .font(.caption.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
                 Spacer(minLength: 8)
                 if !selectedIds.isEmpty {
                     Button("Rimuovi tutti") { selectedIds = [] }
-                        .font(.caption2)
+                        .lumeRole(.recordMeta, mac: .caption2)
                         .accessibilityIdentifier("\(accessibilityPrefix)-clear")
                 }
             }
             if attachments.isEmpty {
                 Text("Nessun documento caricato per questo paziente da referenziare. Apri la sezione Documenti per caricarne uno.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(.recordSecondary)
                     .accessibilityIdentifier("\(accessibilityPrefix)-empty-state")
             } else {
                 ForEach(attachments) { attachment in
@@ -306,10 +310,10 @@ struct EntryAttachmentReferencePicker: View {
                     )) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(attachment.name.isEmpty ? "Documento senza nome" : attachment.name)
-                                .font(.caption)
+                                .lumeRole(.recordMeta, mac: .caption)
                             Text(attachment.type)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .lumeRole(.recordMeta, mac: .caption2)
+                                .foregroundStyle(.recordSecondary)
                         }
                     }
                     .accessibilityIdentifier("\(accessibilityPrefix)-toggle-\(attachment.id)")
@@ -327,7 +331,7 @@ struct VisitDraftComposerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Bozza da trascrizione", systemImage: "waveform")
-                .font(.caption.weight(.semibold))
+                .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
             TextEditor(text: $model.newEntryVisitTranscript)
                 .inkRegister()
                 .scrollContentBackground(.hidden)
@@ -339,15 +343,15 @@ struct VisitDraftComposerView: View {
                 .accessibilityIdentifier("visit-draft-transcript-field")
             HStack {
                 Text("\(model.newEntryVisitTranscript.count)/\(PairedPatientsWorkspaceModel.maxVisitDraftTranscriptChars)")
-                    .font(.caption2)
-                    .foregroundStyle(isTranscriptWithinLimits ? Color.secondary : LumePalette.critical)
+                    .lumeRole(.recordMeta, mac: .caption2)
+                    .foregroundStyle(isTranscriptWithinLimits ? .recordSecondary : AnyShapeStyle(LumePalette.critical))
                 Spacer(minLength: 8)
                 Button {
                     Task { await model.computeVisitDraftForNewEntry() }
                 } label: {
                     Label("Elabora bozza", systemImage: "wand.and.stars")
                 }
-                .font(.caption)
+                .lumeRole(.recordMeta, mac: .caption)
                 .disabled(!model.canComputeVisitDraft || !isTranscriptWithinLimits)
                 .accessibilityIdentifier("visit-draft-compute-button")
             }
@@ -369,7 +373,7 @@ struct VisitDraftComposerView: View {
     private func draftReview(_ draft: HomeBaseVisitDraftResponse) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Proposta da rivedere", systemImage: "circle")
-                .font(.caption.weight(.semibold))
+                .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
                 .foregroundStyle(PlatformColors.pencil)
                 .accessibilityIdentifier("visit-draft-review-heading")
 
@@ -380,29 +384,29 @@ struct VisitDraftComposerView: View {
 
             if !draft.medications.isEmpty {
                 Text("Farmaci candidati (\(draft.medications.count))")
-                    .font(.caption2.weight(.semibold))
+                    .lumeRole(.recordLabel, mac: .caption2.weight(.semibold))
                 ForEach(Array(draft.medications.enumerated()), id: \.offset) { _, medication in
                     Text(medicationLine(medication))
-                        .font(.caption2)
+                        .lumeRole(.recordMeta, mac: .caption2)
                         .foregroundStyle(PlatformColors.pencil)
                 }
             }
 
             if draft.safety.reviewRequired {
                 Text("Rivedi la bozza prima di inserirla nella voce.")
-                    .font(.caption2)
+                    .lumeRole(.recordMeta, mac: .caption2)
                     .foregroundStyle(LumePalette.warning)
             }
 
             Toggle("Ho rivisto la bozza ed è clinicamente corretta", isOn: $model.newEntryVisitDraftReviewed)
-                .font(.caption)
+                .lumeRole(.recordMeta, mac: .caption)
                 .accessibilityIdentifier("visit-draft-review-toggle")
 
             HStack {
                 Button("Scarta") {
                     model.discardVisitDraft()
                 }
-                .font(.caption)
+                .lumeRole(.recordMeta, mac: .caption)
                 .accessibilityIdentifier("visit-draft-discard-button")
                 Spacer(minLength: 8)
                 Button {
@@ -410,7 +414,7 @@ struct VisitDraftComposerView: View {
                 } label: {
                     Label("Inserisci nella voce", systemImage: "text.insert")
                 }
-                .font(.caption)
+                .lumeRole(.recordMeta, mac: .caption)
                 .disabled(!model.canInsertVisitDraftIntoNewEntry)
                 .accessibilityIdentifier("visit-draft-insert-button")
             }
@@ -430,9 +434,9 @@ struct VisitDraftComposerView: View {
         let nonEmpty = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         if !nonEmpty.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.caption2.weight(.semibold))
+                Text(label).lumeRole(.recordLabel, mac: .caption2.weight(.semibold))
                 ForEach(Array(nonEmpty.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(.caption2)
+                    Text(line).lumeRole(.recordMeta, mac: .caption2)
                 }
             }
             .foregroundStyle(PlatformColors.pencil)

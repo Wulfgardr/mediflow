@@ -122,14 +122,14 @@ test('Xcode mobile UI selects all Swift files and shared readiness support with 
   assert.deepEqual(selection.errors, []);
   assert.deepEqual(selection.files, mobileUiFiles);
   assert.deepEqual(selection.binding.ipadOnlyTesting, [
-    'testProjectSidebarPreservesPatientWorkspaceWidthOnIPad',
+    'testTabsPreservePatientWorkspaceAndDraftOnIPad',
     'testAccessibilityDynamicTypeUsesSinglePatientColumnOnIPad',
     'testIPadListColumnFollowsTheContainerAcrossRotation',
     'testScaleDraftKeepsOriginalPatientWhenSelectionChanges',
     'testScaleRequiresSelectedPatientAndCanCancel',
     'testScaleFormSubmitsAndAppearsInDiary',
     'testIPadKeepsTheOpenChartAcrossRotation',
-    'testEveryIPadSidebarEntryOpensAReadableSurface',
+    'testEveryIPadTabOpensAReadableSurface',
   ].map(name => `MediFlowMobileAppUITests/MediFlowMobileAppUITests/${name}`));
   assert.deepEqual(checkTestSelection(mobileUiFiles, { 'xcode:mobile-ui': selection }, []).errors, []);
 });

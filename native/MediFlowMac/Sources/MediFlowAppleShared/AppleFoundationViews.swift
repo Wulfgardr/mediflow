@@ -2,6 +2,8 @@ import SwiftUI
 import MediFlowCore
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 private struct PatientDataObservation: Equatable {
@@ -16,29 +18,47 @@ public struct AppleFoundationMobileRootView: View {
     private let dynamicTypeSizeOverride: DynamicTypeSize?
 
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var mobileSpread: MobilePatientSpread?
-    @State private var keyboardIsVisible = false
-    #endif
+    @State private var route: MobileWorkspaceRoute
+    #else
     @State private var section: ClinicalWorkspaceSection
-    @State private var showsToolsIndex = false
+    #endif
     @State private var patientSearch = PairedPatientsWorkspaceView.SearchPresentation()
     @State private var patientDestinationID: String?
-    @State private var patientPreviewID: String?
-    @State private var showsAdjacentDiary = false
+    @State private var preferredPatientColumn = PatientWorkspaceColumn.sidebar
     @State private var showsMeasuresFirst = false
-    @State private var showsOfflineVisits = false
+    @State private var visits: MobileVisitEntry?
     @State private var profileWasOpen = false
     @State private var foregroundGate = PrivacyShield.ForegroundGate.open
     @StateObject private var navigationRouter = ClinicalNavigationRouter()
     @StateObject private var workspaceModel = PairedPatientsWorkspaceModel()
     @StateObject private var capabilitiesStore = ClinicalWorkspaceCapabilitiesStore()
 
+    #if os(iOS)
+    private static let configureNavigationBar: Void = {
+        let base = UIFont.systemFont(ofSize: LumeTypeRole.recordPerson.mobileSize, weight: .semibold)
+        let scaled = UIFontMetrics(forTextStyle: .title1).scaledFont(for: base)
+        let appearance = UINavigationBarAppearance()
+        appearance.largeTitleTextAttributes = [.font: scaled]
+        let subtitle: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor(PlatformColors.secondaryInk)]
+        appearance.subtitleTextAttributes = subtitle
+        appearance.largeSubtitleTextAttributes = subtitle
+        UINavigationBar.appearance().standardAppearance = appearance
+    }()
+    #endif
+
     public init(appearance: AppleAppearanceStore) {
+        #if os(iOS)
+        _ = Self.configureNavigationBar
+        #endif
         _appearance = ObservedObject(wrappedValue: appearance)
         let launchOverrides = AppleFoundationLaunchOverrides.load()
         dynamicTypeSizeOverride = launchOverrides.dynamicTypeSizeOverride
-        _section = State(initialValue: launchOverrides.initialSection ?? .patients)
+        let initialSection = launchOverrides.initialSection ?? .patients
+        #if os(iOS)
+        _route = State(initialValue: MobileWorkspaceRoute(showing: initialSection))
+        #else
+        _section = State(initialValue: initialSection)
+        #endif
     }
 
     #if DEBUG && os(iOS)
@@ -84,30 +104,14 @@ public struct AppleFoundationMobileRootView: View {
                     .inkWorkspaceTitle(section.title)
             }
             #else
-            if showsOfflineVisits {
-                MobileVisitNavigation(model: workspaceModel, close: { showsOfflineVisits = false }) {
-                    section = .patients
-                    patientDestinationID = workspaceModel.selectedPatientID
-                }
-                .task(id: foregroundGate) {
-                    guard foregroundGate == .openingVisits, !Task.isCancelled else { return }
-                    foregroundGate = .open
-                }
-            } else if usesSplitLayout {
-                HStack(spacing: 0) {
-                    mobileClinicalSidebar.frame(width: 192)
-                    Divider()
-                    if section == .patients {
-                        detailView(for: section)
-                    } else {
-                        NavigationStack { detailView(for: section).inkWorkspaceTitle(section.title) }
+            if let visits {
+                MobileVisitNavigation(model: workspaceModel, entry: visits, close: closeVisits)
+                    .task(id: foregroundGate) {
+                        guard foregroundGate == .openingVisits, !Task.isCancelled else { return }
+                        foregroundGate = .open
                     }
-                }
             } else {
                 mobileTabWorkspace
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if let mobileSpread, !keyboardIsVisible { spreadTabBar(mobileSpread) }
-                    }
             }
             #endif
         }
@@ -121,17 +125,12 @@ public struct AppleFoundationMobileRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             if foregroundGate == .open { profileWasOpen = workspaceModel.hasOpenProfile }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardIsVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardIsVisible = false
-        }
         .frame(minWidth: 0, maxWidth: .infinity)
-        .onGeometryChange(for: MobilePatientSpread?.self) { geometry in
-            MobilePatientSpread.read(from: geometry)
-        } action: {
-            mobileSpread = $0
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                workspaceModel.mobileVisit?.vault.checkExpiry()
+            }
         }
         #endif
         .task(id: workspaceModel.clinicalWorkspaceConnection?.identity) {
@@ -144,12 +143,11 @@ public struct AppleFoundationMobileRootView: View {
             workspaceModel.updateAvailableCapabilities(capabilitiesStore.settledCapabilityKeys)
             workspaceModel.updateTerritorialPacks(capabilitiesStore.territorialPacks)
         }
-        .onReceive(workspaceModel.clinicalSessionInvalidationEvents) { patientSearch = .init() }
+        .onReceive(workspaceModel.clinicalSessionInvalidationEvents) { patientSearch.clearText() }
         .onChange(of: workspaceModel.selectedPatientID) { selected in
             if selected == nil {
                 patientDestinationID = nil
-                patientPreviewID = nil
-                showsAdjacentDiary = false
+                preferredPatientColumn = .sidebar
                 showsMeasuresFirst = false
             }
         }
@@ -214,11 +212,74 @@ public struct AppleFoundationMobileRootView: View {
         withTransaction(transaction) {
             foregroundGate = .openingVisits
             workspaceModel.lockForOfflineVisits()
-            section = .patients
-            showsOfflineVisits = true
+            #if os(iOS)
+            route.show(.patients)
+            #endif
+            visits = .visits
         }
     }
 
+    #if os(iOS)
+    private var mobileTabWorkspace: some View {
+        TabView(selection: Binding(get: { route.tab }, set: { tab in
+            navigationRouter.cancel()
+            route.tab = tab
+        })) {
+            Tab(MobileWorkspaceTab.today.title, systemImage: MobileWorkspaceTab.today.symbolName, value: .today) {
+                tabStack($route.today) { detailView(for: .agenda) }
+            }
+            Tab(MobileWorkspaceTab.patients.title, systemImage: MobileWorkspaceTab.patients.symbolName, value: .patients) {
+                detailView(for: .patients)
+            }
+            Tab(MobileWorkspaceTab.decisions.title, systemImage: MobileWorkspaceTab.decisions.symbolName, value: .decisions) {
+                NavigationStack {
+                    if let visits = workspaceModel.mobileVisit {
+                        DecisionsWorkspaceView(vault: visits.vault, openVisits: { openVisits() })
+                    } else {
+                        Text("Archivio locale non disponibile: Application Support non accessibile.")
+                    }
+                }
+            }
+            Tab(MobileWorkspaceTab.settings.title, systemImage: MobileWorkspaceTab.settings.symbolName, value: .settings) {
+                tabStack($route.settings) { detailView(for: .settings) }
+            }
+        }
+    }
+
+    private func tabStack(_ path: Binding<[ClinicalWorkspaceSection]>, @ViewBuilder root: () -> some View) -> some View {
+        NavigationStack(path: Binding(get: { path.wrappedValue }, set: { sections in
+            navigationRouter.cancel()
+            path.wrappedValue = sections
+        })) {
+            root()
+                .toolbarTitleDisplayMode(.inlineLarge)
+                .navigationDestination(for: ClinicalWorkspaceSection.self) { section in
+                    detailView(for: section).inkWorkspaceTitle(section.title)
+                }
+        }
+    }
+    #endif
+
+    #if os(iOS)
+    private func closeVisits() {
+        visits = nil
+        guard let wanted = patientDestinationID, wanted != workspaceModel.selectedPatient?.id,
+              workspaceModel.connectionState == .pairedOnline else { return }
+        guard let patient = workspaceModel.patients.first(where: { $0.id == wanted }) else {
+            patientDestinationID = nil
+            preferredPatientColumn = .sidebar
+            return
+        }
+        Task { await workspaceModel.loadPatient(patient) }
+    }
+    #endif
+
+    private func openVisits(_ entry: MobileVisitEntry = .visits) {
+        navigationRouter.cancel()
+        visits = entry
+    }
+
+    #if os(macOS)
     private var desktopSidebar: some View {
         List {
             Section("Clinica") { ForEach(ClinicalWorkspaceSection.clinicalSections) { sidebarButton($0) } }
@@ -227,154 +288,6 @@ public struct AppleFoundationMobileRootView: View {
         .navigationTitle("MediFlow")
         .accessibilityIdentifier("clinical-workspace-desktop-sidebar")
     }
-
-    #if os(iOS)
-    private var mobileClinicalSidebar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("MediFlow").inkVoice(21)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .padding(16)
-                    ForEach(ClinicalWorkspaceSection.clinicalSections) { item in
-                        sidebarButton(item)
-                            .padding(.horizontal, 12)
-                            .background(item == section ? PlatformColors.selection : .clear)
-                    }
-                }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            sidebarButton(.settings).padding(.horizontal, 12)
-                .background(section == .settings ? PlatformColors.selection : .clear)
-            Button {
-                Task { await workspaceModel.lockSessionNow() }
-            } label: {
-                Label("Blocca", systemImage: "lock")
-                    .frame(maxWidth: .infinity, minHeight: LumeGeometry.rowHeight, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(workspaceModel.isWorking)
-            .accessibilityIdentifier("clinical-workspace-lock-button")
-        }
-        .padding(.vertical, 12)
-        .mobileClinicalIsland()
-        .padding(.vertical, 8)
-        .padding(.horizontal, 6)
-        .background(PlatformColors.groupedBackground)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("clinical-workspace-sidebar")
-    }
-
-    private var mobileTabWorkspace: some View {
-        TabView(selection: Binding(get: { selectedTab }, set: selectTab)) {
-            ForEach(MobileWorkspaceTab.allCases) { tab in
-                tabContent(tab)
-                    .toolbar(mobileSpread == nil ? .automatic : .hidden, for: .tabBar)
-                    .tag(tab)
-                    .tabItem { Label(tab.title, systemImage: tab.symbolName) }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func tabContent(_ tab: MobileWorkspaceTab) -> some View {
-        switch tab.rootSection {
-        case .patients?:
-            detailView(for: .patients).inkWorkspaceTitle(tab.title)
-        case let root?:
-            NavigationStack { detailView(for: root).inkWorkspaceTitle(tab.title) }
-        case nil:
-            NavigationStack(path: Binding(get: { openTools }, set: showTools)) {
-                toolsIndex
-                    .navigationDestination(for: ClinicalWorkspaceSection.self) { tool in
-                        detailView(for: tool).inkWorkspaceTitle(tool.title)
-                    }
-            }
-        }
-    }
-
-    private var toolsIndex: some View {
-        List(ClinicalWorkspaceSection.toolSections) { tool in
-            NavigationLink(value: tool) {
-                Label(tool.title, systemImage: tool.symbolName)
-                    .foregroundStyle(PlatformColors.ink)
-                    .frame(minHeight: LumeGeometry.rowHeight)
-            }
-            .accessibilityIdentifier("clinical-workspace-section-\(tool.rawValue)-button")
-        }
-        .inkWorkspaceTitle(MobileWorkspaceTab.tools.title)
-        .accessibilityIdentifier("clinical-workspace-tools-index")
-    }
-
-    private var selectedTab: MobileWorkspaceTab {
-        showsToolsIndex ? .tools : MobileWorkspaceTab(showing: section)
-    }
-
-    private var openTools: [ClinicalWorkspaceSection] {
-        !showsToolsIndex && ClinicalWorkspaceSection.toolSections.contains(section) ? [section] : []
-    }
-
-    private func showTools(_ path: [ClinicalWorkspaceSection]) {
-        navigationRouter.cancel()
-        if let tool = path.last {
-            section = tool
-            showsToolsIndex = false
-        } else {
-            showsToolsIndex = true
-        }
-    }
-
-    private func selectTab(_ tab: MobileWorkspaceTab) {
-        if let root = tab.rootSection {
-            selectSection(root)
-        } else if selectedTab != .tools {
-            navigationRouter.cancel()
-            showsToolsIndex = true
-        }
-    }
-
-    private func spreadTabBar(_ spread: MobilePatientSpread) -> some View {
-        spread.regions {
-            spreadTabs([.patients, .agenda])
-        } trailing: {
-            spreadTabs([.diary, .tools, .settings])
-        }
-        .padding(.vertical, 6)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Schede")
-        .accessibilityIdentifier("mobile-spread-tabs")
-    }
-
-    private func spreadTabs(_ tabs: [MobileWorkspaceTab]) -> some View {
-        HStack(spacing: 0) {
-            ForEach(tabs) { tab in
-                let isSelected = selectedTab == tab
-                Button { selectTab(tab) } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: tab.symbolName).font(.body.weight(.medium))
-                        Text(tab.title).font(.caption2.weight(.medium)).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(isSelected ? PlatformColors.selection : .clear, in: Capsule())
-                    .foregroundStyle(isSelected ? PlatformColors.freshInk : PlatformColors.ink)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tab.title)
-                .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.symbolName) }
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("mobile-spread-tab-\(tab.rawValue)")
-            }
-        }
-        .padding(3)
-        .mobileChartGlass()
-        .padding(.horizontal, 12)
-    }
-    #endif
 
     private func sidebarButton(_ item: ClinicalWorkspaceSection) -> some View {
         Button {
@@ -400,24 +313,38 @@ public struct AppleFoundationMobileRootView: View {
     // uses the same section values, without replacing the workspace or its drafts.
     private func selectSection(_ item: ClinicalWorkspaceSection) {
         navigationRouter.cancel()
-        showsToolsIndex = false
         section = item
     }
+    #endif
 
     private func navigateFromLink(_ area: ClinicalNavigationArea) {
         guard let target = ClinicalWorkspaceSection(rawValue: area.rawValue) else { return }
-        showsToolsIndex = false
+        #if os(iOS)
+        route.show(target)
+        guard target == .scales else { return }
+        if let patientID = workspaceModel.selectedPatient?.id {
+            workspaceModel.activePatientSection = .scales
+            patientDestinationID = patientID
+            preferredPatientColumn = .detail
+        } else {
+            preferredPatientColumn = .sidebar
+        }
+        #else
         section = target
+        #endif
     }
 
-    private var usesSplitLayout: Bool {
-        #if os(macOS)
-        return true
+    @ViewBuilder
+    private var agendaView: some View {
+        #if os(iOS)
+        if let vault = workspaceModel.mobileVisit?.vault {
+            TodayWorkspaceView(capabilities: capabilitiesStore, workspace: workspaceModel, vault: vault,
+                               openVisits: { openVisits($0) }, decide: { route.tab = .decisions })
+        } else {
+            Text("Archivio locale non disponibile: Application Support non accessibile.")
+        }
         #else
-        #if DEBUG
-        if usesLayoutTestHarness { return layoutTestWidth != 400 }
-        #endif
-        return horizontalSizeClass == .regular && mobileSpread == nil
+        AgendaWorkspaceView(capabilities: capabilitiesStore, workspaceModel: workspaceModel)
         #endif
     }
 
@@ -426,8 +353,8 @@ public struct AppleFoundationMobileRootView: View {
         switch section {
         case .patients:
             PairedPatientsWorkspaceView(model: workspaceModel, capabilities: capabilitiesStore, search: $patientSearch,
-                patientDestinationID: $patientDestinationID, patientPreviewID: $patientPreviewID,
-                showsAdjacentDiary: $showsAdjacentDiary, showsMeasuresFirst: $showsMeasuresFirst)
+                patientDestinationID: $patientDestinationID, preferredPatientColumn: $preferredPatientColumn,
+                showsMeasuresFirst: $showsMeasuresFirst)
                 // Container, so the identifier names this workspace only and is
                 // not propagated onto descendants. Without it the identifier was
                 // inherited by the safeAreaInset chart header, which made the
@@ -435,7 +362,7 @@ public struct AppleFoundationMobileRootView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("clinical-workspace-patients-view")
         case .agenda:
-            AgendaWorkspaceView(capabilities: capabilitiesStore, workspaceModel: workspaceModel)
+            agendaView
                 .accessibilityIdentifier("clinical-workspace-agenda-view")
         case .diary:
             GlobalDiaryWorkspaceView(capabilities: capabilitiesStore, workspaceModel: workspaceModel)

@@ -17,11 +17,11 @@ fi
 OUTPUT=$(<"$OUTPUT_FILE")
 
 REQUIRED_TESTS=(
-  "testProjectSidebarPreservesPatientWorkspaceWidthOnIPad"
+  "testTabsPreservePatientWorkspaceAndDraftOnIPad"
   "testAccessibilityDynamicTypeUsesSinglePatientColumnOnIPad"
   "testIPadListColumnFollowsTheContainerAcrossRotation"
   "testIPadKeepsTheOpenChartAcrossRotation"
-  "testEveryIPadSidebarEntryOpensAReadableSurface"
+  "testEveryIPadTabOpensAReadableSurface"
 )
 
 suite="MediFlowMobileAppUITests.MediFlowMobileAppUITests"

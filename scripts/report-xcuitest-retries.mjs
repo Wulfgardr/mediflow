@@ -18,9 +18,7 @@ function descendants(node, type) {
 
 function errors(node) {
   const messages = descendants(node, 'Failure Message').map(message => message.name);
-  const modelSkip = /^MobilePatientSpreadUITests\/testOpenSpread(?:ExposesConnectionAndSectionsAtAX5|SplitsListAndChartWhenTheFoldIsNotReported)\(\)$/u.test(node.nodeIdentifier);
-  const skip = modelSkip ? /^Test skipped(?: - |$)/u : /^Test skipped - /u;
-  if (node.result === 'Skipped' && messages.every(message => skip.test(message))) return [];
+  if (node.result === 'Skipped' && messages.every(message => message.startsWith('Test skipped - '))) return [];
   return messages;
 }
 

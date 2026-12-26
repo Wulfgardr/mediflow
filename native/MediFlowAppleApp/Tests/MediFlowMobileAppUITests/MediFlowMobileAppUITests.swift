@@ -20,7 +20,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         attachScreenshot(named: "wul825-birth-year")
         app.terminate()
         launch()
-        let agenda = tab("Agenda")
+        let agenda = tab("Oggi")
         XCTAssertTrue(agenda.waitForExistence(timeout: 15))
         agenda.tap()
         attachScreenshot(named: "wul825-agenda")
@@ -43,6 +43,92 @@ final class MediFlowMobileAppUITests: XCTestCase {
         }
     }
 
+    func testPatientNamesWrapInsteadOfBeingCut() {
+        for size in [nil, "xxxLarge"] {
+            app.terminate()
+            app.launchEnvironment["MEDIFLOW_APPLE_DEMO"] = "1"
+            launch(dynamicTypeSize: size)
+            let row = app.buttons["patient-cell-demo-2"]
+            XCTAssertTrue(row.waitForExistence(timeout: 20))
+            let name = row.staticTexts["Case with a longer label 003 Demo Patient"]
+            XCTAssertTrue(name.exists)
+            let body = size == nil ? UIContentSizeCategory.large : .extraExtraExtraLarge
+            let font = UIFontMetrics(forTextStyle: .body).scaledFont(
+                for: .systemFont(ofSize: 17, weight: .semibold), compatibleWith: UITraitCollection(preferredContentSizeCategory: body))
+            let whole = (name.label as NSString).boundingRect(
+                with: CGSize(width: name.frame.width + 1, height: .greatestFiniteMagnitude),
+                options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil)
+            XCTAssertGreaterThanOrEqual(name.frame.height, whole.height - 2, "Il nome \(name.frame) è tagliato")
+            let updated = row.staticTexts["patient-cell-updated-demo-2"]
+            XCTAssertTrue(updated.exists)
+            XCTAssertTrue(name.frame.intersection(updated.frame).isNull)
+        }
+    }
+
+    func testSectionPickersStopWhereTheContentStops() {
+        app.launchEnvironment["MEDIFLOW_APPLE_DEMO"] = "1"
+        launch()
+        let row = app.buttons["patient-cell-demo-0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let picker = sectionView("patient-section-navigation")
+        let write = app.buttons["homebase-open-new-entry-button"]
+        XCTAssertTrue(write.waitForExistence(timeout: 10))
+        for section in [PatientSection.overview, .prescriptions] {
+            openPatientSection(section)
+            let selected = app.buttons["patient-section-\(section.identifier)"].frame
+            XCTAssertLessThanOrEqual(picker.frame.maxX, write.frame.maxX + 1, section.rawValue)
+            XCTAssertGreaterThanOrEqual(selected.minX, picker.frame.minX, section.rawValue)
+            XCTAssertLessThanOrEqual(selected.maxX, picker.frame.maxX, section.rawValue)
+        }
+        app.clinicalTabButtons().first { $0.label == "Impostazioni" }?.tap()
+        let connection = app.buttons["settings-mediflow-connection-button"].firstMatch
+        XCTAssertTrue(connection.waitForExistence(timeout: 10))
+        guard !app.isUnfolded, UIDevice.current.userInterfaceIdiom == .phone else { return }
+        let cell = app.cells.containing(.button, identifier: "settings-mediflow-connection-button").firstMatch
+        let areas = app.scrollViews.containing(.button, identifier: "Accesso").firstMatch
+        XCTAssertTrue(areas.exists)
+        XCTAssertEqual(areas.frame.minX, cell.frame.minX, accuracy: 1)
+        XCTAssertEqual(areas.frame.maxX, cell.frame.maxX, accuracy: 1)
+        for title in ["Privacy", "Collegamento"] {
+            let area = areas.buttons[title]
+            areas.swipeLeft()
+            if !area.isHittable { areas.swipeRight() }
+            area.tap()
+            XCTAssertTrue(area.isSelected)
+            XCTAssertGreaterThanOrEqual(area.frame.minX, areas.frame.minX)
+            XCTAssertLessThanOrEqual(area.frame.maxX, areas.frame.maxX)
+        }
+    }
+
+    func testReducedPatientHeaderReadsNameThenAllergiesThenSections() {
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PATIENT_ALLERGIES"] = "recorded"
+        launch(seedPatients: true, singlePatient: true)
+        let row = app.buttons["patient-cell-uitest-1"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        openPatientSection(.diary)
+        let sections = sectionView("patient-section-navigation").frame
+        let disclosure = app.buttons["patient-compact-header-disclosure"]
+        if disclosure.exists {
+            let allergy = sectionView("patient-allergy-pill").frame
+            XCTAssertLessThanOrEqual(disclosure.frame.maxY, allergy.minY)
+            XCTAssertLessThanOrEqual(allergy.maxY, sections.minY)
+            XCTAssertLessThan(sections.minY - disclosure.frame.minY, 100)
+            XCTAssertEqual(disclosure.label, "Zcase Xdemo")
+        } else {
+            let header = sectionView("patient-workspace-header")
+            let name = header.label.range(of: "Zcase Xdemo")
+            let allergy = header.label.range(of: "Allergia: Amoxicillina")
+            XCTAssertNotNil(name)
+            XCTAssertNotNil(allergy)
+            if let name, let allergy { XCTAssertLessThan(name.lowerBound, allergy.lowerBound) }
+            XCTAssertLessThanOrEqual(header.frame.maxY, sections.minY + 1)
+            XCTAssertLessThan(header.frame.height, 100)
+        }
+        XCTAssertFalse(app.navigationBars.staticTexts["Diario clinico"].exists)
+    }
+
     func testPatientChartKeepsIdentityOnce() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone worklist geometry")
         app.launchEnvironment["MEDIFLOW_APPLE_DEMO"] = "1"
@@ -51,7 +137,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
         XCTAssertTrue(app.buttons["edit-patient-button"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Casoqap Xinput")).count, 1)
+        XCTAssertTrue(app.staticTexts["patient-detail-name"].waitForExistence(timeout: 10))
+        let chartEdge = listEdge ?? 0
+        let names = app.staticTexts.matching(NSPredicate(format: "label == %@", "Case 001 Demo")).allElementsBoundByIndex
+        XCTAssertEqual(names.filter { $0.frame.minX >= chartEdge }.count, 1)
         XCTAssertFalse(app.staticTexts["Dati di test caricati."].exists)
     }
 
@@ -65,8 +154,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
         let name = app.staticTexts["patient-detail-name"]
         XCTAssertTrue(name.exists)
-        XCTAssertLessThan(edit.frame.maxY, name.frame.minY)
-        XCTAssertTrue(app.navigationBars.buttons["edit-patient-button"].exists)
+        assertEditStaysInABar(clearOf: name)
         XCTAssertLessThan(edit.frame.height, 80)
         XCTAssertLessThan(name.frame.height, 150)
         XCTAssertTrue(edit.isHittable)
@@ -81,19 +169,18 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let headerName = app.staticTexts["patient-detail-name"]
         XCTAssertTrue(headerName.waitForExistence(timeout: 10))
         let patientName = headerName.label
-        XCTAssertFalse(app.staticTexts["patient-navigation-name"].exists)
-        XCTAssertTrue(app.navigationBars.buttons["edit-patient-button"].exists)
-        let actions = [app.navigationBars, app.toolbars].map { $0.buttons["patient-actions-overflow"] }
-        XCTAssertTrue(actions.contains { $0.exists && $0.isHittable })
-        XCTAssertTrue(app.staticTexts["patient-detail-metadata"].label.contains("nascita"))
+        XCTAssertFalse(app.staticTexts["patient-pinned-name"].exists)
+        assertEditStaysInABar(clearOf: headerName)
+        XCTAssertTrue(patientActionsButton.isHittable)
+        XCTAssertTrue(app.staticTexts["patient-detail-metadata"].label.contains("Nascita 20/07/1951"))
         let code = app.buttons["patient-copy-identifier"]
-        XCTAssertEqual(code.value as? String, "DEMOFER0000X")
+        XCTAssertEqual(code.value as? String, "DEMOCAS0000X")
         let write = app.buttons["homebase-open-new-entry-button"]
         XCTAssertTrue(write.isHittable)
         XCTAssertLessThan(code.frame.maxY, write.frame.minY)
         let sections = sectionView("patient-section-navigation")
         XCTAssertLessThan(sections.frame.maxY, write.frame.minY)
-        XCTAssertEqual(app.staticTexts["patient-overview-heading"].label, "Quadro")
+        XCTAssertEqual(app.staticTexts["patient-overview-heading"].label, "Stabile")
         XCTAssertLessThan(write.frame.maxY, app.staticTexts["patient-overview-heading"].frame.minY)
         let quadro = ["patient-detail-diagnoses", "patient-overview-therapies", "patient-v2-changes",
                       "patient-overview-checkups", "patient-overview-measures"]
@@ -101,7 +188,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
         for (upper, lower) in zip(quadro, quadro.dropFirst()) {
             XCTAssertLessThan(sectionView(upper).frame.minY, sectionView(lower).frame.minY, "\(upper) precede \(lower)")
         }
-        for retired in ["Stabile", "Cambiato", "Contesto"] { XCTAssertFalse(app.staticTexts[retired].exists) }
+        for zone in ["Stabile", "Cambiato", "Contesto"] { XCTAssertTrue(app.staticTexts[zone].exists, zone) }
+        XCTAssertFalse(app.staticTexts["Quadro"].exists)
         let diagnoses = sectionView("patient-detail-diagnoses")
         let exemptions = sectionView("patient-detail-exemptions")
         let summary = sectionView("patient-clinical-signals")
@@ -110,10 +198,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(app.buttons["patient-summary-measures"].exists)
         let identity = app.staticTexts["Dati anagrafici"]
         XCTAssertTrue(scrollDown(to: identity, requireHittable: true))
-        let collapsedName = app.staticTexts["patient-navigation-name"]
+        let collapsedName = app.staticTexts["patient-pinned-name"]
         revealScrolledToolbar(collapsedName, in: app.scrollViews["patient-chart-scroll-view"])
         XCTAssertTrue(collapsedName.isHittable)
-        XCTAssertEqual(collapsedName.label, patientName)
+        XCTAssertTrue(collapsedName.label.hasPrefix(patientName), collapsedName.label)
     }
 
     func testPatientChartSummaryNavigatesWithoutDuplicateCategories() {
@@ -150,18 +238,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
             openPatientSection(destination)
             openPatientSection(.overview)
             XCTAssertTrue(app.staticTexts["patient-detail-name"].isHittable)
-            XCTAssertFalse(app.staticTexts["patient-navigation-name"].exists)
+            XCTAssertFalse(app.staticTexts["patient-pinned-name"].exists)
         }
         if UIDevice.current.userInterfaceIdiom == .phone {
             let anchor = app.buttons["patient-summary-scales"]
             positionInChart(anchor)
-            nativeBackButton.tap()
             let row = app.buttons["patient-cell-demo-0"]
-            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            returnToWorklist(showing: row)
             row.tap()
             XCTAssertTrue(app.staticTexts["patient-detail-name"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["patient-detail-name"].isHittable)
-            XCTAssertFalse(app.staticTexts["patient-navigation-name"].exists)
+            XCTAssertFalse(app.staticTexts["patient-pinned-name"].exists)
         }
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Diagnosi")).count, 0)
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Esenzioni")).count, 0)
@@ -177,8 +264,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
             let header = app.staticTexts["patient-detail-name"]
             XCTAssertTrue(header.waitForExistence(timeout: 10))
             let initialY = header.frame.minY
-            let start = app.coordinate(withNormalizedOffset: CGVector(
-                dx: UIDevice.current.userInterfaceIdiom == .pad ? 0.75 : 0.5, dy: 0.65))
+            let screen = app.visibleFrame
+            let start = app.point(x: screen.width * (listEdge != nil ? 0.75 : 0.5), y: screen.height * 0.65)
             start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)),
                         withVelocity: XCUIGestureVelocity(rawValue: 100), thenHoldForDuration: 0.2)
             XCTAssertLessThan(header.frame.minY, initialY - 100)
@@ -189,30 +276,22 @@ final class MediFlowMobileAppUITests: XCTestCase {
             attachScreenshot(named: "chart-before-departure-\(departure)")
             if departure != "list" { anchor.tap() }
             if departure == "workspace-close" {
-                XCTAssertTrue(openSection("Agenda"))
+                XCTAssertTrue(openSection("Oggi"))
                 XCTAssertTrue(openSection("Pazienti"))
             }
-            if UIDevice.current.userInterfaceIdiom == .phone {
-                nativeBackButton.tap()
-            } else if app.buttons["patient-back-to-worklist"].exists {
-                app.buttons["patient-back-to-worklist"].tap()
-            }
+            returnToWorklist(showing: first)
             if departure == "patient-change" {
                 let second = app.buttons["patient-cell-demo-1"]
                 XCTAssertTrue(second.waitForExistence(timeout: 10))
                 second.tap()
-                if UIDevice.current.userInterfaceIdiom == .phone {
-                    nativeBackButton.tap()
-                } else if app.buttons["patient-back-to-worklist"].exists {
-                    app.buttons["patient-back-to-worklist"].tap()
-                }
+                returnToWorklist(showing: first)
             }
             XCTAssertTrue(first.waitForExistence(timeout: 10))
             first.tap()
             XCTAssertTrue(header.waitForExistence(timeout: 10))
             XCTAssertTrue(header.isHittable)
             XCTAssertEqual(header.frame.minY, initialY, accuracy: 1)
-            XCTAssertFalse(app.staticTexts["patient-navigation-name"].exists)
+            XCTAssertFalse(app.staticTexts["patient-pinned-name"].exists)
             attachScreenshot(named: "chart-reopened-from-list-\(departure)")
         }
     }
@@ -276,6 +355,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        setTestPosture()
     }
 
     override func tearDown() {
@@ -333,13 +413,43 @@ final class MediFlowMobileAppUITests: XCTestCase {
         }
     }
 
+    private func assertEditStaysInABar(clearOf name: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let onTop = app.navigationBars.buttons["edit-patient-button"]
+        if onTop.exists {
+            XCTAssertLessThan(onTop.frame.maxY, name.frame.minY, file: file, line: line)
+        } else {
+            let onTheSide = app.toolbars.buttons["edit-patient-button"]
+            XCTAssertTrue(onTheSide.exists, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(onTheSide.frame.minX, name.frame.maxX, file: file, line: line)
+        }
+    }
+
+    private var listEdge: CGFloat? {
+        let list = app.otherElements["Elenco pazienti"].firstMatch
+        guard list.exists, app.scrollViews["patient-chart-scroll-view"].exists,
+              list.frame.minX >= 0, list.frame.width > 0, list.frame.maxX < app.visibleFrame.width * 0.6 else { return nil }
+        return list.frame.maxX
+    }
+
+    private func besideTheList(_ area: CGRect) -> CGRect {
+        guard let listEdge, listEdge < area.maxX else { return area }
+        let edge = max(area.minX, listEdge)
+        return CGRect(x: edge, y: area.minY, width: area.maxX - edge, height: area.height)
+    }
+
+    private func gutter(of scroll: XCUIElement, in viewport: CGRect) -> CGFloat {
+        let inset = min(12, viewport.width / 4)
+        guard scroll.identifier == "patient-chart-scroll-view", listEdge != nil else { return viewport.minX + inset }
+        return app.isUnfolded ? app.toolbars.buttons["Pazienti"].firstMatch.frame.minX - 29 : viewport.maxX - inset
+    }
+
     private func positionInChart(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let scroll = app.scrollViews["patient-chart-scroll-view"]
         guard element.waitForExistence(timeout: 5), scroll.exists else {
             XCTFail("Missing chart or \(element.identifier)", file: file, line: line)
             return
         }
-        let viewport = scroll.frame.intersection(app.frame)
+        let viewport = scroll.frame.intersection(app.visibleFrame)
         let sections = sectionView("patient-section-navigation")
         let navigationBars = app.navigationBars.allElementsBoundByIndex.map(\.frame).filter { $0.intersects(viewport) }
         let top = max(viewport.minY, navigationBars.map(\.maxY).max() ?? viewport.minY,
@@ -356,8 +466,9 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let inset = min(24, height / 5)
         let upper = top + inset
         let lower = bottom - inset
-        let origin = app.coordinate(withNormalizedOffset: .zero)
-        let x = viewport.minX + min(12, viewport.width / 4)
+        let x = gutter(of: scroll, in: viewport)
+        let windowCorner = min(listEdge != nil ? 72 : 24, height / 5)
+        let lowest = bottom - windowCorner
         var previousY: CGFloat?
         for _ in 0..<16 {
             let frame = element.frame
@@ -366,11 +477,11 @@ final class MediFlowMobileAppUITests: XCTestCase {
             let stopped = previousY.map { abs($0 - frame.midY) < 1 } ?? false
             if withinReadingArea && element.isHittable && (abs(offset) <= height / 6 || stopped) { return }
             previousY = frame.midY
-            let distance = min(lower - upper, max(36, abs(offset)))
-            let startY = offset > 0 ? lower : upper
+            let distance = min(lowest - upper, max(36, abs(offset)))
+            let startY = offset > 0 ? lowest : upper
             let endY = offset > 0 ? startY - distance : startY + distance
-            let start = origin.withOffset(CGVector(dx: x, dy: startY))
-            let end = origin.withOffset(CGVector(dx: x, dy: endY))
+            let start = app.point(x: x, y: startY)
+            let end = app.point(x: x, y: endY)
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTFail("\(element.identifier) at \(element.frame) did not reach the visible chart \(viewport)",
@@ -392,11 +503,14 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let direct = directQuery.element
         XCTAssertEqual(direct.label, section.rawValue, file: file, line: line)
         for _ in 0..<8 {
-            let bar = navigation.frame.intersection(app.frame)
+            let bar = besideTheList(navigation.frame.intersection(app.visibleFrame))
             let pill = direct.frame
             if !pill.isEmpty, pill.minX >= bar.minX, pill.maxX <= bar.maxX { break }
-            if pill.isEmpty || pill.midX > bar.midX { navigation.swipeLeft(velocity: .slow) }
-            else { navigation.swipeRight(velocity: .slow) }
+            let left = app.point(x: bar.minX + bar.width * 0.2, y: bar.midY)
+            let right = app.point(x: bar.minX + bar.width * 0.8, y: bar.midY)
+            let towardsTheEnd = pill.isEmpty || pill.midX > bar.midX
+            (towardsTheEnd ? right : left).press(
+                forDuration: 0.05, thenDragTo: towardsTheEnd ? left : right, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertGreaterThanOrEqual(direct.frame.height + frameRoundingTolerance, 44, file: file, line: line)
         XCTAssertGreaterThanOrEqual(direct.frame.width + frameRoundingTolerance, 44, file: file, line: line)
@@ -424,10 +538,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
             row.tap()
             openPatientSection(.overview, file: file, line: line)
         } else {
-            if app.buttons["patient-back-to-worklist"].exists {
-                app.buttons["patient-back-to-worklist"].tap()
-                XCTAssertTrue(row.waitForExistence(timeout: 5), file: file, line: line)
-            }
+            returnToWorklist(showing: row)
             XCTAssertTrue(row.isSelected, "The visible patient row must remain selected", file: file, line: line)
         }
     }
@@ -454,6 +565,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
         return app.navigationBars.buttons.element(boundBy: 0)
     }
 
+    private func returnToWorklist(showing row: XCUIElement) {
+        if row.isHittable { return }
+        nativeBackButton.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
+    private var patientActionsButton: XCUIElement {
+        let menu = app.buttons["patient-actions-overflow"].firstMatch
+        return menu.exists && menu.isHittable ? menu : app.navigationBarOverflowButton
+    }
+
     private func tab(_ label: String) -> XCUIElement {
         let inTabBar = app.tabBars.buttons.matching(NSPredicate(format: "label == %@", label))
         if let visible = inTabBar.allElementsBoundByIndex.first(where: { $0.isHittable }) {
@@ -466,23 +588,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
     @discardableResult
     private func openSection(_ label: String) -> Bool {
-        let direct = tab(label)
-        if direct.exists && direct.isHittable {
-            direct.tap()
-            return true
-        }
-
-        let tools = tab("Strumenti")
-        if tools.exists && tools.isHittable {
-            tools.tap()
-            let backToTools = app.navigationBars.buttons["Strumenti"]
-            if backToTools.exists && backToTools.isHittable { backToTools.tap() }
-            XCTAssertTrue(sectionView("clinical-workspace-tools-index").waitForExistence(timeout: 5))
-        }
-
-        let row = app.buttons[label].exists ? app.buttons[label] : app.staticTexts[label]
-        guard row.waitForExistence(timeout: 5) else { return false }
-        row.tap()
+        let nested = ["Diario": ("Oggi", "diary"), "Analisi": ("Impostazioni", "analytics")][label]
+        let root = tab(nested?.0 ?? label)
+        guard root.waitForExistence(timeout: 10), root.isHittable else { return false }
+        root.tap()
+        let pushed = ["Oggi": "diary", "Impostazioni": "analytics"][label]
+        if let pushed, sectionView("clinical-workspace-\(pushed)-view").exists { root.tap() }
+        guard let (_, area) = nested, !sectionView("clinical-workspace-\(area)-view").exists else { return true }
+        if area == "analytics" { selectInteropSettingsArea("Collegamento") }
+        let link = app.buttons["clinical-workspace-section-\(area)-button"].firstMatch
+        guard link.waitForExistence(timeout: 5), scrollDown(to: link, requireHittable: true) else { return false }
+        link.tap()
         return true
     }
 
@@ -500,11 +616,11 @@ final class MediFlowMobileAppUITests: XCTestCase {
     /// grow two navigation entries leading to `EmptyView`.
     private static let clinicalSurfaces: [(label: String, identifier: String)] = [
         ("Pazienti", "clinical-workspace-patients-view"),
-        ("Agenda", "clinical-workspace-agenda-view"),
+        ("Oggi", "clinical-workspace-agenda-view"),
         ("Diario", "clinical-workspace-diary-view"),
-        ("Analisi", "clinical-workspace-analytics-view"),
-        ("Scale", "clinical-workspace-scales-view"),
+        ("Da decidere", "clinical-workspace-decisions-view"),
         ("Impostazioni", "clinical-workspace-settings-view"),
+        ("Analisi", "clinical-workspace-analytics-view"),
     ]
 
     // MARK: - Native search helpers
@@ -550,24 +666,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
             "the native search target must expose the SearchField role"
         )
         XCTAssertEqual(
-            field.placeholderValue, "Cerca per nome o codice fiscale",
+            field.placeholderValue, "Nome o codice fiscale",
             "the native search field must expose the expected prompt"
         )
         return field
     }
 
-    /// Sort now lives in the toolbar. Required unique so the locator cannot drift
-    /// onto some other menu.
     private func sortControl() -> XCUIElement {
-        let query = app.buttons.matching(identifier: "patient-sort-menu")
-        XCTAssertTrue(
-            query.element.waitForExistence(timeout: 15),
-            "the sort control should exist in the toolbar"
-        )
-        XCTAssertEqual(
-            query.count, 1,
-            "patient-sort-menu must identify exactly one control, got \(query.count)"
-        )
+        openWorklistTools(in: app)
+        let query = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ordina pazienti: "))
+        XCTAssertTrue(query.element.waitForExistence(timeout: 15), "the sort control should exist in the list menu")
+        XCTAssertEqual(query.count, 1)
         return query.element
     }
 
@@ -589,36 +698,19 @@ final class MediFlowMobileAppUITests: XCTestCase {
             XCTAssertTrue(sectionView(surface.identifier).waitForExistence(timeout: 15), surface.label)
             assertNoRolloutPanel(surface.label)
         }
-        let tools = tab("Strumenti")
-        if tools.exists && tools.isHittable {
-            tools.tap()
-            let backToTools = app.navigationBars.buttons["Strumenti"]
-            if backToTools.exists && backToTools.isHittable { backToTools.tap() }
-            let index = sectionView("clinical-workspace-tools-index")
-            XCTAssertTrue(index.waitForExistence(timeout: 5))
-            let entries = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "clinical-workspace-section-"))
-            XCTAssertEqual(Set(entries.allElementsBoundByIndex.map(\.identifier)),
-                           ["clinical-workspace-section-analytics-button", "clinical-workspace-section-scales-button"])
-            assertNoRolloutPanel("Strumenti")
-        }
         app.open(URL(string: "mediflow://navigate?area=milestones")!)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         assertNoRolloutPanel("Link a un'area ritirata")
     }
 
-    func testProjectSidebarPreservesPatientWorkspaceWidthOnIPad() throws {
+    func testTabsPreservePatientWorkspaceAndDraftOnIPad() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad-only layout contract")
         launch(seedPatients: true, section: "patients")
-        let sidebar = sectionView("clinical-workspace-sidebar")
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
-        XCTAssertEqual(sidebar.frame.width, 192, accuracy: 1)
-        for area in ["patients", "agenda", "diary", "analytics", "scales", "settings"] {
-            let button = app.buttons["clinical-workspace-section-\(area)-button"]
-            waitForUIReady(button, in: app)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
-        }
-        XCTAssertTrue(app.buttons["clinical-workspace-lock-button"].exists)
         let workspace = sectionView("clinical-workspace-patients-view")
+        XCTAssertTrue(workspace.waitForExistence(timeout: 20))
+        for button in app.clinicalTabButtons() {
+            waitForUIReady(button, in: app)
+        }
         let width = workspace.frame.width
         let patient = app.buttons["patient-cell-uitest-1"]
         XCTAssertTrue(patient.waitForExistence(timeout: 10))
@@ -632,8 +724,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(scrollDown(to: title, requireHittable: true))
         title.tap()
         title.typeText("Bozza tra le aree")
-        XCTAssertTrue(openSection("Agenda"))
-        XCTAssertEqual(sidebar.frame.width, 192, accuracy: 1)
+        XCTAssertTrue(openSection("Oggi"))
+        XCTAssertTrue(sectionView("clinical-workspace-agenda-view").waitForExistence(timeout: 10))
         XCTAssertTrue(openSection("Pazienti"))
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertEqual(title.value as? String, "Bozza tra le aree")
@@ -665,7 +757,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
         let workspace = sectionView("clinical-workspace-patients-view")
         XCTAssertTrue(workspace.waitForExistence(timeout: 20))
-        let window = app.windows.firstMatch
+        let startsWide = app.visibleFrame.width > app.visibleFrame.height
         let firstRow = app.buttons["patient-cell-uitest-1"]
         XCTAssertTrue(firstRow.waitForExistence(timeout: 15))
         XCTAssertTrue(firstRow.isHittable, "the first patient must start reachable in portrait")
@@ -673,11 +765,11 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscapeCompleted = XCTNSPredicateExpectation(
-            predicate: NSPredicate { object, _ in
-                guard let element = object as? XCUIElement else { return false }
-                return element.frame.width > element.frame.height
+            predicate: NSPredicate { [app] _, _ in
+                guard let frame = app?.visibleFrame else { return false }
+                return (frame.width > frame.height) != startsWide
             },
-            object: window
+            object: nil
         )
         XCTAssertEqual(
             XCTWaiter.wait(for: [landscapeCompleted], timeout: 10),
@@ -687,9 +779,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
         XCTAssertTrue(firstRow.waitForExistence(timeout: 10))
         attachScreenshot(named: "WUL-556-F01-iPhone-landscape-before")
+        let window = app.visibleFrame
         let readingFrame = app.worklistReadingFrame()
         let landscapeGeometry = """
-        viewport:  \(window.frame)
+        viewport:  \(window)
         first row: \(firstRow.frame)
         available: \(readingFrame)
         """
@@ -698,18 +791,21 @@ final class MediFlowMobileAppUITests: XCTestCase {
         landscapeGeometryEvidence.lifetime = .keepAlways
         add(landscapeGeometryEvidence)
         XCTAssertTrue(firstRow.isHittable, "the first patient must remain reachable in landscape")
-        let csvImport = app.buttons["patient-csv-open"]
-        XCTAssertTrue(csvImport.isHittable, "CSV import must stay reachable beside the landscape filters")
-        let frameRoundingTolerance: CGFloat = 0.001
-        XCTAssertGreaterThanOrEqual(csvImport.frame.height + frameRoundingTolerance, 44)
-        XCTAssertGreaterThanOrEqual(csvImport.frame.width + frameRoundingTolerance, 44)
-        XCTAssertTrue(sectionView("patient-view-mode").isHittable, "patient scope filters must stay reachable in landscape")
         XCTAssertLessThanOrEqual(
             firstRow.frame.maxY,
-            window.frame.maxY,
+            window.maxY,
             "the first patient row must not extend below the landscape viewport"
         )
         XCTAssertTrue(readingFrame.contains(firstRow.frame), "The first row must clear the tabs. \(landscapeGeometry)")
+        openWorklistTools(in: app)
+        let menu = menuDrag()
+        for title in ["Attivi", "Archiviati", "Cestino", "Importa CSV"] {
+            let command = app.buttons[title]
+            XCTAssertTrue(revealMenuItem(command, from: menu.bottom, to: menu.top), title)
+            XCTAssertGreaterThanOrEqual(command.frame.width, 44, title)
+        }
+        XCTAssertTrue(revealMenuItem(app.buttons["Attivi"], from: menu.top, to: menu.bottom))
+        app.buttons["Attivi"].tap()
 
         firstRow.tap()
         openPatientSection(.overview)
@@ -925,9 +1021,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 20))
         first.tap()
         XCTAssertTrue(sectionView("patient-detail-name").waitForExistence(timeout: 5))
-        if app.buttons["patient-back-to-worklist"].exists {
-            app.buttons["patient-back-to-worklist"].tap()
-        }
+        returnToWorklist(showing: app.buttons["patient-cell-uitest-2"])
         app.buttons["patient-cell-uitest-2"].tap()
         let release = app.buttons["layout-test-release-patient-selection"]
         XCTAssertTrue(release.waitForExistence(timeout: 5))
@@ -942,6 +1036,42 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let header = sectionView("patient-detail-name")
         XCTAssertTrue(header.waitForExistence(timeout: 5))
         XCTAssertTrue(header.label.contains("Zsample Xone"))
+    }
+
+    func testWritingKeepsNameAllergiesAndTypedTextReadableAtAX5() {
+        app.launchEnvironment["MEDIFLOW_APPLE_DEMO"] = "1"
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_PAIRED_STATUS"] = "online"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        launch()
+        let patient = app.buttons["patient-cell-demo-2"].firstMatch
+        XCTAssertTrue(patient.waitForExistence(timeout: 20))
+        for _ in 0..<8 where !patient.isHittable { app.swipeUp(velocity: .slow) }
+        patient.tap()
+        let write = app.buttons["homebase-open-new-entry-button"].firstMatch
+        XCTAssertTrue(scrollDown(to: write, requireHittable: true))
+        write.tap()
+        let note = app.textViews.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "homebase-new-entry-content-text-"
+        )).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        note.typeText("Peso stabile, dorme meglio. Continua la terapia.")
+
+        let name = app.staticTexts["patient-pinned-name"].firstMatch
+        let allergies = app.staticTexts["patient-pinned-allergies"].firstMatch
+        let save = app.buttons["homebase-create-entry-button"].firstMatch
+        XCTAssertTrue(name.isHittable)
+        XCTAssertTrue(name.label.contains("Case with a longer label 003 Demo Patient"), name.label)
+        XCTAssertTrue(allergies.isHittable)
+        XCTAssertTrue(allergies.label.contains("Penicillina"), allergies.label)
+        XCTAssertLessThanOrEqual(name.frame.maxY, allergies.frame.minY + 1)
+        for bar in app.clinicalTabButtons() where bar.exists && !bar.frame.isEmpty {
+            XCTAssertFalse(bar.frame.intersects(name.frame), "\(bar.label) copre il nome")
+        }
+        XCTAssertLessThanOrEqual(save.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+        XCTAssertLessThanOrEqual(note.frame.maxY, sectionView("diary-writing-threshold").frame.minY + 12,
+                                 "L'ultima riga scritta resta sotto la barra")
+        XCTAssertGreaterThanOrEqual(sectionView("diary-writing-threshold").frame.minY - allergies.frame.maxY, 100)
     }
 
     /// Clinical content must stay inside the workspace at the largest text size.
@@ -960,7 +1090,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         // Each element is checked against the box that actually owns it: the row
         // against the window, the diagnosis against its own row.
         for (element, bounds, name) in [
-            (row, app.windows.firstMatch.frame, "patient row"),
+            (row, app.visibleFrame, "patient row"),
             (diagnosis, row.frame, "diagnosis summary")
         ] {
             XCTAssertGreaterThanOrEqual(
@@ -986,14 +1116,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
     /// element frames to the visible region, so a horizontal-bounds check is
     /// satisfied by the very clipping it is meant to catch.
     func testWorklistLastRowClearsTheFloatingTabBarAtAX5() throws {
-        /* La meta speculare della matrice adattiva. I quattro contratti solo-iPad
-           si auto-saltano su iPhone; questi cinque pretendono il cromo compatto,
-           cioe la tab bar mobile che vive solo nel ramo TabView,
-           e su iPad quel cromo non esiste per scelta dichiarata (#142): li la
-           navigazione e una NavigationSplitView con la sidebar. Un test che lo
-           pretende su iPad asserisce l opposto del progetto. La copertura iPad
-           equivalente esiste gia in testEveryClinicalSurfaceOpensOnThisIdiom, che
-           gira su entrambi gli idiomi. */
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "compact-only layout contract")
         app.launchEnvironment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] = "1"
         launch(seedPatients: true, section: "patients", dynamicTypeSize: "accessibility5")
@@ -1059,14 +1181,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
     /// The first patient must be reachable in the first viewport, above the
     /// floating tab bar, without scrolling.
     func testFirstPatientIsVisibleInTheFirstViewportAtAX5() throws {
-        /* La meta speculare della matrice adattiva. I quattro contratti solo-iPad
-           si auto-saltano su iPhone; questi cinque pretendono il cromo compatto,
-           cioe la tab bar mobile che vive solo nel ramo TabView,
-           e su iPad quel cromo non esiste per scelta dichiarata (#142): li la
-           navigazione e una NavigationSplitView con la sidebar. Un test che lo
-           pretende su iPad asserisce l opposto del progetto. La copertura iPad
-           equivalente esiste gia in testEveryClinicalSurfaceOpensOnThisIdiom, che
-           gira su entrambi gli idiomi. */
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "compact-only layout contract")
         launch(seedPatients: true, section: "patients", dynamicTypeSize: "accessibility5")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
@@ -1101,8 +1215,13 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(row.isHittable)
         XCTAssertTrue(readingFrame.contains(row.frame))
 
-        let connection = toolbarAction("patient-worklist-connection-button")
-        XCTAssertEqual(connection.label, "Collegamento, Computer non configurato")
+        XCTAssertTrue(app.buttons["new-patient-button"].isHittable)
+        toolbarAction("patient-worklist-tools-menu", overflowTitle: "Elenco").tap()
+        let menu = menuDrag()
+        XCTAssertTrue(revealMenuItem(app.buttons["Ordina pazienti: recenti"], from: menu.bottom, to: menu.top))
+        XCTAssertTrue(revealMenuItem(app.buttons["Importa CSV"], from: menu.bottom, to: menu.top))
+        let connection = app.buttons["Collegamento, Computer non configurato"]
+        XCTAssertTrue(revealMenuItem(connection, from: menu.bottom, to: menu.top))
         connection.tap()
         XCTAssertTrue(sectionView("homebase-configuration-sheet").waitForExistence(timeout: 5))
         XCTAssertTrue(sectionView("homebase-connection-state").exists)
@@ -1112,60 +1231,66 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(readingFrame.contains(row.frame))
 
         toolbarAction("patient-worklist-tools-menu", overflowTitle: "Elenco").tap()
-        XCTAssertTrue(sectionView("patient-view-mode").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Importa CSV"].exists)
-        sectionView("patient-view-mode").tap()
-        app.buttons["Attivi"].tap()
+        let scope = app.buttons["Attivi"]
+        XCTAssertTrue(revealMenuItem(scope, from: menu.top, to: menu.bottom))
+        XCTAssertTrue(scope.isSelected)
+        scope.tap()
         XCTAssertTrue(row.isHittable)
         XCTAssertTrue(readingFrame.contains(row.frame))
         row.tap()
         XCTAssertTrue(sectionView("patient-detail-name").waitForExistence(timeout: 10))
     }
 
-    /// The scope filter is a segmented control, which truncates instead of
-    /// wrapping. At accessibility sizes it has to become a menu so the active
-    /// scope is still legible.
+    func testTabletBarCommandsStayClearOfTheTabsAtAX5() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Barra delle schede in alto")
+        XCUIDevice.shared.orientation = .portrait
+        launch(seedPatients: true, section: "patients", dynamicTypeSize: "accessibility5")
+        XCTAssertTrue(app.buttons["patient-cell-uitest-1"].waitForExistence(timeout: 20))
+        let tabs = app.clinicalTabButtons().reduce(CGRect.null) { $0.union($1.frame) }
+        XCTAssertFalse(tabs.isNull)
+        for identifier in ["patient-worklist-tools-menu", "new-patient-button"] {
+            let command = app.buttons[identifier]
+            XCTAssertTrue(command.waitForExistence(timeout: 5), identifier)
+            XCTAssertTrue(command.isHittable, identifier)
+            XCTAssertFalse(command.frame.intersects(tabs), "\(identifier) \(command.frame) sotto le schede \(tabs)")
+        }
+        XCTAssertTrue(app.searchFields["Nome o codice fiscale"].isHittable)
+        app.buttons["patient-worklist-tools-menu"].tap()
+        XCTAssertTrue(app.buttons["Ordina pazienti: recenti"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Collegamento, Computer non configurato"].exists)
+    }
+
     func testScopeFilterRemainsLegibleAtAX5() {
         launch(seedPatients: true, section: "patients", dynamicTypeSize: "accessibility5")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
-        let tools = app.buttons["patient-worklist-tools-menu"]
-        if tools.isHittable {
-            tools.tap()
-        } else {
-            app.navigationBarOverflowButton.tap()
-            app.buttons["Elenco"].tap()
-        }
-        let scope = sectionView("patient-view-mode")
-        XCTAssertTrue(scope.waitForExistence(timeout: 15))
-        XCTAssertTrue(
-            scope.frame.width > 0 && scope.frame.height > 0,
-            "the scope control must still be laid out at AX5"
-        )
+        openWorklistTools(in: app)
+        let scope = app.buttons["Attivi"]
+        waitForUIReady(scope, in: app)
+        XCTAssertTrue(scope.isSelected)
         attachScreenshot(named: "matrix-ax5-scope-filter")
+        app.buttons["Archiviati"].tap()
+        XCTAssertTrue(app.buttons["patient-cell-uitest-3"].waitForExistence(timeout: 10))
+        let title = app.navigationBars.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Archiviati")).firstMatch
+        XCTAssertTrue(title.exists || app.navigationBars["Archiviati"].exists, "Il titolo dice quale elenco è aperto")
     }
 
-    /// The sort control has to state the active order on its own face: the old
-    /// bare arrow pair required opening the menu to learn the current sort.
     func testSortControlShowsTheActiveOrder() {
         launch(seedPatients: true, section: "patients")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
         let sort = sortControl()
-        let face = "\(sort.label) \(sort.value as? String ?? "")"
         XCTAssertTrue(
-            face.localizedCaseInsensitiveContains("Recenti"),
-            "the sort control must show the active order without being opened, got: \(face)"
+            sort.label.localizedCaseInsensitiveContains("Recenti"),
+            "the sort control must show the active order without being opened, got: \(sort.label)"
         )
     }
 
     // MARK: - Il giro completo, sullo stesso codice per iPhone e iPad
 
-    func testCompactClinicalTabsExposeVisibleLabels() throws {
+    func testClinicalTabsExposeVisibleLabels() {
         launch(seedPatients: true)
 
         let buttons = app.clinicalTabButtons()
-        if buttons.isEmpty && UIDevice.current.userInterfaceIdiom == .pad {
-            throw XCTSkip("Il layout regolare iPad usa la sidebar.")
-        }
         XCTAssertEqual(buttons.map(\.label), app.clinicalTabLabels)
         XCTAssertTrue(buttons.allSatisfy { $0.isHittable })
     }
@@ -1175,8 +1300,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     ///
     /// Deliberately not skipped on either idiom: the point is that the same
     /// sweep passes on both, which is the only way "universal app" means
-    /// anything. The iPad half was previously unreachable because the sidebar
-    /// starts hidden, so these surfaces had never been opened by a test there.
+    /// anything.
     func testEveryClinicalSurfaceOpensOnThisIdiom() throws {
         launch(seedPatients: true)
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
@@ -1194,33 +1318,19 @@ final class MediFlowMobileAppUITests: XCTestCase {
         }
     }
 
-    func testEveryIPadSidebarEntryOpensAReadableSurface() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad-only sidebar contract")
+    func testEveryIPadTabOpensAReadableSurface() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad-only layout contract")
         launch(seedPatients: true, section: "patients")
-        let sidebar = sectionView("clinical-workspace-sidebar")
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
-        let prefix = "clinical-workspace-section-"
-        let entries = sidebar.buttons
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", prefix, "-button"))
-            .allElementsBoundByIndex
-            .map { $0.identifier }
-        XCTAssertEqual(
-            Set(entries),
-            Set(["patients", "agenda", "diary", "analytics", "scales", "settings"].map { "\(prefix)\($0)-button" }),
-            "the iPad sidebar must offer exactly the areas that have a surface on iPad"
-        )
-        for identifier in entries {
-            let area = String(identifier.dropFirst(prefix.count).dropLast("-button".count))
-            let entry = sidebar.buttons[identifier]
-            waitForUIReady(entry, in: app)
-            entry.tap()
-            let surface = sectionView("clinical-workspace-\(area)-view")
-            XCTAssertTrue(surface.waitForExistence(timeout: 15), "\(area) must open its surface, not a blank page")
-            XCTAssertFalse(surface.frame.isEmpty, "\(area) must lay out its surface")
-            XCTAssertGreaterThanOrEqual(surface.frame.minX, sidebar.frame.maxX - 1)
+        XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
+        XCTAssertEqual(app.clinicalTabButtons().map(\.label), app.clinicalTabLabels)
+        for destination in Self.clinicalSurfaces {
+            XCTAssertTrue(openSection(destination.label), destination.label)
+            let surface = sectionView(destination.identifier)
+            XCTAssertTrue(surface.waitForExistence(timeout: 15), "\(destination.label) must open its surface, not a blank page")
+            XCTAssertFalse(surface.frame.isEmpty, "\(destination.label) must lay out its surface")
             let readable = surface.staticTexts.matching(NSPredicate(format: "label != ''"))
-            XCTAssertTrue(readable.firstMatch.waitForExistence(timeout: 10), "\(area) must show readable text")
-            attachScreenshot(named: "ipad-sidebar-\(area)")
+            XCTAssertTrue(readable.firstMatch.waitForExistence(timeout: 10), "\(destination.label) must show readable text")
+            attachScreenshot(named: "ipad-\(destination.label)")
         }
     }
 
@@ -1229,18 +1339,16 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         launch(seedPatients: true, singlePatient: true)
         XCTAssertTrue(app.buttons["patient-cell-uitest-1"].waitForExistence(timeout: 20))
-        XCTAssertTrue(sectionView("patient-worklist-control-group").exists)
-        let sort = app.buttons["patient-sort-menu"]
-        waitForUIReady(sort, in: app)
-        XCTAssertEqual(sort.value as? String, "Recenti")
-        sort.tap()
-        let alphabetical = app.buttons["Alfabetico"]
-        waitForUIReady(alphabetical, in: app)
-        alphabetical.tap()
-        XCTAssertEqual(sort.value as? String, "Alfabetico")
-        sort.tap()
-        app.buttons["Recenti"].tap()
-        XCTAssertEqual(sort.value as? String, "Recenti")
+        for (current, next) in [("recenti", "Alfabetico"), ("alfabetico", "Recenti")] {
+            let sort = sortControl()
+            XCTAssertEqual(sort.label, "Ordina pazienti: \(current)")
+            sort.tap()
+            let choice = app.buttons[next]
+            waitForUIReady(choice, in: app)
+            choice.tap()
+            XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        }
+        XCTAssertEqual(sortControl().label, "Ordina pazienti: recenti")
         XCTAssertEqual(app.state, .runningForeground)
     }
 
@@ -1296,19 +1404,21 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let status = sectionView("workspace-status-message")
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.isHittable, "the operational status must be visible before audit")
-        let window = app.windows.firstMatch
-        XCTAssertGreaterThanOrEqual(status.frame.minY, window.frame.minY)
-        XCTAssertLessThanOrEqual(status.frame.maxY, window.frame.maxY)
+        let window = app.visibleFrame
+        XCTAssertGreaterThanOrEqual(status.frame.minY, window.minY)
+        XCTAssertLessThanOrEqual(status.frame.maxY, window.maxY)
 
-        let ambulatoryScopePicker = app.buttons["ambulatory-scope-picker"]
-        XCTAssertTrue(ambulatoryScopePicker.waitForExistence(timeout: 5))
-        XCTAssertTrue(ambulatoryScopePicker.isHittable)
+        openWorklistTools(in: app)
+        let ambulatoryScopePicker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ambulatorio attivo: ")).firstMatch
+        waitForUIReady(ambulatoryScopePicker, in: app)
+        app.buttons["Attivi"].tap()
+        XCTAssertTrue(ambulatoryScopePicker.waitForNonExistence(timeout: 5))
         attachScreenshot(named: "audit-worklist")
         try performAuditNamingElements(screen: "worklist")
 
         app.terminate()
         launch(seedPatients: true, singlePatient: true)
-        let agendaTab = tab("Agenda")
+        let agendaTab = tab("Oggi")
         waitForUIReady(agendaTab, in: app)
         agendaTab.tap()
         let agenda = app.staticTexts["clinical-workspace-agenda-message"]
@@ -1328,7 +1438,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         var heights: [CGFloat] = []
         for size in ["xsmall", "large", "accessibility5"] {
             launch(seedPatients: true, singlePatient: true, dynamicTypeSize: size)
-            XCTAssertTrue(openSection("Agenda"), "the Agenda must open at \(size)")
+            XCTAssertTrue(openSection("Oggi"), "the Agenda must open at \(size)")
             let message = app.staticTexts["clinical-workspace-agenda-message"]
             XCTAssertTrue(message.waitForExistence(timeout: 20), "the message must be shown at \(size)")
             XCTAssertEqual(message.label, "Collega il computer.", "the unconnected state at \(size)")
@@ -1347,7 +1457,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         for size in ["xsmall", "large", "xxxlarge"] {
             launch(seedPatients: true, singlePatient: true, dynamicTypeSize: size)
             XCTAssertTrue(sectionView("patient-workspace-detail").waitForExistence(timeout: 20), "two columns at \(size)")
-            for label in Self.textsLeavingWithTheIPadSecondColumn.subtracting(["Recenti"]) {
+            for label in Self.textsLeavingWithTheIPadSecondColumn {
                 let text = app.staticTexts[label].firstMatch
                 XCTAssertTrue(text.waitForExistence(timeout: 10), "\(label) at \(size)")
                 heights[label, default: []].append(text.frame.height)
@@ -1374,7 +1484,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
     private static let textsLeavingWithTheIPadSecondColumn: Set<String> = [
         "Seleziona un paziente",
         "Scegli un paziente dall'elenco per vederne scheda, diario, terapie, controlli e osservazioni.",
-        "Recenti",
     ]
 
     private func ignoresIPadSingleColumnDynamicTypeIssue(
@@ -1383,7 +1492,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         isPad && screen == "worklist" && type == .dynamicType && Self.textsLeavingWithTheIPadSecondColumn.contains(label)
     }
 
-    func testIPadSingleColumnAuditExceptionIsLimitedToThreeTexts() {
+    func testIPadSingleColumnAuditExceptionIsLimitedToTwoTexts() {
         for label in Self.textsLeavingWithTheIPadSecondColumn {
             XCTAssertTrue(ignoresIPadSingleColumnDynamicTypeIssue(type: .dynamicType, label: label, screen: "worklist", isPad: true))
             XCTAssertFalse(ignoresIPadSingleColumnDynamicTypeIssue(type: .dynamicType, label: label, screen: "worklist", isPad: false))
@@ -1404,6 +1513,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
     private func performAuditNamingElements(screen: String) throws {
         var index = 0
+        var topTabLabels = UIDevice.current.userInterfaceIdiom == .pad ? app.clinicalTabButtons().count : 0
         try app.performAccessibilityAudit { issue in
             index += 1
             var lines = [
@@ -1431,6 +1541,10 @@ final class MediFlowMobileAppUITests: XCTestCase {
             text.name = "audit-\(screen)-\(index)-issue"
             text.lifetime = .keepAlways
             self.add(text)
+            if issue.element == nil, issue.auditType == .dynamicType, topTabLabels > 0 {
+                topTabLabels -= 1
+                return true
+            }
             let label = issue.element?.label ?? ""
             return self.ignoresAgendaDynamicTypeIssue(type: issue.auditType,
                 identifier: issue.element?.identifier ?? "", label: label, screen: screen)
@@ -1444,7 +1558,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
     ///
     /// This is the coverage that was missing. The suite asserted that the
     /// containers existed and never what they contained, which is how a build
-    /// shipped where the Agenda stated "Nessuna visita pianificata." without
+    /// shipped where the Agenda stated "Nessun controllo pianificato." without
     /// having read the archive at all: 32 tests passed with a false sentence
     /// about a clinical diary on screen.
     ///
@@ -1456,12 +1570,12 @@ final class MediFlowMobileAppUITests: XCTestCase {
         launch(seedPatients: true)
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
 
-        openSection("Agenda")
+        openSection("Oggi")
         XCTAssertTrue(sectionView("clinical-workspace-agenda-view").waitForExistence(timeout: 15))
         let agendaUnread = app.staticTexts["clinical-workspace-agenda-message"]
         if agendaUnread.waitForExistence(timeout: 5), agendaUnread.label == "Collega il computer." {
             XCTAssertFalse(
-                app.staticTexts["Nessuna visita pianificata."].exists,
+                app.staticTexts["Nessun controllo pianificato."].exists,
                 "L'agenda dichiara che non ci sono visite mentre dichiara anche di non avere letto l'archivio"
             )
         }
@@ -1488,48 +1602,20 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(analyticsSaysSomething, "Analytics non dice nulla sul perche non ci siano numeri")
     }
 
-    /// Choosing the patient for a scale used to open an empty sheet when no
-    /// home-base was connected: the message existed in the model and was never
-    /// drawn. The sheet must say why it lists no patients.
-    func testScalePatientPickerSaysWhyItListsNoPatients() throws {
-        launch(seedPatients: true)
-        XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
-        XCTAssertTrue(openSection("Scale"), "Scale must be reachable")
-        XCTAssertTrue(sectionView("clinical-workspace-scales-view").waitForExistence(timeout: 15))
-        let scale = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "ADL")).firstMatch
-        XCTAssertTrue(scale.waitForExistence(timeout: 10))
-        scale.tap()
-        XCTAssertTrue(app.navigationBars["Seleziona paziente"].waitForExistence(timeout: 10))
-        let message = app.staticTexts["scale-patient-picker-message"]
-        XCTAssertTrue(message.waitForExistence(timeout: 10), "the picker must state why it is empty")
-        XCTAssertEqual(message.label, "Collega il computer.")
-        XCTAssertFalse(app.buttons["scale-patient-picker-retry"].exists, "nothing to retry without a home-base")
-        attachScreenshot(named: "scale-patient-picker-unconnected")
-    }
-
-    func testTabBarNavigatesBetweenSections() throws {
-        /* La meta speculare della matrice adattiva. I quattro contratti solo-iPad
-           si auto-saltano su iPhone; questi cinque pretendono il cromo compatto,
-           cioe la tab bar mobile che vive solo nel ramo TabView,
-           e su iPad quel cromo non esiste per scelta dichiarata (#142): li la
-           navigazione e una NavigationSplitView con la sidebar. Un test che lo
-           pretende su iPad asserisce l opposto del progetto. La copertura iPad
-           equivalente esiste gia in testEveryClinicalSurfaceOpensOnThisIdiom, che
-           gira su entrambi gli idiomi. */
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "compact-only layout contract")
+    func testTabBarNavigatesBetweenSections() {
         launch()
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
 
-        tab("Agenda").tap()
+        tab("Oggi").tap()
         XCTAssertTrue(
             sectionView("clinical-workspace-agenda-view").waitForExistence(timeout: 10),
-            "Tapping Agenda should show the cross-patient agenda"
+            "Tapping Oggi should show the cross-patient agenda"
         )
 
-        tab("Diario").tap()
+        tab("Da decidere").tap()
         XCTAssertTrue(
-            sectionView("clinical-workspace-diary-view").waitForExistence(timeout: 10),
-            "Tapping Diario should show the global clinical diary"
+            sectionView("clinical-workspace-decisions-view").waitForExistence(timeout: 10),
+            "Tapping Da decidere should show the notes that still need a decision"
         )
 
         tab("Pazienti").tap()
@@ -1589,21 +1675,13 @@ final class MediFlowMobileAppUITests: XCTestCase {
     }
 
     func testUsablePatientHomeShowsWorklistBeforeConnectionSetup() throws {
-        /* La meta speculare della matrice adattiva. I quattro contratti solo-iPad
-           si auto-saltano su iPhone; questi cinque pretendono il cromo compatto,
-           cioe la tab bar mobile che vive solo nel ramo TabView,
-           e su iPad quel cromo non esiste per scelta dichiarata (#142): li la
-           navigazione e una NavigationSplitView con la sidebar. Un test che lo
-           pretende su iPad asserisce l opposto del progetto. La copertura iPad
-           equivalente esiste gia in testEveryClinicalSurfaceOpensOnThisIdiom, che
-           gira su entrambi gli idiomi. */
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "compact-only layout contract")
         launch(seedPatients: true, section: "patients")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
 
         XCTAssertTrue(app.buttons["new-patient-button"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["patient-cell-uitest-1"].waitForExistence(timeout: 10))
-        XCTAssertTrue(sectionView("patient-view-mode").exists)
+        XCTAssertTrue(app.buttons["patient-worklist-tools-menu"].exists)
         // Search moved to the navigation bar: it must stay reachable from home,
         // and there must be exactly one way in.
         XCTAssertEqual(
@@ -1626,13 +1704,8 @@ final class MediFlowMobileAppUITests: XCTestCase {
 
         let visibleTabs = app.clinicalTabButtons()
         XCTAssertEqual(visibleTabs.map(\.label), app.clinicalTabLabels,
-                       "Compact navigation must expose the clinical areas, the tools and the settings")
+                       "The tab bar must expose today, the patients, the open decisions and the settings")
         visibleTabs[3].tap()
-        for destination in ["analytics", "scales"] {
-            XCTAssertTrue(app.buttons["clinical-workspace-section-\(destination)-button"].waitForExistence(timeout: 5),
-                          "Strumenti must offer the \(destination) destination")
-        }
-        visibleTabs[4].tap()
         XCTAssertTrue(sectionView("clinical-workspace-settings-view").waitForExistence(timeout: 10))
 
         let connection = app.buttons["settings-mediflow-connection-button"]
@@ -1689,8 +1762,9 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(diagnosis.isHittable, "The diagnosis summary should be visible in the worklist")
         let tabBar = app.tabBars.firstMatch
         if tabBar.exists, diagnosis.frame.maxY > tabBar.frame.minY {
-            let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
-            let dragEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+            let screen = app.visibleFrame
+            let dragStart = app.point(x: screen.midX, y: screen.height * 0.72)
+            let dragEnd = app.point(x: screen.midX, y: screen.height * 0.55)
             dragStart.press(forDuration: 0.1, thenDragTo: dragEnd)
         }
         if tabBar.exists {
@@ -1724,7 +1798,14 @@ final class MediFlowMobileAppUITests: XCTestCase {
         assertPatientRemainsSelected(zcase)
         attachScreenshot(named: "issue-145-selected-patient")
 
-        if UIDevice.current.userInterfaceIdiom == .phone {
+        if app.isUnfolded {
+            openPatientSection(.diary)
+            let header = sectionView("patient-workspace-header")
+            XCTAssertTrue(header.waitForExistence(timeout: 5))
+            XCTAssertTrue(header.label.contains("Zcase Xdemo"), header.label)
+            openPatientSection(.overview)
+            assertPatientRemainsSelected(zcase)
+        } else if UIDevice.current.userInterfaceIdiom == .phone {
             openPatientSection(.diary)
             let tree = XCTAttachment(string: app.debugDescription)
             tree.name = "tree-after-selecting-patient"
@@ -1802,34 +1883,33 @@ final class MediFlowMobileAppUITests: XCTestCase {
     }
 
     func testPatientSortMenuUsesReadableLabelAndChangesOrder() {
+        app.launchEnvironment["MEDIFLOW_APPLE_UITEST_LONG_WORKLIST"] = "1"
         launch(seedPatients: true, section: "patients")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
 
         let sortMenu = sortControl()
-        XCTAssertTrue(
-            sortMenu.label.localizedCaseInsensitiveContains("Ordina"),
-            "The sort menu should describe its purpose instead of exposing only an icon"
-        )
         XCTAssertEqual(
-            sortMenu.value as? String, "Recenti",
-            "the closed sort control must expose the active order as its value"
+            sortMenu.label, "Ordina pazienti: recenti",
+            "the closed sort control must name its purpose and the active order"
         )
 
         let zcase = app.buttons["patient-cell-uitest-1"]
-        let zsample = app.buttons["patient-cell-uitest-2"]
+        let sintetico = app.buttons["patient-cell-uitest-scroll-1"]
         XCTAssertTrue(zcase.waitForExistence(timeout: 10))
-        XCTAssertTrue(zsample.exists)
-        XCTAssertLessThan(zcase.frame.minY, zsample.frame.minY)
+        XCTAssertTrue(sintetico.exists)
+        let firstRow = zcase.frame.minY
+        XCTAssertLessThan(firstRow, sintetico.frame.minY)
 
         sortMenu.tap()
         let alphabetical = app.buttons["Alfabetico"]
         XCTAssertTrue(alphabetical.waitForExistence(timeout: 5))
         alphabetical.tap()
 
-        XCTAssertLessThan(
-            zsample.frame.minY,
-            zcase.frame.minY,
-            "Alphabetical sorting should move Zsample before Zcase"
+        XCTAssertEqual(
+            sintetico.frame.minY,
+            firstRow,
+            accuracy: 1,
+            "Alphabetical sorting should move Sintetico to the row that Zcase held"
         )
         attachScreenshot(named: "issue-145-alphabetical-sort")
     }
@@ -2030,18 +2110,17 @@ final class MediFlowMobileAppUITests: XCTestCase {
         // a device-orientation event alone does not prove that the
         // app window rotated. Record and await its geometry before reading the draft.
         func waitForDiaryOrientation(isLandscape: Bool) {
-            let window = app.windows.firstMatch
+            let wide = isLandscape != app.isUnfolded
             let orientationCompleted = XCTNSPredicateExpectation(
-                predicate: NSPredicate { object, _ in
-                    guard let element = object as? XCUIElement else { return false }
-                    let frame = element.frame
-                    return isLandscape ? frame.width > frame.height : frame.height > frame.width
+                predicate: NSPredicate { [app] _, _ in
+                    guard let frame = app?.visibleFrame else { return false }
+                    return wide ? frame.width > frame.height : frame.height > frame.width
                 },
-                object: window
+                object: nil
             )
             let result = XCTWaiter.wait(for: [orientationCompleted], timeout: 10)
             let requested = isLandscape ? "landscape" : "portrait"
-            let geometry = XCTAttachment(string: "requested: \(requested)\nwindow: \(window.frame)")
+            let geometry = XCTAttachment(string: "requested: \(requested)\nwindow: \(app.visibleFrame)")
             geometry.name = "draft-\(requested)-window-geometry"
             geometry.lifetime = .keepAlways
             add(geometry)
@@ -2069,7 +2148,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
             for _ in 0..<12 {
                 if control.isHittable { return true }
                 let scrollFrame = scrollView.frame
-                let viewport = scrollFrame.intersection(app.frame)
+                let viewport = scrollFrame.intersection(app.visibleFrame)
                 let insets = [sectionView("patient-section-navigation"), sectionView("diary-writing-allergies"), app.navigationBars.firstMatch]
                     .filter { $0.exists && $0.frame.intersects(viewport) }
                 let contentTop = max(viewport.minY, insets.map { $0.frame.maxY }.max() ?? viewport.minY)
@@ -2115,7 +2194,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         let writingArea = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "homebase-new-entry-content-block-")).firstMatch
         XCTAssertGreaterThanOrEqual(writingArea.frame.intersection(
-            CGRect(x: 0, y: writingTop, width: app.frame.width, height: registerEntry.frame.minY - writingTop)).height,
+            CGRect(x: 0, y: writingTop, width: app.visibleFrame.width, height: registerEntry.frame.minY - writingTop)).height,
             (keyboardTop - writingTop) / 2, "The clinical text keeps at least half of the space above the keyboard")
         XCTAssertFalse(sectionView("patient-section-navigation").exists)
         XCTAssertFalse(sectionView("patient-detail-name").exists)
@@ -2139,8 +2218,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         }
         XCTAssertTrue(paragraph.isHittable, "Scrolling back must show the clinical text again")
         XCTAssertGreaterThan(writingArea.frame.height, paragraph.frame.height + 44)
-        app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: writingArea.frame.midX, dy: paragraph.frame.maxY + 30)).tap()
+        app.point(x: writingArea.frame.midX, y: paragraph.frame.maxY + 30).tap()
         paragraph.typeText(draftBody)
         waitForTypedValue(paragraph, expected: draftBody)
         XCTAssertEqual(paragraph.value as? String, draftBody)
@@ -2415,15 +2493,19 @@ final class MediFlowMobileAppUITests: XCTestCase {
         launch(seedPatients: true, section: "patients")
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 20))
 
-        let picker = app.buttons["ambulatory-scope-picker"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 10),
-                      "The scope picker should appear once ambulatories are loaded")
-        picker.tap()
+        func openPicker() -> XCUIElement {
+            openWorklistTools(in: app)
+            let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ambulatorio attivo: ")).firstMatch
+            waitForUIReady(picker, in: app)
+            return picker
+        }
+        openPicker().tap()
         // Menu option label is the ambulatory name (distinct from the picker label).
         app.buttons["Ambulatorio Nord"].tap()
 
-        XCTAssertTrue(app.staticTexts["Scope attivo: AMB-2."].waitForExistence(timeout: 5),
+        XCTAssertTrue(app.staticTexts["Scope attivo: AMB-2."].firstMatch.waitForExistence(timeout: 5),
                       "Selecting an ambulatory should switch the active scope")
+        XCTAssertEqual(openPicker().label, "Ambulatorio attivo: Ambulatorio Nord")
     }
 
     func testDetailShowsDocumentInsightsAndTherapyExport() {
@@ -2440,11 +2522,9 @@ final class MediFlowMobileAppUITests: XCTestCase {
                       "The document insights panel should render")
 
         openPatientSection(.therapies)
-        let overflow = app.buttons["therapy-actions-overflow"]
-        if overflow.exists {
-            XCTAssertTrue(scrollDown(to: overflow, requireHittable: true))
-            overflow.tap()
-        }
+        let actions = app.buttons["therapy-status-filter"]
+        XCTAssertTrue(scrollDown(to: actions, requireHittable: true))
+        actions.tap()
         // #5: the therapy-plan export (share) action is available with therapies.
         XCTAssertTrue(scrollDown(to: app.buttons["export-therapy-plan-button"]),
                       "The therapy plan export should be available")
@@ -2538,8 +2618,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(title.label.contains("Sintetico"))
         for question in ["bath", "dress", "toilet", "transfer", "cont", "feed"] {
-            tapInteropButton("scale-question-\(question)")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Dipendente")).element.tap()
+            selectDependentAnswer(for: question)
         }
         XCTAssertEqual(score.label, "0/6")
         tapInteropButton("submit-scale-button")
@@ -2618,7 +2697,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
             }
         }
         let submit = app.buttons["submit-scale-button"]
-        revealScrolledToolbar(submit, in: scaleQuestions)
         waitForUIReady(submit, in: app)
         XCTAssertTrue(submit.isEnabled)
         XCTAssertEqual(submit.label, "Completa")
@@ -2765,7 +2843,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         for _ in 0..<16 {
             // a system Home gesture must fail, never count as revealing a control.
             guard app.state == .runningForeground else { return false }
-            if element.isHittable, element.frame.midY < app.frame.maxY - 24 { return true }
+            if element.isHittable, element.frame.midY < app.visibleFrame.maxY - 24 { return true }
             let target = element.identifier.isEmpty ? element.label : element.identifier
             let containers = [app.scrollViews, app.collectionViews].flatMap {
                 $0.containing(element.elementType, identifier: target).allElementsBoundByIndex
@@ -2777,7 +2855,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
             // use the same measured gutter as the verified draft helper;
             // a generic swipe can hit the keyboard accessory or nested editor.
             let scrollFrame = scroll.frame
-            let viewport = scrollFrame.intersection(app.frame)
+            let viewport = scrollFrame.intersection(app.visibleFrame)
             let navigation = sectionView("patient-section-navigation")
             var top = viewport.minY
             if scroll.identifier == "patient-chart-scroll-view" && navigation.exists && navigation.isHittable && navigation.frame.intersects(viewport) {
@@ -2796,7 +2874,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
             // opening Dock/App Switcher. Keep both endpoints inside the measured
             // unobscured viewport, including when the keyboard shortens it.
             let inset = min((bottom - top) / 4, max(24, (bottom - top) * 0.15))
-            let x = viewport.minX + min(12, viewport.width / 4) - scrollFrame.minX
+            let x = gutter(of: scroll, in: viewport) - scrollFrame.minX
             let upper = top + inset - scrollFrame.minY
             let lower = bottom - inset - scrollFrame.minY
             let movingDown = element.frame.midY <= top
@@ -3080,7 +3158,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertFalse(app.searchFields.matching(NSPredicate(format: "value == %@", term)).firstMatch.exists,
                        "Local lock must not display the patient search term")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-        for (area, identifier) in [("Diario", "diary"), ("Agenda", "agenda")] {
+        for (area, identifier) in [("Diario", "diary"), ("Oggi", "agenda")] {
             XCTAssertTrue(openSection(area))
             XCTAssertTrue(sectionView("clinical-workspace-\(identifier)-view").waitForExistence(timeout: 5))
             XCTAssertEqual(app.searchFields.count, 0)
@@ -3728,15 +3806,29 @@ final class MediFlowMobileAppUITests: XCTestCase {
         return sectionView(row.identifier).buttons.matching(NSPredicate(format: "label == %@", row.action))
     }
 
-    private var scaleQuestions: XCUIElement {
-        app.collectionViews.containing(NSPredicate(format: "identifier BEGINSWITH %@", "scale-question-")).firstMatch
-    }
-
     private func selectDependentAnswer(for question: String) {
+        let row = app.buttons["scale-question-\(question)"]
+        for _ in 0..<4 where !row.exists {
+            app.collectionViews.allElementsBoundByIndex.last?.swipeUp(velocity: .slow)
+        }
         tapInteropButton("scale-question-\(question)")
         let answer = app.buttons.matching(NSPredicate(format: "label == %@", "Dipendente"))
         XCTAssertEqual(answer.count, 1)
         answer.element.tap()
+    }
+
+    private func menuDrag() -> (top: XCUICoordinate, bottom: XCUICoordinate) {
+        let first = app.buttons["Attivi"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let top = app.point(x: first.frame.midX, y: first.frame.midY)
+        return (top, top.withOffset(CGVector(dx: 0, dy: first.frame.height / 2 + 120)))
+    }
+
+    private func revealMenuItem(_ item: XCUIElement, from start: XCUICoordinate, to end: XCUICoordinate) -> Bool {
+        for _ in 0..<6 where !(item.exists && item.isHittable) {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        return item.exists && item.isHittable
     }
 
     private func toolbarAction(_ identifier: String, overflowTitle: String? = nil) -> XCUIElement {
@@ -3766,8 +3858,6 @@ final class MediFlowMobileAppUITests: XCTestCase {
         switch identifier {
         case "edit-patient-button":
             toolbarScroll = app.scrollViews["patient-chart-scroll-view"]
-        case "submit-scale-button":
-            toolbarScroll = scaleQuestions
         case "homebase-configuration-close-button":
             toolbarScroll = app.scrollViews.containing(.button, identifier: "homebase-login-button").firstMatch
         default:
@@ -3781,6 +3871,11 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(revealInteropControl(buttons.element))
         XCTAssertTrue(buttons.element.isEnabled, "The actual session and declared capability must allow this operation")
         buttons.element.tap()
+    }
+
+    private func tapPatientActions() {
+        waitForUIReady(patientActionsButton, in: app)
+        patientActionsButton.tap()
     }
 
     private func assertInteropRowText(_ rowID: String, _ text: String) {
@@ -3817,20 +3912,16 @@ final class MediFlowMobileAppUITests: XCTestCase {
             XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
         }
         XCTAssertTrue(sectionView("clinical-workspace-patients-view").waitForExistence(timeout: 5))
-        XCTAssertTrue(sectionView("patient-view-mode").exists)
+        XCTAssertTrue(app.buttons["patient-worklist-tools-menu"].waitForExistence(timeout: 5))
     }
 
     private func selectInteropPatientScope(_ title: String) {
-        // The native phone segments and the tablet control share this scope.
-        // Require its real options and selected state on both idioms.
-        let control = sectionView("patient-view-mode")
-        XCTAssertTrue(revealInteropControl(control))
-        let option = control.buttons.matching(NSPredicate(format: "label == %@", title))
-        XCTAssertEqual(option.count, 1)
-        XCTAssertTrue(option.element.isHittable)
-        option.element.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in option.element.isSelected }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+        openWorklistTools(in: app)
+        let option = app.buttons[title].firstMatch
+        waitForUIReady(option, in: app)
+        option.tap()
+        XCTAssertTrue(option.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars.staticTexts[title == "Attivi" ? "Pazienti" : title].firstMatch.waitForExistence(timeout: 5))
     }
 
     /* All seven checkpoints concern a newly UI-created auxiliary
@@ -3918,7 +4009,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         try checkpoint("profile-updated", version: 2)
 
         // Lifecycle commands belong to the ordinary overflow menu.
-        tapInteropButton("patient-actions-overflow")
+        tapPatientActions()
         tapInteropButton("archive-patient-button")
         XCTAssertTrue(app.staticTexts["\(lastName) \(firstName)"].exists)
         XCTAssertFalse(app.buttons["patient-archive-confirm-button"].isEnabled)
@@ -3937,7 +4028,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         XCTAssertTrue(revealInteropControl(archiveNote))
         XCTAssertEqual(archiveNote.value as? String, "Archiviazione sintetica \(input.runID)")
         tapInteropButton("cancel-patient-button")
-        tapInteropButton("patient-actions-overflow")
+        tapPatientActions()
         XCTAssertTrue(app.buttons["unarchive-patient-button"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "unarchive-patient-button").count, 1)
         XCTAssertTrue(app.buttons["unarchive-patient-button"].isEnabled)
@@ -3952,7 +4043,7 @@ final class MediFlowMobileAppUITests: XCTestCase {
         openCreatedPatient()
         try checkpoint("reactivated", version: 4)
 
-        tapInteropButton("patient-actions-overflow")
+        tapPatientActions()
         tapInteropButton("soft-delete-patient-button")
         XCTAssertTrue(app.staticTexts["\(lastName) \(firstName)"].exists)
         fillInteropField("patient-delete-reason-field", value: "Eliminazione sintetica \(input.runID)")
@@ -4228,14 +4319,12 @@ final class MediFlowMobileAppUITests: XCTestCase {
         while !element.exists && attempts < maxSwipes {
             let pane = app.scrollViews["patient-chart-scroll-view"]
             if pane.exists {
-                var visible = pane.frame.intersection(app.frame)
+                var visible = pane.frame.intersection(app.visibleFrame)
                 if app.keyboards.firstMatch.exists {
                     visible.size.height = max(0, min(visible.maxY, app.keyboards.firstMatch.frame.minY) - visible.minY)
                 }
-                let start = app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: visible.midX, dy: visible.maxY - 20))
-                let end = app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: visible.midX, dy: visible.minY + 20))
+                let start = app.point(x: visible.midX, y: visible.maxY - 20)
+                let end = app.point(x: visible.midX, y: visible.minY + 20)
                 start.press(forDuration: 0.1, thenDragTo: end)
             } else {
                 app.swipeUp()

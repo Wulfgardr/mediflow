@@ -9,18 +9,18 @@ struct PairedDiaryDeleteSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ClinicalRegisterForm {
                 Section {
                     Text(entry.title)
-                        .font(.subheadline.weight(.semibold))
+                        .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                     TextField("Motivazione (facoltativa)", text: $reason, axis: .vertical)
                         .lineLimit(2...4)
                         .accessibilityIdentifier("entry-delete-reason-field")
                 }
                 Section {
                     Text("La voce resta nello storico come eliminata.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 }
             }
             .navigationTitle("Elimina voce")

@@ -13,32 +13,36 @@ struct HomeBasePairingConfirmationView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Label(previousClientID == nil ? "Collega a MediFlow" : "Sostituisci collegamento",
                       systemImage: "link")
-                    .font(.title2.weight(.semibold))
+                    .lumeRole(.recordZone, mac: .title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(offer.computer).font(.headline)
-                    Text(offer.origin.absoluteString).font(.subheadline)
+                    Text(offer.computer).lumeRole(.recordIsland, mac: .headline)
+                    Text(offer.origin.absoluteString).lumeRole(.recordData, mac: .subheadline)
                         .foregroundStyle(PlatformColors.secondaryInk)
                         .textSelection(.enabled)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Impronta SHA-256", systemImage: "checkmark.shield")
-                        .font(.headline)
+                        .lumeRole(.recordIsland, mac: .headline)
                     Text(displayedFingerprint)
+                        #if os(macOS)
                         .font(.system(.body, design: .monospaced))
+                        #else
+                        .codice()
+                        #endif
                         .lineSpacing(4)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .accessibilityLabel(offer.fingerprint)
                         .accessibilityIdentifier("homebase-offer-fingerprint")
                     Text("Confronta l’impronta con quella in Impostazioni sul computer.")
-                        .font(.footnote)
+                        .lumeRole(.recordMeta, mac: .footnote)
                         .foregroundStyle(PlatformColors.secondaryInk)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(PlatformColors.groupedBackground, in: RoundedRectangle(cornerRadius: LumeGeometry.planeRadius))
-                if let message = router.pairingMessage { Text(message).foregroundStyle(.secondary) }
+                if let message = router.pairingMessage { Text(message).foregroundStyle(.recordSecondary) }
                 if router.pairingInProgress { ProgressView("Collegamento in corso") }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { actions(previousClientID) }
@@ -72,7 +76,11 @@ struct HomeBasePairingConfirmationView: View {
     @ViewBuilder
     private func actions(_ previousClientID: String?) -> some View {
         Button(router.pairingMessage == nil ? "Annulla" : "Chiudi", role: .cancel) { router.dismissPairing() }
+            #if os(iOS)
+            .buttonStyle(LumeSecondaryButtonStyle())
+            #else
             .buttonStyle(.bordered)
+            #endif
             .disabled(router.pairingInProgress)
         Button(previousClientID == nil ? "Collega" : "Sostituisci") {
             Task { await router.confirmPairing(offer, model: model, replacing: previousClientID, navigate: navigate) }
@@ -91,7 +99,7 @@ struct HomeBasePairingLoginView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Dispositivo collegato").font(.headline)
+                Text("Dispositivo collegato").lumeRole(.recordIsland, mac: .headline)
                 SecureField("Passphrase o PIN precedente", text: $model.password)
                     .focused($focusesPassword)
                     .accessibilityIdentifier("homebase-pairing-password")
@@ -103,12 +111,16 @@ struct HomeBasePairingLoginView: View {
                         .textInputAutocapitalization(.never)
                         #endif
                 }
-                if let error = model.errorMessage { Text(error).foregroundStyle(.secondary) }
+                if let error = model.errorMessage { Text(error).foregroundStyle(.recordSecondary) }
                 HStack {
                     Button("Chiudi", role: .cancel) { model.password = ""; dismiss() }
                         .disabled(model.isWorking)
                     Button("Accedi", action: signIn)
+                        #if os(iOS)
+                        .buttonStyle(LumePrimaryButtonStyle())
+                        #else
                         .buttonStyle(.borderedProminent)
+                        #endif
                         .disabled(model.password.isEmpty || model.isWorking)
                 }
             }

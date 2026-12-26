@@ -30,12 +30,22 @@ Nella Fase 0 sono stati rimossi i due precedenti eseguibili SPM
 montata. La struttura da usare è quindi quella dei target e della libreria
 condivisa descritti sopra.
 
+## Che cosa esce dal telefono verso Mappe
+
+«Indicazioni», in Oggi e nella visita, mostra l'indirizzo e chiede conferma.
+Solo dopo «Apri Mappe» l'app passa all'app Mappe di sistema quell'indirizzo,
+come scritto nella copia della visita: niente nome, codice fiscale o dati
+clinici. Da lì vale il trattamento di Mappe. Prima di quel tocco non parte nulla.
+
 <a id="toolchain"></a>
 
 ## Strumenti di compilazione
 
-Il codice Liquid Glass usa `.glassEffect` dietro un controllo di disponibilità
-`iOS 26 / macOS 26`; per compilarlo serve quindi Xcode con SDK 26 o successivo.
+L'app per iPhone e iPad richiede iOS 26. La libreria condivisa resta
+compilabile per macOS 13, quindi le API di macOS 26 stanno dietro un controllo
+di disponibilità. Le API introdotte da iOS 27 hanno un controllo di
+disponibilità, un controllo sulla versione del compilatore e un ripiego per
+iOS 26. Per compilare serve Xcode con SDK 26 o successivo.
 Le sole Command Line Tools non includono XCTest: `scripts/native-test.sh`
 seleziona automaticamente un'installazione completa di Xcode. Quando occorre
 indicarla esplicitamente in locale, esporta `DEVELOPER_DIR`:

@@ -1191,6 +1191,71 @@ final class PairedDiarySaveTests: XCTestCase {
     }
 
     @MainActor
+    private func reviewedVisit() async throws -> (PairedPatientsWorkspaceModel, DiarySaveTransport, MobileVisitProductCoordinator, UUID) {
+        let (model, transport) = try harness(mobile: true)
+        let coordinator = try XCTUnwrap(model.mobileVisit)
+        await coordinator.prepare()
+        let id = try XCTUnwrap(coordinator.vault.selected?.id)
+        coordinator.vault.saveNote("Appunto clinico sintetico durevole", for: id)
+        coordinator.requestOnlineReview(id)
+        model.password = transport.legacyPasscode
+        await coordinator.authenticateAndReview()
+        XCTAssertNotNil(coordinator.vault.onlineReview, coordinator.message ?? "Review assente")
+        return (model, transport, coordinator, id)
+    }
+
+    @MainActor
+    func testMobileVisitRegistersInOneGestureOnlyAfterTheNoteWasRead() async throws {
+        let (model, transport, coordinator, id) = try await reviewedVisit()
+        await coordinator.register(id, read: false)
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        XCTAssertNil(model.mobileVisitDraft)
+        XCTAssertNotNil(coordinator.vault.onlineReview)
+        await coordinator.register(id, read: true)
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        XCTAssertEqual(coordinator.vault.selectedNote?.id, id)
+        XCTAssertEqual(coordinator.vault.selectedNote?.status, .registered)
+        XCTAssertNil(coordinator.message)
+        XCTAssertNil(model.mobileVisitDraft)
+        await coordinator.register(id, read: true)
+        XCTAssertEqual(transport.entryCreates.count, 1, "Una voce registrata non parte due volte")
+    }
+
+    @MainActor
+    func testMobileVisitDirectRegistrationKeepsAnUncertainOutcomeAndRetriesTheSameText() async throws {
+        let (model, transport, coordinator, id) = try await reviewedVisit()
+        transport.entryCreateStatus = 503
+        await coordinator.register(id, read: true)
+        XCTAssertEqual(coordinator.vault.selectedNote?.status, .awaitingReceipt)
+        XCTAssertFalse(coordinator.canRetry(id))
+        XCTAssertTrue(coordinator.hasFreshLogin(for: id))
+        await coordinator.register(id, read: true)
+        XCTAssertEqual(transport.entryCreates.count, 1, "Un esito incerto si verifica prima di riprovare")
+        transport.entryCreateStatus = nil
+        await coordinator.reconcile(id)
+        XCTAssertEqual(transport.entryCreates.count, 1)
+        XCTAssertTrue(coordinator.canRetry(id))
+        await coordinator.register(id, read: true)
+        XCTAssertEqual(transport.entryCreates.count, 2)
+        XCTAssertEqual(try json(transport.entryCreates[0]) as NSDictionary, try json(transport.entryCreates[1]) as NSDictionary)
+        XCTAssertEqual(coordinator.vault.selectedNote?.status, .registered)
+        XCTAssertNil(model.mobileVisitDraft)
+    }
+
+    @MainActor
+    func testMobileVisitCorrectionAfterReviewNeedsANewReview() async throws {
+        let (model, transport, coordinator, id) = try await reviewedVisit()
+        coordinator.correct(id)
+        XCTAssertNil(coordinator.vault.onlineReview)
+        XCTAssertTrue(coordinator.vault.canEditNote(id))
+        coordinator.vault.saveNote("Appunto corretto", for: id)
+        await coordinator.register(id, read: true)
+        XCTAssertTrue(transport.entryCreates.isEmpty)
+        XCTAssertNil(model.mobileVisitDraft)
+        XCTAssertEqual(coordinator.vault.selectedNote?.status, .notRegistered)
+    }
+
+    @MainActor
     func testMobileVisitRejectsOnlyChangedCertificateBeforeComposer() async throws {
         let (model, transport) = try harness(mobile: true)
         let coordinator = try XCTUnwrap(model.mobileVisit)
@@ -2117,6 +2182,7 @@ private final class DiarySaveTransport: @unchecked Sendable {
     var mobileDirectory: URL?
     let legacyPasscode = String(Int.random(in: 1000...9999))
     var loseNextCreateAcknowledgement = false
+    var entryCreateStatus: Int?
     private var loginCounter = 0
     private var captured: [DiaryCapturedRequest] = []
     var requests: [DiaryCapturedRequest] { lock.withLock { captured } }
@@ -2172,7 +2238,8 @@ private final class DiarySaveTransport: @unchecked Sendable {
     private func respond(_ request: DiarySaveURLProtocol) {
         let method = request.request.httpMethod ?? "GET"
         let isWrite = method != "GET"
-        if let status = isWrite ? writeStatus : readStatus {
+        let creates = method == "POST" && request.request.url?.path.hasSuffix("/entries") == true
+        if let status = isWrite ? (creates ? entryCreateStatus : nil) ?? writeStatus : readStatus {
             let data = status == 409 ? Data(#"{"error":"Conflict","code":"VERSION_CONFLICT","entity":"entry","recordId":"entry-a","expectedVersion":1,"currentVersion":2,"currentUpdatedAt":null,"currentState":"present","currentSnapshot":{"id":"entry-a","patientId":"patient-a","version":2,"updatedAt":null,"deletedAt":null}}"#.utf8) : Data()
             request.complete(status: status, data: data)
             return

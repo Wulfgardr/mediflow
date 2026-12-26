@@ -129,7 +129,9 @@ enum AppleFoundationDemoMode {
             version: patient.version,
             ambulatoryId: "AMB-DEMO",
             createdAt: base.addingTimeInterval(-31_536_000),
-            updatedAt: patient.updatedAt
+            updatedAt: patient.updatedAt,
+            allergies: patient.id == "demo-2"
+                ? #"[{"substance":"Penicillina","reaction":"Orticaria","severity":"severe"},{"substance":"Mezzo di contrasto iodato"}]"# : nil
         )
     }
 

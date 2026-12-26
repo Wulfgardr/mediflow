@@ -1,6 +1,7 @@
 name: MediFlowAppleApp
 options:
   createIntermediateGroups: true
+  developmentLanguage: it
 settings:
   base:
     SWIFT_VERSION: 5.9
@@ -11,7 +12,7 @@ targets:
   MediFlowMobileApp:
     type: application
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.0"
     sources:
       - path: Sources/MediFlowMobileApp
       - path: Assets.xcassets
@@ -23,6 +24,7 @@ targets:
       path: Sources/MediFlowMobileApp/Info.plist
       properties:
         CFBundleDisplayName: MediFlow
+        CFBundleLocalizations: [it]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.medical
@@ -60,7 +62,7 @@ targets:
   MediFlowMobileAppUITests:
     type: bundle.ui-testing
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.0"
     sources:
       - path: Tests/MediFlowMobileAppUITests
     dependencies:

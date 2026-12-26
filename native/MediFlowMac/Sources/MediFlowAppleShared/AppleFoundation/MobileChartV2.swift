@@ -17,88 +17,70 @@ struct MobileChartV2Palette {
     var border: Color { register.strongRule }
     var ink: Color { register.inkPrimary }
     var secondary: Color { register.inkMuted }
-    var accent: Color { register.minerale }
+    var accent: Color { LumePalette.recordColor(.accent, using: register) }
     var onAccent: Color { register.thresholdInk }
-    var changed: Color { color(0xE3EBFA, 0x1C273D) }
-    var changedLine: Color { color(0xBCCBE8, 0x364566) }
-    var warning: Color { color(0x8A4A0C, 0xEFA662) }
-    var warningFill: Color { color(0xFBEBD9, 0x33281E) }
-    var allergy: Color { color(0xB0271F, 0xFF8E84) }
-    var allergyFill: Color { color(0xFBE8E6, 0x3A2321) }
-    var care: Color { color(0x1C6A43, 0x74D1A2) }
-    var careFill: Color { color(0xE2F1E9, 0x1B2F26) }
+    var changed: Color { LumePalette.recordColor(.change, using: register) }
+    var changedLine: Color { LumePalette.recordColor(.changeRule, using: register) }
+    var warning: Color { LumePalette.tint(for: .attention, using: register) }
+    var warningFill: Color { LumePalette.field(for: .attention, using: register) }
+    var allergy: Color { LumePalette.tint(for: .critical, using: register) }
+    var allergyFill: Color { LumePalette.field(for: .critical, using: register) }
+    var care: Color { LumePalette.tint(for: .positive, using: register) }
+    var careFill: Color { LumePalette.field(for: .positive, using: register) }
     var draft: Color { register.pencil }
-    var glassFallback: Color { register.field }
-
-    private func color(_ day: UInt32, _ graphite: UInt32) -> Color {
-        let rgb = scheme == .dark ? graphite : day
-        return Color(red: Double((rgb >> 16) & 255) / 255,
-                     green: Double((rgb >> 8) & 255) / 255,
-                     blue: Double(rgb & 255) / 255)
+    var segmentedTrack: Color {
+        LumePalette.recordColor(scheme == .dark ? .panel : .tray, using: register)
     }
+    var segmentedSelected: Color { LumePalette.recordColor(.island, using: register) }
+    var segmentedRule: Color { LumePalette.recordColor(.islandRule, using: register) }
+    var trayRule: Color { LumePalette.recordColor(.trayRule, using: register) }
 }
 
 enum MobileChartV2Role {
-    case patient, zone, item, action, value, label, metadata, code
+    case zone, item, action, value, label, metadata, code
 
-    var font: Font {
+    var typeRole: LumeTypeRole {
         switch self {
-        case .patient: .title.weight(.bold)
-        case .zone: .title2.weight(.semibold)
-        case .item: .body.weight(.semibold)
-        case .action: .subheadline.weight(.medium)
-        case .value: .subheadline
-        case .label: .footnote.weight(.semibold)
-        case .metadata: .footnote
-        case .code: .footnote.weight(.medium)
+        case .zone: .recordZone
+        case .item: .recordRow
+        case .action: .recordData
+        case .value: .recordData
+        case .label: .recordLabel
+        case .metadata: .recordMeta
+        case .code: .recordMeta
         }
     }
 }
 
 extension View {
+    @ViewBuilder
     func mobileChartRole(_ role: MobileChartV2Role) -> some View {
-        font(role.font).monospacedDigit()
+        if role == .action {
+            lumeRole(.recordData).fontWeight(.semibold)
+        } else {
+            lumeRole(role.typeRole)
+        }
     }
 
     func mobileChartIsland(changed: Bool = false) -> some View {
-        modifier(MobileChartV2Surface(kind: .island(changed: changed)))
-    }
-
-    func mobileChartGlass() -> some View {
-        modifier(MobileChartV2Surface(kind: .glass))
+        modifier(MobileChartV2Surface(changed: changed))
     }
 }
 
 private struct MobileChartV2Surface: ViewModifier {
-    enum Kind {
-        case island(changed: Bool), glass
-    }
-
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let kind: Kind
+    let changed: Bool
 
     func body(content: Content) -> some View {
         let palette = MobileChartV2Palette(scheme: scheme)
-        switch kind {
-        case .island(let changed):
-            let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.island, style: .continuous)
-            content.background(changed ? palette.changed : palette.liftedIsland, in: shape)
-                .overlay {
-                    if contrast == .increased {
-                        shape.strokeBorder(changed ? palette.changedLine : palette.border).allowsHitTesting(false)
-                    }
+        let shape = RoundedRectangle(cornerRadius: MobileChartV2Radius.island, style: .continuous)
+        content.background(changed ? palette.changed : palette.liftedIsland, in: shape)
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(changed ? palette.changedLine : palette.border).allowsHitTesting(false)
                 }
-        case .glass:
-            let shape = Capsule()
-            if #available(iOS 26, *), !reduceTransparency {
-                content.glassEffect(.regular, in: shape)
-            } else {
-                content.background(palette.glassFallback, in: shape)
-                    .overlay { shape.strokeBorder(palette.border).allowsHitTesting(false) }
             }
-        }
     }
 }
 
@@ -110,13 +92,12 @@ struct MobileChartV2IslandTitle: View {
     var body: some View {
         let palette = MobileChartV2Palette(scheme: scheme)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).lumeRole(.recordIsland).accessibilityAddTraits(.isHeader)
             if let metadata {
-                Text(metadata).mobileChartRole(.value).foregroundStyle(palette.secondary)
+                Text(metadata).lumeRole(.recordMeta).foregroundStyle(palette.secondary)
             }
         }
         .foregroundStyle(palette.ink)
-        .padding(.horizontal, 4)
     }
 }
 
@@ -151,11 +132,115 @@ struct MobileChartV2Badge: View {
             if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
             Text(text)
         }
-        .mobileChartRole(.label)
+        .lumeRole(.recordLabel)
         .foregroundStyle(ink)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(fill, in: Capsule())
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(fill, in: RoundedRectangle(cornerRadius: LumeGeometry.badgeRadius, style: .continuous))
+    }
+}
+
+struct MobileSegmentedNavigation<Item: Identifiable & Hashable>: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.appleReduceMotionOverride) private var reduceMotionOverride
+    @Namespace private var selectedSegment
+    @State private var segmentsWidth: CGFloat = .infinity
+
+    let items: [Item]
+    let current: Item
+    let title: (Item) -> String
+    var spokenTitle: ((Item) -> String)? = nil
+    var itemIdentifier: ((Item) -> String)? = nil
+    let accessibilityLabelText: String
+    let accessibilityIdentifierText: String
+    let onSelect: (Item) -> Void
+
+    var body: some View {
+        let palette = MobileChartV2Palette(scheme: scheme)
+        let reduceMotion = AppleAppearanceStore.shouldReduceMotion(
+            systemReduceMotion: systemReduceMotion,
+            override: reduceMotionOverride
+        )
+        let trackShape = RoundedRectangle(cornerRadius: LumeGeometry.controlRadius, style: .continuous)
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(items) { item in
+                        segment(item, palette: palette).id(item)
+                    }
+                }
+                .padding(3)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: current)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { segmentsWidth = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+                scroll.scrollTo(current, anchor: .center)
+            }
+            .background(palette.segmentedTrack)
+            .clipShape(trackShape)
+            .overlay(trackShape.strokeBorder(palette.segmentedRule, lineWidth: 1).allowsHitTesting(false))
+            .frame(maxWidth: segmentsWidth)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: current) { _, item in
+                if reduceMotion {
+                    scroll.scrollTo(item, anchor: .center)
+                } else {
+                    withAnimation(.snappy(duration: 0.25)) { scroll.scrollTo(item, anchor: .center) }
+                }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityLabelText)
+        .accessibilityIdentifier(accessibilityIdentifierText)
+        .padding(.horizontal, 16)
+    }
+
+    private func segment(_ item: Item, palette: MobileChartV2Palette) -> some View {
+        let selected = item == current
+        let spoken = spokenTitle?(item) ?? title(item)
+        let shape = RoundedRectangle(cornerRadius: LumeGeometry.segmentedItemRadius, style: .continuous)
+        return Button {
+            onSelect(item)
+        } label: {
+            Text(title(item))
+                .lumeRole(.recordData)
+                .fontWeight(selected ? .semibold : .regular)
+                .foregroundStyle(selected ? palette.ink : palette.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(minWidth: LumeGeometry.rowHeight, minHeight: LumeGeometry.rowHeight)
+                .background {
+                    if selected {
+                        shape
+                            .fill(palette.segmentedSelected)
+                            .overlay(shape.strokeBorder(palette.segmentedRule, lineWidth: 1))
+                            .shadow(color: palette.ink.opacity(scheme == .dark ? 0.24 : 0.08), radius: 2, y: 1)
+                            .matchedGeometryEffect(id: "selected", in: selectedSegment)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(spoken)
+        .accessibilityShowsLargeContentViewer { Text(spoken) }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .modifier(OptionalAccessibilityIdentifier(identifier: itemIdentifier?(item)))
+    }
+}
+
+private struct OptionalAccessibilityIdentifier: ViewModifier {
+    let identifier: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let identifier {
+            content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
     }
 }
 
@@ -209,17 +294,9 @@ struct MobileChartV2PatientFlags: View {
     let allergies: [String]
     let allergiesUnavailable: Bool
     let isADI: Bool
-    var horizontal = false
 
     var body: some View {
-        if horizontal {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) { flags }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        } else {
-            MobileChartV2Flow { flags }
-        }
+        MobileChartV2Flow { flags }
     }
 
     @ViewBuilder
@@ -227,25 +304,26 @@ struct MobileChartV2PatientFlags: View {
         let palette = MobileChartV2Palette(scheme: scheme)
         let recorded = allergies.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if allergiesUnavailable {
-            Label("Allergie non disponibili", systemImage: "lock.fill")
-                .mobileChartRole(.metadata)
+            Label("Allergie: dato non disponibile", systemImage: "lock.fill")
+                .lumeRole(.recordMeta)
                 .foregroundStyle(palette.secondary)
                 .accessibilityIdentifier("patient-allergies-unavailable")
         } else if recorded.isEmpty {
-            Text("Nessuna allergia registrata")
-                .mobileChartRole(.metadata)
+            Text("Allergie: nessuna registrata")
+                .lumeRole(.recordMeta)
                 .foregroundStyle(palette.secondary)
                 .accessibilityIdentifier("patient-allergies-empty")
         } else {
             ForEach(recorded, id: \.self) { allergy in
                 MobileChartV2Badge(text: "Allergia: \(allergy)", symbol: "exclamationmark.triangle.fill",
                     ink: palette.allergy, fill: palette.allergyFill)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("patient-allergy-pill")
             }
         }
         if isADI {
-            MobileChartV2Badge(text: "ADI", ink: palette.care, fill: palette.careFill)
+            MobileChartV2Badge(text: "ADI attiva", ink: palette.care, fill: palette.careFill)
                 .accessibilityLabel("Assistenza domiciliare integrata")
                 .accessibilityIdentifier("patient-adi-badge")
         }

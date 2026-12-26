@@ -420,6 +420,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             discardCachedPatientPresentation()
         }
     }
+    @Published private var lastPatientReadAt: Date?
     @Published private(set) var cacheMetadata: HomeBasePatientCacheMetadata?
     @Published private(set) var cachedPatientProfile: HomeBasePatientDetail?
     @Published private(set) var cachedProfileMetadata: HomeBasePatientCacheMetadata?
@@ -495,7 +496,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
     @Published private(set) var chartAwaitsPatientData = false
     private var patientDataRefreshID: UUID?
-    private var patientListIncludesDeleted = false
+    private(set) var patientListIncludesDeleted = false
     @Published private(set) var isRefreshingPatientData = false
     var patientDataPollInterval: TimeInterval = 5
     var patientDataMaxBackoff: TimeInterval = 60
@@ -696,13 +697,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         if let synthetic = MobileVisitSyntheticRuntime.shared {
             serverURL = synthetic.configuration.serverURLString
             tlsPin = synthetic.configuration.tlsPin
+            lastPatientReadAt = Date()
             ambulatoryId = "AMB-1"
             if ProcessInfo.processInfo.environment["MEDIFLOW_APPLE_UITEST_VISIT_OFFLINE"] == "1" {
                 statusMessage = "Fixture sintetica senza sessione del computer. Apri Visita senza rete per gli appunti già conservati."
                 return
             }
             configurePairedOnlineForTests(credentials: synthetic.credentials, sessionCookie: "mediflow_session=synthetic-prepared",
-                operatorId: "synthetic-operator", masterKey: MobileVisitSyntheticRuntime.key, patients: [synthetic.patient])
+                operatorId: "synthetic-operator", masterKey: MobileVisitSyntheticRuntime.key, patients: synthetic.patients)
             statusMessage = "Solo dati sintetici: computer e autenticazione dispositivo simulati. Nessuna prova del Keychain fisico."
             return
         }
@@ -955,6 +957,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
         ambulatoryId = settings.ambulatoryId
         connectionState = .notLoaded
         reconciliationLine = "Accedi per aprire l’archivio."
+        lastPatientReadAt = nil
         statusMessage = "Dispositivo collegato."
     }
 
@@ -1488,6 +1491,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             self.connectionState = .pairedOnline
             if self.patientDataRefreshPending { self.patientDataRefreshPending = false }
             self.reconciliationLine = "Lettura online completata. Scritture con sessione operatore."
+            self.lastPatientReadAt = Date()
             let visibleCount = includeDeleted ? self.patients.filter { $0.deletedAt != nil }.count : self.patients.count
             self.statusMessage = visibleCount == 0
                 ? (includeDeleted ? "Nessun paziente nel cestino." : "Nessun paziente nello scope corrente.")
@@ -1555,11 +1559,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             invalidateCacheAfterReadFailure(error)
             applyPatientLoadFailure(error)
         }
-    }
-
-    var canLoadPatientPreview: Bool {
-        canChangePatientSelection && !isDiaryComposerOpen
-            && !hasMobileVisitBlockingComposer && pendingConflict == nil
     }
 
     var navigationAvailability: ClinicalNavigationAvailability {
@@ -4809,6 +4808,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             sessionCookie = nil
             masterKey = nil
             operatorIdentity = nil
+            lastPatientReadAt = nil
             try cacheStore.clear()
             statusMessage = "Configurazione paired rimossa da questo dispositivo."
         } catch {
@@ -4817,6 +4817,14 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
     }
 
     var hasPairing: Bool { pairedCredentials != nil }
+
+    var pairedComputerName: String? {
+        guard hasPairing,
+              let host = URL(string: clinicalWorkspaceConnection?.serverURL ?? pairedStore.loadSettings().serverURL)?.host() else { return nil }
+        return host.hasSuffix(".local") ? String(host.dropLast(6)) : host
+    }
+
+    var lastUpdateAt: Date? { cacheMetadata?.cachedAt ?? lastPatientReadAt }
 
     private var pairedCredentials: HomeBasePairedCredentials? {
         let clientId = pairedClientId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5704,6 +5712,7 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             }
             patientDataListBaseline = listRevision.map { (key: key.list, revision: $0) }
             patientDataCardBaseline = workspace == nil ? nil : cardRevision.map { (key: key, revision: $0) }
+            lastPatientReadAt = Date()
             statusMessage = trigger == .manual ? "Dati aggiornati." : "Dati aggiornati dal computer."
             return .refreshed
         } catch {
@@ -6003,11 +6012,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
                 statusMessage = error.localizedDescription
                 errorMessage = nil
                 return
-            } else if case HomeBaseClientError.httpStatus(let status, _) = error,
-                      status == 409 {
-                statusMessage = "Conflitto versione: ricarica il modulo e confronta la voce prima di salvare."
-                errorMessage = nil
-                return
             }
             errorMessage = error.localizedDescription
         }
@@ -6020,9 +6024,6 @@ final class PairedPatientsWorkspaceModel: ObservableObject, ClinicalNavigationWo
             errorMessage = nil
         } else if case HomeBaseClientError.pinChangeConflict = error {
             statusMessage = error.localizedDescription
-            errorMessage = nil
-        } else if case HomeBaseClientError.httpStatus(let status, _) = error, status == 409 {
-            statusMessage = "Conflitto versione: ricarica il modulo e confronta la voce prima di salvare."
             errorMessage = nil
         } else {
             applyPatientLoadFailure(error)

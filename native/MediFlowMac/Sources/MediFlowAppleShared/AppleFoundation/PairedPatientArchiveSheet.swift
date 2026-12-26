@@ -8,15 +8,15 @@ struct PairedPatientArchiveSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ClinicalRegisterForm {
                 Section {
                     Text(patientName)
-                        .font(.subheadline.weight(.semibold))
+                        .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                     Text(isArchived
                          ? "Il paziente passa nella lista Archiviati e può essere riattivato in ogni momento."
                          : "Il paziente torna nella lista Attivi.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 }
                 if isArchived {
                     Section("Motivo dell’archiviazione") {
@@ -26,7 +26,7 @@ struct PairedPatientArchiveSheet: View {
                 if saveFailed {
                     Section {
                         Text(model.errorMessage ?? model.statusMessage ?? "Salvataggio non confermato.")
-                            .font(.callout)
+                            .lumeRole(.recordText, mac: .callout)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("patient-archive-save-error")
                     }
@@ -104,8 +104,8 @@ struct PatientArchiveFields: View {
                 .accessibilityIdentifier("patient-archive-note")
             if let validation = model.patientArchiveValidationMessage(isArchived: true) {
                 Text(validation)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordText, mac: .callout)
+                    .foregroundStyle(.recordSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("patient-archive-validation")
             }

@@ -133,8 +133,8 @@ struct PairedAttachmentPreviewView: View {
 
     private var unavailableMessage: some View {
         Text("Anteprima non disponibile per questo tipo di file. Usa Condividi per aprirlo con un'altra app.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordMeta, mac: .caption)
+            .foregroundStyle(.recordSecondary)
             .accessibilityIdentifier("attachment-preview-unavailable")
     }
 }

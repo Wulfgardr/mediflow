@@ -35,6 +35,19 @@ public struct AgendaCheckup: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct AgendaShortList: Equatable, Sendable {
+    public let shown: Range<Int>
+    public let hidden: Int
+    public let hiddenOverdue: Int
+
+    public var moreText: String? {
+        guard hidden > 0 else { return nil }
+        let count = hidden == 1 ? "Un altro controllo" : "Altri \(hidden) controlli"
+        guard hiddenOverdue > 0 else { return count }
+        return hidden == 1 ? "\(count), in ritardo" : "\(count), \(hiddenOverdue) in ritardo"
+    }
+}
+
 /* @Codex */
 public enum AgendaPresentation {
     public static func classifyCheckupPill(
@@ -80,16 +93,39 @@ public enum AgendaPresentation {
     public static func agendaCandidates(
         from checkups: [AgendaCheckup],
         now: Date,
+        includingOverdue: Bool = false,
+        limit: Int = 6,
         calendar: Calendar = .current
     ) -> [AgendaCheckup] {
         let startOfToday = calendar.startOfDay(for: now)
         return checkups.enumerated()
-            .filter { isActive($0.element) && $0.element.date >= startOfToday }
+            .filter { isActive($0.element) && (includingOverdue || $0.element.date >= startOfToday) }
             .sorted { left, right in
                 left.element.date == right.element.date ? left.offset < right.offset : left.element.date < right.element.date
             }
-            .prefix(6)
+            .prefix(limit)
             .map(\.element)
+    }
+
+    public static func overdueText(_ date: Date, now: Date, calendar: Calendar = .current) -> String? {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        guard days > 0 else { return nil }
+        return "in ritardo di \(days == 1 ? "un giorno" : "\(days) giorni")"
+    }
+
+    public static func shortList(
+        _ dates: [Date],
+        now: Date,
+        limit: Int = 8,
+        overdueShare: Int = 3,
+        calendar: Calendar = .current
+    ) -> AgendaShortList {
+        let overdue = dates.count { $0 < calendar.startOfDay(for: now) }
+        let upcoming = dates.count - overdue
+        let shownOverdue = min(overdue, max(overdueShare, limit - upcoming))
+        let shownUpcoming = min(upcoming, limit - shownOverdue)
+        return AgendaShortList(shown: (overdue - shownOverdue)..<(overdue + shownUpcoming),
+                               hidden: dates.count - shownOverdue - shownUpcoming, hiddenOverdue: overdue - shownOverdue)
     }
 
     private static func isActive(_ checkup: AgendaCheckup) -> Bool {

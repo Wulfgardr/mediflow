@@ -62,34 +62,36 @@ struct PairedPatientDocumentsSection: View {
 
             // the empty archive starts with upload, not empty analyses.
             if !model.attachments.isEmpty || !model.documentInsights.isEmpty || !model.evidenceStackInsights.isEmpty {
-                Divider()
+                ChartSectionDivider()
                 DisclosureGroup {
                     documentInsightsSection
                         .padding(.top, 12)
                 } label: {
                     Text("Sintesi dei documenti")
-                        .font(.headline)
+                        .lumeRole(.recordIsland, mac: .headline)
                 }
+                .chartSectionCard()
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("documents-insights-disclosure")
             }
 
             if capabilities.hasCapability("network.replica.readonly-documents") {
-                Divider()
+                ChartSectionDivider()
                 NativeDocumentSynthesisView(workspaceModel: model)
             }
 
             followupSuggestionsSection
 
             if model.showsLombardyFeatures {
-                Divider()
+                ChartSectionDivider()
                 DisclosureGroup {
                     fseDocumentValidationSection
                         .padding(.top, 12)
                 } label: {
                     Text("Verifica FSE")
-                        .font(.headline)
+                        .lumeRole(.recordIsland, mac: .headline)
                 }
+                .chartSectionCard()
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("documents-fse-disclosure")
             }
@@ -121,7 +123,19 @@ struct PairedPatientDocumentsSection: View {
             ) {
                 Task { await model.loadSelectedPatientAttachments() }
             }
+            documentsArchive.chartSectionCard()
+        }
+        .fileImporter(isPresented: $isPickingAttachmentFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            handlePickedAttachmentFile(result)
+        }
+        .onChange(of: pickedPhotoItem) { newItem in
+            guard let newItem, let patientId = model.selectedPatient?.id else { return }
+            Task { await handlePickedAttachmentPhoto(newItem, patientId: patientId) }
+        }
+    }
 
+    private var documentsArchive: some View {
+        VStack(alignment: .leading, spacing: 10) {
             attachmentList
 
             if capabilities.hasCapability("network.replica.write-documents") {
@@ -133,21 +147,21 @@ struct PairedPatientDocumentsSection: View {
                             .padding(.top, 12)
                     } label: {
                         Label("Aggiungi documento", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
+                            .lumeRole(.recordRow, mac: .subheadline.weight(.semibold))
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("attachment-upload-disclosure")
                 }
             } else if let message = capabilities.unavailableMessage(for: "network.replica.write-documents") {
                 Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
             }
 
             if !importBatch.results.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(importBatch.results) { result in
-                        Text("\(result.fileName): \(result.message)").font(.caption)
+                        Text("\(result.fileName): \(result.message)").lumeRole(.recordMeta, mac: .caption)
                     }
                     if importBatch.isRunning {
                         Button(importBatch.isStopping ? "Verifica esito in corso…" : "Interrompi importazione") { importBatch.stop() }
@@ -158,16 +172,9 @@ struct PairedPatientDocumentsSection: View {
 
             if let pickerError = attachmentPickerError {
                 Text(pickerError)
-                    .font(.caption)
+                    .lumeRole(.recordMeta, mac: .caption)
                     .foregroundStyle(LumePalette.critical)
             }
-        }
-        .fileImporter(isPresented: $isPickingAttachmentFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            handlePickedAttachmentFile(result)
-        }
-        .onChange(of: pickedPhotoItem) { newItem in
-            guard let newItem, let patientId = model.selectedPatient?.id else { return }
-            Task { await handlePickedAttachmentPhoto(newItem, patientId: patientId) }
         }
     }
 
@@ -185,8 +192,8 @@ struct PairedPatientDocumentsSection: View {
                 .accessibilityIdentifier("documents-loading-state")
         case .message(let message):
             Text(message)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordText, mac: .callout)
+                .foregroundStyle(.recordSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(model.attachmentsLoadState == .loaded ? "documents-empty-state" : "documents-read-state")
         case .rows:
@@ -205,11 +212,11 @@ struct PairedPatientDocumentsSection: View {
                 VStack(alignment: .leading, spacing: 12) { attachmentSourceButtons }
             }
             Text("Carica un file o una foto. Il collegamento al Mac deve essere attivo.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordText, mac: .callout)
+                .foregroundStyle(.recordSecondary)
             Text("Testo estratto, immagini e scansioni richiedono revisione.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordText, mac: .callout)
+                .foregroundStyle(.recordSecondary)
         }
     }
 
@@ -297,24 +304,24 @@ struct PairedPatientDocumentsSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if let createdAt = attachment.createdAt {
                         Text(PairedPatientsWorkspaceSupport.entryDateFormatter.string(from: createdAt))
-                            .font(.subheadline)
+                            .lumeRole(.recordData, mac: .subheadline)
                             .registro()
                     }
                     Text("\(attachment.type) · \(Self.byteCountFormatter.string(fromByteCount: Int64(attachment.size)))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let queueLabel = HomeBaseDocumentOcrQueuePresentation.describe(state: attachment.ocrQueueState, reason: attachment.ocrQueueReason) {
                         Text(queueLabel)
-                            .font(.caption)
+                            .lumeRole(.recordMeta, mac: .caption)
                             .foregroundStyle(LumePalette.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
+                    .foregroundStyle(.recordSecondary)
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 12)
@@ -329,17 +336,17 @@ struct PairedPatientDocumentsSection: View {
         VStack(alignment: .leading, spacing: 10) {
             if DocumentInsightsCodec.decodeResult(model.selectedPatient?.documentInsights).isUnreadable {
                 Label(PatientStructuredFields.unreadableMessage("Informazioni dai documenti"), systemImage: "lock.fill")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .footnote).foregroundStyle(.recordSecondary)
                     .accessibilityIdentifier("document-insights-unreadable-state")
             } else if model.documentInsights.isEmpty {
                 Text("Nessun documento analizzato per questo paziente.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
                     .accessibilityIdentifier("document-insights-empty-state")
             } else {
                 Text("Ultimi \(model.documentInsights.count) documenti analizzati")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
                 ForEach(model.documentInsights) { insight in
                     documentInsightRow(insight)
                         .accessibilityIdentifier("document-insight-row-\(insight.id)")
@@ -357,8 +364,8 @@ struct PairedPatientDocumentsSection: View {
             }
 
             Text("Sintesi IA generata sul Mac, da verificare. Revisione e cancellazione sono disponibili nell’app web.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordText, mac: .callout)
+                .foregroundStyle(.recordSecondary)
         }
     }
 
@@ -380,12 +387,12 @@ struct PairedPatientDocumentsSection: View {
                                 Text(Self.documentQualityLabel(quality))
                             }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordData, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                     }
                     Spacer(minLength: 8)
                     Image(systemName: expandedInsightId == insight.id ? "chevron.up" : "chevron.down")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.recordSecondary)
                         .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
@@ -405,25 +412,25 @@ struct PairedPatientDocumentsSection: View {
                         Text(insight.extractedDiagnoses
                             .map { "\($0.system.map { s in "\(s) " } ?? "")\($0.code) - \($0.description)" }
                             .joined(separator: " \u{00B7} "))
-                            .font(.caption)
+                            .lumeRole(.recordMeta, mac: .caption)
                     }
                     if !insight.extractedMedications.isEmpty {
                         Text("Terapie: \(insight.extractedMedications.joined(separator: ", "))")
-                            .font(.caption)
+                            .lumeRole(.recordMeta, mac: .caption)
                     }
                     if let reason = insight.qualityReason {
                         Text("Qualità documento: \(reason)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .lumeRole(.recordMeta, mac: .caption)
+                            .foregroundStyle(.recordSecondary)
                     }
                     if !insight.appliedDiagnoses.isEmpty {
                         Text("Diagnosi aggiunte alla scheda: \(insight.appliedDiagnoses.joined(separator: ", "))")
-                            .font(.caption.weight(.semibold))
+                            .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
                             .foregroundStyle(LumePalette.success)
                     }
                     if !insight.summary.isEmpty {
                         Text(insight.summary)
-                            .font(.caption)
+                            .lumeRole(.recordMeta, mac: .caption)
                     }
                 }
                 .padding(.leading, 8)
@@ -440,24 +447,24 @@ struct PairedPatientDocumentsSection: View {
                 Spacer(minLength: 8)
                 if let quality = insight.qualityLevel {
                     Text(Self.documentQualityLabel(quality))
-                        .font(.caption.weight(.semibold))
+                        .lumeRole(.recordLabel, mac: .caption.weight(.semibold))
                 }
             }
             if let dateLabel = Self.insightDateLabel(insight) {
                 Text(dateLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
             }
             Text(insight.summary.isEmpty ? "Documento acquisito e pronto per revisione contestuale." : insight.summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordMeta, mac: .caption)
+                .foregroundStyle(.recordSecondary)
                 .lineLimit(3)
             HStack(spacing: 8) {
                 Text("\(insight.extractedDiagnoses.count) diagnosi")
                 Text("\(insight.extractedMedications.count) terapie")
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .lumeRole(.recordData, mac: .caption)
+            .foregroundStyle(.recordSecondary)
         }
         .padding(.vertical, 12)
         .modifier(LumeRigaListaModifier(isSelected: false))
@@ -469,10 +476,13 @@ struct PairedPatientDocumentsSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Trovati nei documenti, da valutare")
                         .chartGroupHeading()
-                    ForEach(model.followupSuggestions) { suggestion in
-                        followupSuggestionRow(suggestion)
-                            .accessibilityIdentifier("followup-suggestion-row-\(suggestion.id)")
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(model.followupSuggestions) { suggestion in
+                            followupSuggestionRow(suggestion)
+                                .accessibilityIdentifier("followup-suggestion-row-\(suggestion.id)")
+                        }
                     }
+                    .chartSectionCard()
                 }
             }
         }
@@ -484,20 +494,20 @@ struct PairedPatientDocumentsSection: View {
                 .chartRowTitle()
             if !suggestion.excerpt.isEmpty {
                 Text(suggestion.excerpt)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
             }
             HStack {
                 Text("Trovato in \(suggestion.citation.fileName)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
                 Spacer(minLength: 8)
                 Button {
                     model.prefillNewCheckupFromFollowup(suggestion)
                 } label: {
                     Label("Crea follow-up", systemImage: "calendar.badge.plus")
                 }
-                .font(.caption)
+                .lumeRole(.recordData, mac: .caption)
                 .accessibilityIdentifier("followup-create-checkup-button-\(suggestion.id)")
             }
         }
@@ -508,8 +518,8 @@ struct PairedPatientDocumentsSection: View {
     private var fseDocumentValidationSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Controlla una terapia o un’osservazione rispetto al profilo FSE prima dell’export. Disponibile online.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .lumeRole(.recordText, mac: .callout)
+                .foregroundStyle(.recordSecondary)
 
             Picker("Tipo record", selection: $fseValidationKind) {
                 ForEach(FseValidationRecordKind.allCases) { kind in
@@ -524,8 +534,8 @@ struct PairedPatientDocumentsSection: View {
             case .therapy:
                 if model.therapies.isEmpty {
                     Text("Nessuna terapia caricata da verificare.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 } else {
                     Picker("Terapia", selection: $selectedFseTherapyId) {
                         Text("Seleziona...").tag(String?.none)
@@ -538,15 +548,15 @@ struct PairedPatientDocumentsSection: View {
                         guard let therapy = model.therapies.first(where: { $0.id == selectedFseTherapyId }) else { return }
                         Task { await model.validateFseTherapy(therapy) }
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .disabled(selectedFseTherapyId == nil || model.isWorking || model.connectionState != .pairedOnline)
                     .accessibilityIdentifier("fse-document-validation-run-button")
                 }
             case .observation:
                 if model.observations.isEmpty {
                     Text("Nessuna osservazione caricata da verificare.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .lumeRole(.recordMeta, mac: .caption)
+                        .foregroundStyle(.recordSecondary)
                 } else {
                     Picker("Osservazione", selection: $selectedFseObservationId) {
                         Text("Seleziona...").tag(String?.none)
@@ -559,7 +569,7 @@ struct PairedPatientDocumentsSection: View {
                         guard let observation = model.observations.first(where: { $0.id == selectedFseObservationId }) else { return }
                         Task { await model.validateFseObservation(observation) }
                     }
-                    .font(.caption)
+                    .lumeRole(.recordData, mac: .caption)
                     .disabled(selectedFseObservationId == nil || model.isWorking || model.connectionState != .pairedOnline)
                     .accessibilityIdentifier("fse-document-validation-run-button")
                 }
@@ -581,17 +591,17 @@ struct PairedPatientDocumentsSection: View {
             }
             if result.errors.isEmpty && result.warnings.isEmpty {
                 Text("Nessun errore o avviso per il profilo \(result.profile).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .lumeRole(.recordMeta, mac: .caption)
+                    .foregroundStyle(.recordSecondary)
             } else {
                 ForEach(Array(result.errors.enumerated()), id: \.offset) { _, issue in
                     Text("Errore: \(issue.message)")
-                        .font(.caption)
+                        .lumeRole(.recordMeta, mac: .caption)
                         .foregroundStyle(LumePalette.critical)
                 }
                 ForEach(Array(result.warnings.enumerated()), id: \.offset) { _, issue in
                     Text("Avviso: \(issue.message)")
-                        .font(.caption)
+                        .lumeRole(.recordMeta, mac: .caption)
                         .foregroundStyle(LumePalette.warning)
                 }
             }

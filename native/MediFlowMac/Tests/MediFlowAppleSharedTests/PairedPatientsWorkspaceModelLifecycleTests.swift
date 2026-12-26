@@ -2118,6 +2118,33 @@ final class PairedPatientsWorkspaceModelLifecycleTests: XCTestCase {
         XCTAssertTrue(patients.filter { $0.deletedAt != nil }.isEmpty)
     }
 
+    func testARefusedRestoreKeepsTheReasonGivenByTheComputer() async throws {
+        let deleted = summary(id: "p1", archived: false, version: 5, deleted: true, reason: "web-delete")
+        let reason = "La scheda di Paziente Sintetico ha già questo identificativo."
+        let source = LifecycleMockDataSource(summaries: [deleted])
+        await source.refuseRestores(with: .httpStatus(409, reason))
+        let model = await makeModel(source: source)
+        await model.configurePairedOnlineForTests(patients: [deleted])
+        await model.restorePatient(deleted)
+        let state = await MainActor.run { (model.errorMessage, model.patients.first?.deletedAt, model.connectionState) }
+        XCTAssertEqual(state.0, reason)
+        XCTAssertNotNil(state.1)
+        XCTAssertEqual(state.2, .pairedOnline)
+    }
+
+    func testTrashCountsAsReadOnlyAfterASuccessfulRead() async throws {
+        let source = LifecycleMockDataSource(summaries: [])
+        let model = await makeModel(source: source)
+        await model.loadPatientTrash()
+        let refused = await MainActor.run { (model.patientListIncludesDeleted, model.errorMessage) }
+        XCTAssertFalse(refused.0)
+        XCTAssertNotNil(refused.1)
+        await model.configurePairedOnlineForTests(patients: [])
+        await model.loadPatientTrash()
+        let read = await model.patientListIncludesDeleted
+        XCTAssertTrue(read)
+    }
+
     func testUnlockVersionedV1GoldenFixtureRotatesToV2WithIdenticalMasterKeyBytes() async throws {
         try await assertGoldenFixtureUnlockAndRotation(version: 1)
     }
@@ -2620,6 +2647,8 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
     private(set) var lastCreate: HomeBasePatientCreatePayload?
     private(set) var lastSoftDelete: DeleteCall?
     private(set) var lastRestore: RestoreCall?
+    private var restoreError: HomeBaseClientError?
+    func refuseRestores(with error: HomeBaseClientError) { restoreError = error }
     private(set) var softDeleteCalls = 0
     private(set) var includeDiagnosesRequests: [Bool] = []
     private(set) var pinChangeCalls: [PinChangeCall] = []
@@ -2969,6 +2998,7 @@ private actor LifecycleMockDataSource: HomeBasePatientsDataSource {
         ambulatoryId: String?
     ) async throws -> HomeBaseCreatedResource {
         lastRestore = RestoreCall(id: id, version: version)
+        if let restoreError { throw restoreError }
         summaries = summaries.map { summary in
             summary.id == id
                 ? HomeBasePatientSummary(

@@ -257,8 +257,10 @@ struct ClinicalContentPlatformText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        if view.attributedText?.isEqual(to: content) != true {
-            view.attributedText = content
+        let shown = content.string.hasSuffix("\n")
+            ? content.attributedSubstring(from: NSRange(location: 0, length: content.length - 1)) : content
+        if view.attributedText?.isEqual(to: shown) != true {
+            view.attributedText = shown
         }
     }
 

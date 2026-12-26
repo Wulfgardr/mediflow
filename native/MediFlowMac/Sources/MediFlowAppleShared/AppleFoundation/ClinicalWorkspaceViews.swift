@@ -295,6 +295,7 @@ struct AgendaWorkspaceRow: Identifiable, Equatable {
     let checkup: AgendaCheckup
     let patientName: String
     let presentation: AgendaPillPresentation
+    var title = ""
     var id: String { checkup.id }
 }
 
@@ -310,9 +311,17 @@ final class AgendaWorkspaceModel: ObservableObject {
     private var invalidationSubscription: AnyCancellable?
     private let connectionProvider: () -> ClinicalWorkspaceConnection?
     private let now: () -> Date
+    private let includesOverdue: Bool
+    private static let pageSize = 500
 
-    init(connectionProvider: @escaping () -> ClinicalWorkspaceConnection?, now: @escaping () -> Date = Date.init, invalidations: AnyPublisher<Void, Never>? = nil) {
+    func sectionContent(emptyMessage: String = "Nessuna visita pianificata.") -> ClinicalWorkspaceSectionContent {
+        ClinicalWorkspaceSectionContent(state: state, isEmpty: rows.isEmpty, idleMessage: "Agenda non ancora letta.", emptyMessage: emptyMessage)
+    }
+
+    init(connectionProvider: @escaping () -> ClinicalWorkspaceConnection?, now: @escaping () -> Date = Date.init, includesOverdue: Bool = false,
+         invalidations: AnyPublisher<Void, Never>? = nil) {
         self.connectionProvider = connectionProvider
+        self.includesOverdue = includesOverdue
         self.now = now
         invalidationSubscription = invalidations?.sink { [weak self] in self?.invalidateReadContext() }
     }
@@ -333,15 +342,18 @@ final class AgendaWorkspaceModel: ObservableObject {
         #if DEBUG
         if AppleFoundationDemoMode.isDemoDataset {
             let patients = AppleFoundationDemoMode.patients().filter { $0.isArchived != true }
-            let offsets = [-2, 0, 1, 3, 7, 14]
+            let offsets = includesOverdue ? [-210, -40, -12, -2, 0, 0, 1, 3, 7, 14] : [-2, 0, 1, 3, 7, 14]
+            let titles = ["Creatinina e potassio", "Medicazione al tallone", "Controllo della pressione", "Elettrocardiogramma", "Peso ed edemi", "Prelievo a domicilio"]
             let checkups = zip(patients, offsets).enumerated().map { index, item in
                 AgendaCheckup(id: "demo-agenda-\(index)", patientId: item.0.id,
                     date: now().addingTimeInterval(Double(item.1) * 86400), status: "pending")
             }
             rows = checkups.map { checkup in
                 let patient = patients.first { $0.id == checkup.patientId }!
-                return AgendaWorkspaceRow(checkup: checkup, patientName: "\(patient.lastName) \(patient.firstName)",
-                    presentation: AgendaPresentation.classifyCheckupPill(date: checkup.date, status: checkup.status, now: now()))
+                let index = checkups.firstIndex(of: checkup) ?? 0
+                return AgendaWorkspaceRow(checkup: checkup, patientName: includesOverdue ? patient.identityLine(at: now()) : "\(patient.lastName) \(patient.firstName)",
+                    presentation: AgendaPresentation.classifyCheckupPill(date: checkup.date, status: checkup.status, now: now()),
+                    title: titles[index % titles.count])
             }
             todayCount = AgendaPresentation.countTodayCheckups(checkups, now: now())
             plannedCount = AgendaPresentation.countPlannedCheckups(checkups, now: now())
@@ -357,6 +369,7 @@ final class AgendaWorkspaceModel: ObservableObject {
         state = .loading
         do {
             let currentDate = now()
+            let today = Calendar.current.startOfDay(for: currentDate)
             async let patientsRequest = connection.dataSource.fetchPatients(
                 credentials: connection.credentials,
                 sessionCookie: connection.sessionCookie,
@@ -364,25 +377,30 @@ final class AgendaWorkspaceModel: ObservableObject {
                 includeDeleted: true
             )
             async let checkupsRequest = connection.dataSource.fetchScopedCheckups(
-                dateFrom: Calendar.current.startOfDay(for: currentDate),
+                dateFrom: today,
                 dateTo: nil,
                 status: [],
-                limit: 500,
+                limit: Self.pageSize,
                 credentials: connection.credentials,
                 sessionCookie: connection.sessionCookie,
                 ambulatoryId: connection.ambulatoryId
             )
             let patients = try await patientsRequest
-            let checkups = try await checkupsRequest
+            let upcoming = try await checkupsRequest
+            let checkups = includesOverdue ? try await overdue(before: today, connection) + upcoming : upcoming
             guard requestGeneration == generation,
                   connection.current(using: connectionProvider) != nil else { return }
-            let names = Dictionary(patients.map { ($0.id, "\($0.firstName) \($0.lastName)") }, uniquingKeysWith: { first, _ in first })
+            let names = Dictionary(patients.map { ($0.id, includesOverdue ? $0.identityLine(at: currentDate) : "\($0.firstName) \($0.lastName)") },
+                                   uniquingKeysWith: { first, _ in first })
+            let titles = Dictionary(checkups.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
             let agendaCheckups = checkups.map { AgendaCheckup(id: $0.id, patientId: $0.patientId, date: $0.date, status: $0.status) }
-            rows = AgendaPresentation.agendaCandidates(from: agendaCheckups, now: currentDate).map { checkup in
+            rows = AgendaPresentation.agendaCandidates(from: agendaCheckups, now: currentDate, includingOverdue: includesOverdue,
+                                                       limit: includesOverdue ? .max : 6).map { checkup in
                 AgendaWorkspaceRow(
                     checkup: checkup,
                     patientName: names[checkup.patientId] ?? "Paziente non trovato",
-                    presentation: AgendaPresentation.classifyCheckupPill(date: checkup.date, status: checkup.status, now: currentDate)
+                    presentation: AgendaPresentation.classifyCheckupPill(date: checkup.date, status: checkup.status, now: currentDate),
+                    title: titles[checkup.id] ?? ""
                 )
             }
             todayCount = AgendaPresentation.countTodayCheckups(agendaCheckups, now: currentDate)
@@ -394,6 +412,21 @@ final class AgendaWorkspaceModel: ObservableObject {
                   let current = connection.current(using: connectionProvider),
                   !current.handleReadFailure(error) else { return }
             state = .failed("Impossibile caricare l'agenda: \(error.localizedDescription)")
+        }
+    }
+
+    private func overdue(before today: Date, _ connection: ClinicalWorkspaceReadRequest) async throws -> [HomeBaseCheckupSummary] {
+        var found: [HomeBaseCheckupSummary] = []
+        var seen: Set<String> = []
+        var start: Date?
+        while true {
+            let page = try await connection.dataSource.fetchScopedCheckups(dateFrom: start, dateTo: today, status: ["pending"], limit: Self.pageSize,
+                credentials: connection.credentials, sessionCookie: connection.sessionCookie, ambulatoryId: connection.ambulatoryId)
+            let fresh = page.filter { seen.insert($0.id).inserted }
+            found += fresh.filter { $0.date < today }
+            guard page.count == Self.pageSize else { return found }
+            guard !fresh.isEmpty else { throw HomeBaseClientError.contract }
+            start = page.last?.date
         }
     }
 }
@@ -698,6 +731,18 @@ final class ClinicalScalesCatalogModel: ObservableObject {
     }
 }
 
+extension ClinicalWorkspaceCapabilitiesStore {
+    func gateMessage(for capability: String) -> String {
+        if let message = unavailableMessage(for: capability) { return message }
+        switch state {
+        case .failed(let message), .unavailable(let message): return message
+        case .loading: return "Verifica del computer in corso."
+        case .idle: return "Collega il computer."
+        case .loaded: return "Il computer non offre ancora questa sezione. Aggiorna MediFlow sul computer."
+        }
+    }
+}
+
 struct ClinicalCapabilityGateView: View {
     let store: ClinicalWorkspaceCapabilitiesStore
     let capability: String
@@ -705,26 +750,17 @@ struct ClinicalCapabilityGateView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "lock.slash")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            Text(message)
-                .font(.body)
+                .lumeRole(.recordZone, mac: .title2)
+                .foregroundStyle(.recordSecondary)
+            Text(store.gateMessage(for: capability))
+                .lumeRole(.recordText, mac: .body)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.recordSecondary)
         }
         .frame(maxWidth: 440, maxHeight: .infinity)
         .padding(24)
     }
 
-    private var message: String {
-        if let message = store.unavailableMessage(for: capability) { return message }
-        switch store.state {
-        case .failed(let message), .unavailable(let message): return message
-        case .loading: return "Verifica del computer in corso."
-        case .idle: return "Collega il computer."
-        case .loaded: return "Il computer non offre ancora questa sezione. Aggiorna MediFlow sul computer."
-        }
-    }
 }
 
 struct AgendaWorkspaceView: View {
@@ -744,21 +780,21 @@ struct AgendaWorkspaceView: View {
 
     private var workspace: some View {
         Group {
-            if capabilities.hasCapability("network.replica.readonly-agenda") {
+            if isAvailable {
                 content
             } else {
                 ClinicalCapabilityGateView(store: capabilities, capability: "network.replica.readonly-agenda")
             }
         }
         .task(id: workspaceModel.clinicalWorkspaceConnection?.identity) {
-            guard capabilities.hasCapability("network.replica.readonly-agenda") else { return }
+            guard isAvailable else { return }
             await model.load()
         }
     }
 
-    private var canRefresh: Bool {
-        capabilities.hasCapability("network.replica.readonly-agenda") && model.state != .loading
-    }
+    private var isAvailable: Bool { capabilities.hasCapability("network.replica.readonly-agenda") }
+
+    private var canRefresh: Bool { isAvailable && model.state != .loading }
 
     private func refresh() {
         guard canRefresh else { return }
@@ -766,12 +802,12 @@ struct AgendaWorkspaceView: View {
     }
 
     private var content: some View {
-        List {
-            switch sectionContent {
+        ClinicalRegisterList {
+            switch model.sectionContent() {
             case .progress:
                 ProgressView()
             case .message(let message):
-                Text(message).font(.body).foregroundStyle(PlatformColors.secondaryInk)
+                Text(message).lumeRole(.recordText, mac: .body).foregroundStyle(PlatformColors.secondaryInk)
                     .accessibilityIdentifier("clinical-workspace-agenda-message")
             case .rows:
                 ForEach([AgendaPill.coral, .yellow, .blue, .green, .muted], id: \.rawValue) { group in
@@ -807,7 +843,6 @@ struct AgendaWorkspaceView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .clinicalRegisterList()
         #if DEBUG
         .safeAreaInset(edge: .bottom) {
             if AppleFoundationDemoMode.isDemoDataset {
@@ -833,15 +868,6 @@ struct AgendaWorkspaceView: View {
         case .green: "Completati"
         case .muted: "Annullati"
         }
-    }
-
-    var sectionContent: ClinicalWorkspaceSectionContent {
-        ClinicalWorkspaceSectionContent(
-            state: model.state,
-            isEmpty: model.rows.isEmpty,
-            idleMessage: "Agenda non ancora letta.",
-            emptyMessage: "Nessuna visita pianificata."
-        )
     }
 
     private func pillColor(_ pill: AgendaPill) -> Color {
@@ -894,18 +920,18 @@ struct GlobalDiaryWorkspaceView: View {
     }
 
     private var content: some View {
-        List {
+        ClinicalRegisterList {
             // "0 voci attive, 0 pazienti" was printed whatever the state, so an
             // unread archive announced itself as an empty one.
             if model.state == .loaded {
-                Section { Text("\(model.activeCount) voci attive, \(model.patientCount) pazienti").foregroundStyle(.secondary) }
+                Section { Text("\(model.activeCount) voci attive, \(model.patientCount) pazienti").foregroundStyle(.recordSecondary) }
             }
             Section("Voci recenti") {
                 switch sectionContent {
                 case .progress:
                     ProgressView()
                 case .message(let message):
-                    Text(message).foregroundStyle(.secondary)
+                    Text(message).foregroundStyle(.recordSecondary)
                         .accessibilityIdentifier("clinical-workspace-diary-message")
                 case .rows:
                     ForEach(model.rows) { row in
@@ -915,7 +941,7 @@ struct GlobalDiaryWorkspaceView: View {
                                 // uses, for the same reason: a sealed note and a
                                 // note nobody wrote must not look alike.
                                 if row.lockedFields.contains(.title) {
-                                    Label("Titolo non leggibile", systemImage: "lock").chartRowTitle().foregroundStyle(.secondary)
+                                    Label("Titolo non leggibile", systemImage: "lock").chartRowTitle().foregroundStyle(.recordSecondary)
                                 } else {
                                     Text(row.item.title).chartRowTitle()
                                 }
@@ -944,7 +970,6 @@ struct GlobalDiaryWorkspaceView: View {
                 }
             }
         }
-        .clinicalRegisterList()
         .navigationTitle("Diario")
         .toolbar {
             Button("Aggiorna", systemImage: "arrow.clockwise", action: refresh)
@@ -990,7 +1015,7 @@ struct PopulationAnalyticsWorkspaceView: View {
     }
 
     private var content: some View {
-        List {
+        ClinicalRegisterList {
             Section("Fascia di età") {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 24) { ageControls }
@@ -1021,8 +1046,8 @@ struct PopulationAnalyticsWorkspaceView: View {
                 }
                 Section("Distribuzione per età") { ForEach(PopulationAgeBucket.allCases, id: \.self) { bucket in distributionRow(bucket.rawValue, value: statistics.ageDistribution[bucket, default: 0], total: statistics.totalInRange) } }
                 Section("Diagnosi più frequenti") {
-                    if statistics.topDiagnoses.isEmpty { Text("Nessuna diagnosi disponibile.").foregroundStyle(.secondary) }
-                    ForEach(Array(statistics.topDiagnoses.enumerated()), id: \.element.key) { _, diagnosis in HStack { VStack(alignment: .leading) { Text(diagnosis.description).chartRowTitle(); ClinicalCodePill(diagnosis.code) }; Spacer(); Text("\(diagnosis.count)").font(.headline) } }
+                    if statistics.topDiagnoses.isEmpty { Text("Nessuna diagnosi disponibile.").foregroundStyle(.recordSecondary) }
+                    ForEach(Array(statistics.topDiagnoses.enumerated()), id: \.element.key) { _, diagnosis in HStack { VStack(alignment: .leading) { Text(diagnosis.description).chartRowTitle(); ClinicalCodePill(diagnosis.code) }; Spacer(); Text("\(diagnosis.count)").lumeRole(.recordIsland, mac: .headline) } }
                 }
             } else {
                 // Previously only `.loading` and `.failed` were handled, so with
@@ -1033,13 +1058,12 @@ struct PopulationAnalyticsWorkspaceView: View {
                 case .progress:
                     Section { ProgressView() }
                 case .message(let message):
-                    Section { Text(message).foregroundStyle(.secondary) }
+                    Section { Text(message).foregroundStyle(.recordSecondary) }
                 case .rows:
                     EmptyView()
                 }
             }
         }
-        .clinicalRegisterList()
         #if DEBUG
         .safeAreaInset(edge: .bottom) {
             if AppleFoundationDemoMode.isDemoDataset {
@@ -1081,12 +1105,16 @@ struct PopulationAnalyticsWorkspaceView: View {
 
     private func tile(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: ClinicalChartMetrics.itemSpacing / 2) {
+            #if os(iOS)
+            Text(value).lumeRole(.recordPerson)
+            #else
             Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit()
+            #endif
             Text(label).chartMetadata()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func distributionRow(_ label: String, value: Int, total: Int) -> some View { VStack(alignment: .leading, spacing: 4) { HStack { Text(label); Spacer(); Text("\(value)").foregroundStyle(.secondary) }; ProgressView(value: Double(value), total: Double(max(total, 1))) } }
+    private func distributionRow(_ label: String, value: Int, total: Int) -> some View { VStack(alignment: .leading, spacing: 4) { HStack { Text(label); Spacer(); Text("\(value)").foregroundStyle(.recordSecondary) }; ProgressView(value: Double(value), total: Double(max(total, 1))) } }
 }
 
 struct ClinicalScalesWorkspaceView: View {
@@ -1128,7 +1156,7 @@ struct ClinicalScalesWorkspaceView: View {
     }
 
     private var catalog: some View {
-        List {
+        ClinicalRegisterList {
             ForEach(model.groups, id: \.area) { group in
                 Section(group.area) {
                     ForEach(group.scales) { scale in
@@ -1148,7 +1176,6 @@ struct ClinicalScalesWorkspaceView: View {
                 }
             }
         }
-        .clinicalRegisterList()
         .navigationTitle("Scale")
     }
 
@@ -1160,7 +1187,7 @@ struct ClinicalScalesWorkspaceView: View {
                     ProgressView()
                 case .message(let message):
                     Text(message)
-                        .font(.body)
+                        .lumeRole(.recordText, mac: .body)
                         .foregroundStyle(PlatformColors.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("scale-patient-picker-message")
@@ -1174,9 +1201,9 @@ struct ClinicalScalesWorkspaceView: View {
                             VStack(alignment: .leading) {
                                 Text("\(patient.firstName) \(patient.lastName)")
                                 Text(PairedPatientsWorkspaceSupport.labeledCompactTaxCode(patient.taxCode, type: patient.identifierType))
-                                    .font(.caption)
+                                    .lumeRole(.recordMeta, mac: .caption)
                                     .codice()
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.recordSecondary)
                             }
                         }
                     }

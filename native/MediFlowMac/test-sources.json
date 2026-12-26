@@ -70,6 +70,7 @@
     "ICDCatalogTests.swift",
     "InMemoryUserDefaultsTests.swift",
     "LumeKitTests.swift",
+    "LumeLinguaUnicaParityTests.swift",
     "LumePaletteParityTests.swift",
     "LumeToneMappingTests.swift",
     "MacSingleGroundTests.swift",
@@ -110,7 +111,6 @@
     "PatientReportDocumentTests.swift",
     "PatientSummaryPresentationTests.swift",
     "PatientsFilteringTests.swift",
-    "PatientsWorkspaceLayoutTests.swift",
     "PrivacyShieldTests.swift",
     "RepertoriWHOStoreTests.swift",
     "ScaleHistoryPresentationTests.swift",
@@ -118,6 +118,7 @@
     "TerminologyParityContractTests.swift",
     "TherapyFilteringTests.swift",
     "TherapyPlanDocumentTests.swift",
+    "TodayVisitsTests.swift",
     "TreatmentReasoningPresentationTests.swift",
     "UnreadableFieldEditMatrixTests.swift",
     "VersionConflictPresentationTests.swift"

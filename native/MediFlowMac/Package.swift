@@ -69,7 +69,7 @@ let package = Package(
     name: "MediFlowMac",
     platforms: [
         .macOS(.v13),
-        .iOS(.v17)
+        .iOS("26.0")
     ],
     products: products,
     dependencies: [

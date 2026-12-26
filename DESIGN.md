@@ -86,12 +86,16 @@ densità di contenuti.
 ## Gerarchia e tipografia
 
 Il [dossier Punto d'inchiostro](./docs/design/punto-inchiostro/README.md) definisce
-misure, componenti e adattamenti. Newsreader locale resta al marchio e ai
-titoli di pagina. Il carattere di sistema serve la prosa clinica (note, campi
-SOAP, testi da documento), controlli, tabelle, date e valori.
-`check:type-scale` blocca il carattere con grazie nel contenuto clinico.
-IBM Plex Mono resta riservato ai codici. Voce e registro
-mantengono due funzioni:
+misure, componenti e adattamenti. La scheda Web e l'app iPhone/iPad usano il
+carattere di sistema semigrassetto e regolare sui ruoli condivisi (`record-person`,
+`record-zone`, `record-island`, `record-row`, `record-text`, `record-data`,
+`record-label`, `record-meta`), sempre scalabili con Dynamic Type, e riservano
+IBM Plex Mono ai soli codici dove il Web usa il monospazio. Su iPhone e iPad non
+compare Newsreader in nessun punto; il carattere con grazie resta limitato al
+marchio e ai titoli storici su Web e all'app Mac nativa. `check:type-scale`
+blocca il carattere con grazie nel contenuto clinico Web e la prova di parità
+Swift blocca Newsreader e corpi scritti a mano nel codice iPhone/iPad. Voce e
+registro mantengono due funzioni:
 
 - **Voce** identifica la domanda, il paziente, il compito o l'azione corrente.
 - **Registro** raccoglie dati densi, provenienza, stato e storia.
