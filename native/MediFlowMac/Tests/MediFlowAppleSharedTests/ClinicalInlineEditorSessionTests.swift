@@ -80,7 +80,8 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         session.synchronize(document: box.binding, enabled: false)
         box.document.setKind(id: id, kind: .heading2)
         session.synchronize(document: box.binding, enabled: false)
-        let headingFont = try XCTUnwrap(surface.typingStyle[.font] as? NSFont)
+        let headingFont = try XCTUnwrap(ClinicalInlineAttributedText.attributes(.init(text: "Oggi"), kind: .heading2)[.font] as? NSFont)
+        XCTAssertEqual(surface.typingStyle[.font] as? NSFont, headingFont)
         surface.insert("X")
         session.textChanged()
         session.synchronize(document: box.binding, enabled: true)
@@ -373,6 +374,37 @@ final class ClinicalInlineEditorSessionTests: XCTestCase {
         surface.finishComposition()
         session.textChanged()
         XCTAssertEqual(box.document.renderedHTML, "<p>Oggié</p>")
+    }
+
+    func testInputBeforeTheLockSurvivesButTextEnteredDuringTheLockDoesNot() throws {
+        for immediate in [false, true] {
+            for typedBefore in [false, true] {
+                let box = Box("<p>A</p>")
+                let id = try XCTUnwrap(box.document.blocks.first?.id)
+                let session = ClinicalInlineEditorSession(document: box.binding, blockID: id, controller: .init())
+                let surface = CompositionSurface()
+                session.attach(surface)
+                defer { session.detach() }
+                surface.selection = NSRange(location: 1, length: 0)
+                box.afterWrite = {
+                    box.afterWrite = nil
+                    if typedBefore { surface.insert("C"); session.textChanged() }
+                    session.synchronize(document: box.binding, enabled: false)
+                    surface.insert("X")
+                    session.textChanged()
+                    if immediate { session.synchronize(document: box.binding, enabled: true) }
+                }
+                surface.insert("B")
+                session.textChanged()
+                let expected = typedBefore ? "ABC" : "AB"
+                XCTAssertEqual(surface.attributedContent.string, expected)
+                XCTAssertEqual(box.document.renderedHTML, "<p>\(expected)</p>")
+                session.synchronize(document: box.binding, enabled: true)
+                surface.insert("!")
+                session.textChanged()
+                XCTAssertEqual(box.document.renderedHTML, "<p>\(expected)!</p>")
+            }
+        }
     }
 
     func testLockArrivingDuringBindingWriteRejectsTheNextKey() throws {
