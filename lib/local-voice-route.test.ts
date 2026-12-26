@@ -7,14 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test, { after } from 'node:test';
-import { bindSyntheticArchiveSessions } from './security/web-auth-lifecycle-owner-test-fixture';
+import { z } from 'zod';
+import { bindSyntheticArchiveSessions, issueSyntheticWebSession, retireSyntheticWebSession } from './security/web-auth-lifecycle-owner-test-fixture';
+import { retire } from './security/web-auth-lifecycle-owner-adapter';
 import { startFakeLocalVoice } from './local-voice/fake-service.test-support.ts';
 import { createLocalVoiceBridge } from './local-voice/web-bridge';
 
 const load = createRequire(import.meta.url);
 const dataDir = mkdtempSync(join(tmpdir(), 'mediflow-local-voice-route-'));
 process.env.MEDIFLOW_DATA_DIR = dataDir;
-const caller: { session: Record<string, unknown> | null } = { session: null };
+const caller: { session: ReturnType<typeof issueSyntheticWebSession> | null } = { session: null };
 (globalThis as unknown as Record<symbol, typeof caller>)[Symbol.for(dataDir)] = caller;
 const authPath = join(dataDir, 'auth.cjs');
 writeFileSync(authPath, `const state=globalThis[Symbol.for(${JSON.stringify(dataDir)})];
@@ -26,7 +28,10 @@ const { registerHooks } = load('node:module') as {
 const hooks = registerHooks({ resolve(specifier, context, next) {
     return specifier === '@/lib/security/server-auth' ? { url: pathToFileURL(authPath).href, shortCircuit: true } : next(specifier, context);
 } });
-const generation = bindSyntheticArchiveSessions('voice-web-a', 'voice-web-b');
+const generation = bindSyntheticArchiveSessions();
+const newSession = (user: string) => issueSyntheticWebSession({ id: user, username: user, role: 'clinician' }, crypto.randomUUID());
+const USER_A = newSession('voice-user-a');
+const USER_B = newSession('voice-user-b');
 const root = load('../app/api/local-voice/route.ts') as typeof import('../app/api/local-voice/route.ts');
 const item = load('../app/api/local-voice/[id]/route.ts') as typeof import('../app/api/local-voice/[id]/route.ts');
 const commands = load('../app/api/local-voice/[id]/commands/route.ts') as typeof import('../app/api/local-voice/[id]/commands/route.ts');
@@ -45,11 +50,9 @@ process.env.MEDIFLOW_LOCAL_VOICE_SECRET = secret;
 after(async () => {
     hooks.deregister();
     await fake.close();
-    rmSync(dataDir, { recursive: true, force: true });
+    process.once('exit', () => rmSync(dataDir, { recursive: true, force: true }));
 });
 
-const USER_A = { id: 'voice-web-a', userId: 'voice-user-a', role: 'clinician', authChannel: 'web' };
-const USER_B = { id: 'voice-web-b', userId: 'voice-user-b', role: 'clinician', authChannel: 'web' };
 const PATIENT_A = 'paziente:11111111-1111-4111-8111-111111111111';
 const PATIENT_B = 'paziente:22222222-2222-4222-8222-222222222222';
 const visit = crypto.randomUUID();
@@ -64,7 +67,7 @@ function page(path: string, init: { method?: string; body?: BodyInit; json?: unk
     return new Request(`${BASE}${path}`, { method, body: init.json !== undefined ? JSON.stringify(init.json) : init.body, headers: { ...headers, ...init.headers } });
 }
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
-const as = async <T>(session: Record<string, unknown> | null, run: () => Promise<T>) => { caller.session = session; try { return await run(); } finally { caller.session = null; } };
+const as = async <T>(session: typeof caller.session, run: () => Promise<T>) => { caller.session = session; try { return await run(); } finally { caller.session = null; } };
 const block = (marker: number) => { const pcm = new Int16Array(800).fill(marker); return new Uint8Array(pcm.buffer); };
 const sentToService = () => fake.state.requests.length;
 
@@ -219,6 +222,54 @@ test('a visit goes through in order, reaches only its user and its subject, and 
     assert.equal(fake.state.session, null);
     assert.deepEqual(diskImage(dataDir), disk);
     assert.deepEqual([...new Set(addresses)], [`127.0.0.1:${servicePort}`]);
+});
+
+test('il blocco ritira solo la registrazione di quella sessione anche senza DELETE dalla pagina', async () => {
+    const active = newSession('voice-user-a');
+    const other = newSession('voice-user-a');
+    const start = () => root.POST(page('/api/local-voice', { method: 'POST', json: { subject: PATIENT_A, mode: 'visit' } }));
+    const response = await as(active, start);
+    assert.equal(response.status, 200);
+    const recording = z.object({ id: z.string().regex(/^[a-f0-9]{32}$/u) });
+    const { id } = recording.parse(await response.json());
+    const read = () => item.GET(page(`/api/local-voice/${id}?subject=${PATIENT_A}`), params(id));
+    retireSyntheticWebSession(other);
+    assert.equal((await as(active, read)).status, 200);
+    assert.equal(retire(active, 'dispose').outcome, 'completed');
+    assert.equal((await as(active, read)).status, 404);
+    for (let i = 0; i < 100 && fake.state.session; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fake.state.session, null);
+    assert.equal((await as(active, start)).status, 401);
+    const next = await as(USER_B, start);
+    assert.equal(next.status, 200);
+    const { id: nextId } = recording.parse(await next.json());
+    assert.notEqual(nextId, id);
+    const discard = () => item.DELETE(page(`/api/local-voice/${nextId}?subject=${PATIENT_A}`, { method: 'DELETE' }), params(nextId));
+    assert.equal((await as(USER_B, discard)).status, 204);
+});
+
+test('se l’orologio arretra la scadenza lontana non interrompe la visita appena aperta', async t => {
+    const active = newSession('voice-long');
+    t.mock.method(Date, 'now', () => active.expiresAt - 3_000_000_000);
+    const start = () => root.POST(page('/api/local-voice', { method: 'POST', json: { subject: PATIENT_A, mode: 'visit' } }));
+    assert.equal((await as(active, start)).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(fake.state.session);
+    assert.equal(retire(active, 'dispose').outcome, 'completed');
+    for (let i = 0; i < 100 && fake.state.session; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fake.state.session, null);
+});
+
+test('la scadenza libera il servizio senza richieste dalla pagina o un nuovo accesso', async t => {
+    const active = newSession('voice-expiring');
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: active.expiresAt - 2_000 });
+    const start = () => root.POST(page('/api/local-voice', { method: 'POST', json: { subject: PATIENT_A, mode: 'visit' } }));
+    assert.equal((await as(active, start)).status, 200);
+    t.mock.timers.tick(1_999);
+    assert.ok(fake.state.session);
+    t.mock.timers.tick(2);
+    for (let i = 0; i < 100 && fake.state.session; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fake.state.session, null);
 });
 
 test('a service that answers for another subject at creation is told to forget it', async () => {
