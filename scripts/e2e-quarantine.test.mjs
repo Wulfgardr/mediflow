@@ -31,10 +31,17 @@ test('known failure', () => { appendFileSync(${JSON.stringify(marker)}, 'ran\\n'
   const record = entry('playwright', file);
   const config = join(dir, 'playwright.config.mjs');
   writeFileSync(config, `export default ${JSON.stringify({ testDir: dir, testMatch: 'fixture.spec.mjs', retries: 0,
-    reporter: [[join(root, 'scripts/e2e-quarantine-playwright.mjs'), { manifestPath: manifest, outputDir: dir }], ['list']] })};`);
+    reporter: [[join(root, 'scripts/e2e-quarantine-playwright.mjs'), { manifestPath: manifest, outputDir: dir }], ['list'], [join(root, 'e2e/reporters/playwright.mjs')]] })};`);
   for (const [expiresAt, exitCode] of [[future, 0], [past, 1]]) {
     writeFileSync(manifest, JSON.stringify([{ ...record, expiresAt }]));
-    const result = spawnSync(process.execPath, [join(root, 'node_modules/@playwright/test/cli.js'), 'test', '--config', config], options);
+    const receipt = join(dir, 'playwright-public.json');
+    const result = spawnSync(process.execPath, [join(root, 'node_modules/@playwright/test/cli.js'), 'test', '--config', config],
+      { ...options, env: { ...env, RUNNER_TEMP: dir } });
+    const visible = JSON.parse(readFileSync(receipt, 'utf8'));
+    rmSync(receipt);
+    assert.equal(visible.status, exitCode === 0 ? 'passed' : 'failed');
+    assert.equal(visible.tests[0].attempts[0].status, 'failed');
+    assert.equal(visible.tests[0].quarantine, exitCode === 0);
     assert.equal(result.status, exitCode, result.stdout + result.stderr);
     assert.match(result.stdout, /1 failed/);
     const report = JSON.parse(readFileSync(join(dir, 'quarantine-playwright.json'), 'utf8'));
@@ -86,4 +93,34 @@ test('invalid metadata cannot silently disable the gate', t => {
     writeFileSync(file, JSON.stringify([{ ...record, ...change }]));
     assert.throws(() => loadQuarantine(file), /E2E_QUARANTINE_INVALID/);
   }
+});
+
+test('the public Playwright report keeps outcomes and attempts without form values or attachments', t => {
+  const dir = fixture(t);
+  const spec = join(dir, 'fixture.spec.mjs');
+  const config = join(dir, 'playwright.config.mjs');
+  const output = join(dir, 'playwright-public.json');
+  const value = crypto.randomUUID();
+  writeFileSync(spec, `import { test } from ${JSON.stringify(pathToFileURL(join(root, 'node_modules/@playwright/test/index.mjs')).href)};
+const value = process.env.DEMO_VALUE;
+test('known failure', async ({}, info) => {
+  process.stdout.write(value);
+  process.stderr.write(value);
+  await info.attach(value, { body: value, contentType: 'text/plain' });
+  await test.step(value, async () => { throw new Error(value); });
+});
+test('dynamic ' + value, () => {});`);
+  writeFileSync(config, `export default ${JSON.stringify({ testDir: dir, testMatch: 'fixture.spec.mjs', retries: 1,
+    outputDir: join(dir, 'private'), reporter: [[join(root, 'e2e/reporters/playwright.mjs')]] })};`);
+  const result = spawnSync(process.execPath, [join(root, 'node_modules/@playwright/test/cli.js'), 'test', '--config', config],
+    { ...options, env: { ...env, RUNNER_TEMP: dir, DEMO_VALUE: value } });
+  assert.equal(result.status, 1);
+  const data = readFileSync(output, 'utf8');
+  assert.equal((data + result.stdout + result.stderr).includes(value), false);
+  const report = JSON.parse(data);
+  assert.equal(report.status, 'failed');
+  assert.deepEqual(report.tests.map(row => row.outcome), ['unexpected', 'expected']);
+  assert.deepEqual(report.tests[0].attempts.map(row => row.status), ['failed', 'failed']);
+  assert.deepEqual(report.tests[0].attempts.map(row => row.retry), [0, 1]);
+  assert.equal(report.tests[0].line, 3);
 });

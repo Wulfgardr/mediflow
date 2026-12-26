@@ -167,7 +167,7 @@ test('real preload and exporter write only metadata to the exact uploaded file, 
     const upload = workflow.match(/- name: Upload Playwright report[\s\S]*?path: \|\n((?: {12}.+\n)+)/);
     assert.ok(upload, 'The existing report upload must expose its explicit path list.');
     const paths = upload[1].trim().split('\n').map(line => line.trim());
-    assert.deepEqual(paths, ['playwright-report', 'test-results']);
+    assert.deepEqual(paths, ['${{ runner.temp }}/playwright-public.json', '${{ runner.temp }}/official-ui/playwright-public.json']);
     const artifactStep = workflow.match(/- name: Upload AnyDoc diagnostic metadata[\s\S]*$/)?.[0];
     assert.ok(artifactStep);
     assert.match(artifactStep, /if: always\(\) && steps\.anydoc_diagnostic_export\.outcome == 'success'/);

@@ -1,3 +1,4 @@
+import { requirePublicReportShard } from '../e2e/reporters/public-files.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -214,12 +215,11 @@ function requireAggregateGate(gate, name, checks) {
 }
 
 export function collectShardedPlaywrightBinding(root) {
-  const workflowPath = '.github/workflows/e2e.yml';
   const binding = collectNpmScriptBinding(root, {
-    script: 'test:e2e', workflow: workflowPath, job: 'e2e-shard', ciCall: 'npm run test:e2e',
+    script: 'test:e2e', workflow: '.github/workflows/e2e.yml', job: 'e2e-shard', ciCall: 'npm run test:e2e',
   }, 'playwright test --workers=1');
-  const workflow = load(readText(root, workflowPath), { schema: JSON_SCHEMA });
-  const shard = workflow.jobs['e2e-shard'];
+  const workflow = load(readText(root, binding.workflow), { schema: JSON_SCHEMA });
+  const shard = requirePublicReportShard(workflow.jobs['e2e-shard'], binding.stepIndex);
   if (!isDeepStrictEqual(shard.strategy, shardMatrix(PLAYWRIGHT_SHARD_COUNT))
     || binding.jobIf !== null || binding.stepIf !== null) throw new Error('Incomplete Playwright shard matrix');
   if (shard.steps[binding.stepIndex].env?.[PLAYWRIGHT_SHARD_ENV] !== `\${{ matrix.shard }}/${PLAYWRIGHT_SHARD_COUNT}`
