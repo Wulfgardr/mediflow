@@ -249,7 +249,6 @@ final class ClinicalInlineEditorSession {
         }
         let runs = ClinicalInlineAttributedText.runs(surface.attributedContent)
         if publishing { inputDuringPublish = runs; return }
-        // A removed/replaced document or external edit wins over a retained delegate.
         guard publish(runs) else { synchronize(document: document, enabled: editingEnabled); return }
         // Publishing marked text does not rewrite the native text storage. Echo
         // updates see the same snapshot, preserving IME/dictation composition.
